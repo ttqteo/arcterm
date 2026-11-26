@@ -303,8 +303,8 @@ func recordAskTransition(oref, askId, kind, detail string) {
 // first: recordAskTransition walks block -> run -> dag against the store, and the dismissal must not
 // wait on it. The answer also retires the permission request Claude Code raised for the question's dialog,
 // which nothing else would take down before the agent's next tool call (agentperm.NoteAskAnswered).
-func RecordAskAnswered(oref, askId string) {
+func RecordAskAnswered(oref, askId, answer string) {
 	publishAgentAsk(baseds.AgentAskData{ORef: oref, AskId: askId, Cleared: true})
 	updatePermission(oref, func() bool { return agentperm.NoteAskAnswered(oref) })
-	recordAskTransition(oref, askId, waveobj.RunEventKindChildAnswered, "")
+	recordAskTransition(oref, askId, waveobj.RunEventKindChildAnswered, answer)
 }

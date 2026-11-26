@@ -127,7 +127,7 @@ func TestDeliverAnswer_HoldKeepsTheAnswerInsteadOfTypingIt(t *testing.T) {
 	typed := holdAnswersFor(t, true)
 	var hooked []string
 	origHook := AnswerHook
-	AnswerHook = func(oref, askId string) { hooked = append(hooked, oref+"/"+askId) }
+	AnswerHook = func(oref, askId, _ string) { hooked = append(hooked, oref+"/"+askId) }
 	t.Cleanup(func() { AnswerHook = origHook })
 
 	delivered, err := DeliverAnswer("block:b1", "", []baseds.AgentAnswerItem{{SelectedIndexes: []int{1}}})
