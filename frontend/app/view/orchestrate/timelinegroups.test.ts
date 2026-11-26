@@ -103,6 +103,10 @@ describe("snippetOf / eventDetail", () => {
             "commit f00dcafe · Verify left to the final stage"
         );
     });
+    it("says what a child asked and what it was answered", () => {
+        expect(snippetOf(ev(0, "child-ask", "t-1", { question: "which branch?" }))).toBe("which branch?");
+        expect(snippetOf(ev(0, "child-answered", "t-1", { answer: "main" }))).toBe("main");
+    });
     it("falls back to the first item with a snippet", () => {
         const g = groupEvents([ev(0, "task-spawned", "t", { worktreems: 1000 }), ev(1, "task-first-activity", "t")]);
         expect(groupSnippet(g[0])).toBe("worktree 1.0s · setup 0.0s · spawn 0.0s");

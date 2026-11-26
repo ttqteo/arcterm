@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A run's timeline says what a worker asked and what it was answered, not only that it asked.
 - Sending a mark from a canvas no longer fails with "Couldn't capture the board: The source image could not be
   decoded" after a hiccup in the app's internal messaging.
 - arcterm no longer fails to start on a busy machine because clearing its temporary files at startup took more

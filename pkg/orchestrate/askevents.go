@@ -68,6 +68,8 @@ func RecordAskLifecycle(ctx context.Context, t AskTarget, kind, detail string) {
 			d["question"] = truncateText(detail, MaxAskSummaryLen)
 		case waveobj.RunEventKindChildAskCleared:
 			d["reason"] = truncateText(detail, MaxAskSummaryLen)
+		case waveobj.RunEventKindChildAnswered:
+			d["answer"] = truncateText(detail, MaxAskSummaryLen)
 		}
 	}
 	appendRunEvent(ctx, t.ChannelId, t.RunID, kind, nil, d)

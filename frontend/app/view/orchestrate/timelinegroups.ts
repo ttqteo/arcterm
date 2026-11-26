@@ -342,6 +342,10 @@ export function snippetOf(e: RunEvent): string {
             const held = e.kind === "run-paused" && num(d.heldbytes) ? `held ${gigs(num(d.heldbytes))}` : "";
             return [by, held].filter(Boolean).join(" · ");
         }
+        case "child-ask":
+            return str(d.question);
+        case "child-answered":
+            return str(d.answer);
         default:
             return "";
     }
