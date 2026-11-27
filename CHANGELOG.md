@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
+  again, and stays up while you are still on the agent.
 - `wsh jobslot forget <command>` drops the largest RAM peak measured for a command in the current project, so one
   bad measurement no longer makes the heavy-job queue hold that command back for its next five runs. `--all` drops
   every measured peak.
