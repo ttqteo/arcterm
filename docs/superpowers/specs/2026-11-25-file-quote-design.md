@@ -22,7 +22,8 @@ box.
 - **Putting text into the chat box from outside** (`frontend/app/view/agents/chatinsert.ts`): `hasChatBox`,
   `chatBoxText`, `replaceChatBox`.
 - Key `q` is Focus read's "quote the lit block into the chat box" (`agent:focus-read-quote` in
-  `frontend/app/store/keybindings/bindings.ts`), and passes on in a document; `Alt+Q` is unbound.
+  `frontend/app/store/keybindings/bindings.ts`), and passes on in a document; `Alt+Q` is unbound. (That binding was
+  removed on 2026-11-27, see `2026-11-17-chat-focus-read-design.md` "No `Q`".)
 
 ## Design
 
