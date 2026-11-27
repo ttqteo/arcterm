@@ -299,16 +299,17 @@ func View(p *Pair) *wshrpc.PairView {
 			to = ToBoth
 		}
 		messages = append(messages, wshrpc.PairMessage{
-			Id:      m.Id,
-			From:    m.From,
-			Tab:     m.Tab,
-			Ts:      m.Ts,
-			Text:    text,
-			Quote:   quote,
-			ReplyTo: m.ReplyTo,
-			To:      to,
-			Held:    append([]wshrpc.PairHeld{}, m.Held...),
-			Pause:   m.Pause,
+			Id:       m.Id,
+			From:     m.From,
+			Tab:      m.Tab,
+			Ts:       m.Ts,
+			Text:     text,
+			Quote:    quote,
+			ReplyTo:  m.ReplyTo,
+			To:       to,
+			Held:     append([]wshrpc.PairHeld{}, m.Held...),
+			Pause:    m.Pause,
+			Withheld: m.Withheld,
 		})
 	}
 	return &wshrpc.PairView{

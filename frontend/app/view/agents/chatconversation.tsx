@@ -134,7 +134,7 @@ import {
 } from "./chatmodel";
 import { ChatPairHost } from "./chatpairblock";
 import { ChatPairMarkLine, pairBarAttrs, pairBarClass, useAgentPairViews } from "./chatpairmark";
-import { PairRelayView } from "./chatpairrelay";
+import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { ChatPlanReview } from "./chatplanreview";
 import { ChatRunCard } from "./chatruncard";
@@ -168,7 +168,7 @@ import { sessionIdFromTranscript } from "./launch";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
-import { pairMarks } from "./pairmark";
+import { judgeNameOf, pairMarks } from "./pairmark";
 import { canPair } from "./pairmodel";
 import { usePairOf } from "./pairstore";
 import { pinnedLabel } from "./pinnedlabel";
@@ -2184,6 +2184,7 @@ export function ChatConversation({
         // row's own class and markers (never part of the kept element), so a round ending only recolours it
         const bar = marks.bars.get(item.key);
         const markLines = marks.lines.get(item.key);
+        const withheld = marks.withheld.get(item.key);
         const row = (
             <Arriving
                 key={item.key}
@@ -2236,6 +2237,22 @@ export function ChatConversation({
                       />
                   ))
                 : []),
+            // the judge replies the pair kept from the agent, under the reply each answers and inside its round's bar,
+            // drawn from the pair since the agent's conversation never held them
+            ...(withheld ?? []).map((reply) => (
+                <div
+                    key={`withheld:${reply.pairId}:${reply.message.id}`}
+                    className={cn("flex flex-col", pairBarClass(bar))}
+                    {...pairBarAttrs(bar)}
+                >
+                    <WithheldReplyCard
+                        reply={reply}
+                        judgeName={judgeNameOf(pairViews, reply)}
+                        model={model}
+                        proseClass={PROSE}
+                    />
+                </div>
+            )),
             ...(cardAnchors.has(item.key) && agent != null
                 ? [<InitiativeMessageCards key={`${item.key}:initiative`} agentId={agent.id} anchor={item.key} />]
                 : []),

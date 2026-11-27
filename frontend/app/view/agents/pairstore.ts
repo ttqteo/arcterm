@@ -326,12 +326,42 @@ export const pairSeenAtom = atomFamily((pairId: string) =>
     )
 );
 
+// where the person marked a pair unread from, by pair: reading in the working agent's Chat counts no further until the
+// pair itself is opened, so scrolling past the card they marked does not read it again. Kept for the app's life only
+const unreadHoldAtom = atom<Record<string, number>>({}) as PrimitiveAtom<Record<string, number>>;
+
 /** The person has seen the pair's first `count` messages somewhere else (a judge reply relayed into the working agent's
- *  Chat): the count rises to it, never falls. */
+ *  Chat): the count rises to it, never falls, and never past where they marked the pair unread from. */
 export function markPairSeenThrough(pairId: string, count: number): void {
-    if (count > globalStore.get(pairSeenAtom(pairId))) {
-        globalStore.set(pairSeenAtom(pairId), count);
+    const hold = globalStore.get(unreadHoldAtom)[pairId];
+    const to = hold != null ? Math.min(count, hold) : count;
+    if (to > globalStore.get(pairSeenAtom(pairId))) {
+        globalStore.set(pairSeenAtom(pairId), to);
     }
+}
+
+/** The person marked the pair unread from its message at `index`: it and every later one count as new again, and stay so
+ *  through scrolling until the pair is opened. */
+export function markPairUnreadFrom(pairId: string, index: number): void {
+    const from = Math.max(0, index);
+    globalStore.set(unreadHoldAtom, { ...globalStore.get(unreadHoldAtom), [pairId]: from });
+    if (globalStore.get(pairSeenAtom(pairId)) > from) {
+        globalStore.set(pairSeenAtom(pairId), from);
+    }
+}
+
+// how many of the pair's messages a relayed judge reply accounts for (relaySeenThrough), the pair read first if need be
+async function relayThrough(
+    pairId: string,
+    judgeTab: string,
+    time: string | null,
+    relayed: string
+): Promise<number | null> {
+    if (globalStore.get(pairViewAtom(pairId)) == null) {
+        await loadPair(pairId);
+    }
+    const view = globalStore.get(pairViewAtom(pairId));
+    return view != null ? relaySeenThrough(view, judgeTab, time, relayed) : null;
 }
 
 /** A judge reply relayed into the working agent's Chat came on screen: the pair's messages through it count as seen. */
@@ -341,19 +371,33 @@ export async function markRelaySeen(
     time: string | null,
     relayed: string
 ): Promise<void> {
-    if (globalStore.get(pairViewAtom(pairId)) == null) {
-        await loadPair(pairId);
-    }
-    const view = globalStore.get(pairViewAtom(pairId));
-    const through = view != null ? relaySeenThrough(view, judgeTab, time, relayed) : null;
+    const through = await relayThrough(pairId, judgeTab, time, relayed);
     if (through != null) {
         markPairSeenThrough(pairId, through);
+    }
+}
+
+/** Mark unread from a judge reply relayed into the working agent's Chat: it and everything after it count as new. */
+export async function markRelayUnread(
+    pairId: string,
+    judgeTab: string,
+    time: string | null,
+    relayed: string
+): Promise<void> {
+    const through = await relayThrough(pairId, judgeTab, time, relayed);
+    if (through != null) {
+        markPairUnreadFrom(pairId, through - 1);
     }
 }
 
 /** The person has the conversation in front of them: every message it holds so far counts as seen. A pair nothing has been
  *  read of yet leaves the count as it was. */
 export function markPairSeen(pairId: string): void {
+    const holds = globalStore.get(unreadHoldAtom);
+    if (pairId in holds) {
+        const { [pairId]: _, ...rest } = holds;
+        globalStore.set(unreadHoldAtom, rest);
+    }
     const count =
         globalStore.get(pairViewAtom(pairId))?.messages?.length ??
         globalStore.get(pairListAtom).find((p) => p.id === pairId)?.messagecount;

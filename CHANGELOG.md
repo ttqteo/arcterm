@@ -80,6 +80,8 @@ and a picture given to a line that is not big.
   the replies it already sent too while its tab is open.
 - A pair's new-message count on the ⚖ line drops as you scroll the working agent's Chat past each judge reply, and no
   longer counts the working agent's own messages.
+- A judge reply a pair kept from the working agent when it paused now shows in that agent's Chat, under the reply it
+  answers, marked not sent; every judge card has Mark unread from here, which puts the ⚖ count back up.
 
 ## 1.12.0 — 2026-11-27
 
