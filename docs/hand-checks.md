@@ -22,6 +22,14 @@ Older parts: [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) · [part
 [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) · [part 4](hand-checks-4.md) ·
 [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-11-28
+
+- [ ] (arcterm) **Chat box: command badge and /btw in the / menu.** Type `/b`: `/btw` is in the list. Type `/cont`, Tab:
+  the box shows a `context` badge (slash icon, accent) then the caret; type a space after a typed-out `/context` and it
+  becomes the badge too, while `/nope ` and a `/context` later in the text stay text. Backspace by the badge selects it,
+  again deletes it; ← walks into it as text. Send: the agent gets `/context …` as written. (ccf887dbe and the badge
+  commit)
+
 ## 2026-11-27
 
 - [ ] (arcterm) **Pair: withheld judge replies and Mark unread in the working agent's Chat.** In a pair paused on "the

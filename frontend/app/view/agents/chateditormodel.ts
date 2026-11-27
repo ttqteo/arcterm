@@ -21,7 +21,23 @@ import type { RefKind } from "./refmention";
 export type Segment =
     | { kind: "text"; text: string }
     | { kind: "pill"; path: string }
-    | { kind: "ref"; ref: RefKind; id: string; raw: string };
+    | { kind: "ref"; ref: RefKind; id: string; raw: string }
+    | { kind: "cmd"; name: string };
+
+/** What `segmentsOf` makes of a text: `pills: false` makes nothing (a bash command); `command` says whether a name is a
+ *  slash command or skill of the session, which the text's leading `/name` becomes a badge for once a space follows it. */
+export interface SegmentOpts {
+    pills?: boolean;
+    command?: (name: string) => boolean;
+}
+
+// a leading `/name` and the whitespace after it that ends it: the slash menu's command word (slashcommands.ts)
+const LEADING_COMMAND = /^\/([^\s/]+)(?=\s)/u;
+
+/** Pure: how a command badge is written in the message: `/name`. */
+export function commandText(name: string): string {
+    return `/${name}`;
+}
 
 /** Pure: whether a segment is a thing the caret steps over whole (a pill or a reference), not a run of text. */
 export const isAtom = (s: Segment): s is Exclude<Segment, { kind: "text" }> => s.kind !== "text";
@@ -53,7 +69,7 @@ export function mentionText(path: string): string {
  *  and `refSpans`; a reference inside a file mention is part of the file. With `pills: false` (a bash command: the shell
  *  knows no `@` mentions, and the ghost text mirrors the plain text) the text is one run and nothing is made of it,
  *  whatever it holds. */
-export function segmentsOf(text: string, caret?: number, opts?: { pills?: boolean }): Segment[] {
+export function segmentsOf(text: string, caret?: number, opts?: SegmentOpts): Segment[] {
     if (opts?.pills === false) {
         return text === "" ? [] : [{ kind: "text", text }];
     }
@@ -81,6 +97,15 @@ export function segmentsOf(text: string, caret?: number, opts?: { pills?: boolea
             atoms.push({ start: s.start, end: s.end, seg: { kind: "ref", ref: s.kind, id: s.id, raw: s.raw } });
         }
     }
+    // the text's leading `/name` of a known command, once a space ends it and the caret is past it: the slash menu's pick
+    // (Tab or a click puts `/name ` in the box) or the name typed out
+    const command = LEADING_COMMAND.exec(text);
+    if (command != null && opts?.command?.(command[1]) === true && (caret == null || caret > command[0].length)) {
+        const end = command[0].length;
+        if (!atoms.some((a) => a.start < end)) {
+            atoms.push({ start: 0, end, seg: { kind: "cmd", name: command[1] } });
+        }
+    }
     atoms.sort((a, b) => a.start - b.start);
     let at = 0;
     for (const atom of atoms) {
@@ -95,7 +120,22 @@ export function segmentsOf(text: string, caret?: number, opts?: { pills?: boolea
 /** Pure: how many characters of the text a segment is: the run's length, the mention the pill is written as, or the
  *  reference as written. */
 export function segmentLength(s: Segment): number {
-    return s.kind === "text" ? s.text.length : s.kind === "ref" ? s.raw.length : mentionText(s.path).length;
+    return segmentText(s).length;
+}
+
+/** Pure: the text a segment stands for: a run as it is, a pill as the mention it is written as, a reference as written,
+ *  a command as `/name`. */
+export function segmentText(s: Segment): string {
+    switch (s.kind) {
+        case "text":
+            return s.text;
+        case "ref":
+            return s.raw;
+        case "cmd":
+            return commandText(s.name);
+        default:
+            return mentionText(s.path);
+    }
 }
 
 /** An atom (a file pill or a reference) found in a text, with where it is: `start` to `end` is the token as written. */
@@ -108,10 +148,10 @@ export interface AtomRun {
 /** Pure: the file mentions and references in `text` that are finished, with their offsets, in order: what the box makes a
  *  pill or a badge of once typed or pasted, by the rules of `segmentsOf` (`caret` as there: a token the caret is in or at
  *  the end of is still being typed, and left out; with no caret every finished token counts). */
-export function atomRunsIn(text: string, caret?: number): AtomRun[] {
+export function atomRunsIn(text: string, caret?: number, opts?: SegmentOpts): AtomRun[] {
     const out: AtomRun[] = [];
     let at = 0;
-    for (const seg of segmentsOf(text, caret)) {
+    for (const seg of segmentsOf(text, caret, opts)) {
         const end = at + segmentLength(seg);
         if (isAtom(seg)) {
             out.push({ start: at, end, seg });

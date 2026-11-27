@@ -64,6 +64,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A slash command or skill you pick with Tab, or type out, shows as a badge at the start of the chat box instead of
+  loose `/name` text.
 - With Focus read on, scrolling steps the lit blocks like J and K: one notch of the mouse wheel or one trackpad swipe
   moves them one block, in Chat and in a markdown Preview, so you no longer reach for the step buttons. Past the last
   block the wheel scrolls as usual, and dragging the scrollbar stays free.
