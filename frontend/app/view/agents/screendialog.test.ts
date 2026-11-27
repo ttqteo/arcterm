@@ -81,6 +81,34 @@ describe("screenCardOf", () => {
     });
 });
 
+// Claude Code 2.1.332 after the safeguards stopped a judge's reply: it retried, then answered with Opus 4.8, while the
+// judge read asking. The fixture is the screen with its box back; the card read it without the box and its mode line.
+describe("screenCardOf (safeguards going on by themselves)", () => {
+    const screen = fixtures.safeguardsFallback;
+    const boxAt = screen.findIndex((row) => row.startsWith("─"));
+    const retryAt = screen.findIndex((row) => row.includes("continuing once with that noted"));
+    const retrying = [...screen.slice(0, retryAt + 1), "", "* Tomfoolering… (4s · thinking)"];
+    const fellBack = screen.slice(0, boxAt);
+
+    it("draws nothing while the safeguards' retry is the last message, its box not drawn", () => {
+        expect(screenCardOf(retrying, "asking")).toBeNull();
+        expect(screenCardOf(retrying, "waiting")).toBeNull();
+    });
+    it("draws nothing while the fallback model's notice is the last message", () => {
+        expect(screenCardOf(fellBack, "asking")).toBeNull();
+    });
+    it("draws nothing for the captured screen, its mode line up", () => {
+        expect(screenCardOf(screen, "asking")).toBeNull();
+    });
+    it("draws the foot again once a later message follows the notice", () => {
+        const asks = [...retrying, "", "● Which route do you take?"];
+        expect(screenCardOf(asks, "asking")?.kind).toBe("terminal");
+    });
+    it("draws a form under its own rule, the notice above it", () => {
+        expect(screenCardOf([...retrying, ...form], "asking")?.kind).toBe("terminal");
+    });
+});
+
 describe("sameCard", () => {
     const d = (title: string): ScreenCard => ({ kind: "dialog", dialog: dialog(title, ["a", "b"]) });
     it("matches the same dialog, and the foot of the screen whatever it shows", () => {
