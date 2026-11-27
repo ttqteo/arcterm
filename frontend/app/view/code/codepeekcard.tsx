@@ -93,7 +93,7 @@ function PeekStat({ file }: { file: PeekFile }) {
         return null;
     }
     return (
-        <span data-peek-stat className="flex items-center gap-[8px] font-mono text-[11px]">
+        <span data-peek-stat className="flex items-center gap-[8px] text-[11px] tabular-nums">
             {stat.label ? <span className="text-muted">{stat.label}</span> : null}
             {stat.adds ? <span className="text-success">+{stat.adds}</span> : null}
             {stat.dels ? <span className="text-error">−{stat.dels}</span> : null}
@@ -159,7 +159,7 @@ function DiffView({ peek, text }: { peek: CodePeek; text: string }) {
 
 function PeekMessage({ text }: { text: string }) {
     return (
-        <div data-peek-message className="px-[14px] py-[12px] font-mono text-[12px] break-all text-muted">
+        <div data-peek-message className="px-[14px] py-[12px] text-[12px] break-words text-muted">
             {text}
         </div>
     );
@@ -252,14 +252,8 @@ export function CodePeekCard({
             className="flex h-full w-full flex-col overflow-hidden rounded-[8px] border border-edge-strong bg-background text-primary shadow-popover-md outline-none"
         >
             <div className="flex min-h-[44px] flex-none items-center gap-[10px] border-b border-border pr-[8px] pl-[14px]">
-                <span className="font-mono text-[10.5px] font-bold tracking-[0.1em] text-accent-soft uppercase">
-                    File
-                </span>
-                <span
-                    data-peek-path
-                    title={peek.abs}
-                    className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-secondary"
-                >
+                <span className="text-[10.5px] font-bold tracking-[0.1em] text-accent-soft uppercase">File</span>
+                <span data-peek-path title={peek.abs} className="min-w-0 flex-1 truncate text-[11.5px] text-secondary">
                     {path}
                 </span>
                 <button

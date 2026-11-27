@@ -33,7 +33,7 @@ function FactsLine({ line, path }: { line: string; path: string | null }): React
     }
     return (
         <>
-            <span className="font-mono">{name}</span>
+            <span className="font-medium text-primary">{name}</span>
             {line.slice(name.length)}
         </>
     );

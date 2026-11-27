@@ -94,7 +94,7 @@ export function CodeSymbolsPane() {
                                     {k.glyph}
                                 </span>
                                 <span className="min-w-0 flex-1 truncate font-mono text-secondary">{sym.name}</span>
-                                <span className="flex-none font-mono text-[10.5px] text-muted">{sym.line}</span>
+                                <span className="flex-none text-[10.5px] tabular-nums text-muted">{sym.line}</span>
                             </button>
                         );
                     })}

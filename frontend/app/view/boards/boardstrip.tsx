@@ -125,7 +125,7 @@ function DrawingsRow({ boardId }: { boardId: string }) {
                                         className="absolute inset-0 rounded-[6px] bg-surface-selected"
                                     />
                                 ) : null}
-                                <span data-board-drawing-n className="relative font-mono text-[10.5px] text-muted">
+                                <span data-board-drawing-n className="relative text-[10.5px] tabular-nums text-muted">
                                     {d.n}
                                 </span>
                                 <span data-board-drawing-title className="relative max-w-[160px] truncate">

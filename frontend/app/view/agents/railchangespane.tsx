@@ -138,7 +138,7 @@ export function RailChangesHunks({
         <div data-rail-changes-hunks className="flex flex-col">
             <div
                 data-rail-changes-bar
-                className="sticky top-0 z-[4] flex flex-none items-center gap-[2px] bg-surface font-mono"
+                className="sticky top-0 z-[4] flex flex-none items-center gap-[2px] bg-surface tabular-nums"
                 style={{ height: BAR_PX }}
             >
                 <span
@@ -255,7 +255,7 @@ export function RailChangesHunks({
                                 aria-expanded={folderOpen}
                                 aria-label={folderLabel}
                                 title={folderLabel}
-                                className="sticky z-[3] flex w-full cursor-pointer items-center gap-[8px] bg-surface px-[2px] text-left font-mono text-[11.5px]"
+                                className="sticky z-[3] flex w-full cursor-pointer items-center gap-[8px] bg-surface px-[2px] text-left text-[11.5px] tabular-nums"
                                 style={{ top: BAR_PX, height: FOLDER_PX }}
                             >
                                 <ChevronRight
@@ -344,7 +344,7 @@ function FileHeader({
                 aria-expanded={open}
                 aria-label={`${open ? "Collapse" : "Expand"} ${f.name}`}
                 title={path}
-                className="flex h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-[8px] px-[10px] text-left font-mono"
+                className="flex h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-[8px] px-[10px] text-left tabular-nums"
             >
                 <ChevronRight
                     size={12}

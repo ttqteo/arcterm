@@ -170,7 +170,7 @@ function ZoomStage({ image, onClose }: { image: ZoomImage; onClose: () => void }
                     −
                 </button>
                 <span
-                    className="w-11 flex-none text-center font-mono text-xs text-foreground"
+                    className="w-11 flex-none text-center text-xs tabular-nums text-foreground"
                     data-image-zoom-readout=""
                 >
                     {shown != null ? `${zoomPercent(shown)}%` : ""}

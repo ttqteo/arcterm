@@ -981,7 +981,7 @@ function ChunkDivider({ n, label }: { n: number; label: string }) {
                 className="inline-flex min-w-0 max-w-[75%] items-center gap-1.5 rounded-full border border-edge-strong bg-surface px-2.5 py-0.5 text-[11.5px] leading-[1.6] text-secondary"
             >
                 <Diamond size={11} strokeWidth={1.8} aria-hidden className="flex-none text-accent-soft" />
-                <span className="flex-none font-mono text-[10.5px] text-muted">Chunk {n}</span>
+                <span className="flex-none text-[10.5px] tabular-nums text-muted">Chunk {n}</span>
                 <span className="min-w-0 truncate text-ink-hi">{label}</span>
             </span>
             <span className="h-px flex-1 bg-edge-mid" />

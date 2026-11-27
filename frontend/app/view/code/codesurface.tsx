@@ -553,7 +553,7 @@ function UnsavedDraftsMenu({ paths }: { paths: string[] }) {
                             close();
                             fireAndForget(() => openPath(rel));
                         }}
-                        className="flex w-full cursor-pointer px-3 py-1.5 text-left font-mono text-[11.5px] text-secondary hover:bg-accent/10 hover:text-primary"
+                        className="flex w-full cursor-pointer px-3 py-1.5 text-left text-[11.5px] text-secondary hover:bg-accent/10 hover:text-primary"
                     >
                         {rel}
                     </button>

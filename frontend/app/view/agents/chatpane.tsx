@@ -574,7 +574,7 @@ function ChatEmpty({ agent, error }: { agent: AgentVM; error: string | null }) {
                         {v.detail}
                     </span>
                 ) : null}
-                {v.facts ? <span className="font-mono text-[11px] text-muted">{v.facts}</span> : null}
+                {v.facts ? <span className="text-[11px] text-muted">{v.facts}</span> : null}
             </div>
             {starting ? (
                 <div className="h-[2px] w-[120px] overflow-hidden rounded-full bg-lane" aria-hidden>

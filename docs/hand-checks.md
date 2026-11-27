@@ -24,6 +24,12 @@ Older parts: [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) · [part
 
 ## 2026-11-27
 
+- [ ] (arcterm) **Labels and counts left the code font** (branch `fix/mono-font-audit`). Typecheck and lint only, no
+  dev app was up. Check these are sans now: a context menu's grey description (the agent header's `…` menu), the image
+  zoom percentage, the Code surface's peek card (`File` eyebrow, path, commit message, diff stat), the Changes rail's
+  totals bar, folder and file rows, a Chat chunk chip ("Chunk 3"), the doc-review card's path, and the Workflow lens's
+  meta lines and tags. Hashes, run ids, `$ commands` and keycaps are still mono. Nothing shifts width when a count
+  updates (`tabular-nums`).
 - [ ] (arcterm) **Work on this under a long chunk title** (`railinitiativepane.tsx` rowView `under`). Lint only, no dev
   app was up. On an agent with an initiative, open the rail's Initiative tab and move the cursor (arrows) onto a
   chunk with a long title: the title wraps across the full row width and Work on this `w` sits on the next line,
