@@ -27,6 +27,7 @@ import {
     slashGroups,
     slashMatches,
     slashQueryAt,
+    withBtw,
     type SlashCommand,
 } from "./slashcommands";
 
@@ -63,7 +64,7 @@ export async function fetchSlashCommands(
             ? await RpcApi.GetClaudeLiveCommandsCommand(TabRpcClient, { blockid: blockId }).catch(() => null)
             : null;
     if (live != null && live.length > 0) {
-        return { commands: firstOfEachName(fromLive(live)), live: true };
+        return { commands: firstOfEachName(withBtw(fromLive(live))), live: true };
     }
     const found = await RpcApi.ListClaudeCommandsCommand(TabRpcClient, { cwd }).catch(() => null);
     return { commands: mergeCommands(BUILTIN_COMMANDS, found ?? []), live: false };

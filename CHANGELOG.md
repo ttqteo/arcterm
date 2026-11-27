@@ -84,6 +84,7 @@ and a picture given to a line that is not big.
   longer counts the working agent's own messages.
 - A judge reply a pair kept from the working agent when it paused now shows in that agent's Chat, under the reply it
   answers, marked not sent; every judge card has Mark unread from here, which puts the ⚖ count back up.
+- The `/` menu in Chat offers `/btw` again: typing `/b` lists it, and Tab puts it in the box for your side question.
 
 ## 1.12.0 — 2026-11-27
 
