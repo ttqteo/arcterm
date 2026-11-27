@@ -307,5 +307,30 @@
   "",
   "",
   "                                                                                                                                  ✻ Waiting for API response · will retry in 2m 40s · check your network"
+ ],
+ "safeguardsFallback": [
+  "  Khuyến nghị của tôi: **Route A** — nó là phép kiểm khoa học sạch hơn và trả lời thẳng câu độ vững; nếu ngay cả GEPA với",
+  "  trace giàu vẫn không vượt direct trên cmdinj thì null bền trên chính slice dễ nhất, đó là kết quả mạnh.",
+  "",
+  "  Em chọn Route A (GEPA đi vòng qua tool chết, thuần prompt) hay Route B (sửa tool reachability cmdinj trước rồi mới GEPA)?",
+  "  --- end of the reply ---",
+  "",
+  "● Opus 5.5's safeguards stopped the response above · continuing once with that noted",
+  "",
+  "● Opus 5.5's safeguards flagged this session. You may be seeing this for the first time: Opus 5.5 is more capable and has",
+  "  stronger safeguards as a result, which can sometimes flag non-cybersecurity work. We're improving these safeguards to",
+  "  reduce the amount of incorrectly flagged messages. Opus 4.8 is answering instead, or you can edit and retry with Opus 5.5.",
+  "  Send feedback with /feedback or learn more: https://support.claude.com/en/articles/8106465",
+  "",
+  "  Details: `[cyber]`",
+  "  ⎿  Tip: change model switching in /config",
+  "",
+  "* Tomfoolering… (11s · thinking)",
+  "",
+  "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+  "❯ ",
+  "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+  "  ⚠ switched to Opus 4.8 after a flagged message · /model",
+  "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 3 agents"
  ]
 }

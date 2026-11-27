@@ -9,7 +9,7 @@
 
 import type { AgentEntry } from "./agentsviewmodel";
 import { sentText } from "./chattakeback";
-import { tuiDialog, tuiPromptUp, tuiScreenTail, type TuiDialog } from "./tuiscreen";
+import { tuiDialog, tuiPromptUp, tuiSafeguardsGoesOn, tuiScreenTail, type TuiDialog } from "./tuiscreen";
 
 export type ScreenCard = { kind: "dialog"; dialog: TuiDialog } | { kind: "terminal"; rows: string[] };
 
@@ -24,7 +24,9 @@ export function screenWatched(agent: { sleeping?: unknown }, hasPermissionHead: 
 /** Pure: the card one read of the screen calls for. A dialog draws in any state. The foot of the screen draws only while
  *  the agent waits on the person (asking: Claude Code reported itself blocked; waiting: a Notification nudge) and its
  *  mode line is covered: a mode line in view, whatever mode it names (tuiPromptUp), means the prompt is up, and nothing
- *  on screen asks. null with no screen. */
+ *  on screen asks. Nor while the last message there is the safeguards' notice that Claude Code goes on by itself
+ *  (tuiSafeguardsGoesOn): a judge read asking all through 2.1.332's retry and fallback, and the card showed its relayed
+ *  reply as a wait. null with no screen. */
 export function screenCardOf(lines: string[] | null, state: string | undefined): ScreenCard | null {
     if (lines == null) {
         return null;
@@ -33,7 +35,7 @@ export function screenCardOf(lines: string[] | null, state: string | undefined):
     if (dialog != null) {
         return { kind: "dialog", dialog };
     }
-    if ((state !== "asking" && state !== "waiting") || tuiPromptUp(lines)) {
+    if ((state !== "asking" && state !== "waiting") || tuiPromptUp(lines) || tuiSafeguardsGoesOn(lines)) {
         return null;
     }
     const rows = tuiScreenTail(lines);

@@ -210,12 +210,52 @@ func idleWhileDialogOpen(ev *wps.WaveEvent) bool {
 	return len(agentperm.GlobalRegistry.Snapshot(data.ORef)) > 0
 }
 
+// waitStatusLogLine is the log line for a report that puts an agent in a state that waits on the person (waiting, asking)
+// from another state, naming the hook and notification type behind it; "" for any other report. Chat draws its "Waiting
+// on you in the terminal" card on that state, and a judge read asking all through Claude Code 2.1.332's safeguards retry
+// while it worked (2026-11-27): no log said which report put it there.
+func waitStatusLogLine(prev string, data baseds.AgentStatusData) string {
+	if data.State != baseds.AgentState_Waiting && data.State != baseds.AgentState_Asking {
+		return ""
+	}
+	if prev == data.State {
+		return ""
+	}
+	detail := data.Detail
+	if runes := []rune(detail); len(runes) > 80 {
+		detail = string(runes[:80]) + "…"
+	}
+	return fmt.Sprintf("agent status: %s now %s (was %q) from hook %q notification %q agent %q detail %q",
+		data.ORef, data.State, prev, data.Hook, data.NotificationType, data.Agent, detail)
+}
+
+// logWaitStatus logs waitStatusLogLine for a report about to be published, against the state its scope retains.
+func logWaitStatus(ev *wps.WaveEvent) {
+	var data baseds.AgentStatusData
+	if utilfn.ReUnmarshal(&data, ev.Data) != nil {
+		return
+	}
+	prev := ""
+	for _, scope := range ev.Scopes {
+		for _, last := range wps.Broker.ReadEventHistory(wps.Event_AgentStatus, scope, 1) {
+			var was baseds.AgentStatusData
+			if utilfn.ReUnmarshal(&was, last.Data) == nil {
+				prev = was.State
+			}
+		}
+	}
+	if line := waitStatusLogLine(prev, data); line != "" {
+		log.Println(line)
+	}
+}
+
 // publishEvent is EventPublishCommand past its caller check, which a test cannot satisfy.
 func publishEvent(ctx context.Context, data wps.WaveEvent) {
 	if data.Event == wps.Event_AgentStatus && (staleAgentStatus(&data) || outOfTurnStatus(&data) || idleWhileDialogOpen(&data)) {
 		return
 	}
 	if data.Event == wps.Event_AgentStatus {
+		logWaitStatus(&data)
 		PiTitleProviderInstance.NoteEvent(&data)
 		retireAskOnResume(&data)
 		notePermissionStatus(&data)
