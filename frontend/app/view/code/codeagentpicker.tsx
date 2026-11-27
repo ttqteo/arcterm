@@ -51,7 +51,7 @@ export function AgentPicker({
                         className="flex w-full cursor-pointer items-center justify-between rounded-[6px] px-2 py-1 text-left text-[11.5px] text-secondary hover:bg-accent/10 hover:text-primary disabled:cursor-default disabled:opacity-50"
                     >
                         <span className="min-w-0 truncate">{t.name}</span>
-                        <span className="flex-none pl-2 font-mono text-[10.5px] text-muted">{t.state}</span>
+                        <span className="flex-none pl-2 text-[10.5px] text-muted">{t.state}</span>
                     </button>
                 );
             })}

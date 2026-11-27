@@ -361,7 +361,7 @@ function ChunkSelect({
             >
                 {current != null ? (
                     <>
-                        <span className="flex-none font-mono text-[11px] text-muted">{current.n}</span>
+                        <span className="flex-none text-[11px] tabular-nums text-muted">{current.n}</span>
                         <span className="min-w-0 truncate">{current.label}</span>
                     </>
                 ) : value != null ? (
@@ -523,7 +523,7 @@ function ChunkListBody({
                         i === cur ? "bg-surface-selected" : "hover:bg-surface-hover"
                     )}
                 >
-                    <span className="w-[18px] flex-none text-right font-mono text-[11px] text-muted">{o.n}</span>
+                    <span className="w-[18px] flex-none text-right text-[11px] tabular-nums text-muted">{o.n}</span>
                     <span className="min-w-0 flex-1 truncate">{o.label}</span>
                     {o.mine ? <span className="flex-none text-[11px] text-muted">· this agent's</span> : null}
                     {o.label === value ? (
