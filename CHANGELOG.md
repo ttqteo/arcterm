@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
+  as in the pair's own conversation, so you can jump to them.
 - Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
   again, and stays up while you are still on the agent.
 - `wsh jobslot forget <command>` drops the largest RAM peak measured for a command in the current project, so one
