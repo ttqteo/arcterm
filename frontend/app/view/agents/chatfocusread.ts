@@ -265,3 +265,76 @@ export function focusReadEscapeTarget(
     }
     return focusId != null && focusId !== "" && onIds.includes(focusId) && shown(focusId) ? focusId : null;
 }
+
+// The wheel while focus read is on: one scroll (a notch of a mouse wheel, a swipe on a trackpad) steps the lit group one
+// block, as J / K do, instead of scrolling freely. A trackpad swipe sends dozens of wheel events and then its inertia
+// sends more: they are one gesture until the wheel goes quiet for WHEEL_GAP_MS, and a gesture steps once. Inside a
+// gesture a fresh push re-arms it (a wheel event much stronger than the one before, which inertia never sends, or one the
+// other way), so a mouse wheel spun on keeps stepping and a swipe back steps back at once.
+
+/** The wheel's travel, in px, that makes a gesture step. */
+export const WHEEL_STEP_PX = 24;
+/** The quiet, in ms, that ends a wheel gesture. */
+export const WHEEL_GAP_MS = 180;
+/** A wheel event this many times stronger than the one before is a fresh push that re-arms the gesture … */
+export const WHEEL_REARM_RATIO = 2.5;
+/** … when it moves at least this many px; inertia's tail and a trackpad's jitter stay under it. */
+export const WHEEL_REARM_MIN = 12;
+
+/** One wheel gesture's state. `fired`: it has stepped; `pass`: it could not step (the lit group at that end), so the
+ *  scroller scrolls freely for the rest of it, down to the chat box's tail at the bottom of Chat. */
+export interface WheelGesture {
+    last: number;
+    acc: number;
+    prev: number;
+    fired: boolean;
+    pass: boolean;
+}
+
+export const WHEEL_IDLE: WheelGesture = { last: -Infinity, acc: 0, prev: 0, fired: false, pass: false };
+
+/** A wheel event's vertical travel in px: line and page deltas (a mouse on some systems) turned into px. */
+export function wheelDeltaPx(deltaY: number, deltaMode: number, pageHeight: number): number {
+    if (deltaMode === 1) {
+        return deltaY * 16;
+    }
+    if (deltaMode === 2) {
+        return deltaY * pageHeight;
+    }
+    return deltaY;
+}
+
+/** What one wheel event does: `step` the lit group 1 (on) or -1 (back), `hold` (the scroller stays put, the gesture
+ *  has stepped or has not travelled far enough yet), or `pass` (the browser scrolls). `dy` in px, `now` in ms. */
+export function wheelInput(
+    g: WheelGesture,
+    dy: number,
+    now: number
+): { g: WheelGesture; act: "step" | "hold" | "pass"; dir: 1 | -1 } {
+    const dir: 1 | -1 = dy < 0 ? -1 : 1;
+    const abs = Math.abs(dy);
+    let next: WheelGesture = { ...g, last: now, prev: abs };
+    const fresh = now - g.last > WHEEL_GAP_MS;
+    const turned =
+        !fresh && g.acc !== 0 && Math.sign(dy) !== 0 && Math.sign(dy) !== Math.sign(g.acc) && abs >= WHEEL_REARM_MIN;
+    const pushed = !fresh && g.fired && abs >= WHEEL_REARM_MIN && abs > g.prev * WHEEL_REARM_RATIO;
+    if (fresh || turned || pushed) {
+        next = { last: now, acc: 0, prev: abs, fired: false, pass: false };
+    }
+    if (next.pass) {
+        return { g: next, act: "pass", dir };
+    }
+    if (next.fired) {
+        return { g: next, act: "hold", dir };
+    }
+    next.acc += dy;
+    if (Math.abs(next.acc) < WHEEL_STEP_PX) {
+        return { g: next, act: "hold", dir };
+    }
+    return { g: { ...next, fired: true }, act: "step", dir: next.acc < 0 ? -1 : 1 };
+}
+
+/** The gesture after its step could not move (the lit group at that end): the rest of it scrolls freely. */
+export function wheelPass(g: WheelGesture): WheelGesture {
+    return { ...g, pass: true };
+}

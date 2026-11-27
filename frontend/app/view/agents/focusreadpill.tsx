@@ -73,8 +73,13 @@ export function FocusReadPill({
 // the previous and next group, then past a hairline the quote, each step with its key on its face so the keys need no tooltip. A click leaves the focus in the
 // scroller, so the keys go on from there.
 const FOCUS_STEPS = [
-    { key: "K", label: "Previous blocks (K or ↑)", Icon: ChevronUp, act: (r: FocusReader) => r.step(-1) },
-    { key: "J", label: "Next blocks (J, ↓ or Space)", Icon: ChevronDown, act: (r: FocusReader) => r.step(1) },
+    { key: "K", label: "Previous blocks (K, ↑ or scroll up)", Icon: ChevronUp, act: (r: FocusReader) => r.step(-1) },
+    {
+        key: "J",
+        label: "Next blocks (J, ↓, Space or scroll down)",
+        Icon: ChevronDown,
+        act: (r: FocusReader) => r.step(1),
+    },
     { key: "Q", label: "Quote the lit blocks into the box (Q)", Icon: Quote, act: (r: FocusReader) => r.quote?.() },
 ] as const;
 

@@ -32,7 +32,14 @@ import {
     tableText,
     tickTop,
     TOP_ABOVE,
+    WHEEL_GAP_MS,
+    WHEEL_IDLE,
+    WHEEL_STEP_PX,
+    wheelDeltaPx,
+    wheelInput,
+    wheelPass,
     withFocusRead,
+    type WheelGesture,
 } from "./chatfocusread";
 
 // three blocks with 20px gaps: 0-100, 120-160, 180-600
@@ -399,5 +406,89 @@ describe("focusReadEscapeTarget", () => {
         let asked = false;
         focusReadEscapeTarget(null, "a1", [], () => ((asked = true), true));
         expect(asked).toBe(false);
+    });
+});
+
+// feeds wheel events [dy, ms] through one gesture state and returns what each did
+function wheel(events: [number, number][], start: WheelGesture = WHEEL_IDLE): string[] {
+    let g = start;
+    return events.map(([dy, t]) => {
+        const r = wheelInput(g, dy, t);
+        g = r.g;
+        return r.act === "step" ? `step${r.dir}` : r.act;
+    });
+}
+
+describe("wheelInput", () => {
+    it("steps once a gesture has travelled WHEEL_STEP_PX, the way it went", () => {
+        expect(
+            wheel([
+                [10, 0],
+                [10, 16],
+                [10, 32],
+            ])
+        ).toEqual(["hold", "hold", "step1"]);
+        expect(wheel([[-30, 0]])).toEqual(["step-1"]);
+    });
+    it("steps once for a whole trackpad swipe and its inertia", () => {
+        const swipe: [number, number][] = [4, 12, 30, 40, 35, 28, 20, 14, 9, 6, 4, 2, 1].map((dy, i) => [dy, i * 16]);
+        expect(wheel(swipe).filter((a) => a.startsWith("step"))).toEqual(["step1"]);
+    });
+    it("starts a new gesture after WHEEL_GAP_MS of quiet", () => {
+        expect(
+            wheel([
+                [40, 0],
+                [40, WHEEL_GAP_MS + 1],
+            ])
+        ).toEqual(["step1", "step1"]);
+        expect(
+            wheel([
+                [40, 0],
+                [40, WHEEL_GAP_MS - 1],
+            ])
+        ).toEqual(["step1", "hold"]);
+    });
+    it("re-arms on a fresh push inside a gesture, so a wheel spun on keeps stepping", () => {
+        expect(
+            wheel([
+                [100, 0],
+                [3, 16],
+                [100, 32],
+            ])
+        ).toEqual(["step1", "hold", "step1"]);
+    });
+    it("re-arms when the wheel turns the other way", () => {
+        expect(
+            wheel([
+                [40, 0],
+                [20, 16],
+                [-30, 32],
+            ])
+        ).toEqual(["step1", "hold", "step-1"]);
+    });
+    it("lets a gesture that could not step scroll freely to its end", () => {
+        const first = wheelInput(WHEEL_IDLE, 40, 0);
+        expect(first.act).toBe("step");
+        expect(
+            wheel(
+                [
+                    [20, 16],
+                    [10, 32],
+                ],
+                wheelPass(first.g)
+            )
+        ).toEqual(["pass", "pass"]);
+        expect(wheel([[40, 16 + WHEEL_GAP_MS]], wheelPass(first.g))).toEqual(["step1"]);
+    });
+    it("needs WHEEL_STEP_PX for one step", () => {
+        expect(wheel([[WHEEL_STEP_PX - 1, 0]])).toEqual(["hold"]);
+    });
+});
+
+describe("wheelDeltaPx", () => {
+    it("turns line and page deltas into px", () => {
+        expect(wheelDeltaPx(3, 0, 500)).toBe(3);
+        expect(wheelDeltaPx(3, 1, 500)).toBe(48);
+        expect(wheelDeltaPx(-1, 2, 500)).toBe(-500);
     });
 });

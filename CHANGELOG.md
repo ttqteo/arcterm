@@ -64,6 +64,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- With Focus read on, scrolling steps the lit blocks like J and K: one notch of the mouse wheel or one trackpad swipe
+  moves them one block, in Chat and in a markdown Preview, so you no longer reach for the step buttons. Past the last
+  block the wheel scrolls as usual, and dragging the scrollbar stays free.
 - One letter after `@` picks a kind: `@a` lists agents, `@r` runs, `@c` councils, `@s` conversations, `@e` initiatives
   and `@b` boards, ahead of the files.
 - The folded Agent tree shows splits: the peek card frames a split's agents and its board together, and the strip runs
