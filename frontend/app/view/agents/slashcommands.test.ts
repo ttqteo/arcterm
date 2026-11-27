@@ -11,6 +11,7 @@ import {
     slashGroups,
     slashMatches,
     slashQueryAt,
+    withBtw,
     type SlashCommand,
 } from "./slashcommands";
 
@@ -50,7 +51,7 @@ describe("slashMatches", () => {
     });
     it("caps at a limit when one is passed", () => {
         expect(slashMatches("", all, 3)).toHaveLength(3);
-        expect(slashMatches("", all, 3).map((c) => c.name)).toEqual(["recount", "add-dir", "clear"]);
+        expect(slashMatches("", all, 3).map((c) => c.name)).toEqual(["recount", "add-dir", "btw"]);
     });
     it("lists every match when no limit is passed", () => {
         expect(slashMatches("", all)).toHaveLength(all.length);
@@ -159,6 +160,21 @@ describe("fromLive", () => {
         const live = fromLive(BUILTIN_COMMANDS.map((c) => ({ name: c.name, source: "builtin" })));
         expect(copied.length).toBeGreaterThan(0);
         expect(live.filter((c) => c.tui).map((c) => c.name)).toEqual(copied);
+    });
+});
+
+describe("withBtw", () => {
+    it("puts /btw first when the live list lacks it, as an inserting built-in", () => {
+        const out = withBtw(fromLive([{ name: "compact", source: "builtin" }]));
+        expect(out.map((c) => [c.name, c.source, c.tui === true])).toEqual([
+            ["btw", "builtin", false],
+            ["compact", "builtin", false],
+        ]);
+        expect(pickAction(out[0], "pick")).toBe("insert");
+    });
+    it("leaves a list that has it alone", () => {
+        const list = fromLive([{ name: "btw", description: "Side question", source: "builtin" }]);
+        expect(withBtw(list)).toBe(list);
     });
 });
 
