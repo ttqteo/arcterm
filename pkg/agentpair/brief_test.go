@@ -131,6 +131,22 @@ func TestJudgeBriefAsksForASummaryAtNoNewPoints(t *testing.T) {
 	}
 }
 
+// a different direction the judge sees is raised as a new point for the person to pick, not pushed on the agent, and raised once
+func TestJudgeBriefRaisesAnotherDirectionForThePerson(t *testing.T) {
+	got := JudgeBrief(JudgeBriefInput{WorkerName: "w", WorkerTab: "t"})
+	for _, want := range []string{
+		"`new: another direction: ",
+		"not a flaw in this one",
+		"do not steer the agent onto it",
+		"the person picks",
+		"do not raise it again",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief does not hold %q:\n%s", want, got)
+		}
+	}
+}
+
 // the example fence of the brief is a block arcterm reads, and it reads it the way the brief says
 func TestJudgeBriefExampleFenceParses(t *testing.T) {
 	brief := JudgeBrief(JudgeBriefInput{WorkerName: "w", WorkerTab: "t"})
@@ -211,6 +227,23 @@ func TestWorkerBriefHoldsWhatTheSpecSays(t *testing.T) {
 	}
 	if none := WorkerBrief(nil); !strings.Contains(none, "paired you with a judge.") {
 		t.Errorf("no names: %s", none)
+	}
+}
+
+// another direction a judge raises becomes an A item with a keep and a switch chip: the agent neither takes nor drops it
+// itself, and the dropped one stays on the list as agreed
+func TestWorkerBriefPutsAnotherDirectionToThePerson(t *testing.T) {
+	got := WorkerBrief([]string{"j"})
+	for _, want := range []string{
+		"another direction",
+		"[Keep <yours> | Switch to <theirs>]",
+		"do not switch on your own",
+		"nor drop it on your own",
+		"a D item that names the direction dropped and why",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the worker brief does not hold %q:\n%s", want, got)
+		}
 	}
 }
 
