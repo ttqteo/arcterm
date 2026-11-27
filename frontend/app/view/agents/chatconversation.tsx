@@ -171,6 +171,7 @@ import { placePairLists } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
 import { judgeNameOf, pairMarks } from "./pairmark";
 import { canPair } from "./pairmodel";
+import { quoteLine } from "./pairpanemodel";
 import { usePairOf } from "./pairstore";
 import { pinnedLabel } from "./pinnedlabel";
 import { PinnedPromptBar, scrollParent, usePinnedPrompt } from "./pinnedpromptbar";
@@ -1493,15 +1494,29 @@ export function ChatConversation({
     // answered a brainstorm question draws in its place, nor a run-ended message, which draws nothing, nor a message of only
     // pictures or files, which carries it only when it says something: pinnedLabel), which the bar shows for the pinned index
     // at the end of the conversation the band hides: the newest reply gets the room, and its prompt is just above it
+    // In a pair's working agent the judges' replies pin and list too, as the pair's own conversation does (pairpane.tsx):
+    // each relayed judge card (chatpairrelay.tsx ReplyCard) and each withheld one carries data-user-prompt, in the order
+    // drawn here (an item's row, then the withheld replies after it), and the list reads "Judge & you" with who wrote each
     const pinned = usePinnedPrompt(rootRef, true);
-    const prompts = visible.flatMap((item) => {
+    const promptEntries = visible.flatMap((item): { text: string; tag: string }[] => {
+        const after = (marks.withheld.get(item.key) ?? []).map((r) => ({
+            text: quoteLine(r.message.text, 200),
+            tag: "Judge",
+        }));
+        if (item.kind === "sent" && item.relay?.kind === "relay") {
+            const judged = item.relay.messages.filter((m) => m.from === "judge" && m.text !== "");
+            return [...judged.map((m) => ({ text: quoteLine(m.text, 200), tag: "Judge" })), ...after];
+        }
         if (item.kind !== "you" || "command" in item || answers.has(item.key) || endedMessages.has(item.key)) {
-            return [];
+            return after;
         }
         // a question forwarded from a board pins by your words, as its bubble shows them (not the marker line)
         const label = pinnedLabel(wordsOf(item.text));
-        return label != null ? [label] : [];
+        return [...(label != null ? [{ text: label, tag: "You" }] : []), ...after];
     });
+    const prompts = promptEntries.map((e) => e.text);
+    const judgesPinned = promptEntries.some((e) => e.tag === "Judge");
+    const promptTags = judgesPinned ? promptEntries.map((e) => e.tag) : undefined;
     // the scroll before "Show earlier" drew items in front, and the item that was first then
     const heightBeforeGrow = useRef<{ top: number; height: number; first: string | undefined } | null>(null);
     const placedFor = useRef<string | undefined>(undefined); // the placeId whose kept place was looked up
@@ -2326,6 +2341,9 @@ export function ChatConversation({
                 index={pinned}
                 text={prompts[pinned]}
                 prompts={prompts}
+                tags={promptTags}
+                menuTitle={judgesPinned ? "Judge & you" : undefined}
+                itemWord={judgesPinned ? "message" : undefined}
                 bg="bg-background"
                 className="-mb-4"
             />

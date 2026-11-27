@@ -184,6 +184,8 @@ function ReplyCard({
             data-chat-relay-msg={msg.from}
             aria-label={`Reply from the ${role} ${shown}`}
             data-chat-relay-withheld={withheld ? "" : undefined}
+            // a judge's reply pins and lists in the working agent's Chat beside your prompts (chatconversation.tsx)
+            data-user-prompt={msg.from === "judge" && msg.text !== "" ? "" : undefined}
             className="group/relay flex w-[88%] min-w-0 flex-col gap-[10px] rounded-[12px] border border-edge-mid px-[14px] pb-[14px] pt-[10px]"
         >
             <div ref={headRef} className="flex min-w-0 items-center gap-2 text-[12.5px]">

@@ -24,6 +24,11 @@ Older parts: [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) · [part
 
 ## 2026-11-28
 
+- [ ] (arcterm) **Worker Chat: judge replies in the jump list, and Mark unread from here.** In a paired worker's Chat,
+  open the pinned bar's list (its counter): it reads "Judge & you" and holds every judge card (relayed and not-sent) in
+  order, each picked one scrolled to. Hover a worker reply: the row under it (Copy, Fork, ⚖) has a mail icon, Mark unread
+  from here; pressed, the worker's badge in the tree shows that turn and every later one, and scrolling does not clear it
+  until you leave the agent and come back. (3bd539206 and the jump-list commit)
 - [ ] (arcterm) **Chat box: command badge and /btw in the / menu.** Type `/b`: `/btw` is in the list. Type `/cont`, Tab:
   the box shows a `context` badge (slash icon, accent) then the caret; type a space after a typed-out `/context` and it
   becomes the badge too, while `/nope ` and a `/context` later in the text stay text. Backspace by the badge selects it,
