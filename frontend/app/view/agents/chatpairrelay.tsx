@@ -12,7 +12,7 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { openOrPeek } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
-import { ArrowLeftRight, ArrowUpRight, ChevronRight, CornerDownRight, Hammer, Scale } from "lucide-react";
+import { ArrowLeftRight, ArrowUpRight, ChevronRight, CornerDownRight, Hammer, MailOpen, Scale } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { AgentsViewModel } from "./agents";
@@ -21,8 +21,10 @@ import { StepsPart } from "./chatsteplistview";
 import { CodeBlock } from "./codeblock";
 import { CouncilText } from "./councilchat";
 import { MarkdownMessage } from "./markdownmessage";
+import type { WithheldReply } from "./pairmark";
 import {
     briefJudges,
+    clockOf,
     liveBriefJudges,
     liveSenderName,
     relayPartKey,
@@ -30,7 +32,7 @@ import {
     type PairRelay,
     type RelayMessage,
 } from "./pairrelay";
-import { markRelaySeen, usePairOf } from "./pairstore";
+import { markPairSeenThrough, markPairUnreadFrom, markRelaySeen, markRelayUnread, usePairOf } from "./pairstore";
 
 const NO_AGENTS = atom<{ id: string; name: string }[]>([]);
 
@@ -93,7 +95,7 @@ export function PairRelayView({
                         msg={msg}
                         partKey={relayPartKey(itemKey, n)}
                         tabId={relaySenderTab(pair, msg)}
-                        pairId={pair?.id ?? null}
+                        read={relayRead(pair?.id ?? null, relaySenderTab(pair, msg), msg)}
                         model={model}
                         proseClass={proseClass}
                     />
@@ -153,19 +155,23 @@ function ReplyCard({
     tabId,
     model,
     proseClass,
-    pairId = null,
+    read = null,
+    withheld = false,
 }: {
     msg: RelayMessage;
     partKey: string;
     tabId: string | null;
     model?: AgentsViewModel;
     proseClass: string;
-    pairId?: string | null; // the live pair a judge's reply was relayed in: on screen, it counts as read there
+    // a judge's reply of a live pair: on screen it counts as read there, and Mark unread counts it new again
+    read?: PairRead | null;
+    // a reply the pair kept from the working agent: drawn from the pair, it says so and has no relayed text to show
+    withheld?: boolean;
 }) {
     const [raw, toggleRaw] = useFold();
     const shown = liveSenderName(msg.name, tabId, useRoster(model));
     const headRef = useRef<HTMLDivElement>(null);
-    useRelaySeen(headRef, msg.from === "judge" ? pairId : null, tabId, msg);
+    useSeenOnScreen(headRef, read);
     const role = msg.from === "judge" ? "judge" : "working agent";
     const Icon = msg.from === "judge" ? Scale : Hammer;
     const name = (
@@ -177,7 +183,8 @@ function ReplyCard({
         <section
             data-chat-relay-msg={msg.from}
             aria-label={`Reply from the ${role} ${shown}`}
-            className="flex w-[88%] min-w-0 flex-col gap-[10px] rounded-[12px] border border-edge-mid px-[14px] pb-[14px] pt-[10px]"
+            data-chat-relay-withheld={withheld ? "" : undefined}
+            className="group/relay flex w-[88%] min-w-0 flex-col gap-[10px] rounded-[12px] border border-edge-mid px-[14px] pb-[14px] pt-[10px]"
         >
             <div ref={headRef} className="flex min-w-0 items-center gap-2 text-[12.5px]">
                 <span
@@ -208,10 +215,15 @@ function ReplyCard({
                 ) : (
                     name
                 )}
-                <span className="flex-none text-[11.5px] text-muted">{role} · replied</span>
-                {msg.time != null ? (
-                    <span className="ml-auto flex-none text-[11.5px] tabular-nums text-muted">{msg.time}</span>
-                ) : null}
+                <span className="flex-none text-[11.5px] text-muted">
+                    {role} · {withheld ? "not sent to the agent" : "replied"}
+                </span>
+                <span className="ml-auto flex flex-none items-center gap-2">
+                    {read != null ? <UnreadButton read={read} /> : null}
+                    {msg.time != null ? (
+                        <span className="text-[11.5px] tabular-nums text-muted">{msg.time}</span>
+                    ) : null}
+                </span>
             </div>
             {msg.quote != null ? <QuoteRow text={msg.quote} /> : null}
             {msg.text !== "" ? (
@@ -220,47 +232,71 @@ function ReplyCard({
                     <CouncilText text={msg.text} className={proseClass} refs commands />
                 </StepsPart>
             ) : null}
-            <div className="flex flex-col">
-                <button
-                    type="button"
-                    data-chat-relay-raw-toggle
-                    aria-expanded={raw}
-                    onClick={toggleRaw}
-                    className="flex cursor-pointer items-center gap-[4px] self-start rounded-[4px] border-0 bg-transparent p-0 text-[11.5px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                    <Chevron open={raw} />
-                    <span>Text as relayed</span>
-                </button>
-                <Reveal open={raw}>
-                    <div data-chat-relay-raw className="pt-[8px]">
-                        <CodeBlock code={msg.raw} lang="text" />
-                    </div>
-                </Reveal>
-            </div>
+            {withheld ? (
+                <div data-chat-relay-withheld-note className="text-[11.5px] leading-[1.45] text-muted">
+                    The pair paused on this reply, so arcterm kept it from the agent: a new turn would only restart the
+                    exchange.
+                </div>
+            ) : (
+                <div className="flex flex-col">
+                    <button
+                        type="button"
+                        data-chat-relay-raw-toggle
+                        aria-expanded={raw}
+                        onClick={toggleRaw}
+                        className="flex cursor-pointer items-center gap-[4px] self-start rounded-[4px] border-0 bg-transparent p-0 text-[11.5px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                        <Chevron open={raw} />
+                        <span>Text as relayed</span>
+                    </button>
+                    <Reveal open={raw}>
+                        <div data-chat-relay-raw className="pt-[8px]">
+                            <CodeBlock code={msg.raw} lang="text" />
+                        </div>
+                    </Reveal>
+                </div>
+            )}
         </section>
     );
 }
 
+/** What a judge reply in the working agent's Chat does to its pair's new-message count: `key` names it (the hook re-arms
+ *  when it changes), `seen` counts it read, `unread` counts it and everything after it new again. */
+export type PairRead = { key: string; seen: () => Promise<void> | void; unread: () => Promise<void> | void };
+
+// a relayed judge reply's read handle: none without its pair or its judge's tab
+function relayRead(pairId: string | null, judgeTab: string | null, msg: RelayMessage): PairRead | null {
+    if (msg.from !== "judge" || pairId == null || judgeTab == null) {
+        return null;
+    }
+    const { time, raw } = msg;
+    return {
+        key: `${pairId}:${judgeTab}:${time ?? ""}:${raw.length}`,
+        seen: () => markRelaySeen(pairId, judgeTab, time, raw),
+        unread: () => markRelayUnread(pairId, judgeTab, time, raw),
+    };
+}
+
 // A judge's reply in the working agent's Chat is read once its head comes on screen, with the window in front: the pair's
 // new-message count drops by it as the person scrolls. Another surface hides the Agent one (display: none), so its cards
-// never intersect there. Once is enough: the seen count only rises.
-function useRelaySeen(
-    ref: RefObject<HTMLElement | null>,
-    pairId: string | null,
-    judgeTab: string | null,
-    msg: RelayMessage
-): void {
-    const { time, raw } = msg;
+// never intersect there. Once is enough: the seen count only rises (Mark unread holds it down, pairstore.ts).
+function useSeenOnScreen(ref: RefObject<HTMLElement | null>, read: PairRead | null): void {
+    const latest = useRef(read);
+    latest.current = read;
+    const key = read?.key ?? null;
     useEffect(() => {
         const el = ref.current;
-        if (el == null || pairId == null || judgeTab == null || typeof IntersectionObserver === "undefined") {
+        if (el == null || key == null || typeof IntersectionObserver === "undefined") {
             return;
         }
         let onScreen = false;
         const mark = () => {
-            if (onScreen && document.visibilityState === "visible") {
+            const now = latest.current;
+            if (onScreen && document.visibilityState === "visible" && now != null) {
                 stop();
-                fireAndForget(() => markRelaySeen(pairId, judgeTab, time, raw));
+                fireAndForget(async () => {
+                    await now.seen();
+                });
             }
         };
         const observer = new IntersectionObserver((seen) => {
@@ -275,7 +311,76 @@ function useRelaySeen(
         observer.observe(el);
         document.addEventListener("visibilitychange", mark);
         return stop;
-    }, [ref, pairId, judgeTab, time, raw]);
+    }, [ref, key]);
+}
+
+// Mark unread: this reply and every later message of the pair count new again on the ⚖ line. Shown on the card's hover or
+// focus inside it, as the other quiet actions of a Chat card
+function UnreadButton({ read }: { read: PairRead }) {
+    return (
+        <button
+            type="button"
+            data-chat-relay-unread
+            title="Mark unread from here"
+            aria-label="Mark unread from here"
+            onClick={() =>
+                fireAndForget(async () => {
+                    await read.unread();
+                })
+            }
+            className={cn(
+                FOCUS_RING,
+                "flex h-[20px] w-[20px] cursor-pointer items-center justify-center rounded-[5px] border-0 bg-transparent p-0 text-muted",
+                "opacity-0 transition-opacity hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover/relay:opacity-100 motion-reduce:transition-none"
+            )}
+        >
+            <MailOpen size={13} strokeWidth={1.8} aria-hidden />
+        </button>
+    );
+}
+
+/** A judge reply the pair kept from the working agent, drawn in that agent's Chat under the reply it answers, as the
+ *  relayed ones are: on the right, inside the round's bar. `seenThrough` and `index` are its place in the pair's
+ *  messages (pairmark.ts WithheldReply). */
+export function WithheldReplyCard({
+    reply,
+    judgeName,
+    model,
+    proseClass,
+}: {
+    reply: WithheldReply;
+    judgeName: string;
+    model?: AgentsViewModel;
+    proseClass: string;
+}) {
+    const { pairId, message: m, index, seenThrough } = reply;
+    const msg: RelayMessage = {
+        from: "judge",
+        name: judgeName,
+        time: clockOf(m.ts),
+        quote: m.quote !== "" ? m.quote : null,
+        answers: null,
+        text: m.text,
+        raw: m.text,
+    };
+    const read: PairRead = {
+        key: `${pairId}:${m.id}`,
+        seen: () => markPairSeenThrough(pairId, seenThrough),
+        unread: () => markPairUnreadFrom(pairId, index),
+    };
+    return (
+        <div data-chat-relay="withheld" className="flex w-full flex-col items-end">
+            <ReplyCard
+                msg={msg}
+                partKey={`withheld:${pairId}:${m.id}`}
+                tabId={m.tab || null}
+                model={model}
+                proseClass={proseClass}
+                read={read}
+                withheld
+            />
+        </div>
+    );
 }
 
 // your own words the pair relayed: your bubble, saying where they went

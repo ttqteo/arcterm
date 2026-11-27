@@ -111,11 +111,18 @@ export type PairMarkLine = {
 /** The round whose bar an item carries, and whether that round has ended (a grey bar). */
 export type PairBar = { pairId: string; ended: boolean };
 
-/** What Chat draws for an agent's pairs, both keyed by Chat item key: the lines under an item (an item that started two
- *  rounds has two, the older round first) and the owner of an item's bar (the newer round where two cover the item). */
+/** A judge reply the pair kept from the working agent (a no-new-points or settled stop withheld it), as Chat draws it under
+ *  the agent's reply it answers: its pair, the message, its place among the pair's messages, and how many of them reading
+ *  it accounts for (it, everything before it, and the pause lines right after it, which it caused). */
+export type WithheldReply = { pairId: string; message: PairMessage; index: number; seenThrough: number };
+
+/** What Chat draws for an agent's pairs, all keyed by Chat item key: the lines under an item (an item that started two
+ *  rounds has two, the older round first), the owner of an item's bar (the newer round where two cover the item), and the
+ *  withheld judge replies under the item each answers, oldest first. */
 export type PairMarks = {
     lines: Map<string, PairMarkLine[]>;
     bars: Map<string, PairBar>;
+    withheld: Map<string, WithheldReply[]>;
 };
 
 /** The pairs this agent is the working agent of, by id, among the active ones and the project's history (which holds the
@@ -140,7 +147,7 @@ export function agentPairIds(
  *  found). Where bars overlap the newer pair (the later `createdts`) owns the item. A pair with no worker message, or whose
  *  first one is not found, marks nothing. */
 export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]): PairMarks {
-    const marks: PairMarks = { lines: new Map(), bars: new Map() };
+    const marks: PairMarks = { lines: new Map(), bars: new Map(), withheld: new Map() };
     if (pairs.length === 0 || items.length === 0) {
         return marks;
     }
@@ -202,6 +209,31 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
         for (let i = start; i <= end; i++) {
             owners[i] = { pairId: view.id, ended };
         }
+        // a withheld reply goes under the item of the worker message before it: it answers that one, and the agent never
+        // saw it, so nothing of the agent's comes after it in answer
+        let anchor = -1;
+        messages.forEach((m, n) => {
+            if (m.from === "worker") {
+                const text = m.text.trim();
+                anchor = text === "" ? -1 : indexOfReply(text);
+                return;
+            }
+            if (m.from !== "judge" || !m.withheld || anchor < 0) {
+                return;
+            }
+            let seenThrough = n + 1;
+            while (messages[seenThrough]?.from === "system") {
+                seenThrough++;
+            }
+            const key = items[anchor].key;
+            const under = marks.withheld.get(key);
+            const reply: WithheldReply = { pairId: view.id, message: m, index: n, seenThrough };
+            if (under != null) {
+                under.push(reply);
+            } else {
+                marks.withheld.set(key, [reply]);
+            }
+        });
     }
     // in the order of the conversation, as its rows are drawn
     owners.forEach((owner, i) => {
@@ -210,6 +242,12 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
         }
     });
     return marks;
+}
+
+/** Pure: the name a withheld reply's judge has in its pair, "Judge" when the pair names none for its tab. */
+export function judgeNameOf(pairs: readonly PairView[], reply: WithheldReply): string {
+    const view = pairs.find((p) => p.id === reply.pairId);
+    return view?.judges?.find((j) => j.tab === reply.message.tab)?.name || "Judge";
 }
 
 // ---- the line's words ----

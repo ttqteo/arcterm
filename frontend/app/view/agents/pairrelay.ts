@@ -156,6 +156,12 @@ export function relaySenderTab(pair: PairSides | null, msg: Pick<RelayMessage, "
     return named.length === 1 ? (named[0]?.tab ?? null) : null;
 }
 
+/** A time as a relay's head writes it: Go's "15:04", local. */
+export function clockOf(ts: number): string {
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 /** The name a sender shows under: its tab's name in the cockpit now, else the name the relay carried. A relay's names
  *  are fixed when it is sent, so one sent before its judge had a name keeps the project's; the live tab corrects it. */
 export function liveSenderName(

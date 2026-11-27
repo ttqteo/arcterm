@@ -5125,6 +5125,7 @@ declare global {
         to: string;
         held: PairHeld[];
         pause?: PairPause;
+        withheld?: boolean;
     };
 
     // wshrpc.PairPause
