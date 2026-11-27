@@ -742,7 +742,6 @@ function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: R
             scrollRef={scrollRef}
             onTitle={(keys) => `Focus read: on for this agent (${keys} or click to turn off)`}
             offTitle={(keys) => `Focus read: read this agent's Chat one block at a time (${keys})`}
-            quote
             className="right-3 top-10 @min-[912px]:right-[42px] @min-[912px]:top-2"
         />
     );

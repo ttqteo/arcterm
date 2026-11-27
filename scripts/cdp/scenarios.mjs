@@ -51044,10 +51044,10 @@ const chatBubbleFold = {
 // --- chat-focus-read: Focus read in Chat (chatfocusread.ts, chatfocusreadview.ts, chatfocusreadstore.ts). The toggle
 // beside Skim turns it on over a long reply: one block lit on the reading line, every other block dimmed to 32%, the
 // line's tick in the gutter, and the focus in the conversation. J steps the next block onto the line (the Agent tree's j
-// does not step agents there), Q puts the lit block in the box as a quote with the focus left in the conversation, a code
-// block quotes fenced and a table as a markdown table, J keeps stepping at the end of the conversation without pulling
-// the scroller off the bottom, and Alt+R turns it off again. While it is on, a column of buttons under the toggle steps
-// and quotes with its keys (K, J, Q) on their faces, the arrows step as J and K do, and the toggle is the agent's own.
+// does not step agents there), a wheel notch steps as J and K do, J lights a code block and a table whole, J keeps
+// stepping at the end of the conversation without pulling the scroller off the bottom, and Alt+R turns it off again.
+// While it is on, a column of buttons under the toggle steps with its keys (K, J) on their faces, the arrows step as J
+// and K do, and the toggle is the agent's own.
 
 const CFR_NAME = "focus read source";
 const CFR_QUESTION = "walk me through the release steps";
@@ -51152,8 +51152,6 @@ const chatFocusRead = {
         const A = ctx.tabs.main.tabId;
         const pane = `document.querySelector('[data-agent-chat="${A}"]')`;
         const scroller = `${pane}?.querySelector("[data-chat-scroller]")`;
-        const boxText = () =>
-            AC.agentPage(h, `const I = await mod("app/view/agents/chatinsert.ts"); return I.chatBoxText(${JSON.stringify(A)});`);
         const focusId = () => AC.agentPage(h, `return globalStore.get(agentsModel().focusIdAtom);`);
         // the blocks in order, which one is lit, where it sits against the reading line, and where the focus is
         const state = () =>
@@ -51201,7 +51199,12 @@ const chatFocusRead = {
         };
         const J = () => press("j", "KeyJ", 74);
         const K = () => press("k", "KeyK", 75);
-        const Q = () => press("q", "KeyQ", 81);
+        // one wheel notch over the conversation, as a mouse sends it; the nap outlasts a gesture (WHEEL_GAP_MS) and the glide
+        const wheel = async (deltaY) => {
+            const at = await h.ev(caCenter(scroller));
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(at.x), y: Math.round(at.y), deltaX: 0, deltaY });
+            await polishNap(700);
+        };
         const Down = () => press("ArrowDown", "ArrowDown", 40);
         const Up = () => press("ArrowUp", "ArrowUp", 38);
         const click = async (sel) => {
@@ -51249,8 +51252,8 @@ const chatFocusRead = {
             const stored1 = await h.ev(`localStorage.getItem("chat.focusRead")`);
             const other1 = await AC.agentPage(h, `const S = await mod("app/view/agents/chatfocusreadstore.ts"); return S.focusReadOn("some-other-agent");`);
             rec(
-                "1b. a column of buttons under the toggle reads K, J, Q; focus read is stored for this agent alone, and another agent has it off",
-                btn1?.visible === true && btn1.below && btn1.keys.join(",") === "K,J,Q" && stored1 === JSON.stringify([A]) && other1 === false,
+                "1b. a column of buttons under the toggle reads K, J; focus read is stored for this agent alone, and another agent has it off",
+                btn1?.visible === true && btn1.below && btn1.keys.join(",") === "K,J" && stored1 === JSON.stringify([A]) && other1 === false,
                 { btn1, stored1, other1 }
             );
 
@@ -51293,46 +51296,34 @@ const chatFocusRead = {
                 { s2d, s2u, s2bj, s2bk }
             );
 
-            // 3. Q puts the lit block in the box as a quote, the caret's fresh line under it, and the focus stays in Chat
-            const before3 = await boxText();
-            await Q();
-            const text3 = await boxText();
-            const s3 = await state();
-            await h.shot("cdp-shots/chat-focus-read-3-quote.png");
+            // 3. a wheel notch down slides the lit group one block on, like J, and puts it on the line; one up slides it back
+            const s3a = await state();
+            await wheel(100);
+            const s3d = await state();
+            await wheel(-100);
+            const s3u = await state();
             rec(
-                "3. Q puts the lit block in the chat box as a `> ` quote with a blank line under it, and the focus stays in the conversation",
-                before3 === "" && typeof s2?.litText === "string" && text3 === `> ${s2.litText.trim()}\n\n` && s3?.focusIn === true,
-                { before3, litText: s2?.litText, text3, focusIn: s3?.focusIn }
+                "3. one wheel notch down lights the next block on the line, one up the block before, as J and K do",
+                s3a != null && s3d?.lit === s3a.lit + 1 && onLine(s3d) && s3u?.lit === s3a.lit && onLine(s3u),
+                { s3a, s3d, s3u }
             );
 
-            // 4. a code block quotes fenced, with its language, under the first quote
+            // 4. J steps on to a code block, lit whole on the line
             let s4 = await state();
             for (let i = 0; i < 15 && s4 != null && !s4.litCode; i++) {
                 await J();
                 s4 = await state();
             }
-            await Q();
-            const text4 = await boxText();
             await h.shot("cdp-shots/chat-focus-read-4-code.png");
-            rec(
-                "4. stepping on to the code block and pressing Q adds it as a fenced quote, its language kept, under the first quote",
-                s4?.litCode === true && onLine(s4) && text4 === `${text3}> \`\`\`sh\n> task tauri:build BUMP=auto\n> ls releases/\n> \`\`\`\n\n`,
-                { s4, text4 }
-            );
+            rec("4. J steps on to the code block and lights it whole on the line", s4?.litCode === true && onLine(s4), { s4 });
 
-            // 5. a table quotes as a markdown table rebuilt from its cells
+            // 5. and on to a table, lit whole
             let s5 = await state();
             for (let i = 0; i < 15 && s5 != null && !s5.litTable; i++) {
                 await J();
                 s5 = await state();
             }
-            await Q();
-            const text5 = await boxText();
-            rec(
-                "5. Q on the table adds it as a markdown table rebuilt from its cells",
-                s5?.litTable === true && text5 === `${text4}> | Step | Who |\n> | --- | --- |\n> | Build | you |\n> | Install | the person |\n\n`,
-                { s5, text5 }
-            );
+            rec("5. J steps on to the table and lights it whole", s5?.litTable === true, { s5 });
 
             // 6. at the end of the conversation J keeps stepping through the last blocks, which stay below the line, and the
             // scroller stays at its end; K steps back
@@ -51351,7 +51342,7 @@ const chatFocusRead = {
             );
 
             // 6c. the size button lights two blocks at a time: two lit from the line, the one before and after the pair at
-            // half strength; K slides the pair back one block, Q quotes the pair as one quote; four more clicks (×3, ×4, ×5) go round to ×1
+            // half strength; K slides the pair back one block; four more clicks (×3, ×4, ×5) go round to ×1
             const sizeBtn = `${pane}?.querySelector("[data-chat-focus-read-size]")`;
             await click(sizeBtn);
             const s6c = await state();
@@ -51359,10 +51350,6 @@ const chatFocusRead = {
             await h.shot("cdp-shots/chat-focus-read-6c-two.png");
             await K();
             const s6k = await state();
-            const before6q = await boxText();
-            await Q();
-            const text6q = await boxText();
-            const quoted6 = (s6k?.litTexts ?? []).map((t) => t.trim()).join("\n\n").split("\n").map((l) => (l === "" ? ">" : "> " + l)).join("\n");
             await click(sizeBtn);
             await click(sizeBtn);
             await click(sizeBtn);
@@ -51372,13 +51359,12 @@ const chatFocusRead = {
             const size6end = await h.ev(`${sizeBtn}?.getAttribute("data-chat-focus-read-size")`);
             const s6end = await state();
             rec(
-                "6c. ×2 lights the block on the line and the one after it, with the block before and after the pair at 0.5; K slides the pair back one block; Q quotes the pair as one quote; the button goes round ×3, ×4, ×5 (five lit, or as many as are left) back to ×1",
+                "6c. ×2 lights the block on the line and the one after it, with the block before and after the pair at 0.5; K slides the pair back one block; the button goes round ×3, ×4, ×5 (five lit, or as many as are left) back to ×1",
                 size6c === "2" && s6c?.litCount === 2 && s6c.near.join(",") === [s6c.lit - 1, s6c.lit + 2].filter((i) => i >= 0 && i < s6c.count).join(",") &&
                     s6k?.lit === s6c.lit - 1 && s6k.litCount === 2 &&
-                    text6q === `${before6q.replace(/\s+$/, "")}\n\n${quoted6}\n\n` &&
                     size5 === "5" && s6five?.litCount === Math.min(5, s6five.count - s6five.lit) &&
                     size6end === "1" && s6end?.litCount === 1,
-                { size6c, s6c, s6k, text6q, quoted6, size5, s6five, size6end, litEnd: s6end?.litCount }
+                { size6c, s6c, s6k, size5, s6five, size6end, litEnd: s6end?.litCount }
             );
 
             // 6d. picking the agent's row in the tree puts the focus in its conversation, so K steps at once, no click there

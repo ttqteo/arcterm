@@ -614,8 +614,7 @@ export function MdDoc({
                 )}
             />
             {/* Focus read, one switch for every markdown Preview (chatfocusreadstore.ts): the pill in the top of the
-                rail's lane, and the reading line's tick in the gutter, placed by useFocusRead. No Q: a document has no
-                chat box to quote into. */}
+                rail's lane, and the reading line's tick in the gutter, placed by useFocusRead. */}
             <FocusReadPill
                 readerId={readerId}
                 on={focusRead}
@@ -623,7 +622,6 @@ export function MdDoc({
                 scrollRef={scrollRef}
                 onTitle={(keys) => `Focus read: on for every markdown file (${keys} or click to turn off)`}
                 offTitle={(keys) => `Focus read: read this document one block at a time (${keys})`}
-                quote={false}
                 className="right-2.5 top-2"
             />
             {focusRead ? (

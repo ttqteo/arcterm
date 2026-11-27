@@ -3,8 +3,8 @@
 //
 // Focus read in Chat, the pure half (docs/superpowers/specs/2026-11-17-chat-focus-read-design.md): a reading line (a third
 // of the way down the conversation's scroller to start; the reader drags its tick higher or lower) lights the block it crosses and dims the rest. This file holds the
-// geometry, which block is on the line, where J/K step to and where a stopped scroll settles, and the markdown Q quotes
-// a code block or a table as. The DOM side, which finds the blocks and marks them, is chatfocusreadview.ts; the toggle and
+// geometry, which block is on the line, where J/K step to and where a stopped scroll settles, and what a wheel gesture
+// does. The DOM side, which finds the blocks and marks them, is chatfocusreadview.ts; the toggle and
 // the per-agent registry are chatfocusreadstore.ts.
 
 /** A block's place in the scroller's content, in px from the content's top (scrollTop's coordinates). */
@@ -203,28 +203,6 @@ export function settleTo(
     const top = scrollTopFor(spans[index], line, maxScroll(scrollHeight, clientHeight));
     const off = Math.abs(top - scrollTop);
     return off <= 1 || off > SETTLE_MAX ? null : { index, top };
-}
-
-/** A code block as Q quotes it: a fenced block, its language after the fence. */
-export function fencedText(lang: string, lines: readonly string[]): string {
-    return "```" + lang.trim() + "\n" + lines.join("\n") + "\n```";
-}
-
-function cellText(cell: string): string {
-    return cell.replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
-}
-
-/** A table as Q quotes it: a markdown table rebuilt from its rows of cells, the first row as the header. "" with no
- *  rows. A short row is padded to the widest. */
-export function tableText(rows: readonly (readonly string[])[]): string {
-    if (rows.length === 0) {
-        return "";
-    }
-    const width = Math.max(1, ...rows.map((r) => r.length));
-    const line = (r: readonly string[]) =>
-        "| " + Array.from({ length: width }, (_, i) => cellText(r[i] ?? "")).join(" | ") + " |";
-    const sep = "| " + Array.from({ length: width }, () => "---").join(" | ") + " |";
-    return [line(rows[0]), sep, ...rows.slice(1).map(line)].join("\n");
 }
 
 // how many agents the stored list keeps: the agents that turned it on last, so ended agents' ids never pile up

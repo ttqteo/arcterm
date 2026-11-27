@@ -127,8 +127,6 @@ export function setFocusReadOn(agentId: string, on: boolean): void {
 export interface FocusReader {
     /** J / ↓ / Space (1) and K / ↑ / Shift+Space (-1): the next or previous block onto the line */
     step(dir: 1 | -1): void;
-    /** Q: the lit blocks into the chat box as one quote, the focus left in the conversation; a document has none */
-    quote?(): void;
 }
 
 // Focus read in the File tab's markdown Preview (mddoc.tsx): one switch for every document, remembered in localStorage
@@ -198,7 +196,7 @@ export function focusReaderOf(agentId: string): FocusReader | undefined {
 }
 
 // The agent whose Chat conversation holds the keyboard focus (the scroller, or a control inside it), else null: where
-// J/K/Space/Q act. Not the chat box, which is outside the scroller, and not a pane fading out to Terminal.
+// J/K/Space act. Not the chat box, which is outside the scroller, and not a pane fading out to Terminal.
 export function focusedConversationAgent(): string | null {
     if (typeof document === "undefined") {
         return null;
