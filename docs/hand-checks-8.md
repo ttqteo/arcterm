@@ -268,7 +268,7 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   description; a finished stretch under 10 s shows no time. When a turn that edited files ends, a card lists them with
   their +/− lines; a row opens the Diff on that file and See all opens the agent's whole Diff. Checked only in the
   `agent-chat` CDP scenario with fixture turns.
-- [ ] (arcterm) Focus read in Chat (`chatfocusreadview.ts`): with a real wheel and a trackpad, a stopped scroll settles the nearest block onto the line in one short glide and never fights an ongoing fling; `Space` / `Shift+Space` step like `j` / `k`; with reduced motion the step jumps and the dimming has no fade; while a live agent writes a reply and you sit at the bottom nothing is dimmed, and scrolling up brings the dimming back; `j` / `q` typed with Telex on act as keys in the conversation. The `chat-focus-read` scenario drives keys and `scrollTop` only
+- [ ] (arcterm) Focus read in Chat (`chatfocusreadview.ts`): with a real mouse wheel and a trackpad, one notch or one swipe (its inertia included) steps the lit group one block in one short glide, a wheel spun on keeps stepping, a swipe back steps back at once, past the last block the wheel scrolls on to the chat box, and a pinch or a dragged scrollbar stay free (a dragged scrollbar still settles the nearest block onto the line); `Space` / `Shift+Space` step like `j` / `k`; with reduced motion the step jumps and the dimming has no fade; while a live agent writes a reply and you sit at the bottom nothing is dimmed, and scrolling up brings the dimming back; `j` / `k` typed with Telex on act as keys in the conversation. The `chat-focus-read` scenario drives keys and `scrollTop` only
 
 ## 2026-11-16
 

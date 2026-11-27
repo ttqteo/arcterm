@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
     atEnd,
     clampLineAt,
-    fencedText,
     FOCUS_READ_KEEP,
     focusReadEscapeTarget,
     GLIDE_LAND,
@@ -29,7 +28,6 @@ import {
     SETTLE_MAX,
     settleTo,
     stepFrom,
-    tableText,
     tickTop,
     TOP_ABOVE,
     WHEEL_GAP_MS,
@@ -323,31 +321,6 @@ describe("atEnd", () => {
         expect(atEnd(1398, 2000, 600)).toBe(true);
         expect(atEnd(1390, 2000, 600)).toBe(false);
         expect(atEnd(0, 300, 600)).toBe(true);
-    });
-});
-
-describe("fencedText", () => {
-    it("fences the code with its language", () => {
-        expect(fencedText("ts", ["const a = 1;", "", "a++;"])).toBe("```ts\nconst a = 1;\n\na++;\n```");
-        expect(fencedText("", ["x"])).toBe("```\nx\n```");
-    });
-});
-
-describe("tableText", () => {
-    it("rebuilds a markdown table with the first row as its header", () => {
-        expect(
-            tableText([
-                ["Name", "Size"],
-                ["a", "1"],
-                ["b", "2"],
-            ])
-        ).toBe("| Name | Size |\n| --- | --- |\n| a | 1 |\n| b | 2 |");
-    });
-    it("escapes pipes, folds whitespace and pads a short row", () => {
-        expect(tableText([["x|y", "z"], ["multi\n line"]])).toBe("| x\\|y | z |\n| --- | --- |\n| multi line |  |");
-    });
-    it("is empty with no rows", () => {
-        expect(tableText([])).toBe("");
     });
 });
 

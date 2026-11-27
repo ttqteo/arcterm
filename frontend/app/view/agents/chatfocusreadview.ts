@@ -17,12 +17,11 @@
 // more goes with its last block.
 //
 // The same machinery reads the File tab's markdown Preview (kind "doc", mddoc.tsx): its blocks are the document's
-// markdown blocks, minus the comment cards' slots and the overlay, and it has no Q.
+// markdown blocks, minus the comment cards' slots and the overlay.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { useEffect, useRef, type RefObject } from "react";
 import {
-    fencedText,
     glideStep,
     latestReplyStart,
     lineAtFromPointer,
@@ -34,7 +33,6 @@ import {
     scrollTopFor,
     settleTo,
     stepFrom,
-    tableText,
     tickTop,
     WHEEL_IDLE,
     wheelDeltaPx,
@@ -43,8 +41,6 @@ import {
     type Span,
 } from "./chatfocusread";
 import { chatFocusReadLineAtom, registerFocusReader, saveFocusReadLine } from "./chatfocusreadstore";
-import { chatBoxText, writeChatBox } from "./chatinsert";
-import { withChatQuote } from "./chatquote";
 
 type BlockKind = "text" | "you" | "code" | "table" | "card";
 
@@ -85,7 +81,7 @@ const ON_ATTR = "data-focus-read";
 const READER_ATTR = "data-fr-reader";
 
 /** Where focus read runs: an agent's Chat conversation, or the File tab's markdown Preview (mddoc.tsx), whose blocks are
- *  the document's own (the same markdown blocks a reply's are) and which has no chat box for Q. */
+ *  the document's own (the same markdown blocks a reply's are). */
 export type FocusReadKind = "chat" | "doc";
 
 // the element whose blocks focus read walks, inside the scroller
@@ -171,32 +167,6 @@ export function collectDocBlocks(root: Element): FocusBlock[] {
     const out: FocusBlock[] = [];
     proseBlocks(root, out);
     return out;
-}
-
-/** What Q puts in the box for a block, before it is made a quote: its text as rendered, a code block fenced, a table
- *  rebuilt; null for a card or a step list, where Q does nothing. */
-export function quoteTextOf(block: FocusBlock): string | null {
-    switch (block.kind) {
-        case "text":
-            return block.el.innerText;
-        case "you": {
-            // the bubble's words, not the file cards under it
-            const bubble = block.el.querySelector("[data-chat-you][data-user-prompt]")?.firstElementChild;
-            return bubble instanceof HTMLElement ? bubble.innerText : null;
-        }
-        case "code": {
-            const lines = Array.from(block.el.querySelectorAll("[data-code-line]")).map((l) => l.textContent ?? "");
-            return fencedText(block.el.getAttribute("data-md-lang") ?? "", lines);
-        }
-        case "table": {
-            const rows = Array.from(block.el.querySelectorAll("tr")).map((tr) =>
-                Array.from(tr.querySelectorAll("th,td")).map((c) => (c as HTMLElement).innerText)
-            );
-            return tableText(rows);
-        }
-        case "card":
-            return null;
-    }
 }
 
 function spanOf(el: HTMLElement, scroller: HTMLElement, top: number): Span {
@@ -591,18 +561,7 @@ export function useFocusRead(
             scrollTo(scrollTopFor(spans[n], line(), maxScroll(scroller.scrollHeight, scroller.clientHeight)));
             return true;
         };
-        // the lit group as one quote, its blocks a blank quoted line apart; a step list or a card in it adds nothing
-        const quote = () => {
-            const texts = litGroup(lit, blocks.length, sizeRef.current)
-                .map((i) => quoteTextOf(blocks[i]))
-                .filter((t): t is string => t != null && t.trim() !== "");
-            const next = texts.length > 0 ? withChatQuote(chatBoxText(agentId), texts.join("\n\n")) : null;
-            if (next != null) {
-                writeChatBox(agentId, next);
-            }
-        };
-        // a document has no chat box to quote into: Q is Chat's only
-        const unregister = registerFocusReader(agentId, kind === "chat" ? { step, quote } : { step });
+        const unregister = registerFocusReader(agentId, { step });
         scroller.setAttribute(READER_ATTR, agentId);
 
         return () => {
