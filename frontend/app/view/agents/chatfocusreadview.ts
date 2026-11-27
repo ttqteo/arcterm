@@ -36,6 +36,10 @@ import {
     stepFrom,
     tableText,
     tickTop,
+    WHEEL_IDLE,
+    wheelDeltaPx,
+    wheelInput,
+    wheelPass,
     type Span,
 } from "./chatfocusread";
 import { chatFocusReadLineAtom, registerFocusReader, saveFocusReadLine } from "./chatfocusreadstore";
@@ -198,6 +202,24 @@ export function quoteTextOf(block: FocusBlock): string | null {
 function spanOf(el: HTMLElement, scroller: HTMLElement, top: number): Span {
     const r = el.getBoundingClientRect();
     return { top: r.top - top + scroller.scrollTop, bottom: r.bottom - top + scroller.scrollTop };
+}
+
+// whether something between the wheel's target and the scroller scrolls on its own the way the wheel goes (a tall card
+// with its own scrollbar): the wheel is then that element's, not a step
+function innerScrolls(target: EventTarget | null, scroller: HTMLElement, dy: number): boolean {
+    for (let el = target instanceof Element ? target : null; el != null && el !== scroller; el = el.parentElement) {
+        if (!(el instanceof HTMLElement) || el.scrollHeight <= el.clientHeight + 1) {
+            continue;
+        }
+        const oy = getComputedStyle(el).overflowY;
+        if (oy !== "auto" && oy !== "scroll") {
+            continue;
+        }
+        if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function reducedMotion(): boolean {
@@ -441,12 +463,39 @@ export function useFocusRead(
             stopGlide();
             programmatic = false;
         };
+        // the wheel steps the lit group as J / K do, a gesture (a notch, a swipe and its inertia) one block
+        // (wheelInput); a pinch, a sideways scroll, a card that scrolls itself and a gesture at the end of the blocks
+        // scroll as usual (at the bottom of Chat, down to what waits under the last block)
+        let wheelGesture = WHEEL_IDLE;
+        const onWheel = (e: WheelEvent) => {
+            const dy = wheelDeltaPx(e.deltaY, e.deltaMode, scroller.clientHeight);
+            if (e.ctrlKey || e.metaKey || dy === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY) || dragging) {
+                onIntent();
+                return;
+            }
+            if (innerScrolls(e.target, scroller, dy)) {
+                onIntent();
+                return;
+            }
+            const r = wheelInput(wheelGesture, dy, e.timeStamp);
+            wheelGesture = r.g;
+            if (r.act === "step" && !step(r.dir)) {
+                wheelGesture = wheelPass(wheelGesture);
+                onIntent();
+                return;
+            }
+            if (r.act === "pass") {
+                onIntent();
+                return;
+            }
+            e.preventDefault();
+        };
 
         scroller.addEventListener("scroll", onScroll, { passive: true });
         if (hasScrollEnd) {
             scroller.addEventListener("scrollend", stopped);
         }
-        scroller.addEventListener("wheel", onIntent, { passive: true });
+        scroller.addEventListener("wheel", onWheel, { passive: false });
         scroller.addEventListener("touchstart", onIntent, { passive: true });
         scroller.addEventListener("pointerdown", onIntent);
 
@@ -531,14 +580,16 @@ export function useFocusRead(
             paint(true);
         };
 
-        const step = (dir: 1 | -1) => {
+        // false when there is no block that way
+        const step = (dir: 1 | -1): boolean => {
             const from = lit >= 0 ? lit : litAt(spans, scroller.scrollTop + line());
             const n = stepFrom(from, dir, blocks.length, sizeRef.current);
             if (n == null) {
-                return;
+                return false;
             }
             setLit(n);
             scrollTo(scrollTopFor(spans[n], line(), maxScroll(scroller.scrollHeight, scroller.clientHeight)));
+            return true;
         };
         // the lit group as one quote, its blocks a blank quoted line apart; a step list or a card in it adds nothing
         const quote = () => {
@@ -560,7 +611,7 @@ export function useFocusRead(
             applyLatest.current = () => {};
             scroller.removeEventListener("scroll", onScroll);
             scroller.removeEventListener("scrollend", stopped);
-            scroller.removeEventListener("wheel", onIntent);
+            scroller.removeEventListener("wheel", onWheel);
             scroller.removeEventListener("touchstart", onIntent);
             scroller.removeEventListener("pointerdown", onIntent);
             tickEl?.removeEventListener("pointerdown", onTickDown);
