@@ -24,6 +24,11 @@ Older parts: [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) · [part
 
 ## 2026-11-27
 
+- [ ] (arcterm) **Pair: withheld judge replies and Mark unread in the working agent's Chat.** In a pair paused on "the
+  judge has no new points", the judge's last reply shows in the working agent's Chat under the reply it answers, on the
+  right inside the round's bar, reading "judge · not sent to the agent" with the note under it; scrolling to it drops the
+  ⚖ count (its pause line goes with it). Hover any judge card: a mail icon by its time, Mark unread from here, puts the
+  count back up from that card, and scrolling past it again does not take it down until the pair is opened. (7f49d13d2)
 - [ ] (arcterm) **Pair: judge replies read in the working agent's Chat lower the ⚖ count.** In a paired agent with
   several judge replies unread, scroll its Chat down past them without opening the pair: the number on the ⚖ line (tree
   row and header button) drops as each judge card's head comes on screen, and the working agent's own turns never count.
