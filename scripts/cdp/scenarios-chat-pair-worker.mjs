@@ -1,0 +1,355 @@
+// chat-pair-worker: what the paired working agent's Chat shows of its pair and of its own unread turns (CHANGELOG
+// 2026-11-27/28). One fixture Claude agent over a real tab, the working agent `thesis-draft`, with its judge tab named
+// "Judge: thesis-draft" in the roster while the pair still holds the name it joined under (`mit-thesis`), as a judge that
+// joined before its label reached the roster does. The pair (devMockPairsAtom) is stopped on "no new points" with the judge's
+// last reply withheld from the working agent. Nothing runs and nothing is written into ~/.claude/projects.
+//   1  a relayed judge card and the brief line name the judge by its live roster name, not the name relayed
+//   2  the withheld judge reply shows under the working agent's reply it answers, marked not sent
+//   3  the pinned bar's list holds the judge's replies with your prompt, as "Judge & you"
+//   4  a judge card's Mark unread shows on hover and puts the pair's seen count back to that reply
+//   5  a worker reply's Mark unread shows on hover and raises the worker's unread count, which scrolling does not clear
+//   6  the / menu lists /btw for `/b`, and a typed-out `/context ` becomes a command badge
+// kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
+
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as AC from "./agent-page-fixtures.mjs";
+import { restorePairRpc, seedPair, stubPairRpc } from "./pair-fixtures.mjs";
+
+const NAME = "chat-pair-worker";
+const WORKER_NAME = "thesis-draft";
+const JUDGE_RELAYED = "mit-thesis";
+const JUDGE_LIVE = "Judge: thesis-draft";
+const PAIR_ID = "pair-fx-chat-worker";
+const WAIT_MS = 15_000;
+const WITHHELD = "No new points: the plan holds as it stands.";
+const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
+
+const fixture = (name) => readFileSync(new URL(`../../claude/arc-view-mod/testdata/${name}.txt`, import.meta.url), "utf8");
+const fence = (lang, ...lines) => ["```" + lang, ...lines, "```"].join("\n");
+const OWN_LIST = fence("arc-pair", "D1 Pilot on 40 transcripts", "O2 Lock the 0.8 threshold");
+
+function writeFixture(dir) {
+    const at = (agoMs) => ({ cwd: dir, ts: new Date(Date.now() - agoMs).toISOString() });
+    return AC.writeTranscript(dir, "chat-pair-worker", [
+        AC.userText("Plan the pilot with the judge.", at(40 * 60_000)),
+        AC.assistantText(`Drafted the plan and put the points to the judge.\n\n${OWN_LIST}`, at(39 * 60_000)),
+        AC.userText(fixture("pair-relay-first"), at(30 * 60_000)),
+        AC.assistantText("Swapped the steps.", at(29 * 60_000)),
+        AC.userText(fixture("pair-relay-batch"), at(20 * 60_000)),
+        AC.assistantText("Kept the threshold at 0.8 and wrote it down.", at(19 * 60_000)),
+    ]);
+}
+
+const msg = (id, from, tab, ts, text, extra = {}) => ({
+    id,
+    from,
+    tab,
+    ts,
+    text,
+    quote: "",
+    replyto: "",
+    to: "",
+    held: [],
+    ...extra,
+});
+
+function pairOf(workerTab, judgeTab, now) {
+    const side = (tab, name) => ({ tab, name, harness: "claude" });
+    return {
+        id: PAIR_ID,
+        project: "fx-chat-pair-worker",
+        worker: side(workerTab, WORKER_NAME),
+        judges: [side(judgeTab, JUDGE_RELAYED)],
+        state: "stopped",
+        stopreason: "no-new-points",
+        owed: false,
+        messagecount: 5,
+        lastts: now - 18 * 60_000,
+        holdheavy: false,
+        tokencap: 0,
+        tokens: 0,
+        note: "",
+        createdts: now - 40 * 60_000,
+        messages: [
+            msg("m1", "worker", workerTab, now - 39 * 60_000, "Drafted the plan and put the points to the judge."),
+            msg("m2", "worker", workerTab, now - 29 * 60_000, "Swapped the steps."),
+            msg("m3", "worker", workerTab, now - 19 * 60_000, "Kept the threshold at 0.8 and wrote it down."),
+            msg("m4", "judge", judgeTab, now - 18 * 60_000, WITHHELD, { withheld: true }),
+            msg("m5", "system", "", now - 18 * 60_000, "Paused: the judge has no new points"),
+        ],
+        decided: { asks: [], agreed: [], open: [] },
+    };
+}
+
+const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
+
+// what the worker's Chat shows, read in one call
+const seen = (id) => `(() => {
+    const layer = ${layerOf(id)};
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const cards = [...(layer?.querySelectorAll('[data-chat-relay-msg="judge"]') ?? [])].map((el) => ({
+        name: flat(el.querySelector("[data-chat-relay-name]")),
+        withheld: el.hasAttribute("data-chat-relay-withheld"),
+        text: flat(el),
+        pinned: el.hasAttribute("data-user-prompt"),
+        unread: el.querySelector("[data-chat-relay-unread]") != null,
+    }));
+    const withheld = layer?.querySelector("[data-chat-relay-withheld]");
+    // the agent reply right before the withheld card, in document order
+    let before = null;
+    if (withheld != null) {
+        const prose = [...layer.querySelectorAll("[data-chat-prose]")].filter(
+            (p) => p.compareDocumentPosition(withheld) & Node.DOCUMENT_POSITION_FOLLOWING
+        );
+        before = flat(prose.at(-1));
+    }
+    return {
+        layer: layer != null,
+        cards,
+        brief: flat(layer?.querySelector("[data-chat-relay-brief-toggle]")),
+        before,
+        pins: layer?.querySelectorAll("[data-user-prompt]").length ?? 0,
+        markUnread: layer?.querySelectorAll("[data-chat-mark-unread]").length ?? 0,
+    };
+})()`;
+
+export default function (kit) {
+    const { polishWaitFor, polishNap } = kit;
+    const { makeTab, closeTabs } = AC.tabFixtures(kit);
+
+    const roster = (ctx) => [
+        {
+            id: ctx.workerTab,
+            name: WORKER_NAME,
+            project: "fx-chat-pair-worker",
+            task: "",
+            state: "idle",
+            idleSince: Date.now() - 30_000,
+            agent: "claude",
+            model: "opus",
+            blockId: ctx.workerBlock,
+            transcriptPath: ctx.path,
+        },
+        {
+            id: ctx.judgeTab,
+            name: JUDGE_LIVE,
+            project: "fx-chat-pair-worker",
+            task: "",
+            state: "idle",
+            idleSince: Date.now() - 40_000,
+            agent: "claude",
+            model: "opus",
+            blockId: ctx.judgeBlock,
+        },
+    ];
+
+    return [
+        {
+            name: NAME,
+            surface: "agent",
+            async arrange(h) {
+                const ctx = { dir: mkdtempSync(join(tmpdir(), "verify-chat-pair-worker-")) };
+                try {
+                    await h.goto("agent");
+                    const worker = await makeTab(h, ctx, { label: WORKER_NAME });
+                    const judge = await makeTab(h, ctx, { label: JUDGE_LIVE });
+                    ctx.workerTab = worker.tabId;
+                    ctx.workerBlock = worker.blockId;
+                    ctx.judgeTab = judge.tabId;
+                    ctx.judgeBlock = judge.blockId;
+                    ctx.path = writeFixture(ctx.dir);
+                    await AC.setRoster(h, roster(ctx));
+                    await stubPairRpc(h);
+                    await seedPair(h, [pairOf(ctx.workerTab, ctx.judgeTab, Date.now())]);
+                    await AC.agentPage(
+                        h,
+                        `const M = await mod("app/view/agents/chatmodestore.ts"); M.setChatMode(${JSON.stringify(ctx.workerTab)}, "chat"); return true;`
+                    );
+                    await AC.focusAgent(h, ctx.workerTab);
+                } catch (e) {
+                    ctx.arrangeError = String(e?.message ?? e);
+                }
+                return ctx;
+            },
+            async assert(h, ctx) {
+                const steps = [];
+                const rec = (step, ok, detail) =>
+                    steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+                if (ctx.arrangeError != null) {
+                    rec(`${NAME}: arrange`, false, ctx.arrangeError);
+                    return steps;
+                }
+                const w = ctx.workerTab;
+                const until = (cond) => polishWaitFor(h, `((s) => ${cond})(${seen(w)})`, WAIT_MS);
+                const run = async (name, fn) => {
+                    try {
+                        await fn(name);
+                    } catch (e) {
+                        rec(name, false, `the step threw: ${String(e?.message ?? e)}`);
+                    }
+                };
+                const scrollTo = (sel) =>
+                    h.ev(`(() => { const el = ${layerOf(w)}?.querySelector(${JSON.stringify(sel)}); el?.scrollIntoView({ block: "center" }); return !!el; })()`);
+                // the pointer over an element's middle, so its :hover (and a group's) applies
+                const hover = async (expr) => {
+                    const r = await h.ev(`(() => { const el = ${expr}; if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + Math.min(b.height / 2, 30) }; })()`);
+                    if (r != null) {
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: r.x, y: r.y });
+                    }
+                    return r != null;
+                };
+                const opacityOf = (expr) =>
+                    h.ev(`(() => { const el = ${expr}; return el ? getComputedStyle(el).opacity : null; })()`);
+                const page = (body) => AC.agentPage(h, body);
+
+                await run("1. judge cards: live name", async (name) => {
+                    await until(`s.cards.length >= 3`);
+                    await scrollTo('[data-chat-relay="relay"] [data-chat-relay-msg="judge"]');
+                    await polishNap(600);
+                    const s = await h.ev(seen(w));
+                    await shot(h, "1-live-name");
+                    rec(
+                        `${name}: every judge card is named "${JUDGE_LIVE}" (its tab's name now), none "${JUDGE_RELAYED}" (the name relayed), and the brief line says "paired this agent with ${JUDGE_LIVE}"`,
+                        s.cards.length >= 3 && s.cards.every((c) => c.name === JUDGE_LIVE) && s.brief.includes(`paired this agent with ${JUDGE_LIVE}`),
+                        { names: s.cards.map((c) => c.name), brief: s.brief }
+                    );
+                });
+
+                await run("2. withheld reply", async (name) => {
+                    await scrollTo("[data-chat-relay-withheld]");
+                    await polishNap(600);
+                    const s = await h.ev(seen(w));
+                    await shot(h, "2-withheld");
+                    const c = s.cards.find((x) => x.withheld);
+                    rec(
+                        `${name}: the judge's withheld reply is a judge card reading "not sent to the agent" with its text, right under the worker's reply "Kept the threshold…"`,
+                        c != null && c.text.includes("not sent to the agent") && c.text.includes(WITHHELD) &&
+                            (s.before ?? "").includes("Kept the threshold at 0.8"),
+                        { card: c, before: s.before }
+                    );
+                });
+
+                await run("3. jump list: Judge & you", async (name) => {
+                    // a place in the middle, so the pinned band shows; its counter opens the list
+                    await scrollTo('[data-chat-relay-msg="judge"]');
+                    const counter = `${layerOf(w)}?.querySelector("[data-prompt-counter]")`;
+                    await polishWaitFor(h, `${counter} != null`, WAIT_MS);
+                    await h.ev(`(() => { ${counter}?.click(); return true; })()`);
+                    const opened = await polishWaitFor(h, `document.querySelector("[data-prompt-list]") != null`, WAIT_MS);
+                    await polishNap(500);
+                    // the list and its title row: the title sits in the panel around the list
+                    const list = await h.ev(`(() => { const l = document.querySelector("[data-prompt-list]"); const panel = l?.parentElement?.parentElement ?? l; return panel ? panel.textContent.replace(/\\s+/g, " ").trim() : null; })()`);
+                    const s = await h.ev(seen(w));
+                    await shot(h, "3-jump-list");
+                    const judges = (list ?? "").split("Judge").length - 1;
+                    rec(
+                        `${name}: the list opens as "Judge & you" and holds your prompt and the three judge replies (two relayed, one not sent), each judge card marked to pin`,
+                        opened && list != null && list.includes("Judge & you") && list.includes("You") && judges >= 4 &&
+                            s.cards.every((c) => c.pinned),
+                        { list, pins: s.pins, cards: s.cards.map((c) => c.pinned) }
+                    );
+                    // closed by its own counter: Escape here would also take the page back to Cockpit
+                    await h.ev(`(() => { ${counter}?.click(); return true; })()`);
+                    await polishWaitFor(h, `document.querySelector("[data-prompt-list]") == null`, WAIT_MS);
+                });
+
+                await run("4. judge card: Mark unread", async (name) => {
+                    await AC.focusAgent(h, w);
+                    await scrollTo("[data-chat-relay-withheld]");
+                    await polishNap(400);
+                    const card = `${layerOf(w)}?.querySelector("[data-chat-relay-withheld]")`;
+                    const button = `${card}?.querySelector("[data-chat-relay-unread]")`;
+                    const before = await opacityOf(button);
+                    await hover(card);
+                    await polishNap(400);
+                    const after = await opacityOf(button);
+                    await shot(h, "4-judge-unread-hover");
+                    await page(`const P = await mod("app/view/agents/pairstore.ts"); globalStore.set(P.pairSeenAtom(${JSON.stringify(PAIR_ID)}), 5); return true;`);
+                    await h.ev(`(() => { ${button}?.click(); return true; })()`);
+                    await polishNap(400);
+                    const seenNow = await page(`const P = await mod("app/view/agents/pairstore.ts"); return globalStore.get(P.pairSeenAtom(${JSON.stringify(PAIR_ID)}));`);
+                    rec(
+                        `${name}: the mail button sits hidden on the not-sent card and shows on hover; pressed, the pair's seen count drops from 5 to 3 (the reply and the pause after it are new again)`,
+                        before === "0" && after === "1" && seenNow === 3,
+                        { before, after, seenNow }
+                    );
+                });
+
+                await run("5. worker reply: Mark unread", async (name) => {
+                    const prose = `[...(${layerOf(w)}?.querySelectorAll("[data-chat-prose]") ?? [])].find((p) => p.textContent.includes("Swapped the steps."))`;
+                    await h.ev(`(() => { ${prose}?.scrollIntoView({ block: "center" }); return true; })()`);
+                    await polishNap(400);
+                    const button = `${prose}?.querySelector("[data-chat-mark-unread]")`;
+                    const exists = await h.ev(`(() => ${button} != null)()`);
+                    await hover(prose);
+                    await polishNap(400);
+                    const shown = await opacityOf(`${prose}?.querySelector("[data-chat-copy]")`);
+                    await shot(h, "5-worker-unread-hover");
+                    await h.ev(`(() => { ${button}?.click(); return true; })()`);
+                    await polishNap(400);
+                    const count = () => page(`const U = await mod("app/view/agents/unreadagentsstore.ts"); return globalStore.get(U.unreadAgentsAtom).get(${JSON.stringify(w)}) ?? 0;`);
+                    const n = await count();
+                    // scroll to the end: the marked turns stay unread while the agent is on screen
+                    await h.ev(`(() => { const last = [...(${layerOf(w)}?.querySelectorAll("[data-chat-prose]") ?? [])].at(-1); last?.scrollIntoView({ block: "end" }); return true; })()`);
+                    await polishNap(1200);
+                    const held = await count();
+                    rec(
+                        `${name}: under "Swapped the steps." the hover row (Copy, Fork, ⚖) shows a Mark unread button; pressed, the worker's unread count is 2 (that turn and the next), and scrolling to the end leaves it at 2`,
+                        exists && shown === "1" && n === 2 && held === 2,
+                        { exists, shown, n, held }
+                    );
+                });
+
+                await run("6. / menu and command badge", async (name) => {
+                    const input = `document.querySelector('[data-agent-chat="${w}"] [data-chat-input]') ?? document.querySelector("[data-chat-input]")`;
+                    // select the box's own text only: with no box, selectAll would select the whole page
+                    const focusInput = () => h.ev(`(() => { const el = ${input}; if (!el) return false; el.focus(); document.execCommand("selectAll"); return true; })()`);
+                    await focusInput();
+                    await h.cdp("Input.insertText", { text: "/b" });
+                    const listed = await polishWaitFor(h, `[...document.querySelectorAll("[data-picker-row]")].some((r) => r.textContent.includes("/btw"))`, WAIT_MS);
+                    await polishNap(300);
+                    await shot(h, "6a-slash-btw");
+                    await focusInput();
+                    await h.cdp("Input.insertText", { text: "/context " });
+                    const badge = await polishWaitFor(h, `(() => { const el = ${input}; return el?.querySelector('[data-chat-command="context"]') != null; })()`, WAIT_MS);
+                    await polishNap(300);
+                    await shot(h, "6b-command-badge");
+                    // the badge draws the name after a slash icon; the box's text (what is sent) is read from the editor
+                    const text = await h.ev(`(() => (${input})?.textContent ?? "")()`);
+                    const sent = await h.ev(`(() => { const el = ${input}; return el?.querySelector('[data-chat-command="context"]')?.getAttribute("title") ?? ""; })()`);
+                    await focusInput();
+                    await h.cdp("Input.insertText", { text: "" });
+                    await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+                    await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+                    rec(
+                        `${name}: typing /b lists /btw; typing "/context " turns the leading /context into a command badge (it stands for "/context"), the caret after it`,
+                        listed && badge && sent === "/context" && text.startsWith("context"),
+                        { listed, badge, text, sent }
+                    );
+                });
+                return steps;
+            },
+            async teardown(h, ctx) {
+                const step = async (what, fn) => {
+                    try {
+                        await fn();
+                    } catch (e) {
+                        console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
+                    }
+                };
+                await step("clear the pair", () => seedPair(h, null));
+                await step("restore the pair commands", () => restorePairRpc(h));
+                await step("clear the unread counts", () =>
+                    AC.agentPage(h, `const U = await mod("app/view/agents/unreadagentsstore.ts"); globalStore.set(U.unreadAgentsAtom, new Map()); globalStore.set(U.unreadHoldAtom, new Set()); return true;`)
+                );
+                await step("restore the roster", () => AC.restoreRoster(h));
+                await step("drop the focus", () => AC.agentPage(h, `globalStore.set(agentsModel().focusIdAtom, undefined); return true;`));
+                await step("close the fixture tabs", () => closeTabs(h, ctx));
+                await step("remove the fixture transcript", () => rmSync(ctx.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));
+                await step("go home", () => h.goto("cockpit"));
+            },
+        },
+    ];
+}

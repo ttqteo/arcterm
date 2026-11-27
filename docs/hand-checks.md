@@ -24,29 +24,17 @@ Older parts: [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) · [part
 
 ## 2026-11-28
 
-- [ ] (arcterm) **Worker Chat: judge replies in the jump list, and Mark unread from here.** In a paired worker's Chat,
-  open the pinned bar's list (its counter): it reads "Judge & you" and holds every judge card (relayed and not-sent) in
-  order, each picked one scrolled to. Hover a worker reply: the row under it (Copy, Fork, ⚖) has a mail icon, Mark unread
-  from here; pressed, the worker's badge in the tree shows that turn and every later one, and scrolling does not clear it
-  until you leave the agent and come back. (3bd539206 and the jump-list commit)
-- [ ] (arcterm) **Chat box: command badge and /btw in the / menu.** Type `/b`: `/btw` is in the list. Type `/cont`, Tab:
-  the box shows a `context` badge (slash icon, accent) then the caret; type a space after a typed-out `/context` and it
-  becomes the badge too, while `/nope ` and a `/context` later in the text stay text. Backspace by the badge selects it,
-  again deletes it; ← walks into it as text. Send: the agent gets `/context …` as written. (ccf887dbe and the badge
-  commit)
+- [ ] (arcterm) **Chat box: the command badge's keys.** (`/b` listing `/btw` and `/context ` becoming a badge pass on
+  the dev app, scenario chat-pair-worker step 6.) With a `context` badge in the box: Backspace beside it selects it,
+  again deletes it; ← walks into it as text; Send, and the agent gets `/context …` as written. (35324c3d3)
 
 ## 2026-11-27
 
-- [ ] (arcterm) **Pair: withheld judge replies and Mark unread in the working agent's Chat.** In a pair paused on "the
-  judge has no new points", the judge's last reply shows in the working agent's Chat under the reply it answers, on the
-  right inside the round's bar, reading "judge · not sent to the agent" with the note under it; scrolling to it drops the
-  ⚖ count (its pause line goes with it). Hover any judge card: a mail icon by its time, Mark unread from here, puts the
-  count back up from that card, and scrolling past it again does not take it down until the pair is opened. (7f49d13d2)
-- [ ] (arcterm) **Pair: judge replies read in the working agent's Chat lower the ⚖ count.** In a paired agent with
-  several judge replies unread, scroll its Chat down past them without opening the pair: the number on the ⚖ line (tree
-  row and header button) drops as each judge card's head comes on screen, and the working agent's own turns never count.
-  The judge cards and the "paired this agent with" line name the judge "Judge: …", not the project, old replies too.
-  (b9659f45b, 861017c4a)
+- [ ] (arcterm) **Pair: the not-sent judge card and the ⚖ count while scrolling.** (The card under its reply, the
+  live judge name and the judge card's Mark unread pass on the dev app, scenario chat-pair-worker steps 1, 2 and 4.) In
+  the real app: scrolling the worker's Chat past unread judge cards drops the ⚖ count on the tree row and the header's
+  Pair button, the worker's own turns never count, and after Mark unread on a judge card scrolling past it again does
+  not take the count down until the pair is opened. (b9659f45b, 7f49d13d2)
 - [ ] (arcterm) **Priority badges and recent-project buttons on Jarvis initiatives.** In the dev app open Jarvis with
   an initiative whose open chunks have levels set (`wsh effort chunk priority …`): its card shows pills like
   "1 critical" (red) "4 high" right of the `n/m %` count, and its row in All initiatives shows them after the title; at
