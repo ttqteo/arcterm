@@ -9,7 +9,7 @@
 // text (chateditormodel.ts) into the line the editor builds, and map a place in the lines (line, child, offset) to an
 // offset in the text and back, so a caret can be reported as a string offset and set from one. Pure.
 
-import { isAtom, locate, mentionText, plainOffset, segmentLength, type Segment } from "./chateditormodel";
+import { isAtom, locate, plainOffset, segmentLength, segmentText, type Segment } from "./chateditormodel";
 
 /** One Lexical paragraph's children, a segment each. A line break is `{ kind: "text", text: "\n" }`. */
 export type EditorLine = Segment[];
@@ -25,12 +25,6 @@ export interface EditorPlace {
 /** Pure: a segment that is a line break: a text segment of exactly one newline. */
 export function isBreak(s: Segment): boolean {
     return s.kind === "text" && s.text === "\n";
-}
-
-/** Pure: the text a segment stands for: a text run as it is, a pill as the mention it is written as, a reference as
- *  written. */
-function segmentText(s: Segment): string {
-    return s.kind === "text" ? s.text : s.kind === "ref" ? s.raw : mentionText(s.path);
 }
 
 /** Pure: the whole box's text for its lines: each line's segments written out, the lines joined with "\n". */

@@ -416,6 +416,12 @@ function ComposerBox({
         },
     });
     const { editorRef, told, outsideCaret, setTextAt, slash, mention, attach, dragging } = promptBox;
+    // the names the `/` menu knows: the box draws its leading `/name` of one as a command badge
+    const commandNames = slash.commands;
+    const isCommand = useMemo(() => {
+        const names = new Set(commandNames.map((c) => c.name));
+        return (name: string) => names.has(name);
+    }, [commandNames]);
     // Bash mode's ghost text (as Claude Code's TUI has it): the newest `!` command from its history that starts with what
     // is typed, shown after the caret at the end of the text. `saidCaret` is the caret the editor last said, with its text;
     // a text that came from outside (a recall, a pick, the ghost taken) has the caret where setTextAt put it, or at the end.
@@ -1209,6 +1215,7 @@ function ComposerBox({
                                     placeholder={typeof hint === "string" ? hint : <HintLine parts={hint} />}
                                     bash={bash}
                                     ghost={shownGhost}
+                                    isCommand={isCommand}
                                     // a shell command line is mono (DESIGN.md)
                                     className={cn("text-primary", bash ? "font-mono text-[13px]" : "text-[14px]")}
                                     // also called when only the caret moved (a click, an arrow), with the same text: that is no edit, so it
