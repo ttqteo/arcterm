@@ -55,6 +55,7 @@ import {
     Flag,
     GitFork,
     Link,
+    MailOpen,
     Scale,
 } from "lucide-react";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
@@ -182,7 +183,8 @@ import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuest
 import { compactionsByIdAtom } from "./subagentsstore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
-import { chatTurns, unreadRuleLabel, unreadTurns } from "./unreadturns";
+import { markTurnsUnread } from "./unreadagentsstore";
+import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
@@ -219,12 +221,15 @@ function BubbleCopy({
     onFork,
     onAddInitiative,
     judgeFrom,
+    unreadFrom,
 }: {
     text: string;
     align: "left" | "right";
     onFork?: () => void;
     onAddInitiative?: () => void;
     judgeFrom?: string;
+    // the item key of an agent reply: Mark unread from here (MarkUnreadContext) on its turn
+    unreadFrom?: string;
 }) {
     return (
         <div
@@ -259,8 +264,33 @@ function BubbleCopy({
                     <GitFork size={12} strokeWidth={2} aria-hidden />
                 </button>
             ) : null}
+            {unreadFrom !== undefined ? <MarkUnreadButton itemKey={unreadFrom} /> : null}
             {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
         </div>
+    );
+}
+
+// Mark unread from here, under an agent's reply: the agent's unread count (the badge on its row) becomes this turn and
+// every later one, and stays so while you are on it (unreadagentsstore.ts markTurnsUnread). The conversation gives the
+// press through a context, as ⚖ does, since an item's element is kept while the item is unchanged.
+const MarkUnreadContext = createContext<((itemKey: string) => void) | null>(null);
+
+function MarkUnreadButton({ itemKey }: { itemKey: string }) {
+    const mark = useContext(MarkUnreadContext);
+    if (mark == null) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            data-chat-mark-unread
+            title="Mark unread from here"
+            aria-label="Mark unread from here"
+            onClick={() => mark(itemKey)}
+            className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
+        >
+            <MailOpen size={12} strokeWidth={2} aria-hidden />
+        </button>
     );
 }
 
@@ -1862,6 +1892,7 @@ export function ChatConversation({
                             onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                             onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
                             judgeFrom={judgeParts.get(key)}
+                            unreadFrom={item.key}
                         />
                     </div>
                 );
@@ -2263,6 +2294,20 @@ export function ChatConversation({
     // the anchors of cards whose item is not drawn (another transcript epoch, or a window that dropped it): at the end
     const endAnchors = [...cardAnchors].filter((anchor) => !drawnKeys.has(anchor));
 
+    // Mark unread from here (MarkUnreadButton): only in a live agent's Chat, which has an unread count to raise
+    const unreadAgentId = unread?.agentId ?? null;
+    const markUnread = useCallback(
+        (itemKey: string) => {
+            if (unreadAgentId == null) {
+                return;
+            }
+            const n = turnsFromItem(items, chatTurns(items), itemKey);
+            if (n != null) {
+                markTurnsUnread(unreadAgentId, n);
+            }
+        },
+        [unreadAgentId, items]
+    );
     const body = (
         <div
             ref={rootRef}
@@ -2383,18 +2428,20 @@ export function ChatConversation({
     // every Chat conversation draws its step checklists and its pair cards. The judge menu of ⚖ is drawn by a host of its
     // own beside it, in the same Chats (a live agent's: the buttons are drawn only where judgeParts names a reply)
     return (
-        <ChatStepsHost placed={stepLists}>
-            <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
-                {canAddInitiative ? (
-                    <JudgeReplyHost model={model!} agent={agent!}>
-                        <ChatInitiativeHost agent={agent!} model={model!}>
-                            {body}
-                        </ChatInitiativeHost>
-                    </JudgeReplyHost>
-                ) : (
-                    body
-                )}
-            </ChatPairHost>
-        </ChatStepsHost>
+        <MarkUnreadContext.Provider value={unreadAgentId != null ? markUnread : null}>
+            <ChatStepsHost placed={stepLists}>
+                <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
+                    {canAddInitiative ? (
+                        <JudgeReplyHost model={model!} agent={agent!}>
+                            <ChatInitiativeHost agent={agent!} model={model!}>
+                                {body}
+                            </ChatInitiativeHost>
+                        </JudgeReplyHost>
+                    ) : (
+                        body
+                    )}
+                </ChatPairHost>
+            </ChatStepsHost>
+        </MarkUnreadContext.Provider>
     );
 }

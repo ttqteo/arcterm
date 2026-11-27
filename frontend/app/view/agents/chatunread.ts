@@ -7,11 +7,12 @@
 // focused, and not before the conversation went where it opens (`armed`): a view still at the end it first drew would
 // read every turn at once.
 
+import { useAtomValue } from "jotai";
 import { useEffect, useMemo, type RefObject } from "react";
 import { isNearBottom } from "./agentsviewmodel";
 import type { ChatItem } from "./chatmodel";
 import { scrollParent } from "./pinnedpromptbar";
-import { readTurns } from "./unreadagentsstore";
+import { readTurns, unreadHoldAtom } from "./unreadagentsstore";
 import { chatTurns, countAfterRead, turnsRead, unreadTurns } from "./unreadturns";
 
 /** What a conversation knows of its agent's unread turns (ChatConversation's `unread`). */
@@ -34,7 +35,9 @@ export function useUnreadReading(
     const turns = useMemo(() => chatTurns(items), [items]);
     const agentId = unread?.agentId;
     const count = unread?.count ?? 0;
-    const canRead = unread?.canRead === true;
+    // marked unread from a turn: nothing is read until the agent has left the screen (unreadagentsstore.ts)
+    const held = useAtomValue(unreadHoldAtom).has(agentId ?? "");
+    const canRead = unread?.canRead === true && !held;
     useEffect(() => {
         const root = rootRef.current;
         const scroller = scrollParent(root);
