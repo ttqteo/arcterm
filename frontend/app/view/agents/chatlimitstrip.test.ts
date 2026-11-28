@@ -315,4 +315,21 @@ describe("agentAccountId", () => {
         expect(agentAccountId(undefined, { "agent:claudeaccount": "" }, "a3")).toBe("a3");
         expect(agentAccountId(undefined, { "agent:claudeaccount": 7 }, "a3")).toBe("a3");
     });
+
+    // a launch into a project pinned to its account writes no pick (accountLaunchMeta) and spawns on the project's
+    // account (projectLaunchAccount), so until the agent reports, that is the account it runs on
+    it("falls back to its project's own account before the active one", () => {
+        const accounts = [{ id: "a2" }, { id: "a4", notoken: true }];
+        expect(agentAccountId(undefined, undefined, "a3", { account: "a2", accounts })).toBe("a2");
+        expect(agentAccountId(undefined, {}, "", { account: "a2", accounts })).toBe("a2");
+        // the pick and the report still come first
+        expect(agentAccountId(undefined, { "agent:claudeaccount": "login" }, "a3", { account: "a2", accounts })).toBe(
+            ""
+        );
+        expect(agentAccountId({ account: "a1" }, undefined, "a3", { account: "a2", accounts })).toBe("a1");
+        // a project account gone from this machine, or without its token, runs on the active one
+        expect(agentAccountId(undefined, undefined, "a3", { account: "a4", accounts })).toBe("a3");
+        expect(agentAccountId(undefined, undefined, "a3", { account: "a9", accounts })).toBe("a3");
+        expect(agentAccountId(undefined, undefined, "a3", { account: undefined, accounts })).toBe("a3");
+    });
 });
