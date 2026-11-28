@@ -27,6 +27,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **A finished quick run's agent sleeps.** Start a small quick run, let it land, and leave its tab
   closed to view: after `agents:sleepaftermin` idle its row reads asleep and its claude process is gone from Task
   Manager; Send to it wakes it in its own session (fbf6830e3).
+- [ ] (arcterm) **Codex with no model line shows in the route picker.** With codex installed and no `model =` line in
+  `~/.codex/config.toml`, open + Run's Workers picker: a Codex section with one "default · CLI default" row; pick it,
+  the face reads "default", and a run started with it spawns codex with no `-m` (60448e48d).
 - [ ] (arcterm) **Limit strip: the switch for a Default agent after `/login` moved.** With a token account added, run a
   claude agent on Default, then `/login` to another email and let its account near its weekly limit: Chat's strip
   offers "Switch to <the token account>", never your old login or Default (e38a3be2a).
