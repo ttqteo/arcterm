@@ -1572,7 +1572,9 @@ function ComposerBox({
                     </AnimatePresence>
                     <AnimatePresence initial={false}>
                         {chatBoard != null ? (
-                            <Fold key="board" className="min-w-0">
+                            // in a narrow line the board's name is the first cut, down to its icons: a part that
+                            // kept its width pushed the footer's right-aligned chips back over it
+                            <Fold key="board" className="min-w-[56px] flex-[0_1000_auto]">
                                 <ChatBoardChip agentId={agent.id} chat={chatBoard} />
                             </Fold>
                         ) : null}
