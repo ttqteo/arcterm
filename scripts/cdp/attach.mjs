@@ -52,6 +52,10 @@ export async function waitFor(ev, expr, ms, pollMs = NAV_POLL_MS) {
 const CMD_TIMEOUT_MS = Number(process.env.CDP_CMD_TIMEOUT_MS) || 120_000;
 
 function connect(wsUrl) {
+    if (typeof WebSocket === "undefined") {
+        // node 20 has none without the flag; task verify:ui and final-verify pass it
+        return Promise.reject(new Error("this node has no global WebSocket: run it as node --experimental-websocket <script>"));
+    }
     return new Promise((resolve, reject) => {
         const ws = new WebSocket(wsUrl);
         let id = 0;
