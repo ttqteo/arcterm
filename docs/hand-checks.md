@@ -37,6 +37,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   agent, open the pair on Library: the foot reads "Stopped. You write to it on the Agent surface."; press Judge again:
   the Agent surface opens the conversation under the pair's working agent (its header, Decided on the rail), with
   `@judge ` in the composer (a396dabbf).
+- [ ] (arcterm) **Diff measures its width after its empty state.** In a fresh profile with no agent or project, open
+  Diff (the "No changes to show" screen), narrow the window under 1000 px, then start an agent: Diff's panel folds on
+  its own without leaving Diff (171609c4f).
 - [ ] (arcterm) **Limit strip: the switch for a Default agent after `/login` moved.** With a token account added, run a
   claude agent on Default, then `/login` to another email and let its account near its weekly limit: Chat's strip
   offers "Switch to <the token account>", never your old login or Default (e38a3be2a).
