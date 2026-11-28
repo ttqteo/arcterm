@@ -24,6 +24,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **A to-both message reaches the judge after a tool-only worker turn.** In a live pair, send a message
+  to both that the worker answers only with tool calls (no text): the judge gets the message and replies to it, instead
+  of the judge side sitting idle until the worker writes something. Only `TestPersonToBothGoesToTheJudgeAfterAWorker…`
+  covers it. 6c68a85ab.
 - [ ] (arcterm) **Queued runs show up after a reinstall with no reload.** With a run queued, install a build (or
   restart wavesrv so the cockpit boots before the backend answers): the Agent tree and the Brief list the queued run
   within ~30 s, and again after the socket drops and comes back. Only `bootread.test.ts` covers it. 7cf3b8e1b.
