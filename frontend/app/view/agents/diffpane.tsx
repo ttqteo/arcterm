@@ -313,6 +313,7 @@ function OptionsMenu({ items, onPick }: { items: OptionItem[]; onPick: (id: Opti
 
 export interface ReviewTarget {
     source: string; // "worktree" or a commit hash
+    subject?: string; // the commit's subject, kept on each line comment so the message names it later
     base: string; // FilesState.ref: what the Uncommitted row's file list diffs against
     end: string; // FilesState.end: a landed run's tip, the list's bound ("" = the working tree)
     // changes when the working tree does, so Review re-reads it without blanking
@@ -455,6 +456,7 @@ export function DiffPane({
                     key={`${repoCwd}|${review.source}`}
                     repoKey={repoCwd}
                     source={review.source}
+                    subject={review.subject}
                     base={review.base}
                     end={review.end}
                     refreshKey={review.refreshKey}

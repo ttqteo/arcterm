@@ -221,6 +221,7 @@ function FoldBody({ path, open, children }: { path: string; open: boolean; child
 export function ReviewList({
     repoKey,
     source,
+    subject,
     base,
     end,
     refreshKey,
@@ -229,6 +230,7 @@ export function ReviewList({
 }: {
     repoKey: string; // the Diff scope's cwd
     source: string; // "worktree" or a commit hash
+    subject?: string; // the commit's subject, which each comment keeps
     base: string; // FilesState.ref, for the working tree
     end: string; // FilesState.end: a landed run's tip, which bounds the working-tree row at base..end ("" = none)
     // changes when the working tree does; a reload on it keeps the rows on screen
@@ -314,6 +316,7 @@ export function ReviewList({
         const lines = rows.map((r) => r.line);
         const result = openBox(repoKey, {
             source,
+            ...(subject ? { subject } : {}),
             file: section.path,
             side: rows[0].side,
             startLine: Math.min(...lines),

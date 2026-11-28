@@ -15,6 +15,9 @@ export interface LineComment {
     endLine: number; // >= startLine
     quote: string[]; // the range's lines as shown, taken when the comment is added
     note: string;
+    // the commit's subject when the comment was added, so the message still names it once the history no longer shows
+    // that commit (filtered out, or past the loaded page); absent for the working tree
+    subject?: string;
 }
 
 export interface CommentSource {
@@ -30,6 +33,21 @@ const WORKTREE = "worktree";
 // Byte order, the order the review patch lists files in — not localeCompare.
 function cmpStr(a: string, b: string): number {
     return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// The message's name for a source: "your changes", or the commit with its subject, taken from a comment that kept it,
+// else from the history loaded now, else the bare short hash.
+export function commitLabel(
+    id: string,
+    comments: readonly LineComment[],
+    rows: readonly { hash: string; subject: string }[]
+): string {
+    if (id === WORKTREE) {
+        return "your changes";
+    }
+    const subject =
+        comments.find((c) => c.source === id && c.subject)?.subject ?? rows.find((r) => r.hash === id)?.subject;
+    return subject ? `commit ${id.slice(0, 7)} (${subject})` : `commit ${id.slice(0, 7)}`;
 }
 
 // sources: in the order they were first commented on; "worktree" sorts first whatever its position.

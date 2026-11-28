@@ -689,6 +689,7 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
                                       ? null
                                       : {
                                             source: selectedCommit === WORKING_TREE ? "worktree" : selectedCommit,
+                                            subject: (historyRows ?? []).find((r) => r.hash === selectedCommit)?.subject,
                                             // the file list's own base, so Review shows what the list shows
                                             base: state?.ref ?? "",
                                             // a landed run is read up to its own tip, as its file list is

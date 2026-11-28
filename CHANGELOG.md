@@ -86,6 +86,8 @@ and a picture given to a line that is not big.
   until you close its tab: a dozen finished quick runs held about 8 GB and made Arc pause the runs still going.
 - The route picker lists Codex with a "default" row when `~/.codex/config.toml` names no model, so a Codex worker or
   lead can be picked; before, Codex was missing from the picker.
+- Line review comments on a commit keep the commit's subject in the message you send, even after the Log is filtered
+  or the commit has scrolled out of the loaded history.
 - A run lead's merge-conflict wake now shows its commands (`git status, then wsh jarvis dag status t-3`) in the
   lead's terminal, as other wakes do.
 - An ignored folder the rail's Files tree cannot read now says why in a notice when you open it, instead of opening
