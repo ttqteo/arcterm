@@ -12,7 +12,7 @@
 // When any part exits, or a signal comes, it stops the rest and exits nonzero with the reason as its last line.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync } from "node:fs";
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -52,7 +52,19 @@ const CHROME_PATHS = {
     linux: ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"],
 };
 
-export function findChrome(platform = process.platform, env = process.env, exists = existsSync) {
+// a file this user may run: a folder (a Mac's .app bundle given for CHROME_PATH) passed existsSync, then failed at
+// spawn. Windows has no execute bit, so there any file passes.
+export function isExecutableFile(path) {
+    try {
+        if (!statSync(path).isFile()) return false;
+        if (process.platform !== "win32") accessSync(path, constants.X_OK);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function findChrome(platform = process.platform, env = process.env, exists = isExecutableFile) {
     if (env.CHROME_PATH) return exists(env.CHROME_PATH) ? env.CHROME_PATH : null;
     return (CHROME_PATHS[platform] ?? CHROME_PATHS.linux).find((p) => exists(p)) ?? null;
 }
