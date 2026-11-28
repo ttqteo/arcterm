@@ -2247,6 +2247,8 @@ mod tests {
             "core:window:allow-close",
             "core:window:allow-set-fullscreen",
             "core:window:allow-is-fullscreen",
+            // with is-fullscreen, tells the page whether Windows 11 rounds the corners its alert frame follows
+            "core:window:allow-is-maximized",
             "core:window:allow-inner-size",
             "core:window:allow-set-size",
         ];
