@@ -730,12 +730,26 @@ func handSetupToLead(ctx context.Context, channelId string, run waveobj.Run, pla
 		return false
 	}
 	wake := setupRepairWake(planPath, failed)
-	if lerr := LaunchPlanLead(ctx, channelId, run.ID, jarvis.PlanLeadPrompt(run.Principles, run.ID, "", planPath, runEffortOID(&run), run.Autonomous, wake)); lerr != nil {
+	if lerr := LaunchPlanLead(ctx, channelId, run.ID, jarvis.PlanLeadPrompt(run.Principles, run.ID, setupLeadSpec(planPath), planPath, runEffortOID(&run), run.Autonomous, wake)); lerr != nil {
 		log.Printf("CreateRun: no lead to take run %s's failed setup: %v", run.ID, lerr)
 		return false
 	}
 	appendRunEvent(ctx, channelId, run.ID, waveobj.RunEventKindLeadLaunched, nil, map[string]any{"text": wake})
 	return true
+}
+
+// setupLeadSpec is the spec a lead started on a failed Setup is told about: the file the plan's Spec line names, where
+// the failed submit left it (CreateRun moves it back out of the landing tree). It was always "", so that lead read
+// its plan with no spec to check the tasks against. "" for a plan with no Spec line, or one naming no file.
+func setupLeadSpec(planPath string) string {
+	plan, err := readPlanFile(planPath)
+	if err != nil || plan.Spec == "" {
+		return ""
+	}
+	if spec, ok := resolvePlanSpec(planPath, plan.Spec); ok {
+		return spec
+	}
+	return ""
 }
 
 // setupRepairWake is the lead's brief: nothing has started, and whether the fix is the plan's Setup line or
