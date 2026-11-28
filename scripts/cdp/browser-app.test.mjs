@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { chromeArgs, defaultStore, findChrome, parseEstart, viteEnv, wavesrvEnv, wavesrvPath } from "./browser-app.mjs";
+import { chromeArgs, defaultStore, findChrome, isExecutableFile, parseEstart, viteEnv, wavesrvEnv, wavesrvPath } from "./browser-app.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./browser-app.mjs", import.meta.url));
 
@@ -49,6 +49,26 @@ describe("findChrome", () => {
         const mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
         expect(findChrome("darwin", {}, (p) => p === mac)).toBe(mac);
         expect(findChrome("darwin", {}, () => false)).toBeNull();
+    });
+    // a CHROME_PATH that is a folder (a .app bundle on a Mac) passed an existsSync check, then failed at spawn
+    it("takes only an executable file, not a folder", () => {
+        const d = mkdtempSync(join(tmpdir(), "find-chrome-"));
+        try {
+            expect(findChrome("darwin", { CHROME_PATH: d })).toBeNull();
+            expect(isExecutableFile(d)).toBe(false);
+            expect(isExecutableFile(join(d, "missing"))).toBe(false);
+            const file = join(d, "chrome");
+            writeFileSync(file, "");
+            if (process.platform !== "win32") {
+                chmodSync(file, 0o644);
+                expect(isExecutableFile(file)).toBe(false);
+                chmodSync(file, 0o755);
+            }
+            expect(isExecutableFile(file)).toBe(true);
+            expect(findChrome("darwin", { CHROME_PATH: file })).toBe(file);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
     });
 });
 
@@ -222,8 +242,11 @@ describe("browser-app.mjs", () => {
 
     it("says why when a part cannot be spawned, and stops the ones already running", async () => {
         dir = mkdtempSync(join(tmpdir(), "browser-app-"));
-        // an existing path that is not an executable: findChrome accepts it, spawn fails
-        const app = start({ ...(await env(fakes(dir))), CHROME_PATH: dir });
+        // an executable file that is no program: findChrome accepts it, spawn fails
+        const notChrome = join(dir, process.platform === "win32" ? "not-chrome.exe" : "not-chrome");
+        writeFileSync(notChrome, "not a program\n");
+        if (process.platform !== "win32") chmodSync(notChrome, 0o755);
+        const app = start({ ...(await env(fakes(dir))), CHROME_PATH: notChrome });
         expect(await app.exited).not.toBe(0);
         expect(app.out().trim().split("\n").at(-1)).toMatch(/^chrome could not start: /);
         for (const n of ["wavesrv", "vite"]) expect(await gone(Number(readFileSync(join(dir, `${n}.pid`), "utf8")), 5000)).toBe(true);
