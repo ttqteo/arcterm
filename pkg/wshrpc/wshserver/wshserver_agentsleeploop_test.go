@@ -740,6 +740,45 @@ func TestSleepTickSparesTheOtherAgentsOfARun(t *testing.T) {
 	}
 }
 
+// quickRun is a quick run (no dag) whose lead works in leadTab.
+func quickRun(leadTab, status string) *waveobj.Run {
+	return &waveobj.Run{OID: "run-quick", ID: "run-quick", Status: status, CreatedTs: 1,
+		Phases: []waveobj.RunPhase{{WorkerOrefs: []string{"tab:" + leadTab}}}}
+}
+
+// A finished run keeps its lead's tab open, idle, for the person to read: the engine has nothing left for it, so it
+// sleeps like any idle agent. On 2026-11-29 eleven such leads held about 8 GB and the run regulator paused live runs.
+func TestSleepTickSleepsTheLeadOfAFinishedRun(t *testing.T) {
+	for _, status := range []string{"done", "cancelled"} {
+		t.Run(status, func(t *testing.T) {
+			w := newLoopWorld(t, claudeTab(t, agentsTabA, "lead", agentsBlockA, baseds.AgentState_Idle))
+			w.facts.Runs = []*waveobj.Run{quickRun(agentsTabA, status)}
+			w.tickTo(29)
+			if len(w.slept) != 0 {
+				t.Fatalf("slept = %v before 30 minutes idle, want the usual wait kept", w.slept)
+			}
+			w.tickAt(30)
+			if !slices.Equal(w.slept, []string{agentsBlockA}) {
+				t.Fatalf("slept = %v, want the %s run's lead asleep", w.slept, status)
+			}
+		})
+	}
+}
+
+func TestSleepTickSparesTheLeadOfALiveRun(t *testing.T) {
+	for _, status := range []string{"planning", "awaiting-review", "executing", "blocked", ""} {
+		t.Run(status, func(t *testing.T) {
+			w := newLoopWorld(t, claudeTab(t, agentsTabA, "lead", agentsBlockA, baseds.AgentState_Idle))
+			w.facts.Runs = []*waveobj.Run{quickRun(agentsTabA, status)}
+			w.freeBytes = 100 * mib
+			w.tickTo(60)
+			if len(w.slept) != 0 {
+				t.Errorf("slept = %v, want the lead of a %q run left awake", w.slept, status)
+			}
+		})
+	}
+}
+
 func TestSleepTickReadsTheDagOncePerCheck(t *testing.T) {
 	a := claudeTab(t, agentsTabA, "one", agentsBlockA, baseds.AgentState_Idle)
 	b := claudeTab(t, agentsTabB, "lead", agentsBlockB, baseds.AgentState_Idle)

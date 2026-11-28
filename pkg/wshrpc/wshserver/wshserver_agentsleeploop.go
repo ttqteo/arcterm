@@ -19,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentsleep"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
+	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/memgate"
 	"github.com/wavetermdev/waveterm/pkg/memusage"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
@@ -243,11 +244,15 @@ func newRunOwnership(ctx context.Context, runs []*waveobj.Run) *runOwnership {
 }
 
 // owned is whether the engine owns the agent of run runId. A run the roster does not know, a dag that cannot be read
-// and a task the dag no longer lists all leave the agent owned.
+// and a task the dag no longer lists all leave the agent owned. A run that is done or cancelled owns none: a quick
+// run's lead keeps its tab open, idle, for the person to read, and awake it held its RAM until the tab closed.
 func (o *runOwnership) owned(runId string) bool {
 	run := o.runs[runId]
 	if run == nil {
 		return true
+	}
+	if run.Status == jarvis.RunStatus_Done || run.Status == jarvis.RunStatus_Cancelled {
+		return false
 	}
 	// the same test rewind.go uses to place a task's worker among a dag's runs
 	if run.DagORef == "" || run.TaskId == "" || run.Review || run.StageRole != "" {
