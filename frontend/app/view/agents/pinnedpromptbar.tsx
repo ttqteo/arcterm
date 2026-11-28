@@ -178,6 +178,47 @@ function useScrollerPaddingTop(rootRef: RefObject<HTMLElement>, on: boolean): nu
     return pad;
 }
 
+// A text selection dragged up onto the pinned row ended on the row. The row is the conversation's first child, drawn
+// over the reply at the top, so WebKit took its place in the DOM as the selection's end and selected every turn above
+// that reply (select-none on the row does not help: WebKit then ends on the first selectable place after it). While a
+// press that began outside the row is held, html carries data-text-drag and the row lets the pointer through to the
+// reply under it (tailwindsetup.css). One set of listeners for every bar mounted.
+const TEXT_DRAG = "data-text-drag";
+let textDragUsers = 0;
+let textDragOff: (() => void) | null = null;
+function useTextDragPassThrough() {
+    useEffect(() => {
+        textDragUsers++;
+        if (textDragUsers === 1) {
+            const html = document.documentElement;
+            const down = (e: PointerEvent) => {
+                if (e.button === 0 && !(e.target instanceof Element && e.target.closest("[data-pinned-prompt]"))) {
+                    html.setAttribute(TEXT_DRAG, "");
+                }
+            };
+            const up = () => html.removeAttribute(TEXT_DRAG);
+            document.addEventListener("pointerdown", down, true);
+            window.addEventListener("pointerup", up, true);
+            window.addEventListener("pointercancel", up, true);
+            window.addEventListener("blur", up);
+            textDragOff = () => {
+                document.removeEventListener("pointerdown", down, true);
+                window.removeEventListener("pointerup", up, true);
+                window.removeEventListener("pointercancel", up, true);
+                window.removeEventListener("blur", up);
+                up();
+            };
+        }
+        return () => {
+            textDragUsers--;
+            if (textDragUsers === 0) {
+                textDragOff?.();
+                textDragOff = null;
+            }
+        };
+    }, []);
+}
+
 /** The pinned prompt: a zero-height sticky row, so showing it never moves the transcript under it. bg is the
  *  scroller's own background, which the row's band paints over what scrolls beneath it. className goes on the sticky
  *  row, for a parent that spaces its children (a flex gap) and so must cancel the gap the row would add. cardClassName
@@ -217,6 +258,7 @@ export function PinnedPromptBar({
     const pad = useScrollerPaddingTop(rootRef, shown);
     // The row sticks below the scroller's top padding: `top` lifts it by the padding and the band's own top padding grows
     // by the same, so the band paints the gap above the card and the card stays where it was
+    useTextDragPassThrough();
     return (
         <AnimatePresence initial={false}>
             {shown ? (

@@ -920,6 +920,15 @@ svg [aria-label="tip"] g path {
     opacity: 0.28;
 }
 
+/* While a press that began outside it is held (a text selection being dragged), Chat's pinned prompt lets the pointer
+   through to the reply under it: a drag that reached the row ended the selection at the row's place in the DOM, the
+   conversation's top, and took in every turn above (pinnedpromptbar.tsx useTextDragPassThrough). Unlayered, so it
+   wins over a pointer-events utility inside the row. */
+html[data-text-drag] [data-pinned-prompt],
+html[data-text-drag] [data-pinned-prompt] * {
+    pointer-events: none;
+}
+
 /* Rendered Markdown draws its own text selection (selectionpaint.ts): while the selection takes any of it in, the
    engine paints none, since WebKit fills the margins, the line ends and the list markers it passes over. A band is
    one line of selected text at the line's full height, laid over the text. */
