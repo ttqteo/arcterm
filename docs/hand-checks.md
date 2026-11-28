@@ -43,6 +43,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **Fork from here's two-line tooltip.** Hover the fork icon under a Chat message: after the usual delay
   a tooltip reads "Fork from here" in bold over "Starts a new session from this point. This one stays as it is.", it
   fades the way other tooltips do, a click forks and hides it, and the row's icons do not shift (b0aff20f3).
+- [ ] (arcterm) **Stopping `task dev:browser` by its PID stops everything.** Start `task dev:browser`, then stop the
+  `task` process by its PID (Task Manager, or `Stop-Process -Id`): within about 2 s browser-app.mjs prints "its parent
+  (pid N) is gone" and its wavesrv, vite and Chrome are gone too; Ctrl+C still stops it as before (255f2e570).
 - [ ] (arcterm) **An unreadable ignored folder says why.** In a repo with an ignored folder you deny yourself read
   access to (`icacls build /deny %USERNAME%:R`), open it in the rail's Files tree: a "Could not open build" notice with
   the error, the folder open and empty; a tree reload after that shows no second notice (45ed99b5f).
