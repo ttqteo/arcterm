@@ -2042,6 +2042,7 @@ declare global {
         sessionweek: number;
         subagents: number;
         costs: SubagentCostData[];
+        late?: boolean;
     };
 
     // wshrpc.CommandGetSessionGroupData

@@ -4,6 +4,7 @@
 package usagestats
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -119,5 +120,47 @@ func TestSessionBurnWithNoPathCountsOnlyTheWindows(t *testing.T) {
 	}
 	if b.WindowFiveHour != 1100 || b.WindowWeek != 1100 {
 		t.Fatalf("window 5h/week = %d/%d, want 1100/1100 (zero cutoffs are the trailing windows)", b.WindowFiveHour, b.WindowWeek)
+	}
+}
+
+// a read past its spawn's budget answers at once with the last finished read's cost rows and no window counts, and goes
+// on: on 2026-11-29 a stale parse cache took a read from 0.7 s to past wsh's 5 s, and the spawn fell to the flat price
+func TestSessionBurnPastItsBudgetPricesFromTheLastFinishedRead(t *testing.T) {
+	prevScan, prevCosts := sessionBurnScan, lastCosts
+	t.Cleanup(func() { sessionBurnScan, lastCosts = prevScan, prevCosts })
+	lastCosts = nil
+	now := time.Now()
+	path := filepath.Join("proj", "s1.jsonl")
+	costs := []SubagentCost{{Type: SubagentTypeAll, Samples: 9, Mean: 400}}
+
+	release := make(chan struct{})
+	sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn {
+		<-release
+		return Burn{Session: "s1", WindowFiveHour: 7, Costs: costs}
+	}
+	late, cancel := context.WithCancel(context.Background())
+	cancel()
+	// no read has finished yet: the late answer has the session and nothing to price from
+	b := SessionBurn(late, path, time.Time{}, time.Time{}, now)
+	if !b.Late || b.Session != "s1" || b.Costs != nil || b.WindowFiveHour != 0 {
+		t.Fatalf("late before any read = %+v, want Late, the session, no costs, no windows", b)
+	}
+	// the late read goes on and its costs serve the next spawn
+	close(release)
+	for deadline := time.Now().Add(5 * time.Second); lastFinishedCosts() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the late read never stored its costs")
+		}
+	}
+
+	sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn { select {} }
+	b = SessionBurn(late, path, time.Time{}, time.Time{}, now)
+	if !b.Late || b.Session != "s1" || !slices.Equal(b.Costs, costs) || b.WindowFiveHour != 0 {
+		t.Fatalf("late after a read = %+v, want Late with the finished read's costs and no windows", b)
+	}
+
+	sessionBurnScan = func(string, time.Time, time.Time, time.Time) Burn { return Burn{Session: "s1", WindowFiveHour: 9} }
+	if b = SessionBurn(context.Background(), path, time.Time{}, time.Time{}, now); b.Late || b.WindowFiveHour != 9 {
+		t.Fatalf("in time = %+v, want the read itself", b)
 	}
 }

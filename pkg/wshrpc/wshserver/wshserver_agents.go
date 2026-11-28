@@ -359,8 +359,16 @@ func costsToWire(costs []usagestats.SubagentCost) []wshrpc.SubagentCostData {
 	return out
 }
 
+// a late session burn answers this long before the request's deadline, so the reply reaches wsh before its timeout
+const sessionBurnReplyMargin = time.Second
+
 func (ws *WshServer) GetSessionBurnCommand(ctx context.Context, data wshrpc.CommandGetSessionBurnData) (*wshrpc.CommandGetSessionBurnRtnData, error) {
-	b := usagestats.SessionBurn(data.Path, cutoffFromEpoch(data.FiveHourCutoff), cutoffFromEpoch(data.WeekCutoff), time.Now())
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-sessionBurnReplyMargin))
+		defer cancel()
+	}
+	b := usagestats.SessionBurn(ctx, data.Path, cutoffFromEpoch(data.FiveHourCutoff), cutoffFromEpoch(data.WeekCutoff), time.Now())
 	return &wshrpc.CommandGetSessionBurnRtnData{
 		Session:         b.Session,
 		WindowFiveHour:  b.WindowFiveHour,
@@ -369,6 +377,7 @@ func (ws *WshServer) GetSessionBurnCommand(ctx context.Context, data wshrpc.Comm
 		SessionWeek:     b.SessionWeek,
 		Subagents:       b.Subagents,
 		Costs:           costsToWire(b.Costs),
+		Late:            b.Late,
 	}, nil
 }
 
