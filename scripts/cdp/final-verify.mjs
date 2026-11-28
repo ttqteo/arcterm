@@ -29,7 +29,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { devRoots, killTree, startWatchdog, stopDevTree } from "./devtree.mjs";
@@ -341,6 +341,31 @@ export function finalManifest(manifest) {
 
 // writes nothing when verify.mjs never wrote its manifest: the engine then lists the pngs itself. A manifest that
 // cannot be read is reported and left out the same way, so it never replaces verify's result
+// Copies this run's shots into <out>/cdp-shots: the files its shots.json names, the contact sheet and the manifest. The
+// whole folder went before, so shots an earlier hand run left in the tree reached the Final's out dir beside this run's
+// and its verifier could take a stale one for this run's. With no manifest to go by, the folder is copied whole.
+export function copyRunShots(shotsDir, out) {
+    const dest = join(out, SHOTS_DIR);
+    let manifest = null;
+    try {
+        manifest = JSON.parse(readFileSync(join(shotsDir, "shots.json"), "utf8"));
+    } catch {
+        manifest = null;
+    }
+    if (!Array.isArray(manifest)) {
+        cpSync(shotsDir, dest, { recursive: true });
+        return;
+    }
+    const files = new Set(["index.html", "shots.json"]);
+    for (const entry of manifest) for (const f of entry.files ?? []) files.add(f);
+    for (const f of files) {
+        const src = join(shotsDir, f);
+        if (!existsSync(src)) continue;
+        mkdirSync(dirname(join(dest, f)), { recursive: true });
+        cpSync(src, join(dest, f));
+    }
+}
+
 export function writeFinalManifest(shotsDir, out) {
     const src = join(shotsDir, "shots.json");
     if (!existsSync(src)) return;
@@ -509,7 +534,7 @@ async function main() {
                 }
             }
             if (existsSync(SHOTS_DIR)) {
-                cpSync(SHOTS_DIR, join(out, SHOTS_DIR), { recursive: true });
+                copyRunShots(SHOTS_DIR, out);
                 writeFinalManifest(SHOTS_DIR, out);
             }
         }
