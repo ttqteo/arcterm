@@ -3,7 +3,9 @@
 //
 // How many turns each agent finished while you were not looking (unreadagents.ts), kept in a module-level atom so the
 // nav rail's Agent badge and the sidebar's rows read one map. useUnreadTracking runs in the always-mounted shell, since a
-// turn can end while any surface is showing. Not persisted: a reload starts with nothing unread. A turn that ends while
+// turn can end while any surface is showing. Kept in localStorage, so a restart or a reload after the Mac slept keeps the
+// counts; nothing is counted or dropped until the roster's first read (rosterSeededAtom), when the roster is still empty
+// and every agent would look gone. A turn that ends while
 // the window is not focused stays unread, even on the agent in view. An agent in view showing its terminal is read at
 // sight; one showing Chat is read turn by turn as its Chat sees them (chatunread.ts), which sets its count (readTurns).
 
@@ -17,11 +19,49 @@ import type { AgentState } from "./agentsviewmodel";
 import { showsChat } from "./chatmode";
 import { chatModesAtom } from "./chatmodestore";
 import { agentGridAtom } from "./gridstore";
-import { nestedIds, nextUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
+import { rosterSeededAtom } from "./liveagents";
+import { nestedIds, nextUnread, parseUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
 
-export const unreadAgentsAtom = atom<ReadonlyMap<string, number>>(new Map<string, number>()) as PrimitiveAtom<
-    ReadonlyMap<string, number>
->;
+const UNREAD_KEY = "agent.unread";
+
+// the browser's store, or none where the page has no localStorage (a test's node; a hardened profile throws on the read)
+function unreadStore(): Storage | undefined {
+    try {
+        return window.localStorage;
+    } catch {
+        return undefined;
+    }
+}
+
+function readUnread(): Map<string, number> {
+    try {
+        const raw = unreadStore()?.getItem(UNREAD_KEY);
+        return raw == null ? new Map() : parseUnread(JSON.parse(raw));
+    } catch (err) {
+        // what it held was not JSON, or the read threw: nothing unread
+        console.warn("reading the unread counts failed", err);
+        return new Map();
+    }
+}
+
+function writeUnread(unread: ReadonlyMap<string, number>): void {
+    try {
+        unreadStore()?.setItem(UNREAD_KEY, JSON.stringify(Object.fromEntries(unread)));
+    } catch (err) {
+        console.warn("remembering the unread counts failed", err);
+    }
+}
+
+const unreadBaseAtom = atom<ReadonlyMap<string, number>>(readUnread()) as PrimitiveAtom<ReadonlyMap<string, number>>;
+
+/** Each agent's count of finished turns not read; written, it is kept in localStorage. */
+export const unreadAgentsAtom = atom(
+    (get) => get(unreadBaseAtom),
+    (_get, set, next: ReadonlyMap<string, number>) => {
+        set(unreadBaseAtom, next);
+        writeUnread(next);
+    }
+);
 
 export function useUnreadTracking(model: AgentsViewModel): void {
     const agents = useAtomValue(model.agentsAtom);
@@ -32,8 +72,13 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     const lineage = useAtomValue(model.lineageAtom);
     const focused = useAtomValue(atoms.documentHasFocus);
     const modes = useAtomValue(chatModesAtom);
+    const seeded = useAtomValue(rosterSeededAtom);
     const prevStates = useRef<ReadonlyMap<string, AgentState>>(new Map());
     useEffect(() => {
+        // before the roster's first read every agent looks gone, and dropping them would lose the stored counts
+        if (!seeded) {
+            return;
+        }
         const prev = globalStore.get(unreadAgentsAtom);
         const chatShown = new Set(agents.filter((a) => showsChat(a, modes[a.id])).map((a) => a.id));
         const next = nextUnread(
@@ -56,7 +101,7 @@ export function useUnreadTracking(model: AgentsViewModel): void {
         if (!sameCounts(prev, next)) {
             globalStore.set(unreadAgentsAtom, next);
         }
-    }, [agents, focusId, surface, center, grid, lineage, focused, modes]);
+    }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded]);
 }
 
 /** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the

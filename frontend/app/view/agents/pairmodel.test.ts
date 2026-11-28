@@ -9,6 +9,7 @@ import {
     newCount,
     pairButtonLabel,
     pairOf,
+    pairsOfTab,
     parseSeen,
     pausedStateText,
     relaySeenThrough,
@@ -351,6 +352,21 @@ describe("pairOf", () => {
         expect(pairOf(pairs, "somebody")).toBeNull();
         expect(pairOf(pairs, null)).toBeNull();
         expect(pairOf(pairs, "")).toBeNull();
+    });
+});
+
+describe("pairsOfTab", () => {
+    const pairs: PairInfo[] = [
+        view({ id: "old", state: "ended", updatedts: 1 }, [JUDGE]),
+        view({ id: "new", state: "ended", updatedts: 3 }, [JUDGE2]),
+        view({ id: "live", updatedts: 2 }, [JUDGE]),
+    ];
+
+    it("lists every pair a tab was in, on either side and in any state, newest first", () => {
+        expect(pairsOfTab(pairs, WORKER).map((p) => p.id)).toEqual(["new", "live", "old"]);
+        expect(pairsOfTab(pairs, JUDGE2).map((p) => p.id)).toEqual(["new"]);
+        expect(pairsOfTab(pairs, "somebody")).toEqual([]);
+        expect(pairsOfTab(pairs, null)).toEqual([]);
     });
 });
 

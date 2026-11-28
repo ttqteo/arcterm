@@ -212,6 +212,17 @@ export function parseSeen(value: unknown): Record<string, number> {
     return seen;
 }
 
+/** Every pair a tab was in, as the working agent or as a judge, in any state, newest first: the pairs a relay it holds may
+ *  have come from, once its own pair has ended. */
+export function pairsOfTab(pairs: readonly PairInfo[], tabId: string | null): PairInfo[] {
+    if (tabId == null || tabId === "") {
+        return [];
+    }
+    return pairs
+        .filter((p) => p.worker.tab === tabId || (p.judges ?? []).some((j) => j.tab === tabId))
+        .sort((a, b) => b.updatedts - a.updatedts);
+}
+
 /** The pair a tab is in, as the working agent or as a judge, among the active pairs; null when it is in none. An agent is
  *  in at most one active pair, on either side (PairStart refuses a second). */
 export function pairOf(pairs: readonly PairInfo[], tabId: string | null): { pair: PairInfo; role: PairRole } | null {
