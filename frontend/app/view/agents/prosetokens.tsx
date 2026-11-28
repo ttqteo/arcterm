@@ -50,14 +50,16 @@ function runsOf(tokens: OpToken[]): Run[] {
     return runs;
 }
 
+// output "html": KaTeX's default also writes a hidden MathML copy, and WebKit's selection text reads both, one MathML
+// part a line, so a Reply or a copy of `$+5$` gave "+\n5\n+5" (Chat, 2026-11-28). The formula's TeX is its label instead.
 export function MathToken({ tex, display }: { tex: string; display?: boolean }) {
     const ref = useRef<HTMLSpanElement>(null);
     useLayoutEffect(() => {
         if (ref.current != null) {
-            katex.render(tex, ref.current, { displayMode: !!display, throwOnError: false });
+            katex.render(tex, ref.current, { displayMode: !!display, throwOnError: false, output: "html" });
         }
     }, [tex, display]);
-    return <span ref={ref} className={display ? "block overflow-x-auto" : undefined} />;
+    return <span ref={ref} role="math" aria-label={tex} className={display ? "block overflow-x-auto" : undefined} />;
 }
 
 function runBody(run: Run, text: string, onLink: (href: string) => void, image: (run: Run) => ReactNode): ReactNode {
