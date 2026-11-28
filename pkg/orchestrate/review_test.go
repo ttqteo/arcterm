@@ -272,6 +272,43 @@ func TestReviewWaitsForTheWorkersEvidence(t *testing.T) {
 	}
 }
 
+// The worker's report is on its run from the completion RPC (Run.Report); the seal that copies it into the evidence
+// runs later, and one that took past reviewEvidenceWait let the reviewer start with no report (run ee18a780 t-4), so
+// Done, Differs and Not verified went unchecked. The brief reads the report off the run, and needs no seal to wait for.
+func TestReviewReadsTheReportOffTheRunBeforeTheSeal(t *testing.T) {
+	ctx, dag, worker := seedReviewDag(t)
+	report := "## Done\nAdded fmtDate.\n## Not verified\nNone"
+	if err := wstore.UpdateRun(ctx, dag.ChannelId, worker.ID, func(r *waveobj.Run) error {
+		r.Phases[0].DoneTs = time.Now().UnixMilli()
+		r.Report = report
+		r.Evidence = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stubReviewTree(t, worker.EndCommit)
+	calls := captureSpawns(t)
+	schedule(t, ctx, dag.OID)
+	if len(*calls) != 1 {
+		t.Fatalf("a worker that sent its report needs no seal to wait for, got %d spawns", len(*calls))
+	}
+	if !strings.Contains((*calls)[0].prompt, "The worker reported: "+report) {
+		t.Fatalf("the brief must carry the report from the run, got %q", (*calls)[0].prompt)
+	}
+}
+
+func TestWorkerReportOfReadsTheRunsReportBeforeTheSeal(t *testing.T) {
+	report := "## Done\nx\n## Differs from plan\nNone\n## Not verified\nNone\n## For later tasks\nuse fmtDate\n## Found not fixed\nNone"
+	unsealed := &waveobj.Run{Report: report}
+	if rep, _ := workerReportOf(unsealed); rep.ForLater != "use fmtDate" {
+		t.Fatalf("want the For later section read off the run, got %+v", rep)
+	}
+	sealed := &waveobj.Run{Evidence: &waveobj.RunEvidence{Summary: "the last chat line"}}
+	if _, text := workerReportOf(sealed); text != "the last chat line" {
+		t.Fatalf("with no report, the sealed summary stands, got %q", text)
+	}
+}
+
 func TestReviewPassLandsTheTaskAndTellsTheLeadQuietly(t *testing.T) {
 	ctx, dag, worker := seedReviewDag(t)
 	stubReviewTree(t, worker.EndCommit)

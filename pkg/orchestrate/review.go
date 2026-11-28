@@ -93,7 +93,8 @@ func advanceReviews(ctx, spawnCtx context.Context, g *waveobj.TaskGroup, owner *
 				continue
 			}
 		}
-		if worker.Evidence == nil && now-workerDoneTs(worker) < reviewEvidenceWait.Milliseconds() {
+		// a worker that handed in its report needs no seal: the report is on its run already (workerReportText)
+		if workerReportText(worker) == "" && now-workerDoneTs(worker) < reviewEvidenceWait.Milliseconds() {
 			continue
 		}
 		spawnReviewer(ctx, spawnCtx, g, t, owner, worker, now, afterCommit)
@@ -646,10 +647,8 @@ func reviewPrompt(g *waveobj.TaskGroup, task *waveobj.TaskNode, worker *waveobj.
 		b.WriteString(roundDescription(g, task.Description, worker.ProjectPath))
 	}
 	// whole, unlike a dependent's handoff: the report is the reviewer's one account of what was and was not checked
-	if worker.Evidence != nil {
-		if note := strings.TrimSpace(worker.Evidence.Summary); note != "" {
-			fmt.Fprintf(&b, "\n\nThe worker reported: %s", note)
-		}
+	if note := workerReportText(worker); note != "" {
+		fmt.Fprintf(&b, "\n\nThe worker reported: %s", note)
 	}
 	if section := goalpostSection(findings); section != "" {
 		b.WriteString("\n\n")

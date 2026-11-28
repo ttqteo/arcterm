@@ -39,12 +39,30 @@ func capText(text string, limit int, cmd string) string {
 	return strings.TrimRight(string(runes[:cut]), " \t\n") + fmt.Sprintf("\n… %d more characters: %s", len(runes)-cut, cmd)
 }
 
-// workerReportOf reads a run's sealed report: sections when it parses, the trimmed text when it predates the format.
+// workerReportOf reads a run's report: sections when it parses, the trimmed text when it predates the format.
 func workerReportOf(run *waveobj.Run) (rep jarvis.WorkerReport, unstructured string) {
-	if run == nil || run.Evidence == nil {
+	text := workerReportText(run)
+	if text == "" {
 		return jarvis.WorkerReport{}, ""
 	}
-	return jarvis.ReadWorkerReport(run.Evidence.Summary)
+	return jarvis.ReadWorkerReport(text)
+}
+
+// workerReportText is the report a worker handed to `wsh jarvis complete --report`, on its run from that RPC, else the
+// sealed evidence's summary (a run with no report: its last chat line). The seal copies the report into the summary
+// later, off the RPC, so reading the run is the same text without waiting on it: a review that started before a slow
+// seal got no report (run ee18a780 t-4).
+func workerReportText(run *waveobj.Run) string {
+	if run == nil {
+		return ""
+	}
+	if report := strings.TrimSpace(run.Report); report != "" {
+		return report
+	}
+	if run.Evidence == nil {
+		return ""
+	}
+	return strings.TrimSpace(run.Evidence.Summary)
 }
 
 // leadSectionLines are the sections the lead acts on, one line each; Done and For later tasks go elsewhere.
