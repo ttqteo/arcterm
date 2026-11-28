@@ -69,6 +69,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Chat's Fork from here icon explains itself in a tooltip: it starts a new session from that point and leaves this one
+  as it is.
 - Settings → Storage lists build output at once and sizes a project when you open its row, or all of them with Size all.
   A project not sized yet reads `not sized`, and one sized more than a day ago says how long ago.
 - A Storage scan finishes in seconds: the package caches are measured in the background, and their card fills in when
