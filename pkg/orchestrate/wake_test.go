@@ -1442,6 +1442,63 @@ func TestHungLeadStopThatNeverReturnsHandsQuestionsToThePerson(t *testing.T) {
 	}
 }
 
+// The next flush restarts a hung lead's clock, so a lead whose stop never returns is judged hung again every
+// LeadHungAfter. Each judgment started another DestroyBlockController that never returned either: one more stranded
+// goroutine per retry. A stop already under way for the block is waited on instead.
+func TestStopLeadBoundedJoinsAStopStillUnderWay(t *testing.T) {
+	prevStop, prevWait := stopLeadFn, leadStopWait
+	t.Cleanup(func() { stopLeadFn, leadStopWait = prevStop, prevWait })
+	var mu sync.Mutex
+	calls := map[string]int{}
+	block := make(chan struct{})
+	stopLeadFn = func(blockId string) {
+		mu.Lock()
+		calls[blockId]++
+		mu.Unlock()
+		if blockId == "hung" {
+			<-block
+		}
+	}
+	leadStopWait = 20 * time.Millisecond
+
+	for i := range 2 {
+		if stopLeadBounded("hung") {
+			t.Fatalf("stop %d: a stop that never returns reports done", i+1)
+		}
+	}
+	if !stopLeadBounded("other") {
+		t.Fatal("another block's stop waits on its own process, not the hung one")
+	}
+	mu.Lock()
+	if calls["hung"] != 1 || calls["other"] != 1 {
+		t.Fatalf("stops started = %v, want one per block while the first still runs", calls)
+	}
+	mu.Unlock()
+
+	close(block)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		stopLeadsMu.Lock()
+		_, inFlight := stopLeadsInFlight["hung"]
+		stopLeadsMu.Unlock()
+		if !inFlight {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the finished stop is still recorded as under way")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !stopLeadBounded("hung") {
+		t.Fatal("a stop after the last one returned waits on its own call")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls["hung"] != 2 {
+		t.Fatalf("stops of the hung block = %d, want a new one once the first returned", calls["hung"])
+	}
+}
+
 // setRunPaused marks the dag's owner run paused, as a pause leaves the top-level run, or clears the mark as the resume does.
 func setRunPaused(t *testing.T, ctx context.Context, dag *waveobj.TaskGroup, paused bool) {
 	t.Helper()
