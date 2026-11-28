@@ -11,7 +11,7 @@
 // agent's Verify tile: `start` before anything slow, and an `end` with the reason on every exit as unverified; the
 // verify.mjs it runs reports the scenarios under the same run id (ARC_VERIFY_RUNID, ARC_VERIFY_COMMAND).
 //
-//   ARC_FINAL_OUT=<dir> node scripts/cdp/final-verify.mjs [scenario...]
+//   ARC_FINAL_OUT=<dir> node scripts/cdp/final-verify.mjs [scenario...]   (no ARC_FINAL_OUT: a new temp dir)
 //
 // ARC_FINAL_DEV_CMD (default `task dev:final` with the port override, `task dev` without go mod tidy and generate, or
 // `task dev:browser`), ARC_FINAL_BOOT_MS (default 10 min, a cold cargo
@@ -26,7 +26,7 @@
 // before its cleanup runs (an Arc pause, a worker's terminal closing), which left whole dev apps running.
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -374,9 +374,20 @@ function runVerify(port, scenarios, store, runId, command) {
     });
 }
 
+// ARC_FINAL_OUT, which the engine sets, else a new temp dir: run by hand (a worker's own check) it came back unverified,
+// exit 3, for want of a dir the engine was never going to read (run 8ab6bd47 t-12)
+export function finalOutDir(env = process.env, mkdtemp = mkdtempSync) {
+    if (env.ARC_FINAL_OUT) return { out: env.ARC_FINAL_OUT, made: false };
+    return { out: mkdtemp(join(tmpdir(), "arc-final-out-")), made: true };
+}
+
 async function main() {
-    const out = process.env.ARC_FINAL_OUT;
-    if (!out) unverified("ARC_FINAL_OUT is not set");
+    const { out, made } = finalOutDir();
+    if (made) {
+        // the store, the build slot and the shots key on it, as on the engine's dir
+        process.env.ARC_FINAL_OUT = out;
+        console.log(`ARC_FINAL_OUT is not set: writing to ${out}`);
+    }
     const scenarios = process.argv.slice(2);
     // checked before the dev app boots (minutes): a name no scenario has is the plan's or the build's mistake, so the
     // Final fails and the run fixes it, rather than passing with that screen unchecked
