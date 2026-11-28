@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { PairRow } from "./pairmodel";
 import {
+    judgeAgainAgent,
     judgeStatus,
     messageClock,
     pairControls,
@@ -106,15 +107,36 @@ describe("readFootLine", () => {
     it("says an ended pair is over", () => {
         expect(readFootLine({ state: "ended" })).toBe("This pair is over. Read-only.");
     });
-    it("says a relaying or stopped pair is driven on the Agent surface", () => {
-        const words = "Read-only here; it relays on the Agent surface.";
-        expect(readFootLine({ state: "relaying" })).toBe(words);
-        expect(readFootLine({ state: "stopped" })).toBe(words);
+    it("says a relaying pair is driven on the Agent surface", () => {
+        expect(readFootLine({ state: "relaying" })).toBe("Read-only here; it relays on the Agent surface.");
+    });
+    // a stopped pair relays nothing, and its header here may hold Resume and Judge again: "Read-only here; it relays"
+    // was false of it twice
+    it("says a stopped pair is stopped, and where to write to it", () => {
+        expect(readFootLine({ state: "stopped" })).toBe("Stopped. You write to it on the Agent surface.");
     });
     it("says a synced pair came from another machine, whatever its state: it cannot relay here", () => {
         const words = "Synced from another machine. Read-only.";
         expect(readFootLine({ state: "relaying", synced: true })).toBe(words);
         expect(readFootLine({ state: "ended", synced: true })).toBe(words);
+    });
+});
+
+// the Library page's Judge again opened the conversation under whichever agent was focused; the tree's pair row opens it
+// under the pair's working agent
+describe("judgeAgainAgent", () => {
+    const side = (tab: string, gone?: boolean): PairSide => ({
+        tab,
+        name: "w",
+        harness: "claude",
+        ...(gone ? { gone } : {}),
+    });
+    it("is the pair's working agent", () => {
+        expect(judgeAgainAgent({ worker: side("tab-w") })).toBe("tab-w");
+    });
+    it("is none when the working agent's tab is gone: the router's landing stands", () => {
+        expect(judgeAgainAgent({ worker: side("tab-w", true) })).toBeNull();
+        expect(judgeAgainAgent({ worker: side("") })).toBeNull();
     });
 });
 

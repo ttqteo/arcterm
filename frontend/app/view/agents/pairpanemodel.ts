@@ -84,7 +84,20 @@ export function readFootLine(view: Pick<PairView, "state" | "synced">): string {
     if (view.synced) {
         return "Synced from another machine. Read-only.";
     }
-    return view.state === "ended" ? "This pair is over. Read-only." : "Read-only here; it relays on the Agent surface.";
+    if (view.state === "ended") {
+        return "This pair is over. Read-only.";
+    }
+    // a stopped pair relays nothing, and its header may hold Resume and Judge again here
+    return view.state === "stopped"
+        ? "Stopped. You write to it on the Agent surface."
+        : "Read-only here; it relays on the Agent surface.";
+}
+
+/** The agent Judge again opens the conversation under from outside it (the Library page): the pair's working agent, as the
+ *  tree's pair row does, or null when its tab is gone, which leaves the router's landing as it is. */
+export function judgeAgainAgent(view: Pick<PairView, "worker">): string | null {
+    const worker = view.worker;
+    return worker.tab !== "" && !worker.gone ? worker.tab : null;
 }
 
 /** A message's head clock: the local HH:MM. */
