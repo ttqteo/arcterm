@@ -7,7 +7,13 @@
 // See docs/superpowers/specs/2026-11-18-chat-suggest-card-design.md (section 2, decisions 7 to 12 and 14).
 
 import { CLAUDE_ACCOUNT_META, DEFAULT_ACCOUNT_PICK, type AccountChoice } from "./claudeaccount";
-import { savedWindows, type DonutWindow, type SavedSnapshot } from "./ratelimitstore";
+import {
+    agentQuotaKey,
+    savedWindows,
+    type ClaudeIdentity,
+    type DonutWindow,
+    type SavedSnapshot,
+} from "./ratelimitstore";
 
 // The strip shows from here: the week lasts longer, so it is warned earlier than the 5-hour window.
 export const WEEK_WARN_PCT = 80;
@@ -101,18 +107,23 @@ export function stripText(s: LimitStripData): string {
 // lowest reading on the window that triggered the strip, ties keeping the order of `choices`. One at or past that
 // window's threshold is skipped. An account with no saved reading of the window is offered only when no other account
 // has one. null with no other account, or none that qualifies.
+// The agent's own key and each choice's are the one agentQuotaKey: the choice the agent runs on (`accountId`, "" for
+// Default) takes the agent's session /login email, so a Default agent whose session started on another /login account
+// than today's is never offered Default, nor a token account tied to its session's email.
 export function switchTarget(args: {
     choices: AccountChoice[];
-    ownKey: string;
-    keyOf: (c: AccountChoice) => string;
+    accountId: string;
+    sessionLoginEmail: string | undefined;
+    identity: ClaudeIdentity;
     saved: Record<string, SavedSnapshot>;
     window: LimitWindow;
     now: number;
 }): AccountChoice | null {
-    const { choices, ownKey, keyOf, saved, window, now } = args;
+    const { choices, accountId, sessionLoginEmail, identity, saved, window, now } = args;
+    const ownKey = agentQuotaKey(accountId, sessionLoginEmail, identity);
     const read: { choice: AccountChoice; pct: number | undefined }[] = [];
     for (const choice of choices) {
-        const key = keyOf(choice);
+        const key = agentQuotaKey(choice.id, choice.id === accountId ? sessionLoginEmail : undefined, identity);
         if (key === ownKey) {
             continue;
         }
