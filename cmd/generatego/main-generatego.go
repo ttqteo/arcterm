@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"go/format"
 	"os"
 	"reflect"
 	"strings"
@@ -19,6 +20,21 @@ import (
 const WshClientFileName = "pkg/wshrpc/wshclient/wshclient.go"
 const WaveObjMetaConstsFileName = "pkg/waveobj/metaconsts.go"
 const SettingsMetaConstsFileName = "pkg/wconfig/metaconsts.go"
+
+// writeGoFile writes generated Go source as gofmt leaves it. The generators pad columns to a fixed width and end on
+// blank lines, so the files failed gofmt -l: wshclient.go's trailing blank lines, the metaconsts' '=' columns, which
+// gofmt aligns per blank-line group. A source that does not parse is a generator bug, so it is an error.
+func writeGoFile(fileName, src string) error {
+	formatted, err := format.Source([]byte(src))
+	if err != nil {
+		return fmt.Errorf("formatting %s: %w", fileName, err)
+	}
+	written, err := utilfn.WriteFileIfDifferent(fileName, formatted)
+	if !written {
+		fmt.Fprintf(os.Stderr, "no changes to %s\n", fileName)
+	}
+	return err
+}
 
 func GenerateWshClient() error {
 	fmt.Fprintf(os.Stderr, "generating wshclient file to %s\n", WshClientFileName)
@@ -44,13 +60,7 @@ func GenerateWshClient() error {
 			panic("unsupported command type " + methodDecl.CommandType)
 		}
 	}
-	// each method ends on a blank line: the file ends on one newline, as gofmt keeps it
-	out := strings.TrimRight(buf.String(), "\n") + "\n"
-	written, err := utilfn.WriteFileIfDifferent(WshClientFileName, []byte(out))
-	if !written {
-		fmt.Fprintf(os.Stderr, "no changes to %s\n", WshClientFileName)
-	}
-	return err
+	return writeGoFile(WshClientFileName, buf.String())
 }
 
 func GenerateWaveObjMetaConsts() error {
@@ -58,12 +68,7 @@ func GenerateWaveObjMetaConsts() error {
 	var buf strings.Builder
 	gogen.GenerateBoilerplate(&buf, "waveobj", []string{})
 	gogen.GenerateMetaMapConsts(&buf, "MetaKey_", reflect.TypeOf(waveobj.MetaTSType{}), false)
-	buf.WriteString("\n")
-	written, err := utilfn.WriteFileIfDifferent(WaveObjMetaConstsFileName, []byte(buf.String()))
-	if !written {
-		fmt.Fprintf(os.Stderr, "no changes to %s\n", WaveObjMetaConstsFileName)
-	}
-	return err
+	return writeGoFile(WaveObjMetaConstsFileName, buf.String())
 }
 
 func GenerateSettingsMetaConsts() error {
@@ -71,12 +76,7 @@ func GenerateSettingsMetaConsts() error {
 	var buf strings.Builder
 	gogen.GenerateBoilerplate(&buf, "wconfig", []string{})
 	gogen.GenerateMetaMapConsts(&buf, "ConfigKey_", reflect.TypeOf(wconfig.SettingsType{}), false)
-	buf.WriteString("\n")
-	written, err := utilfn.WriteFileIfDifferent(SettingsMetaConstsFileName, []byte(buf.String()))
-	if !written {
-		fmt.Fprintf(os.Stderr, "no changes to %s\n", SettingsMetaConstsFileName)
-	}
-	return err
+	return writeGoFile(SettingsMetaConstsFileName, buf.String())
 }
 
 func main() {
