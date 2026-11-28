@@ -68,10 +68,10 @@ import {
     loadMoreHistory,
     retryHistory,
     retrySelectedCommit,
-    selectCommit,
     selectCommitFile,
     selectedCommitAtom,
     selectedFileAtom,
+    selectHistoryRow,
 } from "./githistorystore";
 import { GitFailureColumn } from "./gitstatepanels";
 import { HistoryPane } from "./historypane";
@@ -447,7 +447,8 @@ export function DiffPanel({
                                             initialScroll={historyScroll}
                                             hasMore={historyHasMore}
                                             appendState={historyAppend}
-                                            onSelect={(hash) => cwd && fireAndForget(() => selectCommit(cwd, hash))}
+                                            // the rows' own repository: the change list's cwd is null while a range change re-reads it
+                                            onSelect={(hash) => fireAndForget(() => selectHistoryRow(hash))}
                                             onScroll={(top) => globalStore.set(historyScrollAtom, top)}
                                             onLoadMore={() => fireAndForget(() => loadMoreHistory())}
                                         />

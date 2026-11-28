@@ -72,6 +72,9 @@ export const filesErrorAtom = atom<boolean>(false) as PrimitiveAtom<boolean>;
 // true = a refresh of a loaded scope failed and the state on screen is the last good read. Only the initial load
 // takes over the surface: one failed poll tick must not wipe the working-tree row.
 export const filesRefreshFailedAtom = atom<boolean>(false) as PrimitiveAtom<boolean>;
+// How many files the last change list held, kept while the next load has filesStateAtom null: the history's scope row
+// is drawn from it until the new list lands, so a range change does not make that row vanish for the read's length.
+export const filesHeldCountAtom = atom<number>(0) as PrimitiveAtom<number>;
 
 // Each agent's last resolved folder, so an agent that has left the roster can still point at its changes.
 const agentCwds = new Map<string, string>();
@@ -244,6 +247,11 @@ export function startChangesPoll(intervalMs: number = FILES_POLL_MS): () => void
 
 function beginLoad(token: string): void {
     current.token = token;
+    // a load superseding one still in flight finds null here and keeps the count the screen already holds
+    const prev = globalStore.get(filesStateAtom);
+    if (prev != null) {
+        globalStore.set(filesHeldCountAtom, prev.changes?.files.length ?? 0);
+    }
     globalStore.set(filesStateAtom, null);
     globalStore.set(filesSelectedPathAtom, null);
     globalStore.set(filesErrorAtom, false);

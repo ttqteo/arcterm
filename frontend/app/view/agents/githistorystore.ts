@@ -16,7 +16,7 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { devCommitFault, type ChangesStatus } from "./changesstatus";
 import { compareActiveChangesAtom, compareActiveChangesStatusAtom, compareOnAtom } from "./comparestore";
 import { historyKey, type LoadHistoryOpts } from "./diffscope";
-import { consumeFileLink, filesStateAtom, selectFile } from "./filesstore";
+import { consumeFileLink, filesHeldCountAtom, filesStateAtom, selectFile, type FilesState } from "./filesstore";
 import { firstShownPath } from "./filestep";
 import { parseGitChanges, type GitChanges } from "./gitstatus";
 import {
@@ -80,7 +80,7 @@ export const historyRowsAtom = atom<HistoryRow[] | null>((get) => {
         // A filter suppresses the synthetic uncommitted row: it is not a commit, so it cannot satisfy
         // an author, path or text filter, and pinning it atop a filtered list would misreport the
         // result. buildRows already omits the row when the count is 0, so nothing else changes.
-        dirtyFileCount: get(historyFilteredAtom) ? 0 : (get(filesStateAtom)?.changes?.files.length ?? 0),
+        dirtyFileCount: get(historyFilteredAtom) ? 0 : dirtyCount(get(filesStateAtom), get(filesHeldCountAtom)),
         rowLabel: opts.rowLabel,
         anchor: opts.anchor,
         anchorLabel: opts.anchorLabel,
@@ -90,6 +90,12 @@ export const historyRowsAtom = atom<HistoryRow[] | null>((get) => {
         now: get(historyNowAtom),
     });
 });
+
+// A null change list is one being re-read (a range or scope change): the rows on screen are the last list's until the
+// new one lands, so its scope row keeps the count it had rather than vanishing for the length of the read.
+function dirtyCount(state: FilesState | null, held: number): number {
+    return state == null ? held : (state.changes?.files.length ?? 0);
+}
 
 // Panes 2 and 3 read one source regardless of what is selected: the working-tree row reuses the
 // scope's already-loaded change set from filesstore, a commit uses its own.
@@ -119,7 +125,9 @@ export const shownChangesAtom = atom<GitChanges | null>((get) =>
     get(compareOnAtom) ? get(compareActiveChangesAtom) : get(activeChangesAtom)
 );
 
-const current = { token: "" };
+// cwd: the repository the rows on screen were read from, which a row click reads its commit from. The change list's
+// cwd is null while a range change re-reads it, and the rows stay on screen and clickable through that read.
+const current = { token: "", cwd: "" };
 // The scope key the selection was last settled for. A load for a different one is a new subject (a run link opened
 // over a project), so the remembered row gives way to the default; "" = none yet.
 const settled = { scope: "" };
@@ -141,6 +149,7 @@ export function setHistoryOpts(opts: LoadHistoryOpts): void {
 // every return to the Diff surface used to land back at the top of an unfiltered list.
 export function resetHistory(): void {
     current.token = "";
+    current.cwd = "";
     settled.scope = "";
     if (filterTimer != null) {
         clearTimeout(filterTimer);
@@ -206,6 +215,7 @@ export async function loadHistory(
     // their replacement arrives. Different subject: clear them, and start at the top.
     const sameSubject = current.token === token;
     current.token = token;
+    current.cwd = cwd;
     globalStore.set(historyOptsAtom, opts);
     if (!sameSubject) {
         globalStore.set(historyCommitsAtom, null);
@@ -458,6 +468,14 @@ export function startFromTop(): void {
 export function retryHistory(): void {
     globalStore.set(historyFailureAtom, null); // show the skeleton, not stale evidence, while retrying
     reloadFirstPage();
+}
+
+// A click on a history row: read from the repository those rows came from. Nothing read yet = nothing to select.
+export async function selectHistoryRow(hash: string): Promise<void> {
+    if (!current.cwd) {
+        return;
+    }
+    await selectCommit(current.cwd, hash);
 }
 
 export async function selectCommit(cwd: string, hash: string): Promise<void> {
