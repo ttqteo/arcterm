@@ -73,6 +73,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The ↩ Reply button on text selected in Chat shows a `q` hint, and pressing `q` quotes the selection into the chat box.
 - A judge that sees a different way to do the work no longer only picks at the working agent's: it raises the other
   direction, and the working agent puts both to you as a Keep / Switch choice in Decided instead of deciding alone.
 - A slash command or skill you pick with Tab, or type out, shows as a badge at the start of the chat box instead of

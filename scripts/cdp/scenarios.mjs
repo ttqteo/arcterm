@@ -50394,7 +50394,7 @@ const chatQuote = {
                     before === "" &&
                     sel1 &&
                     small1 &&
-                    place1?.w <= 24 &&
+                    place1?.w <= 40 &&
                     place1?.h <= 24 &&
                     place1?.above === true &&
                     place1?.atCorner === true &&
@@ -50427,12 +50427,28 @@ const chatQuote = {
                 { sel3, up3, pressed3, text3 }
             );
 
+            // 3b. with the button up, the q key (its hint) quotes the selection the same way
+            const sel3b = await select(you(1), CQ_QUESTIONS[1]);
+            const up3b = await polishWaitFor(h, `!!${small}`, 3000);
+            const hint3b = await h.ev(`${small}?.textContent?.trim()`);
+            if (up3b) {
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "q", code: "KeyQ", text: "q", windowsVirtualKeyCode: 81 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "q", code: "KeyQ", windowsVirtualKeyCode: 81 });
+            }
+            const text3b = await boxText();
+            const gone3b = await polishWaitFor(h, `!${small}`, 3000);
+            rec(
+                "3b. the button shows a q hint, and q quotes the selection like the button",
+                sel3b && up3b && hint3b === "q" && gone3b && text3b === `${text3}> ${CQ_QUESTIONS[1]}\n\n`,
+                { sel3b, up3b, hint3b, gone3b, text3b }
+            );
+
             // 4. a reply of two paragraphs keeps one bare `>` between them
             const sel4 = await select(prose(0), null);
             const up4 = await openReply();
             const pressed4 = up4 && (await pressButton());
             const text4 = await boxText();
-            const quoted4 = text4.slice(`> ${CQ_PASSAGE}\n\n> ${CQ_QUESTIONS[1]}\n\n`.length);
+            const quoted4 = text4.slice(text3b.length);
             rec(
                 "4. quoting a reply of two paragraphs keeps them apart with one bare `>` line",
                 sel4 && up4 && pressed4 && /^> Not yet\..*\n>\n> The rest can wait\.\n\n$/s.test(quoted4),
