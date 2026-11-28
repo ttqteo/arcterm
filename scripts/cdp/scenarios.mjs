@@ -50427,10 +50427,13 @@ const chatQuote = {
                 { sel3, up3, pressed3, text3 }
             );
 
-            // 3b. with the button up, the q key (its hint) quotes the selection the same way
+            // 3b. with the button up, the q key (its hint) quotes the selection the same way. The quote above left the
+            // caret in the box, where q is a letter; a mouse drag over the conversation takes the focus out of it, which a
+            // selection set from script does not
+            await h.ev(`document.activeElement?.blur()`);
             const sel3b = await select(you(1), CQ_QUESTIONS[1]);
             const up3b = await polishWaitFor(h, `!!${small}`, 3000);
-            const hint3b = await h.ev(`${small}?.textContent?.trim()`);
+            const hint3b = await h.ev(`${small}?.textContent?.trim().toLowerCase()`);
             if (up3b) {
                 await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "q", code: "KeyQ", text: "q", windowsVirtualKeyCode: 81 });
                 await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "q", code: "KeyQ", windowsVirtualKeyCode: 81 });
