@@ -44,8 +44,9 @@ func GenerateWshClient() error {
 			panic("unsupported command type " + methodDecl.CommandType)
 		}
 	}
-	buf.WriteString("\n")
-	written, err := utilfn.WriteFileIfDifferent(WshClientFileName, []byte(buf.String()))
+	// each method ends on a blank line: the file ends on one newline, as gofmt keeps it
+	out := strings.TrimRight(buf.String(), "\n") + "\n"
+	written, err := utilfn.WriteFileIfDifferent(WshClientFileName, []byte(out))
 	if !written {
 		fmt.Fprintf(os.Stderr, "no changes to %s\n", WshClientFileName)
 	}
