@@ -88,6 +88,8 @@ and a picture given to a line that is not big.
   until you close its tab: a dozen finished quick runs held about 8 GB and made Arc pause the runs still going.
 - The route picker lists Codex with a "default" row when `~/.codex/config.toml` names no model, so a Codex worker or
   lead can be picked; before, Codex was missing from the picker.
+- Settings → Storage's Rescan keeps the package caches' sizes for 10 minutes after they were last measured, instead of
+  reading every cache from disk again on each Rescan.
 - Typing into a sleeping agent's card on the Agent surface now answers the question it was put to sleep with, as Chat
   does, instead of waking it; the box says so.
 - A run's lead card shows a finished task whose merge waits behind another task's Verify as waiting to merge, with

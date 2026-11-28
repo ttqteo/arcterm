@@ -38,6 +38,8 @@ type Scanner struct {
 	// walk began, whose result is out of date; guarded by mu, nil until the first
 	walking   map[StorageCategory]bool
 	staleWalk map[StorageCategory]bool
+	// when each background category's last walk landed, by env.Now; guarded by mu
+	walkedAt map[StorageCategory]time.Time
 
 	// pubMu keeps reports going out in the order they were read, so the last one out is the newest: a Sizing that
 	// went nil must not be followed by an older report that still carries it
@@ -163,7 +165,13 @@ func (s *Scanner) landed(done []StorageCategoryReport) {
 	s.emit()
 }
 
-// handOff starts the walk of each background category that has none running. The package caches took 2m14s for 59 GB
+// backgroundWalkMinAge is the least time between two walks of a background category. Every Rescan that found no walk
+// running walked every package cache again (5 s to 2m14s of disk reads, run 449c968c t-5); one within this of the last
+// walk keeps that walk's sizes, which are in the report. A var for tests.
+var backgroundWalkMinAge = 10 * time.Minute
+
+// handOff starts the walk of each background category that has none running, and none that landed within
+// backgroundWalkMinAge. The package caches took 2m14s for 59 GB
 // on a loaded machine, so a scan never waits on them: Scanning goes false when the rest is measured. A scan that ends
 // while the walk runs starts no second one.
 func (s *Scanner) handOff(ctx context.Context) {
@@ -173,7 +181,7 @@ func (s *Scanner) handOff(ctx context.Context) {
 			continue
 		}
 		s.mu.Lock()
-		if s.walking[bp.category()] {
+		if at, ok := s.walkedAt[bp.category()]; s.walking[bp.category()] || (ok && s.env.Now().Sub(at) < backgroundWalkMinAge) {
 			s.mu.Unlock()
 			continue
 		}
@@ -201,6 +209,10 @@ func (s *Scanner) walkInBackground(ctx context.Context, p backgroundProvider) {
 		delete(s.staleWalk, p.category())
 		if land {
 			s.landLocked([]StorageCategoryReport{c})
+			if s.walkedAt == nil {
+				s.walkedAt = map[StorageCategory]time.Time{}
+			}
+			s.walkedAt[p.category()] = s.env.Now()
 		}
 		s.mu.Unlock()
 		if land {
