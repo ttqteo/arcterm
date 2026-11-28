@@ -57,6 +57,14 @@ describe("record builders", () => {
         expect(rec).toMatchObject({ cwd: "C:\\x", sessionId: "s1", timestamp: "2026-11-05T00:00:00.000Z" });
     });
 
+    // Chat's Fork from here cuts a transcript at a record's uuid; an old transcript's records have none
+    it("carries the uuid option as the record's own id, and leaves it off a record given none", () => {
+        expect(JSON.parse(userText("hi", { uuid: "u-1" })).uuid).toBe("u-1");
+        expect(JSON.parse(assistantText("ok", { uuid: "a-1" })).uuid).toBe("a-1");
+        expect("uuid" in JSON.parse(userText("hi"))).toBe(false);
+        expect("uuid" in JSON.parse(userText("hi", { uuid: "" }))).toBe(false);
+    });
+
     it("taskNotification carries task-id, tool-use-id and status", () => {
         const text = JSON.parse(
             taskNotification({ taskId: "t1", toolUseId: "toolu_9", status: "killed", summary: "stopped" })
