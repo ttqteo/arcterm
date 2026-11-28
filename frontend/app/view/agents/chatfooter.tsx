@@ -749,7 +749,8 @@ export function ChatFooter({ agent, entries }: { agent: AgentVM; entries?: Agent
     const accountPart = usePartMotion(foldX);
     return (
         // the line's free width, its parts at the right; the asleep words (chatcomposer.tsx) take its left
-        <div data-chat-footer className="flex min-w-0 flex-1 items-center justify-end gap-3.5">
+        // sized from its content (basis auto, not flex-1's 0), so the line shrinks the board chip beside it before this
+        <div data-chat-footer className="flex min-w-0 flex-[1_1_auto] items-center justify-end gap-3.5">
             {/* it folds as the other parts do, but shrinks first: in a narrow box the account is the one cut */}
             <AnimatePresence initial={false}>
                 {account ? (

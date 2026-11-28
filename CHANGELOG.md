@@ -96,6 +96,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In a narrow Chat, the model, mode and context under the message box no longer draw over the board chip beside them:
+  the board's name shortens first.
 - A board's box no longer drops a lone word onto a line of its own ("đóng băng / không / vượt direct"): its label wraps
   afresh each time it is measured, and a board fixed this way heals when it is opened.
 - Replying to or copying a formula in Chat gives `+5`, not `+`, `5` and `+5` on three lines.
