@@ -20,9 +20,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { RAIL_OVERVIEW_PX } from "./agentrailtabs";
 import type { AgentsViewModel } from "./agents";
-import { JUDGE_AGAIN_DRAFT } from "./pairopen";
+import { JUDGE_AGAIN_DRAFT, openPairOf } from "./pairopen";
 import { GHOST_BUTTON, PairConversation } from "./pairpane";
-import { readFootLine } from "./pairpanemodel";
+import { judgeAgainAgent, readFootLine } from "./pairpanemodel";
 import { pauseActions } from "./pairpause";
 import { pairReadHeader, pairTranscripts } from "./pairreadmodel";
 import { loadPair, pairDraftAtom, pairViewErrorAtom, resumePair, usePairView } from "./pairstore";
@@ -110,11 +110,17 @@ export function PairReadView({
             setResuming(false);
         }
     };
-    // the draft goes in once the router has landed: the composer takes it, whether it is mounted yet or not
+    // the draft goes in once the router has landed: the composer takes it, whether it is mounted yet or not. The router
+    // lands on the Agent surface; the pair's working agent is then chosen under it, as the tree's pair row does, not
+    // whichever agent had the focus
     const judgeAgain = () =>
         fireAndForget(async () => {
             const result = await openTarget(model, { kind: "pair", pairId: view.id });
             if (result.ok) {
+                const worker = judgeAgainAgent(view);
+                if (worker != null) {
+                    openPairOf(model, worker, view.id);
+                }
                 globalStore.set(pairDraftAtom(view.id), JUDGE_AGAIN_DRAFT);
             }
         });

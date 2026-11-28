@@ -86,6 +86,8 @@ and a picture given to a line that is not big.
   until you close its tab: a dozen finished quick runs held about 8 GB and made Arc pause the runs still going.
 - The route picker lists Codex with a "default" row when `~/.codex/config.toml` names no model, so a Codex worker or
   lead can be picked; before, Codex was missing from the picker.
+- Judge again on a stopped pair's Library page opens the conversation under the pair's working agent, as the Agent
+  tree's pair row does, not under whichever agent had the focus; the page's foot line now says the pair is stopped.
 - Restart arcterm from the tray's offline page now keeps the window where you left it and Sidecar's state, and lets
   the server shut down on its own, as a quit does.
 - Chat's usage-limit strip now offers a Switch for an agent on your Claude login after `/login` moved to another
