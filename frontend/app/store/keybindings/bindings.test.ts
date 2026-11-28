@@ -4814,6 +4814,16 @@ describe("Kael sync: an open dropdown owns Escape on Code", () => {
         globalStore.set(escapeMenusOpenAtom, 0);
         expect(b.when!(ctx("code"))).toBe(true);
     });
+
+    // the line review tray's agent menu counts itself through useEscapeClose, so its Escape closes it, not the surface
+    it("stands down on the Diff surface too while a menu there is open", () => {
+        const b = backHome();
+        globalStore.set(autonomyPanelOpenAtom, false);
+        globalStore.set(petPeekOpenAtom, false);
+        expect(b.when!(ctx("files"))).toBe(true);
+        globalStore.set(escapeMenusOpenAtom, 1);
+        expect(b.when!(ctx("files"))).toBe(false);
+    });
 });
 
 describe("agent arrows", () => {

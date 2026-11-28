@@ -84,6 +84,8 @@ and a picture given to a line that is not big.
 
 - Diff's Log keeps its Uncommitted row while a range or scope change reloads the change list, and a click on any row
   opens it then instead of doing nothing.
+- Escape closes Diff's line review "Send to" agent menu and puts focus back on its button, instead of leaving the
+  Diff surface.
 - The Token burn card prices the first subagent after a quiet stretch from what finished subagents cost, instead of a
   flat "about 1.5M tokens (rough)", and the estimate log says why whenever it does fall back to the flat price.
 - A council's price counts every check it runs: a message two or more seats answer is priced with its two round checks,
