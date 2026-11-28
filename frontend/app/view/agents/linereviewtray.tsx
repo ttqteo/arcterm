@@ -9,12 +9,13 @@
 // every check — the ask, a note typed but not added, the target — lives here.
 
 import { PopoverReveal } from "@/app/element/popoverreveal";
+import { useEscapeClose } from "@/app/hook/useEscapeClose";
 import { liveAgentsForProject } from "@/app/view/code/codehandoff";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Check, ChevronUp } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { scopeProjectName } from "./diffscope";
@@ -76,9 +77,14 @@ export function LineReviewTray({ repoKey, model }: { repoKey: string; model: Age
     const [busy, setBusy] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const closeMenu = useCallback(() => setMenuOpen(false), []);
 
-    // A click outside closes the menu. No Escape: the key dispatcher listens on window capture first and gives the
-    // surface's own Escape its meaning.
+    // Escape closes the menu and gives focus back to its button: the hook counts the menu open, so the Diff surface's
+    // own Escape (back home) stands down while it is.
+    useEscapeClose(menuOpen, closeMenu, buttonRef);
+
+    // A click outside closes it too.
     useEffect(() => {
         if (!menuOpen) {
             return;
@@ -202,6 +208,7 @@ export function LineReviewTray({ repoKey, model }: { repoKey: string; model: Age
             {n > 0 ? (
                 <div ref={menuRef} className="relative flex-none">
                     <button
+                        ref={buttonRef}
                         type="button"
                         data-review-send
                         disabled={blocked || busy}
