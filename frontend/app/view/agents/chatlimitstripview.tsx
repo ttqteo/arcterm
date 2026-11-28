@@ -44,7 +44,6 @@ import {
     activeClaudeAccountAtom,
     agentQuotaKey,
     claudeIdentityAtom,
-    claudeQuotaKey,
     savedRateLimitsAtom,
     type ClaudeIdentity,
     type SavedSnapshot,
@@ -289,8 +288,9 @@ function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: Age
         multi && !pinned
             ? switchTarget({
                   choices,
-                  ownKey: key,
-                  keyOf: (c) => claudeQuotaKey(c.id, identity),
+                  accountId,
+                  sessionLoginEmail: agent.loginEmail,
+                  identity,
                   saved,
                   window: strip.window,
                   now,

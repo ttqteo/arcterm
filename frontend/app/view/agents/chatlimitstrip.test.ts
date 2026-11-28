@@ -15,7 +15,7 @@ import {
     WEEK_WARN_PCT,
 } from "./chatlimitstrip";
 import type { AccountChoice } from "./claudeaccount";
-import type { SavedSnapshot } from "./ratelimitstore";
+import type { ClaudeIdentity, SavedSnapshot } from "./ratelimitstore";
 
 // a local wall-clock time as epoch seconds (a window's reset) and as epoch ms (the clock)
 const secs = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime() / 1000;
@@ -108,7 +108,13 @@ describe("switchTarget", () => {
     const own: AccountChoice = { pick: "login", id: "", label: "me@x.com" };
     const b: AccountChoice = { pick: "a1", id: "a1", label: "Work" };
     const c: AccountChoice = { pick: "a2", id: "a2", label: "Side" };
-    const keyOf = (ch: AccountChoice) => `claude:${ch.pick}`;
+    const identity: ClaudeIdentity = {
+        loginEmail: "me@x.com",
+        accounts: [
+            { id: "a1", label: "Work" },
+            { id: "a2", label: "Side" },
+        ],
+    };
     const snap = (weekpct?: number, fivehourpct?: number, extra: Partial<SavedSnapshot> = {}): SavedSnapshot => ({
         weekpct,
         weekreset: weekpct == null ? undefined : FAR,
@@ -121,7 +127,7 @@ describe("switchTarget", () => {
         saved: Record<string, SavedSnapshot>,
         window: "week" | "fivehour" = "week",
         choices: AccountChoice[] = [own, b, c]
-    ) => switchTarget({ choices, ownKey: keyOf(own), keyOf, saved, window, now: NOW });
+    ) => switchTarget({ choices, accountId: "", sessionLoginEmail: undefined, identity, saved, window, now: NOW });
 
     it("picks the account with the most room on the window", () => {
         expect(pick({ "claude:a1": snap(50), "claude:a2": snap(30) })).toBe(c);
@@ -131,7 +137,58 @@ describe("switchTarget", () => {
     });
 
     it("never offers the agent's own account, however much room it has", () => {
-        expect(pick({ "claude:login": snap(1), "claude:a1": snap(60), "claude:a2": snap(70) })).toBe(b);
+        expect(pick({ "claude:me@x.com": snap(1), "claude:a1": snap(60), "claude:a2": snap(70) })).toBe(b);
+    });
+
+    // the agent's own account is keyed as its quota is: for a Default agent, by the /login email its session started on
+    it("never offers Default to a Default agent whose session started on another /login email", () => {
+        const at = (saved: Record<string, SavedSnapshot>) =>
+            switchTarget({
+                choices: [own, b],
+                accountId: "",
+                sessionLoginEmail: "old@x.com",
+                identity,
+                saved,
+                window: "week",
+                now: NOW,
+            });
+        expect(at({ "claude:me@x.com": snap(5), "claude:a1": snap(40) })).toBe(b);
+        expect(at({})).toBe(b);
+    });
+
+    it("never offers a token account that shares the agent's /login email", () => {
+        const shared: ClaudeIdentity = {
+            loginEmail: "me@x.com",
+            accounts: [
+                { id: "a1", label: "Work", email: "old@x.com" },
+                { id: "a2", label: "Side" },
+            ],
+        };
+        expect(
+            switchTarget({
+                choices: [own, b, c],
+                accountId: "",
+                sessionLoginEmail: "old@x.com",
+                identity: shared,
+                saved: { "claude:old@x.com": snap(1), "claude:a2": snap(40) },
+                window: "week",
+                now: NOW,
+            })
+        ).toBe(c);
+    });
+
+    it("offers Default to an agent on a token account", () => {
+        expect(
+            switchTarget({
+                choices: [own, b, c],
+                accountId: "a1",
+                sessionLoginEmail: undefined,
+                identity,
+                saved: { "claude:me@x.com": snap(10), "claude:a2": snap(40) },
+                window: "week",
+                now: NOW,
+            })
+        ).toBe(own);
     });
 
     it("skips an account at or past the window's threshold", () => {

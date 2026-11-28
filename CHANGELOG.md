@@ -82,6 +82,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Chat's usage-limit strip now offers a Switch for an agent on your Claude login after `/login` moved to another
+  email: it picked the agent's own login as the target and then showed no button.
 - Diff's Log keeps its Uncommitted row while a range or scope change reloads the change list, and a click on any row
   opens it then instead of doing nothing.
 - Escape closes Diff's line review "Send to" agent menu and puts focus back on its button, instead of leaving the
