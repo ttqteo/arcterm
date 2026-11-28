@@ -3,13 +3,15 @@
 //
 // The run queue as the cockpit holds it (spec 2026-10-14-run-handoff-lifecycle-design.md): wavesrv's list of plans
 // waiting to start, and the three things the tree does to an entry. wavesrv publishes `runqueue:changed` with the
-// whole list on every change, so there is no poll; one read at mount covers a queue that was already there.
+// whole list on every change, so there is no poll; a read at mount covers a queue that was already there.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
+import { startBootRead } from "@/app/store/bootread";
 import { globalStore } from "@/app/store/jotaiStore";
 import { modalsModel } from "@/app/store/modalmodel";
 import * as WOS from "@/app/store/wos";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
+import { onWSReconnect } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { sameRepoPath } from "@/util/paths";
@@ -168,28 +170,31 @@ export function applyQueueChanged(data: RunQueueChangedData | undefined, now: nu
     clearRemovedMarks(removedEntryIds(before, entries, globalStore.get(runQueueStartedAtom)));
 }
 
-/** Feeds runQueueAtom: one read, then every `runqueue:changed` event. The event is subscribed first, and a read that
- *  lands after an event is dropped, so a slow read never puts back a queue the event already moved on from. */
+/** Feeds runQueueAtom: a read, then every `runqueue:changed` event. The event is subscribed first, and a read still out
+ *  when an event lands is dropped, so a slow read never puts back a queue the event already moved on from. A failed read
+ *  is tried again with backoff, and the queue is read again each time the socket comes back (bootread.ts). */
 export function useRunQueueFeed(): void {
     useEffect(() => {
-        let live = true;
-        let heard = false;
+        // subscribed before the read goes out, so a change between the two is not missed; the handler runs only later
         const unsub = waveEventSubscribeSingle({
             eventType: "runqueue:changed",
             handler: (e) => {
-                heard = true;
+                reader.heard();
                 applyQueueChanged(e.data as RunQueueChangedData | undefined);
             },
         });
-        RpcApi.RunQueueListCommand(TabRpcClient)
-            .then((data) => {
-                if (live && !heard) {
-                    globalStore.set(runQueueAtom, data.entries ?? []);
+        const reader = startBootRead({
+            read: () => RpcApi.RunQueueListCommand(TabRpcClient),
+            land: (data) => globalStore.set(runQueueAtom, data.entries ?? []),
+            fail: (e, attempt) => {
+                if (attempt === 0) {
+                    console.warn("[runqueue] queue not read, trying again:", errorText(e));
                 }
-            })
-            .catch(() => {});
+            },
+            onReconnect: onWSReconnect,
+        });
         return () => {
-            live = false;
+            reader.stop();
             unsub();
         };
     }, []);

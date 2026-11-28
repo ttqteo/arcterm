@@ -92,6 +92,10 @@ and a picture given to a line that is not big.
   longer counts the working agent's own messages.
 - A board question forwarded to a Claude agent, and a council seat held by one, take the agent's last reply of the
   turn, not a line it wrote before its last tool call.
+- An orchestrator run's final stage no longer stalls with every other step of the run waiting when its Setup cannot get
+  a heavy-job slot: after two minutes it gives the slot up and tries again on a later tick.
+- Queued runs show up in the Agent tree and the Brief when arcterm starts before its backend is ready, as after a
+  reinstall: the queue is read again until it loads, and again whenever the connection comes back, with no reload.
 
 ## 1.12.0 — 2026-11-27
 

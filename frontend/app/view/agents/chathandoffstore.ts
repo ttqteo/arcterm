@@ -6,8 +6,10 @@
 // text), and how many runs are active against `runs:maxactive`. Each piece the card cannot read is left out of its facts
 // line, so a failure here only ever shortens the line.
 
+import { startBootRead } from "@/app/store/bootread";
 import { globalStore } from "@/app/store/jotaiStore";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
+import { onWSReconnect } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { base64ToString } from "@/util/util";
@@ -82,36 +84,28 @@ export function useAgentCwd(agent: AgentVM | undefined): string | undefined {
 // runqueue:changed of a backend that keeps refusing it
 let slotsWarned = false;
 
-/** Runs active and the cap (`runs:maxactive`, 0 for none), read on mount and again on every `runqueue:changed`; null until
- *  read and when the read fails. */
+/** Runs active and the cap (`runs:maxactive`, 0 for none), read on mount, on every `runqueue:changed` and each time the
+ *  socket comes back; a failed read is tried again with backoff (bootread.ts). Null until read and while the read fails.
+ *  The newest read wins: a slow one that started earlier never overwrites it. */
 export function useRunSlots(): { active: number; max: number } | null {
     const [slots, setSlots] = useState<{ active: number; max: number } | null>(null);
     useEffect(() => {
-        let live = true;
-        // the newest read wins: a slow one that started earlier never overwrites it
-        let seq = 0;
-        const read = () => {
-            const mine = ++seq;
-            RpcApi.RunQueueListCommand(TabRpcClient)
-                .then((data) => {
-                    if (live && mine === seq) {
-                        setSlots({ active: data.active, max: data.maxactive });
-                    }
-                })
-                .catch((e) => {
-                    if (!slotsWarned) {
-                        slotsWarned = true;
-                        console.warn("[chat] run slots not read:", e instanceof Error ? e.message : String(e));
-                    }
-                    if (live && mine === seq) {
-                        setSlots(null);
-                    }
-                });
-        };
-        const unsub = waveEventSubscribeSingle({ eventType: "runqueue:changed", handler: read });
-        read();
+        // subscribed before the first read goes out; the handler runs only later
+        const unsub = waveEventSubscribeSingle({ eventType: "runqueue:changed", handler: () => reader.read() });
+        const reader = startBootRead({
+            read: () => RpcApi.RunQueueListCommand(TabRpcClient),
+            land: (data) => setSlots({ active: data.active, max: data.maxactive }),
+            fail: (e) => {
+                if (!slotsWarned) {
+                    slotsWarned = true;
+                    console.warn("[chat] run slots not read:", e instanceof Error ? e.message : String(e));
+                }
+                setSlots(null);
+            },
+            onReconnect: onWSReconnect,
+        });
         return () => {
-            live = false;
+            reader.stop();
             unsub();
         };
     }, []);
