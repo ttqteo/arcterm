@@ -66,6 +66,19 @@ describe("registerTermHandle", () => {
         expect(newH.paste).toHaveBeenCalledOnce();
         offNew();
     });
+    // two cells over one block (a DEV fixture agent over a real block): the second's registration took the entry, and
+    // when it unmounted the first, still mounted, had none
+    it("falls back to the other terminal of the block when the newer one unregisters", () => {
+        const first = handle();
+        const second = handle();
+        const offFirst = registerTermHandle("pb-9", first);
+        const offSecond = registerTermHandle("pb-9", second);
+        offSecond();
+        expect(pasteIntoTerm("pb-9", "x")).toBe(true);
+        expect(first.paste).toHaveBeenCalledOnce();
+        offFirst();
+        expect(pasteIntoTerm("pb-9", "y")).toBe(false);
+    });
     it("does not let a stale unregister remove the newer terminal of the same block", () => {
         const oldH = handle();
         const newH = handle();

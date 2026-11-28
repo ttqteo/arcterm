@@ -223,16 +223,18 @@ export function makePathLinkProvider(term: Terminal, hooks: PathLinkHooks): ILin
 }
 
 // DEV only: lets a CDP scenario read a terminal's path links and follow one without aiming a mouse at a canvas
-const devTerms = new Map<string, { term: Terminal; hooks: PathLinkHooks }>();
+// by block, newest last: two cells can show one block (a DEV fixture agent over a real block), and the newer one unmounting
+// must leave the other's entry (termpaste.ts keeps its handles the same way)
+const devTerms = new Map<string, { term: Terminal; hooks: PathLinkHooks }[]>();
 
 export function trackForDev(blockId: string, term: Terminal, hooks: PathLinkHooks): IDisposable {
     if (!import.meta.env.DEV) {
         return { dispose: () => {} };
     }
-    devTerms.set(blockId, { term, hooks });
+    devTerms.set(blockId, [...(devTerms.get(blockId) ?? []), { term, hooks }]);
     (window as any).__arcTermPathLinks ??= {
         scan: async (id: string) => {
-            const t = devTerms.get(id);
+            const t = devTerms.get(id)?.at(-1);
             if (t == null) {
                 return null;
             }
@@ -248,7 +250,7 @@ export function trackForDev(blockId: string, term: Terminal, hooks: PathLinkHook
         },
         // where a link's text sits on screen (the middle of its third cell), so a scenario can hover and Ctrl+click it
         locate: (id: string, linkText: string) => {
-            const t = devTerms.get(id);
+            const t = devTerms.get(id)?.at(-1);
             const screen = t?.term.element?.querySelector(".xterm-screen") as HTMLElement | null;
             if (t == null || screen == null) {
                 return null;
@@ -273,7 +275,7 @@ export function trackForDev(blockId: string, term: Terminal, hooks: PathLinkHook
         // space and quotes included. A line the terminal wrapped is one line to the shell, so the rows above the cursor's
         // that it continues are part of it
         cursorLine: (id: string) => {
-            const t = devTerms.get(id);
+            const t = devTerms.get(id)?.at(-1);
             if (t == null) {
                 return null;
             }
@@ -295,7 +297,7 @@ export function trackForDev(blockId: string, term: Terminal, hooks: PathLinkHook
             return text;
         },
         open: async (id: string, linkText: string) => {
-            const t = devTerms.get(id);
+            const t = devTerms.get(id)?.at(-1);
             if (t == null) {
                 return false;
             }
@@ -316,7 +318,10 @@ export function trackForDev(blockId: string, term: Terminal, hooks: PathLinkHook
     // a remount registers the block's new terminal before the old one disposes, so only drop our own entry
     return {
         dispose: () => {
-            if (devTerms.get(blockId)?.term === term) {
+            const left = (devTerms.get(blockId) ?? []).filter((t) => t.term !== term);
+            if (left.length > 0) {
+                devTerms.set(blockId, left);
+            } else {
                 devTerms.delete(blockId);
             }
         },

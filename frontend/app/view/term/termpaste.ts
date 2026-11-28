@@ -18,13 +18,22 @@ export interface TermHandle {
     ready?: () => boolean;
 }
 
-const handles = new Map<string, TermHandle>();
+// by block, the terminals mounted on it, newest last: a remount registers before the old one unregisters, and two cells
+// can show one block (a DEV fixture agent over a real block), where the newer one unmounting left the other with none
+const handles = new Map<string, TermHandle[]>();
 
-// returns the unregister; a remount that registered the block again first is left alone
+function handleOf(blockId: string): TermHandle | undefined {
+    return handles.get(blockId)?.at(-1);
+}
+
+// returns the unregister, which takes this handle alone off the block: the newest of the others answers from then on
 export function registerTermHandle(blockId: string, handle: TermHandle): () => void {
-    handles.set(blockId, handle);
+    handles.set(blockId, [...(handles.get(blockId) ?? []), handle]);
     return () => {
-        if (handles.get(blockId) === handle) {
+        const left = (handles.get(blockId) ?? []).filter((h) => h !== handle);
+        if (left.length > 0) {
+            handles.set(blockId, left);
+        } else {
             handles.delete(blockId);
         }
     };
@@ -32,13 +41,13 @@ export function registerTermHandle(blockId: string, handle: TermHandle): () => v
 
 // false when the block has no mounted terminal, or one that is not ready for input
 export function pasteIntoTerm(blockId: string, text: string): boolean {
-    return handles.get(blockId)?.paste(text) ?? false;
+    return handleOf(blockId)?.paste(text) ?? false;
 }
 
 // The bottom `count` rows of the block's terminal, or null when the block has no mounted terminal or one that has not
 // loaded yet. The cockpit reads Claude Code's footer and dialogs off these rows (tuiscreen.ts).
 export function readTermLines(blockId: string, count: number): string[] | null {
-    const handle = handles.get(blockId);
+    const handle = handleOf(blockId);
     if (!handle || handle.ready?.() === false) {
         return null;
     }
@@ -46,5 +55,5 @@ export function readTermLines(blockId: string, count: number): string[] | null {
 }
 
 export function focusTerm(blockId: string): void {
-    handles.get(blockId)?.focus();
+    handleOf(blockId)?.focus();
 }
