@@ -55,6 +55,25 @@ func TestTurnEndedAfter(t *testing.T) {
 	}
 }
 
+// a reader at rest (a council seat read before its turn, a board forward on a later report) can meet a Stop from long
+// ago whose turn end never reached the transcript: the flush lands within ms of the Stop, so such a read is not held
+func TestAwaitStopFlushWaitsOnlyNearItsStop(t *testing.T) {
+	swap(t, &stopFlushPoll, time.Millisecond)
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	stop := time.Now().Add(-time.Hour)
+	if err := os.WriteFile(path, []byte(tsLine("assistant", "", stop)+"\n"+tsLine("user", "", stop.Add(time.Minute))+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := baseds.AgentStatusData{State: baseds.AgentState_Idle, Agent: "claude", Hook: baseds.AgentHook_Stop, TranscriptPath: path, Ts: stop.UnixMilli()}
+	start := time.Now()
+	if awaitStopFlush(old) {
+		t.Fatal("a tail with no turn end after the Stop has not shown it")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("a Stop an hour old held its reader %s, want no wait", took)
+	}
+}
+
 func TestWatchesTurnEnd(t *testing.T) {
 	w := baseds.AgentStatusData{State: baseds.AgentState_Working, Agent: "claude", TranscriptPath: "x", Ts: 1, Hook: baseds.AgentHook_PostToolUse}
 	if !watchesTurnEnd(w) {

@@ -399,6 +399,39 @@ func TestLiveAgentLinkLastAnswer(t *testing.T) {
 	}
 }
 
+// a seat reads idle at its Claude Stop before the turn's last reply may be in the transcript (wshserver_turnend.go): the
+// council takes the answer once the turn's end is there, not the line the agent wrote before its last tool call
+func TestLiveAgentLinkLastAnswerWaitsForTheStopFlush(t *testing.T) {
+	swap(t, &stopFlushPoll, time.Millisecond)
+	hook := time.Now()
+	early := "Final residual + structure check:"
+	final := "Verified clean: tags balanced, no residual of the problem strings."
+	tpath := writeTranscript(t, "session", claudeLine(t, "agent", early, hook.Add(-2*time.Second).UnixMilli()))
+	seat := agentFacts(agentsTabA, "seat", agentsBlockA, "claude", baseds.AgentState_Idle)
+	seat.Status.TranscriptPath, seat.Status.Hook, seat.Status.Ts = tpath, baseds.AgentHook_Stop, hook.UnixMilli()
+	scriptAgents(t, &agentRosterFacts{Tabs: []agentTabFacts{seat}})
+
+	real, reads := readTranscriptEnd, 0
+	swap(t, &readTranscriptEnd, func(p string, max int64) ([]string, error) {
+		lines, err := real(p, max)
+		if reads++; reads == 1 {
+			f, ferr := os.OpenFile(tpath, os.O_APPEND|os.O_WRONLY, 0)
+			if ferr != nil {
+				t.Fatal(ferr)
+			}
+			f.WriteString(claudeLine(t, "agent", final, hook.Add(-30*time.Millisecond).UnixMilli()) + "\n" +
+				tsLine("system", "turn_duration", hook.Add(300*time.Millisecond)) + "\n")
+			f.Close()
+		}
+		return lines, err
+	})
+
+	text, _, err := (liveAgentLink{}).LastAnswer(context.Background(), agentsTabA)
+	if err != nil || text != final {
+		t.Fatalf("LastAnswer at the Stop = %q, %v, want the turn's last reply %q", text, err, final)
+	}
+}
+
 // Transcript is the session a live seat's tab runs; Holder finds the tab that runs a session (its path cleaned), among
 // the tabs a council can seat, for a seat whose own tab closed
 func TestLiveAgentLinkTranscriptAndHolder(t *testing.T) {

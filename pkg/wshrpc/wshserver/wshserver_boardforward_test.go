@@ -4,6 +4,7 @@
 package wshserver
 
 import (
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -238,6 +239,44 @@ func TestBoardForwardCopiesTheReplyAtTurnEnd(t *testing.T) {
 	w.agentReports(baseds.AgentState_Idle)
 	if again := w.forward(info.ID, turn.ID); again.ReplyTs != fw.ReplyTs {
 		t.Errorf("the reply was rewritten: %+v", again)
+	}
+}
+
+// a Claude Stop's idle can come before the turn's last reply is in the transcript (wshserver_turnend.go): the forward
+// takes the reply once the turn's end is there, not the line the agent wrote before its last tool call
+func TestBoardForwardStopIdleWaitsForTheTurnEndInTheTranscript(t *testing.T) {
+	w := newBoardWorld(t)
+	swap(t, &stopFlushPoll, time.Millisecond)
+	info := w.makeBoard("Auth flow")
+	turn := w.seedForward(info.ID, &wshrpc.BoardForward{State: boarddrawer.ForwardWaiting})
+	w.forwardNow(info, turn.ID)
+
+	hook := time.Now()
+	early := "Final residual + structure check:"
+	final := "Two stores because the token outlives the session."
+	w.writeTranscript(
+		claudeLine(t, "user", boardforward.Marker("Auth flow", turn.On, turn.ID, turn.Question), hook.Add(-3*time.Second).UnixMilli()),
+		claudeLine(t, "agent", early, hook.Add(-2*time.Second).UnixMilli()),
+	)
+	real, reads := readTranscriptEnd, 0
+	swap(t, &readTranscriptEnd, func(p string, max int64) ([]string, error) {
+		lines, err := real(p, max)
+		if reads++; reads == 1 {
+			f, ferr := os.OpenFile(w.transcript, os.O_APPEND|os.O_WRONLY, 0)
+			if ferr != nil {
+				t.Fatal(ferr)
+			}
+			f.WriteString(claudeLine(t, "agent", final, hook.Add(-30*time.Millisecond).UnixMilli()) + "\n" +
+				tsLine("system", "turn_duration", hook.Add(300*time.Millisecond)) + "\n")
+			f.Close()
+		}
+		return lines, err
+	})
+
+	w.agent().Status.Hook, w.agent().Status.Ts = baseds.AgentHook_Stop, hook.UnixMilli()
+	w.agentReports(baseds.AgentState_Idle)
+	if fw := w.forward(info.ID, turn.ID); fw.State != boarddrawer.ForwardReplied || !strings.HasSuffix(fw.Reply, final) {
+		t.Fatalf("at the Stop: forward %+v, want a reply that ends on the turn's last reply %q", fw, final)
 	}
 }
 

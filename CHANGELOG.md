@@ -90,6 +90,8 @@ and a picture given to a line that is not big.
   the replies it already sent too while its tab is open.
 - A pair's new-message count on the ⚖ line drops as you scroll the working agent's Chat past each judge reply, and no
   longer counts the working agent's own messages.
+- A board question forwarded to a Claude agent, and a council seat held by one, take the agent's last reply of the
+  turn, not a line it wrote before its last tool call.
 
 ## 1.12.0 — 2026-11-27
 

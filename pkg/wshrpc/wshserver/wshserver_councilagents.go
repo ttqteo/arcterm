@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -276,6 +277,10 @@ func (l liveAgentLink) LastAnswer(ctx context.Context, tabId string) (string, in
 	tpath, err := agentTranscriptPath(ctx, row)
 	if err != nil || tpath == "" {
 		return "", 0, err
+	}
+	// a seat reads idle at its Stop before the turn's last reply may be in the transcript (wshserver_turnend.go)
+	if !awaitStopFlush(row.status) {
+		log.Printf("council: %s's turn end did not reach its transcript in %s, reading its answer anyway\n", row.TabId, stopFlushWait)
 	}
 	text, ts := agentsessions.LastAnswer(tpath, row.Harness)
 	return text, ts, nil
