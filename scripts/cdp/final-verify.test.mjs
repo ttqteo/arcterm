@@ -24,6 +24,7 @@ import {
     buildLockPath,
     finalManifest,
     finalOutDir,
+    copyRunShots,
     finalMode,
     hostOnlyScenarios,
     inUse,
@@ -877,5 +878,47 @@ describe("writeFinalManifest", () => {
 
         expect(() => writeFinalManifest(shots, out)).not.toThrow();
         expect(existsSync(join(out, "shots.json"))).toBe(false);
+    });
+});
+
+// the whole cdp-shots/ was copied, so shots an earlier hand run left in the tree reached the Final's out dir beside this
+// run's, and its verifier could read a stale screenshot as this run's
+describe("copyRunShots", () => {
+    let dir;
+    afterEach(() => {
+        if (dir) rmSync(dir, { recursive: true, force: true });
+        dir = undefined;
+    });
+
+    it("copies only the shots this run's manifest names, with the contact sheet and the manifest", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-shots-"));
+        const shots = join(dir, "cdp-shots");
+        const out = join(dir, "out");
+        mkdirSync(join(shots, "nested"), { recursive: true });
+        mkdirSync(out);
+        for (const f of ["runs.png", "nested/open.png", "stale-from-a-hand-run.png", "index.html"]) writeFileSync(join(shots, f), f);
+        writeFileSync(join(shots, "shots.json"), JSON.stringify([{ name: "runs", files: ["runs.png", "nested/open.png"], steps: [] }]));
+
+        copyRunShots(shots, out);
+
+        const copied = join(out, "cdp-shots");
+        expect(existsSync(join(copied, "runs.png"))).toBe(true);
+        expect(existsSync(join(copied, "nested", "open.png"))).toBe(true);
+        expect(existsSync(join(copied, "index.html"))).toBe(true);
+        expect(existsSync(join(copied, "shots.json"))).toBe(true);
+        expect(existsSync(join(copied, "stale-from-a-hand-run.png"))).toBe(false);
+    });
+
+    it("copies the whole folder when verify wrote no manifest to go by", () => {
+        dir = mkdtempSync(join(tmpdir(), "final-shots-"));
+        const shots = join(dir, "cdp-shots");
+        const out = join(dir, "out");
+        mkdirSync(shots, { recursive: true });
+        mkdirSync(out);
+        writeFileSync(join(shots, "a.png"), "a");
+
+        copyRunShots(shots, out);
+
+        expect(existsSync(join(out, "cdp-shots", "a.png"))).toBe(true);
     });
 });
