@@ -1449,3 +1449,49 @@ func TestCancelOrphanedDagRunSkipsAPausedRun(t *testing.T) {
 		t.Fatal("a paused run was cancelled as an orphan")
 	}
 }
+
+// the final stage's own Setup runs under the dag lock when the stage has no commands (advanceFinal), so its wait for a
+// heavy-job slot is bounded like a lane's: past SetupSlotWait the round starts over on a later tick, judging nothing
+func TestFinalTreeSetupUnderTheDagLockWaitsABoundedTimeForASlot(t *testing.T) {
+	captureSpawns(t)
+	newFakeLead(t)
+	f := finalFixture(t, "", "", "")
+	f.setPlanCommands(t, "", setupCmd)
+	slotFree := false
+	calls := stubPlanCommand(t, func(ctx context.Context, _, command string) error {
+		if limit, _ := ctx.Value(slotWaitKey{}).(time.Duration); limit != SetupSlotWait {
+			t.Errorf("the final tree's Setup under the dag lock waits for a slot bounded by %v, want SetupSlotWait", limit)
+		}
+		if !slotFree {
+			return errSlotWaitOver
+		}
+		return nil
+	})
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	g := f.dag(t)
+	if g.Status != DagStatus_Finalizing || g.Final == nil || g.Final.State != "" || g.Final.Round != 1 || len(g.Final.Unverified) != 0 {
+		t.Fatalf("a Setup that waited out its slot judged the stage: %s / %+v, want the round not started", g.Status, g.Final)
+	}
+	if _, err := os.Stat(worktreeDir(f.project, FinalWorktreeKey(f.ownerID))); err == nil {
+		t.Fatal("the final tree of a round that did not start was left behind")
+	}
+
+	slotFree = true
+	if err := Schedule(f.ctx, f.dagID); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(calls.list()); got != 2 {
+		t.Fatalf("Setup ran %d times, want again on the next tick", got)
+	}
+	g = f.dag(t)
+	if g.Final.State == "" || g.Final.Tree == "" {
+		t.Fatalf("the round did not start once the slot came free: %+v", g.Final)
+	}
+	for _, u := range g.Final.Unverified {
+		if strings.HasPrefix(u, finalTreeFailed) {
+			t.Fatalf("the final tree failed once the slot came free: %q", u)
+		}
+	}
+}
