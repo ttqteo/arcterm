@@ -91,6 +91,9 @@ type Message struct {
 	// Withheld marks a judge's reply that a no-new-points or settled stop took out of the working agent's queue before it
 	// was sent: the working agent never read it, so a turn of its own is no answer to it.
 	Withheld bool `json:"withheld,omitempty"`
+	// NoReply marks a person's message to both that the working agent was sent and whose turn on it ended with no reply
+	// to record (tool calls only): the judges take it as it is, with no worker answer to wait for.
+	NoReply bool `json:"noreply,omitempty"`
 }
 
 // Pair is the stored record of one pair, a JSON file of its own.

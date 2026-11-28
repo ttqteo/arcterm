@@ -88,6 +88,8 @@ and a picture given to a line that is not big.
   run is paused, and the agent gets your answer when the run resumes.
 - A split keeps its agents across a restart of arcterm: an agent coming back used to drop out of its split until it
   spoke, and a board beside it lost its split with it.
+- A message you write to both sides of a pair reaches the judge when the working agent's turn on it ends, even when
+  that turn only ran tools and wrote no reply; the judge no longer sits waiting for a reply that never comes.
 - A judge arcterm starts for a pair is named "Judge: <agent>" on its replies in Chat, not the project's name, in
   the replies it already sent too while its tab is open.
 - A pair's new-message count on the ⚖ line drops as you scroll the working agent's Chat past each judge reply, and no

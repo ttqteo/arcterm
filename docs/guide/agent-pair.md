@@ -99,7 +99,8 @@ trạng thái của bên kia, và nút **Unpair**.
   dòng thời gian, trải hết chiều rộng, đề "You" và ghi gửi cho ai.
 - **Tin gửi cho cả hai (không có `@`) thì working agent trả lời trước, rồi judge chấm câu trả lời đó.** Tin của bạn nằm
   sẵn trong hàng đợi của judge làm ngữ cảnh, nhưng judge chưa được gọi: khi working agent trả lời xong, judge nhận tin
-  của bạn cùng câu trả lời ấy trong một prompt và chấm câu trả lời, không trả lời bạn song song. `@judge` (hay
+  của bạn cùng câu trả lời ấy trong một prompt và chấm câu trả lời, không trả lời bạn song song. Lượt của working agent
+  chỉ chạy tool mà không viết câu trả lời nào thì khi lượt ấy xong, judge nhận tin của bạn một mình. `@judge` (hay
   `@<id của judge>`) gọi judge ngay, không chờ working agent. Ô soạn ghi điều này ở chỗ gợi ý: "To both: the worker
   answers, then the judge judges it · @judge to ask the judge now" (bản tiếng Việt khi các tin của bạn trong pair viết
   tiếng Việt).
