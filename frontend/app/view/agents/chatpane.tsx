@@ -1485,7 +1485,9 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                     style={{
                         background: `linear-gradient(to bottom, color-mix(in srgb, var(--color-background) 0%, transparent), var(--color-background) ${DOCK_FADE}px)`,
                     }}
-                    className="pointer-events-none absolute bottom-0 left-0 right-[10px] h-[190px]"
+                    // z-10: above the conversation's own raised parts (a reply's Copy row is z-10), which would
+                    // otherwise paint through the fade and show under the box; the dock, later at z-10, stays above it
+                    className="pointer-events-none absolute bottom-0 left-0 right-[10px] z-10 h-[190px]"
                 />
                 {/* The dock: the goal strip and the floating box, the conversation's column. It takes no pointer outside its
                     column. The box is keyed by the agent alone, so its text and its attachments belong to one agent and it
