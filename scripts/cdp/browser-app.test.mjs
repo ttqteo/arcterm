@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { chromeArgs, defaultStore, findChrome, isExecutableFile, parseEstart, viteEnv, wavesrvEnv, wavesrvPath } from "./browser-app.mjs";
+import { chromeArgs, defaultStore, findChrome, isExecutableFile, parentAlive, parseEstart, viteEnv, wavesrvEnv, wavesrvPath } from "./browser-app.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./browser-app.mjs", import.meta.url));
 
@@ -69,6 +69,23 @@ describe("findChrome", () => {
         } finally {
             rmSync(d, { recursive: true, force: true });
         }
+    });
+});
+
+// Task forwards no signal: stopping `task dev:browser` by its PID left this script, wavesrv, vite and Chrome running,
+// so the script watches the process that started it
+describe("parentAlive", () => {
+    it("is alive while a signal 0 reaches the pid, or is refused for want of permission", () => {
+        expect(parentAlive(7, () => true)).toBe(true);
+        const refused = Object.assign(new Error("EPERM"), { code: "EPERM" });
+        expect(parentAlive(7, () => { throw refused; })).toBe(true);
+    });
+    it("is gone when the pid no longer exists", () => {
+        const gone = Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+        expect(parentAlive(7, () => { throw gone; })).toBe(false);
+    });
+    it("reads this process's own parent as alive", () => {
+        expect(parentAlive(process.ppid)).toBe(true);
     });
 });
 
