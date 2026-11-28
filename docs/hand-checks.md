@@ -43,6 +43,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **An unreadable ignored folder says why.** In a repo with an ignored folder you deny yourself read
   access to (`icacls build /deny %USERNAME%:R`), open it in the rail's Files tree: a "Could not open build" notice with
   the error, the folder open and empty; a tree reload after that shows no second notice (45ed99b5f).
+- [ ] (arcterm) **Line review keeps a commit's subject.** On Diff's Log, open a commit, Review, comment on a line;
+  then filter the Log so that commit is hidden and press Copy in the tray: the message reads "Review comments on
+  commit abc1234 (<its subject>)", not the bare hash (2a04adb90).
 - [ ] (arcterm) **Limit strip: the switch for a Default agent after `/login` moved.** With a token account added, run a
   claude agent on Default, then `/login` to another email and let its account near its weekly limit: Chat's strip
   offers "Switch to <the token account>", never your old login or Default (e38a3be2a).
