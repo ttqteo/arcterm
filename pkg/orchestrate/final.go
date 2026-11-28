@@ -214,10 +214,12 @@ func advanceFinal(ctx, spawnCtx context.Context, g *waveobj.TaskGroup, owner *wa
 			case !IsGitRepo(owner.ProjectPath):
 				f.Unverified = append(f.Unverified, notGitRepo(owner.ProjectPath).Error())
 			default:
-				// the verifier reads a detached tree, never the shared checkout; releaseFinalTree removes it
-				tree, _, err := finalTree(ctx, g, owner)
-				if errors.Is(err, errSetupPaused) {
-					// the pause cut the tree's Setup off, which judged nothing: the round starts over after the resume
+				// the verifier reads a detached tree, never the shared checkout; releaseFinalTree removes it. This Setup
+				// runs under the dag lock, so its wait for a heavy-job slot is bounded like a lane's
+				tree, _, err := finalTree(withSlotWait(ctx, SetupSlotWait), g, owner)
+				if errors.Is(err, errSetupPaused) || errors.Is(err, errSlotWaitOver) {
+					// a pause cut the tree's Setup off, or it never got a slot: it judged nothing, and the round starts
+					// over on a later tick (after the resume, for a pause)
 					*f = waveobj.FinalStage{Round: f.Round}
 					return
 				}
@@ -966,7 +968,8 @@ func finalTree(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run) (s
 			log.Printf("dag %s: removing the final tree: %v", g.OID, err)
 		}
 	}
-	// advanceFinal runs this under the dag lock, so a pause cuts the Setup off like a task's
+	// advanceFinal runs this under the dag lock, so a pause cuts the Setup off like a task's, and it bounds the Setup's
+	// slot wait (withSlotWait); runFinalSteps runs it off the lock and lets it wait
 	setupCtx, endSetup := dagSetupCtx(withRunCmdOwner(jobqueue.WithSource(ctx, jobqueue.Source{RunId: owner.ID, Label: "Setup · final tree"}), owner.ID, PlanCmd_Setup, ""), g.OID)
 	_, _, err = PrepareTree(setupCtx, wt, g.Setup)
 	pausedMidSetup := setupCut(setupCtx)
@@ -975,6 +978,10 @@ func finalTree(ctx context.Context, g *waveobj.TaskGroup, owner *waveobj.Run) (s
 		cleanup()
 		if pausedMidSetup {
 			return "", nil, errSetupPaused
+		}
+		if errors.Is(err, errSlotWaitOver) {
+			// Setup never started (the caller bounded its slot wait, withSlotWait), which says nothing about the tree
+			return "", nil, errSlotWaitOver
 		}
 		return "", nil, fmt.Errorf("Setup failed in the final tree: %s", failureDetail(err))
 	}
