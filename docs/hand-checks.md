@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-28
 
+- [ ] (arcterm) **Chat selection: right-click keeps it, and `q` quotes it (Mac).** In the WKWebView build, select a
+  passage of a reply in Chat: the ↩ button shows a `q` hint. Right-click the passage: the highlight stays while the
+  menu is open, and the arrows still move through the menu. Escape: the passage is still selected; press `q`: it goes
+  into the chat box as a quote. (The restore was checked on a bare WKWebView page, not in the app; the CDP scenario
+  chat-quote is Chromium, where the selection never went.)
+
 - [ ] (arcterm) **Prototype: `m` flips Try | Mark.** Open an interactive board (one with `is_interactive`, e.g. a
   prototype an agent drew) in the Canvas pane, focus it and press `m`: the switch moves from Try to Mark and back, and
   in Mark a drag draws a box instead of clicking the board. The Final skipped this step (CDP key events do not reach

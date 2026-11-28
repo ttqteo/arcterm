@@ -276,7 +276,23 @@ export function ContextMenu({ state }: { state: ContextMenuState }) {
             setHost(node);
             if (node != null && !focused.current) {
                 focused.current = true;
+                // WebKit collapses the page's selection into an element it focuses, so a right-click on selected text
+                // would lose its highlight (and Chat's ↩ button) the moment the menu opens: put the range back. Not
+                // one in a text box, which owns its own selection and would take the focus back
+                const sel = window.getSelection();
+                const active = document.activeElement;
+                const kept =
+                    sel != null &&
+                    sel.rangeCount > 0 &&
+                    !sel.isCollapsed &&
+                    active?.closest("input,textarea,[contenteditable='true'],[contenteditable='']") == null
+                        ? sel.getRangeAt(0).cloneRange()
+                        : null;
                 node.focus({ preventScroll: true });
+                if (kept != null && sel.isCollapsed) {
+                    sel.removeAllRanges();
+                    sel.addRange(kept);
+                }
             }
         },
         [refs]
