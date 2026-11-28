@@ -523,7 +523,9 @@ fn on_act(app: &AppHandle, payload: &str) {
         "close" => hide(app, "the page asked"),
         "restart" => {
             hide(app, "Restart arcterm");
-            app.restart();
+            // request_restart, not restart: this runs on the main thread, where restart skips ExitRequested and Exit,
+            // so the window frame, Sidecar and wavesrv's own shutdown (main.rs's Exit handler) were never saved or run
+            app.request_restart();
         }
         "quit" => {
             hide(app, "Quit arcterm");
