@@ -160,3 +160,35 @@ func TestDagPlanPreviewTasks(t *testing.T) {
 		t.Fatalf("preview tasks = %+v, want %+v", got.Tasks, want)
 	}
 }
+
+// a lead started on a failed Setup was handed "" for its spec, so it read its plan with no spec to check the tasks
+// against; it is told the file the plan's Spec line names
+func TestSetupLeadSpecIsThePlansSpecFile(t *testing.T) {
+	dir := t.TempDir()
+	spec := filepath.Join(dir, "docs", "design.md")
+	if err := os.MkdirAll(filepath.Dir(spec), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spec, []byte("# design\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, src string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	withSpec := write("plan.md", "# Plan\n\n**Spec:** `docs/design.md`\n\n### Task 1: input\nadd the field\n")
+	if got := setupLeadSpec(withSpec); got != spec {
+		t.Fatalf("setupLeadSpec = %q, want %q", got, spec)
+	}
+	noSpec := write("bare.md", "# Plan\n\n### Task 1: input\nadd the field\n")
+	if got := setupLeadSpec(noSpec); got != "" {
+		t.Fatalf("a plan with no Spec line: got %q, want none", got)
+	}
+	missing := write("gone.md", "# Plan\n\n**Spec:** `docs/nowhere.md`\n\n### Task 1: input\nadd the field\n")
+	if got := setupLeadSpec(missing); got != "" {
+		t.Fatalf("a Spec line naming no file: got %q, want none", got)
+	}
+}
