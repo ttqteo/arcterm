@@ -272,7 +272,7 @@ function BubbleCopy({
 }
 
 // Mark unread from here, under an agent's reply: the agent's unread count (the badge on its row) becomes this turn and
-// every later one, and stays so while you are on it (unreadagentsstore.ts markTurnsUnread). The conversation gives the
+// every later one, and stays so until you scroll or leave it (unreadagentsstore.ts markTurnsUnread). The conversation gives the
 // press through a context, as ⚖ does, since an item's element is kept while the item is unchanged.
 const MarkUnreadContext = createContext<((itemKey: string) => void) | null>(null);
 

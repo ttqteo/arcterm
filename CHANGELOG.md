@@ -37,7 +37,7 @@ and a picture given to a line that is not big.
 - In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
   as in the pair's own conversation, so you can jump to them.
 - Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
-  again, and stays up while you are still on the agent.
+  again, and stays up until you scroll; then it counts down as each turn comes into view.
 - **Clickable prototypes**: a board the agent draws as a prototype now runs where you open it large: click through its
   screens, and swap A/B/C on one part of a screen from the chip sitting on that part, with the rest of the screen left
   as it was. In the Canvas, Try | Mark switches between clicking through and drawing marks (`m` toggles), and the header
