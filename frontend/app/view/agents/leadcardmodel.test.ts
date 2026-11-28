@@ -129,6 +129,22 @@ describe("buildLeadCard", () => {
         expect(vm.done[0].sub).toBe("t2 · landed");
     });
 
+    // held is merge-ready behind another task's Verify or conflict; the lead card read only "ready", so a held lane tip
+    // showed as landed (run 1631c0ed t-5/t-16)
+    it("lifts a held lane tip out of Done too, saying what holds it", () => {
+        const run = runInfo([task("t1", "done"), task("t2", "verifying")], {
+            tasks: [
+                { taskid: "t1", mergestate: "held", mergeheldby: "t2", mergegatets: NOW - 5 * 60_000 } as DagTaskDigest,
+                { taskid: "t2", mergestate: "merged" } as DagTaskDigest,
+            ],
+        });
+        const vm = buildLeadCard(input(run));
+        const row = vm.rows.find((r) => r.taskId === "t1");
+        expect(row).toMatchObject({ tag: "merge waiting 5m", tone: "wait", needsYou: false, actions: [] });
+        expect(row?.sub).toMatch(/^t1 · merge ready · (waits on t2's .+|held)$/);
+        expect(vm.done.map((r) => r.taskId)).not.toContain("t1");
+    });
+
     it("keeps a done task landed when the digest has not loaded or the dag needs no merge", () => {
         expect(buildLeadCard(input(runInfo([task("t1", "done")]))).done[0].sub).toBe("t1 · landed");
         const unmerged = runInfo([task("t1", "done")], {
