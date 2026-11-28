@@ -1041,23 +1041,38 @@ export default function (kit) {
                 const started = (await click(`${SPLIT(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
                 await click(`${SPLIT(B3)} [data-board-close]`);
                 await until(async () => (await box(SPLIT(B3))) == null);
-                // a small board (B1, 440 wide) needs parts in the half cell, reads whole once expanded and gets them back collapsed
-                await openBoardOn(B1);
-                const b1Ready = await canvasReady(B1);
-                const B1_CV = `${SPLIT(B1)} ${CANVAS(B1)}`;
-                const b1Parts = () => h.ev(`document.querySelector(${q(B1_CV)})?.dataset.boardParts ?? null`);
-                const b1Stepper = () => count(`${SPLIT(B1)} [data-board-parts-count]`);
-                // the parts are published once the canvas has its size, as B3's header count is
-                const halfCounted = await until(async () => (await b1Parts()) === "3");
-                const half = { parts: await b1Parts(), stepper: await b1Stepper() };
-                const expandClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                const expandedGone = await until(async () => (await b1Parts()) === "0" && (await b1Stepper()) === 0);
-                const expanded = { parts: await b1Parts(), stepper: await b1Stepper() };
-                const collapseClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                const collapsedBack = await until(async () => (await b1Parts()) === "3");
-                const collapsed = { parts: await b1Parts(), stepper: await b1Stepper() };
-                await click(`${SPLIT(B1)} [data-board-close]`);
-                await until(async () => (await box(SPLIT(B1))) == null);
+                // a small board (B1, 440 wide) needs parts in the half cell, reads whole once expanded and gets them back collapsed.
+                // It needs parts below a 388 px canvas (440 x READ_ZOOM + 2 x 40): at the dev window's 1600 the half cell is
+                // 453 wide, so the window is 1400 wide for this block (the half cell about 350, expanded about 700)
+                await h.cdp("Emulation.setDeviceMetricsOverride", { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
+                const b1 = await (async () => {
+                    try {
+                        await polishNap(300);
+                        await openBoardOn(B1);
+                        const b1Ready = await canvasReady(B1);
+                        const B1_CV = `${SPLIT(B1)} ${CANVAS(B1)}`;
+                        const b1Width = () => h.ev(`document.querySelector(${q(B1_CV)})?.getBoundingClientRect().width ?? null`);
+                        const b1Parts = () => h.ev(`document.querySelector(${q(B1_CV)})?.dataset.boardParts ?? null`);
+                        const b1Stepper = () => count(`${SPLIT(B1)} [data-board-parts-count]`);
+                        // the parts are published once the canvas has its size, as B3's header count is
+                        const halfCounted = await until(async () => (await b1Parts()) === "3");
+                        const half = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
+                        const expandClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
+                        const expandedGone = await until(async () => (await b1Parts()) === "0" && (await b1Stepper()) === 0);
+                        const expanded = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
+                        const collapseClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
+                        const collapsedBack = await until(async () => (await b1Parts()) === "3");
+                        const collapsed = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
+                        await click(`${SPLIT(B1)} [data-board-close]`);
+                        await until(async () => (await box(SPLIT(B1))) == null);
+                        return { b1Ready, halfCounted, half, expandClicked, expandedGone, expanded, collapseClicked, collapsedBack, collapsed };
+                    } finally {
+                        // the dev window's own size again, whatever happened above
+                        await h.cdp("Emulation.clearDeviceMetricsOverride", {});
+                        await polishNap(300);
+                    }
+                })();
+                const { b1Ready, halfCounted, half, expandClicked, expandedGone, expanded, collapseClicked, collapsedBack, collapsed } = b1;
                 const b1Half = b1Ready && halfCounted && half.parts === "3" && half.stepper === 1;
                 const b1Whole = expandClicked && expandedGone && expanded.parts === "0" && expanded.stepper === 0;
                 const b1Again = collapseClicked && collapsedBack && collapsed.parts === "3";
@@ -1149,9 +1164,14 @@ export default function (kit) {
                 const deleted = await click(`${SPLIT(B3)} [data-board-part-delete]`);
                 const gone = await until(async () => !(await live("harness-a")));
                 const whole = await until(async () => (await attr("boardPart")) === "" && (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "2 parts");
-                const offFile = await until(async () => ((await boardFile(h, B3))?.elements ?? []).some((e) => e.id === "harness-a" && e.isDeleted));
+                // a save writes live elements only (serializeBoard), so a deleted shape is not in the file at all
+                const offFile = await until(async () => {
+                    const els = (await boardFile(h, B3))?.elements ?? [];
+                    return els.length > 0 && !els.some((e) => e.id === "harness-a" && !e.isDeleted);
+                });
                 await polishNap(400);
                 await shot("8c-part-deleted");
+                const undoShown = await until(async () => (await count("[data-notification-action]")) > 0);
                 const undone = await h.ev(`(() => { const b = [...document.querySelectorAll("[data-notification-action]")].at(-1); if (!b) return false; b.click(); return true; })()`);
                 const back = await until(async () => (await live("harness-a")) && (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "3 parts");
                 const inFile = await until(async () => ((await boardFile(h, B3))?.elements ?? []).some((e) => e.id === "harness-a" && !e.isDeleted));
@@ -1160,8 +1180,8 @@ export default function (kit) {
                 await until(async () => (await box(SPLIT(B3))) == null);
                 rec(
                     name,
-                    ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undone && back && inFile,
-                    { ready, counted, opened, named, noDeleteInView, editOn, stillReading, editOff, deleted, gone, whole, offFile, undone, back, inFile }
+                    ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undoShown && undone && back && inFile,
+                    { ready, counted, opened, named, noDeleteInView, editOn, stillReading, editOff, deleted, gone, whole, offFile, undoShown, undone, back, inFile }
                 );
             });
 
@@ -1832,7 +1852,9 @@ export default function (kit) {
                     return true;
                 })()`);
                 const copied = await click(`${SPLIT(B4)} [data-board-copy-view]`);
-                const png = await until(() => h.ev(`window.__copied`));
+                // until answers true or false, never the value: the PNG's facts are read once it is there
+                const pngCaught = await until(() => h.ev(`window.__copied != null`));
+                const png = pngCaught ? await h.ev(`window.__copied`) : null;
                 const canvasSize = await h.ev(`(() => {
                     const c = document.querySelector(${q(`${SPLIT(B4)} canvas.excalidraw__canvas.static`)});
                     return c == null ? null : { w: c.width, h: c.height };
