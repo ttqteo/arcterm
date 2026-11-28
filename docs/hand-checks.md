@@ -41,6 +41,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-28
 
+- [ ] (arcterm) **Board drawer: moving drawings and wrapped captions, with a real drawer turn.** (A fed `move` answer
+  and a fed caption row pass on the dev app, scenario boards-split step 18j.) On a board with four drawings, ask the
+  agent to `wsh board draw` "put these four in a column": all four move in one turn, no new frame appears. Then ask for a
+  drawing with long captions under a row of boxes: the captions wrap and none runs into the next, from the first paint
+  (one dev run's screenshot showed the caption on one line while the scene already held it wrapped). (600c3db0b)
 - [ ] (arcterm) **Chat box: the command badge's keys.** (`/b` listing `/btw` and `/context ` becoming a badge pass on
   the dev app, scenario chat-pair-worker step 6.) With a `context` badge in the box: Backspace beside it selects it,
   again deletes it; ← walks into it as text; Send, and the agent gets `/context …` as written. (35324c3d3)
