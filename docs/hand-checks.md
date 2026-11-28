@@ -27,7 +27,8 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **Judge name after its pair ended, and unread counts across a restart.** Open the worker of an ended
   pair whose judge tab is still in the cockpit (thesis, "Phương pháp hiện tại trên board"): its judge replies read
   "Judge: …" with ↗, not "thesis". Leave an agent with an unread count, restart arcterm (and once, let the Mac sleep):
-  the count is still on its row and on Agent. (Unit tests only; not run in the dev app or the Mac app.) 061619f4a.
+  the count is still on its row and on Agent. (dev:browser: chat-pair-worker 1b passes with the pair ended, and a
+  count survived a page reload with its agent on the roster. A real restart and a Mac sleep not seen.) 061619f4a.
 - [ ] (arcterm) **Chat selection: right-click keeps it, and `q` quotes it (Mac).** In the WKWebView build, select a
   passage of a reply in Chat: the ↩ button shows a `q` hint. Right-click the passage: the highlight stays while the
   menu is open, and the arrows still move through the menu. Escape: the passage is still selected; press `q`: it goes
