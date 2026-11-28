@@ -320,9 +320,28 @@ func TestScanDuringAHeldCachesWalkStartsNoSecondWalk(t *testing.T) {
 
 	release()
 	waitFor(t, func() bool { return hasCategory(s.Report(), CategoryPackageCaches) })
-	// the walk is over: the next scan hands the caches to a new one
+	// the walk is over and older than the least time between walks: the next scan hands the caches to a new one
+	later := time.Now().Add(backgroundWalkMinAge + time.Minute)
+	s.env.Now = func() time.Time { return later }
 	s.Rescan(context.Background())
 	waitFor(t, func() bool { return caches.scans.Load() == 2 })
+}
+
+// every Rescan that found no walk running walked every package cache again (5 s to 2m14s of disk reads, run 449c968c
+// t-5); one that comes within backgroundWalkMinAge of the last walk keeps its sizes
+func TestScanSoonAfterACachesWalkKeepsItsSizes(t *testing.T) {
+	s, fast, caches, _, release := walkScanner(t)
+	release()
+	s.Rescan(context.Background())
+	waitFor(t, func() bool { return hasCategory(s.Report(), CategoryPackageCaches) && !s.Report().Scanning })
+	s.Rescan(context.Background())
+	waitFor(t, func() bool { return fast.scans.Load() == 2 && !s.Report().Scanning })
+	if n := caches.scans.Load(); n != 1 {
+		t.Fatalf("the caches were walked %d times for two scans a moment apart, want 1", n)
+	}
+	if !hasCategory(s.Report(), CategoryPackageCaches) {
+		t.Fatal("the scan that skipped the walk must keep the last walk's caches in the report")
+	}
 }
 
 func TestScanKeepsACachesWalkThatLandedDuringIt(t *testing.T) {
