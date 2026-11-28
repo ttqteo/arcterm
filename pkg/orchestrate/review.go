@@ -399,7 +399,7 @@ func deliverLater(ctx context.Context, g *waveobj.TaskGroup, from, id string, n 
 	if amendable(target.State) {
 		target.LeadNotes = append(target.LeadNotes, n.amend)
 		*afterCommit = append(*afterCommit, func() {
-			appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskAmended, nil, map[string]any{"taskid": id, "text": toldText(n.amend), "from": from})
+			appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskAmended, nil, map[string]any{"taskid": id, "text": n.amend, "from": from})
 		})
 		return id + " (added to its prompt)", ""
 	}
@@ -417,7 +417,7 @@ func deliverLater(ctx context.Context, g *waveobj.TaskGroup, from, id string, n 
 	target.LeadTold = append(target.LeadTold, n.typed)
 	*afterCommit = append(*afterCommit, func() {
 		sendWakeFn(blockId, n.typed)
-		appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskLeadTold, nil, map[string]any{"taskid": id, "text": toldText(n.typed), "from": from})
+		appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskLeadTold, nil, map[string]any{"taskid": id, "text": n.typed, "from": from})
 	})
 	return id + " (typed to its worker)", ""
 }

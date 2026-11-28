@@ -73,7 +73,7 @@ func AmendTask(ctx context.Context, dagID, taskID, note string) error {
 	if err != nil {
 		return err
 	}
-	appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskAmended, nil, map[string]any{"taskid": taskID, "text": toldText(note)})
+	appendRunEvent(ctx, g.ChannelId, g.RunID, waveobj.RunEventKindTaskAmended, nil, map[string]any{"taskid": taskID, "text": note})
 	return nil
 }
 
@@ -83,6 +83,9 @@ func TellTask(ctx context.Context, dagID, taskID, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return fmt.Errorf("tell needs the text to send")
+	}
+	if err := refuseLongNote("message", text); err != nil {
+		return err
 	}
 	var g *waveobj.TaskGroup
 	var blockId string
@@ -110,7 +113,7 @@ func TellTask(ctx context.Context, dagID, taskID, text string) error {
 		return err
 	}
 	sendWakeFn(blockId, text)
-	detail := map[string]any{"taskid": taskID, "text": toldText(text)}
+	detail := map[string]any{"taskid": taskID, "text": text}
 	// a later reviewer's brief lists what the worker was told, which a message to this reviewer is not
 	if toReviewer {
 		detail["to"] = "reviewer"

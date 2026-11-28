@@ -8,8 +8,11 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
-// MaxToldLen bounds the text a task-told row keeps, in runes. What the human types to a worker is usually a line
-// or two; a longer paste is cut, and the worker's own transcript still holds all of it.
+// MaxToldLen bounds the text a task-told row keeps of what the human typed, in runes. What the human types to a worker
+// is usually a line or two; a longer paste is cut, and the worker's own transcript still holds all of it. What the
+// lead writes (dag amend, dag tell, a reviewer's note for later tasks) is refused past MaxReviewNoteLen where it is
+// written, and its row keeps it whole: a later reviewer's brief reads those rows (toldToTask), and a cut one reached
+// it mid-sentence.
 const MaxToldLen = 1000
 
 // toldSince returns what the human typed into a child's own session after since (a transcript time), oldest

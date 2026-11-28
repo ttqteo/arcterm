@@ -211,6 +211,42 @@ func TestToldToTaskLeavesOutWhatWasTypedToAReviewer(t *testing.T) {
 	}
 }
 
+// what the lead types is bounded where it is written, like an amend, and reaches a later reviewer's brief whole: the
+// task-lead-told row kept MaxToldLen runes, so a longer tell reached the reviewer cut mid-sentence
+func TestTellReachesTheReviewerWholeAndRefusesPastTheLimit(t *testing.T) {
+	ctx, dag := seedRunningTask(t)
+	realAppend := appendRunEvent
+	newFakeLead(t)
+	appendRunEvent = realAppend
+	old := runBlockORefs
+	runBlockORefs = func(context.Context, *waveobj.Run) []string {
+		return []string{waveobj.MakeORef(waveobj.OType_Block, wakeLeadBlock).String()}
+	}
+	restoreAfterStages(t, func() { runBlockORefs = old })
+	long := strings.Repeat("y", MaxToldLen+500)
+	if err := TellTask(ctx, dag.OID, "t-0", long); err != nil {
+		t.Fatal(err)
+	}
+	if got := toldToTask(ctx, mustLoadDag(t, ctx, dag.OID), "t-0"); len(got) != 1 || got[0] != long {
+		t.Fatalf("want the tell whole in the reviewer's brief, got %d texts of %v runes", len(got), runeLens(got))
+	}
+	err := TellTask(ctx, dag.OID, "t-0", strings.Repeat("y", MaxReviewNoteLen+1))
+	if err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("a tell past the limit must be refused, got %v", err)
+	}
+	if got := firstTask(t, ctx, dag.OID).LeadTold; len(got) != 1 {
+		t.Fatalf("a refused tell must not be kept, got %d", len(got))
+	}
+}
+
+func runeLens(ss []string) []int {
+	var out []int
+	for _, s := range ss {
+		out = append(out, len([]rune(s)))
+	}
+	return out
+}
+
 func TestTellRefusesATaskNotRunning(t *testing.T) {
 	ctx, dag := seedPendingDag(t)
 	err := TellTask(ctx, dag.OID, "t-0", "hello")
