@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    answersKeptAsk,
     boxAnswersAsk,
     factsLine,
     HANDOFF_CHOICES,
@@ -14,6 +15,24 @@ import {
     planFacts,
     planPathOf,
 } from "./chathandoff";
+
+// a sleeping agent put to sleep while it asked keeps its question; what is typed in its box answers it (wavesrv holds the
+// answer for the wake) instead of waking it. Chat did; the Agent surface's own composer woke the agent with the text
+describe("answersKeptAsk", () => {
+    const one = { questions: [{ header: "Pick" }] };
+    it("answers a kept question of one from a sleeping agent's box", () => {
+        expect(answersKeptAsk({ sleeping: { asking: true } as never, ask: one })).toBe(true);
+    });
+    it("wakes an agent that sleeps with no kept question, or is awake, or asks several", () => {
+        expect(answersKeptAsk({ sleeping: { asking: false } as never, ask: one })).toBe(false);
+        expect(answersKeptAsk({ ask: one })).toBe(false);
+        expect(answersKeptAsk({ sleeping: { asking: true } as never, ask: { questions: [{}, {}] } })).toBe(false);
+        expect(answersKeptAsk({ sleeping: { asking: true } as never, ask: { hold: true, questions: [{}] } })).toBe(
+            false
+        );
+        expect(answersKeptAsk({ sleeping: { asking: true } as never })).toBe(false);
+    });
+});
 
 describe("boxAnswersAsk", () => {
     it("lets the box answer a live ask of one question in words, the handoff's included", () => {

@@ -8,7 +8,9 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, typ
 import { wakeAgent, wakeErrorToast } from "./agentsleep";
 import { askBtw, logLine, submitToAgent } from "./agentsubmit";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
+import { answerAgentAsk, type AskModel } from "./askanswer";
 import { withBoardRef } from "./chatboardref";
+import { answersKeptAsk } from "./chathandoff";
 import { withResultLines } from "./chatinitiative";
 import { expandPastes, joinPastes, splitPastes } from "./chatpastes";
 import { btwQuestion, processGone, repeatsSend, sendFailure, type LastSend, type SendFailure } from "./chatpending";
@@ -67,6 +69,7 @@ export interface AgentSendTarget {
     id: string;
     name?: string;
     sleeping?: AgentVM["sleeping"];
+    ask?: AgentVM["ask"];
 }
 
 export interface AgentSend {
@@ -112,6 +115,8 @@ export function useAgentSend(
     // let go of; without it the text stays in the box until the agent is back (the composers with no conversation)
     // boardRef: the id of a board picked to ride this message (chatboardchip.tsx), put at its end as `board:<id>`
     // (chatboardref.withBoardRef), so the pending bubble, the repeat check and the wire all carry the same text
+    // askModel: what answers a sleeping agent's kept question (answersKeptAsk) with the typed words instead of waking it;
+    // without it the text wakes the agent, as before
     {
         keepDraft = false,
         onBtwTyped,
@@ -119,7 +124,9 @@ export function useAgentSend(
         wakeClears = false,
         onWakeFailed,
         boardRef,
+        askModel,
     }: {
+        askModel?: AskModel;
         boardRef?: string;
         keepDraft?: boolean;
         onBtwTyped?: (sent: string) => void;
@@ -156,6 +163,21 @@ export function useAgentSend(
     ): boolean => {
         if (!canSend) {
             return false;
+        }
+        // a kept question of one: the words answer it, wavesrv holds them for the wake, and the agent sleeps on
+        if (
+            agent?.sleeping &&
+            askModel != null &&
+            answersKeptAsk(agent) &&
+            (lines?.length ?? 0) === 0 &&
+            !attachments?.length
+        ) {
+            const words = expandPastes(text, true).trim();
+            if (words !== "" && answerAgentAsk(askModel, agent.id, {}, { 0: words })) {
+                setWakeDraft(agent.id, "");
+                onDelivered?.();
+                return true;
+            }
         }
         if (agent?.sleeping) {
             const id = agent.id;
@@ -269,10 +291,15 @@ export const AgentComposer = forwardRef<
         placeholder: string;
         className?: string;
         onEscape?: () => void;
+        // answers a sleeping agent's kept question with what is typed (useAgentSend's askModel)
+        model?: AskModel;
     }
->(function AgentComposer({ blockId, agent, placeholder, className, onEscape }, ref) {
+>(function AgentComposer({ blockId, agent, placeholder, className, onEscape, model }, ref) {
     // the agent's one draft, shared with its Chat box: what is typed here waits there too, and outlives a close
-    const { text, setText, canSend, waking, send } = useAgentSend(blockId, agent, undefined, { keepDraft: true });
+    const { text, setText, canSend, waking, send } = useAgentSend(blockId, agent, undefined, {
+        keepDraft: true,
+        askModel: model,
+    });
     const draftId = agent?.id;
     // a long paste Chat folded into a chip stays out of this box's text and rides along when it sends
     const { body, pastes } = splitPastes(text);

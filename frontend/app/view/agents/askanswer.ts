@@ -11,7 +11,7 @@ import { askSentKey, buildAskAnswers, canSubmitAsk } from "./agentsviewmodel";
 import { loadAttention } from "./attentionstore";
 import { heldFor, keepHeldAnswer, type HeldAnswer } from "./sleepheld";
 
-type AskModel = Pick<AgentsViewModel, "agentsAtom" | "sentIdsAtom">;
+export type AskModel = Pick<AgentsViewModel, "agentsAtom" | "sentIdsAtom">;
 
 export interface AgentAnswer {
     oref: string;

@@ -55,6 +55,16 @@ export function boxAnswersAsk(ask: { hold?: boolean; questions?: readonly unknow
     return ask != null && !ask.hold && ask.questions?.length === 1;
 }
 
+/** Whether what is typed in a sleeping agent's box answers the question it was put to sleep with (agent.sleeping.asking):
+ *  wavesrv holds the answer for the wake and the agent stays asleep. Chat's composer did; the Agent surface's own
+ *  composer (agentcomposer.tsx) woke the agent with the text instead. One that sleeps with no kept question wakes. */
+export function answersKeptAsk(agent: {
+    sleeping?: { asking?: boolean } | null;
+    ask?: { hold?: boolean; questions?: readonly unknown[] } | null;
+}): boolean {
+    return agent.sleeping?.asking === true && boxAnswersAsk(agent.ask ?? undefined);
+}
+
 export type HandoffRow = {
     letter: "A" | "B" | "C" | "D";
     label: HandoffChoice;
