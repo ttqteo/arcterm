@@ -22,7 +22,7 @@ import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import { useEffect, useMemo } from "react";
 import { councilProjectKey } from "./councilmodel";
-import { pairOf, parseSeen, relaySeenThrough } from "./pairmodel";
+import { pairOf, pairsOfTab, parseSeen, relaySeenThrough } from "./pairmodel";
 
 // two spellings of one project path (`D:\x`, `d:/x/`) share an atom, as the councils' lists do
 const sameProject = (a: string, b: string) => councilProjectKey(a) === councilProjectKey(b);
@@ -253,6 +253,23 @@ export function useRestingJudges(): PairResting[] {
 export function usePairOf(tabId: string | null): ReturnType<typeof pairOf> {
     const pairs = usePairs();
     return useMemo(() => pairOf(pairs, tabId), [pairs, tabId]);
+}
+
+/** The pairs a tab's relays can name their senders from: its active pair first, then every pair it was in, newest first
+ *  (pairsOfTab). Every project's history is read once for it, on the first call, and kept fresh by `pair:update`, so a
+ *  conversation with many relays reads it once. */
+export function useRelayPairs(tabId: string | null): PairInfo[] {
+    const active = usePairOf(tabId)?.pair ?? null;
+    const history = useAtomValue(pairHistoryAtom(""));
+    useEffect(() => {
+        if (tabId != null && !knownHistories.has(councilProjectKey(""))) {
+            void loadPairHistory("");
+        }
+    }, [tabId]);
+    return useMemo(() => {
+        const past = pairsOfTab(history ?? [], tabId).filter((p) => p.id !== active?.id);
+        return active != null ? [active, ...past] : past;
+    }, [active, history, tabId]);
 }
 
 /** A project's pairs in every state ("" is every project), kept read while the caller shows: null before the first read,

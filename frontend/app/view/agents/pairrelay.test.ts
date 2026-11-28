@@ -12,6 +12,7 @@ import {
     parsePairRelay,
     relayPartKey,
     relaySenderTab,
+    relaySenderTabIn,
     relayWorkerTexts,
     type PairRelay,
 } from "./pairrelay";
@@ -182,7 +183,14 @@ describe("live sender names", () => {
     });
 
     it("renames a brief's judges through the pair, keeping a name the pair does not hold", () => {
-        expect(liveBriefJudges(["thesis", "other"], pair, roster)).toEqual(["Judge: Plan", "other"]);
-        expect(liveBriefJudges(["thesis"], null, roster)).toEqual(["thesis"]);
+        expect(liveBriefJudges(["thesis", "other"], [pair], roster)).toEqual(["Judge: Plan", "other"]);
+        expect(liveBriefJudges(["thesis"], [], roster)).toEqual(["thesis"]);
+    });
+
+    it("finds a sender in a pair that ended when the live one does not name it", () => {
+        const live = { worker: { name: "Plan", tab: "w" }, judges: [{ name: "Judge: Plan", tab: "j9" }] };
+        expect(relaySenderTabIn([live, pair], { from: "judge", name: "thesis" })).toBe("j1");
+        expect(relaySenderTabIn([live, pair], { from: "judge", name: "Judge: Plan" })).toBe("j9");
+        expect(relaySenderTabIn([], { from: "judge", name: "thesis" })).toBeNull();
     });
 });

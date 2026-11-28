@@ -104,7 +104,9 @@ and a picture given to a line that is not big.
 - A split keeps its agents across a restart of arcterm: an agent coming back used to drop out of its split until it
   spoke, and a board beside it lost its split with it.
 - A judge arcterm starts for a pair is named "Judge: <agent>" on its replies in Chat, not the project's name, in
-  the replies it already sent too while its tab is open.
+  the replies it already sent too while its tab is open, after the pair has ended as well.
+- An agent's unread count (the badge on its row and on Agent) stays across a restart of arcterm and a Mac sleep,
+  where it used to start back at nothing.
 - A pair's new-message count on the ⚖ line drops as you scroll the working agent's Chat past each judge reply, and no
   longer counts the working agent's own messages.
 - A judge reply a pair kept from the working agent when it paused now shows in that agent's Chat, under the reply it

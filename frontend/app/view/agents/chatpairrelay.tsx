@@ -29,10 +29,18 @@ import {
     liveSenderName,
     relayPartKey,
     relaySenderTab,
+    relaySenderTabIn,
     type PairRelay,
     type RelayMessage,
 } from "./pairrelay";
-import { markPairSeenThrough, markPairUnreadFrom, markRelaySeen, markRelayUnread, usePairOf } from "./pairstore";
+import {
+    markPairSeenThrough,
+    markPairUnreadFrom,
+    markRelaySeen,
+    markRelayUnread,
+    usePairOf,
+    useRelayPairs,
+} from "./pairstore";
 
 const NO_AGENTS = atom<{ id: string; name: string }[]>([]);
 
@@ -55,6 +63,8 @@ export function PairRelayView({
     proseClass: string;
 }) {
     const pair = usePairOf(agentTabId)?.pair ?? null;
+    // the pairs to name senders from: the live one, then the ended ones, as a relay outlives its pair
+    const namePairs = useRelayPairs(agentTabId);
     const roster = useRoster(model);
     if (relay.kind === "ended") {
         return <EndedLine commands={relay.commands} />;
@@ -81,7 +91,7 @@ export function PairRelayView({
             {relay.brief != null ? (
                 <BriefLine
                     text={relay.brief}
-                    what={`arcterm paired this agent with ${liveBriefJudges(briefJudges(relay.brief), pair, roster).join(", ")}${first != null ? ` · ${first}` : ""}`}
+                    what={`arcterm paired this agent with ${liveBriefJudges(briefJudges(relay.brief), namePairs, roster).join(", ")}${first != null ? ` · ${first}` : ""}`}
                 />
             ) : null}
             {relay.messages.map((msg, n) =>
@@ -94,7 +104,7 @@ export function PairRelayView({
                         key={n}
                         msg={msg}
                         partKey={relayPartKey(itemKey, n)}
-                        tabId={relaySenderTab(pair, msg)}
+                        tabId={relaySenderTabIn(namePairs, msg)}
                         read={relayRead(pair?.id ?? null, relaySenderTab(pair, msg), msg)}
                         model={model}
                         proseClass={proseClass}

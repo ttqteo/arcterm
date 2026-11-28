@@ -173,13 +173,25 @@ export function liveSenderName(
     return live || stored;
 }
 
-/** The judges a brief names, each under its live name when the pair has exactly one judge of that name. */
+/** The sender's tab in the first of `pairs` that resolves it (relaySenderTab): the live pair, then the pairs that ended,
+ *  newest first. A relay outlives its pair, and a worker may have been paired more than once. */
+export function relaySenderTabIn(pairs: readonly PairSides[], msg: Pick<RelayMessage, "from" | "name">): string | null {
+    for (const pair of pairs) {
+        const tab = relaySenderTab(pair, msg);
+        if (tab != null) {
+            return tab;
+        }
+    }
+    return null;
+}
+
+/** The judges a brief names, each under its live name when one of `pairs` has exactly one judge of that name. */
 export function liveBriefJudges(
     names: string[],
-    pair: PairSides | null,
+    pairs: readonly PairSides[],
     agents: readonly { id: string; name: string }[]
 ): string[] {
-    return names.map((name) => liveSenderName(name, relaySenderTab(pair, { from: "judge", name }), agents));
+    return names.map((name) => liveSenderName(name, relaySenderTabIn(pairs, { from: "judge", name }), agents));
 }
 
 /** The key the n-th message of a relay item is drawn under, as an agent's prose part is (stepsPartKey): Chat's pair
