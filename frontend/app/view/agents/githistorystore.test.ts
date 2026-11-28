@@ -10,16 +10,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const gitHistory = vi.fn();
 const gitCommitChanges = vi.fn();
+const gitChanges = vi.fn();
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: {
         GitHistoryCommand: (...a: any[]) => gitHistory(...a),
         GitCommitChangesCommand: (...a: any[]) => gitCommitChanges(...a),
+        GitChangesCommand: (...a: any[]) => gitChanges(...a),
     },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { scopeKey } from "./diffscope";
-import { filesStateAtom, requestFileLink } from "./filesstore";
+import { filesHeldCountAtom, filesStateAtom, loadFilesForScope, requestFileLink } from "./filesstore";
 import {
     activeChangesAtom,
     activeChangesStatusAtom,
@@ -40,6 +42,7 @@ import {
     retryHistory,
     retrySelectedCommit,
     selectCommit,
+    selectHistoryRow,
     selectedCommitAtom,
     selectedFileAtom,
     setHistoryOpts,
@@ -97,7 +100,9 @@ afterEach(() => {
     resetHistory();
     gitHistory.mockReset();
     gitCommitChanges.mockReset();
+    gitChanges.mockReset();
     globalStore.set(filesStateAtom, null);
+    globalStore.set(filesHeldCountAtom, 0);
     globalStore.set(selectedCommitAtom, null);
     globalStore.set(selectedFileAtom, null);
 });
@@ -771,5 +776,44 @@ describe("selection across a change of scope", () => {
         await loadHistory(CWD, RUN_OPTS, RUN);
         await settle();
         expect(globalStore.get(selectedCommitAtom)).toBe("bbb2222");
+    });
+});
+
+// A range or scope change re-reads the change list, and beginLoad nulls it for the length of that read. The rows on
+// screen are the last list until the new one lands, so its scope row stays and a click on any row still selects.
+describe("while a range change re-reads the change list", () => {
+    const WORKING = { repo: { origin: { kind: "project" as const, name: "waveterm", path: CWD }, label: "waveterm" } };
+
+    const startRangeChange = () => {
+        // the new range's change list never lands in these tests: the gap is the case
+        gitChanges.mockReturnValue(new Promise(() => {}));
+        void loadFilesForScope({ ...WORKING, range: { kind: "working" } });
+    };
+
+    it("keeps the scope's own row, with the count the last list had", async () => {
+        await loadHistory(CWD, RUN_OPTS, RUN);
+        await settle();
+        startRangeChange();
+        await settle();
+        expect(globalStore.get(filesStateAtom)).toBeNull();
+        const top = globalStore.get(historyRowsAtom)?.[0];
+        expect(top?.workingTree).toBe(true);
+        expect(top?.fileCount).toBe(RUN_CHANGES.files.length);
+    });
+
+    it("selects a clicked commit row from the repository the rows were read from", async () => {
+        await loadHistory(CWD, RUN_OPTS, RUN);
+        await settle();
+        startRangeChange();
+        await settle();
+        await selectHistoryRow("bbb2222");
+        expect(globalStore.get(selectedCommitAtom)).toBe("bbb2222");
+        expect(gitCommitChanges).toHaveBeenCalledWith(expect.anything(), { cwd: CWD, hash: "bbb2222" });
+    });
+
+    it("does nothing for a click with no rows read", async () => {
+        await selectHistoryRow("bbb2222");
+        expect(globalStore.get(selectedCommitAtom)).toBeNull();
+        expect(gitCommitChanges).not.toHaveBeenCalled();
     });
 });
