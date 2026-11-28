@@ -24,6 +24,8 @@ export const DEFAULT_VITE_PORT = 5180;
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const BOOT_MS = 120_000;
 const POLL_MS = 500;
+// how often it looks for the process that started it (parentAlive)
+const PARENT_POLL_MS = 2_000;
 
 // mirrors src-tauri/src/estart.rs
 const ESTART_RE = /WAVESRV-ESTART ws:([a-z0-9.:]+) web:([a-z0-9.:]+) version:([a-z0-9.-]+) buildtime:(\d+)/;
@@ -115,6 +117,18 @@ export function viteEnv({ estart, authKey, env = process.env }) {
     };
 }
 
+// whether pid still runs: signal 0 checks without sending anything, and EPERM is a process that runs as someone else.
+// Task forwards no signal, so stopping `task dev:browser` by its PID left this script and its parts running: it stops
+// itself once the process that started it is gone.
+export function parentAlive(pid, kill = process.kill.bind(process)) {
+    try {
+        kill(pid, 0);
+        return true;
+    } catch (e) {
+        return e?.code === "EPERM";
+    }
+}
+
 function fail(reason) {
     console.log(reason);
     process.exit(1);
@@ -160,6 +174,10 @@ async function main() {
         fail(reason);
     };
     for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => stop(`stopped by ${sig}`));
+    const parent = process.ppid;
+    setInterval(() => {
+        if (!parentAlive(parent)) stop(`its parent (pid ${parent}) is gone`);
+    }, PARENT_POLL_MS).unref();
     const start = (name, file, args, opts) => {
         // a .js/.cjs/.mjs file (vite's bin, the test's stand-ins) runs under this node
         const [cmd, argv] = /\.[cm]?js$/.test(file) ? [process.execPath, [file, ...args]] : [file, args];
