@@ -546,6 +546,75 @@ describe("applyAnswer drawings", () => {
     });
 });
 
+describe("applyAnswer moves", () => {
+    // two drawings side by side: d1 (a labelled box) and d2 (a rectangle and an arrow), and a loose note
+    function twoDrawings(): BoardScene {
+        return emptyScene([
+            rect("box", 40, 40, 200, 80, { frameId: "d1", boundElements: [{ type: "text", id: "box-label" }] }),
+            text("box-label", 100, 70, "api", { containerId: "box", frameId: "d1", textAlign: "center" }),
+            frameEl("d1", 0, 0, 280, 160, 1, "API"),
+            rect("db", 1040, 40, 100, 40, { frameId: "d2" }),
+            base("wire", "arrow", 1150, 60, 80, 0, {
+                frameId: "d2",
+                points: [
+                    [0, 0],
+                    [80, 0],
+                ],
+            }),
+            frameEl("d2", 1000, 0, 280, 160, 2, "DB"),
+            userNote,
+        ]);
+    }
+
+    it("moves every drawing it names, whole, and nothing else", () => {
+        const move = JSON.stringify([
+            { drawing: "d1", x: 0, y: 400 },
+            { drawing: "d2", x: 0, y: 800 },
+        ]);
+        const {
+            scene: next,
+            shapeIds,
+            drawingId,
+        } = applyAnswer(twoDrawings(), answer({ move, drawingid: "d1" }), [], NOW);
+        expect(shapeIds).toEqual(["d1", "d2"]);
+        expect(drawingId).toBe("d1");
+        expect(byId(next, "d1")).toMatchObject({ x: 0, y: 400 });
+        expect(byId(next, "box")).toMatchObject({ x: 40, y: 440 });
+        expect(byId(next, "box-label")).toMatchObject({ x: 100, y: 470 });
+        expect(byId(next, "d2")).toMatchObject({ x: 0, y: 800 });
+        expect(byId(next, "db")).toMatchObject({ x: 40, y: 840 });
+        expect(byId(next, "wire")).toMatchObject({
+            x: 150,
+            y: 860,
+            points: [
+                [0, 0],
+                [80, 0],
+            ],
+        });
+        expect(byId(next, "user-note")).toBe(userNote);
+        expect(byId(next, "box").version).toBe(2);
+        // no frame is added and none is refitted
+        expect(framesOf(next)).toHaveLength(2);
+        expect(byId(next, "d1")).toMatchObject({ width: 280, height: 160 });
+    });
+
+    it("skips a drawing deleted meanwhile, and fails only when none is left", () => {
+        const scene = twoDrawings();
+        const gone = {
+            ...scene,
+            elements: scene.elements.map((el) => (el.id === "d2" ? { ...el, isDeleted: true } : el)),
+        };
+        const move = JSON.stringify([
+            { drawing: "d2", x: 0, y: 0 },
+            { drawing: "d1", x: 5, y: 5 },
+        ]);
+        expect(applyAnswer(gone, answer({ move }), [], NOW).shapeIds).toEqual(["d1"]);
+        expect(() =>
+            applyAnswer(gone, answer({ move: JSON.stringify([{ drawing: "d2", x: 0, y: 0 }]) }), [], NOW)
+        ).toThrow("none of the drawings");
+    });
+});
+
 describe("shapeCount", () => {
     it("skips bound text and deleted elements", () => {
         const els = [

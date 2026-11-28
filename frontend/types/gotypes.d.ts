@@ -375,6 +375,7 @@ declare global {
         add?: string;
         update?: string;
         remove?: string[];
+        move?: string;
         title?: string;
         drawingid?: string;
         ts: number;

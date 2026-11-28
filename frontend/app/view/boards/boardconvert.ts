@@ -9,7 +9,7 @@ import { convertToExcalidrawElements, exportToSvg, restoreElements } from "@exca
 import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/transform";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
-import { fitContainers } from "./boardfit";
+import { crowdedCaptionWidths, fitContainers } from "./boardfit";
 import {
     applyAnswer,
     nunitoTextIds,
@@ -62,6 +62,37 @@ function measure(elements: readonly ExcalidrawElement[], textIds: readonly strin
     return fitContainers(sized, textIds);
 }
 
+// the added captions that run into each other on their row wrapped to the width crowdedCaptionWidths gives each, through
+// Excalidraw's own wrapping (a text that does not resize wraps to its width), keeping its anchor as aligned
+function wrapCrowdedCaptions(
+    elements: readonly ExcalidrawElement[],
+    addedIds: ReadonlySet<string>
+): ExcalidrawElement[] {
+    const widths = crowdedCaptionWidths(elements, addedIds);
+    if (widths.size === 0) {
+        return [...elements];
+    }
+    const fixed = elements.map((el) => {
+        const width = widths.get(el.id);
+        if (width == null || el.type !== "text") {
+            return el;
+        }
+        return { ...el, autoResize: false, width, text: el.originalText || el.text } as ExcalidrawElement;
+    });
+    const restored = new Map(restoreElements(fixed, null, { refreshDimensions: true }).map((el) => [el.id, el]));
+    return fixed.map((el, i) => {
+        const r = restored.get(el.id);
+        if (!widths.has(el.id) || r == null || r.type !== "text") {
+            return el;
+        }
+        const before = elements[i];
+        const align = "textAlign" in before ? before.textAlign : "left";
+        const shift =
+            align === "center" ? (before.width - r.width) / 2 : align === "right" ? before.width - r.width : 0;
+        return { ...el, text: r.text, x: before.x + shift, width: r.width, height: r.height } as ExcalidrawElement;
+    });
+}
+
 // A board's drawing as an SVG data URL, for the thumbnail in Library → Boards' list: light strokes on nothing (the row is
 // dark), a small margin, and no font data inlined (a few dozen pixels never show the face, and an inlined font would make
 // every thumbnail megabytes). An <img> shows it, so nothing in the board's text can run.
@@ -87,10 +118,12 @@ export async function sceneThumbnail(scene: BoardScene): Promise<string> {
 export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number): AnswerResult {
     const added = answer.add ? convertSkeleton(answer.add) : [];
     let fontChanged: string[] = [];
-    const measureText: MeasureText = (elements, changedIds) => {
+    const measureText: MeasureText = (elements, changedIds, addedIds) => {
         const fonted = withReadableFont(elements, now);
         fontChanged = fonted.changed;
-        return measure(fonted.elements, [...new Set([...changedIds, ...fonted.changed])]);
+        const measured = measure(fonted.elements, [...new Set([...changedIds, ...fonted.changed])]);
+        // after the face is set: a caption's width is the face's
+        return wrapCrowdedCaptions(measured, addedIds);
     };
     const result = applyAnswer(scene, answer, added, now, measureText);
     return { ...result, textIds: [...new Set([...result.textIds, ...fontChanged])] };

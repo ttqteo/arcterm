@@ -200,6 +200,57 @@ func TestParseAnswerDeletesAWholeDrawing(t *testing.T) {
 	}
 }
 
+func TestParseAnswerMovesDrawingsWhole(t *testing.T) {
+	// the agent's "put both in a column": every drawing it names moves, with no drawing key and no edit
+	a, err := ParseAnswer(`{"title":"in a column","move":[{"drawing":"f1","x":0,"y":0},{"drawing":"f2","x":0,"y":800}]}`,
+		checkScene, "", true)
+	if err != nil || a.Changed != 2 || a.DrawingId != "f1" || a.Add != "" || a.Update != "" || len(a.Remove) != 0 {
+		t.Fatalf("moving two drawings: %+v %v", a, err)
+	}
+	if a.Move != `[{"drawing":"f1","x":0,"y":0},{"drawing":"f2","x":0,"y":800}]` {
+		t.Errorf("move: %s", a.Move)
+	}
+	if _, err := routeAnswer(a, "the agent's request"); err != nil {
+		t.Errorf("a move is drawn, not %v", err)
+	}
+	// the person's ask, with a drawing in view, and no title: one is given
+	if a, err := ParseAnswer(`{"edit":true,"move":[{"drawing":"f2","x":-40.5,"y":12}]}`, checkScene, "f1", false); err != nil ||
+		a.Title != "moved a drawing" || a.Changed != 1 || a.DrawingId != "f2" {
+		t.Errorf("moving one drawing: %+v %v", a, err)
+	}
+	cases := []struct{ name, reply, wantErr string }{
+		{"a shape, not a frame", `{"title":"t","move":[{"drawing":"box","x":0,"y":0}]}`, "no drawing's frame"},
+		{"no y", `{"title":"t","move":[{"drawing":"f1","x":0}]}`, "has no x or y"},
+		{"twice", `{"title":"t","move":[{"drawing":"f1","x":0,"y":0},{"drawing":"f1","x":5,"y":0}]}`, "twice"},
+		{"and adds", `{"title":"t","add":` + goodAdd + `,"move":[{"drawing":"f1","x":0,"y":0}]}`, "a move is an answer of its own"},
+		{"and updates", `{"title":"t","edit":true,"update":[{"id":"box","x":1}],"move":[{"drawing":"f1","x":0,"y":0}]}`, "answer of its own"},
+		{"and a question", `{"question":true,"move":[{"drawing":"f1","x":0,"y":0}]}`, "flags a question"},
+		{"not an object", `{"title":"t","move":["f1"]}`, "is not {"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := ParseAnswer(c.reply, checkScene, "", true); err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
+			}
+		})
+	}
+}
+
+func TestParseAnswerRefusesARedrawnDrawing(t *testing.T) {
+	// "put the drawings in a column" answered by drawing API again
+	if _, err := ParseAnswer(`{"title":" api ","add":`+goodAdd+`}`, checkScene, "", true); err == nil ||
+		!strings.Contains(err.Error(), `a drawing titled "API" is already on the board (f2)`) {
+		t.Errorf("a new drawing titled like f2: %v", err)
+	}
+	// an edit keeps its drawing's title, and a new drawing with a title of its own lands
+	if _, err := ParseAnswer(`{"title":"API","edit":true,"add":`+goodAdd+`}`, checkScene, "f2", false); err != nil {
+		t.Errorf("an edit of API: %v", err)
+	}
+	if _, err := ParseAnswer(`{"title":"API, simpler","add":`+goodAdd+`}`, checkScene, "", true); err != nil {
+		t.Errorf("a new drawing: %v", err)
+	}
+}
+
 // emptyScene has f1 (box) and three empty drawings, e1..e3, as a board is left after their shapes were removed alone.
 var emptyScene = Scene{
 	Types:   map[string]string{"f1": "frame", "box": "rectangle", "e1": "frame", "e2": "frame", "e3": "frame"},

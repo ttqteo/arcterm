@@ -597,10 +597,10 @@ func (d *Drawer) deliver(ctx context.Context, b Board, turn wshrpc.BoardTurn, a 
 	}
 	delivered := wshrpc.BoardAnswer{
 		ID: d.d.NewId(), Project: b.Project, BoardId: b.BoardId, TurnId: turn.ID,
-		Add: a.Add, Update: a.Update, Remove: a.Remove, Title: a.Title, Ts: d.d.Now(),
+		Add: a.Add, Update: a.Update, Remove: a.Remove, Move: a.Move, Title: a.Title, Ts: d.d.Now(),
 	}
 	// only an edit joins the frame it names (the one in view, or the one the agent's request picked): a new drawing
-	// gets a frame of its own
+	// gets a frame of its own. A move names the first drawing it moves, for the board to show.
 	delivered.DrawingId = a.DrawingId
 	if err = d.d.Deliver(delivered); err != nil {
 		return fmt.Errorf("the drawer's answer could not be delivered: %w", err)
