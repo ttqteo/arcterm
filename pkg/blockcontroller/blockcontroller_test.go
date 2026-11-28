@@ -214,6 +214,36 @@ func TestSendInputKeepsAResizeNoProcessTook(t *testing.T) {
 	}
 }
 
+// a terminal that has just started has its controller but not yet its shell's input: its first resize is held for the
+// shell (pendingTermSize) and persisted, yet came back as "no shell input chan", a rejected RPC in the terminal that
+// opened (seen from the Overview's Terminal button). Data in that window is still refused.
+func TestSendInputKeepsAResizeBeforeTheShellAttaches(t *testing.T) {
+	const blockId = "starting-shell"
+	oldPersist := persistTermSize
+	t.Cleanup(func() { persistTermSize = oldPersist })
+	persistTermSize = func(string, waveobj.TermSize) error { return nil }
+	sc := MakeShellController("tab-1", blockId, BlockController_Shell, "").(*ShellController)
+	registryLock.Lock()
+	controllerRegistry[blockId] = sc
+	registryLock.Unlock()
+	t.Cleanup(func() {
+		registryLock.Lock()
+		delete(controllerRegistry, blockId)
+		registryLock.Unlock()
+	})
+
+	size := waveobj.TermSize{Rows: 41, Cols: 142}
+	if err := SendInput(blockId, &BlockInputUnion{TermSize: &size}); err != nil {
+		t.Fatalf("a resize before the shell attaches is held for it, got %v", err)
+	}
+	if sc.pendingTermSize == nil || *sc.pendingTermSize != size {
+		t.Fatalf("pending size = %+v, want %+v", sc.pendingTermSize, size)
+	}
+	if err := SendInput(blockId, &BlockInputUnion{InputData: []byte("x")}); err == nil {
+		t.Fatal("data before the shell attaches has nowhere to go and must report it")
+	}
+}
+
 func TestSendInputResizeThatCannotBeKeptReportsTheError(t *testing.T) {
 	oldPersist := persistTermSize
 	t.Cleanup(func() { persistTermSize = oldPersist })

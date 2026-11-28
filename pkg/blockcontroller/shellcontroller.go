@@ -153,7 +153,7 @@ func (sc *ShellController) SendInput(inputUnion *BlockInputUnion) error {
 				size := *inputUnion.TermSize
 				sc.pendingTermSize = &size
 			}
-			err = fmt.Errorf("no shell input chan")
+			err = errNoShellInput
 			return
 		}
 		// non-blocking, bounded send: the pty-read teardown nils ShellInputCh under this same

@@ -399,6 +399,10 @@ func isLocalConnName(connName string) bool {
 
 var errNoController = errors.New("no controller found for block")
 
+// errNoShellInput is a shell controller whose process has not attached its input yet (it is starting) or has gone.
+// A resize in that window is held for the shell (pendingTermSize). The text stays: chatpending.ts reads it.
+var errNoShellInput = errors.New("no shell input chan")
+
 func SendInput(blockId string, inputUnion *BlockInputUnion) error {
 	err := sendInput(blockId, inputUnion)
 	if err != nil && inputUnion.TermSize != nil {
@@ -408,8 +412,9 @@ func SendInput(blockId string, inputUnion *BlockInputUnion) error {
 			log.Printf("error keeping term size for block %s: %v\n", blockId, perr)
 		}
 		// a resize alone to a block with nothing running is kept, not a failure: a terminal resizes before its
-		// process starts. A resize that could not be kept is still reported
-		if errors.Is(err, errNoController) && isResizeOnly(inputUnion) {
+		// process starts, with no controller yet or one whose shell has not attached its input (which holds the size
+		// for it). A resize that could not be kept is still reported
+		if (errors.Is(err, errNoController) || errors.Is(err, errNoShellInput)) && isResizeOnly(inputUnion) {
 			return perr
 		}
 	}
