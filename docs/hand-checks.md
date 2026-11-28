@@ -22,6 +22,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-11-29
+
+- [ ] (arcterm) **Board forward and council seat take a Claude agent's last reply.** Forward a board question to a
+  live Claude agent whose answer needs a tool call before its last line (and seat one in a council): the forwarded
+  reply and the seat's answer end with the agent's final line, not the line it wrote before its last tool call. Only
+  unit tests stand in for the race. 532936990.
+
 ## 2026-11-28
 
 - [ ] (arcterm) **Prototype: `m` flips Try | Mark.** Open an interactive board (one with `is_interactive`, e.g. a
