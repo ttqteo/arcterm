@@ -1572,13 +1572,14 @@ function ComposerBox({
                     </AnimatePresence>
                     <AnimatePresence initial={false}>
                         {chatBoard != null ? (
-                            // in a narrow line the board's name is the first cut, down to its icons: a part that
-                            // kept its width pushed the footer's right-aligned chips back over it
-                            <Fold key="board" className="min-w-[56px] flex-[0_1000_auto]">
+                            // in a narrow line its name is cut, down to its icons, once the footer's account is gone
+                            <Fold key="board" className="min-w-[56px] flex-[0_1_auto]">
                                 <ChatBoardChip agentId={agent.id} chat={chatBoard} />
                             </Fold>
                         ) : null}
                     </AnimatePresence>
+                    {/* the free width, pushing the footer's parts right; its margin takes back the gap before it */}
+                    <span aria-hidden className="-ml-3.5 min-w-0 flex-1" />
                     <ChatFooter agent={agent} entries={entries} />
                 </div>
             </MotionConfig>
