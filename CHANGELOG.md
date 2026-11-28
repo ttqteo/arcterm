@@ -96,6 +96,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Right-clicking selected text in the Mac app keeps it selected while the menu is open, instead of losing the highlight.
 - A question an agent in a paused run had open no longer disappears when the run pauses: you can answer it while the
   run is paused, and the agent gets your answer when the run resumes.
 - A split keeps its agents across a restart of arcterm: an agent coming back used to drop out of its split until it
