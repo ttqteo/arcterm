@@ -52,6 +52,7 @@ import { AnswerBar, DocReviewSummary, TerminalAskNote } from "./answerbar";
 import { AttentionBanner, BannerChip } from "./attentioncard";
 import { diffStatsByIdAtom } from "./cardgitstore";
 import { gridCardVariants, gridPartLayout, type CardShare, type GridCardMotion } from "./cardgridlayout";
+import { answersKeptAsk } from "./chathandoff";
 import { canDrive } from "./consumers";
 import { parseDocReview } from "./docreview";
 import { entriesAtomFor, tasksAtomFor } from "./livetranscriptatoms";
@@ -60,6 +61,7 @@ import { AgentPathLinks } from "./pathlinkcontext";
 import { SubLabel } from "./sectionlabel";
 import type { SubagentState, SubagentVM } from "./session-models/sessionviewmodel";
 import { ActivityLine, StatusLine } from "./statusline";
+import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
 import { subagentsByIdAtom } from "./subagentsstore";
 
@@ -635,7 +637,12 @@ export const AgentRow = memo(function AgentRow({
                                             ref={composerRef}
                                             blockId={agent.blockId}
                                             agent={agent}
-                                            placeholder={`message ${agent.name}…`}
+                                            model={model}
+                                            placeholder={
+                                                answersKeptAsk(agent)
+                                                    ? answerWhileAsleepPlaceholder(agent.name)
+                                                    : `message ${agent.name}…`
+                                            }
                                             onEscape={onComposerEscape}
                                             className="border-t-0 px-0 py-0"
                                         />
