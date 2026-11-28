@@ -38,6 +38,7 @@
 import { CopyButton } from "@/app/element/copybutton";
 import { MOTION } from "@/app/element/motiontokens";
 import { SkeletonLine } from "@/app/element/skeleton";
+import { Tooltip } from "@/app/element/tooltip";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { parseBoardForward } from "@/app/view/boards/boardforwardmarker";
 import { openOrPeek } from "@/app/view/jarvis/openref";
@@ -248,16 +249,28 @@ function BubbleCopy({
                 </button>
             ) : null}
             {onFork ? (
-                <button
-                    type="button"
-                    data-chat-fork
-                    title="Fork from here: a new session with the conversation up to this point"
-                    aria-label="Fork from here"
-                    onClick={onFork}
-                    className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
+                // the two-line tooltip of the 2026-11-12 reference: what it does, then that this session stays as it is
+                <Tooltip
+                    placement="top"
+                    divClassName="flex"
+                    hideOnClick
+                    content={
+                        <div data-chat-fork-tip className="flex max-w-[260px] flex-col gap-[2px] py-[2px]">
+                            <span className="font-semibold">Fork from here</span>
+                            <span className="text-muted">Starts a new session from this point. This one stays as it is.</span>
+                        </div>
+                    }
                 >
-                    <GitFork size={12} strokeWidth={2} aria-hidden />
-                </button>
+                    <button
+                        type="button"
+                        data-chat-fork
+                        aria-label="Fork from here"
+                        onClick={onFork}
+                        className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
+                    >
+                        <GitFork size={12} strokeWidth={2} aria-hidden />
+                    </button>
+                </Tooltip>
             ) : null}
             {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
         </div>
