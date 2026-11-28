@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **The first subagent after a quiet stretch is priced from measured costs.** After an hour or more of
+  agents working with no subagent spawned, have an agent start one Agent call: the Token burn note or card says "going
+  by the cost of N finished … subagents", not "about 1.5M tokens (rough)", and its line in
+  `~/.arc/tokengate/estimates.jsonl` names the session and has no `fallback`. Right after a wavesrv restart it may
+  still fall back, with `"fallback":"wavesrv's first read of the transcripts was still under way"`. Only unit tests
+  cover it. e41d78c6f.
 - [ ] (arcterm) **A to-both message reaches the judge after a tool-only worker turn.** In a live pair, send a message
   to both that the worker answers only with tool calls (no text): the judge gets the message and replies to it, instead
   of the judge side sitting idle until the worker writes something. Only `TestPersonToBothGoesToTheJudgeAfterAWorker…`
