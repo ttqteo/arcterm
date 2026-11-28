@@ -33,6 +33,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **Restart from the tray's offline page saves the window.** Move and resize the main window, stop
   wavesrv by its PID so the tray popover shows offline, press Restart: arcterm comes back at the same place and size,
   and waveapp.log shows the Exit handler ran, with no orphaned wavesrv in Task Manager (c2db8ac14).
+- [ ] (arcterm) **Library's Judge again opens under the pair's worker.** Stop a pair at no new points, focus another
+  agent, open the pair on Library: the foot reads "Stopped. You write to it on the Agent surface."; press Judge again:
+  the Agent surface opens the conversation under the pair's working agent (its header, Decided on the rail), with
+  `@judge ` in the composer (a396dabbf).
 - [ ] (arcterm) **Limit strip: the switch for a Default agent after `/login` moved.** With a token account added, run a
   claude agent on Default, then `/login` to another email and let its account near its weekly limit: Chat's strip
   offers "Switch to <the token account>", never your old login or Default (e38a3be2a).
