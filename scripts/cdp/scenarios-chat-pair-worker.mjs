@@ -4,6 +4,7 @@
 // joined before its label reached the roster does. The pair (devMockPairsAtom) is stopped on "no new points" with the judge's
 // last reply withheld from the working agent. Nothing runs and nothing is written into ~/.claude/projects.
 //   1  a relayed judge card and the brief line name the judge by its live roster name, not the name relayed
+//   1b the same once the pair has ended: the cards find the judge's tab in the pair's history
 //   2  the withheld judge reply shows under the working agent's reply it answers, marked not sent
 //   3  the pinned bar's list holds the judge's replies with your prompt, as "Judge & you"
 //   4  a judge card's Mark unread shows on hover and puts the pair's seen count back to that reply
@@ -67,6 +68,7 @@ function pairOf(workerTab, judgeTab, now) {
         owed: false,
         messagecount: 5,
         lastts: now - 18 * 60_000,
+        updatedts: now - 18 * 60_000,
         holdheavy: false,
         tokencap: 0,
         tokens: 0,
@@ -215,6 +217,24 @@ export default function (kit) {
                         s.cards.length >= 3 && s.cards.every((c) => c.name === JUDGE_LIVE) && s.brief.includes(`paired this agent with ${JUDGE_LIVE}`),
                         { names: s.cards.map((c) => c.name), brief: s.brief }
                     );
+                });
+
+                await run("1b. ended pair: live name", async (name) => {
+                    // the pair ends: it leaves the active list, and the cards name the judge from the pair's history
+                    await seedPair(h, [{ ...pairOf(w, ctx.judgeTab, Date.now()), state: "ended" }]);
+                    await polishNap(600);
+                    await scrollTo('[data-chat-relay="relay"] [data-chat-relay-msg="judge"]');
+                    const ok = await until(`s.cards.length >= 3 && s.cards.every((c) => c.name === ${JSON.stringify(JUDGE_LIVE)})`);
+                    const s = await h.ev(seen(w));
+                    const open = await h.ev(`${layerOf(w)}?.querySelectorAll('[data-chat-relay-msg="judge"] [data-chat-relay-open]').length ?? 0`);
+                    await shot(h, "1b-ended");
+                    rec(
+                        `${name}: with the pair ended, every judge card is still named "${JUDGE_LIVE}" with its ↗, and the brief line says "paired this agent with ${JUDGE_LIVE}"`,
+                        ok && open >= 2 && s.brief.includes(`paired this agent with ${JUDGE_LIVE}`),
+                        { names: s.cards.map((c) => c.name), open, brief: s.brief }
+                    );
+                    await seedPair(h, [pairOf(w, ctx.judgeTab, Date.now())]);
+                    await polishNap(400);
                 });
 
                 await run("2. withheld reply", async (name) => {
