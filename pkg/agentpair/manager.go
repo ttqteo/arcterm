@@ -460,7 +460,7 @@ func (m *Manager) Start(ctx context.Context, d wshrpc.CommandPairStartData) (*ws
 		}
 	}
 	// a briefed judge may have answered before the pair existed: take what each member has said, as a turn end does
-	m.catchUp(ctx, id, m.members(id), true)
+	m.catchUp(ctx, id, m.members(id), true, false)
 	return m.Get(id)
 }
 
@@ -653,10 +653,24 @@ func callsFor(p *Pair, tab string, msg Message) bool {
 func toBoth(msg Message) bool { return msg.To == ToBoth || msg.To == "" }
 
 // workerAnswered reports whether the working agent has answered a message: it has been taken out of the agent's queue (it
-// was sent) and a message of the agent's comes after it.
+// was sent) and a message of the agent's comes after it, or its turn on it ended with no reply to record (NoReply).
 func workerAnswered(p *Pair, msg Message) bool {
 	i := messageIndex(p, msg.Id)
-	return i >= 0 && !slices.Contains(p.Pending[p.Worker.Tab], msg.Id) && newestWorker(p) > i
+	return i >= 0 && !slices.Contains(p.Pending[p.Worker.Tab], msg.Id) && (newestWorker(p) > i || msg.NoReply)
+}
+
+// markNoReply is the working agent's turn end with no new reply: the person's messages to both it was sent and has not
+// answered get NoReply, so the judges take them now rather than wait for a worker message that may never come. It
+// reports whether it marked any.
+func markNoReply(p *Pair) bool {
+	marked := false
+	for i := newestWorker(p) + 1; i < len(p.Messages); i++ {
+		msg := &p.Messages[i]
+		if msg.From == FromPerson && toBoth(*msg) && !msg.NoReply && !slices.Contains(p.Pending[p.Worker.Tab], msg.Id) {
+			msg.NoReply, marked = true, true
+		}
+	}
+	return marked
 }
 
 // waitsForAnswer reports whether a message in tab's queue is only context for now: the person's message to both, that the
@@ -748,7 +762,7 @@ func (m *Manager) TurnEnded(ctx context.Context, tab string) {
 	if noSession {
 		m.takeSession(ctx, id, tab)
 	}
-	m.catchUp(ctx, id, []string{tab}, true)
+	m.catchUp(ctx, id, []string{tab}, true, true)
 }
 
 // sideOf is the member of the pair at tab: its working agent, or a judge that is not gone. It points into the pair, so
@@ -811,15 +825,17 @@ func (m *Manager) Load(ctx context.Context) {
 				known = append(known, tab)
 			}
 		}
-		m.catchUp(ctx, id, known, false)
+		m.catchUp(ctx, id, known, false, false)
 	}
 }
 
-// catchUp takes the answers of tabs, settles the pair's counts and stop, and delivers every queue that can go.
-func (m *Manager) catchUp(ctx context.Context, id string, tabs []string, trustGone bool) {
+// catchUp takes the answers of tabs, settles the pair's counts and stop, and delivers every queue that can go. turnEnd
+// says the tabs' turns just ended (TurnEnded), as against a catch-up at a start or a load, where an agent may still be
+// working on what it was sent.
+func (m *Manager) catchUp(ctx context.Context, id string, tabs []string, trustGone, turnEnd bool) {
 	tookJudge := false
 	for _, tab := range tabs {
-		if m.takeAnswer(ctx, id, tab) == FromJudge {
+		if m.takeAnswer(ctx, id, tab, turnEnd) == FromJudge {
 			tookJudge = true
 		}
 	}
@@ -844,20 +860,20 @@ const RoundEndedLine = "Round ended: you went back to the working agent"
 //     send, Sidecar), and the round ends. The reply is marked seen and saved but neither recorded nor queued, the pair
 //     ends with a line that says why, the working agent is told what it may run now that no judge holds its commands,
 //     and the launched judges are put to sleep.
-func (m *Manager) takeAnswer(ctx context.Context, id, tab string) string {
+//
+// At the working agent's turn end (turnEnd) with no new reply, the turn wrote only tool calls: the person's messages to
+// both it was sent are marked NoReply (markNoReply), so the judges have them without a worker message to wait for.
+func (m *Manager) takeAnswer(ctx context.Context, id, tab string, turnEnd bool) string {
 	text, ts, err := m.Link.LastAnswer(ctx, tab)
 	if err != nil {
 		log.Printf("pair %s: reading the answer of %s: %v\n", id, tab, err)
 		return ""
 	}
-	if strings.TrimSpace(text) == "" {
-		return ""
-	}
 	took := ""
 	var ended *roundEnd
 	m.change(id, func(p *Pair) bool {
-		if ts <= p.Seen[tab] {
-			return false
+		if strings.TrimSpace(text) == "" || ts <= p.Seen[tab] {
+			return turnEnd && tab == p.Worker.Tab && markNoReply(p)
 		}
 		from := FromJudge
 		switch {

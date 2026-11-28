@@ -1085,6 +1085,55 @@ func TestPersonToBothWaitsForWorker(t *testing.T) {
 	}
 }
 
+// a worker turn on the person's message to both that writes no reply (tool calls only) records nothing: its turn end
+// still lets the judge have the message, which would otherwise wait for a worker message that may never come. A catch-up
+// that is no turn end of the worker's (Load) does not.
+func TestPersonToBothGoesToTheJudgeAfterAWorkerTurnWithNoReply(t *testing.T) {
+	r := newRig(t)
+	v := pausedByNoNewPoints(t, r)
+	if err := r.m.Say(ctx, wshrpc.CommandPairSayData{PairId: v.Id, Text: "Run the tests again."}); err != nil {
+		t.Fatal(err)
+	}
+	person := lastLine(r.view(v.Id))
+	if got := r.link.sent("j1"); len(got) != 1 {
+		t.Fatalf("the judge was sent %d prompts before the worker's turn ended", len(got))
+	}
+
+	// the worker is still on it: a catch-up of every member is no turn end, and the judge keeps waiting
+	r.link.setState("w", "idle")
+	r.m.Load(ctx)
+	if got := r.link.sent("j1"); len(got) != 1 {
+		t.Fatalf("the judge was sent %d prompts at a catch-up that is no turn end of the worker's", len(got))
+	}
+
+	// its turn ends with no new reply: nothing is recorded, and the judge gets the person's message
+	r.link.setState("w", "idle")
+	r.m.TurnEnded(ctx, "w")
+	if w := lastWorkerMsg(r.view(v.Id)); w.Id == "" || messageIndexOf(r.view(v.Id), w.Id) > messageIndexOf(r.view(v.Id), person.Id) {
+		t.Fatalf("a worker message %+v was recorded after the person's: the turn wrote no reply", w)
+	}
+	j := r.link.sent("j1")
+	if len(j) != 2 {
+		t.Fatalf("the judge was sent %d prompts: want the person's message at the worker's turn end", len(j))
+	}
+	contains(t, "the judge's prompt", j[1], "From the person", "Run the tests again.")
+	if in := r.internal(v.Id); len(in.Pending["j1"]) != 0 {
+		t.Fatalf("the judge's queue = %v: the message was delivered", in.Pending["j1"])
+	}
+
+	// the judge's reply answers the person's message, the one it was sent
+	r.reply("j1", "Tests pass now.\n"+judgeBlock("no new points"))
+	in := r.internal(v.Id)
+	reply := in.Messages[slices.IndexFunc(in.Messages, func(m Message) bool { return strings.HasPrefix(m.Raw, "Tests pass now.") })]
+	if reply.ReplyTo != person.Id {
+		t.Fatalf("the judge's reply answers %q, want %s", reply.ReplyTo, person.Id)
+	}
+}
+
+func messageIndexOf(v *wshrpc.PairView, id string) int {
+	return slices.IndexFunc(v.Messages, func(m wshrpc.PairMessage) bool { return m.Id == id })
+}
+
 // a judge's queue that holds a message that calls (the worker's reply) and a person's message to both that does not call
 // yet sends the first alone: the person's message would otherwise go out ahead of the worker's answer to it
 func TestPersonToBothNotSentWithACallingMessage(t *testing.T) {
