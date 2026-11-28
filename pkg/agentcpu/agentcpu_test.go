@@ -28,7 +28,13 @@ func cpuTable() memusage.Table {
 
 var cpuRoots = map[string]int32{"blk-a": 10, "blk-b": 20}
 
-func isShell20(pid int32) bool { return pid == 20 }
+// procs20 names 20 a fish shell and every other pid a plain program
+func procs20(pid int32) memusage.Proc {
+	if pid == 20 {
+		return memusage.Proc{Name: "fish"}
+	}
+	return memusage.Proc{Name: "agent"}
+}
 
 func commandNamed(pid int32) string { return fmt.Sprintf("cmd-%d", pid) }
 
@@ -41,7 +47,7 @@ func compute(prev, cur Times) map[string]wshrpc.AgentCpuAgent {
 
 func computeWith(prev, cur Times, wall time.Duration, cores int) map[string]wshrpc.AgentCpuAgent {
 	out := map[string]wshrpc.AgentCpuAgent{}
-	for _, a := range Compute(prev, cur, wall, cores, cpuTable(), cpuRoots, isShell20, commandNamed) {
+	for _, a := range Compute(prev, cur, wall, cores, cpuTable(), cpuRoots, procs20, commandNamed) {
 		out[a.BlockId] = a
 	}
 	return out
@@ -149,7 +155,7 @@ func TestComputeClampsToTheWholeMachine(t *testing.T) {
 
 func TestComputeAnAgentThatIsNotRunningIsLeftOut(t *testing.T) {
 	roots := map[string]int32{"blk-a": 10, "blk-gone": 4242}
-	got := Compute(Times{10: 0}, Times{10: sec}, 2*time.Second, 8, cpuTable(), roots, isShell20, commandNamed)
+	got := Compute(Times{10: 0}, Times{10: sec}, 2*time.Second, 8, cpuTable(), roots, procs20, commandNamed)
 	if len(got) != 1 || got[0].BlockId != "blk-a" {
 		t.Fatalf("got %+v, want blk-a only: a root that is not in the table has no reading", got)
 	}
@@ -157,17 +163,17 @@ func TestComputeAnAgentThatIsNotRunningIsLeftOut(t *testing.T) {
 
 func TestComputeListsAgentsByBlockId(t *testing.T) {
 	roots := map[string]int32{"blk-z": 10, "blk-m": 20, "blk-a": 99}
-	got := Compute(Times{}, Times{}, 2*time.Second, 8, cpuTable(), roots, isShell20, commandNamed)
+	got := Compute(Times{}, Times{}, 2*time.Second, 8, cpuTable(), roots, procs20, commandNamed)
 	if len(got) != 3 || got[0].BlockId != "blk-a" || got[1].BlockId != "blk-m" || got[2].BlockId != "blk-z" {
 		t.Fatalf("got %+v, want the block ids in order: a map's order must not reshuffle the answer", got)
 	}
 }
 
 func TestComputeWithoutAWallReadsNothing(t *testing.T) {
-	if got := Compute(Times{10: 0}, Times{10: sec}, 0, 8, cpuTable(), cpuRoots, isShell20, commandNamed); got != nil {
+	if got := Compute(Times{10: 0}, Times{10: sec}, 0, 8, cpuTable(), cpuRoots, procs20, commandNamed); got != nil {
 		t.Fatalf("a zero wall: got %+v, want nil", got)
 	}
-	if got := Compute(Times{10: 0}, Times{10: sec}, time.Second, 0, cpuTable(), cpuRoots, isShell20, commandNamed); got != nil {
+	if got := Compute(Times{10: 0}, Times{10: sec}, time.Second, 0, cpuTable(), cpuRoots, procs20, commandNamed); got != nil {
 		t.Fatalf("no cores: got %+v, want nil", got)
 	}
 }
@@ -177,7 +183,7 @@ func TestComputeAsksForACommandOnlyForTheTop(t *testing.T) {
 	command := func(pid int32) string { asked[pid]++; return "x" }
 	prev := Times{10: 0, 11: 0, 12: 0, 13: 0}
 	cur := Times{10: sec, 11: 2 * sec, 12: sec / 2, 13: sec}
-	Compute(prev, cur, 2*time.Second, 8, cpuTable(), map[string]int32{"blk-a": 10}, isShell20, command)
+	Compute(prev, cur, 2*time.Second, 8, cpuTable(), map[string]int32{"blk-a": 10}, procs20, command)
 	if len(asked) != 1 || asked[11] != 1 {
 		t.Fatalf("command asked for %v, want pid 11 once: a command line read costs a call per process", asked)
 	}
@@ -238,12 +244,12 @@ func TestTickIsNotReadyUntilASecondSampleGivesDeltas(t *testing.T) {
 	st := newTickState()
 	t0 := time.Unix(1000, 0)
 
-	data, ok := s.tick(st, cpuRoots, isShell20, t0)
+	data, ok := s.tick(st, cpuRoots, procs20, t0)
 	if !ok || data.Ready || len(data.Agents) != 0 {
 		t.Fatalf("first tick = %+v ok %v, want a baseline only: no deltas yet", data, ok)
 	}
 	w.set(Times{10: 5 * sec, 11: 7 * sec})
-	data, ok = s.tick(st, cpuRoots, isShell20, t0.Add(2*time.Second))
+	data, ok = s.tick(st, cpuRoots, procs20, t0.Add(2*time.Second))
 	if !ok || !data.Ready || len(data.Agents) != 2 {
 		t.Fatalf("second tick = %+v ok %v, want ready with both agents", data, ok)
 	}
@@ -268,16 +274,16 @@ func TestTickKeepsTheBaselineWhenTheProcessListCannotBeRead(t *testing.T) {
 	s := newSampler(src, time.Second, time.Minute)
 	st := newTickState()
 	t0 := time.Unix(1000, 0)
-	s.tick(st, cpuRoots, isShell20, t0)
+	s.tick(st, cpuRoots, procs20, t0)
 
 	failing = true
 	w.set(Times{10: 0, 11: 2 * sec})
-	if _, ok := s.tick(st, cpuRoots, isShell20, t0.Add(2*time.Second)); ok {
+	if _, ok := s.tick(st, cpuRoots, procs20, t0.Add(2*time.Second)); ok {
 		t.Fatal("a failed process list read must give no reading")
 	}
 	failing = false
 	w.set(Times{10: 0, 11: 4 * sec})
-	data, ok := s.tick(st, cpuRoots, isShell20, t0.Add(4*time.Second))
+	data, ok := s.tick(st, cpuRoots, procs20, t0.Add(4*time.Second))
 	if !ok || !data.Ready || !near(data.Agents[0].Cpu, 4.0/(4*8)*100) {
 		t.Fatalf("got %+v ok %v, want 4 core-seconds over the 4 s since the last good sample (12.5%%)", data, ok)
 	}
@@ -290,7 +296,7 @@ func TestTickReadsACommandLineOncePerProcess(t *testing.T) {
 	t0 := time.Unix(1000, 0)
 	for i := range 4 {
 		w.set(Times{10: uint64(i) * sec, 11: uint64(i) * 2 * sec})
-		s.tick(st, map[string]int32{"blk-a": 10}, isShell20, t0.Add(time.Duration(i)*2*time.Second))
+		s.tick(st, map[string]int32{"blk-a": 10}, procs20, t0.Add(time.Duration(i)*2*time.Second))
 	}
 	if n := w.cmdReads[11]; n != 1 {
 		t.Fatalf("pid 11 command line read %d times over 3 ready ticks, want 1: it is cached while the process lives", n)
@@ -304,16 +310,16 @@ func TestTickForgetsACommandWhenItsProcessIsGone(t *testing.T) {
 	roots := map[string]int32{"blk-a": 10}
 	t0 := time.Unix(1000, 0)
 	w.set(Times{10: 0, 11: 0})
-	s.tick(st, roots, isShell20, t0)
+	s.tick(st, roots, procs20, t0)
 	w.set(Times{10: 0, 11: 2 * sec})
-	s.tick(st, roots, isShell20, t0.Add(2*time.Second))
+	s.tick(st, roots, procs20, t0.Add(2*time.Second))
 	// 11 exits; its pid is reused by another process before it is the busiest again
 	w.set(Times{10: 0})
-	s.tick(st, roots, isShell20, t0.Add(4*time.Second))
+	s.tick(st, roots, procs20, t0.Add(4*time.Second))
 	w.set(Times{10: 0, 11: 0})
-	s.tick(st, roots, isShell20, t0.Add(6*time.Second))
+	s.tick(st, roots, procs20, t0.Add(6*time.Second))
 	w.set(Times{10: 0, 11: 2 * sec})
-	s.tick(st, roots, isShell20, t0.Add(8*time.Second))
+	s.tick(st, roots, procs20, t0.Add(8*time.Second))
 	if n := w.cmdReads[11]; n != 2 {
 		t.Fatalf("pid 11 command line read %d times, want 2: the cache entry of a process that left is dropped", n)
 	}
@@ -339,14 +345,14 @@ func TestSamplerRunsOnlyWhileAskedAndStopsWhenIdle(t *testing.T) {
 	}
 	s := newSampler(src, 5*time.Millisecond, 60*time.Millisecond)
 
-	first := s.Read(map[string]int32{"blk-a": 10}, isShell20)
+	first := s.Read(map[string]int32{"blk-a": 10}, procs20)
 	if !first.Supported || first.Ready || first.Agents == nil || len(first.Agents) != 0 {
 		t.Fatalf("first read = %+v, want supported, not ready, an empty list and not null", first)
 	}
 	var ready wshrpc.AgentCpuData
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if ready = s.Read(map[string]int32{"blk-a": 10}, isShell20); ready.Ready && len(ready.Agents) == 1 {
+		if ready = s.Read(map[string]int32{"blk-a": 10}, procs20); ready.Ready && len(ready.Agents) == 1 {
 			break
 		}
 		time.Sleep(2 * time.Millisecond)
@@ -355,7 +361,7 @@ func TestSamplerRunsOnlyWhileAskedAndStopsWhenIdle(t *testing.T) {
 		t.Fatalf("never became ready with a reading: %+v", ready)
 	}
 	// an agent that left the roster is not in the next answer even before a tick drops it
-	if got := s.Read(map[string]int32{"blk-other": 20}, isShell20); len(got.Agents) != 0 {
+	if got := s.Read(map[string]int32{"blk-other": 20}, procs20); len(got.Agents) != 0 {
 		t.Fatalf("read for another roster = %+v, want no agents of the old one", got)
 	}
 
@@ -367,7 +373,7 @@ func TestSamplerRunsOnlyWhileAskedAndStopsWhenIdle(t *testing.T) {
 	if s.isRunning() {
 		t.Fatal("the sampler kept running with no read for longer than its idle limit")
 	}
-	if again := s.Read(map[string]int32{"blk-a": 10}, isShell20); again.Ready {
+	if again := s.Read(map[string]int32{"blk-a": 10}, procs20); again.Ready {
 		t.Fatalf("read after a stop = %+v, want not ready: the old baseline is gone", again)
 	}
 }
@@ -375,7 +381,7 @@ func TestSamplerRunsOnlyWhileAskedAndStopsWhenIdle(t *testing.T) {
 func TestReadIsUnsupportedWithoutASampler(t *testing.T) {
 	w := newWorld()
 	s := newSampler(w.sources(), time.Millisecond, time.Minute)
-	got := readVia(false, s, cpuRoots, isShell20)
+	got := readVia(false, s, cpuRoots, procs20)
 	if got.Supported || got.Ready || got.Agents == nil || len(got.Agents) != 0 {
 		t.Fatalf("got %+v, want unsupported with an empty list", got)
 	}

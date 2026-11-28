@@ -42,7 +42,7 @@ func (ws *WshServer) AgentCpuCommand(ctx context.Context) (*wshrpc.AgentCpuData,
 		}
 	}
 	if agentCpuGOOS == "darwin" {
-		data := agentCpuRead(roots, isShellProcess)
+		data := agentCpuRead(roots, procOf)
 		return &data, nil
 	}
 	snap := agentCpuSnapshot(ctx, resolveResMonOwner)
@@ -57,7 +57,7 @@ func (ws *WshServer) AgentCpuCommand(ctx context.Context) (*wshrpc.AgentCpuData,
 			haveTable = true
 		}
 	}
-	data := agentCpuFromResMon(snap, roots, table, haveTable, isShellProcess, func(pid int32) string { return commandOf(ctx, pid) })
+	data := agentCpuFromResMon(snap, roots, table, haveTable, procOf, func(pid int32) string { return commandOf(ctx, pid) })
 	return &data, nil
 }
 
@@ -65,10 +65,10 @@ func (ws *WshServer) AgentCpuCommand(ctx context.Context) (*wshrpc.AgentCpuData,
 // worker's (resolveResMonOwner labels an orchestrator lead and its workers runworker) and its block is one of roots:
 // a plain terminal tab is an agenttab group too, but its block is on no roster, and the arc group is Arc's own. An
 // agent's figure is its groups' CPU (a block that restarted can hold two jobs at once); its Top is the busiest row
-// that is a descendant of the agent's own process, never the agent or a wrapper shell, so StopProcessCommand accepts
+// that is a descendant of the agent's own process, never the agent or a wrapper above it, so StopProcessCommand accepts
 // it. table is one read of the process list, which haveTable says is valid. Ready and Supported pass through.
 func agentCpuFromResMon(snap wshrpc.ResMonSnapshotData, roots map[string]int32, table memusage.Table, haveTable bool,
-	isShell func(pid int32) bool, command func(pid int32) string) wshrpc.AgentCpuData {
+	proc func(pid int32) memusage.Proc, command func(pid int32) string) wshrpc.AgentCpuData {
 	out := wshrpc.AgentCpuData{Supported: snap.Supported, Ready: snap.Ready, Agents: []wshrpc.AgentCpuAgent{}}
 	if !snap.Supported {
 		return out
@@ -100,7 +100,7 @@ func agentCpuFromResMon(snap wshrpc.ResMonSnapshotData, roots map[string]int32, 
 		desc, built := descendants[g.OwnerId]
 		if !built {
 			desc = map[int32]bool{}
-			agent := memusage.AgentPid(table, root, isShell)
+			agent := memusage.AgentPid(table, root, proc)
 			for _, pid := range table.Tree(agent) {
 				if pid != agent {
 					desc[pid] = true

@@ -14,8 +14,21 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
+// procOf is what memusage.AgentPid reads of a process to walk past its wrappers. A process that is gone or will not
+// say is an empty Proc, which wraps nothing: the walk stops there, on the safe side (a stop is refused, not widened).
+func procOf(pid int32) memusage.Proc {
+	p, err := process.NewProcess(pid)
+	if err != nil {
+		return memusage.Proc{}
+	}
+	var out memusage.Proc
+	out.Name, _ = p.Name()
+	out.Args, _ = p.CmdlineSlice()
+	return out
+}
+
 // isShellProcess says whether pid runs a shell: the wrapper an agent block's `$SHELL -c` leaves when the shell does
-// not exec its command (memusage.AgentPid).
+// not exec its command.
 func isShellProcess(pid int32) bool {
 	p, err := process.NewProcess(pid)
 	if err != nil {
@@ -51,7 +64,7 @@ func (ws *WshServer) StopProcessCommand(ctx context.Context, data wshrpc.Command
 	if err != nil {
 		return fmt.Errorf("reading the process list: %w", err)
 	}
-	if !memusage.IsDescendant(table, memusage.AgentPid(table, int32(root), isShellProcess), data.Pid) {
+	if !memusage.IsDescendant(table, memusage.AgentPid(table, int32(root), procOf), data.Pid) {
 		return fmt.Errorf("process %d is no longer one of that agent's commands", data.Pid)
 	}
 	return stopProcessTree(ctx, ws, table, data)

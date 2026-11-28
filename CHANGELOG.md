@@ -102,6 +102,9 @@ and a picture given to a line that is not big.
   a heavy-job slot: after two minutes it gives the slot up and tries again on a later tick.
 - Queued runs show up in the Agent tree and the Brief when arcterm starts before its backend is ready, as after a
   reinstall: the queue is read again until it loads, and again whenever the connection comes back, with no reload.
+- Free up in the menu bar and tray popover, and the Sidecar's busiest command, no longer offer an agent started through
+  a wrapper (npm-installed codex, a .cmd shim, npx, a shell that kept running) as one of its own commands, so Stop
+  cannot end the agent itself.
 
 ## 1.12.0 — 2026-11-27
 

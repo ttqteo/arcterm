@@ -27,7 +27,13 @@ func agentCpuTable() memusage.Table {
 
 var agentCpuRoots = map[string]int32{"blk-a": 10, "blk-w": 20}
 
-func agentCpuIsShell(pid int32) bool { return pid == 20 }
+// agentCpuProcs names 20 a fish shell and every other pid a plain program
+func agentCpuProcs(pid int32) memusage.Proc {
+	if pid == 20 {
+		return memusage.Proc{Name: "fish"}
+	}
+	return memusage.Proc{Name: "agent"}
+}
 
 func agentCpuCommandNamed(pid int32) string { return fmt.Sprintf("cmd-%d", pid) }
 
@@ -40,7 +46,7 @@ func resGroup(kind, owner string, cpu float64, rows ...wshrpc.ProcessInfo) wshrp
 }
 
 func fromResMon(snap wshrpc.ResMonSnapshotData) map[string]wshrpc.AgentCpuAgent {
-	data := agentCpuFromResMon(snap, agentCpuRoots, agentCpuTable(), true, agentCpuIsShell, agentCpuCommandNamed)
+	data := agentCpuFromResMon(snap, agentCpuRoots, agentCpuTable(), true, agentCpuProcs, agentCpuCommandNamed)
 	out := map[string]wshrpc.AgentCpuAgent{}
 	for _, a := range data.Agents {
 		out[a.BlockId] = a
@@ -125,7 +131,7 @@ func TestAgentCpuFromResMonNotReadyPassesThrough(t *testing.T) {
 	snap := wshrpc.ResMonSnapshotData{Supported: true, Ready: false, Groups: []wshrpc.ResMonGroup{
 		resGroup(wshrpc.ResMonOwner_AgentTab, "blk-a", 0, resRow(10, 0)),
 	}}
-	data := agentCpuFromResMon(snap, agentCpuRoots, agentCpuTable(), true, agentCpuIsShell, agentCpuCommandNamed)
+	data := agentCpuFromResMon(snap, agentCpuRoots, agentCpuTable(), true, agentCpuProcs, agentCpuCommandNamed)
 	if !data.Supported || data.Ready {
 		t.Fatalf("got %+v, want supported and not ready: resmon has no CPU deltas yet", data)
 	}
@@ -135,7 +141,7 @@ func TestAgentCpuFromResMonNotReadyPassesThrough(t *testing.T) {
 }
 
 func TestAgentCpuFromResMonUnsupportedPassesThrough(t *testing.T) {
-	data := agentCpuFromResMon(wshrpc.ResMonSnapshotData{}, agentCpuRoots, agentCpuTable(), true, agentCpuIsShell, agentCpuCommandNamed)
+	data := agentCpuFromResMon(wshrpc.ResMonSnapshotData{}, agentCpuRoots, agentCpuTable(), true, agentCpuProcs, agentCpuCommandNamed)
 	if data.Supported || data.Ready || data.Agents == nil || len(data.Agents) != 0 {
 		t.Fatalf("got %+v, want unsupported with an empty list", data)
 	}
@@ -143,7 +149,7 @@ func TestAgentCpuFromResMonUnsupportedPassesThrough(t *testing.T) {
 
 func TestAgentCpuFromResMonWithoutAProcessTableStillGivesTheFigure(t *testing.T) {
 	snap := readySnapshot(resGroup(wshrpc.ResMonOwner_AgentTab, "blk-a", 22, resRow(10, 10), resRow(11, 12)))
-	data := agentCpuFromResMon(snap, agentCpuRoots, memusage.Table{}, false, agentCpuIsShell, agentCpuCommandNamed)
+	data := agentCpuFromResMon(snap, agentCpuRoots, memusage.Table{}, false, agentCpuProcs, agentCpuCommandNamed)
 	if len(data.Agents) != 1 || data.Agents[0].Cpu != 22 || data.Agents[0].Top != nil {
 		t.Fatalf("got %+v, want 22 with no Top: without the process list a descendant cannot be told from the agent", data.Agents)
 	}
@@ -155,7 +161,7 @@ func TestAgentCpuFromResMonListsAgentsByBlockId(t *testing.T) {
 		resGroup(wshrpc.ResMonOwner_AgentTab, "blk-z", 1, resRow(10, 1)),
 		resGroup(wshrpc.ResMonOwner_AgentTab, "blk-a", 1, resRow(20, 1)),
 	)
-	data := agentCpuFromResMon(snap, roots, agentCpuTable(), true, agentCpuIsShell, agentCpuCommandNamed)
+	data := agentCpuFromResMon(snap, roots, agentCpuTable(), true, agentCpuProcs, agentCpuCommandNamed)
 	if len(data.Agents) != 2 || data.Agents[0].BlockId != "blk-a" || data.Agents[1].BlockId != "blk-z" {
 		t.Fatalf("got %+v, want blk-a then blk-z", data.Agents)
 	}
@@ -186,7 +192,7 @@ func scriptAgentCpu(t *testing.T, s *agentCpuScript) {
 		s.snapAsked++
 		return s.snap
 	}
-	agentCpuRead = func(roots map[string]int32, isShell func(int32) bool) wshrpc.AgentCpuData {
+	agentCpuRead = func(roots map[string]int32, proc func(int32) memusage.Proc) wshrpc.AgentCpuData {
 		s.readAsked++
 		s.readRoots = roots
 		return s.read
