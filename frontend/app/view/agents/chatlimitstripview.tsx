@@ -237,7 +237,11 @@ function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: Age
     const active = fake?.active ?? realActive;
     const now = Date.now();
 
-    const accountId = agentAccountId(agent.usage, block?.meta, active);
+    const project = agentProject(lineage, roster, agent);
+    const accountId = agentAccountId(agent.usage, block?.meta, active, {
+        account: projects?.[project]?.claudeaccount,
+        accounts: identity.accounts,
+    });
     const key = agentQuotaKey(accountId, agent.loginEmail, identity);
     const until = snoozes[key]?.until;
     const strip = limitStrip(agentReading(agent.usage, saved[key], now), until, now);
@@ -282,8 +286,7 @@ function ClaudeLimitStrip({ model, agent }: { model: AgentsViewModel; agent: Age
         ? (choices.find((c) => c.id === accountId)?.label ?? defaultAccountName(identity.loginEmail))
         : undefined;
     // an agent in a project tied to its own account stays there: no switch
-    const pinned =
-        fake?.pinned ?? projectsWithOwnAccount(projects, identity.accounts).has(agentProject(lineage, roster, agent));
+    const pinned = fake?.pinned ?? projectsWithOwnAccount(projects, identity.accounts).has(project);
     const target =
         multi && !pinned
             ? switchTarget({

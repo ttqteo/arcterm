@@ -6,7 +6,7 @@
 // hides it. Pure; the view reads the atoms and the clock.
 // See docs/superpowers/specs/2026-11-18-chat-suggest-card-design.md (section 2, decisions 7 to 12 and 14).
 
-import { CLAUDE_ACCOUNT_META, DEFAULT_ACCOUNT_PICK, type AccountChoice } from "./claudeaccount";
+import { CLAUDE_ACCOUNT_META, DEFAULT_ACCOUNT_PICK, projectLaunchAccount, type AccountChoice } from "./claudeaccount";
 import {
     agentQuotaKey,
     savedWindows,
@@ -221,11 +221,14 @@ export function agentReading(
 
 // The Claude account an agent runs on ("" for Default): the one its usage report names; an agent that has reported
 // with no `account` is on Default (not "unknown"); one that has not reported yet, the one its block was launched on
-// (`agent:claudeaccount`, "login" meaning Default); else the active account, which a plain launch follows.
+// (`agent:claudeaccount`, "login" meaning Default); else the one a plain launch runs on: its project's own account
+// (`project`: the project's claudeaccount and the identity's accounts) while that still holds its token, else the
+// active one.
 export function agentAccountId(
     usage: AgentUsage | null | undefined,
     blockMeta: { [key: string]: unknown } | null | undefined,
-    activeId: string
+    activeId: string,
+    project?: { account: string | undefined; accounts: { id: string; notoken?: boolean }[] }
 ): string {
     if (usage != null) {
         return usage.account ?? "";
@@ -234,5 +237,5 @@ export function agentAccountId(
     if (typeof pick === "string" && pick !== "") {
         return pick === DEFAULT_ACCOUNT_PICK ? "" : pick;
     }
-    return activeId;
+    return project == null ? activeId : projectLaunchAccount(activeId, project.account, project.accounts);
 }
