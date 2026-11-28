@@ -53,6 +53,32 @@ func TestLinkSessionsToRunsLeadSessionIds(t *testing.T) {
 	}
 }
 
+// A consult session (a one-shot model call the run made outside its own agent) is not the run's lead: runLinkOf placed
+// every session of an orchestrator run as lead, so one with a consult session would have shown it as a second lead.
+// Only scan runs have consult sessions today, so this was latent (run 12a23f8b t-3).
+func TestLinkSessionsToRunsGivesAConsultSessionItsRole(t *testing.T) {
+	ctx := context.Background()
+	ch, err := wstore.CreateChannel(ctx, "csr-ch", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := waveobj.Run{ID: uuid.NewString(), Mode: jarvis.RunMode_Orchestrator, SessionId: "csr-lead",
+		ConsultSessions: []waveobj.ConsultSession{{SessionId: "csr-consult", Role: jarvis.UsageRole_WorkflowScan}}}
+	if err := wstore.AppendRun(ctx, ch.OID, run); err != nil {
+		t.Fatal(err)
+	}
+	sessions := []wshrpc.SessionActivity{{ID: "csr-lead"}, {ID: "csr-consult"}}
+	if err := linkSessionsToRuns(ctx, sessions); err != nil {
+		t.Fatal(err)
+	}
+	if s := sessions[0]; s.RunId != run.ID || s.Role != "lead" {
+		t.Errorf("the run's own session is its lead, got %+v", s)
+	}
+	if s := sessions[1]; s.RunId != run.ID || s.Role != jarvis.UsageRole_WorkflowScan {
+		t.Errorf("a consult session links to its run under its own role, got %+v", s)
+	}
+}
+
 // A brainstorm's builder check or judge has no dag: its session links to its own run, under its stage role.
 func TestLinkSessionsToRunsBrainstormOneShot(t *testing.T) {
 	ctx := context.Background()
