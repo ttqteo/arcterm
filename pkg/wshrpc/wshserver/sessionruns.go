@@ -66,6 +66,20 @@ func runLinkOf(run *waveobj.Run, dag *waveobj.TaskGroup) (sessionRunLink, bool) 
 	return sessionRunLink{}, false
 }
 
+// consultRole is the usage role a consult session of run played, "" when sessionId is not one of its consult sessions
+// (or it is also the run's own session).
+func consultRole(run *waveobj.Run, sessionId string) string {
+	if sessionId == run.SessionId {
+		return ""
+	}
+	for _, c := range run.ConsultSessions {
+		if c.SessionId == sessionId {
+			return c.Role
+		}
+	}
+	return ""
+}
+
 // runsBySession maps each requested id to the run launched under it, as its current session, an earlier lead
 // session or a consult session.
 func runsBySession(ctx context.Context, ids []string) (map[string]*waveobj.Run, error) {
@@ -137,6 +151,11 @@ func linkSessionsToRuns(ctx context.Context, sessions []wshrpc.SessionActivity) 
 			}
 			// a brainstorm's one-shot builder check or judge has no dag: its own run is its place
 			link = sessionRunLink{RunId: run.OID, ChannelId: run.ChannelOID, Role: run.StageRole}
+		}
+		// a one-shot call the run made outside its own agent is not that agent: it plays the role it was recorded
+		// with, where runLinkOf would have called it the run's lead (or its task's worker)
+		if role := consultRole(run, sessions[i].ID); role != "" {
+			link.TaskId, link.Role, link.StageRunId = "", role, ""
 		}
 		sessions[i].RunId, sessions[i].ChannelId = link.RunId, link.ChannelId
 		sessions[i].TaskId, sessions[i].Role, sessions[i].StageRunId = link.TaskId, link.Role, link.StageRunId
