@@ -55,19 +55,32 @@ func seatRounds(c *Council) int {
 }
 
 // seatCounts counts the seats that propose and review, which is all but the coordinator and the ones sitsOut names:
-// the role experts, the live agents, and the context tokens the agents hold between them.
-func seatCounts(experts []CouncilExpert, sitsOut func(CouncilExpert) bool) (roleExperts, agents, agentContext int64) {
+// the role experts, and the live agents themselves (each is priced at its own context, agentTurns).
+func seatCounts(experts []CouncilExpert, sitsOut func(CouncilExpert) bool) (roleExperts int64, agents []CouncilExpert) {
 	for _, e := range experts {
 		switch {
 		case e.Coordinator || sitsOut(e):
 		case IsAgent(e):
-			agents++
-			agentContext += e.Context
+			agents = append(agents, e)
 		default:
 			roleExperts++
 		}
 	}
-	return roleExperts, agents, agentContext
+	return roleExperts, agents
+}
+
+// agentTurns is what the agents' turns cost: round 1 when round1, and passes reply passes. A turn costs the context the
+// agent holds, or a role expert's price for that turn (without the files) when its Context is unknown (0: a pi chat, or a
+// claude chat with no transcript yet), never nothing.
+func agentTurns(agents []CouncilExpert, round1 bool, passes int64) int64 {
+	var tokens int64
+	for _, a := range agents {
+		if round1 {
+			tokens += chatTokens(a, round1BaseTokens)
+		}
+		tokens += passes * chatTokens(a, round2Tokens)
+	}
+	return tokens
 }
 
 // roundChecks is how many round checks passes reply passes cost: one a pass, and none when no seat is left to answer in
@@ -79,19 +92,27 @@ func roundChecks(seats, passes int64) int64 {
 	return passes
 }
 
+// messageChecks is how many round checks a message answered by seats seats costs: answersPass has the first answerer
+// answer alone and then the rest at once, and each batch with an answer in it is followed by its own check. One seat is
+// one batch, two or more are two; none is no check.
+func messageChecks(seats int64) int64 {
+	return min(seats, 2)
+}
+
 // Estimate prices a whole council: one round 1 call for each role expert, which also reads the fileBytes of input as
 // about fileBytes/4 tokens, a call per reply pass for each, the synthesis, and for each seated agent a turn per round
-// that costs its Context (the agent already holds its own context, and reads the files itself). Each reply pass is
-// followed by a round check, one more call. Tokens are counted, not priced, so the models do not change it. rounds is
-// the council's Rounds; it counts only with an agent seated, where 1 drops the reply pass (and its check) and 3 adds a
-// second. AgentTokens is the agents' share of Tokens.
+// that costs its Context (the agent already holds its own context, and reads the files itself; agentTurns prices one
+// whose Context is unknown). Each reply pass is followed by a round check, one more call. Tokens are counted, not priced,
+// so the models do not change it. rounds is the council's Rounds; it counts only with an agent seated, where 1 drops the
+// reply pass (and its check) and 3 adds a second. AgentTokens is the agents' share of Tokens.
 func Estimate(experts []CouncilExpert, fileBytes int64, rounds int) CouncilEstimate {
 	rn := int64(seatRounds(&Council{Experts: experts, Rounds: rounds}))
-	roleExperts, agents, agentContext := seatCounts(experts, func(CouncilExpert) bool { return false })
-	agentTokens := agentContext * rn
-	checks := roundChecks(roleExperts+agents, rn-1)
+	roleExperts, agents := seatCounts(experts, func(CouncilExpert) bool { return false })
+	agentTokens := agentTurns(agents, true, rn-1)
+	seats := roleExperts + int64(len(agents))
+	checks := roundChecks(seats, rn-1)
 	return CouncilEstimate{
-		Calls:       int((roleExperts+agents)*rn + checks + 1),
+		Calls:       int(seats*rn + checks + 1),
 		Tokens:      roleExperts*(round1BaseTokens+fileBytes/bytesPerToken) + roleExperts*(rn-1)*round2Tokens + agentTokens + checks*roundCheckTokens + synthesisTokens,
 		Minutes:     round1Minutes + int(rn-1)*replyPassMinutes + synthesisMinutes,
 		AgentTokens: agentTokens,
@@ -100,22 +121,23 @@ func Estimate(experts []CouncilExpert, fileBytes int64, rounds int) CouncilEstim
 
 // EstimateRemaining prices what is left of c after the round it has finished, for its pause: round 1 when c has none
 // (Round 0, or the pause after round 1), else c.Round. An expert-only council has its one reply pass and the synthesis
-// left; with agents seated the reply passes after that round count, and each takes a turn from every agent too. The
-// seats whose round 1 call failed have no proposals and sit the reply passes out. Each reply pass left is followed by a
-// round check.
+// left; with agents seated the reply passes after that round count, and each takes a turn from every agent too (agentTurns).
+// The seats whose round 1 call failed have no proposals and sit the reply passes out. Each reply pass left is followed by
+// a round check. Only a paused council is priced this way: Continue resumes at c.Round+1, so c.Round's turns are spent.
 func EstimateRemaining(c *Council) CouncilEstimate {
 	passes := int64(1)
 	if HasAgents(c) {
 		passes = int64(max(RoundsOf(c)-max(c.Round, 1), 0))
 	}
-	roleExperts, agents, agentContext := seatCounts(c.Experts, func(e CouncilExpert) bool {
+	roleExperts, agents := seatCounts(c.Experts, func(e CouncilExpert) bool {
 		f, failed := c.Failed[e.Id]
 		return failed && f.Round == 1
 	})
-	agentTokens := agentContext * passes
-	checks := roundChecks(roleExperts+agents, passes)
+	agentTokens := agentTurns(agents, false, passes)
+	seats := roleExperts + int64(len(agents))
+	checks := roundChecks(seats, passes)
 	return CouncilEstimate{
-		Calls:       int((roleExperts+agents)*passes + checks + 1),
+		Calls:       int(seats*passes + checks + 1),
 		Tokens:      roleExperts*passes*round2Tokens + agentTokens + checks*roundCheckTokens + synthesisTokens,
 		Minutes:     int(passes)*replyPassMinutes + synthesisMinutes,
 		AgentTokens: agentTokens,
@@ -125,15 +147,15 @@ func EstimateRemaining(c *Council) CouncilEstimate {
 // EstimateFollowup prices a follow-up round: k role experts, each answering from text (or with the read-only tools on) at
 // the flat price, and each chat in agents answering at the context it holds, the cost Estimate gives a chat's turn. A
 // chat whose Context is unknown (0: a pi chat, or a claude chat with no transcript yet) takes the flat price too, never
-// nothing. The message's answers are followed by one round check, unless nobody answers: then there is nothing to check.
-// Calls counts the answers and the check; AgentTokens is the chats' share of Tokens.
+// nothing. The message's answers are followed by a round check per batch (messageChecks): one for a single answer, two
+// for two or more, none when nobody answers. Calls counts the answers and the checks; AgentTokens is the chats' share.
 func EstimateFollowup(k int, agents []CouncilExpert, tools bool) CouncilEstimate {
 	per, minutes := followupPrice(tools)
 	var agentTokens int64
 	for _, a := range agents {
 		agentTokens += chatTokens(a, per)
 	}
-	checks := roundChecks(int64(k+len(agents)), 1)
+	checks := messageChecks(int64(k + len(agents)))
 	return CouncilEstimate{
 		Calls:       k + len(agents) + int(checks),
 		Tokens:      int64(k)*per + agentTokens + checks*roundCheckTokens,
@@ -182,11 +204,11 @@ func routedSeatsByPrice(candidates []CouncilExpert, tools bool) []routedSeat {
 }
 
 // EstimateRouted prices a whole-council message the router takes: one router call, then one seat (the low end) or two
-// (the high end), then the round check on their answers, as a range. The router picks among routeCandidates, so a seat
+// (the high end), then a round check per batch of their answers (messageChecks: two seats are two), as a range. The router picks among routeCandidates, so a seat
 // with a failed call and the coordinator are never priced. A role seat costs the flat follow-up price, a chat its context (the flat price when that is unknown);
 // the low end prices the cheapest candidate and the high end the two dearest, one when there is only one. With toolsAuto
 // Let them read files is on Auto: the router has not decided, so the low end reads no files and the high end does;
-// otherwise both ends use tools. Calls and CallsMax count the router's call and the round check's; Minutes is the high
+// otherwise both ends use tools. Calls and CallsMax count the router's call and the round checks; Minutes is the high
 // end's; AgentTokens is the chats' share of the high end. No candidate is the zero estimate: nobody could answer. A
 // council whose Discussion carries a file of the person's (DiscussionReads) answers with tools whatever the composer
 // says, so both ends use them.
@@ -201,8 +223,9 @@ func EstimateRouted(c *Council, tools, toolsAuto bool) CouncilEstimate {
 	lowTools, highTools := tools && !toolsAuto, tools || toolsAuto
 	cheapest := routedSeatsByPrice(candidates, lowTools)
 	dearest := routedSeatsByPrice(candidates, highTools)[:min(2, len(candidates))]
-	low := routerTokens + roundCheckTokens + cheapest[len(cheapest)-1].price
-	high, agentTokens := int64(routerTokens+roundCheckTokens), int64(0)
+	low := routerTokens + messageChecks(1)*roundCheckTokens + cheapest[len(cheapest)-1].price
+	highChecks := messageChecks(int64(len(dearest)))
+	high, agentTokens := routerTokens+highChecks*roundCheckTokens, int64(0)
 	for _, s := range dearest {
 		high += s.price
 		if s.chat {
@@ -211,8 +234,8 @@ func EstimateRouted(c *Council, tools, toolsAuto bool) CouncilEstimate {
 	}
 	_, minutes := followupPrice(highTools)
 	return CouncilEstimate{
-		Calls:       3,
-		CallsMax:    2 + len(dearest),
+		Calls:       2 + int(messageChecks(1)),
+		CallsMax:    1 + len(dearest) + int(highChecks),
 		Tokens:      low,
 		TokensMax:   high,
 		Minutes:     minutes,
