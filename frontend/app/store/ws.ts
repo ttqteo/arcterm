@@ -59,6 +59,12 @@ function removeWSReconnectHandler(handler: () => void) {
     }
 }
 
+/** addWSReconnectHandler that hands back its own removal, for a handler that lives only while a view is mounted. */
+function onWSReconnect(handler: () => void): () => void {
+    addWSReconnectHandler(handler);
+    return () => removeWSReconnectHandler(handler);
+}
+
 type WSEventCallback = (arg0: WSEventType) => void;
 
 class WSControl {
@@ -336,6 +342,7 @@ export {
     addWSReconnectHandler,
     globalWS,
     initGlobalWS,
+    onWSReconnect,
     removeWSReconnectHandler,
     sendRawRpcMessage,
     sendWSCommand,
