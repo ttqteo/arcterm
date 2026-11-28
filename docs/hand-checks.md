@@ -24,6 +24,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Diff's Log keeps its Uncommitted row through a range change.** On Diff with an agent that has
+  uncommitted edits, switch the range (session start ↔ working tree): the Uncommitted row stays at the top through
+  the reload (its old count until the new list lands), and a click on a commit row during the reload opens it
+  (67b7bd4ea).
+- [ ] (arcterm) **Escape closes the line review agent menu.** On Diff with line comments and two agents live in the
+  project, open the Send button's agent menu and press Escape: the menu closes with its fold-out motion, focus is on
+  the Send button, and the surface stays on Diff; a second Escape goes home (6087b421f).
 - [ ] (arcterm) **Free up never offers a wrapped agent itself.** On Windows, start npm-installed codex in an agent tab
   (`codex.cmd`, so cmd.exe → node codex.js → codex.exe) and have it run a long command; in the tray popover its
   Heaviest is that command, never codex.exe or node, and Stop ends only the command. Same on a Mac with codex from
