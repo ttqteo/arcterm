@@ -124,6 +124,8 @@ type BoardAgentDrawRtnData struct {
 	Changed   int    `json:"changed,omitempty"`
 	Removed   int    `json:"removed,omitempty"`
 	Reason    string `json:"reason,omitempty"` // failed: why
+	// answered: the shapes the drawing added or changed (a move: the frames it moved), for wsh to name their drawing
+	ShapeIds []string `json:"shapeids,omitempty"`
 }
 
 // BoardArcRecord is the board file's "arc" key (its first key). Go reads it; the frontend writes it.

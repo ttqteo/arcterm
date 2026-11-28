@@ -84,7 +84,9 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
   0.61, agent 0.70"); it never invents numbers. A chart of numbers on its own, with no drawing around it, reads better
   in Chat as a mermaid `xychart-beta` block.
 - Run it with a Bash timeout of 600000 ms: it waits for the drawing, up to 9 minutes. It prints one line:
-  - `Drawn on board "<name>": +A shapes, C changed, R removed.` — done (exit 0).
+  - `Drawn on board "<name>": +A shapes, C changed, R removed.` — done (exit 0). Under it, for the drawing it drew or
+    changed: `Drawing <id> "<title>": link it in your reply as [the words](#shape-<id>).` Link that drawing by this id:
+    a shapes list your prompt carried was read before the drawing existed, so it does not hold it.
   - `Still drawing on board "<name>"; its card in Chat shows when it lands.` — the wait ran out; carry on (exit 0).
   - `Couldn't draw on board "<name>": <reason>` — nothing changed (exit 1); an RPC error prints the same way.
 - The board never opens by itself: your turn in Chat gets a card for it (name, shape count, **Open**), and the person

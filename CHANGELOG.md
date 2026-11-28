@@ -96,6 +96,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board's box no longer drops a lone word onto a line of its own ("đóng băng / không / vượt direct"): its label wraps
+  afresh each time it is measured, and a board fixed this way heals when it is opened.
+- Replying to or copying a formula in Chat gives `+5`, not `+`, `5` and `+5` on three lines.
+- A link in Chat to a drawing the agent just drew on a board now opens that drawing, not the one before it.
 - In Chat, a reply's Copy, Fork and Mark unread buttons no longer show through under the message box, over the
   "Asleep since…" line.
 - Right-clicking selected text in the Mac app keeps it selected while the menu is open, instead of losing the highlight.
