@@ -35,7 +35,9 @@ import {
     emptyRouteLabel,
     filterPickerSections,
     modelFace,
+    normalizeRoute,
     pickerRowMeta,
+    pickerRowName,
     pickerTitleFor,
     refusedRouteFor,
     scopePickerSections,
@@ -327,7 +329,7 @@ export function RoutePicker({
                                         </div>
                                         {section.rows.map((row) => {
                                             const selectedRow =
-                                                value?.runtime === row.runtime && value.model === row.model;
+                                                value?.runtime === row.runtime && (value.model ?? "") === row.model;
                                             const key = `${row.runtime}:${row.model}`;
                                             const index = rowKeys.indexOf(key);
                                             return (
@@ -346,7 +348,7 @@ export function RoutePicker({
                                                     data-testid={`route-option-${row.runtime}-${row.model}`}
                                                     data-refused={row.refusedtext ? "true" : undefined}
                                                     title={row.refusedtext || undefined}
-                                                    onClick={() => choose({ runtime: row.runtime, model: row.model })}
+                                                    onClick={() => choose(normalizeRoute(row.runtime, row.model))}
                                                     className={cn(
                                                         "flex w-full cursor-pointer items-start gap-2 rounded px-[9px] py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                                                         selectedRow ? "bg-surface-raised" : "hover:bg-surface-hover",
@@ -360,7 +362,7 @@ export function RoutePicker({
                                                                 selectedRow ? "text-accent" : "text-primary"
                                                             )}
                                                         >
-                                                            {row.model}
+                                                            {pickerRowName(row)}
                                                         </span>
                                                         <span className="mt-[2px] block text-[10.5px] text-muted">
                                                             {pickerRowMeta(row)}

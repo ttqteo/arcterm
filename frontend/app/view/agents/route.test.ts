@@ -10,6 +10,7 @@ import {
     normalizeProfileOverrideRoute,
     normalizeRoute,
     pickerRowMeta,
+    pickerRowName,
     refusedNote,
     refusedRouteFor,
     resolveEffectiveRoute,
@@ -135,8 +136,40 @@ describe("picker sections", () => {
         expect(sections[1].rows.find((r) => r.model === "opus")?.default).toBe(true);
     });
 
-    it("omits runtimes with no model capabilities at all", () => {
-        expect(buildPickerSections([harness("pi", [runtimeDefault("pi")])])).toEqual([]);
+    // codex with no model line in ~/.codex/config.toml lists no model, only its runtime default: the picker showed no
+    // Codex section at all, so a codex worker could not be picked
+    it("gives a runtime that lists no model one row for its CLI default", () => {
+        const sections = buildPickerSections([harness("codex", [runtimeDefault("codex")])]);
+        expect(sections).toHaveLength(1);
+        expect(sections[0].rows).toEqual([
+            {
+                runtime: "codex",
+                model: "",
+                provider: "",
+                contexthint: "",
+                default: true,
+                label: "CODEX",
+                refusedtext: "",
+                refusedts: 0,
+            },
+        ]);
+        expect(pickerRowName(sections[0].rows[0])).toBe("default");
+        expect(pickerRowMeta(sections[0].rows[0])).toBe("CLI default");
+    });
+
+    it("omits a runtime with no route at all", () => {
+        expect(buildPickerSections([harness("codex", [])])).toEqual([]);
+        expect(buildPickerSections([harness("codex")])).toEqual([]);
+    });
+
+    it("marks a refusal of the runtime default on its row", () => {
+        const refused = [{ runtime: "codex", text: "401 unauthorized", ts: 5 }] as RefusedRouteInfo[];
+        const row = buildPickerSections([harness("codex", [runtimeDefault("codex")])], refused)[0].rows[0];
+        expect(row.refusedtext).toBe("401 unauthorized");
+    });
+
+    it("names a model row by its model", () => {
+        expect(pickerRowName(buildPickerSections(flatHarnesses)[1].rows[0])).toBe("opus");
     });
 
     it("keeps only the allowed runtimes, and leaves an unfiltered picker unchanged", () => {

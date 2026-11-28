@@ -133,29 +133,41 @@ export function refusedRouteFor(
     return refused.find((r) => r.runtime === pin.runtime && (r.model ?? "") === model);
 }
 
-// model-only rows for the picker; a runtime's default row names no model, so it never becomes a row.
+// A runtime whose catalog lists models gets one row per model, and its runtime default no row. One that lists none
+// (codex with no model line in ~/.codex/config.toml) gets a single row for its runtime default, with model "", so the
+// harness can still be picked: with no row its whole section was left out.
 export function buildPickerSections(harnesses: HarnessInfo[], refused: RefusedRouteInfo[] = []): PickerSection[] {
     return harnesses
-        .map((h) => ({
-            runtime: h.runtime,
-            label: h.label,
-            rows: (h.routecapabilities ?? [])
-                .filter((c) => (c.model ?? "") !== "")
-                .map((c) => {
-                    const refusal = refusedRouteFor({ runtime: c.runtime, model: c.model }, refused);
+        .map((h) => {
+            const caps = h.routecapabilities ?? [];
+            const models = caps.filter((c) => (c.model ?? "") !== "");
+            const runtimeDefault = models.length === 0 ? caps.find((c) => (c.model ?? "") === "") : undefined;
+            const shown = runtimeDefault ? [runtimeDefault] : models;
+            return {
+                runtime: h.runtime,
+                label: h.label,
+                rows: shown.map((c) => {
+                    const model = c.model ?? "";
+                    const refusal = refusedRouteFor({ runtime: c.runtime, model }, refused);
                     return {
                         runtime: c.runtime,
-                        model: c.model!,
+                        model,
                         provider: c.provider ?? "",
                         contexthint: c.contexthint ?? "",
-                        default: c.default ?? false,
+                        default: model === "" || (c.default ?? false),
                         label: h.label,
                         refusedtext: refusal?.text ?? "",
                         refusedts: refusal?.ts ?? 0,
                     };
                 }),
-        }))
+            };
+        })
         .filter((s) => s.rows.length > 0);
+}
+
+// the name a picker row shows: its model, or "default" for the runtime default row
+export function pickerRowName(row: PickerModelRow): string {
+    return row.model || "default";
 }
 
 export function filterPickerSections(sections: PickerSection[], query: string): PickerSection[] {
@@ -166,7 +178,9 @@ export function filterPickerSections(sections: PickerSection[], query: string): 
     return sections
         .map((s) => ({
             ...s,
-            rows: s.rows.filter((r) => r.model.toLowerCase().includes(q) || r.provider.toLowerCase().includes(q)),
+            rows: s.rows.filter(
+                (r) => pickerRowName(r).toLowerCase().includes(q) || r.provider.toLowerCase().includes(q)
+            ),
         }))
         .filter((s) => s.rows.length > 0);
 }
