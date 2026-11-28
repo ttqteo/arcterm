@@ -40,6 +40,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **Diff measures its width after its empty state.** In a fresh profile with no agent or project, open
   Diff (the "No changes to show" screen), narrow the window under 1000 px, then start an agent: Diff's panel folds on
   its own without leaving Diff (171609c4f).
+- [ ] (arcterm) **An unreadable ignored folder says why.** In a repo with an ignored folder you deny yourself read
+  access to (`icacls build /deny %USERNAME%:R`), open it in the rail's Files tree: a "Could not open build" notice with
+  the error, the folder open and empty; a tree reload after that shows no second notice (45ed99b5f).
 - [ ] (arcterm) **Limit strip: the switch for a Default agent after `/login` moved.** With a token account added, run a
   claude agent on Default, then `/login` to another email and let its account near its weekly limit: Chat's strip
   offers "Switch to <the token account>", never your old login or Default (e38a3be2a).
