@@ -46,6 +46,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **Stopping `task dev:browser` by its PID stops everything.** Start `task dev:browser`, then stop the
   `task` process by its PID (Task Manager, or `Stop-Process -Id`): within about 2 s browser-app.mjs prints "its parent
   (pid N) is gone" and its wavesrv, vite and Chrome are gone too; Ctrl+C still stops it as before (255f2e570).
+- [ ] (arcterm) **A sleeping pi agent's card answers its kept question.** Put a pi (or agy) agent to sleep while it asks
+  one question, open its card's composer on the Agent surface: the box reads the answer placeholder; type an answer and
+  send: the agent stays asleep, the ask leaves Needs you, and on Wake it gets the answer. With no kept question the box
+  still wakes it (aeae8feb8).
 - [ ] (arcterm) **An unreadable ignored folder says why.** In a repo with an ignored folder you deny yourself read
   access to (`icacls build /deny %USERNAME%:R`), open it in the rail's Files tree: a "Could not open build" notice with
   the error, the folder open and empty; a tree reload after that shows no second notice (45ed99b5f).
