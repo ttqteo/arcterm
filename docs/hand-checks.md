@@ -24,6 +24,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Queued runs show up after a reinstall with no reload.** With a run queued, install a build (or
+  restart wavesrv so the cockpit boots before the backend answers): the Agent tree and the Brief list the queued run
+  within ~30 s, and again after the socket drops and comes back. Only `bootread.test.ts` covers it. 7cf3b8e1b.
 - [ ] (arcterm) **Board forward and council seat take a Claude agent's last reply.** Forward a board question to a
   live Claude agent whose answer needs a tool call before its last line (and seat one in a council): the forwarded
   reply and the seat's answer end with the agent's final line, not the line it wrote before its last tool call. Only
