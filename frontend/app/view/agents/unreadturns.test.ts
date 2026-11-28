@@ -6,6 +6,7 @@ import type { ChatItem } from "./chatmodel";
 import {
     chatTurns,
     countAfterRead,
+    isScrollKey,
     LAST_LINE_PX,
     turnsFromItem,
     turnsRead,
@@ -137,5 +138,16 @@ describe("turnsFromItem", () => {
     it("is null for an item in no turn or not in the conversation", () => {
         expect(turnsFromItem(items, turns, "a0")).toBeNull();
         expect(turnsFromItem(items, turns, "gone")).toBeNull();
+    });
+});
+
+describe("isScrollKey", () => {
+    it("takes the keys that scroll and nothing else", () => {
+        for (const key of ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]) {
+            expect(isScrollKey(key)).toBe(true);
+        }
+        for (const key of ["q", "Enter", "ArrowLeft", "Escape"]) {
+            expect(isScrollKey(key)).toBe(false);
+        }
     });
 });

@@ -12,8 +12,8 @@ import { useEffect, useMemo, type RefObject } from "react";
 import { isNearBottom } from "./agentsviewmodel";
 import type { ChatItem } from "./chatmodel";
 import { scrollParent } from "./pinnedpromptbar";
-import { readTurns, unreadHoldAtom } from "./unreadagentsstore";
-import { chatTurns, countAfterRead, turnsRead, unreadTurns } from "./unreadturns";
+import { readTurns, releaseUnreadHold, unreadHoldAtom } from "./unreadagentsstore";
+import { chatTurns, countAfterRead, isScrollKey, turnsRead, unreadTurns } from "./unreadturns";
 
 /** What a conversation knows of its agent's unread turns (ChatConversation's `unread`). */
 export interface ChatUnread {
@@ -35,9 +35,39 @@ export function useUnreadReading(
     const turns = useMemo(() => chatTurns(items), [items]);
     const agentId = unread?.agentId;
     const count = unread?.count ?? 0;
-    // marked unread from a turn: nothing is read until the agent has left the screen (unreadagentsstore.ts)
+    // marked unread from a turn: nothing is read until the person scrolls this Chat or the agent has left the screen
+    // (unreadagentsstore.ts). Only a wheel, a touch, a drag on the scrollbar or a scrolling key ends it: Chat's own
+    // scrolls (following a reply as it streams, a resize) are no reading
     const held = useAtomValue(unreadHoldAtom).has(agentId ?? "");
     const canRead = unread?.canRead === true && !held;
+    useEffect(() => {
+        const scroller = scrollParent(rootRef.current);
+        if (!held || agentId == null || scroller == null) {
+            return;
+        }
+        const release = () => releaseUnreadHold(agentId);
+        const onPointer = (e: PointerEvent) => {
+            // the scrollbar is the scroller's own box; a press on the conversation inside it is no scroll
+            if (e.target === scroller) {
+                release();
+            }
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (isScrollKey(e.key)) {
+                release();
+            }
+        };
+        scroller.addEventListener("wheel", release, { passive: true });
+        scroller.addEventListener("touchmove", release, { passive: true });
+        scroller.addEventListener("pointerdown", onPointer);
+        scroller.addEventListener("keydown", onKey);
+        return () => {
+            scroller.removeEventListener("wheel", release);
+            scroller.removeEventListener("touchmove", release);
+            scroller.removeEventListener("pointerdown", onPointer);
+            scroller.removeEventListener("keydown", onKey);
+        };
+    }, [rootRef, held, agentId]);
     useEffect(() => {
         const root = rootRef.current;
         const scroller = scrollParent(root);

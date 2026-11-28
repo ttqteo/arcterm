@@ -105,16 +105,25 @@ export function useUnreadTracking(model: AgentsViewModel): void {
 }
 
 /** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the
- *  agent leaves the screen, so the turns they marked are not read again as they sit in view. */
+ *  person scrolls it (releaseUnreadHold) or the agent leaves the screen, so the turns they marked are not read again
+ *  only because they sit in view. */
 export const unreadHoldAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
-/** "Mark unread from here": the agent's count becomes `count` (that turn and every later one) and holds there while it
- *  stays on screen. */
+/** "Mark unread from here": the agent's count becomes `count` (that turn and every later one) and holds there until the
+ *  person scrolls its Chat or it leaves the screen. */
 export function markTurnsUnread(agentId: string, count: number): void {
     const next = new Map(globalStore.get(unreadAgentsAtom));
     next.set(agentId, Math.max(1, count));
     globalStore.set(unreadAgentsAtom, next);
     globalStore.set(unreadHoldAtom, new Set([...globalStore.get(unreadHoldAtom), agentId]));
+}
+
+/** The person scrolled the agent's Chat after marking it unread: from here its Chat reads turns as they come into view. */
+export function releaseUnreadHold(agentId: string): void {
+    const holds = globalStore.get(unreadHoldAtom);
+    if (holds.has(agentId)) {
+        globalStore.set(unreadHoldAtom, new Set([...holds].filter((id) => id !== agentId)));
+    }
 }
 
 /** Sets an agent's count as its Chat read some of its turns (chatunread.ts); 0 drops it from the map. */

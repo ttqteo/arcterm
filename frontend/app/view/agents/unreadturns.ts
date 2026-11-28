@@ -110,3 +110,11 @@ export function unreadRuleLabel(n: number, vi: boolean): string {
     }
     return n === 1 ? "1 new turn" : `${n} new turns`;
 }
+
+// the keys that scroll a focused scroller by themselves
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** Pure: whether a key pressed in Chat's scroller scrolls it, which ends a "Mark unread from here" hold as a wheel does. */
+export function isScrollKey(key: string): boolean {
+    return SCROLL_KEYS.has(key);
+}
