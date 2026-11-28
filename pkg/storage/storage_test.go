@@ -327,6 +327,27 @@ func TestScanDuringAHeldCachesWalkStartsNoSecondWalk(t *testing.T) {
 	waitFor(t, func() bool { return caches.scans.Load() == 2 })
 }
 
+// a Clean of one cache re-measured the whole category inline, every cache walked again (5 s to 2m14s, run 449c968c t-5);
+// the report already holds the others' sizes, so the cleaned one only leaves it
+func TestCleanOfACacheDropsItWithoutWalkingTheCaches(t *testing.T) {
+	s, _, caches, _, release := walkScanner(t)
+	release()
+	s.Rescan(context.Background())
+	waitFor(t, func() bool { return hasCategory(s.Report(), CategoryPackageCaches) && !s.Report().Scanning })
+	before := caches.scans.Load()
+	res, err := s.Clean(context.Background(), CategoryPackageCaches, []string{"npm"}, CleanOpts{})
+	if err != nil || !slices.Equal(res.Cleaned, []string{"npm"}) {
+		t.Fatalf("clean = %+v, %v", res, err)
+	}
+	if c, _ := findCategory(s.Report().Categories, CategoryPackageCaches); len(c.Items) != 0 || c.Bytes != 0 {
+		t.Fatalf("package caches %+v, want the cleaned cache gone", c)
+	}
+	waitFor(t, func() bool { return !s.Report().Scanning })
+	if n := caches.scans.Load(); n != before {
+		t.Fatalf("the caches were walked %d more times for one clean, want none", n-before)
+	}
+}
+
 // every Rescan that found no walk running walked every package cache again (5 s to 2m14s of disk reads, run 449c968c
 // t-5); one that comes within backgroundWalkMinAge of the last walk keeps its sizes
 func TestScanSoonAfterACachesWalkKeepsItsSizes(t *testing.T) {

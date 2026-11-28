@@ -226,6 +226,20 @@ func (s *Scanner) walkInBackground(ctx context.Context, p backgroundProvider) {
 	log.Printf("storage %s took %s\n", p.background(), time.Since(start).Round(time.Millisecond))
 }
 
+// withoutCleaned is c with the items a clean removed left out and its sums made again. An item a clean only partly
+// removed keeps its old size until the next walk.
+func withoutCleaned(c StorageCategoryReport, cleaned []string) StorageCategoryReport {
+	var items []StorageItem
+	for _, it := range c.Items {
+		if !slices.Contains(cleaned, it.ID) {
+			items = append(items, it)
+		}
+	}
+	r := report(c.Category, items, nil)
+	r.Error = c.Error
+	return r
+}
+
 func findCategory(cats []StorageCategoryReport, category StorageCategory) (StorageCategoryReport, bool) {
 	for _, c := range cats {
 		if c.Category == category {
@@ -284,8 +298,15 @@ func (s *Scanner) Clean(ctx context.Context, category StorageCategory, ids []str
 		if s.walking[category] {
 			s.staleWalk[category] = true // that walk read the tree before this clean: its result must not land over the re-measure
 		}
+		kept, haveKept := findCategory(s.reportLocked().Categories, category)
 		s.mu.Unlock()
-		s.landed([]StorageCategoryReport{p.measure(ctx, s.env)})
+		// a background category (the package caches) is too slow to walk again for one clean (5 s to 2m14s): the report
+		// holds the others' sizes, so the cleaned items only leave it. With none in the report yet it is measured
+		if _, background := p.(backgroundProvider); background && haveKept {
+			s.landed([]StorageCategoryReport{withoutCleaned(kept, res.Cleaned)})
+		} else {
+			s.landed([]StorageCategoryReport{p.measure(ctx, s.env)})
+		}
 		s.Rescan(context.Background())
 		return res, nil
 	}
