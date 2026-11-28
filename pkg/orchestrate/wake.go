@@ -523,14 +523,33 @@ func (w *waker) checkHungLocked(ctx context.Context, runId string, rw *runWake, 
 	})
 }
 
+// stopLeadsInFlight holds, per block, the done channel of a lead stop still under way.
+var (
+	stopLeadsMu       sync.Mutex
+	stopLeadsInFlight = map[string]chan struct{}{}
+)
+
 // stopLeadBounded stops the lead's process and reports whether the stop returned within leadStopWait. One that
-// does not keeps its goroutine until it does.
+// does not keeps its goroutine until it does, and a later stop of the same block waits on that one instead of
+// starting another: a lead whose stop never returns is judged hung again every LeadHungAfter, and each new stop
+// stranded one more goroutine.
 func stopLeadBounded(blockId string) bool {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		stopLeadFn(blockId)
-	}()
+	stopLeadsMu.Lock()
+	done, underWay := stopLeadsInFlight[blockId]
+	if !underWay {
+		done = make(chan struct{})
+		stopLeadsInFlight[blockId] = done
+		go func() {
+			defer func() {
+				stopLeadsMu.Lock()
+				delete(stopLeadsInFlight, blockId)
+				stopLeadsMu.Unlock()
+				close(done)
+			}()
+			stopLeadFn(blockId)
+		}()
+	}
+	stopLeadsMu.Unlock()
 	select {
 	case <-done:
 		return true
