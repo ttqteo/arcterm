@@ -14,6 +14,7 @@ import {
     formatLeft,
     laneLabel,
     leadStandingBy,
+    mergeGateLine,
     runEngineBusy,
     runFinished,
     runProgress,
@@ -157,13 +158,14 @@ function taskRow(input: LeadCardInput, task: TaskNode): TaskRowVM {
     switch (task.state) {
         case "done": {
             // the lane tip waiting to land is the merge gate: live, not landed, and the engine's to merge
+            // held is the same gate behind another task's Verify or conflict: read as "ready" only, it showed as landed
             const td = run.digest?.tasks?.find((t) => t.taskid === task.id);
-            if (td?.mergestate === "ready") {
+            if (td?.mergestate === "ready" || td?.mergestate === "held") {
                 return {
                     ...base,
                     tone: "wait",
                     tag: mergeWaitTag(td.mergegatets, now),
-                    sub: join(task.id, laneText, "merge ready"),
+                    sub: join(task.id, laneText, mergeGateLine(run, task.id) ?? "merge ready"),
                     openId: endedWorkerId(run.runId, task.id),
                 };
             }
