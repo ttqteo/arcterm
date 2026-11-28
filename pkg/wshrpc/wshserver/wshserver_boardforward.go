@@ -310,6 +310,10 @@ func agentReply(ctx context.Context, row *agentRow, t wshrpc.BoardTurn) (string,
 	if tpath == "" {
 		return "", 0, false
 	}
+	// a Stop's idle can come before the turn's last reply is in the transcript (wshserver_turnend.go)
+	if !awaitStopFlush(row.status) {
+		log.Printf("board forwards: %s's turn end did not reach its transcript in %s, reading its reply anyway\n", row.TabId, stopFlushWait)
+	}
 	// the forward is typed after its turn was made, so nothing before the turn can hold its reply
 	return boardforward.ReplyAfter(agentsessions.TurnsSince(tpath, row.Harness, t.Ts), t.ID)
 }

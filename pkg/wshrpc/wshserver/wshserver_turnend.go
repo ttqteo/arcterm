@@ -122,21 +122,23 @@ func turnEndIdle(working baseds.AgentStatusData, now int64) baseds.AgentStatusDa
 // structure check:", pair e801794d 2026-11-26 11:03) for its answer. The turn_duration record comes after the Stop
 // hooks, so once it is in the file the reply before it is too.
 
-// stopFlushWait bounds how long a reader of a Claude Stop's idle waits for the turn's end to reach the transcript: past
-// a Stop hook's 10 s timeout, a turn end that never shows (a Stop hook that keeps the turn going) is not waited on.
+// stopFlushWait bounds how long after a Claude Stop a reader of its idle waits for the turn's end to reach the
+// transcript: past a Stop hook's 10 s timeout, a turn end that never shows (a Stop hook that keeps the turn going) is
+// not waited on. It counts from the Stop, so a reader that meets an old Stop (a council seat read at rest) never waits.
 var stopFlushWait = 12 * time.Second
 
 // stopFlushPoll is how often the transcript's tail is read while waiting.
 var stopFlushPoll = 100 * time.Millisecond
 
 // awaitStopFlush waits, for the idle of a Claude Stop hook, until the transcript shows the turn ended, so the turn's
-// last reply is in it. Any other idle returns at once (an idle_prompt, a compaction, the transcript's own turn end
-// come after the turn's records are written). It reports whether the end was seen.
+// last reply is in it. Any other status returns at once (an idle_prompt, a compaction, the transcript's own turn end
+// come after the turn's records are written). It reports whether the end was seen. Every reader of a Claude turn's
+// reply at its Stop calls it first: the pair, a board forward, a council seat.
 func awaitStopFlush(data baseds.AgentStatusData) bool {
 	if data.Agent != "claude" || data.Hook != baseds.AgentHook_Stop || data.TranscriptPath == "" || data.Ts == 0 {
 		return true
 	}
-	deadline := time.Now().Add(stopFlushWait)
+	deadline := time.UnixMilli(data.Ts).Add(stopFlushWait)
 	for {
 		if lines, err := readTranscriptEnd(data.TranscriptPath, turnEndTailBytes); err == nil && turnEndedAfter(lines, data.Ts) {
 			return true
