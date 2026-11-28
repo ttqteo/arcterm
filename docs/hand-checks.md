@@ -24,6 +24,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Limit strip: the switch for a Default agent after `/login` moved.** With a token account added, run a
+  claude agent on Default, then `/login` to another email and let its account near its weekly limit: Chat's strip
+  offers "Switch to <the token account>", never your old login or Default (e38a3be2a).
+- [ ] (arcterm) **Limit strip names a pinned project's account before the first report.** In a project tied to a token
+  account other than the active one, start a claude agent while that account's saved weekly reading is past 80%, and
+  look before its first reply: the strip reads " · <the project's account>", not the active one, and offers no
+  Switch (08b9ab085).
 - [ ] (arcterm) **Diff's Log keeps its Uncommitted row through a range change.** On Diff with an agent that has
   uncommitted edits, switch the range (session start ↔ working tree): the Uncommitted row stays at the top through
   the reload (its old count until the new list lands), and a click on a commit row during the reload opens it
