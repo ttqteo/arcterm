@@ -40,6 +40,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) **Diff measures its width after its empty state.** In a fresh profile with no agent or project, open
   Diff (the "No changes to show" screen), narrow the window under 1000 px, then start an agent: Diff's panel folds on
   its own without leaving Diff (171609c4f).
+- [ ] (arcterm) **Fork from here's two-line tooltip.** Hover the fork icon under a Chat message: after the usual delay
+  a tooltip reads "Fork from here" in bold over "Starts a new session from this point. This one stays as it is.", it
+  fades the way other tooltips do, a click forks and hides it, and the row's icons do not shift (b0aff20f3).
 - [ ] (arcterm) **An unreadable ignored folder says why.** In a repo with an ignored folder you deny yourself read
   access to (`icacls build /deny %USERNAME%:R`), open it in the rail's Files tree: a "Could not open build" notice with
   the error, the folder open and empty; a tree reload after that shows no second notice (45ed99b5f).
