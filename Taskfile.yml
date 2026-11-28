@@ -131,7 +131,8 @@ tasks:
 
     verify:ui:
         desc: Run the CDP verification harness against the running dev app (scripts/cdp/). Pass scenario names after --, e.g. `task verify:ui -- surface-smoke`. CDP_PORT env overrides the attach port (default 9222) for a worktree dev app on another port.
-        cmd: node scripts/cdp/verify.mjs {{.CLI_ARGS}}
+        # node 20 has no global WebSocket without the flag (attach.mjs, motion-trace.mjs); later nodes take it as a no-op
+        cmd: node --experimental-websocket scripts/cdp/verify.mjs {{.CLI_ARGS}}
 
     worktree:prepare:
         desc: Junction node_modules, src-tauri/target, and dist/bin from the main checkout into the current worktree (Windows). Run inside the worktree before `task dev`.

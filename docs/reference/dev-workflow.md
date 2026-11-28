@@ -215,8 +215,8 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
   `claude-in-chrome` MCP can't attach (needs Chrome + extension): use raw CDP.
 - **On a Mac:** WKWebView answers no CDP. `task dev:browser` runs the cockpit in headless Chrome on CDP `:9222` (vite
   `:5180`; `-- --headed` to watch) with its own store (`~/Library/Application Support/dev.arc.app-browser`), then
-  `task verify:ui -- <name>` as usual (on node 20, which has no global WebSocket, run
-  `node --experimental-websocket scripts/cdp/verify.mjs <name>` instead; Final already passes the flag). It is
+  `task verify:ui -- <name>` as usual (it and Final pass `--experimental-websocket` for node 20, which has no global
+  WebSocket without it; run `node --experimental-websocket scripts/cdp-shot.mjs` there too). It is
   Chromium, like WebView2, not WebKit, and has no Tauri host: a WebKit-only bug, or a scenario marked `host: true`,
   needs the real app.
 - **Scenario harness:** `task verify:ui -- <name...>` (→ `scripts/cdp/verify.mjs`) runs each scenario in
