@@ -23,6 +23,7 @@ import {
     acquireBuildSlot,
     buildLockPath,
     finalManifest,
+    finalOutDir,
     finalMode,
     hostOnlyScenarios,
     inUse,
@@ -140,12 +141,18 @@ describe("final-verify.mjs", () => {
         dir = undefined;
     });
 
-    it("is unverified when ARC_FINAL_OUT is not set", async () => {
-        const env = { ...process.env };
-        delete env.ARC_FINAL_OUT;
-        const r = await run(env);
-        expect(r.code).toBe(EXIT_UNVERIFIED);
-        expect(r.last).toBe("ARC_FINAL_OUT is not set");
+    // run by hand it came back unverified, exit 3, for want of a dir the engine was never going to read; it now writes
+    // to a temp dir of its own (run 8ab6bd47 t-12)
+    it("writes to ARC_FINAL_OUT when the engine set it, else to a new temp dir", () => {
+        expect(finalOutDir({ ARC_FINAL_OUT: "/engine/out" }, () => "unused")).toEqual({ out: "/engine/out", made: false });
+        let prefix = "";
+        const made = finalOutDir({}, (p) => {
+            prefix = p;
+            return `${p}abc`;
+        });
+        expect(made).toEqual({ out: `${prefix}abc`, made: true });
+        expect(basename(prefix)).toBe("arc-final-out-");
+        expect(dirname(prefix)).toBe(tmpdir());
     });
 
     it("is unverified when the dev app never answers CDP, and stops the process it started", async () => {
