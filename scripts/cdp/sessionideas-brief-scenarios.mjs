@@ -623,6 +623,10 @@ export function sessionIdeasBriefScenarios(kit) {
                 const PICKER = "[data-filter-picker]";
                 const items = () => h.ev(`[...document.querySelectorAll("${PICKER} [data-filter-picker-item]")].map((el) => el.getAttribute("data-filter-picker-item"))`);
                 const shown = await polishWaitFor(h, `!!${q(FACE)}`, 30000);
+                // with many initiatives on the Brief the offer sits below the fold, and the picker is placed against the
+                // face: clicked off screen it opened at top 845 / bottom 1255 of a 909 px window. A person scrolls to it first
+                await h.ev(`(() => { ${q(FACE)}?.scrollIntoView({ block: "center" }); return true; })()`);
+                await briefNap(200);
                 await click(h, FACE);
                 const opened = await polishWaitFor(h, `!!${q(PICKER)} && document.activeElement === ${q(`${PICKER} [data-filter-picker-input]`)}`, 5000);
                 const noContextMenu = !(await exists(h, "[data-context-menu]"));
