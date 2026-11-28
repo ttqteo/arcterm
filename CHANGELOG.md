@@ -82,6 +82,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The agent of a finished run now goes to sleep once it has sat idle like any other agent, instead of keeping its RAM
+  until you close its tab: a dozen finished quick runs held about 8 GB and made Arc pause the runs still going.
 - Chat's usage-limit strip now offers a Switch for an agent on your Claude login after `/login` moved to another
   email: it picked the agent's own login as the target and then showed no button.
 - Chat's usage-limit strip names and reads the project's own Claude account for a new agent in a project tied to one,
