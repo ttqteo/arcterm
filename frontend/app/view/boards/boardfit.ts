@@ -60,3 +60,50 @@ export function fitContainers(elements: readonly ExcalidrawElement[], textIds: r
     }
     return out;
 }
+
+// the space kept between captions of one row once one is wrapped, and the narrowest a caption is wrapped to
+export const CAPTION_GAP = 16;
+export const MIN_CAPTION_WIDTH = 80;
+
+function rowsMeet(a: ExcalidrawElement, b: ExcalidrawElement): boolean {
+    return a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+// where a caption is held: its left edge, its middle or its right edge, as it is aligned
+function anchorOf(el: ExcalidrawElement): number {
+    const align = "textAlign" in el ? el.textAlign : "left";
+    return align === "center" ? el.x + el.width / 2 : align === "right" ? el.x + el.width : el.x;
+}
+
+// The width each named free text (a caption, not a box's label) must be wrapped to so it no longer runs into another of
+// them on its row: the drawer places a row of captions under a row of boxes and cannot measure them, so a long one runs
+// over the next (seen on a real board 2026-11-28). A caption keeps its anchor (its left edge, middle or right edge, as
+// aligned) and gets the room up to its neighbours' anchors, less CAPTION_GAP, never under MIN_CAPTION_WIDTH. A caption
+// that touches none is absent. Pure: the caller wraps.
+export function crowdedCaptionWidths(
+    elements: readonly ExcalidrawElement[],
+    ids: ReadonlySet<string>
+): Map<string, number> {
+    const texts = elements.filter(
+        (el) => ids.has(el.id) && el.type === "text" && !el.isDeleted && el.containerId == null
+    );
+    const widths = new Map<string, number>();
+    for (const t of texts) {
+        const row = texts.filter((o) => o !== t && rowsMeet(t, o));
+        const crowded = row.some((o) => t.x < o.x + o.width && o.x < t.x + t.width);
+        if (!crowded) {
+            continue;
+        }
+        const at = anchorOf(t);
+        const prev = Math.max(-Infinity, ...row.map(anchorOf).filter((a) => a < at));
+        const next = Math.min(Infinity, ...row.map(anchorOf).filter((a) => a > at));
+        const align = "textAlign" in t ? t.textAlign : "left";
+        // centred neighbours share the space between their middles: each gets half of it on either side
+        const room = align === "center" ? Math.min(at - prev, next - at) : align === "right" ? at - prev : next - at;
+        const width = Math.max(MIN_CAPTION_WIDTH, Math.floor(room - CAPTION_GAP));
+        if (width < t.width) {
+            widths.set(t.id, width);
+        }
+    }
+    return widths;
+}

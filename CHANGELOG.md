@@ -106,6 +106,8 @@ and a picture given to a line that is not big.
 - A judge reply a pair kept from the working agent when it paused now shows in that agent's Chat, under the reply it
   answers, marked not sent; every judge card has Mark unread from here, which puts the ⚖ count back up.
 - The `/` menu in Chat offers `/btw` again: typing `/b` lists it, and Tab puts it in the box for your side question.
+- A board's drawer moves every drawing a line asks it to rearrange, whole and in one turn, where it moved only one
+  or drew a copy of one; captions it puts side by side under a row of boxes wrap instead of running into each other.
 
 ## 1.12.0 — 2026-11-27
 

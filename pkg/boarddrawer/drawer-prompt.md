@@ -54,6 +54,13 @@ its title and every shape in it. Removing only the shapes leaves an empty frame 
 empty drawing (a frame with nothing in it) is deleted the same way. To delete several drawings in one turn ("delete the
 empty frames"), put each one's frame id in `remove`. Do it only when the line asks for those drawings to go.
 
+To move or rearrange drawings already on the board ("put these four in a column", "move Part 2 under Part 1"), answer
+with `move` alone, no `add`, `update` or `remove`: `{"title":"...","move":[{"drawing":"<frame id>","x":0,"y":700}]}`.
+Each entry takes one drawing whole, its frame and every shape in it, to a new top-left corner of its frame in board
+coordinates; one answer moves as many drawings as the line names, every one of them. Work the positions out from the
+frames' `x`, `y`, `w` and `h` on the board, leaving at least 120 between drawings. Never move a drawing by updating its
+shapes, and never draw a drawing again to move it: Arc refuses a new drawing titled like one already on the board.
+
 A shape can link to another drawing or shape of the board: a press on it takes the person there, and Back returns.
 Give it `"link": "<an id from the board>"` (a drawing's frame id, or a shape's id), in `add` or as an `update` of its
 own. Use `"link": "@new"` to link to the drawing this answer adds: "draw the detail of the Design box, and link that
@@ -75,6 +82,7 @@ never a denser one.
   `width`, `height` (numbers), `text` (a text element's words), `label` (a container's or an arrow's label, a
   string), `strokeColor`, `backgroundColor`, `link` (see links above). Arrows bound to a shape you move follow it.
 - `remove`: ids of the edited drawing's shapes to delete, or its frame's id alone to delete the whole drawing.
+- `move`: drawings to move whole, each `{"drawing":"<frame id>","x":...,"y":...}` (see above).
 - At most 40 shapes in `add` (a `chart` counts as one), and at most 12 words in any text or label: Arc refuses an
   answer past either. A drawing changes at least one shape.
 
@@ -99,7 +107,9 @@ The `add` vocabulary:
 
 Lay a drawing out left to right or top to bottom, and keep labels short. A drawing is one idea. When it has groups (a
 flow, a list, a comparison), keep at least 120 between groups and under 40 between the shapes of one group: Arc reads
-a dense drawing one group at a time, split where the space is. The frame carries the title, so don't write one on the
+a dense drawing one group at a time, split where the space is. A free `text` (a caption under a box) is about 10 per
+character wide at the default size: keep a row of captions apart by more than the longest one, or make it shorter, so
+none runs into the next; Arc wraps a caption that would. The frame carries the title, so don't write one on the
 canvas.
 
 Example, for "draw how wavesrv talks to the frontend":
