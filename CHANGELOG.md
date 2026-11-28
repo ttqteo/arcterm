@@ -96,6 +96,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Chat, a reply's Copy, Fork and Mark unread buttons no longer show through under the message box, over the
+  "Asleep since…" line.
 - Right-clicking selected text in the Mac app keeps it selected while the menu is open, instead of losing the highlight.
 - Selecting text in Chat by dragging up to the pinned question at the top selects up to the line under it, instead
   of the whole conversation above.
