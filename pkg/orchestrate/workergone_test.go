@@ -252,3 +252,33 @@ func TestDispatchFailsATaskWhoseWorkerWillNotStart(t *testing.T) {
 		t.Fatalf("the unstarted worker's run is cancelled, got %+v err=%v", run, err)
 	}
 }
+
+// a worker's runoref stamp was written once, its failure only logged: a store write that failed once left the tab
+// resolvable only by the full run scan (run 1631c0ed t-3). It is tried again, a bounded number of times.
+func TestRetryStampTriesAgainAfterAFailedWrite(t *testing.T) {
+	oldWaits := stampRetryWaits
+	stampRetryWaits = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { stampRetryWaits = oldWaits })
+	calls := 0
+	flaky := func(context.Context, string, string, string) error {
+		calls++
+		if calls < 2 {
+			return errors.New("database is locked")
+		}
+		return nil
+	}
+	if err := retryStamp(context.Background(), flaky, "tab:w", "run:r", "channel:c"); err != nil || calls != 2 {
+		t.Fatalf("want the second try to land, got err %v after %d calls", err, calls)
+	}
+	calls = 0
+	broken := func(context.Context, string, string, string) error { calls++; return errors.New("store down") }
+	if err := retryStamp(context.Background(), broken, "tab:w", "run:r", "channel:c"); err == nil || calls != 3 {
+		t.Fatalf("want the error after 3 tries, got err %v after %d calls", err, calls)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	calls = 0
+	if err := retryStamp(ctx, broken, "tab:w", "run:r", "channel:c"); err == nil || calls != 1 {
+		t.Fatalf("a spawn whose context ended stops after the first try, got %d calls", calls)
+	}
+}

@@ -120,7 +120,31 @@ func stopUnrecordedWorker(ctx context.Context, workerORef string) error {
 
 var appendChildRun = wstore.AppendRun
 var stopSpawnedWorker = jarvis.StopRunWorker
-var stampSpawnedWorker = wstore.StampWorkerOwner
+var stampSpawnedWorker = func(ctx context.Context, workerTabORef, runORef, channelORef string) error {
+	return retryStamp(ctx, wstore.StampWorkerOwner, workerTabORef, runORef, channelORef)
+}
+
+// stampRetryWaits are the pauses between a failed runoref stamp and its next try. The stamp is what resolves a
+// worker's tab to its run without the full run scan, and it was written once and only logged on failure (run 1631c0ed
+// t-3), so a store write that failed once left the tab on the slow path for its whole life. A var for tests.
+var stampRetryWaits = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond}
+
+// retryStamp writes a spawned worker's stamp, trying again after each of stampRetryWaits while ctx lives.
+func retryStamp(ctx context.Context, stamp func(context.Context, string, string, string) error, worker, runORef, channelORef string) error {
+	err := stamp(ctx, worker, runORef, channelORef)
+	for _, wait := range stampRetryWaits {
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		err = stamp(ctx, worker, runORef, channelORef)
+	}
+	return err
+}
 
 const scheduleCleanupTimeout = 10 * time.Second
 
