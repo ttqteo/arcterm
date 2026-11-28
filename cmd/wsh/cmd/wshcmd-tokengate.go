@@ -118,9 +118,9 @@ func parseCalls(flag string) []tokengate.Call {
 }
 
 // tokengateRead reads the quota and wavesrv's counts for a spawn: both windows, the session's share of them, the
-// subagent costs, and the session's id. A failed reading only leaves its numbers unknown, and no costs prices every
-// agent at PerAgentTokens
-func tokengateRead(ctx context.Context, transcript string) (tokengate.Reading, []tokengate.Cost, string) {
+// subagent costs, the session's id, and why no costs came back ("" when some did). A failed reading only leaves its
+// numbers unknown, and no costs prices every agent at PerAgentTokens
+func tokengateRead(ctx context.Context, transcript string) (tokengate.Reading, []tokengate.Cost, string, string) {
 	var r tokengate.Reading
 	data := wshrpc.CommandGetSessionBurnData{Path: transcript}
 	quota, err := rpcWithContext(ctx, func() (*wshrpc.CommandGetClaudeQuotaRtnData, error) {
@@ -139,18 +139,36 @@ func tokengateRead(ctx context.Context, transcript string) (tokengate.Reading, [
 	burn, err := rpcWithContext(ctx, func() (*wshrpc.CommandGetSessionBurnRtnData, error) {
 		return wshclient.GetSessionBurnCommand(RpcClient, data, &wshrpc.RpcOpts{Timeout: tokengateReadTimeoutMs})
 	})
-	if err != nil || burn == nil {
-		return r, nil, ""
+	costs, session, unread := tokengateBurnReading(&r, burn, err)
+	return r, costs, session, unread
+}
+
+// tokengateBurnReading reads wavesrv's burn reply into r: its counts when the read finished in time (a late one
+// brings only the last finished read's costs), the costs, the session's id, and why no costs came back
+func tokengateBurnReading(r *tokengate.Reading, burn *wshrpc.CommandGetSessionBurnRtnData, err error) ([]tokengate.Cost, string, string) {
+	if err != nil {
+		return nil, "", "reading the subagent costs failed: " + err.Error()
 	}
-	r.Counted = true
-	r.WindowFiveHour, r.WindowWeek = int64(burn.WindowFiveHour), int64(burn.WindowWeek)
-	r.SessionFiveHour, r.SessionWeek = int64(burn.SessionFiveHour), int64(burn.SessionWeek)
-	r.Subagents = burn.Subagents
+	if burn == nil {
+		return nil, "", "wavesrv sent no subagent costs"
+	}
+	if !burn.Late {
+		r.Counted = true
+		r.WindowFiveHour, r.WindowWeek = int64(burn.WindowFiveHour), int64(burn.WindowWeek)
+		r.SessionFiveHour, r.SessionWeek = int64(burn.SessionFiveHour), int64(burn.SessionWeek)
+		r.Subagents = burn.Subagents
+	}
+	if len(burn.Costs) == 0 {
+		if burn.Late {
+			return nil, burn.Session, "wavesrv's first read of the transcripts was still under way"
+		}
+		return nil, burn.Session, ""
+	}
 	costs := make([]tokengate.Cost, len(burn.Costs))
 	for i, c := range burn.Costs {
 		costs[i] = tokengate.Cost{Type: c.Type, Samples: c.Samples, Mean: c.Mean, P25: c.P25, P50: c.P50, P90: c.P90}
 	}
-	return r, costs, burn.Session
+	return costs, burn.Session, ""
 }
 
 // tokengateDecide is the decision `wsh tokengate` makes about one spawn group: off, or no rule firing, it runs
@@ -179,13 +197,14 @@ func tokengateDecide(ctx context.Context, s tokengate.Spawn, transcript string, 
 	if v, capped := tokengateCapped(subagentLedgerDir(), transcript, s.Tool); capped {
 		return v, nil
 	}
-	reading, costs, session := tokengateRead(ctx, transcript)
+	reading, costs, session, unread := tokengateRead(ctx, transcript)
 	priced := tokengate.Price(s, costs)
+	fallback := tokengate.FallbackReason(priced, unread)
 	quota := tokengate.QuotaFrom(reading, priced.Estimate)
 	rules := tokengate.RulesFrom(set.TokenGateSharePct, set.TokenGateWindowPct, set.TokenGateAgents, set.TokenGateWeekPct, set.TokenGateSessionPct)
 	if !tokengate.Asks(rules, s, quota) {
 		verdict := tokengate.Verdict{Run: true, Note: tokengate.Note(s, priced, quota)}
-		tokengateLog(session, s, priced, verdict, false)
+		tokengateLog(session, s, priced, fallback, verdict, false)
 		return verdict, nil
 	}
 
@@ -216,7 +235,7 @@ func tokengateDecide(ctx context.Context, s tokengate.Spawn, transcript string, 
 	})
 	verdict, err := tokengateAnswered(s, priced.Typical, rtn, err)
 	if err == nil {
-		tokengateLog(session, s, priced, verdict, true)
+		tokengateLog(session, s, priced, fallback, verdict, true)
 	}
 	return verdict, err
 }
@@ -234,13 +253,16 @@ func tokengateAnswered(s tokengate.Spawn, estimate int64, rtn wshrpc.AskRtnData,
 	return tokengate.VerdictFor(tokengate.Choice(rtn.Answers, rtn.Cancelled), s, estimate), nil
 }
 
-// tokengateLog appends a decided group to the estimate log `wsh tokengate review` reads; a failed write is ignored
-func tokengateLog(session string, s tokengate.Spawn, p tokengate.Priced, v tokengate.Verdict, asked bool) {
+// tokengateLog appends a decided group to the estimate log `wsh tokengate review` reads, with fallback, why an agent
+// was priced at PerAgentTokens; a failed write is ignored
+func tokengateLog(session string, s tokengate.Spawn, p tokengate.Priced, fallback string, v tokengate.Verdict, asked bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return
 	}
-	line, err := json.Marshal(tokengate.NewLogLine(time.Now(), session, s, p, v, asked))
+	entry := tokengate.NewLogLine(time.Now(), session, s, p, v, asked)
+	entry.Fallback = fallback
+	line, err := json.Marshal(entry)
 	if err != nil {
 		return
 	}

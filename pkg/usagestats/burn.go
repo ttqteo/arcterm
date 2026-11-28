@@ -4,12 +4,15 @@
 package usagestats
 
 import (
+	"context"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -50,6 +53,8 @@ type Burn struct {
 	SessionWeek     int
 	Subagents       int // the session's subagent files with a record inside the week window
 	Costs           []SubagentCost
+	// the read did not finish in its budget: Costs are the last finished read's, the window counts unknown (0)
+	Late bool
 }
 
 // subagentFile is one subagent transcript: the session it bills to, its type, its first and last record, its total
@@ -180,10 +185,53 @@ func nearestRank(sorted []int64, p int) int64 {
 	return sorted[rank-1]
 }
 
-// SessionBurn reads the Claude transcripts once for a spawn. path is the session's transcript or one of its
-// subagents' ("" leaves the session fields 0); a zero cutoff is the trailing window.
-func SessionBurn(path string, fiveHourCutoff, weekCutoff, now time.Time) Burn {
+// sessionBurnScan is sessionBurn on the real root, a seam for the budget test
+var sessionBurnScan = func(path string, fiveHourCutoff, weekCutoff, now time.Time) Burn {
 	return sessionBurn(claudeProjectsRoot(), path, fiveHourCutoff, weekCutoff, now)
+}
+
+// lastCosts is the last finished read's cost rows, which a read past its budget prices from: the rows move a
+// subagent at a time, while a read can take from under a second (warm parse cache) to a minute (cold, or stale after
+// hours of agents writing, since a grown transcript is re-read whole: 0.7 s warm and 55 s cold on 2026-11-29)
+var (
+	lastCostsMu sync.Mutex
+	lastCosts   []SubagentCost
+)
+
+func lastFinishedCosts() []SubagentCost {
+	lastCostsMu.Lock()
+	defer lastCostsMu.Unlock()
+	return lastCosts
+}
+
+// SessionBurn reads the Claude transcripts once for a spawn. path is the session's transcript or one of its
+// subagents' ("" leaves the session fields 0); a zero cutoff is the trailing window. When ctx ends first it answers at
+// once, Late: the session's id and the last finished read's costs (none before the first), no window counts. The read
+// goes on, and its costs serve the next spawn.
+func SessionBurn(ctx context.Context, path string, fiveHourCutoff, weekCutoff, now time.Time) Burn {
+	done := make(chan Burn, 1)
+	go func() {
+		start := time.Now()
+		b := sessionBurnScan(path, fiveHourCutoff, weekCutoff, now)
+		lastCostsMu.Lock()
+		lastCosts = b.Costs
+		lastCostsMu.Unlock()
+		if ctx.Err() != nil {
+			log.Printf("usagestats: a session burn read past its spawn's budget finished in %s", time.Since(start).Round(time.Millisecond))
+		}
+		done <- b
+	}()
+	select {
+	case b := <-done:
+		return b
+	case <-ctx.Done():
+		b := Burn{Late: true, Costs: lastFinishedCosts()}
+		if path != "" {
+			b.Session, _ = claudeSessionOf(path)
+		}
+		log.Printf("usagestats: session burn read past its spawn's budget, priced from the last finished read (%d cost rows)", len(b.Costs))
+		return b
+	}
 }
 
 func sessionBurn(root, path string, fiveHourCutoff, weekCutoff, now time.Time) Burn {

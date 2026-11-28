@@ -527,6 +527,8 @@ type CommandGetSessionBurnRtnData struct {
 	SessionWeek     int                `json:"sessionweek"`
 	Subagents       int                `json:"subagents"`
 	Costs           []SubagentCostData `json:"costs"`
+	// the read did not finish before the request's deadline: Costs are the last finished read's, the counts unknown
+	Late bool `json:"late,omitempty"`
 }
 
 type CommandGetSubagentCostsRtnData struct {

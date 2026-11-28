@@ -137,3 +137,32 @@ func TestTokengateCappedRefusesBeforeTheCard(t *testing.T) {
 		t.Fatal("no transcript, no session to count")
 	}
 }
+
+// a spawn's cost rows come from wavesrv's burn reply: in time it brings the windows too; late it brings the last
+// finished read's rows and no windows; failed or empty, the reason the spawn falls to the flat price
+func TestTokengateBurnReading(t *testing.T) {
+	rows := []wshrpc.SubagentCostData{{Type: "all", Samples: 9, Mean: 400, P50: 300}}
+	var r tokengate.Reading
+	costs, session, unread := tokengateBurnReading(&r, &wshrpc.CommandGetSessionBurnRtnData{Session: "s1", WindowFiveHour: 70, Costs: rows}, nil)
+	if !r.Counted || r.WindowFiveHour != 70 || session != "s1" || unread != "" || len(costs) != 1 || costs[0].P50 != 300 {
+		t.Fatalf("in time: reading %+v costs %+v session %q unread %q", r, costs, session, unread)
+	}
+
+	r = tokengate.Reading{}
+	costs, session, unread = tokengateBurnReading(&r, &wshrpc.CommandGetSessionBurnRtnData{Session: "s1", Late: true, Costs: rows}, nil)
+	if r.Counted || session != "s1" || unread != "" || len(costs) != 1 {
+		t.Fatalf("late with rows: reading %+v costs %+v session %q unread %q; want the rows and no windows", r, costs, session, unread)
+	}
+
+	r = tokengate.Reading{}
+	costs, session, unread = tokengateBurnReading(&r, &wshrpc.CommandGetSessionBurnRtnData{Session: "s1", Late: true}, nil)
+	if r.Counted || session != "s1" || costs != nil || !strings.Contains(unread, "first read") {
+		t.Fatalf("late before any read: reading %+v session %q unread %q", r, session, unread)
+	}
+
+	r = tokengate.Reading{}
+	costs, session, unread = tokengateBurnReading(&r, nil, errors.New("EC-TIME: timeout waiting for response"))
+	if r.Counted || session != "" || costs != nil || !strings.Contains(unread, "EC-TIME: timeout waiting for response") {
+		t.Fatalf("failed: reading %+v session %q unread %q", r, session, unread)
+	}
+}

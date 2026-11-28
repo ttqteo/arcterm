@@ -108,6 +108,7 @@ type Priced struct {
 	Low      int64
 	High     int64 // 0: no range
 	Basis    []string
+	Flat     int // agents priced at PerAgentTokens
 }
 
 // SessionUse is the whole percent of each window the asking session, its subagents included, has used; nil is
@@ -223,6 +224,7 @@ func Price(s Spawn, costs []Cost) Priced {
 		if !ok {
 			p.Estimate += PerAgentTokens
 			p.Typical += PerAgentTokens
+			p.Flat++
 			ranged = false
 			continue
 		}
@@ -247,6 +249,20 @@ func Price(s Spawn, costs []Cost) Priced {
 		p.Low, p.High = 0, 0
 	}
 	return p
+}
+
+// FallbackReason is why the estimate log says a spawn was priced at PerAgentTokens; "" when no agent was. unread is
+// why wavesrv sent no cost rows, "" when it sent some
+func FallbackReason(p Priced, unread string) string {
+	switch {
+	case p.Flat == 0:
+		return ""
+	case unread != "":
+		return unread
+	}
+	// the 30 days are usagestats' subagentCostDays
+	return fmt.Sprintf("%s at the flat rate: too few finished subagents in the last 30 days (a type needs %d, every type together %d)",
+		plural(p.Flat, "agent"), minTypeSamples, minAllSamples)
 }
 
 // WindowShare is the estimate as a whole percent of a window, whose size is read off the tokens the window has
@@ -626,6 +642,7 @@ type LogLine struct {
 	Low      int64    `json:"low"`
 	High     int64    `json:"high"`
 	Verdict  string   `json:"verdict"`
+	Fallback string   `json:"fallback,omitempty"` // FallbackReason: why an agent was priced at PerAgentTokens
 }
 
 // VerdictName is how the log names a verdict: "run" when no card asked, else what the person picked

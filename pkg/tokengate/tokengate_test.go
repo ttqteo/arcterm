@@ -126,9 +126,9 @@ func TestPrice(t *testing.T) {
 			Priced{Estimate: 4_800_000, Typical: 300_000, Low: 130_000, High: 11_700_000, Basis: []string{"31 recent"}}},
 		{"a workflow's agents have no type", Spawn{Tool: "Workflow", Agents: 2, AtLeast: true}, testCosts,
 			Priced{Estimate: 9_600_000, Typical: 600_000, Low: 260_000, High: 23_400_000, Basis: []string{"31 recent"}}},
-		{"no costs at all", Spawn{Agents: 3}, nil, Priced{Estimate: 4_500_000, Typical: 4_500_000}},
+		{"no costs at all", Spawn{Agents: 3}, nil, Priced{Estimate: 4_500_000, Typical: 4_500_000, Flat: 3}},
 		{"a thin every-type row leaves the rest at the constant, with no range", Spawn{Agents: 2, Types: []string{gp, "web-fetch"}}, thinCosts,
-			Priced{Estimate: 4_300_000, Typical: 2_400_000, Basis: []string{"14 general-purpose"}}},
+			Priced{Estimate: 4_300_000, Typical: 2_400_000, Basis: []string{"14 general-purpose"}, Flat: 1}},
 		// a wavesrv from before the median sends none: its typical is the mean, as the card said then
 		{"a row with no median prices its typical at the mean", Spawn{Agents: 1, Types: []string{gp}},
 			[]Cost{{Type: gp, Samples: 14, Mean: 2_800_000, P25: 300_000, P90: 6_100_000}},
@@ -138,6 +138,25 @@ func TestPrice(t *testing.T) {
 		if got := Price(c.s, c.costs); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+// a spawn priced at the flat rate says why in the estimate log: from 2026-10-13 to 11-28, 54 spawns were priced at
+// PerAgentTokens with no word of the cause
+func TestFallbackReason(t *testing.T) {
+	if got := FallbackReason(Priced{Estimate: 900_000, Basis: []string{"14 general-purpose"}}, ""); got != "" {
+		t.Fatalf("every agent priced from costs = %q, want no reason", got)
+	}
+	if got := FallbackReason(Priced{Flat: 1}, "wavesrv's first read of the transcripts was still under way"); got != "wavesrv's first read of the transcripts was still under way" {
+		t.Fatalf("no costs read = %q, want the read's reason", got)
+	}
+	if got := FallbackReason(Priced{Flat: 2}, ""); !strings.Contains(got, "2 agents") || !strings.Contains(got, "too few finished subagents") {
+		t.Fatalf("too few samples = %q", got)
+	}
+	line := NewLogLine(time.Unix(0, 0), "s1", Spawn{Tool: "Agent", Agents: 1}, Priced{Estimate: PerAgentTokens, Flat: 1}, Verdict{Run: true}, false)
+	line.Fallback = "reading the subagent costs failed: timeout"
+	if data, _ := json.Marshal(line); !strings.Contains(string(data), `"fallback":"reading the subagent costs failed: timeout"`) {
+		t.Fatalf("log line %s", data)
 	}
 }
 

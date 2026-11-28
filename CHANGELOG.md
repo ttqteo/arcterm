@@ -82,6 +82,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The Token burn card prices the first subagent after a quiet stretch from what finished subagents cost, instead of a
+  flat "about 1.5M tokens (rough)", and the estimate log says why whenever it does fall back to the flat price.
 - A council's price counts every check it runs: a message two or more seats answer is priced with its two round checks,
   not one, and a chat whose context is unknown (a pi chat, a new claude chat) costs a seat's turn instead of nothing.
 - A question an agent in a paused run had open no longer disappears when the run pauses: you can answer it while the
