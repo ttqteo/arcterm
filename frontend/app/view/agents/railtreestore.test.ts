@@ -15,6 +15,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
+import { toastsAtom } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { EMPTY_RAIL_TREE } from "./railtree";
 import {
@@ -243,14 +244,34 @@ describe("listIgnoredDirs", () => {
         expect(mocks.listDir).not.toHaveBeenCalled();
     });
 
-    it("opens an unreadable directory empty", async () => {
+    // it opened empty with only a console line, so a folder that could not be read looked like an empty one
+    it("opens an unreadable directory empty, and says why", async () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        globalStore.set(toastsAtom, []);
         mocks.list.mockResolvedValue({ files: [], ignored: ["build/"], isrepo: true });
         await reloadTree(CWD, AGENT);
         mocks.listDir.mockRejectedValue(new Error("denied"));
         await listIgnoredDirs(CWD, ["build"]);
         expect(globalStore.get(railIgnoredListedAtom)[CWD]).toEqual({ build: [] });
-        expect(warn).toHaveBeenCalled();
+        expect(globalStore.get(toastsAtom).map((t) => [t.title, t.message, t.level])).toEqual([
+            ["Could not open build", "denied", "warn"],
+        ]);
+        warn.mockRestore();
+    });
+
+    it("says nothing when a reload's refresh of an opened directory fails: nobody just opened it", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        mocks.list.mockResolvedValue({ files: [], ignored: ["build/"], isrepo: true });
+        await reloadTree(CWD, AGENT);
+        mocks.listDir.mockResolvedValue({ entries: ["build/out.js"] });
+        await listIgnoredDirs(CWD, ["build"]);
+        globalStore.set(toastsAtom, []);
+        mocks.listDir.mockRejectedValue(new Error("denied"));
+        await reloadTree(CWD, AGENT);
+        await vi.waitFor(() => expect(mocks.listDir).toHaveBeenCalledTimes(2));
+        await Promise.resolve();
+        expect(globalStore.get(railIgnoredListedAtom)[CWD]).toEqual({ build: ["build/out.js"] });
+        expect(globalStore.get(toastsAtom)).toEqual([]);
         warn.mockRestore();
     });
 });

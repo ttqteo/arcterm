@@ -86,6 +86,8 @@ and a picture given to a line that is not big.
   until you close its tab: a dozen finished quick runs held about 8 GB and made Arc pause the runs still going.
 - The route picker lists Codex with a "default" row when `~/.codex/config.toml` names no model, so a Codex worker or
   lead can be picked; before, Codex was missing from the picker.
+- An ignored folder the rail's Files tree cannot read now says why in a notice when you open it, instead of opening
+  empty like a folder with nothing in it.
 - Diff opened before any agent or project existed now folds its panel on a narrow window once the first one appears,
   instead of waiting until you left Diff and came back.
 - Judge again on a stopped pair's Library page opens the conversation under the pair's working agent, as the Agent
