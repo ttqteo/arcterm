@@ -144,7 +144,7 @@ func (ws *WshServer) GetConsumersCommand(ctx context.Context) (*wshrpc.CommandGe
 			a.RamBytes = &n
 		}
 		if root, ok := roots[r.blockId]; ok && terr == nil {
-			agent := memusage.AgentPid(table, root, isShellProcess)
+			agent := memusage.AgentPid(table, root, procOf)
 			if pid, b, ok := memusage.Heaviest(table, agent, sampler.Footprint); ok {
 				a.Heaviest = &wshrpc.ConsumerProcess{Pid: pid, Command: commandOf(ctx, pid), Bytes: b}
 			}

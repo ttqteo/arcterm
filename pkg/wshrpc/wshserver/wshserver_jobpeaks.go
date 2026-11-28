@@ -30,8 +30,8 @@ import (
 // ended drops out at once, because its shell's pid is looked up on every poll.
 const meterRosterEvery = 10 * time.Second
 
-// meterIsShell is isShellProcess, a seam so a test needs no real process.
-var meterIsShell = isShellProcess
+// meterProc is procOf, a seam so a test needs no real process.
+var meterProc = procOf
 
 // JobMeterConfig wires pkg/jobmeter to wavesrv: it watches the agents the roster lists, and records each measured
 // command's peak in jobpeaks.Default under its pattern and its project.
@@ -64,7 +64,7 @@ func newMeterAgents(now func() time.Time) func(t memusage.Table) []jobmeter.Agen
 		var agents []jobmeter.Agent
 		for _, blockId := range blocks {
 			if root := consumerBlockPid(blockId); root > 0 {
-				agents = append(agents, jobmeter.Agent{BlockId: blockId, Pid: memusage.AgentPid(t, int32(root), meterIsShell)})
+				agents = append(agents, jobmeter.Agent{BlockId: blockId, Pid: memusage.AgentPid(t, int32(root), meterProc)})
 			}
 		}
 		return agents

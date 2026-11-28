@@ -297,13 +297,18 @@ func TestJobPeaksAgentsAreTheLiveRosterRowsAndTheRosterIsReadEvery10s(t *testing
 		reads++
 		return scripted(ctx)
 	}
-	oldPid, oldShell := consumerBlockPid, meterIsShell
-	t.Cleanup(func() { consumerBlockPid, meterIsShell = oldPid, oldShell })
+	oldPid, oldShell := consumerBlockPid, meterProc
+	t.Cleanup(func() { consumerBlockPid, meterProc = oldPid, oldShell })
 	// A runs claude 101 under its shell 100 (fish keeps the shell); B is claude 200 itself; C's shell has exited
 	consumerBlockPid = func(blockId string) int {
 		return map[string]int{agentsBlockA: 100, agentsBlockB: 200}[blockId]
 	}
-	meterIsShell = func(pid int32) bool { return pid == 100 }
+	meterProc = func(pid int32) memusage.Proc {
+		if pid == 100 {
+			return memusage.Proc{Name: "fish"}
+		}
+		return memusage.Proc{Name: "claude"}
+	}
 	table := memusage.NewTable(map[int32]int32{100: 1, 101: 100, 200: 1, 201: 200, 202: 200})
 
 	now := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
