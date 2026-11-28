@@ -24,6 +24,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Free up never offers a wrapped agent itself.** On Windows, start npm-installed codex in an agent tab
+  (`codex.cmd`, so cmd.exe → node codex.js → codex.exe) and have it run a long command; in the tray popover its
+  Heaviest is that command, never codex.exe or node, and Stop ends only the command. Same on a Mac with codex from
+  `npm i -g` (22a84b3c2).
 - [ ] (arcterm) **The first subagent after a quiet stretch is priced from measured costs.** After an hour or more of
   agents working with no subagent spawned, have an agent start one Agent call: the Token burn note or card says "going
   by the cost of N finished … subagents", not "about 1.5M tokens (rough)", and its line in
