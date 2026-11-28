@@ -130,8 +130,10 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     // a file clicked in a list, for Review to scroll to; n tells two clicks on one file apart
     const [reviewScroll, setReviewScroll] = useState<{ path: string; n: number } | null>(null);
 
-    // The whole surface, panel included: the panel's fold is judged by it, so folding never moves it.
-    const rootRef = useRef<HTMLDivElement>(null);
+    // The whole surface, panel included: the panel's fold is judged by it, so folding never moves it. Held as state, not
+    // a ref: a first render of the empty state mounts no root, and an effect run once on mount never measured the one
+    // that came later, so the width (and the panel's auto-fold under 1000px) waited for a remount.
+    const [root, setRoot] = useState<HTMLDivElement | null>(null);
     const surfaceRef = useRef<HTMLDivElement>(null);
 
     // Rebuilt from the raw divergence on every render: buildCompareRows is pure and the input is at
@@ -196,7 +198,6 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
     useEffect(() => startChangesPoll(), []);
 
     useEffect(() => {
-        const root = rootRef.current;
         if (root == null) {
             return;
         }
@@ -205,7 +206,7 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
         ro.observe(root);
         measure();
         return () => ro.disconnect();
-    }, []);
+    }, [root]);
 
     useEffect(() => {
         if (restoreMsg == null) {
@@ -514,7 +515,7 @@ export function FilesSurface({ model }: { model: AgentsViewModel }) {
 
     return (
         <MotionConfig reducedMotion="user">
-            <div ref={rootRef} className="absolute inset-0 flex min-h-0">
+            <div ref={setRoot} className="absolute inset-0 flex min-h-0">
                 {showPanel ? (
                     <DiffPanel
                         model={model}
