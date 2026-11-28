@@ -134,8 +134,9 @@ export function deriveKeyContext(): KeyContext {
         // and its ? menu in the header: Escape closes the menu (useDismiss runs after this capture handler) and Enter
         // and j/k must not act on the list behind it
         globalStore.get(tourMenuOpenAtom) ||
-        // the Agent rail's Uploads lightbox is a ModalShell too, but one the dispatcher cannot see (component state);
-        // uncounted, Escape left the surface with the lightbox still up, and j/k, the arrows, d and f acted behind it
+        // the Agent rail's Uploads lightbox is a ModalShell too, opened from component state in uploadslist.tsx, which
+        // mirrors it into this atom (ModalShell keeps no count the dispatcher could read); uncounted, Escape left the
+        // surface with the lightbox still up, and j/k, the arrows, d and f acted behind it
         globalStore.get(uploadsLightboxOpenAtom) ||
         // and the footer's Consumers and Servers popovers, whose Escape listeners run after this capture handler
         globalStore.get(consumersOpenAtom) != null ||
