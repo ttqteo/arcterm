@@ -7,6 +7,7 @@ import {
     crowdedCaptionWidths,
     fitContainers,
     neededHeight,
+    unwrapped,
 } from "./boardfit";
 
 function el(over: Record<string, unknown>): ExcalidrawElement {
@@ -111,5 +112,28 @@ describe("crowdedCaptionWidths", () => {
     it("never wraps narrower than the floor", () => {
         const els = [caption("a", 0, 300), caption("b", 20, 300)];
         expect(crowdedCaptionWidths(els, new Set(["a", "b"])).get("a")).toBe(MIN_CAPTION_WIDTH);
+    });
+});
+
+describe("unwrapped", () => {
+    const text = (id: string, text: string, originalText: string) => el({ id, type: "text", text, originalText });
+
+    it("hands the measure a label's words as written, not its last wrap", () => {
+        const els = [
+            text("a", "A hẹp: harness đóng băng\nkhông\nvượt direct", "A hẹp: harness đóng băng không vượt direct"),
+        ];
+        expect((unwrapped(els, ["a"])[0] as { text: string }).text).toBe("A hẹp: harness đóng băng không vượt direct");
+    });
+
+    it("keeps the line breaks the author wrote", () => {
+        const els = [text("a", "one\ntwo\nthree", "one\ntwo three")];
+        expect((unwrapped(els, ["a"])[0] as { text: string }).text).toBe("one\ntwo three");
+    });
+
+    it("leaves texts not named, shapes and a text with no originalText as they are", () => {
+        const els = [text("a", "x\ny", "x y"), text("b", "kept\nwrap", ""), el({ id: "box", type: "rectangle" })];
+        const out = unwrapped(els, ["b", "box"]);
+        expect(out).toEqual(els);
+        expect(out[0]).toBe(els[0]);
     });
 });

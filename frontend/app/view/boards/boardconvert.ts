@@ -9,7 +9,7 @@ import { convertToExcalidrawElements, exportToSvg, restoreElements } from "@exca
 import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/transform";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
-import { crowdedCaptionWidths, fitContainers } from "./boardfit";
+import { crowdedCaptionWidths, fitContainers, unwrapped } from "./boardfit";
 import {
     applyAnswer,
     nunitoTextIds,
@@ -39,7 +39,8 @@ function centered(text: ExcalidrawElement, container: ExcalidrawElement | undefi
     };
 }
 
-// re-wraps and re-measures the answer's changed text against its container, through Excalidraw's own restore;
+// re-wraps and re-measures the answer's changed text against its container, through Excalidraw's own restore, from its
+// words as written (unwrapped: the restore wraps the text it is handed, so an earlier wrap's breaks would stay);
 // only the text's words and box are taken from it, so versions and everything else stay as applyAnswer set them. A box
 // its label wrapped past grows to hold it (fitContainers).
 function measure(elements: readonly ExcalidrawElement[], textIds: readonly string[]): ExcalidrawElement[] {
@@ -47,7 +48,9 @@ function measure(elements: readonly ExcalidrawElement[], textIds: readonly strin
         return [...elements];
     }
     const restored = new Map(
-        restoreElements(elements, null, { refreshDimensions: true, repairBindings: true }).map((el) => [el.id, el])
+        restoreElements(unwrapped(elements, textIds), null, { refreshDimensions: true, repairBindings: true }).map(
+            (el) => [el.id, el]
+        )
     );
     const byId = new Map(elements.map((el) => [el.id, el]));
     const wanted = new Set(textIds);

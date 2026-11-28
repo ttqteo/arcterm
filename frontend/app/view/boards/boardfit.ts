@@ -107,3 +107,18 @@ export function crowdedCaptionWidths(
     }
     return widths;
 }
+
+// The named texts with their words as written, the line breaks of earlier wraps gone. Excalidraw's measure
+// (refreshTextDimensions) wraps the text it is handed, which is the label as last wrapped, never its originalText: each
+// measure kept every earlier break and added its own, so a label once measured in a wider face kept a lone word on a
+// line for good ("A hẹp: harness đóng băng\nkhông\nvượt direct" in a 300px box, board `thesis/4e0f9655`, 2026-11-28).
+// Handed these, the measure wraps the words afresh. Pure: the caller measures.
+export function unwrapped(elements: readonly ExcalidrawElement[], textIds: readonly string[]): ExcalidrawElement[] {
+    const wanted = new Set(textIds);
+    return elements.map((el) => {
+        if (!wanted.has(el.id) || el.type !== "text" || el.originalText === "" || el.originalText === el.text) {
+            return el;
+        }
+        return { ...el, text: el.originalText } as ExcalidrawElement;
+    });
+}
