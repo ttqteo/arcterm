@@ -42,6 +42,25 @@ beforeEach(() => {
     globalStore.set(lineReviewsAtom, {});
 });
 
+describe("the commit's subject", () => {
+    it("goes from the box onto the comment, so the message names the commit after the history moves on", () => {
+        openBox(REPO, { ...AT_12_OLD, subject: "Fix the cache" });
+        setBoxText(REPO, "why?");
+        expect(addComment(REPO, ["x"])?.subject).toBe("Fix the cache");
+    });
+    it("stays through an edit", () => {
+        openBox(REPO, { ...AT_12_OLD, subject: "Fix the cache" });
+        setBoxText(REPO, "why?");
+        const c = addComment(REPO, ["x"])!;
+        editComment(REPO, c.id);
+        setBoxText(REPO, "why, really?");
+        expect(addComment(REPO, ["x"])?.subject).toBe("Fix the cache");
+    });
+    it("is left off a comment whose box had none", () => {
+        expect(comment(REPO, AT_42, "note")?.subject).toBeUndefined();
+    });
+});
+
 describe("the comment box", () => {
     it("opens empty, takes text, and adds a comment from it", () => {
         expect(openBox(REPO, AT_42)).toBe("opened");

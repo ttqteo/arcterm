@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     commentRef,
     commentSources,
+    commitLabel,
     formatLineComments,
     orderComments,
     type CommentSource,
@@ -228,6 +229,26 @@ describe("orderComments", () => {
         const input = [a, b];
         orderComments(input, [WORKTREE]);
         expect(input).toEqual([a, b]);
+    });
+});
+
+// the tray named a commit from the history rows loaded now, so a commit commented on and then filtered out (or past the
+// loaded page) lost its subject in the message; the subject is kept on the comment when it is added
+describe("commitLabel", () => {
+    const rows = [{ hash: COMMIT_A.id, subject: "Add the merge step" }];
+    it("names the working tree as your changes", () => {
+        expect(commitLabel("worktree", [], rows)).toBe("your changes");
+    });
+    it("takes the subject kept on a comment of that commit, whatever the history shows now", () => {
+        const comments = [lc({ source: COMMIT_B.id, subject: "Fix the cache" })];
+        expect(commitLabel(COMMIT_B.id, comments, [])).toBe(COMMIT_B.label);
+        expect(commitLabel(COMMIT_B.id, comments, [{ hash: COMMIT_B.id, subject: "renamed since" }])).toBe(
+            COMMIT_B.label
+        );
+    });
+    it("falls back to the loaded history, then to the bare hash", () => {
+        expect(commitLabel(COMMIT_A.id, [lc({ source: COMMIT_A.id })], rows)).toBe(COMMIT_A.label);
+        expect(commitLabel(COMMIT_B.id, [lc({ source: COMMIT_B.id })], rows)).toBe("commit fed9876");
     });
 });
 

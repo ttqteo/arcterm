@@ -18,6 +18,7 @@ export interface CommentBox {
     startLine: number;
     endLine: number;
     source: string;
+    subject?: string; // the commit's subject, kept on the comment (LineComment.subject)
     text: string;
     editingId?: string; // the comment the box edits; adding replaces it
 }
@@ -107,6 +108,7 @@ export function addComment(repoKey: string, quote: string[]): LineComment | null
         endLine: box.endLine,
         quote,
         note: box.text.trim(),
+        ...(box.subject ? { subject: box.subject } : {}),
     };
     update(repoKey, (s) => ({
         comments: editing ? s.comments.map((c) => (c.id === comment.id ? comment : c)) : [...s.comments, comment],
@@ -120,8 +122,8 @@ export function editComment(repoKey: string, id: string): "opened" | "kept" {
     if (c == null) {
         return "kept";
     }
-    const { file, side, startLine, endLine, source, note } = c;
-    return placeBox(repoKey, { file, side, startLine, endLine, source, text: note, editingId: id });
+    const { file, side, startLine, endLine, source, subject, note } = c;
+    return placeBox(repoKey, { file, side, startLine, endLine, source, subject, text: note, editingId: id });
 }
 
 export function deleteComment(repoKey: string, id: string): void {

@@ -20,7 +20,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { scopeProjectName } from "./diffscope";
 import { historyRowsAtom } from "./githistorystore";
-import { commentSources, formatLineComments, type LineComment } from "./linecomments";
+import { commentSources, commitLabel, formatLineComments, type LineComment } from "./linecomments";
 import { lineReviewAtom, recordSend, sendBlock, type LineReviewState, type SendResult } from "./linecommentstore";
 import { sendLineComments } from "./linereviewsend";
 import { projectListAtom } from "./projectsstore";
@@ -119,13 +119,7 @@ export function LineReviewTray({ repoKey, model }: { repoKey: string; model: Age
 
     // the same source order the Review cards number by, so a card's number is the number the agent reads
     const message = () => {
-        const labelOf = (id: string) => {
-            if (id === "worktree") {
-                return "your changes";
-            }
-            const row = (historyRows ?? []).find((r) => r.hash === id);
-            return row ? `commit ${id.slice(0, 7)} (${row.subject})` : `commit ${id.slice(0, 7)}`;
-        };
+        const labelOf = (id: string) => commitLabel(id, state.comments, historyRows ?? []);
         return formatLineComments(state.comments, commentSources(state.comments, labelOf));
     };
 
