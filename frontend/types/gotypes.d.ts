@@ -364,6 +364,7 @@ declare global {
         changed?: number;
         removed?: number;
         reason?: string;
+        shapeids?: string[];
     };
 
     // wshrpc.BoardAnswer

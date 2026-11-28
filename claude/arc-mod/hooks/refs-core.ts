@@ -135,7 +135,8 @@ export function boardShapesContext(boardId: string, list: string): string | null
         `arc: the shapes of board:${boardId}, one per line as "<id> <text>" ("[drawing]" marks a drawing's title). When ` +
         "your reply names one of them (quotes its text, a date or step on it, a box you discuss), link those words: " +
         "`[the words](#shape-<id>)`, several shapes as `#shape-<id>,<id>`. The person clicks it to see the shape on the " +
-        "board. Link only ids from this list, never one you made up; link a shape where you name it, not every mention.\n" +
+        "board. Link only ids from this list, never one you made up; link a shape where you name it, not every mention. " +
+        "A drawing you draw after this is not in the list: link it by the id `wsh board draw` prints.\n" +
         shapes
     );
 }
