@@ -288,10 +288,12 @@ async function refreshListedDirs(cwd: string): Promise<void> {
     }
     const kept = reachableListed(listing.ignored, listedFor(cwd));
     globalStore.set(railIgnoredListedAtom, (m) => ({ ...m, [cwd]: kept }));
-    await Promise.all(Object.keys(kept).map((dir) => listIgnoredDir(cwd, dir)));
+    await Promise.all(Object.keys(kept).map((dir) => listIgnoredDir(cwd, dir, false)));
 }
 
-async function listIgnoredDir(cwd: string, dir: string): Promise<void> {
+// shown says the person just opened the directory, so a failure is told in a toast; a reload's refresh of one already open
+// fails quietly, or every reload would toast it again
+async function listIgnoredDir(cwd: string, dir: string, shown: boolean): Promise<void> {
     const key = `${cwd}\n${dir}`;
     if (listingDirs.has(key)) {
         return;
@@ -302,6 +304,13 @@ async function listIgnoredDir(cwd: string, dir: string): Promise<void> {
         entries = (await RpcApi.GitListIgnoredDirCommand(TabRpcClient, { cwd, dir })).entries ?? [];
     } catch (e) {
         console.warn("[rail tree] could not list the ignored directory", dir, e);
+        if (shown) {
+            pushToast({
+                title: `Could not open ${dir}`,
+                message: e instanceof Error ? e.message : String(e),
+                level: "warn",
+            });
+        }
         // an unreadable directory opens empty rather than retrying on every render; a refresh keeps what it had
         entries = listedFor(cwd)[dir] ?? [];
     } finally {
@@ -328,5 +337,5 @@ export async function listIgnoredDirs(cwd: string, expanded: readonly string[]):
     const listed = listedFor(cwd);
     const lazy = lazyDirs(railIgnoredEntries(listing.ignored, listed));
     const todo = dirsToList(new Set(expanded), lazy, new Set(Object.keys(listed)));
-    await Promise.all(todo.map((dir) => listIgnoredDir(cwd, dir)));
+    await Promise.all(todo.map((dir) => listIgnoredDir(cwd, dir, true)));
 }
