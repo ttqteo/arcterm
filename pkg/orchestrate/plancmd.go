@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -420,7 +421,12 @@ type tailBuffer struct {
 	blocksFull   bool            // a block line did not fit: later ones are dropped, not interleaved
 	inFailTest   bool            // a --- FAIL block is open: indented lines continue it
 	panicLeft    int             // trace lines a panic block still takes
+	buildHeader  string          // a "# <package>" line, kept once a compiler line follows it
+	inBuildErr   bool            // a build block is open: compiler lines and their indented notes continue it
 }
+
+// goCompilerLine is a line go build prints under a "# <package>" header: "path/file.go:41:9: undefined: x".
+var goCompilerLine = regexp.MustCompile(`\.go:\d+(:\d+)?: `)
 
 func (b *tailBuffer) Write(p []byte) (int, error) {
 	b.total += len(p)
@@ -473,8 +479,21 @@ func (b *tailBuffer) scanLine(line string) {
 		b.keep(line) // go test's per-package summary: which package failed
 	case b.inFailTest && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")):
 		b.keep(line)
+	// a package that does not compile: go test prints its errors under "# <package>", long before the
+	// "FAIL\t<package> [build failed]" summary, so the summary alone named the package and not what broke it
+	case strings.HasPrefix(line, "# "):
+		b.inFailTest, b.inBuildErr, b.buildHeader = false, false, line
+	case (b.buildHeader != "" || b.inBuildErr) && goCompilerLine.MatchString(line):
+		if b.buildHeader != "" {
+			b.keep(b.buildHeader)
+			b.buildHeader = ""
+		}
+		b.inBuildErr = true
+		b.keep(line)
+	case b.inBuildErr && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")):
+		b.keep(line)
 	default:
-		b.inFailTest = false
+		b.inFailTest, b.inBuildErr, b.buildHeader = false, false, ""
 	}
 }
 

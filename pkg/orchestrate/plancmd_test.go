@@ -356,6 +356,39 @@ func TestFailureOutputKeepsTheFailingTestPastTheTail(t *testing.T) {
 	}
 }
 
+// go test prints a package that does not compile as a "# <package>" header and its compiler lines, long before the
+// "FAIL\t<package> [build failed]" summary; only the summary was kept, so the final stage's verify.txt read
+// 'pkg/memhygiene [build failed]' with the error that broke it cut by the tail (run 150ea1e1 round 2)
+func TestFailureOutputKeepsTheCompilerErrorOfABuildFailure(t *testing.T) {
+	b := &tailBuffer{max: MaxPlanOutputLen}
+	writeAll(b, noisyLog(20),
+		"# github.com/wavetermdev/waveterm/pkg/memhygiene\n",
+		"pkg\\memhygiene\\scan.go:41:9: undefined: readNote\n",
+		"pkg\\memhygiene\\scan.go:57:2: too many errors\n",
+		"ok  \tgithub.com/wavetermdev/waveterm/pkg/other\t0.1s\n",
+		noisyLog(300),
+		"FAIL\tgithub.com/wavetermdev/waveterm/pkg/memhygiene [build failed]\n")
+	out := b.failureOutput()
+	for _, want := range []string{
+		"# github.com/wavetermdev/waveterm/pkg/memhygiene",
+		`scan.go:41:9: undefined: readNote`,
+		"FAIL\tgithub.com/wavetermdev/waveterm/pkg/memhygiene [build failed]",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("want %q kept past the tail, got %q", want, out[:min(len(out), 400)])
+		}
+	}
+	if strings.Contains(out[:strings.Index(out, "…")], "pkg/other") {
+		t.Fatalf("a passing package's line after the compiler errors is not part of the block: %q", out[:400])
+	}
+	// a "# " line nothing compiler-shaped follows is not a block
+	b2 := &tailBuffer{max: MaxPlanOutputLen}
+	writeAll(b2, "# running the suite\n", noisyLog(300), "--- FAIL: TestX (0.00s)\n", "FAIL\tgithub.com/x/y\t0.1s\n")
+	if out2 := b2.failureOutput(); strings.Contains(out2, "# running the suite") {
+		t.Fatalf("a lone '# ' line was kept as a block: %q", out2[:200])
+	}
+}
+
 func TestFailureOutputJoinsALineSplitAcrossWrites(t *testing.T) {
 	b := &tailBuffer{max: MaxPlanOutputLen}
 	writeAll(b, "--- FA", "IL: TestSplit (0.00s)\r\n    split_test.go:9: bro", "ken\r\n", noisyLog(300))
