@@ -96,6 +96,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Folding a project in the Agent tree fades everything under it out together, a split included, before the folders below
+  slide up; a split no longer stays on screen for a moment after its project folds. Opening one fades its rows in as the
+  folders below move out of the way.
 - In a narrow Chat, the model, mode and context under the message box no longer draw over the board chip beside them:
   the account under the box gives way first, then the board's name.
 - A board's box no longer drops a lone word onto a line of its own ("đóng băng / không / vượt direct"): its label wraps
