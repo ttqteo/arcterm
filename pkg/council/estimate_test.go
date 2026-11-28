@@ -210,15 +210,50 @@ func TestEstimateRemainingExpertOnlyIgnoresRounds(t *testing.T) {
 }
 
 func TestEstimateFollowup(t *testing.T) {
-	// the message's round check is one call more, whoever answers
-	if got, want := EstimateFollowup(3, nil, false), (CouncilEstimate{Calls: 4, Tokens: 60_000 + roundCheckTokens, Minutes: 1}); got != want {
+	// three seats answer in two batches (the first answerer, then the rest: answersPass), each followed by a round check
+	if got, want := EstimateFollowup(3, nil, false), (CouncilEstimate{Calls: 5, Tokens: 60_000 + 2*roundCheckTokens, Minutes: 1}); got != want {
 		t.Errorf("without tools = %+v, want %+v", got, want)
 	}
-	if got, want := EstimateFollowup(3, nil, true), (CouncilEstimate{Calls: 4, Tokens: 330_000 + roundCheckTokens, Minutes: 2}); got != want {
+	if got, want := EstimateFollowup(3, nil, true), (CouncilEstimate{Calls: 5, Tokens: 330_000 + 2*roundCheckTokens, Minutes: 2}); got != want {
 		t.Errorf("with tools = %+v, want %+v", got, want)
+	}
+	if got, want := EstimateFollowup(1, nil, false), (CouncilEstimate{Calls: 2, Tokens: 20_000 + roundCheckTokens, Minutes: 1}); got != want {
+		t.Errorf("one seat is one batch and one check: %+v, want %+v", got, want)
 	}
 	if got := EstimateFollowup(0, nil, true); got.Calls != 0 || got.Tokens != 0 {
 		t.Errorf("no experts cost nothing, the round check included: %+v", got)
+	}
+}
+
+// TestMessageChecksMatchTheAnswersPass: a message answered by n seats runs as many round checks as answersPass has
+// batches with answers in them: the first answerer's, then the rest's.
+func TestMessageChecksMatchTheAnswersPass(t *testing.T) {
+	for seats, want := range []int64{0, 1, 2, 2, 2} {
+		if got := messageChecks(int64(seats)); got != want {
+			t.Errorf("%d seats: %d checks, want %d", seats, got, want)
+		}
+	}
+}
+
+// an agent seat whose context is unknown (0: a pi chat, or a claude chat with no transcript yet) takes a role expert's
+// price for each turn instead of costing nothing, as EstimateFollowup prices it
+func TestEstimateAgentOfUnknownContextTakesARoleExpertsTurn(t *testing.T) {
+	seats := []CouncilExpert{{Id: "a"}, {Id: "pi", Agent: "tab-2", Harness: "pi"}, {Id: "chair", Coordinator: true}}
+	got := Estimate(seats, 40_000, 3)
+	agent := int64(round1BaseTokens + 2*round2Tokens) // the files are the role experts' to read, not the agent's
+	want := CouncilEstimate{
+		Calls:       2*3 + 2 + 1,
+		Tokens:      (round1BaseTokens + 10_000 + 2*round2Tokens) + agent + 2*roundCheckTokens + synthesisTokens,
+		Minutes:     8,
+		AgentTokens: agent,
+	}
+	if got != want {
+		t.Errorf("Estimate = %+v, want %+v", got, want)
+	}
+	left := EstimateRemaining(&Council{Experts: seats, Rounds: 3, Round: 1})
+	wantLeft := CouncilEstimate{Calls: 2*2 + 2 + 1, Tokens: 2*round2Tokens*2 + 2*roundCheckTokens + synthesisTokens, Minutes: 5, AgentTokens: 2 * round2Tokens}
+	if left != wantLeft {
+		t.Errorf("EstimateRemaining = %+v, want %+v", left, wantLeft)
 	}
 }
 
@@ -237,19 +272,19 @@ func TestEstimateFollowupPricesChatsAtContext(t *testing.T) {
 		want  CouncilEstimate
 	}{
 		{"two role experts and a chat of 182k", 2, []CouncilExpert{chat("tab-1", 182_000)}, false,
-			CouncilEstimate{Calls: 4, Tokens: 2*20_000 + 182_000 + roundCheckTokens, Minutes: 1, AgentTokens: 182_000}},
+			CouncilEstimate{Calls: 5, Tokens: 2*20_000 + 182_000 + 2*roundCheckTokens, Minutes: 1, AgentTokens: 182_000}},
 		{"tools on: the role experts take the tools price, the chat keeps its context", 2, []CouncilExpert{chat("tab-1", 182_000)}, true,
-			CouncilEstimate{Calls: 4, Tokens: 2*110_000 + 182_000 + roundCheckTokens, Minutes: 2, AgentTokens: 182_000}},
-		{"two chats and no role expert: still one round check for the message", 0, []CouncilExpert{chat("tab-1", 100_000), chat("tab-2", 300_000)}, false,
-			CouncilEstimate{Calls: 3, Tokens: 400_000 + roundCheckTokens, Minutes: 1, AgentTokens: 400_000}},
+			CouncilEstimate{Calls: 5, Tokens: 2*110_000 + 182_000 + 2*roundCheckTokens, Minutes: 2, AgentTokens: 182_000}},
+		{"two chats and no role expert: two batches, two round checks", 0, []CouncilExpert{chat("tab-1", 100_000), chat("tab-2", 300_000)}, false,
+			CouncilEstimate{Calls: 4, Tokens: 400_000 + 2*roundCheckTokens, Minutes: 1, AgentTokens: 400_000}},
 		{"a chat of unknown context takes the flat price", 1, []CouncilExpert{chat("tab-1", 0)}, false,
-			CouncilEstimate{Calls: 3, Tokens: 2*20_000 + roundCheckTokens, Minutes: 1, AgentTokens: 20_000}},
+			CouncilEstimate{Calls: 4, Tokens: 2*20_000 + 2*roundCheckTokens, Minutes: 1, AgentTokens: 20_000}},
 		{"a chat of unknown context takes the tools price with tools on", 1, []CouncilExpert{chat("tab-1", 0), chat("tab-2", 50_000)}, true,
-			CouncilEstimate{Calls: 4, Tokens: 110_000 + 110_000 + 50_000 + roundCheckTokens, Minutes: 2, AgentTokens: 110_000 + 50_000}},
+			CouncilEstimate{Calls: 5, Tokens: 110_000 + 110_000 + 50_000 + 2*roundCheckTokens, Minutes: 2, AgentTokens: 110_000 + 50_000}},
 		{"a pi chat with no context is flat too", 0, []CouncilExpert{{Id: "agent-tab-3", Agent: "tab-3", Harness: "pi"}}, false,
 			CouncilEstimate{Calls: 2, Tokens: 20_000 + roundCheckTokens, Minutes: 1, AgentTokens: 20_000}},
 		{"no chats is the role experts alone", 2, nil, false,
-			CouncilEstimate{Calls: 3, Tokens: 40_000 + roundCheckTokens, Minutes: 1}},
+			CouncilEstimate{Calls: 4, Tokens: 40_000 + 2*roundCheckTokens, Minutes: 1}},
 	} {
 		if got := EstimateFollowup(tc.k, tc.chats, tc.tools); got != tc.want {
 			t.Errorf("%s: EstimateFollowup = %+v, want %+v", tc.name, got, tc.want)
@@ -258,7 +293,7 @@ func TestEstimateFollowupPricesChatsAtContext(t *testing.T) {
 }
 
 // TestEstimateRouted: a whole-council message the router takes costs one router call and one seat (the low end) up to
-// two seats (the high end), and the round check on the answers. A role seat takes the flat follow-up price, a chat its
+// two seats (the high end), and a round check on each batch of answers (two seats are two batches). A role seat takes the flat follow-up price, a chat its
 // context, a chat of unknown context the flat price; the low end is the cheapest candidate and the high end the two
 // dearest; with toolsAuto the low end reads no files and the high end does; a seat with a failed call and the
 // coordinator are never priced.
@@ -276,6 +311,7 @@ func TestEstimateRouted(t *testing.T) {
 	chair := CouncilExpert{Id: "chair", Coordinator: true}
 	panel3 := append(roles("ux", "ram", "skeptic"), chair)
 	r := int64(routerTokens + roundCheckTokens) // what every routed message pays besides its seats: the router and the check
+	r2 := r + roundCheckTokens                  // two seats answer in two batches, each with its round check
 
 	for _, tc := range []struct {
 		name      string
@@ -285,37 +321,37 @@ func TestEstimateRouted(t *testing.T) {
 		want      CouncilEstimate
 	}{
 		{"three role seats, files off", &Council{Experts: panel3}, false, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 40_000, Minutes: 1}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 40_000, Minutes: 1}},
 		{"three role seats, files on: both ends at the tools price", &Council{Experts: panel3}, true, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 110_000, TokensMax: r + 220_000, Minutes: 2}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 110_000, TokensMax: r2 + 220_000, Minutes: 2}},
 		{"Auto: the low end reads no files, the high end does", &Council{Experts: panel3}, false, true,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 220_000, Minutes: 2}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 220_000, Minutes: 2}},
 		{"Auto beats the guess the composer sent in tools", &Council{Experts: panel3}, true, true,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 220_000, Minutes: 2}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 220_000, Minutes: 2}},
 		{"a file in the Discussion since the report: both ends at the tools price, Auto or not",
 			&Council{Experts: panel3, Summary: &CouncilSummary{At: 1}, Replies: []CouncilReply{
 				{Id: "r1", Author: YouId, Text: "@paper.pdf", To: []string{"ux"}, Tools: true, Attachments: []string{"paper.pdf"}, Ts: 2},
 			}}, false, true,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 110_000, TokensMax: r + 220_000, Minutes: 2}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 110_000, TokensMax: r2 + 220_000, Minutes: 2}},
 
 		{"a chat of 300k is the dearest at the high end and absent from the low end",
 			&Council{Experts: append(roles("ux", "ram"), chat("tab-1", 300_000), chair)}, false, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 300_000 + 20_000, Minutes: 1, AgentTokens: 300_000}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 300_000 + 20_000, Minutes: 1, AgentTokens: 300_000}},
 		{"with files on a chat keeps its context, and the role seats take the tools price",
 			&Council{Experts: append(roles("ux", "ram"), chat("tab-1", 300_000), chair)}, true, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 110_000, TokensMax: r + 300_000 + 110_000, Minutes: 2, AgentTokens: 300_000}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 110_000, TokensMax: r2 + 300_000 + 110_000, Minutes: 2, AgentTokens: 300_000}},
 		{"a chat cheaper than the role seats is the low end and absent from the high end",
 			&Council{Experts: append(roles("ux", "ram"), chat("tab-1", 50_000), chair)}, true, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 50_000, TokensMax: r + 220_000, Minutes: 2}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 50_000, TokensMax: r2 + 220_000, Minutes: 2}},
 		{"Auto with a chat of 300k: the chat is dear at both ends, the cheapest seat is a role seat at the low end",
 			&Council{Experts: append(roles("ux", "ram"), chat("tab-1", 300_000), chair)}, false, true,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 300_000 + 110_000, Minutes: 2, AgentTokens: 300_000}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 300_000 + 110_000, Minutes: 2, AgentTokens: 300_000}},
 		{"a chat of unknown context takes the flat price, and its share is that price",
 			&Council{Experts: []CouncilExpert{{Id: "ux"}, {Id: "agent-tab-3", Agent: "tab-3", Harness: "pi"}, chair}}, false, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 40_000, Minutes: 1, AgentTokens: 20_000}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 40_000, Minutes: 1, AgentTokens: 20_000}},
 		{"two chats and no role seat",
 			&Council{Experts: []CouncilExpert{chat("tab-1", 100_000), chat("tab-2", 300_000), chair}}, false, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 100_000, TokensMax: r + 400_000, Minutes: 1, AgentTokens: 400_000}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 100_000, TokensMax: r2 + 400_000, Minutes: 1, AgentTokens: 400_000}},
 
 		{"one candidate is one seat at both ends", &Council{Experts: append(roles("ux"), chair)}, false, false,
 			CouncilEstimate{Calls: 3, CallsMax: 3, Tokens: r + 20_000, TokensMax: r + 20_000, Minutes: 1}},
@@ -327,14 +363,14 @@ func TestEstimateRouted(t *testing.T) {
 		{"a seat with a failed call is left out",
 			&Council{Experts: append(roles("ux", "ram"), chat("tab-1", 300_000), chair),
 				Failed: map[string]CouncilFailure{"agent-tab-1": {Round: 1, Error: "gone"}}}, false, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 40_000, Minutes: 1}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 40_000, Minutes: 1}},
 		{"the failures that leave one candidate leave one seat",
 			&Council{Experts: append(roles("ux", "ram", "skeptic"), chair),
 				Failed: map[string]CouncilFailure{"ram": {Round: 1, Error: "x"}, "skeptic": {Round: 2, Error: "y"}}}, false, false,
 			CouncilEstimate{Calls: 3, CallsMax: 3, Tokens: r + 20_000, TokensMax: r + 20_000, Minutes: 1}},
 		{"the coordinator is never priced, whatever it holds",
 			&Council{Experts: append(roles("ux", "ram"), CouncilExpert{Id: "chair", Coordinator: true, Agent: "tab-9", Context: 900_000})}, false, false,
-			CouncilEstimate{Calls: 3, CallsMax: 4, Tokens: r + 20_000, TokensMax: r + 40_000, Minutes: 1}},
+			CouncilEstimate{Calls: 3, CallsMax: 5, Tokens: r + 20_000, TokensMax: r2 + 40_000, Minutes: 1}},
 
 		{"no panel costs nothing", &Council{Experts: []CouncilExpert{chair}}, false, true, CouncilEstimate{}},
 		{"no council experts at all costs nothing", &Council{}, true, false, CouncilEstimate{}},

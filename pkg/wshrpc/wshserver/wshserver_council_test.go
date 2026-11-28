@@ -306,9 +306,9 @@ func TestCouncilEstimateOfASavedCouncil(t *testing.T) {
 		{"remaining skips the expert whose round 1 failed", wshrpc.CommandCouncilEstimateData{Id: "c1"},
 			wshrpc.CouncilEstimateRtnData{Calls: 5, Tokens: 3*45_000 + 18_000 + 80_000, Minutes: 3}},
 		{"a follow-up of two experts", wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, Tokens: 40_000 + 18_000, Minutes: 1}},
+			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 40_000 + 2*18_000, Minutes: 1}},
 		{"a follow-up that reads code", wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2, Tools: true},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, Tokens: 220_000 + 18_000, Minutes: 2}},
+			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 220_000 + 2*18_000, Minutes: 2}},
 	} {
 		got, err := ws.CouncilEstimateCommand(ctx, tc.data)
 		if err != nil {
@@ -347,19 +347,19 @@ func TestCouncilEstimateFollowupWithChats(t *testing.T) {
 	}{
 		{"two role experts and a chat",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2, Agents: []string{agentsTabA}},
-			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 2*20_000 + 95_010 + 18_000, Minutes: 1, AgentTokens: 95_010}},
+			wshrpc.CouncilEstimateRtnData{Calls: 5, Tokens: 2*20_000 + 95_010 + 2*18_000, Minutes: 1, AgentTokens: 95_010}},
 		{"a chat named by a prefix, with the experts reading code",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2, Tools: true, Agents: []string{"bbbb2"}},
-			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 2*110_000 + 40_010 + 18_000, Minutes: 2, AgentTokens: 40_010}},
+			wshrpc.CouncilEstimateRtnData{Calls: 5, Tokens: 2*110_000 + 40_010 + 2*18_000, Minutes: 2, AgentTokens: 40_010}},
 		{"chats alone, a tab named twice sits once",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Agents: []string{agentsTabA, agentsTabB, agentsTabA}},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, Tokens: 95_010 + 40_010 + 18_000, Minutes: 1, AgentTokens: 95_010 + 40_010}},
+			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 95_010 + 40_010 + 2*18_000, Minutes: 1, AgentTokens: 95_010 + 40_010}},
 		{"a pi chat is flat",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 1, Agents: []string{agentsTabC}},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, Tokens: 2*20_000 + 18_000, Minutes: 1, AgentTokens: 20_000}},
-		{"no chats is as it was, and the message's round check",
+			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 2*20_000 + 2*18_000, Minutes: 1, AgentTokens: 20_000}},
+		{"no chats is as it was, and a round check per batch",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, Tokens: 40_000 + 18_000, Minutes: 1}},
+			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 40_000 + 2*18_000, Minutes: 1}},
 	} {
 		got, err := ws.CouncilEstimateCommand(ctx, tc.data)
 		if err != nil {
@@ -377,7 +377,7 @@ func TestCouncilEstimateFollowupWithChats(t *testing.T) {
 
 // TestCouncilEstimateRouted: Routed with an Id prices a whole-council message the router would take, from the saved
 // council's own seats, and sends the range (callsmax, tokensmax) on the wire; the router's call is the 15k of
-// council.routerTokens and the round check on the answers 18k (council.roundCheckTokens). Without Routed the
+// council.routerTokens and the round check on each batch of answers 18k (council.roundCheckTokens; two seats are two batches). Without Routed the
 // old cases answer as they did, with no range.
 func TestCouncilEstimateRouted(t *testing.T) {
 	useCouncilStore(t)
@@ -398,27 +398,27 @@ func TestCouncilEstimateRouted(t *testing.T) {
 		data wshrpc.CommandCouncilEstimateData
 		want wshrpc.CouncilEstimateRtnData
 	}{
-		{"files off: router, one seat and the check to router, two seats and the check",
+		{"files off: router, one seat and its check to router, two seats and their two checks",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Routed: true},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 4, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 40_000, Minutes: 1}},
+			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 5, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 18_000 + 40_000, Minutes: 1}},
 		{"files on",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Routed: true, Tools: true},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 4, Tokens: routerAndCheck + 110_000, TokensMax: routerAndCheck + 220_000, Minutes: 2}},
+			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 5, Tokens: routerAndCheck + 110_000, TokensMax: routerAndCheck + 18_000 + 220_000, Minutes: 2}},
 		{"Auto spans both branches",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Routed: true, ToolsAuto: true},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 4, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 220_000, Minutes: 2}},
+			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 5, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 18_000 + 220_000, Minutes: 2}},
 		{"the council's own chat is priced at its context, and the seat whose call failed is left out",
 			wshrpc.CommandCouncilEstimateData{Id: "c2", Routed: true},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 4, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 300_000 + 20_000, Minutes: 1, AgentTokens: 300_000}},
+			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 5, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 18_000 + 300_000 + 20_000, Minutes: 1, AgentTokens: 300_000}},
 		{"Routed is read before a follow-up count",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Routed: true, Followup: 2},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 4, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 40_000, Minutes: 1}},
+			wshrpc.CouncilEstimateRtnData{Calls: 3, CallsMax: 5, Tokens: routerAndCheck + 20_000, TokensMax: routerAndCheck + 18_000 + 40_000, Minutes: 1}},
 
 		// no Routed: the follow-up and remaining cases answer as before (each with its round check), with no range, and
 		// ToolsAuto changes nothing
 		{"a follow-up of two experts, no range",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2, ToolsAuto: true},
-			wshrpc.CouncilEstimateRtnData{Calls: 3, Tokens: 40_000 + 18_000, Minutes: 1}},
+			wshrpc.CouncilEstimateRtnData{Calls: 4, Tokens: 40_000 + 2*18_000, Minutes: 1}},
 		{"what the council has left, no range",
 			wshrpc.CommandCouncilEstimateData{Id: "c1", ToolsAuto: true},
 			wshrpc.CouncilEstimateRtnData{Calls: 6, Tokens: 4*45_000 + 18_000 + 80_000, Minutes: 3}},
@@ -441,7 +441,7 @@ func TestCouncilEstimateRouted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"callsmax":4`) || !strings.Contains(string(raw), `"tokensmax":73000`) {
+	if !strings.Contains(string(raw), `"callsmax":5`) || !strings.Contains(string(raw), `"tokensmax":91000`) {
 		t.Errorf("the routed estimate on the wire = %s, want callsmax and tokensmax", raw)
 	}
 	got, err = ws.CouncilEstimateCommand(ctx, wshrpc.CommandCouncilEstimateData{Id: "c1", Followup: 2})
