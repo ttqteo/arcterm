@@ -139,7 +139,8 @@ type PairDecided struct {
 
 // PairView is one pair in full: its info, the hold's settings, the conversation and the Decided lists. CanResume says
 // that PairResume would deliver something: the pair is stopped (not by judges-gone) and some member's queue still calls
-// for an answer; a pair read from a file, a synced one included, never says it.
+// for an answer. A pair read from this machine's own folder computes it like a live one (agentpair.Read goes through
+// View); a synced pair never says it, since its agents are on the other machine.
 type PairView struct {
 	PairInfo
 	HoldHeavy bool          `json:"holdheavy"`
