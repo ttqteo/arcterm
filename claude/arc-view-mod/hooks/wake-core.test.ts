@@ -30,6 +30,15 @@ describe("parseWake", () => {
         expect(wake?.events[0].command).toBe("wsh jarvis dag retry t-5");
     });
 
+    // pkg/orchestrate queue.go's merge-conflict wake names two commands; the comma kept it from drawing any
+    it("keeps a command line that names two commands", () => {
+        const wake = parseWake(
+            "wake: merge conflict landing lane ending at task t-3. git status, then wsh jarvis dag status t-3"
+        );
+        expect(wake?.events[0].headline).toBe("merge conflict landing lane ending at task t-3");
+        expect(wake?.events[0].command).toBe("git status, then wsh jarvis dag status t-3");
+    });
+
     it("counts the question line as questions, not as an event", () => {
         const wake = parseWake(
             "wake: review failed for task t-5. wsh jarvis dag status\nwake: 2 questions waiting. wsh jarvis dag asks"

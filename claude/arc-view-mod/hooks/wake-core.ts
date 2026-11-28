@@ -16,7 +16,9 @@ const WAKE_PREFIX = "wake: ";
 const CAVEATS_HEADER = "Unverified:";
 const RECAPS_HEADER = "Since your last wake:";
 
-const TRAILING_COMMAND = /^(.*)\. ((?:wsh|git) [\w -]+)$/;
+// the commas let a line that names two commands through: the merge-conflict wake ends on "git status, then wsh jarvis dag
+// status t-3" (pkg/orchestrate queue.go)
+const TRAILING_COMMAND = /^(.*)\. ((?:wsh|git) [\w ,-]+)$/;
 const QUESTIONS = /^(\d+) questions? waiting$/;
 
 // the wake that tells a lead its run's approvals switched (pkg/jarvis AutonomousOnWake, AutonomousOffWake)
