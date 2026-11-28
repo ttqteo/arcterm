@@ -213,3 +213,28 @@ func TestABaseCheckThatExitedNonZeroStillFails(t *testing.T) {
 		t.Fatalf("the lead is told the base fails, got %q", lead.sends)
 	}
 }
+
+// the base Check runs once, before any task; a task that merges a fix changes nothing the engine knows, so every later
+// brief still said the Check fails on the base and each worker spent effort failing to reproduce it (run 205ba859)
+func TestTheBaseFailureNoteNamesTheTasksMergedSince(t *testing.T) {
+	g := &waveobj.TaskGroup{
+		Check:     "npm run typecheck",
+		BaseCheck: &waveobj.BaseCheck{State: BaseCheckState_Failed, Detail: "exit 2"},
+		Tasks: []waveobj.TaskNode{
+			{ID: "t-1", State: TaskState_Done},
+			{ID: "t-2", State: TaskState_Running},
+			{ID: "t-3", State: TaskState_Verifying},
+		},
+	}
+	p := workerContract(g, &g.Tasks[1], "claude", "")
+	if !strings.Contains(p, "already fails on the base, before any task (exit 2)") {
+		t.Fatalf("want the base failure named, got %q", p)
+	}
+	if !strings.Contains(p, "t-1 and t-3 have merged since") || !strings.Contains(p, "if it passes now, one of them fixed it") {
+		t.Fatalf("want the tasks merged since named, got %q", p)
+	}
+	g.Tasks[0].State, g.Tasks[2].State = TaskState_Pending, TaskState_Pending
+	if p := workerContract(g, &g.Tasks[1], "claude", ""); strings.Contains(p, "merged since") {
+		t.Fatalf("with nothing merged, the note names no task: %q", p)
+	}
+}

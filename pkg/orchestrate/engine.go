@@ -1112,6 +1112,19 @@ func WorkerReportPath(dagOID, taskID string) string {
 	return filepath.ToSlash(filepath.Join(os.TempDir(), "arc-reports", dagOID, taskID+".md"))
 }
 
+// mergedTaskIDs are the dag's tasks whose commit has merged into the landing tree (done, or verifying after it), in
+// plan order.
+func mergedTaskIDs(g *waveobj.TaskGroup) []string {
+	var ids []string
+	for _, t := range g.Tasks {
+		switch t.State {
+		case TaskState_Done, TaskState_Verifying, TaskState_VerifyFailed:
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}
+
 // workerContract opens every dag worker's prompt (spec §4). The plan is approved, so the worker neither
 // re-plans nor guesses a consequential decision: it asks, and the lead or the human answers. It owns its
 // task's tests, and it names the plan so a compacted worker can re-read its task. tree is the worker's own
@@ -1139,6 +1152,15 @@ func workerContract(g *waveobj.TaskGroup, task *waveobj.TaskNode, runtime, tree 
 	b.WriteString(" When your task says to watch a test fail first, run it before you write the code it tests: a compile error against today's code counts as that failure.")
 	if baseCheckFailed(g) {
 		fmt.Fprintf(&b, " `%s` already fails on the base, before any task (%s): don't fix those failures or count them as yours, and name them under Found not fixed in your report.", g.Check, g.BaseCheck.Detail)
+		// the base Check ran once, before any task; a merged task may have fixed it since, which the engine never
+		// learns (merges run Verify), so every later worker chased a failure that was gone (run 205ba859)
+		if merged := mergedTaskIDs(g); len(merged) > 0 {
+			verb := "have"
+			if len(merged) == 1 {
+				verb = "has"
+			}
+			fmt.Fprintf(&b, " %s %s merged since: if it passes now, one of them fixed it, so there is nothing to name; don't spend effort reproducing it.", joinAnd(merged), verb)
+		}
 	}
 	if g.Verify != "" {
 		// the brief wins over a plan whose task steps name whole-package runs (run 6c7652be spent most worker time on them)
