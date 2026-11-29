@@ -303,7 +303,13 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 	if reason != "" {
 		return heldLand(reason)
 	}
-	carried, reason, dirty := clearEditedCopies(ctx, project, branch, unionMergePaths(ctx, project, run.BaseBranch))
+	// the edited copies and the carried edits are named from the repo root, which a subfolder project is not
+	top, _, err := repoTop(ctx, project)
+	if err != nil {
+		putBackDrafts(drafts)
+		return heldLand("finding the checkout's repo root: " + err.Error())
+	}
+	carried, reason, dirty := clearEditedCopies(ctx, top, branch, unionMergePaths(ctx, project, run.BaseBranch))
 	if reason != "" {
 		putBackDrafts(drafts)
 		return &waveobj.RunLand{State: LandState_Held, Reason: reason, Dirty: dirty}
@@ -313,7 +319,7 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 		putBackDrafts(drafts)
 		return heldLand("reading the checkout's head: " + err.Error())
 	}
-	aside, err := setAsideEdits(ctx, project, run.ID, carried)
+	aside, err := setAsideEdits(ctx, top, run.ID, carried)
 	if err != nil {
 		putBackDrafts(drafts)
 		return heldLand("setting aside the checkout's edits to " + carriedPaths(carried) + ": " + err.Error())
@@ -321,7 +327,7 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 	title := landTitle(run, g, branchSubjects(ctx, project, pre, branch))
 	if _, err := git(ctx, project, "merge", "--no-ff", "-m", title, "-m", "Arc-Run: "+run.ID, branch); err != nil {
 		reason := mergeRefusal(ctx, project, run.BaseBranch, err)
-		restoreEdits(carried, project, aside)
+		restoreEdits(carried, top, aside)
 		putBackDrafts(drafts)
 		return heldLand(reason)
 	}
@@ -335,7 +341,7 @@ func landRun(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force 
 	if draftNote != "" {
 		land.Notes = append(land.Notes, draftNote)
 	}
-	land.Notes = append(land.Notes, putBackEdits(ctx, project, pre, aside, carried)...)
+	land.Notes = append(land.Notes, putBackEdits(ctx, top, pre, aside, carried)...)
 	if checkNote != "" {
 		land.Notes = append(land.Notes, checkNote)
 	}
@@ -485,7 +491,12 @@ func checkoutHold(ctx context.Context, run *waveobj.Run) (reason string, dirty b
 	if !clean {
 		return "the checkout has staged changes", true
 	}
-	overlap, _, _, err := unstagedOverlap(ctx, project, branch, unionMergePaths(ctx, project, run.BaseBranch))
+	// git names the run's changes from the repo root, which a project in a subfolder of its repo is not
+	top, _, err := repoTop(ctx, project)
+	if err != nil {
+		return "finding the checkout's repo root: " + err.Error(), false
+	}
+	overlap, _, _, err := unstagedOverlap(ctx, top, branch, unionMergePaths(ctx, project, run.BaseBranch))
 	if err != nil {
 		return err.Error(), false
 	}
@@ -507,7 +518,8 @@ func checkoutHold(ctx context.Context, run *waveobj.Run) (reason string, dirty b
 // that is already the branch's version is a copy, not an overlap: a generated file every build rewrites (the
 // embedded claude-mod), synced from a source the run committed, held run ee18a780 with nobody's work at stake. An
 // edit to a file union lists (.arc/union-merge) that goes on top of the run's version is carried, not an overlap:
-// another session's line in CHANGELOG.md or docs/open-issues.md held lands that appended lines there too.
+// another session's line in CHANGELOG.md or docs/open-issues.md held lands that appended lines there too. project is
+// the repo's root: git lists the paths from there, and they are joined onto it and handed to git run in it.
 func unstagedOverlap(ctx context.Context, project, branch string, union []string) (overlap, copies []string, carried []*carriedEdit, err error) {
 	edited, err := git(ctx, project, "diff", "--name-only", "--no-renames", "-z")
 	if err != nil {

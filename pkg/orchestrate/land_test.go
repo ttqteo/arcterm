@@ -702,6 +702,52 @@ func TestLandUntrackedCopyInASubfolderProject(t *testing.T) {
 	})
 }
 
+// a project in a subfolder of its repo with an unstaged edit to a tracked file the run changes: git names the file from
+// the repo root, which the overlap check joined onto the project and ran git from, so an edit that is the branch's
+// version was read as an overlap and held the land
+func TestLandEditedCopyInASubfolderProject(t *testing.T) {
+	subfolderEdit := func(t *testing.T, edit string) (*mergeFixture, string) {
+		t.Helper()
+		f, tree := landFixture(t)
+		writeFile(t, filepath.Join(f.project, "sub", "lib.txt"), "v1\n")
+		gitCmd(t, f.project, "add", ".")
+		gitCmd(t, f.project, "commit", "-m", "add sub/lib.txt")
+		gitCmd(t, tree, "merge", "--no-edit", "main")
+		commitOnBranch(t, tree, "sub/lib.txt", "v2\n")
+		f.setFinal(t, &waveobj.FinalStage{State: FinalState_Passed, Round: 1, Commit: gitCmd(t, tree, "rev-parse", "HEAD")})
+		sub := filepath.Join(f.project, "sub")
+		writeFile(t, filepath.Join(sub, "lib.txt"), edit)
+		if err := wstore.UpdateRun(f.ctx, f.channel, f.ownerID, func(r *waveobj.Run) error {
+			r.ProjectPath = sub
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return f, sub
+	}
+	t.Run("an edit that is the branch's version is cleared and the land merges", func(t *testing.T) {
+		f, sub := subfolderEdit(t, "v2\n")
+
+		if land := f.landRun(t, false); land.State != LandState_Landed {
+			t.Fatalf("land = %+v, want landed", land)
+		}
+		// git checks the merged file out with the checkout's line endings
+		if got := readFile(t, filepath.Join(sub, "lib.txt")); strings.TrimSpace(got) != "v2" {
+			t.Fatalf("lib.txt = %q after the land, want the run's v2", got)
+		}
+	})
+	t.Run("an edit of its own holds the land and is kept", func(t *testing.T) {
+		f, sub := subfolderEdit(t, "the human's v3\n")
+
+		if land := f.landRun(t, false); land.State != LandState_Held || !strings.Contains(land.Reason, "sub/lib.txt") {
+			t.Fatalf("land = %+v, want held on sub/lib.txt", land)
+		}
+		if got := readFile(t, filepath.Join(sub, "lib.txt")); got != "the human's v3\n" {
+			t.Fatalf("lib.txt = %q, want the human's edit intact", got)
+		}
+	})
+}
+
 func TestLandForceLandsAFailedOutcome(t *testing.T) {
 	f, _ := landFixture(t)
 	f.setFinal(t, &waveobj.FinalStage{State: FinalState_Failed, Round: 2, Detail: "Check failed"})
