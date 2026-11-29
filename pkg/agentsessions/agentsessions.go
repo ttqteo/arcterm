@@ -24,6 +24,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentobserve"
 	"github.com/wavetermdev/waveterm/pkg/pisession"
 	"github.com/wavetermdev/waveterm/pkg/sessionarchive"
+	"github.com/wavetermdev/waveterm/pkg/util/memutil"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
@@ -1475,6 +1476,8 @@ func scanSessionCached(c candidate) (*SessionInfo, sessionEvents) {
 
 // parseWorkers bounds how many candidates are parsed at once. A cold scan (the first after wavesrv starts) parses a
 // few hundred MB of JSON, which is CPU-bound; each worker holds a whole transcript, up to tens of MB, while it does.
+// It is the ceiling: parseBatch starts only as many as the memory available at that moment holds (memutil.Workers),
+// since eight at once pushed a cold scan to 1.3 GB of heap and into swap on an 8 GB Mac.
 var parseWorkers = min(runtime.GOMAXPROCS(0), 8)
 
 // parseCandidates derives sessions from candidates in mtime order until limit sessions are found
@@ -1512,12 +1515,13 @@ type parsed struct {
 	se   sessionEvents
 }
 
-// parseBatch derives every candidate in batch on up to parseWorkers goroutines, its results in batch order.
+// parseBatch derives every candidate in batch on up to parseWorkers goroutines (fewer when memory is short), its
+// results in batch order.
 func parseBatch(batch []candidate) []parsed {
 	results := make([]parsed, len(batch))
 	idx := make(chan int)
 	var wg sync.WaitGroup
-	for range min(parseWorkers, len(batch)) {
+	for range min(memutil.Workers(parseWorkers), len(batch)) {
 		wg.Go(func() {
 			for i := range idx {
 				results[i].info, results[i].se = scanSessionCached(batch[i])

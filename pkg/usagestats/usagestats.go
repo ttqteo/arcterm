@@ -23,6 +23,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentobserve"
 	"github.com/wavetermdev/waveterm/pkg/pisession"
 	"github.com/wavetermdev/waveterm/pkg/sessionarchive"
+	"github.com/wavetermdev/waveterm/pkg/util/memutil"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
@@ -589,10 +590,11 @@ func parseEachFile(files []scanFile) []fileParse {
 	return parseEachFileWith(files, 0)
 }
 
-// parseEachFileWith is parseEachFile on at most workers files at once (<= 0: one per core).
+// parseEachFileWith is parseEachFile on at most workers files at once (<= 0: one per core, fewer when memory is short).
 func parseEachFileWith(files []scanFile, workers int) []fileParse {
 	if workers <= 0 {
-		workers = runtime.NumCPU()
+		// one per core, cut to what the memory available right now holds: each worker holds a whole transcript
+		workers = memutil.Workers(runtime.NumCPU())
 	}
 	if workers < 1 {
 		workers = 1
