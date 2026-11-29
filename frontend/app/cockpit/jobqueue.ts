@@ -135,9 +135,29 @@ export function bypassOnly(d: JobQueueData, now: number): boolean {
     return d.jobs.length === 0 && pauseLeft(d, now) == null && recentBypass(d, now);
 }
 
-/** The chip's text: while a pause is on, the time it has left (and what runs), so a paused queue is never forgotten;
- * else chipLabel, or, with the queue empty, "2 ran unqueued" for a while after commands ran without a slot. */
+/** Whether the queue is held (jobs:hold, Clean Slate): nothing queued starts until Release; running jobs finish. */
+export function queueHeld(d: JobQueueData | null): boolean {
+    return d?.held === true;
+}
+
+/** The chip's text while the queue is held: what still waits, else what still runs, else the bare word, so a held
+ * queue is never forgotten even with nothing in it. */
+function heldLabel(d: JobQueueData): string {
+    const running = runningCount(d);
+    const queued = d.jobs.length - running;
+    if (queued > 0) {
+        return `held · ${queued} queued`;
+    }
+    return running > 0 ? `held · ${running} running` : "held";
+}
+
+/** The chip's text: while the queue is held, that (heldLabel); while a pause is on, the time it has left (and what
+ * runs), so a paused queue is never forgotten; else chipLabel, or, with the queue empty, "2 ran unqueued" for a while
+ * after commands ran without a slot. */
 export function chipText(d: JobQueueData, now: number): string | null {
+    if (queueHeld(d)) {
+        return heldLabel(d);
+    }
     const left = pauseLeft(d, now);
     // a Protect job holds whatever the pause says
     if (left == null || protectedJob(d) != null) {
@@ -147,8 +167,11 @@ export function chipText(d: JobQueueData, now: number): string | null {
     return running > 0 ? `paused ${formatLeft(left)} · ${running} running` : `paused ${formatLeft(left)}`;
 }
 
-/** The chip's tooltip: the pause while one is on, else queueTitle. */
+/** The chip's tooltip: the hold while the queue is held, the pause while one is on, else queueTitle. */
 export function chipTitle(d: JobQueueData, now: number): string {
+    if (queueHeld(d)) {
+        return "Heavy jobs: queue held, nothing queued starts until you release it (Release in the popover); running jobs finish";
+    }
     const left = pauseLeft(d, now);
     if (left == null || protectedJob(d) != null) {
         return bypassOnly(d, now)
@@ -167,6 +190,11 @@ export const PAUSE_CHOICES: readonly { label: string; ms: number }[] = [
 /** The settings a Pause writes: the queue off for `ms` from `now`; null (Resume) ends the pause. */
 export function pausePatch(ms: number | null, now: number): SettingsType {
     return { "jobs:pauseuntil": ms == null ? 0 : now + ms };
+}
+
+/** The settings Release writes: the hold off. false rather than a missing key, which a settings merge would keep. */
+export function releasePatch(): SettingsType {
+    return { "jobs:hold": false };
 }
 
 /** Whether a queued job has waited past LONG_WAIT_MS at `now` (Unix ms). A running job has stopped waiting. */

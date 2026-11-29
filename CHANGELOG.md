@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- `wsh jobs hold` holds the heavy-job queue: nothing waiting starts, jobs already running finish, and Run now still
+  starts one. The Jobs chip says "held", and Release in the Jobs popover (or `wsh jobs release`) lets the queue go.
+  The hold stays through a restart.
 - In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
   as in the pair's own conversation, so you can jump to them.
 - Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one

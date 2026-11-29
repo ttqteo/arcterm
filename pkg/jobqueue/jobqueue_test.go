@@ -679,3 +679,89 @@ func TestNoteBypassReportedLateKeepsTheLatest(t *testing.T) {
 		t.Fatalf("latest = %+v", s.LastBypass)
 	}
 }
+
+// jobs:hold (Clean Slate): a running job keeps its slot, nothing queued starts whatever the mode, a pause, Protect or
+// NoCPU say, the head says why, and a release starts them
+func TestHoldStartsNothingQueuedUntilReleased(t *testing.T) {
+	var held atomic.Bool
+	q := New(Config{
+		Mode:        func() string { return ModeOff },
+		PausedUntil: func() time.Time { return time.Now().Add(time.Hour) },
+		Held:        held.Load,
+		Available:   func(context.Context) (uint64, error) { return 64 * gb, nil },
+	})
+	ctx := context.Background()
+	running, err := q.Acquire(ctx, Request{Name: "a", Bytes: gb}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.Store(true)
+	q.evaluate(ctx)
+	if !q.Snapshot().Held {
+		t.Fatal("the snapshot must say the queue is held")
+	}
+	if q.off() {
+		t.Fatal("a held queue is not off: the engine's worker gate must not read it as 'start at once'")
+	}
+	got := make(chan string, 3)
+	reasons := make(chan string, 8)
+	for _, req := range []Request{
+		{Name: "b", Bytes: gb},
+		{Name: "c", Bytes: gb, NoCPU: true},
+		{Name: "d", Bytes: gb, Protect: true},
+	} {
+		go func() {
+			s, err := q.Acquire(ctx, req, func(w Wait) { reasons <- w.Reason })
+			if err == nil {
+				got <- req.Name
+				s.Release()
+			}
+		}()
+	}
+	waitFor(t, func() bool { return len(q.Snapshot().Jobs) == 4 })
+	select {
+	case name := <-got:
+		t.Fatalf("%s started while the queue was held", name)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if r := <-reasons; r != ReasonHeld {
+		t.Fatalf("a held job waits with %q, want %q", r, ReasonHeld)
+	}
+	if s := q.Snapshot(); !s.Jobs[0].Running || s.Jobs[0].Name != "a" {
+		t.Fatalf("the job running before the hold must keep running, got %+v", s.Jobs[0])
+	}
+	held.Store(false)
+	running.Release()
+	for range 3 {
+		select {
+		case <-got:
+		case <-time.After(2 * time.Second):
+			t.Fatal("a held job never started after the release")
+		}
+	}
+}
+
+func TestHoldLetsRunNowThrough(t *testing.T) {
+	q := New(Config{
+		Held:      func() bool { return true },
+		Available: func(context.Context) (uint64, error) { return 64 * gb, nil },
+	})
+	ctx := context.Background()
+	got := make(chan *Slot, 1)
+	go func() { s, _ := q.Acquire(ctx, Request{Name: "a", Bytes: gb}, nil); got <- s }()
+	waitFor(t, func() bool { return len(q.Snapshot().Jobs) == 1 })
+	select {
+	case <-got:
+		t.Fatal("a started while the queue was held")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if !q.RunNow(q.Snapshot().Jobs[0].Id) {
+		t.Fatal("RunNow refused a queued job")
+	}
+	select {
+	case s := <-got:
+		s.Release()
+	case <-time.After(time.Second):
+		t.Fatal("Run now did not start a job on a held queue")
+	}
+}

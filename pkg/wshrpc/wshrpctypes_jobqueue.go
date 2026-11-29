@@ -106,10 +106,12 @@ type JobQueueJob struct {
 }
 
 type JobQueueData struct {
-	Slots       int           `json:"slots"`
-	Mode        string        `json:"mode"`                  // jobqueue.ModeAuto, ModeSlots or ModeOff
-	PausedUntil int64         `json:"pauseduntil,omitempty"` // Unix ms while a pause is on: every job starts at once
-	Jobs        []JobQueueJob `json:"jobs"`
+	Slots       int    `json:"slots"`
+	Mode        string `json:"mode"`                  // jobqueue.ModeAuto, ModeSlots or ModeOff
+	PausedUntil int64  `json:"pauseduntil,omitempty"` // Unix ms while a pause is on: every job starts at once
+	// Held is jobs:hold: nothing queued starts until it is released (Run now still starts one); it wins over a pause
+	Held bool          `json:"held,omitempty"`
+	Jobs []JobQueueJob `json:"jobs"`
 	// Bypassed counts the agent commands that ran without a slot since wavesrv started (the queue answered after
 	// their `wsh jobslot` stopped waiting); LastBypass is the latest
 	Bypassed   int             `json:"bypassed,omitempty"`

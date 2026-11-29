@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **A held job queue.** After a build, run `wsh jobs hold` in an agent's terminal: the Jobs chip should
+  read "held" with a hand icon even with nothing queued. Start a heavy command (`task check:ts`) in an agent: it waits,
+  its row saying "the queue is held: Release in the Jobs popover", and the chip "held · 1 queued" without turning to
+  the warning colour. Open the popover: a "Held" strip with Release in place of Pause 1h / 4h; Run now on the row
+  starts it. Release: the strip goes back to Pause (it swaps at once, like Pause/Resume) and queued jobs start. Restart
+  arcterm while held: still held. Not watched live; the chip and strip swaps are untraced.
 - [ ] (arcterm) **Close several runs at once.** Start two quick runs from one agent (`wsh runs start`) and let them
   finish. In the Agent tree, Ctrl+click both runs' agent rows and a plain agent, right-click: "Close 2 runs and 1 agent"
   closes at once, the rows leave the tree with their usual exit (no snap, no gap left behind), a "Closed 2 runs and 1
