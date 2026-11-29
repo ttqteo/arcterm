@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -487,4 +488,30 @@ func TestLockClaudeConfigReleases(t *testing.T) {
 		t.Fatalf("relock failed: %v", err)
 	}
 	unlock2()
+}
+
+// a worktree reached through a symlinked path (a Mac repo under a linked folder): its admin dir's gitdir names the
+// real path, which Claude Code resolves before it compares, so the worktree still keys by its main checkout
+func TestMainCheckoutOfAWorktreeReachedThroughASymlink(t *testing.T) {
+	repo := newTrustRepo(t)
+	real := realTempDir(t)
+	wt := filepath.Join(real, "wt")
+	trustGit(t, repo, "worktree", "add", "-b", "wave/linked", wt)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		// Windows needs a privilege for a symlink; a junction, which needs none, is the same redirect
+		if runtime.GOOS != "windows" {
+			t.Skipf("cannot make a symlink here: %v", err)
+		}
+		if out, jerr := exec.Command("cmd", "/c", "mklink", "/J", link, real).CombinedOutput(); jerr != nil {
+			t.Skipf("cannot make a symlink or a junction here: %v, %v %s", err, jerr, out)
+		}
+		// Go 1.23+ (winsymlink) no longer resolves a junction in EvalSymlinks, so it is no stand-in there
+		if r, rerr := filepath.EvalSymlinks(link); rerr != nil || strings.EqualFold(r, link) {
+			t.Skipf("no symlink privilege, and this Go does not resolve junctions: %v", err)
+		}
+	}
+	if got := MainCheckout(filepath.Join(link, "wt")); normalizeClaudePath(got) != normalizeClaudePath(repo) {
+		t.Errorf("MainCheckout through the link = %q, want %q", got, repo)
+	}
 }

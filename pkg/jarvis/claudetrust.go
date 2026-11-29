@@ -143,13 +143,25 @@ func claudeCanonicalRoot(root string) string {
 		return root
 	}
 	back, ok := resolveRelativeTo(gitDir, filepath.Join(gitDir, "gitdir"))
-	if !ok || !strings.EqualFold(back, filepath.Join(root, ".git")) {
+	if !ok || !samePath(back, filepath.Join(root, ".git")) {
 		return root
 	}
 	if filepath.Base(commonDir) != ".git" {
 		return commonDir
 	}
 	return filepath.Dir(commonDir)
+}
+
+// samePath compares two paths as Claude Code compares a worktree's gitdir back-reference with its `.git`: as written,
+// then with their symlinks resolved. git writes the real path into gitdir, so a worktree reached through a linked
+// folder (a Mac repo under a symlink) matches only once both are resolved.
+func samePath(a, b string) bool {
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && strings.EqualFold(ra, rb)
 }
 
 // readGitDirPointer reads a linked worktree's `.git` file and returns the admin dir it points at.
