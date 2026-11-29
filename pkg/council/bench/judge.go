@@ -100,7 +100,7 @@ func Judge(ctx context.Context, c Case, report *council.Council) (Verdict, error
 	if report == nil || report.Summary == nil {
 		return Verdict{}, errors.New("the council has no summary to judge")
 	}
-	reply, tokens, err := askJudge(ctx, judgePrompt(c, report))
+	reply, tokens, err := askJudge(ctx, c, judgePrompt(c, report))
 	if err != nil {
 		return Verdict{Tokens: tokens}, err
 	}
@@ -118,7 +118,7 @@ func JudgeDesign(ctx context.Context, c Case, items []council.CouncilDirection) 
 	if len(items) == 0 {
 		return Verdict{}, errors.New("the design has no items to judge")
 	}
-	reply, tokens, err := askJudge(ctx, buildJudgePrompt(c, wholeList(items)))
+	reply, tokens, err := askJudge(ctx, c, buildJudgePrompt(c, wholeList(items)))
 	if err != nil {
 		return Verdict{Tokens: tokens}, err
 	}
@@ -133,12 +133,27 @@ func wholeList(items []council.CouncilDirection) judgeInput {
 	return judgeInput{cut: fmt.Sprintf("judge all %d items", len(items)), items: items}
 }
 
-// askJudge is the one call to the judge model: no tools, and a folder of nobody's, so the judge reads the prompt and
-// nothing of the project. It returns the reply and what the call consumed, which is known whether or not it succeeded.
-func askJudge(ctx context.Context, prompt string) (string, int64, error) {
+// judgeReadTools are the tools a judge gets in a case's code: reading only.
+var judgeReadTools = []string{"Read", "Grep", "Glob"}
+
+// judgeReadNote tells a judge with the case's code at hand to check an item there before calling it wrong. With no
+// tools it could check nothing, and called no item wrong in any 0b run, so `wrong` measured nothing.
+const judgeReadNote = "\nThe code the report is about is your working folder, as it stood when the report was written. Read it " +
+	"(Read, Grep, Glob; never change it) to check an item's claim before you call an item wrong: `wrong` is a claim the " +
+	"code contradicts, not one you could not confirm.\n"
+
+// askJudge is the one call to the judge model. With the case's code on disk (Project) it runs there with read tools
+// and is told to check a claim before calling it wrong; otherwise it has no tools and a folder of nobody's, so it reads
+// the prompt alone. It returns the reply and what the call consumed, which is known whether or not it succeeded.
+func askJudge(ctx context.Context, c Case, prompt string) (string, int64, error) {
 	callCtx, cancel := context.WithTimeout(ctx, judgeTimeout)
 	defer cancel()
-	reply, usage, err := runClaude(callCtx, os.TempDir(), prompt, consult.CallOpts{Model: judgeModel}, nil)
+	cwd, opts := os.TempDir(), consult.CallOpts{Model: judgeModel}
+	if st, err := os.Stat(c.Project); c.Project != "" && err == nil && st.IsDir() {
+		cwd, opts.Tools = c.Project, judgeReadTools
+		prompt += judgeReadNote
+	}
+	reply, usage, err := runClaude(callCtx, cwd, prompt, opts, nil)
 	tokens := int64(usage.TotalTokens)
 	if err != nil {
 		return "", tokens, fmt.Errorf("the judge's call failed: %w", err)
