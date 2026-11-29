@@ -24,6 +24,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Agent tree after its imports were reordered (fa0612709).** Format-only, typecheck clean; open the
+  Agent surface and check the tree draws as before (agents, runs, boards, services rows), since an import reorder can
+  change module side-effect order. Not opened live.
 - [ ] (arcterm) **A held job queue.** After a build, run `wsh jobs hold` in an agent's terminal: the Jobs chip should
   read "held" with a hand icon even with nothing queued. Start a heavy command (`task check:ts`) in an agent: it waits,
   its row saying "the queue is held: Release in the Jobs popover", and the chip "held · 1 queued" without turning to
