@@ -143,6 +143,53 @@ func (ws *WshServer) CleanSlateGetCommand(ctx context.Context) (*wshrpc.CleanSla
 	return cleanslate.Load()
 }
 
+func (ws *WshServer) CleanSlatePreviewCommand(ctx context.Context, data wshrpc.CommandCleanSlateStopData) (*wshrpc.CleanSlatePreviewData, error) {
+	out := cleanSlatePreview(ctx, data.CallerORef)
+	if rec, err := cleanSlateLoad(); err == nil && rec != nil {
+		out.InForce = true
+	}
+	return out, nil
+}
+
+// cleanSlatePreview counts what a stop would stop now, without stopping anything: the runs it would pause (or keep
+// paused for the person), and the agents outside a run cleanSlatePick would put to sleep. An agent working for a run is
+// left out: the run's pause ends it. A list that cannot be read counts as nothing; the stop reports it.
+func cleanSlatePreview(ctx context.Context, callerORef string) *wshrpc.CleanSlatePreviewData {
+	out := &wshrpc.CleanSlatePreviewData{}
+	if runs, err := cleanSlateLiveRuns(ctx); err == nil {
+		for _, r := range runs {
+			if r == nil || !runqueue.TopLevel(r) {
+				continue
+			}
+			if r.Status != jarvis.RunStatus_Paused || (r.Pause != nil && r.Pause.By != runpause.By_Manual) {
+				out.Runs++
+			}
+		}
+	}
+	rows, err := cleanSlateRoster(ctx)
+	if err != nil {
+		return out
+	}
+	callerBlock := callerBlockOf(callerORef)
+	for i := range rows {
+		row := &rows[i]
+		if row.RunId != "" {
+			continue
+		}
+		if pick, _ := cleanSlatePick(ctx, row, callerBlock); pick != pickSleep {
+			continue
+		}
+		out.Agents++
+		switch {
+		case awaitsPerson(row):
+			out.Asking++
+		case row.State == wshrpc.AgentsState_Working || row.status.State == baseds.AgentState_Working:
+			out.Working++
+		}
+	}
+	return out
+}
+
 // cleanSlateStop stops everything and says what it did. It never gives up part way: each run or agent that cannot be
 // stopped is reported in Failed and the rest go on.
 func cleanSlateStop(ctx context.Context, callerORef string, now time.Time) wshrpc.CleanSlateData {
@@ -242,31 +289,19 @@ func cleanSlateAgents(ctx context.Context, out *wshrpc.CleanSlateData, trees tre
 		out.Failed = append(out.Failed, wshrpc.CleanSlateItem{Kind: "agent", Name: "the agents", Reason: "listing them: " + err.Error()})
 		return
 	}
-	callerBlock, _ := strings.CutPrefix(callerORef, waveobj.OType_Block+":")
-	if callerBlock == callerORef {
-		callerBlock = "" // not a block's oref
-	}
+	callerBlock := callerBlockOf(callerORef)
 	var toSleep []*agentRow
 	interrupted := map[string]bool{}
 	for i := range rows {
 		row := &rows[i]
-		fail := func(reason string) {
+		switch pick, reason := cleanSlatePick(ctx, row, callerBlock); pick {
+		case pickSkip:
+			continue
+		case pickCaller:
+			out.Left = append(out.Left, wshrpc.CleanSlateItem{Kind: "agent", Id: row.TabId, Name: row.Name, Reason: reason})
+			continue
+		case pickFail:
 			out.Failed = append(out.Failed, wshrpc.CleanSlateItem{Kind: "agent", Id: row.TabId, Name: row.Name, Reason: reason})
-		}
-		switch {
-		case row.State == wshrpc.AgentsState_Sleeping:
-			continue
-		case callerBlock != "" && row.blockId == callerBlock:
-			out.Left = append(out.Left, wshrpc.CleanSlateItem{Kind: "agent", Id: row.TabId, Name: row.Name, Reason: "it asked for the Clean Slate"})
-			continue
-		case cleanSlateIsService(ctx, row.blockId):
-			continue // a service's block: services keep running, and the report lists them
-		case row.RunId != "":
-			// the runs were paused first, which ended their agents: one still here works for a run that is not active
-			fail(fmt.Sprintf("works for run %s, which the engine owns", row.RunId))
-			continue
-		case !agentsleep.Harnesses[row.Harness]:
-			fail(fmt.Sprintf("runs %s, which cannot resume a conversation, so it cannot sleep", row.Harness))
 			continue
 		}
 		if !awaitsPerson(row) && (row.State == wshrpc.AgentsState_Working || row.status.State == baseds.AgentState_Working) {
@@ -301,6 +336,43 @@ func cleanSlateAgents(ctx context.Context, out *wshrpc.CleanSlateData, trees tre
 		}
 		trees.add(dir, row.Name)
 	}
+}
+
+// callerBlockOf is the block id in a block oref, "" for anything else.
+func callerBlockOf(oref string) string {
+	id, ok := strings.CutPrefix(oref, waveobj.OType_Block+":")
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+// What a Clean Slate does with one roster row: sleep it, leave it out without a word, keep it awake as the caller, or
+// report it as one it cannot stop.
+const (
+	pickSleep = iota
+	pickSkip
+	pickCaller
+	pickFail
+)
+
+// cleanSlatePick is what a Clean Slate does with row, and the reason it reports for the caller and a failure. The stop
+// and its preview (the confirm's counts) both decide through it, so the confirm counts what the stop will do.
+func cleanSlatePick(ctx context.Context, row *agentRow, callerBlock string) (int, string) {
+	switch {
+	case row.State == wshrpc.AgentsState_Sleeping:
+		return pickSkip, ""
+	case callerBlock != "" && row.blockId == callerBlock:
+		return pickCaller, "it asked for the Clean Slate"
+	case cleanSlateIsService(ctx, row.blockId):
+		return pickSkip, "" // a service's block: services keep running, and the report lists them
+	case row.RunId != "":
+		// the runs are paused first, which ends their agents: one still here works for a run that is not active
+		return pickFail, fmt.Sprintf("works for run %s, which the engine owns", row.RunId)
+	case !agentsleep.Harnesses[row.Harness]:
+		return pickFail, fmt.Sprintf("runs %s, which cannot resume a conversation, so it cannot sleep", row.Harness)
+	}
+	return pickSleep, ""
 }
 
 // awaitTurnsEnd waits, up to cleanSlateEscWait in all, for each agent sent Esc to report it left its turn.

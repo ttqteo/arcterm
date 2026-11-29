@@ -12,6 +12,7 @@ const startNow = vi.fn();
 const removeQueued = vi.fn();
 const pushModal = vi.fn();
 const sessionIdeasMark = vi.fn();
+const resumeCleanSlate = vi.fn();
 
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: {
@@ -26,6 +27,7 @@ vi.mock("@/app/store/modalmodel", () => ({
     modalsModel: { pushModal: (...a: any[]) => pushModal(...a) },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+vi.mock("@/app/cockpit/cleanslateactions", () => ({ resumeCleanSlate: (...a: any[]) => resumeCleanSlate(...a) }));
 vi.mock("@/app/view/agents/attentionstore", () => ({ loadAttention: (...a: any[]) => loadAttention(...a) }));
 vi.mock("./landrun", () => ({
     landAgain: (...a: any[]) => landAgain(...a),
@@ -294,5 +296,29 @@ describe("runAttentionAct", () => {
         expect(landAgain).not.toHaveBeenCalled();
         expect(fb.done).not.toHaveBeenCalled();
         expect(fb.fail).not.toHaveBeenCalled();
+    });
+});
+
+describe("runAttentionAct: the Clean Slate's Resume", () => {
+    const slate = () => row({ wireKind: "clean-slate", channelId: "", runId: null, taskId: "", source: "Clean Slate" });
+
+    it("resumes, reloads the list so the line leaves, and says what came back", async () => {
+        resumeCleanSlate.mockResolvedValue({ ok: true, text: "Resumed 2 runs, woke 5 agents. Clean Slate is over" });
+        const fb = feedback();
+        await expect(runAttentionAct(attentionAct(slate()), slate(), fb)).resolves.toBe(true);
+        expect(resumeCleanSlate).toHaveBeenCalledTimes(1);
+        expect(loadAttention).toHaveBeenCalledTimes(1);
+        expect(fb.done).toHaveBeenCalledWith("Resumed 2 runs, woke 5 agents. Clean Slate is over");
+    });
+
+    it("says what could not come back as a failure, and the line stays", async () => {
+        resumeCleanSlate.mockResolvedValue({
+            ok: false,
+            text: "Resumed 1 run, woke 4 agents; 1 thing could not resume: x (why)",
+        });
+        const fb = feedback();
+        await expect(runAttentionAct(attentionAct(slate()), slate(), fb)).resolves.toBe(false);
+        expect(fb.fail).toHaveBeenCalledWith("Resumed 1 run, woke 4 agents; 1 thing could not resume: x (why)");
+        expect(fb.done).not.toHaveBeenCalled();
     });
 });

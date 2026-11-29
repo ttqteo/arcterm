@@ -58,10 +58,12 @@ function arm(id: number, ms: number): void {
     clocks.set(id, { timer: setTimeout(() => dismissToast(id), ms), remaining: ms, startedAt: Date.now() });
 }
 
-export function pushToast(n: Omit<ToastNotification, "id">): void {
+/** Shows a toast; returns its id, for a caller that takes it down itself once what it announced is over. */
+export function pushToast(n: Omit<ToastNotification, "id">): number {
     const toast = { ...n, id: nextId++ };
     globalStore.set(toastsAtom, (prev) => [...prev.slice(-(MAX_TOASTS - 1)), toast]);
     arm(toast.id, n.ttlMs ?? TOAST_TTL_MS);
+    return toast.id;
 }
 
 export function dismissToast(id: number): void {

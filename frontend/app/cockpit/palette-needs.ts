@@ -8,9 +8,10 @@ import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { parseDocReview } from "@/app/view/agents/docreview";
 import { planReviewAgent } from "@/app/view/jarvis/planreviewtarget";
 
-export type NeedsGroup = "asks" | "reviews" | "plan" | "blocked" | "due" | "bugs";
+export type NeedsGroup = "stopped" | "asks" | "reviews" | "plan" | "blocked" | "due" | "bugs";
 
 export const NEEDS_GROUP_LABELS: Record<NeedsGroup, string> = {
+    stopped: "Stopped",
     asks: "Asks",
     reviews: "Reviews",
     plan: "Plan to review",
@@ -21,7 +22,8 @@ export const NEEDS_GROUP_LABELS: Record<NeedsGroup, string> = {
 
 // a plan to review waits on you before any work starts, so it reads after the asks and reviews that hold a
 // running agent; a chunk that came due blocks nothing, and neither do the waiting bug reports, so they read last
-const GROUP_ORDER: NeedsGroup[] = ["asks", "reviews", "plan", "blocked", "due", "bugs"];
+// a Clean Slate in force goes first: everything it stopped waits on its one Resume
+const GROUP_ORDER: NeedsGroup[] = ["stopped", "asks", "reviews", "plan", "blocked", "due", "bugs"];
 
 // anything not named here lands in Blocked, so nothing the badge counts is missing from the scope
 const KIND_GROUP: Record<string, NeedsGroup> = {
@@ -35,6 +37,7 @@ const KIND_GROUP: Record<string, NeedsGroup> = {
     "session-ideas": "reviews",
     "chunk-due": "due",
     "bug-reports": "bugs",
+    "clean-slate": "stopped",
 };
 
 // pkg/jarvis/attention.go keys an ask as "ask:" + its block oref, standalone or in a channel
@@ -104,6 +107,7 @@ export type NeedsTarget =
     | { kind: "effort"; effortId: string } // a due chunk's initiative, or a plan to review whose agent is gone
     | { kind: "council"; councilId: string } // a council paused after step 1, on its Discussion
     | { kind: "sessionideas" } // the ideas a scan found in the sessions: the Brief's From your sessions region
+    | { kind: "cleanslate" } // the Clean Slate in force: its report dialog, with Resume
     | { kind: "cockpit" }; // a learned rule: the Cockpit's Needs you, where it is accepted, edited or dismissed
 
 // Where Enter on a Needs you row lands. A dag item's key names its dag ("dag-gate:<dag>[:<task>]",
@@ -131,6 +135,10 @@ export function needsTarget(row: NeedsRow): NeedsTarget | null {
     // the ideas from your sessions name no channel or oref: the kind is the address (`sessionideas`)
     if (kind === "session-ideas") {
         return { kind: "sessionideas" };
+    }
+    // the Clean Slate in force: its row opens the report (the `cleanslate` address)
+    if (kind === "clean-slate") {
+        return { kind: "cleanslate" };
     }
     if ((kind === "chunk-due" || kind === "plan-review") && oref?.startsWith("effort:")) {
         return { kind: "effort", effortId: oref.slice("effort:".length) };

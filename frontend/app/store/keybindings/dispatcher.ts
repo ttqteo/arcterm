@@ -230,9 +230,10 @@ export function initKeybindingDispatcher(model: AgentsViewModel): () => void {
             return;
         }
         if (shortcutFocus()) {
-            // a Vietnamese input method's hook (EVKey, Unikey) sends a Backspace before each letter it rewrites; no
-            // shortcut uses Backspace out here, and passing it on would cancel a pending `g` before its next key
-            if (e.key === "Backspace") {
+            // a Vietnamese input method's hook (EVKey, Unikey) sends a plain Backspace before each letter it rewrites;
+            // passing it on would cancel a pending `g` before its next key. A chord with Backspace in it is never the
+            // input method's (Clean Slate's Mod+Shift+Backspace), so only a Backspace with no Ctrl, Cmd or Alt is dropped
+            if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 return;
             }
             // and the rewritten letter ("đ" for the second d) reads as the key that made it (telexkey.ts)

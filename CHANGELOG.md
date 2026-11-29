@@ -40,11 +40,12 @@ and a picture given to a line that is not big.
 - `wsh jobs hold` holds the heavy-job queue: nothing waiting starts, jobs already running finish, and Run now still
   starts one. The Jobs chip says "held", and Release in the Jobs popover (or `wsh jobs release`) lets the queue go.
   The hold stays through a restart.
-- `wsh cleanslate stop` stops every agent at once: it pauses every running run (never cancels one), puts every agent
-  outside a run to sleep (a working turn gets Esc first, a question or permission it waits on is kept), and holds the
-  job queue. Services keep running. It prints what it stopped, every checkout left with uncommitted files, and
-  anything it could not stop; `wsh cleanslate show` prints it again. `wsh cleanslate resume` brings it all back in
-  the order it stopped, releases the queue, and skips what you already resumed or woke by hand.
+- Clean Slate stops every agent at once: `Ctrl+Shift+Backspace` (or "Clean Slate: stop every agent" in Search)
+  first counts what it will stop, then pauses every running run (never cancels one), puts every agent outside a run to
+  sleep (a working turn gets Esc first, a question it waits on is kept) and holds the job queue; services keep running.
+  Its report lists what stopped, every checkout left with uncommitted files and anything it could not stop, and a
+  Clean Slate row in Needs you keeps Resume, which brings it all back in the order it stopped. `wsh cleanslate
+  stop|show|resume` does the same from a terminal. <!-- big --> <!-- shot: 1.14.0-clean-slate.webp -->
 
 ### Fixed
 

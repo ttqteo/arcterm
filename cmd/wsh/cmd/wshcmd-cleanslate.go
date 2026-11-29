@@ -35,7 +35,8 @@ var cleanSlateStopCmd = &cobra.Command{
   - the heavy-job queue is held: nothing queued starts, jobs already running finish
   - services (dev servers, databases) keep running
 
-The agent that runs this command stays awake. What was stopped is kept until 'wsh cleanslate resume', and listed
+Run from a terminal you type in, it stops at once. Run without one (an agent's shell), it needs --yes, so an agent
+cannot set it off on its own: --yes is for when you asked it to. The agent that runs this command stays awake. What was stopped is kept until 'wsh cleanslate resume', and listed
 again by 'wsh cleanslate show'. The report lists every checkout of a stopped agent or run that still has uncommitted
 files.`,
 	Args:    cobra.NoArgs,
@@ -63,7 +64,10 @@ brought back is listed with why and stays in the Clean Slate, so running resume 
 	RunE:    cleanSlateResumeRun,
 }
 
+var cleanSlateStopYes bool
+
 func init() {
+	cleanSlateStopCmd.Flags().BoolVar(&cleanSlateStopYes, "yes", false, "stop without a terminal (an agent's shell): only when the person asked for it")
 	cleanSlateCmd.AddCommand(cleanSlateStopCmd)
 	cleanSlateCmd.AddCommand(cleanSlateShowCmd)
 	cleanSlateCmd.AddCommand(cleanSlateResumeCmd)
@@ -113,7 +117,20 @@ func cleanSlateResumeReport(d *wshrpc.CleanSlateResumeData) string {
 	return b.String()
 }
 
+// cleanSlateStopRefusal is why a stop must not go ahead, "" when it can: with no terminal on stdin (an agent's tool
+// shell, a script) it needs --yes. A person at a terminal typed it, which is the intent.
+func cleanSlateStopRefusal(terminal, yes bool) string {
+	if terminal || yes {
+		return ""
+	}
+	return "not run: Clean Slate stops every agent and run. From an agent or a script it needs --yes, given only when " +
+		"the person asked for it; the person can also start it from the command palette or Mod+Shift+Backspace"
+}
+
 func cleanSlateStopRun(cmd *cobra.Command, args []string) error {
+	if reason := cleanSlateStopRefusal(stdinIsTerminal(), cleanSlateStopYes); reason != "" {
+		return fmt.Errorf("%s", reason)
+	}
 	// the caller's block, when it runs in one, stays awake; outside a block there is none to keep
 	caller := ""
 	if from, err := resolveBlockArg(); err == nil {

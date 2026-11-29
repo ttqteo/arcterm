@@ -801,3 +801,38 @@ func TestSessionIdeasAttentionSortsLast(t *testing.T) {
 		t.Fatalf("a reminder nothing waits on sorts after everything else: %+v", items)
 	}
 }
+
+func TestCleanSlateAttentionIsOneRowFirstUntilTheResumeEndsIt(t *testing.T) {
+	if got := cleanSlateItems(nil); len(got) != 0 {
+		t.Fatalf("no Clean Slate in force: %+v", got)
+	}
+	d := &wshrpc.CleanSlateData{
+		StoppedTs: 500,
+		Runs:      []wshrpc.CleanSlateRun{{RunId: "r1"}},
+		Agents:    []wshrpc.CleanSlateAgent{{TabId: "a"}, {TabId: "b", Asking: true}},
+		Trees:     []wshrpc.CleanSlateTree{{Path: "/w", Changed: 2}},
+		Failed:    []wshrpc.CleanSlateItem{{Kind: "agent", Name: "codex"}},
+	}
+	ideas := &wshrpc.SessionIdeasData{Ideas: []wshrpc.SessionIdea{reviewIdea("a", "one", ideasNow-8*ideasDayMs)}}
+	items := BuildAttention(AttentionInput{CleanSlate: d, SessionIdeas: ideas, NowMs: ideasNow})
+	if len(items) != 2 || items[0].Kind != AttentionCleanSlate {
+		t.Fatalf("items %+v: want the Clean Slate row first", items)
+	}
+	want := wshrpc.AttentionItem{
+		Kind:         AttentionCleanSlate,
+		Key:          "clean-slate",
+		Source:       "All agents",
+		Text:         "1 run paused, 2 agents asleep, 1 with a question kept",
+		Action:       "Resume",
+		ORef:         CleanSlateRef,
+		WaitingSince: 500,
+		Why:          "1 checkout with uncommitted files · 1 thing could not be stopped or resumed",
+	}
+	if !reflect.DeepEqual(items[0], want) {
+		t.Fatalf("got %+v\nwant %+v", items[0], want)
+	}
+	quiet := cleanSlateItems(&wshrpc.CleanSlateData{StoppedTs: 1})
+	if len(quiet) != 1 || quiet[0].Text != "0 runs paused, 0 agents asleep" || quiet[0].Why != "" {
+		t.Fatalf("a Clean Slate that stopped nothing still waits on its Resume: %+v", quiet)
+	}
+}

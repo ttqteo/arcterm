@@ -7,6 +7,7 @@
 // Every failure lands on the act that caused it (design §9). Never a toast: a silently-failed button is
 // worse than no button, because it also spends the attention the panel exists to earn.
 
+import { resumeCleanSlate } from "@/app/cockpit/cleanslateactions";
 import { isPeekGesture } from "@/app/cockpit/ctrlheld";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -87,6 +88,14 @@ function settleInPlace(act: PetAct): Promise<void> | null {
         case "snooze-ideas":
             // Next week: the line leaves with the reload, and a refusal lands on the button
             return settle(act, () => RpcApi.SessionIdeasMarkCommand(TabRpcClient, { op: "snooze" }));
+        case "resume-cleanslate":
+            // what could not come back keeps the Clean Slate, and its line: the reason lands on the button
+            return settle(act, async () => {
+                const said = await resumeCleanSlate();
+                if (!said.ok) {
+                    throw new Error(said.text);
+                }
+            });
         case "approve-task":
         case "retry-task":
             return settle(act, () =>

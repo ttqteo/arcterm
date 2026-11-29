@@ -9,6 +9,7 @@
 // that cannot open says why and leaves the user where they were — a silent no-op is the failure this module
 // exists to remove.
 
+import { openCleanSlateReport } from "@/app/cockpit/cleanslateactions";
 import { reopenSessionById } from "@/app/cockpit/cockpit-actions";
 import { isPeekGesture } from "@/app/cockpit/ctrlheld";
 import { pushToast } from "@/app/cockpit/notificationstore";
@@ -72,6 +73,7 @@ type PairTarget = Extract<OpenTarget, { kind: "pair" }>;
 type SessionTarget = Extract<OpenTarget, { kind: "session" }>;
 type BoardTarget = Extract<OpenTarget, { kind: "board" }>;
 type SessionIdeasTarget = Extract<OpenTarget, { kind: "sessionideas" }>;
+type CleanSlateTarget = Extract<OpenTarget, { kind: "cleanslate" }>;
 type Caller = AddressHint["caller"];
 
 const OK: OpenResult = { ok: true };
@@ -123,6 +125,8 @@ function targetName(target: OpenTarget): string {
             return `board ${target.boardId}`;
         case "sessionideas":
             return "ideas from your sessions";
+        case "cleanslate":
+            return "the Clean Slate";
     }
 }
 
@@ -189,7 +193,8 @@ export function isPeekable(target: OpenTarget): boolean {
         target.kind !== "pair" &&
         target.kind !== "session" &&
         target.kind !== "board" &&
-        target.kind !== "sessionideas"
+        target.kind !== "sessionideas" &&
+        target.kind !== "cleanslate"
     );
 }
 
@@ -215,7 +220,8 @@ export async function peekTarget(
         target.kind === "pair" ||
         target.kind === "session" ||
         target.kind === "board" ||
-        target.kind === "sessionideas"
+        target.kind === "sessionideas" ||
+        target.kind === "cleanslate"
     ) {
         return openTarget(model, target, report);
     }
@@ -344,6 +350,10 @@ async function land(
             return select(await loadBoard(model, target, current), (facts) => selectBoard(model, target, facts));
         case "sessionideas":
             return selectSessionIdeas(model);
+        case "cleanslate":
+            // a dialog over whatever surface is open: nothing to select and nothing to load (the dialog reads the record)
+            openCleanSlateReport();
+            return OK;
     }
 }
 
@@ -426,6 +436,7 @@ async function peek(
         | SessionTarget
         | BoardTarget
         | SessionIdeasTarget
+        | CleanSlateTarget
     >,
     current: () => boolean
 ): Promise<OpenResult> {

@@ -501,6 +501,12 @@ func CleanSlateGetCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.Clea
 	return resp, err
 }
 
+// command "cleanslatepreview", wshserver.CleanSlatePreviewCommand
+func CleanSlatePreviewCommand(w *wshutil.WshRpc, data wshrpc.CommandCleanSlateStopData, opts *wshrpc.RpcOpts) (*wshrpc.CleanSlatePreviewData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CleanSlatePreviewData](w, "cleanslatepreview", data, opts)
+	return resp, err
+}
+
 // command "cleanslateresume", wshserver.CleanSlateResumeCommand
 func CleanSlateResumeCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CleanSlateResumeData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CleanSlateResumeData](w, "cleanslateresume", nil, opts)

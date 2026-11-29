@@ -504,6 +504,12 @@ export class RpcApiType {
         return client.wshRpcCall("cleanslateget", null, opts);
     }
 
+    // command "cleanslatepreview" [call]
+    CleanSlatePreviewCommand(client: WshClient, data: CommandCleanSlateStopData, opts?: RpcOpts): Promise<CleanSlatePreviewData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "cleanslatepreview", data, opts);
+        return client.wshRpcCall("cleanslatepreview", data, opts);
+    }
+
     // command "cleanslateresume" [call]
     CleanSlateResumeCommand(client: WshClient, opts?: RpcOpts): Promise<CleanSlateResumeData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "cleanslateresume", null, opts);

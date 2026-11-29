@@ -52,6 +52,9 @@ export function openNeedsTarget(model: AgentsViewModel, t: NeedsTarget | null): 
         case "sessionideas":
             fireAndForget(() => openTarget(model, { kind: "sessionideas" }));
             return true;
+        case "cleanslate":
+            fireAndForget(() => openTarget(model, { kind: "cleanslate" }));
+            return true;
         case "cockpit":
             globalStore.set(model.surfaceAtom, "cockpit");
             return true;
