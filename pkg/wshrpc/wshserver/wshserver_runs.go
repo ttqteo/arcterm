@@ -892,8 +892,10 @@ func advanceRun(ctx context.Context, data wshrpc.CommandAdvanceRunData) (sealDue
 	// a lead ends its plan run with a bare `wsh jarvis complete`. Every task landed through the engine's
 	// merges, so the head of the tree they land in is the run's work, as it is for a run the engine closes with no lead
 	// (orchestrate.MaybeCompleteLeadFreeRun). Without it the seal diffs the working tree, where the
-	// engine's own .waveterm files sit untracked.
-	if data.Action == jarvis.RunAction_Complete && data.Commit == "" && preRun != nil && ownsDag(ctx, preRun) {
+	// engine's own .waveterm files sit untracked. A land resolver's work is likewise the merge it committed in the
+	// landing tree (its BaseCommit is the head it started from), which the land moves on from once it ends.
+	if data.Action == jarvis.RunAction_Complete && data.Commit == "" && preRun != nil &&
+		(preRun.StageRole == jarvis.UsageRole_LandResolver || ownsDag(ctx, preRun)) {
 		if head, herr := gitinfo.HeadCommit(ctx, jarvis.LandPath(preRun)); herr == nil {
 			data.Commit = head
 		}
