@@ -101,6 +101,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
+  did, and `Cmd`+`Enter` did nothing.
 - On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
   already did on Windows.
 - An orchestrator run's reviewer, plan reviewer or final verifier no longer loses its verdict while a long step holds
