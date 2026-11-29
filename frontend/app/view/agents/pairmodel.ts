@@ -86,14 +86,7 @@ export function timelineRows(view: PairView, workerName: string = view.worker.na
             id: m.id,
             side,
             ts: m.ts,
-            who:
-                m.from === "worker"
-                    ? workerName
-                    : m.from === "judge"
-                      ? "Judge"
-                      : m.from === "person"
-                        ? "You"
-                        : "",
+            who: m.from === "worker" ? workerName : m.from === "judge" ? "Judge" : m.from === "person" ? "You" : "",
             judge: side === "right" && several ? shortTabId(m.tab) : null,
             toLabel: m.from === "person" ? toLabel(m.to) : "",
             text: m.text,
