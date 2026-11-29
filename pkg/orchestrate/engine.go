@@ -977,7 +977,7 @@ func dispatchTasks(ctx context.Context, budget *spawnBudget, g *waveobj.TaskGrou
 		taskBase := spawnBase
 		var branch string
 		var worktreeMs, setupMs int64
-		var notLinked []string
+		var notLinked, recovered []string
 		if IsGitRepo(owner.ProjectPath) {
 			p := preps[taskID]
 			if p != nil {
@@ -1010,7 +1010,10 @@ func dispatchTasks(ctx context.Context, budget *spawnBudget, g *waveobj.TaskGrou
 				spawnCtx = budget.next()
 				p = &made
 			}
-			worktreeMs, setupMs, notLinked = p.worktreeMs, p.setupMs, p.notLinked
+			worktreeMs, setupMs, notLinked, recovered = p.worktreeMs, p.setupMs, p.notLinked, p.recovered
+			if len(recovered) > 0 {
+				log.Printf("schedule dag %s task %s: the lane's uncommitted edits were saved to %s before its tree was rebuilt", g.OID, taskID, strings.Join(recovered, ", "))
+			}
 			cwd = p.wt
 			taskBase = attemptBase(spawnCtx, g, taskID, p.wt, p.head)
 			branch = "wave/" + LaneWorktreeKey(g, taskID)
@@ -1023,7 +1026,11 @@ func dispatchTasks(ctx context.Context, budget *spawnBudget, g *waveobj.TaskGrou
 		if err := os.Remove(reportPath); err != nil && !os.IsNotExist(err) {
 			log.Printf("schedule dag %s task %s: removing a stale report: %v", g.OID, taskID, err)
 		}
-		prompt := taskPrompt(g, task, owner, pin.Runtime, cwd, predecessorHandoff(task, g, runs), notLinked)
+		handoff := predecessorHandoff(task, g, runs)
+		if note := recoveredNote(recovered); note != "" {
+			handoff = strings.TrimSpace(note + "\n\n" + handoff)
+		}
+		prompt := taskPrompt(g, task, owner, pin.Runtime, cwd, handoff, notLinked)
 		// a new session per dispatch: its transcript is named by the id, so liveness and evidence never
 		// read a previous attempt's file as this one's. "" for a runtime that names its own session (agy):
 		// NoteWorkerSession binds the id from its first status report.
