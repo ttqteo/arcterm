@@ -236,6 +236,7 @@ func JobQueueData(s jobqueue.Snapshot) wshrpc.JobQueueData {
 		Slots:       s.Slots,
 		Mode:        s.Mode,
 		PausedUntil: unixMilli(s.PausedUntil),
+		Held:        s.Held,
 		Jobs:        make([]wshrpc.JobQueueJob, 0, len(s.Jobs)),
 		Bypassed:    s.Bypassed,
 	}

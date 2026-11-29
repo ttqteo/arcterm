@@ -860,3 +860,674 @@ func previewGet(t *testing.T, url string) string {
 	}
 	return string(body)
 }
+
+func TestFixtureProjects(t *testing.T) {
+	wantNames := []string{
+		"arcterm", "cuscofi-app", "template", "oki_backend_public", "arcterm-vault",
+		"api-gateway", "docs-site", "mobile-app", "notes", "infra", "billing", "design-kit", "scratch",
+	}
+	// the dates the boards show hold on any day: a week or more back for Nov 2 and Nov 6, in the year that keeps
+	// the list newest first
+	for _, now := range []time.Time{
+		time.Now(),
+		time.Date(2026, time.November, 29, 15, 0, 0, 0, time.Local),
+		time.Date(2026, time.November, 8, 9, 30, 0, 0, time.Local),
+		time.Date(2026, time.November, 5, 9, 30, 0, 0, time.Local),
+		time.Date(2027, time.January, 15, 23, 59, 0, 0, time.Local),
+	} {
+		projects := fixtureProjects(now)
+		var names []string
+		for i, c := range projects {
+			names = append(names, c.Name)
+			if c.Path == "" || c.LastActive <= 0 || c.LastActive > now.UnixMilli() {
+				t.Fatalf("%v: %s: want a path and a past lastactive, got %+v", now, c.Name, c)
+			}
+			if i > 0 && c.LastActive >= projects[i-1].LastActive {
+				t.Fatalf("%v: %s is not older than %s: the list must be newest first", now, c.Name, projects[i-1].Name)
+			}
+		}
+		if !slices.Equal(names, wantNames) {
+			t.Fatalf("%v: projects %v, want %v", now, names, wantNames)
+		}
+		ago := func(i int) time.Duration {
+			return time.Duration(now.UnixMilli()-projects[i].LastActive) * time.Millisecond
+		}
+		if ago(0) != 2*time.Minute || ago(1) != 24*time.Hour || ago(2) != 72*time.Hour {
+			t.Fatalf("%v: arcterm, cuscofi-app and template are %v, %v and %v old, want 2m, 24h and 72h", now, ago(0), ago(1), ago(2))
+		}
+		for i, month := range map[int]time.Month{3: time.November, 4: time.November} {
+			if at := time.UnixMilli(projects[i].LastActive).In(now.Location()); at.Month() != month || ago(i) < 7*24*time.Hour {
+				t.Fatalf("%v: %s is dated %v, want a Nov day a week or more back", now, projects[i].Name, at)
+			}
+		}
+		if at := time.UnixMilli(projects[3].LastActive).In(now.Location()); at.Day() != 2 {
+			t.Fatalf("%v: oki_backend_public is dated %v, want Nov 2", now, at)
+		}
+		if at := time.UnixMilli(projects[4].LastActive).In(now.Location()); at.Day() != 6 {
+			t.Fatalf("%v: arcterm-vault is dated %v, want Nov 6", now, at)
+		}
+	}
+
+	projects := fixtureProjects(time.Now())
+	paths := map[string]bool{}
+	for _, c := range projects {
+		wantModel := map[string]string{"arcterm": "opus", "cuscofi-app": "sonnet"}[c.Name]
+		if c.Model != wantModel {
+			t.Fatalf("%s: model %q, want %q", c.Name, c.Model, wantModel)
+		}
+		if strings.Contains(c.Name, "arc") != (c.Name == "arcterm" || c.Name == "arcterm-vault") {
+			t.Fatalf("only arcterm and arcterm-vault contain \"arc\", got %s", c.Name)
+		}
+		if paths[c.Path] {
+			t.Fatalf("two projects share the path %s", c.Path)
+		}
+		paths[c.Path] = true
+	}
+	var models []string
+	for _, m := range fixtureModels {
+		models = append(models, m.Id+"="+m.Label)
+	}
+	if want := []string{"opus=Opus", "sonnet=Sonnet", "haiku=Haiku"}; !slices.Equal(models, want) {
+		t.Fatalf("models %v, want %v", models, want)
+	}
+}
+
+// the quota fixture's line is the one remotemode words
+func TestFixtureQuotaLine(t *testing.T) {
+	loc := time.FixedZone("test", 0)
+	now := time.Date(2026, time.November, 29, 15, 0, 0, 0, loc)
+	reset := time.Date(2026, time.November, 29, 18, 40, 0, 0, loc).Unix()
+	pct := 72.0
+	if got := remotemode.NewAgentQuotaLine(&pct, &reset, now, loc); got != quotaLine {
+		t.Fatalf("quotaLine %q is not what remotemode says: %q", quotaLine, got)
+	}
+}
+
+func TestPreviewProjects(t *testing.T) {
+	ctx := context.Background()
+	for _, fixture := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureChat} {
+		p := mustPreview(t, fixture)
+		start := time.Now()
+		opts, err := p.projects(ctx)
+		if err != nil {
+			t.Fatalf("%s: %v", fixture, err)
+		}
+		if time.Since(start) >= previewProjectsDelay/2 {
+			t.Fatalf("%s: a project list that is neither empty nor failing answers at once", fixture)
+		}
+		if len(opts.Projects) != 13 || len(opts.Models) != 3 || opts.Projects[0].Name != "arcterm" {
+			t.Fatalf("%s: want 13 projects and 3 models, got %+v", fixture, opts)
+		}
+		wantQuota := ""
+		if fixture == fixtureQuota {
+			wantQuota = "5-hour window 72% used, resets at 18:40. This agent starts anyway."
+		}
+		if opts.Quota != wantQuota {
+			t.Fatalf("%s: quota %q, want %q", fixture, opts.Quota, wantQuota)
+		}
+	}
+
+	// an empty list and a failing one answer after a wait, so the sheet's Loading projects… can be seen
+	const wait = 40 * time.Millisecond
+	empty := mustPreview(t, fixtureNoProjects)
+	empty.projectsDelay = wait
+	start := time.Now()
+	opts, err := empty.projects(ctx)
+	if err != nil || time.Since(start) < wait {
+		t.Fatalf("noprojects: want an answer after %v, got %v after %v", wait, err, time.Since(start))
+	}
+	data, _ := json.Marshal(opts)
+	if opts.Projects == nil || len(opts.Projects) != 0 || !strings.Contains(string(data), `"projects":[]`) || len(opts.Models) != 3 {
+		t.Fatalf("noprojects: want an empty array of projects, got %s", data)
+	}
+
+	down := mustPreview(t, fixtureProjectsDown)
+	down.projectsDelay = wait
+	start = time.Now()
+	if _, err := down.projects(ctx); err == nil || err.Error() != "arcterm is not reachable." || time.Since(start) < wait {
+		t.Fatalf("projectsdown: want %q after %v, got %v after %v", "arcterm is not reachable.", wait, err, time.Since(start))
+	}
+	// the page leaving ends the wait
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := empty.projects(cancelled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled read: want context.Canceled, got %v", err)
+	}
+	// every fixture's chat answers the same list, in the order the sheet draws it
+	if a, b := mustPreview(t, fixtureMain).options(), mustPreview(t, fixtureChat).options(); len(a.Projects) != len(b.Projects) {
+		t.Fatalf("main and chat list different projects: %d and %d", len(a.Projects), len(b.Projects))
+	}
+}
+
+// projectNamed is the path of a fixture project.
+func projectNamed(t *testing.T, p *preview, name string) remotemode.ProjectChoice {
+	t.Helper()
+	for _, c := range p.options().Projects {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no project %s", name)
+	return remotemode.ProjectChoice{}
+}
+
+func TestPreviewNewAgent(t *testing.T) {
+	p, out := newTestPreview(t, fixtureMain)
+	p.createDelay = 30 * time.Millisecond
+	ctx := context.Background()
+	request := func(project, goal, model string) remotemode.NewAgentRequest {
+		return remotemode.NewAgentRequest{Path: projectNamed(t, p, project).Path, Goal: goal, Model: model}
+	}
+	record := func(r remotemode.NewAgentRequest) string {
+		data, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return linePrefix + " newagent " + string(data) + "\n"
+	}
+
+	// cuscofi-app fails with the text of a create that finds no window; the request is recorded, nothing is made
+	failing := request("cuscofi-app", "fix the build", "sonnet")
+	start := time.Now()
+	res, err := p.newAgent(ctx, failing)
+	if err == nil || err.Error() != "arcterm has no window open on the PC. Open a window there, then press Start agent again." {
+		t.Fatalf("cuscofi-app: want the no-window text, got %v (%+v)", err, res)
+	}
+	if time.Since(start) < p.createDelay {
+		t.Fatalf("a create answers only after %v, got an answer after %v", p.createDelay, time.Since(start))
+	}
+	if out.String() != record(failing) || len(handedTabs(t, p)) != 3 || len(p.agents) != 7 {
+		t.Fatalf("a failed create records the request and makes nothing:\n%s\nhanded %v, %d agents", out.String(), handedTabs(t, p), len(p.agents))
+	}
+
+	// template makes fx-new-late, which the phone cannot take yet: listed takeable, not handed over
+	late := request("template", "add a changelog", "")
+	res, err = p.newAgent(ctx, late)
+	if err != nil || res != (remotemode.NewAgentResult{Tab: "fx-new-late", Taken: false, Reason: "it is still starting"}) {
+		t.Fatalf("template: want fx-new-late not taken with a reason, got %+v, %v", res, err)
+	}
+	row := listedRow(t, p, "fx-new-late")
+	if row.Handed || !row.Takeable || row.Runtime != "claude" || row.Name != "template" || row.Project != "template" || row.State != remotemode.PhoneWorking || row.Since != 0 {
+		t.Fatalf("fx-new-late's roster row: %+v", row)
+	}
+	if got := handedTabs(t, p); len(got) != 3 || slices.Contains(got, "fx-new-late") {
+		t.Fatalf("an agent the phone has not taken is not handed over, got %v", got)
+	}
+	data, _ := json.Marshal(res)
+	if string(data) != `{"tab":"fx-new-late","taken":false,"reason":"it is still starting"}` {
+		t.Fatalf("the late answer on the wire: %s", data)
+	}
+
+	// any other project makes fx-new-<n>, taken and acted on: the failed and the late creates used no number
+	first := request("arcterm", "start the new sheet", "sonnet")
+	res, err = p.newAgent(ctx, first)
+	if err != nil || res != (remotemode.NewAgentResult{Tab: "fx-new-1", Taken: true}) {
+		t.Fatalf("arcterm: want fx-new-1 taken, got %+v, %v", res, err)
+	}
+	data, _ = json.Marshal(res)
+	if string(data) != `{"tab":"fx-new-1","taken":true}` {
+		t.Fatalf("the taken answer on the wire (no reason): %s", data)
+	}
+	handed, err := p.handedList(ctx)
+	if err != nil || len(handed) != 4 {
+		t.Fatalf("want the new agent handed over, got %+v, %v", handed, err)
+	}
+	if h := handed[3]; h.Tab != "fx-new-1" || h.Name != "arcterm" || h.Project != "arcterm" || h.Runtime != "claude" ||
+		h.State != remotemode.PhoneWorking || h.ORef != "block:fx-new-1" || h.Since <= 0 || h.Since > time.Now().UnixMilli() {
+		t.Fatalf("the new agent's hand-over: %+v", h)
+	}
+	if row := listedRow(t, p, "fx-new-1"); !row.Handed || !row.Takeable || row.Since != 0 {
+		t.Fatalf("fx-new-1's roster row: %+v", row)
+	}
+	// it is the phone's, acted on: leaving its chat releases nothing, and its transcript is phone-chat's
+	if err := p.release(ctx, "fx-new-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := handedTabs(t, p); !slices.Contains(got, "fx-new-1") {
+		t.Fatalf("a release must leave a take that is acted on, got %v", got)
+	}
+	var sink previewSink
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.stream(cctx, "fx-new-1", -1, &sink); err != nil {
+		t.Fatal(err)
+	}
+	if want := previewLines(t, "testdata/phone-chat.jsonl"); !slices.Equal(sink.lines, want) {
+		t.Fatalf("fx-new-1 streams %d lines, want phone-chat's %d", len(sink.lines), len(want))
+	}
+	if len(sink.agents) != 1 || sink.agents[0].ORef != "block:fx-new-1" {
+		t.Fatalf("the stream's agent event: %+v", sink.agents)
+	}
+	// the next create is fx-new-2
+	if res, err := p.newAgent(ctx, request("docs-site", "write the guide", "")); err != nil || res.Tab != "fx-new-2" || !res.Taken {
+		t.Fatalf("a second create: want fx-new-2 taken, got %+v, %v", res, err)
+	}
+
+	// Open this agent: the take of fx-new-late goes through, and its chat has the same transcript
+	if err := p.take(ctx, "fx-new-late"); err != nil {
+		t.Fatal(err)
+	}
+	if got := handedTabs(t, p); !slices.Contains(got, "fx-new-late") || len(got) != 6 {
+		t.Fatalf("after the take: handed %v", got)
+	}
+	sink = previewSink{}
+	if err := p.stream(cctx, "fx-new-late", -1, &sink); err != nil || len(sink.lines) != len(previewLines(t, "testdata/phone-chat.jsonl")) {
+		t.Fatalf("fx-new-late streams %d lines, %v", len(sink.lines), err)
+	}
+
+	want := record(failing) + record(late) + record(first) +
+		record(request("docs-site", "write the guide", "")) +
+		linePrefix + ` take {"tab":"fx-new-late"}` + "\n"
+	if out.String() != want {
+		t.Fatalf("recorded:\n%s\nwant:\n%s", out.String(), want)
+	}
+	if !strings.Contains(record(first), `{"path":"C:\\Users\\arc\\IdeaProjects\\arcterm","goal":"start the new sheet","model":"sonnet"}`) {
+		t.Fatalf("the record carries path, goal and model, in that order: %s", record(first))
+	}
+}
+
+func TestPreviewNewAgentRefusals(t *testing.T) {
+	p, out := newTestPreview(t, fixtureMain)
+	p.createDelay = 0
+	ctx := context.Background()
+	arcterm := projectNamed(t, p, "arcterm").Path
+	for _, c := range []struct {
+		what string
+		req  remotemode.NewAgentRequest
+	}{
+		{"a path the sheet did not list", remotemode.NewAgentRequest{Path: `C:\Windows`, Goal: "x"}},
+		{"a blank path", remotemode.NewAgentRequest{Goal: "x"}},
+		{"a model the sheet did not list", remotemode.NewAgentRequest{Path: arcterm, Goal: "x", Model: "gpt"}},
+	} {
+		if _, err := p.newAgent(ctx, c.req); !errors.Is(err, remotemode.ErrNewAgentInput) {
+			t.Fatalf("%s: want ErrNewAgentInput, got %v", c.what, err)
+		}
+	}
+	// a refused request records nothing and makes nothing
+	if out.Len() != 0 || len(handedTabs(t, p)) != 3 || len(p.agents) != 7 {
+		t.Fatalf("a refused create must change nothing, recorded:\n%s", out.String())
+	}
+	// the project's own model ("") is fine
+	if res, err := p.newAgent(ctx, remotemode.NewAgentRequest{Path: arcterm, Goal: "x"}); err != nil || res.Tab != "fx-new-1" {
+		t.Fatalf("a create with no model: %+v, %v", res, err)
+	}
+
+	// the page leaving ends the wait before anything is recorded or made
+	slow, slowOut := newTestPreview(t, fixtureMain)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := slow.newAgent(cancelled, remotemode.NewAgentRequest{Path: arcterm, Goal: "x"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled create: want context.Canceled, got %v", err)
+	}
+	if slowOut.Len() != 0 || len(slow.agents) != 7 {
+		t.Fatalf("a cancelled create must record and make nothing, got:\n%s", slowOut.String())
+	}
+
+	// with no project list there is nothing to start an agent in
+	for _, fixture := range []string{fixtureNoProjects, fixtureProjectsDown} {
+		q, _ := newTestPreview(t, fixture)
+		q.createDelay = 0
+		if _, err := q.newAgent(ctx, remotemode.NewAgentRequest{Path: arcterm, Goal: "x"}); err == nil {
+			t.Fatalf("%s: a create must fail", fixture)
+		}
+	}
+}
+
+func TestFixtureHandedORefs(t *testing.T) {
+	now := time.Now()
+	for _, fixture := range []string{fixtureMain, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureChat} {
+		handed := fixtureHanded(fixture, now)
+		if len(handed) == 0 {
+			t.Fatalf("%s: want hand-overs", fixture)
+		}
+		for _, a := range handed {
+			if a.ORef != "block:"+a.Tab {
+				t.Fatalf("%s: %s has oref %q, want block:%s", fixture, a.Tab, a.ORef, a.Tab)
+			}
+		}
+	}
+	// the page reads them in the waiting list, and a take makes one
+	base, _, _ := servePreview(t, fixtureMain)
+	if code, body := previewPost(t, base, "/api/agents/"+tabLabNotes+"/hand", "{}"); code != http.StatusOK {
+		t.Fatalf("take: %d %s", code, body)
+	}
+	got := previewWaiting(t, base)
+	orefs := map[string]string{}
+	for _, a := range got.Handed {
+		orefs[a.Tab] = a.ORef
+	}
+	for _, tab := range []string{tabSiem, "fx-phone-chat", "fx-vault-sync", tabLabNotes} {
+		if orefs[tab] != "block:"+tab {
+			t.Fatalf("handed %s has oref %q in %v", tab, orefs[tab], orefs)
+		}
+	}
+}
+
+func TestFixtureFlags(t *testing.T) {
+	_, err := fixtureList("nope", time.Now())
+	if err == nil {
+		t.Fatal("an unknown fixture must fail")
+	}
+	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureChat} {
+		if !strings.Contains(err.Error(), name) {
+			t.Fatalf("the error for an unknown fixture must name %s: %v", name, err)
+		}
+		if _, err := newPreview(name, time.Now(), io.Discard); err != nil {
+			t.Fatalf("fixture %s: %v", name, err)
+		}
+	}
+	// the sheet fixtures are main underneath: its waiting list, hand-overs, agents and run
+	now := time.Now()
+	mainList, _ := fixtureList(fixtureMain, now)
+	for _, name := range []string{fixtureQuota, fixtureNoProjects, fixtureProjectsDown} {
+		list, err := fixtureList(name, now)
+		if err != nil || len(list.Questions) != len(mainList.Questions) || len(list.Shown) != len(mainList.Shown) {
+			t.Fatalf("%s: want main's waiting list, got %+v, %v", name, list, err)
+		}
+		if len(fixtureHanded(name, now)) != 3 || len(fixtureAgents(name, now)) != 7 || len(fixtureRuns(name, now)) != 1 {
+			t.Fatalf("%s: want main's 3 hand-overs, 7 agents and a run", name)
+		}
+	}
+}
+
+func TestFixtureChat(t *testing.T) {
+	now := time.Now()
+	list, err := fixtureList(fixtureChat, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Questions) != 2 || len(list.Shown) != 0 {
+		t.Fatalf("want two questions and nothing held, got %+v", list)
+	}
+	handed := fixtureHanded(fixtureChat, now)
+	if len(handed) != 2 || handed[0].Tab != "fx-asking" || handed[1].Tab != "fx-asking-gone" {
+		t.Fatalf("want the two asking hand-overs, got %+v", handed)
+	}
+	for _, a := range handed {
+		if a.State != remotemode.PhoneAsking || a.Runtime != "claude" || a.ORef != "block:"+a.Tab {
+			t.Fatalf("%s: want an asking claude with its block's oref, got %+v", a.Tab, a)
+		}
+		var ask *remotemode.WaitingQuestion
+		for i := range list.Questions {
+			if list.Questions[i].ORef == a.ORef {
+				ask = &list.Questions[i]
+			}
+		}
+		if ask == nil {
+			t.Fatalf("%s: no waiting question on %s in %+v", a.Tab, a.ORef, list.Questions)
+		}
+		if ask.AskId == "" || ask.Prose || len(ask.Questions) != 1 || ask.Questions[0].MultiSelect {
+			t.Fatalf("%s: want one single-select question, got %+v", a.Tab, ask)
+		}
+		// the card the gate asks, with its four options in the order the choice indexes name
+		q := ask.Questions[0]
+		var labels []string
+		for _, o := range q.Options {
+			labels = append(labels, o.Label)
+		}
+		if q.Header != "Token burn" || !slices.Equal(labels, []string{"Allow", "Allow this turn", "Allow this session", "Don't spawn"}) {
+			t.Fatalf("%s: want the Token burn card, got header %q and options %v", a.Tab, q.Header, labels)
+		}
+		if !strings.HasPrefix(q.Question, "An agent wants to start 3 subagents:\n") || strings.Count(q.Question, "\n\n") < 2 {
+			t.Fatalf("%s: want the card's three paragraphs, got %q", a.Tab, q.Question)
+		}
+	}
+	if list.Questions[0].AskId == list.Questions[1].AskId || list.Questions[0].ORef == list.Questions[1].ORef {
+		t.Fatalf("the two questions must differ: %+v", list.Questions)
+	}
+
+	// the roster: the two asking hand-overs, and fx-stream, which the phone can take and which has lab-notes' transcript
+	agents := fixtureAgents(fixtureChat, now)
+	if len(agents) != 3 {
+		t.Fatalf("want 3 listed agents, got %+v", agents)
+	}
+	stream := agents[2]
+	if stream.Tab != "fx-stream" || stream.Runtime != "claude" || stream.State != remotemode.PhoneIdle || stream.Handed || !stream.Takeable {
+		t.Fatalf("fx-stream: %+v", stream)
+	}
+	for _, a := range agents[:2] {
+		if !a.Handed || !a.Takeable || a.State != remotemode.PhoneAsking {
+			t.Fatalf("%s: want a handed asking row, got %+v", a.Tab, a)
+		}
+	}
+	if len(fixtureRuns(fixtureChat, now)) != 0 {
+		t.Fatal("the chat fixture has no runs")
+	}
+
+	p := mustPreview(t, fixtureChat)
+	if got := len(p.transcripts["fx-stream"]); got != 260 {
+		t.Fatalf("fx-stream must have lab-notes' 260 lines, got %d", got)
+	}
+	phoneChat := previewLines(t, "testdata/phone-chat.jsonl")
+	for _, tab := range []string{"fx-asking", "fx-asking-gone"} {
+		if !slices.Equal(p.transcripts[tab], phoneChat) {
+			t.Fatalf("%s must have phone-chat's transcript, got %d lines", tab, len(p.transcripts[tab]))
+		}
+	}
+	if p.held["fx-stream"] != 12 || len(mustPreview(t, fixtureMain).held) != 0 {
+		t.Fatalf("only the chat fixture holds lines back: chat %v", p.held)
+	}
+}
+
+func TestPreviewChatAnswers(t *testing.T) {
+	base, p, out := servePreview(t, fixtureChat)
+	answer := func(oref, askID string) (int, string) {
+		return previewPost(t, base, "/api/answer", `{"oref":"`+oref+`","askid":"`+askID+`","answers":[{"selectedindexes":[0]}]}`)
+	}
+	asks := func() []string {
+		var orefs []string
+		for _, q := range previewWaiting(t, base).Questions {
+			orefs = append(orefs, q.ORef)
+		}
+		return orefs
+	}
+	if got := asks(); len(got) != 2 {
+		t.Fatalf("want both questions waiting, got %v", got)
+	}
+	var gone, asking remotemode.WaitingQuestion
+	list, _ := p.waiting(context.Background())
+	for _, q := range list.Questions {
+		if q.ORef == "block:fx-asking-gone" {
+			gone = q
+		} else {
+			asking = q
+		}
+	}
+
+	// the gone one is refused with 409 however often it is tried, and stays listed, as a withdrawn ask does
+	for range 2 {
+		if code, body := answer(gone.ORef, gone.AskId); code != http.StatusConflict {
+			t.Fatalf("fx-asking-gone: want 409, got %d %s", code, body)
+		}
+	}
+	if out.Len() != 0 || len(asks()) != 2 {
+		t.Fatalf("a refused answer records nothing and leaves the list, recorded:\n%s", out.String())
+	}
+	if err := p.answer(context.Background(), gone.ORef, gone.AskId, []baseds.AgentAnswerItem{{SelectedIndexes: []int{0}}}); !errors.Is(err, remotemode.ErrAskGone) {
+		t.Fatalf("fx-asking-gone: want ErrAskGone, got %v", err)
+	}
+
+	// the other is answered once: Allow is index 0
+	if code, body := answer(asking.ORef, asking.AskId); code != http.StatusOK {
+		t.Fatalf("fx-asking: want 200, got %d %s", code, body)
+	}
+	want := `REMOTEPREVIEW answer {"answers":[{"selectedindexes":[0]}],"askid":"fx-ask-burn","oref":"block:fx-asking"}` + "\n"
+	if out.String() != want {
+		t.Fatalf("recorded:\n%s\nwant:\n%s", out.String(), want)
+	}
+	if got := asks(); !slices.Equal(got, []string{"block:fx-asking-gone"}) {
+		t.Fatalf("the answered question must leave the list, got %v", got)
+	}
+	if code, _ := answer(asking.ORef, asking.AskId); code != http.StatusConflict {
+		t.Fatalf("a second answer: want 409, got %d", code)
+	}
+}
+
+// waitChunks waits until sink holds n chunks and gives them.
+func waitChunks(t *testing.T, sink *previewSink, n int) []remotemode.TranscriptChunk {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		sink.mu.Lock()
+		got := slices.Clone(sink.chunks)
+		sink.mu.Unlock()
+		if len(got) >= n {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("want %d chunks, got %d", n, len(got))
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// the held lines come after the backlog, one chunk each, and not before their time
+func TestPreviewStreamSendsHeldLinesAfterBacklog(t *testing.T) {
+	p, _ := newTestPreview(t, fixtureChat)
+	p.holdStep = 15 * time.Millisecond
+	ctx := context.Background()
+	all := p.transcripts["fx-stream"]
+	offs := lineOffsets(all)
+	if err := p.take(ctx, "fx-stream"); err != nil {
+		t.Fatal(err)
+	}
+
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sink := &previewSink{}
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- p.stream(sctx, "fx-stream", -1, sink) }()
+	chunks := waitChunks(t, sink, 13)
+	if elapsed := time.Since(start); elapsed < 12*p.holdStep {
+		t.Fatalf("the 12 held lines came after %v, want one per %v", elapsed, p.holdStep)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a stream ends nil when the page leaves, got %v", err)
+	}
+
+	// the backlog is the last 200 of the 248 lines that exist at first, and says so
+	first := chunks[0]
+	if !first.Backlog || !slices.Equal(first.Lines, all[48:248]) || first.Cursor != offs[48] || first.End != offs[248] {
+		t.Fatalf("backlog: %d lines (backlog %v), cursor %d end %d; want lines 48..248 from %d to %d",
+			len(first.Lines), first.Backlog, first.Cursor, first.End, offs[48], offs[248])
+	}
+	// then each held line alone, in order, each chunk starting where the last ended
+	if len(chunks) != 13 {
+		t.Fatalf("want the backlog and 12 held lines, got %d chunks", len(chunks))
+	}
+	for i, c := range chunks[1:] {
+		n := 248 + i
+		if c.Backlog || len(c.Lines) != 1 || c.Lines[0] != all[n] || c.Cursor != offs[n] || c.End != offs[n+1] {
+			t.Fatalf("held chunk %d: %+v, want line %d from %d to %d", i, c, n, offs[n], offs[n+1])
+		}
+	}
+	if chunks[12].End != offs[260] {
+		t.Fatalf("the last chunk must end at the transcript's end %d, got %d", offs[260], chunks[12].End)
+	}
+	// the older page before the backlog is there as ever
+	page, err := p.transcript(ctx, "fx-stream", first.Cursor)
+	if err != nil || page.Cursor != 0 || !slices.Equal(page.Lines, all[:48]) {
+		t.Fatalf("page before the backlog: cursor %d with %d lines, %v", page.Cursor, len(page.Lines), err)
+	}
+}
+
+// a reconnect resumes at its last id with the lines that exist by then; a fresh take starts the held lines over
+func TestPreviewStreamHeldLinesReconnectAndRetake(t *testing.T) {
+	p, _ := newTestPreview(t, fixtureChat)
+	ctx := context.Background()
+	all := p.transcripts["fx-stream"]
+	offs := lineOffsets(all)
+	// a step an hour long: how many lines exist is then set by when the clock started, and nothing arrives meanwhile
+	p.holdStep = time.Hour
+	if err := p.take(ctx, "fx-stream"); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	streamFrom := func(from int64) remotemode.TranscriptChunk {
+		t.Helper()
+		var sink previewSink
+		if err := p.stream(ended, "fx-stream", from, &sink); err != nil {
+			t.Fatal(err)
+		}
+		if len(sink.chunks) != 1 {
+			t.Fatalf("stream from %d: want the backlog alone, got %d chunks", from, len(sink.chunks))
+		}
+		return sink.chunks[0]
+	}
+
+	// the first connection stamps the clock: 248 lines exist
+	if c := streamFrom(-1); c.End != offs[248] || len(c.Lines) != 200 {
+		t.Fatalf("first connection: %d lines ending at %d, want 200 ending at %d", len(c.Lines), c.End, offs[248])
+	}
+	if _, ok := p.heldStart["fx-stream"]; !ok {
+		t.Fatal("the first connection must stamp the held lines' clock")
+	}
+	// a reconnect before the next line is due has nothing new, and one from an earlier id gets the lines after it
+	if c := streamFrom(offs[248]); len(c.Lines) != 0 || c.End != offs[248] || !c.Backlog {
+		t.Fatalf("reconnect with nothing new: %+v", c)
+	}
+	if c := streamFrom(offs[240]); !slices.Equal(c.Lines, all[240:248]) || c.Cursor != offs[240] {
+		t.Fatalf("reconnect from line 240: %d lines from %d", len(c.Lines), c.Cursor)
+	}
+	// three hours on, three lines more exist; the reconnect from the old end brings them, none twice
+	p.heldStart["fx-stream"] = time.Now().Add(-3*time.Hour - time.Minute)
+	if c := streamFrom(offs[248]); !slices.Equal(c.Lines, all[248:251]) || c.Cursor != offs[248] || c.End != offs[251] {
+		t.Fatalf("reconnect after 3 more lines: %+v", c)
+	}
+	// and after 12, the whole transcript is there
+	p.heldStart["fx-stream"] = time.Now().Add(-13 * time.Hour)
+	if c := streamFrom(offs[250]); !slices.Equal(c.Lines, all[250:]) || c.End != offs[260] {
+		t.Fatalf("reconnect after all 12: %d lines ending at %d", len(c.Lines), c.End)
+	}
+	if c := streamFrom(-1); c.End != offs[260] || !slices.Equal(c.Lines, all[60:]) {
+		t.Fatalf("a first connection after all 12: %d lines ending at %d", len(c.Lines), c.End)
+	}
+
+	// taking the agent again starts the held lines over
+	if err := p.takeBack(ctx, "fx-stream"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.take(ctx, "fx-stream"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.heldStart["fx-stream"]; ok {
+		t.Fatal("a fresh take must start the clock over")
+	}
+	if c := streamFrom(-1); c.End != offs[248] {
+		t.Fatalf("after a fresh take: ends at %d, want %d", c.End, offs[248])
+	}
+}
+
+func TestPreviewShown(t *testing.T) {
+	p := mustPreview(t, fixtureChat)
+	p.holdStep = 800 * time.Millisecond
+	t0 := time.Now()
+	check := func(at time.Duration, wantShown int, wantNext time.Duration) {
+		t.Helper()
+		got, next := p.shown("fx-stream", 260, t0.Add(at))
+		var nextAfter time.Duration
+		if !next.IsZero() {
+			nextAfter = next.Sub(t0)
+		}
+		if got != wantShown || nextAfter != wantNext {
+			t.Fatalf("at +%v: %d lines, next at +%v; want %d lines, next at +%v", at, got, nextAfter, wantShown, wantNext)
+		}
+	}
+	const step = 800 * time.Millisecond
+	check(0, 248, step)      // the first connection stamps the clock: 12 held
+	check(step-1, 248, step) // not yet
+	check(step, 249, 2*step) // one per 800 ms
+	check(3*step+time.Millisecond, 251, 4*step)
+	check(12*step, 260, 0) // all there, nothing to come
+	check(time.Hour, 260, 0)
+	// a tab that holds nothing shows everything at once, and a transcript shorter than the hold shows nothing yet
+	if got, next := p.shown("fx-lab-notes", 260, t0); got != 260 || !next.IsZero() {
+		t.Fatalf("a tab with nothing held: %d lines, next %v", got, next)
+	}
+	if got, next := p.shown("fx-stream", 5, t0); got != 0 || next.IsZero() {
+		t.Fatalf("5 lines, all held: %d lines, next %v", got, next)
+	}
+}

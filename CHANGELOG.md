@@ -34,6 +34,22 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Start a new agent from the phone page: pick a project, type a goal, pick a model, and chat with it there. The phone
+  chat no longer jumps while an agent streams, loads older messages as you scroll up, and answers a Token burn card in
+  place. <!-- big --> <!-- shot: 1.14.0-phone-new-agent.webp -->
+- `wsh jobs hold` holds the heavy-job queue: nothing waiting starts, jobs already running finish, and Run now still
+  starts one. The Jobs chip says "held", and Release in the Jobs popover (or `wsh jobs release`) lets the queue go.
+  The hold stays through a restart.
+- `wsh cleanslate stop` stops every agent at once: it pauses every running run (never cancels one), puts every agent
+  outside a run to sleep (a working turn gets Esc first, a question or permission it waits on is kept), and holds the
+  job queue. Services keep running. It prints what it stopped, every checkout left with uncommitted files, and
+  anything it could not stop; `wsh cleanslate show` prints it again. `wsh cleanslate resume` brings it all back in
+  the order it stopped, releases the queue, and skips what you already resumed or woke by hand.
+
+### Fixed
+
+- A question an agent asks now waits for you however long you are away: after 30 minutes its card left arcterm and
+  only Claude's own dialog was left, which could send a two-question ask with the second answer missing.
 - An agent can fix the text of a box or a drawing's title on a board with `wsh board set-text`, in a moment and with no
   drawer turn, by the ids `wsh board shapes` lists.
 - A command block in Chat has a second button beside Run that runs it in a new terminal docked under the agent, for a

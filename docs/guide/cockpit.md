@@ -215,6 +215,19 @@ Với agent đã xong, cùng nút đó **gỡ thẻ** xuống mục **Idle** tha
 
 Bấm nút trên dòng (**Approve**, **Retry**, **Accept**, **Land again**). Nút bị khóa trong lúc lệnh đang chạy để không gửi hai lần; kết quả hiện ở một toast. **Open** đưa bạn tới nơi cần quyết định (thẻ của agent hoặc run sheet trong Jarvis).
 
+### Dừng mọi agent một lần (Clean Slate)
+
+`wsh cleanslate stop` dừng hết trong một lệnh, rồi in những gì nó đã dừng:
+
+- Mọi run cấp cao nhất đang chạy được tạm dừng như khi bạn bấm Pause, không bao giờ bị hủy. Run mà Arc đã tạm dừng (vì RAM hay giới hạn dùng) được giữ dừng cho bạn, nên không tự chạy lại.
+- Mọi agent ngoài run được cho ngủ. Agent đang làm được gửi Esc trước để cắt lượt của nó. Agent đang hỏi hoặc đang chờ quyền thì ngủ mà không bị Esc, câu hỏi của nó vẫn giữ cho bạn trả lời.
+- Hàng đợi lệnh nặng bị giữ (`wsh jobs hold`): không lệnh nào đang chờ được bắt đầu, lệnh đang chạy thì chạy nốt.
+- Service (dev server, database) vẫn chạy.
+
+Agent gõ lệnh này thì vẫn thức, vì nó đang chờ kết quả. Báo cáo gồm: những gì đã dừng và RAM được trả lại, mỗi checkout hay worktree của agent hoặc run đã dừng mà còn file chưa commit (đường dẫn, branch, số file), và những gì còn chạy hoặc không dừng được kèm lý do. `wsh cleanslate show` in lại báo cáo đó.
+
+`wsh cleanslate resume` đưa mọi thứ trở lại theo đúng thứ tự đã dừng: các run trước, rồi các agent. Agent ngủ trong lúc đang hỏi được báo những gì bạn đã trả lời trong lúc nó ngủ. Hàng đợi được thả ra nếu chính Clean Slate đã giữ nó (một hold có từ trước là của bạn, nên vẫn giữ). Run bạn đã tự Resume hay agent bạn đã tự Wake thì được bỏ qua. Cái gì không đưa lại được thì được liệt kê kèm lý do và vẫn nằm trong Clean Slate, nên chạy `resume` lần nữa sẽ thử lại đúng những cái đó. Thẻ Clean Slate trong Needs you chưa có.
+
 ## Phím trên Cockpit
 
 Các phím này chỉ có tác dụng khi không đang gõ trong ô nhập.

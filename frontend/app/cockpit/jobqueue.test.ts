@@ -23,8 +23,10 @@ import {
     queuedJobFor,
     queuedStepFor,
     queuedTag,
+    queueHeld,
     queueTitle,
     RECENT_BYPASS_MS,
+    releasePatch,
     runQueuedJobs,
     runQueuedTag,
     shortQueuedTag,
@@ -311,6 +313,23 @@ describe("jobqueue", () => {
         expect(chipText(d, 2_000)).toBe(chipLabel(d));
         expect(chipTitle(d, 2_000)).toBe(queueTitle(d));
         expect(chipText({ ...d, jobs: [] }, 2_000)).toBeNull();
+    });
+    it("shows the chip while held, even empty, over a pause, saying what still waits or runs", () => {
+        const held = { slots: 1, mode: "auto", held: true, pauseduntil: 3_600_000, jobs: [] as JobQueueJob[] };
+        expect(queueHeld(held)).toBe(true);
+        expect(queueHeld({ ...held, held: false })).toBe(false);
+        expect(queueHeld(null)).toBe(false);
+        expect(chipText(held, 0)).toBe("held");
+        expect(chipText({ ...held, jobs: [job({ running: true })] }, 0)).toBe("held · 1 running");
+        expect(chipText({ ...held, jobs: [job({ running: true }), job({ id: "j2", position: 1 })] }, 0)).toBe(
+            "held · 1 queued"
+        );
+        expect(chipTitle(held, 0)).toBe(
+            "Heavy jobs: queue held, nothing queued starts until you release it (Release in the popover); running jobs finish"
+        );
+    });
+    it("writes Release as the hold off, not a missing key", () => {
+        expect(releasePatch()).toEqual({ "jobs:hold": false });
     });
     it("writes a pause's end, and Resume clears it", () => {
         expect(pausePatch(3_600_000, 1_000)).toEqual({ "jobs:pauseuntil": 3_601_000 });

@@ -157,6 +157,42 @@ func pause(ctx context.Context, channelId, runId, by string, holdUntil int64) er
 	return nil
 }
 
+// KeepPaused makes a pause Arc made (the regulator's, the usage limit's) the person's: neither the regulator nor the
+// boot resume brings the run back, only the person's Resume. It returns who had paused it, "" when the person already
+// had (nothing changes). It refuses a run that is not a paused top-level run.
+func KeepPaused(ctx context.Context, channelId, runId string) (string, error) {
+	treeLocks.Lock(runId)
+	defer treeLocks.Unlock(runId)
+	var was string
+	err := wstore.UpdateRun(ctx, channelId, runId, func(r *waveobj.Run) error {
+		if !runqueue.TopLevel(r) || r.Pause == nil || r.Status != jarvis.RunStatus_Paused {
+			return fmt.Errorf("run %s is not a paused top-level run", runId)
+		}
+		if r.Pause.By == By_Manual {
+			return nil
+		}
+		was = r.Pause.By
+		r.Pause.By = By_Manual
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("keeping run %s paused: %w", runId, err)
+	}
+	if was != "" {
+		publishUpdates(channelId, runId)
+	}
+	return was, nil
+}
+
+// TreeRunIDs is the ids of the top-level run topID and every run under it, topID first.
+func TreeRunIDs(ctx context.Context, channelId, topID string) ([]string, error) {
+	t, err := walk(ctx, channelId, topID)
+	if err != nil {
+		return nil, err
+	}
+	return runIDs(t), nil
+}
+
 // Resume reopens every session a pause suspended and carries the run on. It refuses a run that is not paused.
 //
 // Each paused dag resumes first, with the sessions of its own runs; the sessions outside a dag are reopened next; then

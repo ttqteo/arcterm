@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+    ASK_GONE_NOTICE,
+    chatAskCard,
     chatItems,
     chatTab,
     composerFor,
+    drawPlan,
     endedText,
     headerStateLabel,
     liveElapsed,
@@ -180,13 +185,15 @@ describe("chatItems", () => {
             { kind: "compaction" },
             { kind: "message", text: "Done." },
         ]);
-        expect(items).toEqual([
+        // every item carries its key (a content signature); the rest is what the row draws
+        expect(items.map((item) => ({ ...item, key: undefined }))).toEqual([
             { kind: "user", text: "add a heartbeat" },
             { kind: "action", mark: "pending", verb: "Read", target: "handler.go", summary: "193 lines" },
             { kind: "action", mark: "ok", verb: "Ran", target: "go test ./pkg/remotemode", summary: "31 passing" },
             { kind: "action", mark: "fail", verb: "Ran", target: "go vet", summary: "" },
-            { kind: "reply", tree: { type: "root", children: [para(text("Done."))] } },
+            { kind: "reply", text: "Done.", tree: { type: "root", children: [para(text("Done."))] } },
         ]);
+        expect(items.every((i) => typeof i.key === "string" && i.key !== "")).toBe(true);
     });
 
     it("carries an edit's adds and dels from its detail", () => {
@@ -204,6 +211,165 @@ describe("chatItems", () => {
             { kind: "action", verb: "ran", target: "docker build", outcome: "ok", durationMs: 130_000 },
         ]);
         expect(item.summary).toBe("2m 10s");
+    });
+});
+
+// what the stream's lines project to, as the entries chatItems reads
+const transcript = [
+    { kind: "user", text: "add a heartbeat" },
+    { kind: "action", verb: "read", target: "handler.go", outcome: "ok", summary: "193 lines" },
+    { kind: "action", verb: "edited", target: "handler.go", outcome: "ok", detail: editDetail },
+    { kind: "message", text: "Added it." },
+];
+const keysOf = (entries) => chatItems(entries).map((i) => i.key);
+// a deep copy, as projectFor hands back on every draw
+const copy = (v) => JSON.parse(JSON.stringify(v));
+
+describe("chatItems keys", () => {
+    it("are equal across two projections of the same lines", () => {
+        const again = copy(transcript);
+        expect(keysOf(again)).toEqual(keysOf(transcript));
+        expect(new Set(keysOf(transcript)).size).toBe(transcript.length);
+    });
+
+    it("keep the old items' keys when a line is appended", () => {
+        const more = [...transcript, { kind: "user", text: "and a test" }];
+        expect(keysOf(more).slice(0, transcript.length)).toEqual(keysOf(transcript));
+    });
+
+    it("change for a reply that grew, a call that got its outcome, and nothing else", () => {
+        const grown = copy(transcript);
+        grown[3].text = "Added it, and the test.";
+        const [a, b, c, d] = keysOf(transcript);
+        const [a2, b2, c2, d2] = keysOf(grown);
+        expect([a2, b2, c2]).toEqual([a, b, c]);
+        expect(d2).not.toBe(d);
+
+        const pending = [{ kind: "action", verb: "ran", target: "go test" }];
+        const done = [{ kind: "action", verb: "ran", target: "go test", outcome: "ok", summary: "31 passing" }];
+        expect(keysOf(done)).not.toEqual(keysOf(pending));
+    });
+
+    it("do not depend on how long a running call has run", () => {
+        const at = (startedAt) => keysOf([{ kind: "action", verb: "ran", target: "go test", startedAt }]);
+        expect(at(1_000)).toEqual(at(9_000));
+    });
+
+    it("keep a reply's text on the item", () => {
+        const [reply] = chatItems([{ kind: "message", text: "**Done.**" }]);
+        expect(reply.text).toBe("**Done.**");
+    });
+});
+
+describe("chatItems reply trees", () => {
+    it("reuses the tree of a reply whose text is unchanged, and records every reply's tree for the next draw", () => {
+        const first = new Map();
+        const [a] = chatItems([{ kind: "message", text: "One **two**." }], new Map(), first);
+        expect([...first.keys()]).toEqual(["One **two**."]);
+        expect(first.get("One **two**.")).toBe(a.tree);
+
+        const second = new Map();
+        const items = chatItems(
+            [
+                { kind: "message", text: "One **two**." },
+                { kind: "message", text: "Another." },
+            ],
+            first,
+            second
+        );
+        // the old text came from prevTrees (the very same object), the new one was parsed
+        expect(items[0].tree).toBe(a.tree);
+        expect(items[1].tree).not.toBe(a.tree);
+        expect([...second.keys()]).toEqual(["One **two**.", "Another."]);
+    });
+
+    it("parses a reply whose text changed, and leaves a reply that is gone out of the next draw's map", () => {
+        const first = new Map();
+        chatItems([{ kind: "message", text: "Part" }], new Map(), first);
+        const second = new Map();
+        const [grown] = chatItems([{ kind: "message", text: "Part, then more." }], first, second);
+        expect(grown.tree).toEqual(replyTree("Part, then more."));
+        expect([...second.keys()]).toEqual(["Part, then more."]);
+    });
+
+    it("works with no maps", () => {
+        expect(chatItems([{ kind: "message", text: "Hi" }])[0].tree).toEqual(replyTree("Hi"));
+    });
+});
+
+describe("drawPlan", () => {
+    // the keys the page holds nodes for after applying a plan: the old head, the new middle, the old tail
+    const apply = (oldKeys, newKeys, { head, tail }) => [
+        ...oldKeys.slice(0, head),
+        ...newKeys.slice(head, newKeys.length - tail),
+        ...oldKeys.slice(oldKeys.length - tail),
+    ];
+
+    it("keeps every old node for an append", () => {
+        expect(drawPlan(["a", "b"], ["a", "b", "c"])).toEqual({ head: 2, tail: 0 });
+    });
+
+    it("replaces only the last item when it grew", () => {
+        expect(drawPlan(["a", "b", "c"], ["a", "b", "c2"])).toEqual({ head: 2, tail: 0 });
+    });
+
+    it("keeps the old nodes below an older page that was prepended", () => {
+        expect(drawPlan(["c", "d"], ["a", "b", "c", "d"])).toEqual({ head: 0, tail: 2 });
+    });
+
+    it("keeps everything when a reconnect resent nothing new", () => {
+        expect(drawPlan(["a", "b", "c"], ["a", "b", "c"])).toEqual({ head: 3, tail: 0 });
+        expect(drawPlan([], [])).toEqual({ head: 0, tail: 0 });
+    });
+
+    it("keeps both ends of a change in the middle", () => {
+        expect(drawPlan(["a", "b", "c"], ["a", "x", "y", "c"])).toEqual({ head: 1, tail: 1 });
+    });
+
+    it("draws everything for a first draw and drops everything for an empty list", () => {
+        expect(drawPlan([], ["a", "b"])).toEqual({ head: 0, tail: 0 });
+        expect(drawPlan(["a", "b"], [])).toEqual({ head: 0, tail: 0 });
+    });
+
+    it("never overlaps the head and the tail, and always lands on the new list, whatever repeats", () => {
+        const cases = [
+            [
+                ["a", "a"],
+                ["a", "a", "a"],
+            ],
+            [
+                ["a", "a", "b"],
+                ["a", "a", "a", "b"],
+            ],
+            [
+                ["a", "b"],
+                ["a", "a", "b"],
+            ],
+            [["a"], ["a", "a"]],
+            [["a", "a", "a"], ["a"]],
+            [
+                ["x", "a", "a"],
+                ["a", "a"],
+            ],
+            [
+                ["a", "b", "a", "b"],
+                ["a", "b", "a", "b", "a", "b"],
+            ],
+            [
+                ["a", "b", "a", "b"],
+                ["a", "b"],
+            ],
+        ];
+        for (const [oldKeys, newKeys] of cases) {
+            const plan = drawPlan(oldKeys, newKeys);
+            expect(plan.head + plan.tail).toBeLessThanOrEqual(Math.min(oldKeys.length, newKeys.length));
+            expect(apply(oldKeys, newKeys, plan)).toEqual(newKeys);
+        }
+    });
+
+    it("keeps a repeated key's nodes where an append leaves them", () => {
+        // three identical rows then a fourth: the first three stay, one is added
+        expect(drawPlan(["a", "a", "a"], ["a", "a", "a", "a"])).toEqual({ head: 3, tail: 0 });
     });
 });
 
@@ -323,6 +489,108 @@ describe("composerFor", () => {
             stop: false,
             permission: false,
         });
+        expect(composerFor(agent("asking"), { askInline: false }).note).toBe("Asking you · answer it under Questions");
+    });
+
+    it("points to the card above when the ask is answered in the chat", () => {
+        expect(composerFor(agent("asking"), { askInline: true })).toEqual({
+            label: "Message phone-chat",
+            placeholder: "Message phone-chat",
+            disabled: true,
+            note: "Asking you · pick an answer above",
+            stop: false,
+            permission: false,
+        });
+    });
+
+    it("reads askInline for an asking agent only", () => {
+        expect(composerFor(agent("idle"), { askInline: true })).toEqual(composerFor(agent("idle")));
+        expect(composerFor(agent("working"), { askInline: true })).toEqual(composerFor(agent("working")));
+    });
+});
+
+// a Token burn card as tokengate.Question builds it
+const burn = {
+    header: "Token burn",
+    question:
+        "An agent wants to start 2 agents:\nopus: write the report\nsonnet: check it\n\nAbout 120k tokens.\n\nThe 5-hour window is 72% used and resets at 18:40.",
+    options: [
+        { label: "Allow", description: "Start this one. A later costly spawn asks again." },
+        { label: "Allow this turn", description: "Start this and every later spawn until your next prompt." },
+        { label: "Allow this session", description: "Don't ask again in this agent's session." },
+        { label: "Don't spawn", description: "The agent does the work itself or asks you." },
+    ],
+};
+const ask = (oref, questions, over = {}) => ({
+    key: `ask:${oref}`,
+    oref,
+    askid: "ask-1",
+    source: "phone-chat",
+    project: "waveterm",
+    runtime: "claude",
+    waitingsince: NOW - 2 * MIN,
+    prose: false,
+    questions,
+    ...over,
+});
+const asking = (over = {}) => agent("asking", { oref: "block:b-1", ...over });
+
+describe("chatAskCard", () => {
+    it("answers a Token burn card in the chat", () => {
+        const waiting = { questions: [ask("block:b-1", [burn])] };
+        const card = chatAskCard(waiting, asking());
+        expect(card).toEqual({ question: waiting.questions[0], inline: true });
+        expect(card.question.questions[0].options).toHaveLength(4);
+    });
+
+    it("answers any one single-select question with options in the chat", () => {
+        const waiting = { questions: [ask("block:b-1", [{ question: "Which one?", options: [{ label: "A" }] }])] };
+        expect(chatAskCard(waiting, asking())?.inline).toBe(true);
+    });
+
+    it("sends two questions to the list", () => {
+        const waiting = { questions: [ask("block:b-1", [burn, { question: "And?", options: [{ label: "x" }] }])] };
+        expect(chatAskCard(waiting, asking())).toEqual({ question: waiting.questions[0], inline: false });
+    });
+
+    it("sends a multi-select question to the list", () => {
+        const waiting = { questions: [ask("block:b-1", [{ ...burn, multiselect: true }])] };
+        expect(chatAskCard(waiting, asking())?.inline).toBe(false);
+    });
+
+    it("sends a question with no options (a typed answer) to the list", () => {
+        const waiting = { questions: [ask("block:b-1", [{ question: "Name it?" }])] };
+        expect(chatAskCard(waiting, asking())?.inline).toBe(false);
+        const empty = { questions: [ask("block:b-1", [{ question: "Name it?", options: [] }])] };
+        expect(chatAskCard(empty, asking())?.inline).toBe(false);
+    });
+
+    it("is null for another agent's ask", () => {
+        const waiting = { questions: [ask("block:other", [burn])] };
+        expect(chatAskCard(waiting, asking())).toBeNull();
+    });
+
+    it("picks the question of this agent's block among several", () => {
+        const waiting = { questions: [ask("block:other", [burn]), ask("block:b-1", [burn], { askid: "mine" })] };
+        expect(chatAskCard(waiting, asking())?.question.askid).toBe("mine");
+    });
+
+    it("is null with no oref on the agent, no agent, or nothing waiting", () => {
+        const waiting = { questions: [ask("block:b-1", [burn])] };
+        expect(chatAskCard(waiting, agent("asking"))).toBeNull();
+        expect(chatAskCard(waiting, null)).toBeNull();
+        expect(chatAskCard({ questions: [] }, asking())).toBeNull();
+        expect(chatAskCard({}, asking())).toBeNull();
+        expect(chatAskCard(null, asking())).toBeNull();
+    });
+});
+
+describe("ASK_GONE_NOTICE", () => {
+    it("is the page's own gone text", () => {
+        const page = readFileSync(new URL("./static/phone.js", import.meta.url), "utf8");
+        const gone = /const GONE_NOTICE = "([^"]+)";/.exec(page)?.[1];
+        expect(gone).toBeTruthy();
+        expect(ASK_GONE_NOTICE).toBe(gone);
     });
 });
 

@@ -23,6 +23,18 @@ import {
     takeNotice,
     viewState,
 } from "./model.js";
+import {
+    canStart,
+    filterProjects,
+    goalTooLong,
+    keepPick,
+    modelCaption,
+    modelFor,
+    projectAge,
+    projectsState,
+    startOutcome,
+    visibleProjects,
+} from "./newagentmodel.js";
 
 const REFRESH_MS = 10 * 1000;
 const PC_LOCK_REREAD_MS = 1500;
@@ -43,6 +55,20 @@ const ICON_PAUSE = '<path d="M8 5v14M16 5v14"></path>';
 const ICON_DESK = '<rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path>';
 const ICON_CHECK = '<path d="M5 12l5 5 9-10"></path>';
 const ICON_CHEVRON_DOWN = '<path d="M6 9l6 6 6-6"></path>';
+const ICON_PLUS = '<path stroke-linecap="round" d="M12 5v14M5 12h14"></path>';
+const ICON_CLOSE = '<path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"></path>';
+const ICON_PICKED = '<path stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7"></path>';
+const ICON_INFO =
+    '<circle cx="12" cy="12" r="9.3"></circle><path stroke-linecap="round" d="M12 7.5v5M12 16.2h.01"></path>';
+
+// the New agent sheet slides on a CSS transition (phone.css .sheet); a transitionend that never comes (the tab
+// hidden mid-close) still removes the nodes after this
+const SHEET_REMOVE_BACKSTOP_MS = 450;
+const START_FAILED = "The agent did not start.";
+const PROJECTS_UNREACHABLE = "arcterm is not reachable.";
+const PROJECTS_NONE = "No projects yet. Run Claude Code in a folder at the desk once, and it shows here.";
+const NO_MODEL_NOTE = "No model picked: Claude uses its own default.";
+const GOAL_TOO_LONG = "The goal is over 16 KiB. Shorten it to start the agent.";
 
 const app = document.getElementById("app");
 const state = {
@@ -70,6 +96,14 @@ const state = {
     openRuns: new Set(), // keys of the run rows the owner opened
     pcError: "", // what the last Computer press answered when it was not 200
     build: "", // the build the first list named: the page's own code is that build's
+    // the New agent sheet while it is open (see openSheet); render() and the outdated-page reload leave the page
+    // alone until it closes
+    sheet: null,
+    starting: false, // a POST /api/agents/new is in flight, so even a sheet opened since cannot start a second
+    closingSheet: null, // removes the nodes of a sheet still sliding away
+    // { tab, notice, path, goal, listed }: an agent a sheet started that was not taken in time. Until it is taken
+    // or leaves the list, every sheet opened offers Open this agent for it, never a second start on the same goal.
+    created: null,
 };
 
 function h(tag, props, ...children) {
@@ -181,16 +215,26 @@ async function refresh() {
             state.takeErrors.delete(tab);
         }
     }
-    // an open answer keeps its picks and typing, and a chat draws from its own stream; the list redraws
-    // when the owner goes back to it
+    // the agent a sheet started is let go once it is handed over, or once it was listed and has left the list (it
+    // may not be listed yet while it starts)
+    if (list && state.created) {
+        const handed = (list.handed ?? []).some((a) => a.tab === state.created.tab);
+        if (handed || (state.created.listed && !listed.has(state.created.tab))) {
+            state.created = null;
+        } else if (listed.has(state.created.tab)) {
+            state.created.listed = true;
+        }
+    }
+    // an open answer keeps its picks and typing, a chat draws from its own stream and the New agent sheet sits
+    // over the list (render() skips while it is open); the list redraws when the owner goes back to it
     if (!state.answering && !state.sent && !state.chat) {
         render();
     }
 }
 
 // Arc was updated while the page stayed open (a PWA can stay in memory for days): reload so the new page's
-// code runs. Never mid-answer, in a chat, while confirming Turn off or while something is typed into; the next
-// refresh after that tries again.
+// code runs. Never mid-answer, in a chat, in the New agent sheet, while confirming Turn off or while something is
+// typed into; the next refresh after that tries again.
 function reloadIfOutdated(build) {
     if (!state.build) {
         state.build = build ?? "";
@@ -200,7 +244,7 @@ function reloadIfOutdated(build) {
         return false;
     }
     const typing = document.activeElement?.matches?.("input, textarea, [contenteditable]") ?? false;
-    if (state.answering || state.sent || state.chat || state.leaving > 0 || state.confirmOff || typing) {
+    if (state.answering || state.sent || state.chat || state.sheet || state.leaving > 0 || state.confirmOff || typing) {
         return false;
     }
     location.reload();
@@ -401,10 +445,10 @@ function agentRow(a) {
 }
 
 // A tap takes the agent at once: on 200 its chat opens as a handed-over agent's does; on a refusal the row
-// says why and stays listed.
+// says why and stays listed. True when the take worked (the New agent sheet's Open this agent reads it).
 async function takeAgent(tab) {
     if (state.taking.has(tab)) {
-        return;
+        return false;
     }
     state.taking.add(tab);
     state.takeErrors.delete(tab);
@@ -418,11 +462,15 @@ async function takeAgent(tab) {
     const reason = res?.status === 409 ? await bodyField(res, "reason") : "";
     state.taking.delete(tab);
     if (res?.ok) {
+        if (state.created?.tab === tab) {
+            state.created = null;
+        }
         location.hash = `#agent/${encodeURIComponent(tab)}`;
-        return;
+        return true;
     }
     state.takeErrors.set(tab, takeNotice(res ? res.status : null, reason));
     render();
+    return false;
 }
 
 // One row per run with a live worker: its name, its workers' counts and, when one of them needs the owner, a
@@ -696,13 +744,15 @@ function mainView() {
                 ? h(
                       "section",
                       { class: "section", "aria-label": "Agents" },
-                      h("h2", null, "Agents"),
+                      h("div", { class: "section-head" }, h("h2", null, "Agents"), plusNewButton()),
                       agents.map(agentRow)
                   )
                 : null,
             runs.length
                 ? h("section", { class: "section", "aria-label": "Runs" }, h("h2", null, "Runs"), runs.map(runRow))
                 : null,
+            // with no Agents heading to hold + New, the button sits above Computer
+            agents.length ? null : newAgentButton(),
             pcSection(),
             offFooter(true)
         ),
@@ -718,6 +768,7 @@ function emptyView() {
             noticeLine(),
             h("div", { class: "blank-title" }, "Nothing is waiting on you."),
             h("div", { class: "blank-text" }, "Your phone buzzes when one asks you something or a run is held."),
+            newAgentButton(),
             notificationsButton(),
             pcSection()
         ),
@@ -951,9 +1002,532 @@ function sentView() {
     ];
 }
 
+// the New agent sheet
+
+function plusNewButton() {
+    return h(
+        "button",
+        {
+            type: "button",
+            class: "new-link",
+            "aria-label": "New agent",
+            "data-new-agent": true,
+            onclick: openSheet,
+        },
+        icon(ICON_PLUS, 16, 1.8),
+        "New"
+    );
+}
+
+function newAgentButton() {
+    return h(
+        "button",
+        { type: "button", class: "btn btn-new", "data-new-agent": true, onclick: openSheet },
+        icon(ICON_PLUS, 16, 1.8),
+        "New agent"
+    );
+}
+
+const pickedProject = (sheet) => sheet.projects.find((p) => p.path === sheet.path) ?? null;
+// a model the owner tapped, else the project's saved route, else "" (claude's own default: no --model)
+const pickedModel = (sheet) => sheet.modelPick ?? modelFor(pickedProject(sheet), sheet.models);
+const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+// Redraws one region of the sheet and puts the focus back on the same control, found by its data-key. A radio the
+// owner just pressed lives in a region that is rebuilt, and the filter and goal boxes are never rebuilt at all.
+function keepFocus(container, redraw) {
+    const key = container.contains(document.activeElement) ? document.activeElement.dataset?.key : null;
+    redraw();
+    if (key) {
+        container.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    }
+}
+
+// Opens the sheet over the list: a sibling of #app, so the list stays behind it. Its fields live in `sheet`, and each
+// region redraws on its own, so typing in the filter or goal box is never interrupted by a pick or a load.
+function openSheet() {
+    if (state.sheet) {
+        return;
+    }
+    // a sheet still sliding away from the last close goes at once
+    state.closingSheet?.();
+    const sheet = {
+        kind: "loading", // what the Project section shows: loading | ready | empty | failed
+        projects: [],
+        models: [],
+        quota: "",
+        query: "",
+        expanded: false, // "Show N more" pressed
+        path: "",
+        goal: "",
+        modelPick: null,
+        failure: null, // { lead, text }: the alert above the button
+        notice: "", // why an agent that exists was not taken
+        openTab: "", // set once an agent exists but was not taken: Start agent becomes Open this agent
+        taking: false, // Open this agent is waiting on its take
+        regions: {},
+    };
+    const r = sheet.regions;
+    r.filter = h("input", {
+        id: "new-filter",
+        type: "search",
+        class: "sheet-input",
+        placeholder: "Filter projects",
+        autocomplete: "off",
+        autocapitalize: "off",
+        spellcheck: "false",
+        hidden: true,
+        "data-new-filter": true,
+        oninput: (e) => filterChanged(sheet, e.target.value),
+    });
+    r.list = h("div", { class: "pick-list" });
+    r.goal = h("textarea", {
+        id: "new-goal",
+        class: "sheet-input",
+        rows: "4",
+        placeholder: "What should the agent do?",
+        "data-new-goal": true,
+        oninput: (e) => goalChanged(sheet, e.target.value),
+    });
+    r.goalHint = h(
+        "div",
+        { class: "sheet-hint sheet-hint-error", hidden: true, "data-new-goal-hint": true },
+        GOAL_TOO_LONG
+    );
+    r.models = h("section", {
+        class: "sheet-sec",
+        "aria-label": "Model",
+        hidden: true,
+        "data-new-model-section": true,
+    });
+    r.quota = h("div", { class: "notice sheet-note", role: "note", hidden: true, "data-new-quota": true });
+    r.foot = h("div", { class: "sheet-foot" });
+    r.startBtn = h(
+        "button",
+        { type: "button", class: "btn btn-primary", "data-new-start": true, onclick: () => startAgent(sheet) },
+        "Start agent"
+    );
+    r.openBtn = h(
+        "button",
+        { type: "button", class: "btn btn-primary", "data-new-open": true, onclick: () => openCreated(sheet) },
+        "Open this agent"
+    );
+    r.dialog = h(
+        "div",
+        {
+            class: "sheet",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "New agent",
+            tabindex: "-1",
+            "data-new-sheet": true,
+        },
+        h(
+            "div",
+            { class: "sheet-head" },
+            h("h1", null, "New agent"),
+            h(
+                "button",
+                {
+                    type: "button",
+                    class: "icon-btn sheet-close",
+                    "aria-label": "Close",
+                    "data-new-close": true,
+                    onclick: () => closeSheet(sheet),
+                },
+                icon(ICON_CLOSE, 16, 1.8)
+            )
+        ),
+        h(
+            "div",
+            { class: "sheet-body" },
+            h(
+                "section",
+                { class: "sheet-sec", "aria-label": "Project" },
+                h("label", { class: "sheet-label", for: "new-filter" }, "Project"),
+                r.filter,
+                r.list
+            ),
+            h(
+                "section",
+                { class: "sheet-sec", "aria-label": "Goal" },
+                h("label", { class: "sheet-label", for: "new-goal" }, "Goal"),
+                r.goal,
+                r.goalHint
+            ),
+            r.models,
+            r.quota
+        ),
+        r.foot
+    );
+    r.root = h(
+        "div",
+        { class: "sheet-root" },
+        h("div", { class: "scrim", "data-new-scrim": true, onclick: () => closeSheet(sheet) }),
+        r.dialog
+    );
+    offerCreated(sheet);
+    sheet.onKey = (e) => {
+        if (e.key === "Escape") {
+            closeSheet(sheet);
+        }
+    };
+    document.addEventListener("keydown", sheet.onKey);
+    state.sheet = sheet;
+    app.inert = true;
+    loadProjects(sheet);
+    document.body.append(r.root);
+    // read the layout so the closed position is committed, then the class below slides the sheet in
+    r.root.getBoundingClientRect();
+    r.root.classList.add("open");
+    r.dialog.focus({ preventScroll: true });
+}
+
+// A sheet opened while an agent an earlier sheet started is still untaken comes back to that agent: its project and
+// goal, the note on why it was not opened, and Open this agent in place of Start agent.
+function offerCreated(sheet) {
+    const c = state.created;
+    if (!c) {
+        return;
+    }
+    sheet.openTab = c.tab;
+    sheet.notice = c.notice;
+    sheet.path = c.path;
+    sheet.goal = c.goal;
+    sheet.regions.goal.value = c.goal;
+}
+
+// Slides the sheet away and removes its nodes when the slide ends (at once under reduced motion). Closing while it
+// is still sliding in reverses from where it is. `redraw: false` is for a close that goes straight to a chat.
+function closeSheet(sheet, { redraw = true } = {}) {
+    if (state.sheet !== sheet) {
+        return;
+    }
+    const { root, dialog } = sheet.regions;
+    state.sheet = null;
+    app.inert = false;
+    document.removeEventListener("keydown", sheet.onKey);
+    const remove = () => {
+        root.remove();
+        if (state.closingSheet === remove) {
+            state.closingSheet = null;
+        }
+    };
+    state.closingSheet = remove;
+    root.classList.remove("open");
+    if (prefersReducedMotion()) {
+        remove();
+    } else {
+        dialog.addEventListener("transitionend", (e) => {
+            if (e.target === dialog && e.propertyName === "transform") {
+                remove();
+            }
+        });
+        setTimeout(remove, SHEET_REMOVE_BACKSTOP_MS);
+    }
+    if (redraw) {
+        render();
+        refresh();
+        app.querySelector("[data-new-agent]")?.focus({ preventScroll: true });
+    }
+}
+
+function drawSheet(sheet) {
+    drawProjects(sheet);
+    drawModels(sheet);
+    drawQuota(sheet);
+    drawGoalHint(sheet);
+    drawFoot(sheet);
+}
+
+async function loadProjects(sheet) {
+    sheet.kind = "loading";
+    drawSheet(sheet);
+    let status = null;
+    let body = null;
+    try {
+        const res = await fetch("/api/projects", { cache: "no-store", redirect: "manual" });
+        status = res.status;
+        body = res.ok ? await res.json() : null;
+    } catch {
+        // no answer, or an answer that is not JSON: projectsState reads either as failed
+    }
+    if (state.sheet !== sheet) {
+        return;
+    }
+    const next = projectsState(status, body);
+    sheet.kind = next.kind;
+    Object.assign(sheet, next.options);
+    sheet.path = keepPick(filterProjects(sheet.projects, sheet.query), sheet.path);
+    drawSheet(sheet);
+}
+
+function filterChanged(sheet, query) {
+    sheet.query = query;
+    const matches = filterProjects(sheet.projects, query);
+    // a pick the filter hides moves to the newest project that still shows; with none showing, nothing is picked
+    sheet.path = matches.length ? keepPick(matches, sheet.path) : "";
+    drawProjects(sheet);
+    drawModels(sheet);
+    drawFoot(sheet);
+}
+
+function goalChanged(sheet, goal) {
+    sheet.goal = goal;
+    drawGoalHint(sheet);
+    syncStart(sheet);
+}
+
+function pickProject(sheet, path) {
+    sheet.path = path;
+    drawProjects(sheet);
+    drawModels(sheet);
+    drawFoot(sheet);
+}
+
+function projectRow(sheet, p) {
+    const picked = p.path === sheet.path;
+    return h(
+        "button",
+        {
+            type: "button",
+            class: picked ? "pick-row on" : "pick-row",
+            role: "radio",
+            "aria-checked": String(picked),
+            "data-new-project": p.name,
+            "data-key": p.path,
+            onclick: () => pickProject(sheet, p.path),
+        },
+        picked ? icon(ICON_PICKED, 14, 2) : null,
+        h("span", { class: "pick-name" }, p.name),
+        h("span", { class: "pick-age" }, projectAge(p.lastactive, Date.now()))
+    );
+}
+
+// what the Project section holds below the filter box
+function projectsBody(sheet) {
+    const text = (kind, line) => h("div", { class: "sheet-text", "data-new-state": kind }, line);
+    if (sheet.kind === "loading") {
+        return [h("div", { class: "sheet-text", role: "status", "data-new-state": "loading" }, "Loading projects…")];
+    }
+    if (sheet.kind === "failed") {
+        return [
+            text("failed", PROJECTS_UNREACHABLE),
+            h(
+                "button",
+                {
+                    type: "button",
+                    class: "link sheet-retry",
+                    "data-new-retry": true,
+                    onclick: () => loadProjects(sheet),
+                },
+                "Try again"
+            ),
+        ];
+    }
+    if (sheet.kind === "empty") {
+        return [text("empty", PROJECTS_NONE)];
+    }
+    const matches = filterProjects(sheet.projects, sheet.query);
+    if (!matches.length) {
+        return [text("nomatch", `No project matches “${sheet.query.trim()}”.`)];
+    }
+    const { rows, more } = visibleProjects(matches, sheet.path, sheet.expanded);
+    return [
+        h(
+            "div",
+            { class: "pick-rows", role: "radiogroup", "aria-label": "Project" },
+            rows.map((p) => projectRow(sheet, p))
+        ),
+        more
+            ? h(
+                  "button",
+                  {
+                      type: "button",
+                      class: "pick-more",
+                      "data-new-more": true,
+                      onclick: () => {
+                          sheet.expanded = true;
+                          drawProjects(sheet);
+                      },
+                  },
+                  `Show ${more} more`
+              )
+            : null,
+    ];
+}
+
+function drawProjects(sheet) {
+    sheet.regions.filter.hidden = sheet.kind !== "ready";
+    keepFocus(sheet.regions.list, () => sheet.regions.list.replaceChildren(...projectsBody(sheet).filter(Boolean)));
+}
+
+function drawModels(sheet) {
+    const section = sheet.regions.models;
+    section.hidden = sheet.kind !== "ready" || sheet.models.length === 0;
+    if (section.hidden) {
+        section.replaceChildren();
+        return;
+    }
+    const picked = pickedModel(sheet);
+    const caption = modelCaption(pickedProject(sheet), sheet.models) || (picked ? "" : NO_MODEL_NOTE);
+    keepFocus(section, () =>
+        section.replaceChildren(
+            h("span", { class: "sheet-label", id: "new-model-label" }, "Model"),
+            h(
+                "div",
+                { class: "model-grid", role: "radiogroup", "aria-labelledby": "new-model-label" },
+                sheet.models.map((m) =>
+                    h(
+                        "button",
+                        {
+                            type: "button",
+                            class: m.id === picked ? "model-btn on" : "model-btn",
+                            role: "radio",
+                            "aria-checked": String(m.id === picked),
+                            "data-new-model": m.id,
+                            "data-key": m.id,
+                            onclick: () => {
+                                sheet.modelPick = m.id;
+                                drawModels(sheet);
+                            },
+                        },
+                        m.label
+                    )
+                )
+            ),
+            caption ? h("span", { class: "sheet-hint", "data-new-caption": true }, caption) : null
+        )
+    );
+}
+
+// the 5-hour window line: informative, it never stops the start
+function drawQuota(sheet) {
+    const slot = sheet.regions.quota;
+    const show = sheet.kind === "ready" && sheet.quota !== "";
+    slot.hidden = !show;
+    slot.replaceChildren(...(show ? [icon(ICON_INFO, 14, 1.8), h("span", null, sheet.quota)] : []));
+}
+
+function drawGoalHint(sheet) {
+    sheet.regions.goalHint.hidden = !goalTooLong(sheet.goal);
+}
+
+// Start agent follows the fields and the in-flight start without being rebuilt (typing calls this on every key)
+function syncStart(sheet) {
+    const { startBtn } = sheet.regions;
+    startBtn.disabled = !canStart({ ...sheet, starting: state.starting });
+    startBtn.textContent = state.starting ? "Starting…" : "Start agent";
+}
+
+// the foot: the failure or the not-taken note, then Start agent, or Open this agent once one exists
+function drawFoot(sheet) {
+    const { foot, startBtn, openBtn } = sheet.regions;
+    syncStart(sheet);
+    openBtn.disabled = sheet.taking;
+    openBtn.textContent = sheet.taking ? "Opening…" : "Open this agent";
+    const failure = sheet.failure
+        ? h(
+              "div",
+              { class: "sheet-alert", role: "alert", "data-new-failure": true },
+              sheet.failure.lead ? [h("strong", null, sheet.failure.lead), " "] : null,
+              sheet.failure.text
+          )
+        : null;
+    const note =
+        sheet.openTab && sheet.notice
+            ? h("div", { class: "notice sheet-note", role: "status", "data-new-open-note": true }, sheet.notice)
+            : null;
+    foot.replaceChildren(...[failure, note, sheet.openTab ? openBtn : startBtn].filter(Boolean));
+}
+
+// Start agent: one POST that waits for the new agent to be taken. On taken the sheet closes into the agent's
+// chat; if the agent exists but was not taken, Open this agent takes it and never creates a second one; on a
+// failure the sheet stays, the goal kept, and Start agent can be pressed again.
+async function startAgent(sheet) {
+    if (!canStart({ ...sheet, starting: state.starting })) {
+        return;
+    }
+    state.starting = true;
+    sheet.failure = null;
+    drawFoot(sheet);
+    let status = null;
+    let body = null;
+    try {
+        const res = await post("/api/agents/new", {
+            path: sheet.path,
+            goal: sheet.goal.trim(),
+            model: pickedModel(sheet),
+        });
+        status = res.status;
+        body = await res.json().catch(() => null);
+    } catch {
+        // no answer: startOutcome words it as not reachable
+    }
+    state.starting = false;
+    const out = startOutcome(status, body);
+    if (out.kind === "open") {
+        state.created = { tab: out.tab, notice: out.message, path: sheet.path, goal: sheet.goal, listed: false };
+    }
+    if (state.sheet !== sheet) {
+        // closed while it waited: a sheet opened since can start again (or, when the agent exists but was not
+        // taken, offers it), and a failure the owner never saw goes on the list; a started agent shows there on
+        // its own
+        if (state.sheet) {
+            if (out.kind === "open") {
+                offerCreated(state.sheet);
+                drawSheet(state.sheet);
+            } else {
+                drawFoot(state.sheet);
+            }
+        }
+        if (out.kind === "failed") {
+            state.notice = `${START_FAILED} ${out.message}`;
+        }
+        render();
+        refresh();
+        return;
+    }
+    if (out.kind === "taken") {
+        closeSheet(sheet, { redraw: false });
+        location.hash = `#agent/${encodeURIComponent(out.tab)}`;
+        return;
+    }
+    if (out.kind === "open") {
+        sheet.openTab = out.tab;
+        sheet.notice = out.message;
+    } else {
+        sheet.failure = { lead: START_FAILED, text: out.message };
+    }
+    drawFoot(sheet);
+}
+
+// Open this agent: the take the Agents list's tap does, for the agent the sheet created
+async function openCreated(sheet) {
+    if (sheet.taking) {
+        return;
+    }
+    sheet.taking = true;
+    sheet.failure = null;
+    drawFoot(sheet);
+    const tab = sheet.openTab;
+    const ok = await takeAgent(tab);
+    sheet.taking = false;
+    if (state.sheet !== sheet) {
+        return;
+    }
+    if (ok) {
+        closeSheet(sheet, { redraw: false });
+        return;
+    }
+    sheet.failure = { lead: "", text: state.takeErrors.get(tab) ?? "Not taken." };
+    drawFoot(sheet);
+}
+
 function render() {
-    // while a chat is open it draws itself, and while one is being left its release is still in flight
-    if (!state.loaded || state.chat || state.leaving > 0) {
+    // while a chat is open it draws itself, while one is being left its release is still in flight, and the New
+    // agent sheet keeps the list behind it as it is (closing the sheet draws it)
+    if (!state.loaded || state.chat || state.leaving > 0 || state.sheet) {
         return;
     }
     let kind;
@@ -988,6 +1562,10 @@ async function route() {
     const left = state.chat;
     state.chat = null;
     state.drawn = null;
+    // a push tap into a chat while the sheet is open: the chat draws into the page behind the sheet, so it goes
+    if (tab && state.sheet) {
+        closeSheet(state.sheet, { redraw: false });
+    }
     // close() stops the stream at once and returns a Promise that settles when the release post is done
     const released = left ? closeChat(left) : null;
     if (tab) {

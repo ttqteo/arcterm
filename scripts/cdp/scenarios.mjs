@@ -1045,6 +1045,11 @@ const briefSurface = {
         for (const id of ctx.ids ?? []) {
             await h.rpc("effortdelete", { effortoid: id }).catch(() => {});
         }
+        // the fixture is an atom that outlives the scenario and hides the live runs from every later Brief read: put
+        // the Brief back on live data, and close a sheet a failed step left open
+        await h.goto("jarvis").catch(() => {});
+        await briefCloseSheet(h).catch(() => {});
+        await h.ev(`document.querySelector('[data-briefing-fixture-live]')?.click()`).catch(() => {});
         await h.goto("cockpit");
     },
 };
@@ -67586,6 +67591,13 @@ const runQueueScenario = {
         }
         if ("prevMax" in ctx) await attempt("restore runs:maxactive", () => h.rpc("setconfig", { "runs:maxactive": ctx.prevMax }));
         await attempt("remove the temp dir", () => rmSync(ctx.cwd, { recursive: true, force: true }));
+        // step 6 ends on Jarvis with C's run sheet open over a Brief that read the runs before C started: close the sheet
+        // (its state outlives the surface) and leave, so the Brief unmounts and the next scenario mounts a fresh read
+        await attempt("close the run sheet and leave Jarvis", async () => {
+            await h.ev(`document.querySelector('[aria-label="Close detail sheet"]')?.click()`);
+            await polishWaitFor(h, `document.querySelector('[data-run-sheet]') == null`, 4000);
+            await h.goto("cockpit");
+        });
         if (failures.length > 0) throw new Error(failures.join("; "));
     },
 };

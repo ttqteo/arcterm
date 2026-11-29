@@ -77,7 +77,9 @@ import { CHAT_JUMP_KEYS, jumpChatToLatest } from "@/app/view/agents/chatjump";
 import { cellView, cellViewOptions, chatCapable, nextCellView } from "@/app/view/agents/chatmode";
 import { getChatMode, selectCellView } from "@/app/view/agents/chatmodestore";
 import { liveJudgeAtom, runLiveJudge } from "@/app/view/agents/chatsuggeststore";
+import { altChordFocusOk, chatTypingAgent } from "@/app/view/agents/chattypingtarget";
 import { sendPendingComments } from "@/app/view/agents/commentsend";
+import { loadCommitList } from "@/app/view/agents/commitstore";
 import { sideJumpTarget, type CompareRow } from "@/app/view/agents/comparerows";
 import {
     compareOnAtom,
@@ -97,7 +99,6 @@ import { diffWrapPathAtom, ignoreWsAtom, splitAvailableAtom, splitViewAtom } fro
 import { parseDocReview } from "@/app/view/agents/docreview";
 import { focusedDocReview, openReview, stepDocReviewTab } from "@/app/view/agents/docreviewstore";
 import { doneSuggestion } from "@/app/view/agents/donesuggest";
-import { loadCommitList } from "@/app/view/agents/commitstore";
 import { filesStateAtom, reloadChanges } from "@/app/view/agents/filesstore";
 import { collapsedDirsAtom, expandToShow, listOrder, stepInList, treeModeAtom } from "@/app/view/agents/filetree";
 import { minimizeRequested, toggleFloat } from "@/app/view/agents/floatstore";
@@ -113,6 +114,7 @@ import { applyGridLayout, canApplyLayout, canSwapCells, swapGridCells } from "@/
 import { canHandToPhone } from "@/app/view/agents/handtophone";
 import { anyFilterActive } from "@/app/view/agents/historyquery";
 import { openInitiativeLinkPicker } from "@/app/view/agents/initiativepopover";
+import { isTextKey } from "@/app/view/agents/keytipmodel";
 import { openLauncher, type LauncherModel } from "@/app/view/agents/launcherstore";
 import { activeReviewKeyAtom, canSendKey, lineReviewsAtom } from "@/app/view/agents/linecommentstore";
 import { canApply, cardKeyAction, isPending, memoryCard, stepChange, stepQueue } from "@/app/view/agents/memorymodel";
@@ -221,8 +223,6 @@ import { focusedTerminalBlockId, redrawTerminal } from "@/app/view/term/termwrap
 import { isMacOS } from "@/util/platformutil";
 import { fireAndForget } from "@/util/util";
 import type { MutableRefObject } from "react";
-import { altChordFocusOk, chatTypingAgent } from "@/app/view/agents/chattypingtarget";
-import { isTextKey } from "@/app/view/agents/keytipmodel";
 import { ownsKeys } from "./dispatcher";
 import { listNavAtom } from "./listnav";
 import type { Binding, KeyContext } from "./types";
