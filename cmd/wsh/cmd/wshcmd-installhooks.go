@@ -26,6 +26,7 @@ import (
 
 	"github.com/spf13/cobra"
 	claudemods "github.com/wavetermdev/waveterm/claude"
+	"github.com/wavetermdev/waveterm/pkg/agyhook"
 	"github.com/wavetermdev/waveterm/pkg/stablewsh"
 )
 
@@ -767,12 +768,9 @@ func installOpencodePlugin(home, wshExe string) error {
 // agyHooksKey is the top-level key arcterm owns in agy's hooks.json; every other key belongs to someone else.
 const agyHooksKey = "arcterm"
 
-// agyPreToolUseTimeout is the PreToolUse hook's timeout in seconds: 60 minutes of waiting on a person plus
-// slack, so `wsh agy-hook` always answers before agy would kill it. agyhook.HookTimeoutSeconds carries the same number.
-const agyPreToolUseTimeout = 3720
-
 // agyHookEntries is the value of the "arcterm" key. PreInvocation and Stop take a flat list of commands; the
-// tool events take {matcher, hooks} groups. Timeouts are seconds.
+// tool events take {matcher, hooks} groups. Timeouts are seconds: PreToolUse waits on a person, so its timeout
+// (agyhook.HookTimeoutSeconds) is past the hook's own bound and `wsh agy-hook` always answers before agy kills it.
 func agyHookEntries(wshExe string) map[string]any {
 	command := func(event string, timeout int) map[string]any {
 		return map[string]any{"type": "command", "command": quotePath(wshExe) + " agy-hook " + event, "timeout": timeout}
@@ -781,10 +779,10 @@ func agyHookEntries(wshExe string) map[string]any {
 		return []any{map[string]any{"matcher": "*", "hooks": []any{command(event, timeout)}}}
 	}
 	return map[string]any{
-		"PreInvocation": []any{command("PreInvocation", 10)},
-		"PreToolUse":    group("PreToolUse", agyPreToolUseTimeout),
-		"PostToolUse":   group("PostToolUse", 10),
-		"Stop":          []any{command("Stop", 10)},
+		"PreInvocation": []any{command("PreInvocation", agyhook.OtherHookTimeoutSeconds)},
+		"PreToolUse":    group("PreToolUse", agyhook.HookTimeoutSeconds),
+		"PostToolUse":   group("PostToolUse", agyhook.OtherHookTimeoutSeconds),
+		"Stop":          []any{command("Stop", agyhook.OtherHookTimeoutSeconds)},
 	}
 }
 
@@ -1308,8 +1306,10 @@ func installAgentHooksRun(cmd *cobra.Command, args []string) error {
 	if err := installOpencodePlugin(home, wsh); err != nil {
 		return err
 	}
-	if err := installAgyHooks(home, wsh); err != nil {
-		return err
+	// a hooks.json agy's own config cannot use (malformed, unreadable) fails the install too, after pi and Codex
+	agyErr := installAgyHooks(home, wsh)
+	if agyErr != nil {
+		fmt.Fprintf(os.Stderr, "skipping agy (Antigravity) hooks: %v\n", agyErr)
 	}
 	if err := installPiStatusExtension(home, wsh); err != nil {
 		return err
@@ -1347,7 +1347,7 @@ func installAgentHooksRun(cmd *cobra.Command, args []string) error {
 			fmt.Println("pi keybindings: skipped (user file present)")
 		}
 	}
-	return errors.Join(claudeErr, installCodexHooks(home, wsh))
+	return errors.Join(claudeErr, agyErr, installCodexHooks(home, wsh))
 }
 
 // installClaudeSettings merges arcterm's hooks, status line, mod folders and cleanup period into Claude's
