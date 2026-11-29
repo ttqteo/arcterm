@@ -53,6 +53,7 @@ type WshRpcInterface interface {
 	DumeCommands
 	DagCommands
 	JobQueueCommands
+	CleanSlateCommands
 	MachineCommands
 	JarvisCommands
 	EffortCommands
