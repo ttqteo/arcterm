@@ -351,6 +351,7 @@ func startJobQueue() {
 			}
 			return time.Time{}
 		},
+		Held:     func() bool { return wconfig.GetWatcher().GetFullConfig().Settings.JobsHold },
 		Pressure: jobqueue.ReadPressure,
 		Available: func(ctx context.Context) (uint64, error) {
 			vm, err := mem.VirtualMemoryWithContext(ctx)

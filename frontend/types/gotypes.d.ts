@@ -4721,6 +4721,7 @@ declare global {
         slots: number;
         mode: string;
         pauseduntil?: number;
+        held?: boolean;
         jobs: JobQueueJob[];
         bypassed?: number;
         lastbypass?: JobQueueBypass;
@@ -6055,6 +6056,7 @@ declare global {
         "jobs:slots"?: number;
         "jobs:mode"?: string;
         "jobs:pauseuntil"?: number;
+        "jobs:hold"?: boolean;
         "runs:maxactive"?: number;
         "runs:wakeorigin"?: boolean;
         "dume:*"?: boolean;
