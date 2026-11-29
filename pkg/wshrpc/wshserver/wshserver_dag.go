@@ -653,6 +653,11 @@ func (ws *WshServer) DagActionCommand(ctx context.Context, data wshrpc.CommandDa
 	detached := func(act func(context.Context) error) error {
 		return orchestrate.ActForCaller(ctx, data.ChannelId, data.RunId, data.TaskId, "dag "+data.Action, orchestrate.ActionByFromWire(data.By), act)
 	}
+	// a judging session's verdict waits on the same lock (run be6d4584 t-4): it is recorded on a context of its own too.
+	// RunId is the session's own run, not the lead's, so a late failure wakes nobody (no by)
+	verdictRecord := func(act func(context.Context) error) error {
+		return orchestrate.ActForCaller(ctx, data.ChannelId, data.RunId, data.TaskId, "dag "+data.Action, "", act)
+	}
 	switch data.Action {
 	case "cancel":
 		return orchestrate.Cancel(ctx, run.DagORef)
@@ -667,7 +672,9 @@ func (ws *WshServer) DagActionCommand(ctx context.Context, data wshrpc.CommandDa
 	case "review-pass", "review-fail":
 		// RunId is the reviewer's own run: `dag review` resolves it from the reviewer's terminal
 		verdict := strings.TrimPrefix(data.Action, "review-")
-		if err := orchestrate.RecordReviewVerdict(ctx, run.DagORef, data.RunId, verdict, data.Notes, data.Downstream, data.Unverified, data.DownstreamFor); err != nil {
+		if err := verdictRecord(func(c context.Context) error {
+			return orchestrate.RecordReviewVerdict(c, run.DagORef, data.RunId, verdict, data.Notes, data.Downstream, data.Unverified, data.DownstreamFor)
+		}); err != nil {
 			return err
 		}
 		endSessionRun(ctx, data.ChannelId, data.RunId)
@@ -680,10 +687,12 @@ func (ws *WshServer) DagActionCommand(ctx context.Context, data wshrpc.CommandDa
 		case data.Action == "planreview-accept" && len(data.Picks) > 0:
 			err = fmt.Errorf("--pick goes with the plan reviewer's verdict only")
 		case data.Action == "planreview-accept":
-			err = orchestrate.AcceptPlanReview(ctx, run.DagORef, data.Notes)
+			err = detached(func(c context.Context) error { return orchestrate.AcceptPlanReview(c, run.DagORef, data.Notes) })
 		default:
 			// RunId is the plan reviewer's own run, resolved from its terminal as `dag review` does
-			err = orchestrate.RecordPlanReviewVerdict(ctx, run.DagORef, data.RunId, strings.TrimPrefix(data.Action, "planreview-"), data.Notes, data.Picks)
+			err = verdictRecord(func(c context.Context) error {
+				return orchestrate.RecordPlanReviewVerdict(c, run.DagORef, data.RunId, strings.TrimPrefix(data.Action, "planreview-"), data.Notes, data.Picks)
+			})
 		}
 		if err != nil {
 			return err
@@ -696,7 +705,9 @@ func (ws *WshServer) DagActionCommand(ctx context.Context, data wshrpc.CommandDa
 		return nil
 	case "final-pass", "final-fail":
 		// RunId is the verifier's own run, resolved from its terminal as `dag review` does
-		if err := orchestrate.RecordFinalVerdict(ctx, run.DagORef, data.RunId, strings.TrimPrefix(data.Action, "final-"), data.Notes, data.Unverified); err != nil {
+		if err := verdictRecord(func(c context.Context) error {
+			return orchestrate.RecordFinalVerdict(c, run.DagORef, data.RunId, strings.TrimPrefix(data.Action, "final-"), data.Notes, data.Unverified)
+		}); err != nil {
 			return err
 		}
 		endSessionRun(ctx, data.ChannelId, data.RunId)
@@ -709,14 +720,14 @@ func (ws *WshServer) DagActionCommand(ctx context.Context, data wshrpc.CommandDa
 		if data.Action == "final-end-failed" {
 			outcome = orchestrate.FinalState_Failed
 		}
-		if err := orchestrate.EndFinalStage(ctx, run.DagORef, outcome, data.Notes); err != nil {
+		if err := detached(func(c context.Context) error { return orchestrate.EndFinalStage(c, run.DagORef, outcome, data.Notes) }); err != nil {
 			return err
 		}
 		// the tick announces the dag done, or hands a failed stage to the lead
 		scheduleDag(run.DagORef)
 		return nil
 	case "final-rerun":
-		if err := orchestrate.RerunFinalStage(ctx, run.DagORef); err != nil {
+		if err := detached(func(c context.Context) error { return orchestrate.RerunFinalStage(c, run.DagORef) }); err != nil {
 			return err
 		}
 		// the tick starts the stage's commands, which outlast the caller's RPC budget
