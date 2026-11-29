@@ -522,7 +522,7 @@ describe("a Vietnamese input method rewriting keys outside a field", () => {
             label: id,
             run: () => void ran.push(id),
         });
-        globalStore.set(bindingsAtom, [bind("rail", "d"), bind("jarvis", "g j")]);
+        globalStore.set(bindingsAtom, [bind("rail", "d"), bind("jarvis", "g j"), bind("slate", "Mod:Shift:Backspace")]);
         const model = {
             surfaceAtom: atom<SurfaceKey>("agent"),
             paletteOpenAtom: atom(false),
@@ -532,13 +532,13 @@ describe("a Vietnamese input method rewriting keys outside a field", () => {
         } as unknown as AgentsViewModel;
         const unbind = initKeybindingDispatcher(model);
         // ctrl: Ctrl+G, the go-to leader's chord on Windows (setPlatform below)
-        const send = (type: "keydown" | "keypress", key: string, ctrl = false) =>
+        const send = (type: "keydown" | "keypress", key: string, ctrl = false, shift = false) =>
             listeners[type]({
                 type,
                 key,
                 code: "",
                 ctrlKey: ctrl,
-                shiftKey: false,
+                shiftKey: shift,
                 altKey: false,
                 metaKey: false,
                 preventDefault: () => {},
@@ -571,6 +571,15 @@ describe("a Vietnamese input method rewriting keys outside a field", () => {
         send("keydown", "Backspace");
         send("keydown", "j");
         expect(ran).toEqual(["jarvis"]);
+        unbind();
+    });
+
+    it("passes a chord with Backspace in it on: the input method's Backspace is always plain", () => {
+        const { ran, send, unbind } = setup();
+        send("keydown", "Backspace", true, true);
+        expect(ran).toEqual(["slate"]);
+        send("keydown", "Backspace", false, true);
+        expect(ran).toEqual(["slate"]);
         unbind();
     });
 

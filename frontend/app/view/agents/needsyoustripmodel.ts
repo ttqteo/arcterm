@@ -27,6 +27,7 @@ const KIND_LABEL: Record<string, string> = {
     council: "Council",
     "bug-reports": "Báo lỗi",
     "session-ideas": "Ideas",
+    "clean-slate": "Clean Slate",
 };
 
 export type StripOpen =
@@ -39,7 +40,9 @@ export type StripOpen =
     // a council paused after its first round: its Discussion, where Continue is pressed
     | { kind: "council"; councilId: string }
     // the ideas a scan found in the sessions: the Brief's From your sessions region (the `sessionideas` address)
-    | { kind: "sessionideas" };
+    | { kind: "sessionideas" }
+    // the Clean Slate in force: its report dialog (the `cleanslate` address)
+    | { kind: "cleanslate" };
 
 export interface StripRow {
     key: string;
@@ -199,9 +202,11 @@ export function buildNeedsYouRows(input: {
                           ? { kind: "council", councilId }
                           : a.kind === "session-ideas"
                             ? { kind: "sessionideas" }
-                            : channelId !== ""
-                              ? { kind: "channel", channelId, runId: run.runId }
-                              : null,
+                            : a.kind === "clean-slate"
+                              ? { kind: "cleanslate" }
+                              : channelId !== ""
+                                ? { kind: "channel", channelId, runId: run.runId }
+                                : null,
             learnId,
         });
     }

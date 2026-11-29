@@ -305,3 +305,22 @@ describe("actsForAttention: the session ideas' line", () => {
         ]);
     });
 });
+
+describe("actsForAttention: the Clean Slate's line", () => {
+    it("offers Resume, settled in place, then Open on its report", () => {
+        const slate = {
+            kind: "clean-slate",
+            key: "clean-slate",
+            source: "Clean Slate",
+            text: "2 runs paused, 5 agents asleep",
+            action: "Resume",
+            oref: "cleanslate",
+            phaseidx: 0,
+            waitingsince: 1000,
+        } as AttentionItem;
+        expect(actsForAttention(slate)).toEqual([
+            { id: "clean-slate:resume", verb: "resume-cleanslate", label: "Resume" },
+            { id: "clean-slate:open", verb: "open", label: "Open", target: { kind: "oref", ref: "cleanslate" } },
+        ]);
+    });
+});

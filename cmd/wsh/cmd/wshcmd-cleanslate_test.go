@@ -84,3 +84,15 @@ func TestCleanSlateResumeReportSaysWhatCameBackAndWhetherItIsOver(t *testing.T) 
 		t.Errorf("an empty resume:\n%s", over)
 	}
 }
+
+func TestCleanSlateStopNeedsYesWithoutATerminal(t *testing.T) {
+	if r := cleanSlateStopRefusal(true, false); r != "" {
+		t.Errorf("a person at a terminal: refused %q", r)
+	}
+	if r := cleanSlateStopRefusal(false, true); r != "" {
+		t.Errorf("--yes: refused %q", r)
+	}
+	if r := cleanSlateStopRefusal(false, false); !strings.Contains(r, "--yes") {
+		t.Errorf("an agent's shell without --yes: %q, want a refusal naming --yes", r)
+	}
+}

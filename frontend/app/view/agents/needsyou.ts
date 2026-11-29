@@ -95,6 +95,11 @@ export function useNeedsYou(
             fireAndForget(() => openOrPeek(model, { kind: "sessionideas" }, e));
             return;
         }
+        // the Clean Slate in force: its report dialog, over the Cockpit
+        if (to.kind === "cleanslate") {
+            fireAndForget(() => openOrPeek(model, { kind: "cleanslate" }, e));
+            return;
+        }
         fireAndForget(() =>
             openOrPeek(model, { kind: "channel", channelId: to.channelId, runId: to.runId ?? undefined }, e)
         );

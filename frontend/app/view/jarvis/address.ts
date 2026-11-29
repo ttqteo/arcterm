@@ -34,7 +34,9 @@ export type OpenTarget =
     // Library → Boards (openref.ts)
     | { kind: "board"; project: string; boardId: string }
     // the Brief's From your sessions region (openref.ts); the one kind with no id, so its ref is the word alone
-    | { kind: "sessionideas" };
+    | { kind: "sessionideas" }
+    // the Clean Slate in force: its report dialog (openref.ts); no id, like the ideas region, since only one is ever in force
+    | { kind: "cleanslate" };
 
 export type Unsupported = { kind: "unsupported"; message: string };
 
@@ -49,10 +51,15 @@ const MEMHYGIENE_PREFIX = "memhygiene:";
 const BOARD_PREFIX = "board:";
 // the ref of the kind that names no item: the Brief's region of ideas found in past sessions
 export const SESSION_IDEAS_REF = "sessionideas";
+// the ref of the Clean Slate in force (pkg/jarvis CleanSlateRef), the address its Needs you row carries
+export const CLEAN_SLATE_REF = "cleanslate";
 
 export function parseAddress(address: string, hint?: AddressHint): OpenTarget | Unsupported {
     if (address === SESSION_IDEAS_REF) {
         return { kind: "sessionideas" };
+    }
+    if (address === CLEAN_SLATE_REF) {
+        return { kind: "cleanslate" };
     }
     // a project name may hold ":", so this kind alone splits at the first one
     if (address?.startsWith(MEMHYGIENE_PREFIX)) {
