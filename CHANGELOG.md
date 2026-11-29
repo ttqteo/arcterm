@@ -36,7 +36,7 @@ and a picture given to a line that is not big.
 
 - Start a new agent from the phone page: pick a project, type a goal, pick a model, and chat with it there. The phone
   chat no longer jumps while an agent streams, loads older messages as you scroll up, and answers a Token burn card in
-  place. <!-- big --> <!-- shot: none -->
+  place. <!-- big --> <!-- shot: 1.14.0-phone-new-agent.webp -->
 - `wsh jobs hold` holds the heavy-job queue: nothing waiting starts, jobs already running finish, and Run now still
   starts one. The Jobs chip says "held", and Release in the Jobs popover (or `wsh jobs release`) lets the queue go.
   The hold stays through a restart.
