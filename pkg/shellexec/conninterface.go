@@ -33,10 +33,13 @@ type ConnInterface interface {
 }
 
 type CmdWrap struct {
-	Cmd          *exec.Cmd
-	IsShell      bool
-	WaitOnce     *sync.Once
-	WaitErr      error
+	Cmd      *exec.Cmd
+	IsShell  bool
+	WaitOnce *sync.Once
+	WaitErr  error
+	// the wait's outcome, shared by every copy (the methods take a value): its error, and whether it has ended, which
+	// KillGraceful reads instead of Cmd.ProcessState, the field Cmd.Wait writes while another goroutine stops it
+	wait         *cmdWait
 	jobHandle    uintptr // windows job object (0 when not attached / not windows)
 	jobCloseOnce *sync.Once
 	pty.Pty
@@ -48,6 +51,7 @@ func MakeCmdWrap(cmd *exec.Cmd, cmdPty pty.Pty, isShell bool, blockId string) Cm
 		IsShell:  isShell,
 		WaitOnce: &sync.Once{},
 		Pty:      cmdPty,
+		wait:     &cmdWait{},
 	}
 	// the process is already started by pty.StartWithSize; put it in a job object so
 	// closing the block kills the whole tree (shell + descendants), not just the shell
@@ -70,10 +74,37 @@ func (cw CmdWrap) Kill() {
 	cw.Cmd.Process.Kill()
 }
 
+// cmdWait is a CmdWrap's wait, shared by its copies.
+type cmdWait struct {
+	mu     sync.Mutex
+	err    error
+	exited bool
+}
+
+func (w *cmdWait) ended() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.exited
+}
+
 func (cw CmdWrap) Wait() error {
 	cw.WaitOnce.Do(func() {
 		cw.WaitErr = cw.Cmd.Wait()
+		if cw.wait != nil {
+			cw.wait.mu.Lock()
+			cw.wait.err, cw.wait.exited = cw.WaitErr, true
+			cw.wait.mu.Unlock()
+		}
 	})
+	if cw.wait != nil {
+		// a copy whose own Do did not run: the error is the one the first Wait stored
+		cw.wait.mu.Lock()
+		cw.WaitErr = cw.wait.err
+		cw.wait.mu.Unlock()
+	}
 	// the direct process exited; reap any descendants that outlived it (terminal-close semantics for the
 	// block's tree), except a desktop app the person keeps using, then close the job handle
 	if cw.jobCloseOnce != nil {
@@ -111,7 +142,8 @@ func (cw CmdWrap) KillGraceful(timeout time.Duration) {
 	if cw.Cmd.Process == nil {
 		return
 	}
-	if cw.Cmd.ProcessState != nil && cw.Cmd.ProcessState.Exited() {
+	// not Cmd.ProcessState: a Wait running in another goroutine writes it
+	if cw.wait.ended() {
 		return
 	}
 	if runtime.GOOS == "windows" {
@@ -132,7 +164,7 @@ func (cw CmdWrap) KillGraceful(timeout time.Duration) {
 			panichandler.PanicHandler("KillGraceful:Kill", recover())
 		}()
 		time.Sleep(timeout)
-		if cw.Cmd.ProcessState == nil || !cw.Cmd.ProcessState.Exited() {
+		if !cw.wait.ended() {
 			cw.Cmd.Process.Kill() // force kill if it is already not exited
 		}
 	}()
