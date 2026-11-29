@@ -297,6 +297,26 @@ func TestReviewReadsTheReportOffTheRunBeforeTheSeal(t *testing.T) {
 	}
 }
 
+// a sealed worker with no report and an empty summary (no last chat line) starts its reviewer at the seal, as before
+// the report could be read off the run: the gate waits only while there is neither evidence nor a report
+func TestReviewStartsOnTheSealEvenWithAnEmptySummary(t *testing.T) {
+	ctx, dag, worker := seedReviewDag(t)
+	if err := wstore.UpdateRun(ctx, dag.ChannelId, worker.ID, func(r *waveobj.Run) error {
+		r.Phases[0].DoneTs = time.Now().UnixMilli()
+		r.Report = ""
+		r.Evidence = &waveobj.RunEvidence{}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stubReviewTree(t, worker.EndCommit)
+	calls := captureSpawns(t)
+	schedule(t, ctx, dag.OID)
+	if len(*calls) != 1 {
+		t.Fatalf("a sealed worker's reviewer must start at once, got %d spawns", len(*calls))
+	}
+}
+
 func TestWorkerReportOfReadsTheRunsReportBeforeTheSeal(t *testing.T) {
 	report := "## Done\nx\n## Differs from plan\nNone\n## Not verified\nNone\n## For later tasks\nuse fmtDate\n## Found not fixed\nNone"
 	unsealed := &waveobj.Run{Report: report}

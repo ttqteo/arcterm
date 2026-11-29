@@ -93,8 +93,9 @@ func advanceReviews(ctx, spawnCtx context.Context, g *waveobj.TaskGroup, owner *
 				continue
 			}
 		}
-		// a worker that handed in its report needs no seal: the report is on its run already (workerReportText)
-		if workerReportText(worker) == "" && now-workerDoneTs(worker) < reviewEvidenceWait.Milliseconds() {
+		// the seal starts it, as before; a worker that handed in its report needs no seal either: the report is on its
+		// run already (workerReportText). A sealed summary that came out empty must not wait the minute out again.
+		if worker.Evidence == nil && workerReportText(worker) == "" && now-workerDoneTs(worker) < reviewEvidenceWait.Milliseconds() {
 			continue
 		}
 		spawnReviewer(ctx, spawnCtx, g, t, owner, worker, now, afterCommit)
