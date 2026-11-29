@@ -95,29 +95,31 @@ type boardShapeElement struct {
 	OriginalText *string `json:"originalText"`
 	ContainerID  *string `json:"containerId"`
 	Name         *string `json:"name"`
+	FrameID      *string `json:"frameId"`
 }
 
-// boardShapeLines is the board file's shapes as "<id> <text>" lines: its drawings (frames, "[drawing]" before the
-// title) first, then each text in file order under its box's id (a text in no box under its own). An id is cut to
-// boardShapeIdLen characters, longer where two ids share that prefix. At most max lines; more is how many were left
-// out.
-func boardShapeLines(data string, max int) (lines []string, more int, err error) {
+type boardShapeRow struct{ id, text string }
+
+// boardShapeRows reads the board file: its live elements, and the rows `wsh board shapes` lists, its drawings (frames,
+// "[drawing]" before the title) first, then each text in file order under its box's id (a text in no box under its own)
+func boardShapeRows(data string) ([]boardShapeElement, []boardShapeRow, error) {
 	var file struct {
 		Elements []boardShapeElement `json:"elements"`
 	}
 	if err := json.Unmarshal([]byte(data), &file); err != nil {
-		return nil, 0, errors.New("the board file does not read as a board")
+		return nil, nil, errors.New("the board file does not read as a board")
 	}
-	type row struct{ id, text string }
-	var frames, texts []row
+	var live []boardShapeElement
+	var frames, texts []boardShapeRow
 	for _, e := range file.Elements {
 		if e.IsDeleted {
 			continue
 		}
+		live = append(live, e)
 		switch e.Type {
 		case "frame":
 			if e.Name != nil && strings.TrimSpace(*e.Name) != "" {
-				frames = append(frames, row{e.ID, "[drawing] " + oneLine(*e.Name)})
+				frames = append(frames, boardShapeRow{e.ID, "[drawing] " + oneLine(*e.Name)})
 			}
 		case "text":
 			text := e.Text
@@ -131,15 +133,28 @@ func boardShapeLines(data string, max int) (lines []string, more int, err error)
 			if e.ContainerID != nil && *e.ContainerID != "" {
 				id = *e.ContainerID
 			}
-			texts = append(texts, row{id, oneLine(text)})
+			texts = append(texts, boardShapeRow{id, oneLine(text)})
 		}
 	}
-	rows := append(frames, texts...)
+	return live, append(frames, texts...), nil
+}
+
+func boardRowShortIds(rows []boardShapeRow) []string {
 	ids := make([]string, len(rows))
 	for i, r := range rows {
 		ids[i] = r.id
 	}
-	short := shortIds(ids, boardShapeIdLen)
+	return shortIds(ids, boardShapeIdLen)
+}
+
+// boardShapeLines is the board file's shapes as "<id> <text>" lines (boardShapeRows). An id is cut to boardShapeIdLen
+// characters, longer where two ids share that prefix. At most max lines; more is how many were left out.
+func boardShapeLines(data string, max int) (lines []string, more int, err error) {
+	_, rows, err := boardShapeRows(data)
+	if err != nil {
+		return nil, 0, err
+	}
+	short := boardRowShortIds(rows)
 	for i, r := range rows {
 		if len(lines) == max {
 			return lines, len(rows) - max, nil
@@ -147,6 +162,43 @@ func boardShapeLines(data string, max int) (lines []string, more int, err error)
 		lines = append(lines, short[i]+" "+r.text)
 	}
 	return lines, 0, nil
+}
+
+// boardDrawnLines names the drawings a draw's shapes are in (a frame is in itself), in the board's order, by the id
+// `wsh board shapes` lists each under, with the link to it: the list a prompt carried was read before the drawing
+// existed, so without this an agent links the nearest drawing it knows. Then where the drawing's boxes are listed. None
+// when no shape is in a titled drawing (a delete, shapes outside every frame) or the file won't read.
+func boardDrawnLines(data, boardId string, shapeIds []string) []string {
+	live, rows, err := boardShapeRows(data)
+	if err != nil || len(shapeIds) == 0 {
+		return nil
+	}
+	want := make(map[string]bool, len(shapeIds))
+	for _, id := range shapeIds {
+		want[id] = true
+	}
+	drawn := map[string]bool{}
+	for _, e := range live {
+		if !want[e.ID] {
+			continue
+		}
+		if e.Type == "frame" {
+			drawn[e.ID] = true
+		} else if e.FrameID != nil && *e.FrameID != "" {
+			drawn[*e.FrameID] = true
+		}
+	}
+	short := boardRowShortIds(rows)
+	var lines []string
+	for i, r := range rows {
+		if title, ok := strings.CutPrefix(r.text, "[drawing] "); ok && drawn[r.id] {
+			lines = append(lines, fmt.Sprintf("Drawing %s %q: link it in your reply as [the words](#shape-%s).", short[i], title, short[i]))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return append(lines, "Its boxes, to link them too: wsh board shapes board:"+boardId)
 }
 
 func oneLine(s string) string {

@@ -26,7 +26,6 @@ const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const seen = (id) => `(async () => {
     ${AC.PAGE_LIB}
     const U = await mod("app/view/agents/unreadagentsstore.ts");
-    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const layer = ${layerOf(id)};
     const scroller = layer?.querySelector("[data-chat-scroller]");
     const rule = layer?.querySelector("[data-chat-unread-rule]");

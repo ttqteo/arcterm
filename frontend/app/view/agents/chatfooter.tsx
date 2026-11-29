@@ -748,8 +748,10 @@ export function ChatFooter({ agent, entries }: { agent: AgentVM; entries?: Agent
     const account = useAccountBadge(agent.id);
     const accountPart = usePartMotion(foldX);
     return (
-        // the line's free width, its parts at the right; the asleep words (chatcomposer.tsx) take its left
-        <div data-chat-footer className="flex min-w-0 flex-1 items-center justify-end gap-3.5">
+        // no box of its own: its parts sit in the line under the box (chatcomposer.tsx), right of a spacer, beside the
+        // asleep words and the board chip. In a narrow line the account is cut first, then the board's name; the model,
+        // mode and context never shrink. A box of its own could only squeeze them, and spilt them over the board chip.
+        <div data-chat-footer className="contents">
             {/* it folds as the other parts do, but shrinks first: in a narrow box the account is the one cut */}
             <AnimatePresence initial={false}>
                 {account ? (

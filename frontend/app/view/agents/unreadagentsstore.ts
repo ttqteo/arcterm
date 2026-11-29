@@ -3,7 +3,9 @@
 //
 // How many turns each agent finished while you were not looking (unreadagents.ts), kept in a module-level atom so the
 // nav rail's Agent badge and the sidebar's rows read one map. useUnreadTracking runs in the always-mounted shell, since a
-// turn can end while any surface is showing. Not persisted: a reload starts with nothing unread. A turn that ends while
+// turn can end while any surface is showing. Kept in localStorage, so a restart or a reload after the Mac slept keeps the
+// counts; nothing is counted or dropped until the roster's first read (rosterSeededAtom), when the roster is still empty
+// and every agent would look gone. A turn that ends while
 // the window is not focused stays unread, even on the agent in view. An agent in view showing its terminal is read at
 // sight; one showing Chat is read turn by turn as its Chat sees them (chatunread.ts), which sets its count (readTurns).
 
@@ -17,11 +19,49 @@ import type { AgentState } from "./agentsviewmodel";
 import { showsChat } from "./chatmode";
 import { chatModesAtom } from "./chatmodestore";
 import { agentGridAtom } from "./gridstore";
-import { nestedIds, nextUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
+import { rosterSeededAtom } from "./liveagents";
+import { nestedIds, nextUnread, parseUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
 
-export const unreadAgentsAtom = atom<ReadonlyMap<string, number>>(new Map<string, number>()) as PrimitiveAtom<
-    ReadonlyMap<string, number>
->;
+const UNREAD_KEY = "agent.unread";
+
+// the browser's store, or none where the page has no localStorage (a test's node; a hardened profile throws on the read)
+function unreadStore(): Storage | undefined {
+    try {
+        return window.localStorage;
+    } catch {
+        return undefined;
+    }
+}
+
+function readUnread(): Map<string, number> {
+    try {
+        const raw = unreadStore()?.getItem(UNREAD_KEY);
+        return raw == null ? new Map() : parseUnread(JSON.parse(raw));
+    } catch (err) {
+        // what it held was not JSON, or the read threw: nothing unread
+        console.warn("reading the unread counts failed", err);
+        return new Map();
+    }
+}
+
+function writeUnread(unread: ReadonlyMap<string, number>): void {
+    try {
+        unreadStore()?.setItem(UNREAD_KEY, JSON.stringify(Object.fromEntries(unread)));
+    } catch (err) {
+        console.warn("remembering the unread counts failed", err);
+    }
+}
+
+const unreadBaseAtom = atom<ReadonlyMap<string, number>>(readUnread()) as PrimitiveAtom<ReadonlyMap<string, number>>;
+
+/** Each agent's count of finished turns not read; written, it is kept in localStorage. */
+export const unreadAgentsAtom = atom(
+    (get) => get(unreadBaseAtom),
+    (_get, set, next: ReadonlyMap<string, number>) => {
+        set(unreadBaseAtom, next);
+        writeUnread(next);
+    }
+);
 
 export function useUnreadTracking(model: AgentsViewModel): void {
     const agents = useAtomValue(model.agentsAtom);
@@ -32,8 +72,13 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     const lineage = useAtomValue(model.lineageAtom);
     const focused = useAtomValue(atoms.documentHasFocus);
     const modes = useAtomValue(chatModesAtom);
+    const seeded = useAtomValue(rosterSeededAtom);
     const prevStates = useRef<ReadonlyMap<string, AgentState>>(new Map());
     useEffect(() => {
+        // before the roster's first read every agent looks gone, and dropping them would lose the stored counts
+        if (!seeded) {
+            return;
+        }
         const prev = globalStore.get(unreadAgentsAtom);
         const chatShown = new Set(agents.filter((a) => showsChat(a, modes[a.id])).map((a) => a.id));
         const next = nextUnread(
@@ -44,10 +89,41 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             nestedIds(lineage, agents)
         );
         prevStates.current = new Map(agents.map((a) => [a.id, a.state]));
+        // a hold ends once its agent is off screen: coming back, Chat reads its marked turns as any unread ones
+        const holds = globalStore.get(unreadHoldAtom);
+        if (holds.size > 0) {
+            const shown = viewingIds(true, surface === "agent", center, focusId, grid);
+            const kept = [...holds].filter((id) => shown.has(id));
+            if (kept.length !== holds.size) {
+                globalStore.set(unreadHoldAtom, new Set(kept));
+            }
+        }
         if (!sameCounts(prev, next)) {
             globalStore.set(unreadAgentsAtom, next);
         }
-    }, [agents, focusId, surface, center, grid, lineage, focused, modes]);
+    }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded]);
+}
+
+/** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the
+ *  person scrolls it (releaseUnreadHold) or the agent leaves the screen, so the turns they marked are not read again
+ *  only because they sit in view. */
+export const unreadHoldAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
+
+/** "Mark unread from here": the agent's count becomes `count` (that turn and every later one) and holds there until the
+ *  person scrolls its Chat or it leaves the screen. */
+export function markTurnsUnread(agentId: string, count: number): void {
+    const next = new Map(globalStore.get(unreadAgentsAtom));
+    next.set(agentId, Math.max(1, count));
+    globalStore.set(unreadAgentsAtom, next);
+    globalStore.set(unreadHoldAtom, new Set([...globalStore.get(unreadHoldAtom), agentId]));
+}
+
+/** The person scrolled the agent's Chat after marking it unread: from here its Chat reads turns as they come into view. */
+export function releaseUnreadHold(agentId: string): void {
+    const holds = globalStore.get(unreadHoldAtom);
+    if (holds.has(agentId)) {
+        globalStore.set(unreadHoldAtom, new Set([...holds].filter((id) => id !== agentId)));
+    }
 }
 
 /** Sets an agent's count as its Chat read some of its turns (chatunread.ts); 0 drops it from the map. */

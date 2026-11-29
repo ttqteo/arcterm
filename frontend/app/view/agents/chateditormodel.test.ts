@@ -15,14 +15,14 @@ import {
     plainOffset,
     segmentLength,
     segmentsOf,
+    segmentText,
     shownText,
     type Segment,
 } from "./chateditormodel";
 
 const text = (t: string): Segment => ({ kind: "text", text: t });
 const pill = (path: string): Segment => ({ kind: "pill", path });
-const join = (segments: Segment[]) =>
-    segments.map((s) => (s.kind === "text" ? s.text : s.kind === "ref" ? s.raw : mentionText(s.path))).join("");
+const join = (segments: Segment[]) => segments.map(segmentText).join("");
 
 describe("openedCaret", () => {
     // `đọc @src/a.ts tiếp`: the mention is 4..13
@@ -398,5 +398,40 @@ describe("gapToDrop", () => {
         expect(gapToDrop("", "")).toBeNull();
         expect(gapToDrop("đọc", "")).toBeNull();
         expect(gapToDrop("", ", tiếp")).toBeNull();
+    });
+});
+
+describe("command badge", () => {
+    const known = (name: string) => name === "context" || name === "superpowers:brainstorming";
+
+    it("makes the leading /name of a known command a badge once a space follows it", () => {
+        expect(segmentsOf("/context ", undefined, { command: known })).toEqual([
+            { kind: "cmd", name: "context" },
+            { kind: "text", text: " " },
+        ]);
+        expect(segmentsOf("/superpowers:brainstorming the plan", 99, { command: known })).toEqual([
+            { kind: "cmd", name: "superpowers:brainstorming" },
+            { kind: "text", text: " the plan" },
+        ]);
+    });
+
+    it("leaves it text while typed, unknown, not at the start, or with no check", () => {
+        expect(segmentsOf("/context", undefined, { command: known })).toEqual([{ kind: "text", text: "/context" }]);
+        expect(segmentsOf("/context ", 8, { command: known })).toEqual([{ kind: "text", text: "/context " }]);
+        expect(segmentsOf("/nope ", undefined, { command: known })).toEqual([{ kind: "text", text: "/nope " }]);
+        expect(segmentsOf("see /context ", undefined, { command: known })).toEqual([
+            { kind: "text", text: "see /context " },
+        ]);
+        expect(segmentsOf("/context ")).toEqual([{ kind: "text", text: "/context " }]);
+        expect(segmentsOf("/context ", undefined, { pills: false, command: known })).toEqual([
+            { kind: "text", text: "/context " },
+        ]);
+    });
+
+    it("writes back as /name, so the text the agent gets is unchanged", () => {
+        const runs = atomRunsIn("/context now", undefined, { command: known });
+        expect(runs).toEqual([{ start: 0, end: 8, seg: { kind: "cmd", name: "context" } }]);
+        expect(segmentText(runs[0].seg)).toBe("/context");
+        expect(segmentLength(runs[0].seg)).toBe(8);
     });
 });

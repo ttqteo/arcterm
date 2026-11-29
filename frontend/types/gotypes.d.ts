@@ -364,6 +364,7 @@ declare global {
         changed?: number;
         removed?: number;
         reason?: string;
+        shapeids?: string[];
     };
 
     // wshrpc.BoardAnswer
@@ -375,6 +376,7 @@ declare global {
         add?: string;
         update?: string;
         remove?: string[];
+        move?: string;
         title?: string;
         drawingid?: string;
         ts: number;
@@ -5135,6 +5137,7 @@ declare global {
         to: string;
         held: PairHeld[];
         pause?: PairPause;
+        withheld?: boolean;
     };
 
     // wshrpc.PairPause

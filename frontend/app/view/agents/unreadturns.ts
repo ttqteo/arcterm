@@ -55,6 +55,18 @@ export function chatTurns(items: readonly ChatItem[]): ChatTurn[] {
     return out;
 }
 
+/** Pure: how many turns "Mark unread from here" on `key` makes unread: the turn the item is in and every later one, or null
+ *  for an item in no turn (before the first, or in a stretch with no reply). `items` are the conversation's, in order. */
+export function turnsFromItem(items: readonly ChatItem[], turns: readonly ChatTurn[], key: string): number | null {
+    const at = new Map(items.map((item, n) => [item.key, n]));
+    const here = at.get(key);
+    if (here == null) {
+        return null;
+    }
+    const t = turns.findIndex((turn) => (at.get(turn.start) ?? -1) <= here && here <= (at.get(turn.end) ?? -1));
+    return t < 0 ? null : turns.length - t;
+}
+
 /** Pure: the unread turns, the last `count` of `turns` (all of them when `count` is larger). */
 export function unreadTurns(turns: readonly ChatTurn[], count: number): ChatTurn[] {
     return count > 0 ? turns.slice(Math.max(0, turns.length - count)) : [];
@@ -97,4 +109,12 @@ export function unreadRuleLabel(n: number, vi: boolean): string {
         return `${n} lượt mới`;
     }
     return n === 1 ? "1 new turn" : `${n} new turns`;
+}
+
+// the keys that scroll a focused scroller by themselves
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** Pure: whether a key pressed in Chat's scroller scrolls it, which ends a "Mark unread from here" hold as a wheel does. */
+export function isScrollKey(key: string): boolean {
+    return SCROLL_KEYS.has(key);
 }

@@ -116,6 +116,9 @@ type PairMessage struct {
 	To      string     `json:"to"`      // a person's message: both | worker | judge | a judge's tab
 	Held    []PairHeld `json:"held"`
 	Pause   *PairPause `json:"pause,omitempty"`
+	// a judge's reply a no-new-points or settled stop kept from the working agent: it is in the pair, never in the
+	// working agent's conversation, so that agent's Chat draws it from here
+	Withheld bool `json:"withheld,omitempty"`
 }
 
 // PairItem is one line of the Decided view. Kind: agreed | open | asks. Num is 0 for a judge's new point.

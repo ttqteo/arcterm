@@ -3,8 +3,8 @@
 //
 // Focus read in Chat, the pure half (docs/superpowers/specs/2026-11-17-chat-focus-read-design.md): a reading line (a third
 // of the way down the conversation's scroller to start; the reader drags its tick higher or lower) lights the block it crosses and dims the rest. This file holds the
-// geometry, which block is on the line, where J/K step to and where a stopped scroll settles, and the markdown Q quotes
-// a code block or a table as. The DOM side, which finds the blocks and marks them, is chatfocusreadview.ts; the toggle and
+// geometry, which block is on the line, where J/K step to and where a stopped scroll settles, and what a wheel gesture
+// does. The DOM side, which finds the blocks and marks them, is chatfocusreadview.ts; the toggle and
 // the per-agent registry are chatfocusreadstore.ts.
 
 /** A block's place in the scroller's content, in px from the content's top (scrollTop's coordinates). */
@@ -205,28 +205,6 @@ export function settleTo(
     return off <= 1 || off > SETTLE_MAX ? null : { index, top };
 }
 
-/** A code block as Q quotes it: a fenced block, its language after the fence. */
-export function fencedText(lang: string, lines: readonly string[]): string {
-    return "```" + lang.trim() + "\n" + lines.join("\n") + "\n```";
-}
-
-function cellText(cell: string): string {
-    return cell.replace(/\s+/g, " ").trim().replace(/\|/g, "\\|");
-}
-
-/** A table as Q quotes it: a markdown table rebuilt from its rows of cells, the first row as the header. "" with no
- *  rows. A short row is padded to the widest. */
-export function tableText(rows: readonly (readonly string[])[]): string {
-    if (rows.length === 0) {
-        return "";
-    }
-    const width = Math.max(1, ...rows.map((r) => r.length));
-    const line = (r: readonly string[]) =>
-        "| " + Array.from({ length: width }, (_, i) => cellText(r[i] ?? "")).join(" | ") + " |";
-    const sep = "| " + Array.from({ length: width }, () => "---").join(" | ") + " |";
-    return [line(rows[0]), sep, ...rows.slice(1).map(line)].join("\n");
-}
-
 // how many agents the stored list keeps: the agents that turned it on last, so ended agents' ids never pile up
 export const FOCUS_READ_KEEP = 100;
 
@@ -264,4 +242,77 @@ export function focusReadEscapeTarget(
         return held;
     }
     return focusId != null && focusId !== "" && onIds.includes(focusId) && shown(focusId) ? focusId : null;
+}
+
+// The wheel while focus read is on: one scroll (a notch of a mouse wheel, a swipe on a trackpad) steps the lit group one
+// block, as J / K do, instead of scrolling freely. A trackpad swipe sends dozens of wheel events and then its inertia
+// sends more: they are one gesture until the wheel goes quiet for WHEEL_GAP_MS, and a gesture steps once. Inside a
+// gesture a fresh push re-arms it (a wheel event much stronger than the one before, which inertia never sends, or one the
+// other way), so a mouse wheel spun on keeps stepping and a swipe back steps back at once.
+
+/** The wheel's travel, in px, that makes a gesture step. */
+export const WHEEL_STEP_PX = 24;
+/** The quiet, in ms, that ends a wheel gesture. */
+export const WHEEL_GAP_MS = 180;
+/** A wheel event this many times stronger than the one before is a fresh push that re-arms the gesture … */
+export const WHEEL_REARM_RATIO = 2.5;
+/** … when it moves at least this many px; inertia's tail and a trackpad's jitter stay under it. */
+export const WHEEL_REARM_MIN = 12;
+
+/** One wheel gesture's state. `fired`: it has stepped; `pass`: it could not step (the lit group at that end), so the
+ *  scroller scrolls freely for the rest of it, down to the chat box's tail at the bottom of Chat. */
+export interface WheelGesture {
+    last: number;
+    acc: number;
+    prev: number;
+    fired: boolean;
+    pass: boolean;
+}
+
+export const WHEEL_IDLE: WheelGesture = { last: -Infinity, acc: 0, prev: 0, fired: false, pass: false };
+
+/** A wheel event's vertical travel in px: line and page deltas (a mouse on some systems) turned into px. */
+export function wheelDeltaPx(deltaY: number, deltaMode: number, pageHeight: number): number {
+    if (deltaMode === 1) {
+        return deltaY * 16;
+    }
+    if (deltaMode === 2) {
+        return deltaY * pageHeight;
+    }
+    return deltaY;
+}
+
+/** What one wheel event does: `step` the lit group 1 (on) or -1 (back), `hold` (the scroller stays put, the gesture
+ *  has stepped or has not travelled far enough yet), or `pass` (the browser scrolls). `dy` in px, `now` in ms. */
+export function wheelInput(
+    g: WheelGesture,
+    dy: number,
+    now: number
+): { g: WheelGesture; act: "step" | "hold" | "pass"; dir: 1 | -1 } {
+    const dir: 1 | -1 = dy < 0 ? -1 : 1;
+    const abs = Math.abs(dy);
+    let next: WheelGesture = { ...g, last: now, prev: abs };
+    const fresh = now - g.last > WHEEL_GAP_MS;
+    const turned =
+        !fresh && g.acc !== 0 && Math.sign(dy) !== 0 && Math.sign(dy) !== Math.sign(g.acc) && abs >= WHEEL_REARM_MIN;
+    const pushed = !fresh && g.fired && abs >= WHEEL_REARM_MIN && abs > g.prev * WHEEL_REARM_RATIO;
+    if (fresh || turned || pushed) {
+        next = { last: now, acc: 0, prev: abs, fired: false, pass: false };
+    }
+    if (next.pass) {
+        return { g: next, act: "pass", dir };
+    }
+    if (next.fired) {
+        return { g: next, act: "hold", dir };
+    }
+    next.acc += dy;
+    if (Math.abs(next.acc) < WHEEL_STEP_PX) {
+        return { g: next, act: "hold", dir };
+    }
+    return { g: { ...next, fired: true }, act: "step", dir: next.acc < 0 ? -1 : 1 };
+}
+
+/** The gesture after its step could not move (the lit group at that end): the rest of it scrolls freely. */
+export function wheelPass(g: WheelGesture): WheelGesture {
+    return { ...g, pass: true };
 }

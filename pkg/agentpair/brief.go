@@ -53,6 +53,9 @@ func JudgeBrief(in JudgeBriefInput) string {
 		"```\n\n" +
 		"- `reopen D2: why` (or `reopen 2: why`) moves an agreed item back to open until the agent changes it in its next block.\n" +
 		"- `new: point` raises something the agent's block does not list yet.\n" +
+		"- `new: another direction: <it, and what it buys over the agent's>` is for a different way to do the work that you judge worth taking, not a flaw in this one. " +
+		"Raise it only when it would change the result, and do not steer the agent onto it: the agent puts it to the person and the person picks. " +
+		"Once the agent's block lists it, do not raise it again.\n" +
 		"- `no new points` on a line of its own says you have nothing to add. The exchange pauses when every judge says it. " +
 		"When you write it, put a `summary: ` line above it in the same block: a few sentences, on one line, that sum the pair up for the person " +
 		"(what is agreed, what is still open, what waits on them), in the person's language.\n\n" +
@@ -137,6 +140,8 @@ func WorkerBrief(judgeNames []string) string {
 		"- Number each item once and keep the number for good, never reuse one. List every item each time, agreed ones included: an item you leave out is gone from the person's Decided list.\n" +
 		"- A judge disagrees with an item by naming its number, and the item goes back to open until your next block shows what changed. Answer their points by number and change the block to match.\n" +
 		"- An A item does not stop the exchange: keep talking about the other items while it waits.\n" +
+		"- When a judge raises another direction (a `new: another direction:` mark), list it as an A item that names both ways with the chips [Keep <yours> | Switch to <theirs>]. " +
+		"Weigh it in your reply, but do not switch on your own, nor drop it on your own: the person picks. Once they have, replace the A item with a D item that names the direction dropped and why.\n" +
 		"- Start a reply that answers a message with `> ` and the line you answer.\n\n" +
 		"While your judge has not answered your last reply you can read, edit files and run light commands, but a heavy command (a build, the full test suite, a long script) " +
 		"may be refused with a message that starts `Held:`. When it is, end your turn and say in your reply which command you mean to run; once the judge has answered, run it in your next turn.\n\n" +

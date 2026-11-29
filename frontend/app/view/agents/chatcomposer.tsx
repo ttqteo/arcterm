@@ -416,6 +416,12 @@ function ComposerBox({
         },
     });
     const { editorRef, told, outsideCaret, setTextAt, slash, mention, attach, dragging } = promptBox;
+    // the names the `/` menu knows: the box draws its leading `/name` of one as a command badge
+    const commandNames = slash.commands;
+    const isCommand = useMemo(() => {
+        const names = new Set(commandNames.map((c) => c.name));
+        return (name: string) => names.has(name);
+    }, [commandNames]);
     // Bash mode's ghost text (as Claude Code's TUI has it): the newest `!` command from its history that starts with what
     // is typed, shown after the caret at the end of the text. `saidCaret` is the caret the editor last said, with its text;
     // a text that came from outside (a recall, a pick, the ghost taken) has the caret where setTextAt put it, or at the end.
@@ -516,17 +522,6 @@ function ComposerBox({
                     caretAfter.current = splitPastes(t).body.length;
                     latest.current.setFull(t);
                     box.focus({ preventScroll: true });
-                    return true;
-                },
-                // no caret asked for: the editor places none while it is not focused (a caret set in it would take the
-                // focus), and its focus() puts one at the end
-                write: (t) => {
-                    const box = editorRef.current;
-                    if (box == null || box.readOnly) {
-                        return false;
-                    }
-                    recalled.current = { at: null, shown: "" };
-                    latest.current.setFull(t);
                     return true;
                 },
                 interrupt: () => interruptRef.current(),
@@ -1223,6 +1218,7 @@ function ComposerBox({
                                     placeholder={typeof hint === "string" ? hint : <HintLine parts={hint} />}
                                     bash={bash}
                                     ghost={shownGhost}
+                                    isCommand={isCommand}
                                     // a shell command line is mono (DESIGN.md)
                                     className={cn("text-primary", bash ? "font-mono text-[13px]" : "text-[14px]")}
                                     // also called when only the caret moved (a click, an arrow), with the same text: that is no edit, so it
@@ -1576,11 +1572,14 @@ function ComposerBox({
                     </AnimatePresence>
                     <AnimatePresence initial={false}>
                         {chatBoard != null ? (
-                            <Fold key="board" className="min-w-0">
+                            // in a narrow line its name is cut, down to its icons, once the footer's account is gone
+                            <Fold key="board" className="min-w-[56px] flex-[0_1_auto]">
                                 <ChatBoardChip agentId={agent.id} chat={chatBoard} />
                             </Fold>
                         ) : null}
                     </AnimatePresence>
+                    {/* the free width, pushing the footer's parts right; its margin takes back the gap before it */}
+                    <span aria-hidden className="-ml-3.5 min-w-0 flex-1" />
                     <ChatFooter agent={agent} entries={entries} />
                 </div>
             </MotionConfig>

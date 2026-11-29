@@ -299,6 +299,7 @@ import {
 import { DigitHint } from "./digithint";
 import { ServerMark, StatusDot } from "./statusdot";
 import { folderServers, rowServers } from "./treeservers";
+import { foldVariants, newlyOpened, rowProjects, type FoldCustom } from "./foldmotion";
 import { clockTime } from "./monitortasks";
 import {
     backgroundTasksByIdAtom,
@@ -4121,6 +4122,16 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     useLayoutEffect(() => {
         entranceRef.current = computeEntrances(entranceRef.current, "agents", rowIds).state;
     }, [idsKey]);
+    // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders
+    // this render opened are the ones the last commit had folded
+    const projectAt = rowProjects(rows);
+    const foldedBefore = useRef(collapsedList);
+    const opened = newlyOpened(foldedBefore.current, collapsedList);
+    useLayoutEffect(() => {
+        foldedBefore.current = collapsedList;
+    }, [collapsedList]);
+    const fold: FoldCustom = { collapsed: collapsedList, opened };
+    const foldIn = (i: number) => projectAt[i] != null && opened.includes(projectAt[i]);
 
     return (
         <div
@@ -4139,12 +4150,21 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 {/* the rows are this wrapper's direct children (AnimatePresence renders no element); relative so popLayout
                     pops an exiting row out of flow in this wrapper's own coordinates */}
                 <div data-agent-active-rows className="relative">
-                    <AnimatePresence mode="popLayout" initial={false}>
+                    <AnimatePresence mode="popLayout" initial={false} custom={fold}>
                         {rows.map((r, i) => {
                             // the rows other than an agent's slide into place but never fade: a terminal and a divider
-                            // come and go with no entrance or exit of their own
+                            // come and go with no entrance or exit of their own, save when their folder folds or opens
                             const plain = (key: string, body: React.ReactNode) => (
-                                <motion.div key={key} layout="position" className={rowIndent(filtered)}>
+                                <motion.div
+                                    key={key}
+                                    layout="position"
+                                    className={rowIndent(filtered)}
+                                    variants={foldVariants(projectAt[i])}
+                                    custom={fold}
+                                    initial={foldIn(i) ? "foldIn" : false}
+                                    animate="animate"
+                                    exit="exit"
+                                >
                                     {body}
                                 </motion.div>
                             );
@@ -4398,8 +4418,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                     key={key}
                                     layout="position"
                                     className={rowIndent(filtered)}
-                                    variants={cardVariants}
-                                    initial={entranceIds.has(key) ? "initial" : false}
+                                    variants={foldVariants(projectAt[i], cardVariants)}
+                                    custom={fold}
+                                    initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
                                     animate="animate"
                                     exit="exit"
                                 >

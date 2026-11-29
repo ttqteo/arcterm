@@ -126,6 +126,21 @@ export function seenAtSight(viewing: ReadonlySet<string>, chatShown: ReadonlySet
     return new Set([...viewing].filter((id) => !chatShown.has(id)));
 }
 
+/** Pure: what localStorage held for the unread counts (parsed JSON): each agent's count where it is a whole number above 0,
+ *  anything else dropped. */
+export function parseUnread(value: unknown): Map<string, number> {
+    const out = new Map<string, number>();
+    if (value == null || typeof value !== "object" || Array.isArray(value)) {
+        return out;
+    }
+    for (const [id, n] of Object.entries(value)) {
+        if (Number.isInteger(n) && (n as number) > 0) {
+            out.set(id, n as number);
+        }
+    }
+    return out;
+}
+
 /** Pure: two unread maps hold the same ids with the same counts. */
 export function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
     if (a.size !== b.size) {

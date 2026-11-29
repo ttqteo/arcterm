@@ -8,6 +8,7 @@ import {
     latestUnreadId,
     nestedIds,
     nextUnread,
+    parseUnread,
     sameCounts,
     seenAtSight,
     unreadLabel,
@@ -205,5 +206,17 @@ describe("nestedIds", () => {
             { id: "other", runId: "q-1" },
         ]);
         expect(out).toEqual(new Set(["check", "judge"]));
+    });
+});
+
+describe("parseUnread", () => {
+    it("keeps each agent's whole count above 0 and drops anything else", () => {
+        expect(parseUnread({ a: 2, b: 0, c: -1, d: 1.5, e: "3", f: null })).toEqual(new Map([["a", 2]]));
+    });
+
+    it("reads a value that is no object as nothing unread", () => {
+        expect(parseUnread(null)).toEqual(new Map());
+        expect(parseUnread([1])).toEqual(new Map());
+        expect(parseUnread("a")).toEqual(new Map());
     });
 });

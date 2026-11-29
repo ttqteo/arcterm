@@ -163,6 +163,12 @@ new: hai prompt không đối xứng ở loop.py:177 và :218
   của working agent: khối viết sau dấu coi như câu trả lời của working agent; judge còn không đồng ý thì mở lại lần nữa.
 - `new: <điểm>` báo một điểm mà working agent chưa liệt kê. Nó có mặt để việc dừng "không còn gì mở" không bắn khi judge
   vừa nêu một điểm bằng văn xuôi mà working agent chưa hề thấy trong danh sách.
+- `new: another direction: <hướng đó, và nó hơn hướng hiện tại ở đâu>` là một `new:` dành cho **một hướng làm khác**
+  mà judge thấy đáng đi, không phải lỗi của hướng đang làm. Judge chỉ nêu khi nó đổi được kết quả, và không kéo working
+  agent sang đó. Working agent đưa nó thành một mục chờ bạn với hai nút, `A<n> … [Keep <hướng của nó> | Switch to <hướng
+  của judge>]`, cân nhắc trong câu trả lời nhưng không tự đổi hay tự bỏ. Bạn chọn ở tab Decided hay trên thẻ tạm dừng;
+  sau đó mục ấy thành một mục `D` ghi hướng bị bỏ và vì sao. Khi mục đã nằm trong danh sách, judge không nêu lại nữa.
+  Không có lượt chạy thêm nào: đây chỉ là hai câu trong brief của hai bên.
 - `no new points` (không phân biệt hoa thường) nghĩa là judge không còn điểm nào.
 - `summary: <vài câu>` là phần tóm tắt cho bạn. Khi viết `no new points`, judge viết dòng này trước, bằng ngôn ngữ của
   bạn, trong cùng fence, trên một dòng riêng; có nhiều dòng `summary:` thì dòng cuối cùng tính. arcterm đặt nó ở đầu thẻ tạm

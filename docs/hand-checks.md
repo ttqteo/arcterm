@@ -119,6 +119,18 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-28
 
+- [ ] (arcterm) **Judge name after its pair ended, and unread counts across a restart.** Open the worker of an ended
+  pair whose judge tab is still in the cockpit (thesis, "Phương pháp hiện tại trên board"): its judge replies read
+  "Judge: …" with ↗, not "thesis". Leave an agent with an unread count, restart arcterm (and once, let the Mac sleep):
+  the count is still on its row and on Agent. (dev:browser: chat-pair-worker 1b passes with the pair ended, and a
+  count survived a page reload with its agent on the roster. A real restart and a Mac sleep not seen.) 061619f4a.
+- [ ] (arcterm) **Chat selection: right-click keeps it, and `q` quotes it (Mac).** In the WKWebView build, select a
+  passage of a reply in Chat: the ↩ button shows a `q` hint. Right-click the passage: the highlight stays while the
+  menu is open, and the arrows still move through the menu. Escape: the passage is still selected; press `q`: it goes
+  into the chat box as a quote. (The real ContextMenu, bundled into a live WKWebView window, keeps the selection
+  and the focus; before the fix it lost the selection. chat-quote passes on dev:browser, Chromium, step 3b for q.
+  Not seen in the Mac app itself.) cab60dce6.
+
 - [ ] (arcterm) **Prototype: `m` flips Try | Mark.** Open an interactive board (one with `is_interactive`, e.g. a
   prototype an agent drew) in the Canvas pane, focus it and press `m`: the switch moves from Try to Mark and back, and
   in Mark a drag draws a box instead of clicking the board. The Final skipped this step (CDP key events do not reach
@@ -134,8 +146,24 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   the variant (the swap rules use `:has`, checked only in Chromium), and a mark drawn in Mark mode gets its picture on
   Send. 27ff850c3.
 
+## 2026-11-28
+
+- [ ] (arcterm) **Board drawer: moving drawings and wrapped captions, with a real drawer turn.** (A fed `move` answer
+  and a fed caption row pass on the dev app, scenario boards-split step 18j.) On a board with four drawings, ask the
+  agent to `wsh board draw` "put these four in a column": all four move in one turn, no new frame appears. Then ask for a
+  drawing with long captions under a row of boxes: the captions wrap and none runs into the next, from the first paint
+  (one dev run's screenshot showed the caption on one line while the scene already held it wrapped). (600c3db0b)
+- [ ] (arcterm) **Chat box: the command badge's keys.** (`/b` listing `/btw` and `/context ` becoming a badge pass on
+  the dev app, scenario chat-pair-worker step 6.) With a `context` badge in the box: Backspace beside it selects it,
+  again deletes it; ← walks into it as text; Send, and the agent gets `/context …` as written. (35324c3d3)
+
 ## 2026-11-27
 
+- [ ] (arcterm) **Pair: the not-sent judge card and the ⚖ count while scrolling.** (The card under its reply, the
+  live judge name and the judge card's Mark unread pass on the dev app, scenario chat-pair-worker steps 1, 2 and 4.) In
+  the real app: scrolling the worker's Chat past unread judge cards drops the ⚖ count on the tree row and the header's
+  Pair button, the worker's own turns never count, and after Mark unread on a judge card scrolling past it again does
+  not take the count down until the pair is opened. (b9659f45b, 7f49d13d2)
 - [ ] (arcterm) **Storage: the Build output row's spinner.** Settings → Storage, Build output: open a project whose
   size is over a day old (or `not sized`). Its row shows a small spinner left of the size while its folders are walked
   and the spinner goes when the walk lands, with nothing else on the row shifting: the size cell, the Remove button and

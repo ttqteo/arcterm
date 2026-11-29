@@ -10,6 +10,7 @@ import { shortTabId } from "./agentrowmodel";
 import type { AgentVM } from "./agentsviewmodel";
 import { sessionIdFromTranscript } from "./launch";
 import { pauseHead } from "./pairpause";
+import { clockOf } from "./pairrelay";
 
 /** An agent a pair can take on either side: claude or pi (the harnesses whose reply wavesrv reads), a real tab. The one
  *  rule: ⚖ Judge this reply under a reply in Chat, the judge menu and the tree's Pair: worker + judge all ask it. */
@@ -142,12 +143,6 @@ export function newCount(view: PairView, seen: number): number {
     return (view.messages ?? []).slice(seen).filter((m) => m.from !== "person" && m.from !== "worker").length;
 }
 
-// a time as a relay's head writes it (Go's "15:04", local)
-function clockOf(ts: number): string {
-    const d = new Date(ts);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
 /** Pure: how many of the pair's messages a judge reply relayed into the working agent's Chat accounts for, once the
  *  person has it on screen: up to and with that reply, or null when none of the pair's messages is it. A relay carries
  *  the judge's tab (through the pair), its `15:04` time and its text as relayed; of that judge's messages at that time,
@@ -215,6 +210,17 @@ export function parseSeen(value: unknown): Record<string, number> {
         }
     }
     return seen;
+}
+
+/** Every pair a tab was in, as the working agent or as a judge, in any state, newest first: the pairs a relay it holds may
+ *  have come from, once its own pair has ended. */
+export function pairsOfTab(pairs: readonly PairInfo[], tabId: string | null): PairInfo[] {
+    if (tabId == null || tabId === "") {
+        return [];
+    }
+    return pairs
+        .filter((p) => p.worker.tab === tabId || (p.judges ?? []).some((j) => j.tab === tabId))
+        .sort((a, b) => b.updatedts - a.updatedts);
 }
 
 /** The pair a tab is in, as the working agent or as a judge, among the active pairs; null when it is in none. An agent is

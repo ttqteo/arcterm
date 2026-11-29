@@ -56,6 +56,7 @@ import {
     Flag,
     GitFork,
     Link,
+    MailOpen,
     Scale,
 } from "lucide-react";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
@@ -135,7 +136,7 @@ import {
 } from "./chatmodel";
 import { ChatPairHost } from "./chatpairblock";
 import { ChatPairMarkLine, pairBarAttrs, pairBarClass, useAgentPairViews } from "./chatpairmark";
-import { PairRelayView } from "./chatpairrelay";
+import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { ChatPlanReview } from "./chatplanreview";
 import { ChatRunCard } from "./chatruncard";
@@ -169,8 +170,9 @@ import { sessionIdFromTranscript } from "./launch";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
-import { pairMarks } from "./pairmark";
+import { judgeNameOf, pairMarks } from "./pairmark";
 import { canPair } from "./pairmodel";
+import { quoteLine } from "./pairpanemodel";
 import { usePairOf } from "./pairstore";
 import { pinnedLabel } from "./pinnedlabel";
 import { PinnedPromptBar, scrollParent, usePinnedPrompt } from "./pinnedpromptbar";
@@ -183,7 +185,8 @@ import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuest
 import { compactionsByIdAtom } from "./subagentsstore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
-import { chatTurns, unreadRuleLabel, unreadTurns } from "./unreadturns";
+import { markTurnsUnread } from "./unreadagentsstore";
+import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
 /** A sent card shows this many of its lines until it is opened. */
 const SENT_FOLD_LINES = 3;
@@ -220,12 +223,15 @@ function BubbleCopy({
     onFork,
     onAddInitiative,
     judgeFrom,
+    unreadFrom,
 }: {
     text: string;
     align: "left" | "right";
     onFork?: () => void;
     onAddInitiative?: () => void;
     judgeFrom?: string;
+    // the item key of an agent reply: Mark unread from here (MarkUnreadContext) on its turn
+    unreadFrom?: string;
 }) {
     return (
         <div
@@ -272,8 +278,33 @@ function BubbleCopy({
                     </button>
                 </Tooltip>
             ) : null}
+            {unreadFrom !== undefined ? <MarkUnreadButton itemKey={unreadFrom} /> : null}
             {judgeFrom !== undefined ? <JudgeReplyButton from={judgeFrom} /> : null}
         </div>
+    );
+}
+
+// Mark unread from here, under an agent's reply: the agent's unread count (the badge on its row) becomes this turn and
+// every later one, and stays so until you scroll or leave it (unreadagentsstore.ts markTurnsUnread). The conversation gives the
+// press through a context, as ⚖ does, since an item's element is kept while the item is unchanged.
+const MarkUnreadContext = createContext<((itemKey: string) => void) | null>(null);
+
+function MarkUnreadButton({ itemKey }: { itemKey: string }) {
+    const mark = useContext(MarkUnreadContext);
+    if (mark == null) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            data-chat-mark-unread
+            title="Mark unread from here"
+            aria-label="Mark unread from here"
+            onClick={() => mark(itemKey)}
+            className="cursor-pointer rounded p-1 text-[12px] text-muted hover:bg-hover hover:text-ink-mid"
+        >
+            <MailOpen size={12} strokeWidth={2} aria-hidden />
+        </button>
     );
 }
 
@@ -1476,15 +1507,29 @@ export function ChatConversation({
     // answered a brainstorm question draws in its place, nor a run-ended message, which draws nothing, nor a message of only
     // pictures or files, which carries it only when it says something: pinnedLabel), which the bar shows for the pinned index
     // at the end of the conversation the band hides: the newest reply gets the room, and its prompt is just above it
+    // In a pair's working agent the judges' replies pin and list too, as the pair's own conversation does (pairpane.tsx):
+    // each relayed judge card (chatpairrelay.tsx ReplyCard) and each withheld one carries data-user-prompt, in the order
+    // drawn here (an item's row, then the withheld replies after it), and the list reads "Judge & you" with who wrote each
     const pinned = usePinnedPrompt(rootRef, true);
-    const prompts = visible.flatMap((item) => {
+    const promptEntries = visible.flatMap((item): { text: string; tag: string }[] => {
+        const after = (marks.withheld.get(item.key) ?? []).map((r) => ({
+            text: quoteLine(r.message.text, 200),
+            tag: "Judge",
+        }));
+        if (item.kind === "sent" && item.relay?.kind === "relay") {
+            const judged = item.relay.messages.filter((m) => m.from === "judge" && m.text !== "");
+            return [...judged.map((m) => ({ text: quoteLine(m.text, 200), tag: "Judge" })), ...after];
+        }
         if (item.kind !== "you" || "command" in item || answers.has(item.key) || endedMessages.has(item.key)) {
-            return [];
+            return after;
         }
         // a question forwarded from a board pins by your words, as its bubble shows them (not the marker line)
         const label = pinnedLabel(wordsOf(item.text));
-        return label != null ? [label] : [];
+        return [...(label != null ? [{ text: label, tag: "You" }] : []), ...after];
     });
+    const prompts = promptEntries.map((e) => e.text);
+    const judgesPinned = promptEntries.some((e) => e.tag === "Judge");
+    const promptTags = judgesPinned ? promptEntries.map((e) => e.tag) : undefined;
     // the scroll before "Show earlier" drew items in front, and the item that was first then
     const heightBeforeGrow = useRef<{ top: number; height: number; first: string | undefined } | null>(null);
     const placedFor = useRef<string | undefined>(undefined); // the placeId whose kept place was looked up
@@ -1875,6 +1920,7 @@ export function ChatConversation({
                             onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                             onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}
                             judgeFrom={judgeParts.get(key)}
+                            unreadFrom={item.key}
                         />
                     </div>
                 );
@@ -2198,6 +2244,7 @@ export function ChatConversation({
         // row's own class and markers (never part of the kept element), so a round ending only recolours it
         const bar = marks.bars.get(item.key);
         const markLines = marks.lines.get(item.key);
+        const withheld = marks.withheld.get(item.key);
         const row = (
             <Arriving
                 key={item.key}
@@ -2250,6 +2297,22 @@ export function ChatConversation({
                       />
                   ))
                 : []),
+            // the judge replies the pair kept from the agent, under the reply each answers and inside its round's bar,
+            // drawn from the pair since the agent's conversation never held them
+            ...(withheld ?? []).map((reply) => (
+                <div
+                    key={`withheld:${reply.pairId}:${reply.message.id}`}
+                    className={cn("flex flex-col", pairBarClass(bar))}
+                    {...pairBarAttrs(bar)}
+                >
+                    <WithheldReplyCard
+                        reply={reply}
+                        judgeName={judgeNameOf(pairViews, reply)}
+                        model={model}
+                        proseClass={PROSE}
+                    />
+                </div>
+            )),
             ...(cardAnchors.has(item.key) && agent != null
                 ? [<InitiativeMessageCards key={`${item.key}:initiative`} agentId={agent.id} anchor={item.key} />]
                 : []),
@@ -2260,6 +2323,20 @@ export function ChatConversation({
     // the anchors of cards whose item is not drawn (another transcript epoch, or a window that dropped it): at the end
     const endAnchors = [...cardAnchors].filter((anchor) => !drawnKeys.has(anchor));
 
+    // Mark unread from here (MarkUnreadButton): only in a live agent's Chat, which has an unread count to raise
+    const unreadAgentId = unread?.agentId ?? null;
+    const markUnread = useCallback(
+        (itemKey: string) => {
+            if (unreadAgentId == null) {
+                return;
+            }
+            const n = turnsFromItem(items, chatTurns(items), itemKey);
+            if (n != null) {
+                markTurnsUnread(unreadAgentId, n);
+            }
+        },
+        [unreadAgentId, items]
+    );
     const body = (
         <div
             ref={rootRef}
@@ -2278,6 +2355,9 @@ export function ChatConversation({
                 index={pinned}
                 text={prompts[pinned]}
                 prompts={prompts}
+                tags={promptTags}
+                menuTitle={judgesPinned ? "Judge & you" : undefined}
+                itemWord={judgesPinned ? "message" : undefined}
                 bg="bg-background"
                 className="-mb-4"
             />
@@ -2389,18 +2469,20 @@ export function ChatConversation({
     // every Chat conversation draws its step checklists and its pair cards. The judge menu of ⚖ is drawn by a host of its
     // own beside it, in the same Chats (a live agent's: the buttons are drawn only where judgeParts names a reply)
     return (
-        <ChatStepsHost placed={stepLists}>
-            <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
-                {canAddInitiative ? (
-                    <JudgeReplyHost model={model!} agent={agent!}>
-                        <ChatInitiativeHost agent={agent!} model={model!}>
-                            {body}
-                        </ChatInitiativeHost>
-                    </JudgeReplyHost>
-                ) : (
-                    body
-                )}
-            </ChatPairHost>
-        </ChatStepsHost>
+        <MarkUnreadContext.Provider value={unreadAgentId != null ? markUnread : null}>
+            <ChatStepsHost placed={stepLists}>
+                <ChatPairHost placed={pairLists} tabId={agent?.id ?? null}>
+                    {canAddInitiative ? (
+                        <JudgeReplyHost model={model!} agent={agent!}>
+                            <ChatInitiativeHost agent={agent!} model={model!}>
+                                {body}
+                            </ChatInitiativeHost>
+                        </JudgeReplyHost>
+                    ) : (
+                        body
+                    )}
+                </ChatPairHost>
+            </ChatStepsHost>
+        </MarkUnreadContext.Provider>
     );
 }

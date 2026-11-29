@@ -1041,23 +1041,38 @@ export default function (kit) {
                 const started = (await click(`${SPLIT(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
                 await click(`${SPLIT(B3)} [data-board-close]`);
                 await until(async () => (await box(SPLIT(B3))) == null);
-                // a small board (B1, 440 wide) needs parts in the half cell, reads whole once expanded and gets them back collapsed
-                await openBoardOn(B1);
-                const b1Ready = await canvasReady(B1);
-                const B1_CV = `${SPLIT(B1)} ${CANVAS(B1)}`;
-                const b1Parts = () => h.ev(`document.querySelector(${q(B1_CV)})?.dataset.boardParts ?? null`);
-                const b1Stepper = () => count(`${SPLIT(B1)} [data-board-parts-count]`);
-                // the parts are published once the canvas has its size, as B3's header count is
-                const halfCounted = await until(async () => (await b1Parts()) === "3");
-                const half = { parts: await b1Parts(), stepper: await b1Stepper() };
-                const expandClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                const expandedGone = await until(async () => (await b1Parts()) === "0" && (await b1Stepper()) === 0);
-                const expanded = { parts: await b1Parts(), stepper: await b1Stepper() };
-                const collapseClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                const collapsedBack = await until(async () => (await b1Parts()) === "3");
-                const collapsed = { parts: await b1Parts(), stepper: await b1Stepper() };
-                await click(`${SPLIT(B1)} [data-board-close]`);
-                await until(async () => (await box(SPLIT(B1))) == null);
+                // a small board (B1, 440 wide) needs parts in the half cell, reads whole once expanded and gets them back collapsed.
+                // It needs parts below a 388 px canvas (440 x READ_ZOOM + 2 x 40): at the dev window's 1600 the half cell is
+                // 453 wide, so the window is 1400 wide for this block (the half cell about 350, expanded about 700)
+                await h.cdp("Emulation.setDeviceMetricsOverride", { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
+                const b1 = await (async () => {
+                    try {
+                        await polishNap(300);
+                        await openBoardOn(B1);
+                        const b1Ready = await canvasReady(B1);
+                        const B1_CV = `${SPLIT(B1)} ${CANVAS(B1)}`;
+                        const b1Width = () => h.ev(`document.querySelector(${q(B1_CV)})?.getBoundingClientRect().width ?? null`);
+                        const b1Parts = () => h.ev(`document.querySelector(${q(B1_CV)})?.dataset.boardParts ?? null`);
+                        const b1Stepper = () => count(`${SPLIT(B1)} [data-board-parts-count]`);
+                        // the parts are published once the canvas has its size, as B3's header count is
+                        const halfCounted = await until(async () => (await b1Parts()) === "3");
+                        const half = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
+                        const expandClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
+                        const expandedGone = await until(async () => (await b1Parts()) === "0" && (await b1Stepper()) === 0);
+                        const expanded = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
+                        const collapseClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
+                        const collapsedBack = await until(async () => (await b1Parts()) === "3");
+                        const collapsed = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
+                        await click(`${SPLIT(B1)} [data-board-close]`);
+                        await until(async () => (await box(SPLIT(B1))) == null);
+                        return { b1Ready, halfCounted, half, expandClicked, expandedGone, expanded, collapseClicked, collapsedBack, collapsed };
+                    } finally {
+                        // the dev window's own size again, whatever happened above
+                        await h.cdp("Emulation.clearDeviceMetricsOverride", {});
+                        await polishNap(300);
+                    }
+                })();
+                const { b1Ready, halfCounted, half, expandClicked, expandedGone, expanded, collapseClicked, collapsedBack, collapsed } = b1;
                 const b1Half = b1Ready && halfCounted && half.parts === "3" && half.stepper === 1;
                 const b1Whole = expandClicked && expandedGone && expanded.parts === "0" && expanded.stepper === 0;
                 const b1Again = collapseClicked && collapsedBack && collapsed.parts === "3";
@@ -1149,9 +1164,14 @@ export default function (kit) {
                 const deleted = await click(`${SPLIT(B3)} [data-board-part-delete]`);
                 const gone = await until(async () => !(await live("harness-a")));
                 const whole = await until(async () => (await attr("boardPart")) === "" && (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "2 parts");
-                const offFile = await until(async () => ((await boardFile(h, B3))?.elements ?? []).some((e) => e.id === "harness-a" && e.isDeleted));
+                // a save writes live elements only (serializeBoard), so a deleted shape is not in the file at all
+                const offFile = await until(async () => {
+                    const els = (await boardFile(h, B3))?.elements ?? [];
+                    return els.length > 0 && !els.some((e) => e.id === "harness-a" && !e.isDeleted);
+                });
                 await polishNap(400);
                 await shot("8c-part-deleted");
+                const undoShown = await until(async () => (await count("[data-notification-action]")) > 0);
                 const undone = await h.ev(`(() => { const b = [...document.querySelectorAll("[data-notification-action]")].at(-1); if (!b) return false; b.click(); return true; })()`);
                 const back = await until(async () => (await live("harness-a")) && (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "3 parts");
                 const inFile = await until(async () => ((await boardFile(h, B3))?.elements ?? []).some((e) => e.id === "harness-a" && !e.isDeleted));
@@ -1160,8 +1180,8 @@ export default function (kit) {
                 await until(async () => (await box(SPLIT(B3))) == null);
                 rec(
                     name,
-                    ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undone && back && inFile,
-                    { ready, counted, opened, named, noDeleteInView, editOn, stillReading, editOff, deleted, gone, whole, offFile, undone, back, inFile }
+                    ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undoShown && undone && back && inFile,
+                    { ready, counted, opened, named, noDeleteInView, editOn, stillReading, editOff, deleted, gone, whole, offFile, undoShown, undone, back, inFile }
                 );
             });
 
@@ -1832,7 +1852,9 @@ export default function (kit) {
                     return true;
                 })()`);
                 const copied = await click(`${SPLIT(B4)} [data-board-copy-view]`);
-                const png = await until(() => h.ev(`window.__copied`));
+                // until answers true or false, never the value: the PNG's facts are read once it is there
+                const pngCaught = await until(() => h.ev(`window.__copied != null`));
+                const png = pngCaught ? await h.ev(`window.__copied`) : null;
                 const canvasSize = await h.ev(`(() => {
                     const c = document.querySelector(${q(`${SPLIT(B4)} canvas.excalidraw__canvas.static`)});
                     return c == null ? null : { w: c.width, h: c.height };
@@ -1875,6 +1897,88 @@ export default function (kit) {
                 const unmarked = await h.ev(`!(document.querySelector(${q(cell)})?.hasAttribute("data-split-board-max") ?? false)`);
                 await closeBoardOn();
                 rec(name, present && clicked && expanded && marked && collapsed && unmarked, { present, expanded, marked, collapsed, unmarked });
+            });
+
+            await run("18j. a move answer takes two drawings, whole, into a column in one turn, adding no frame; captions an answer puts side by side wrap instead of running into each other", async (name) => {
+                await openBoardOn(B4);
+                const ready = await canvasReady(B4);
+                // every live element, by id, with its frame
+                const scene = () =>
+                    canvasPage(`return Object.fromEntries(app().scene.getNonDeletedElements().map((e) => [e.id, { x: e.x, y: e.y, width: e.width, height: e.height, frameId: e.frameId, type: e.type, text: e.text, autoResize: e.autoResize }]));`);
+                const before = await framesNow();
+                const [first, second] = before;
+                const was = await scene();
+                const column = [
+                    { drawing: first?.id, x: -3000, y: 0 },
+                    { drawing: second?.id, x: -3000, y: (first?.height ?? 0) + 200 },
+                ];
+                const moved = await land(B4, "t-b4-move", { move: JSON.stringify(column), title: "in a column", drawingid: first?.id });
+                await polishNap(600);
+                const now = await scene();
+                const after = await framesNow();
+                // each drawing went whole: its frame and every shape in it by the frame's own shift
+                const shifted = column.map((m) => {
+                    const dx = m.x - was[m.drawing].x;
+                    const dy = m.y - was[m.drawing].y;
+                    const kids = Object.keys(was).filter((id) => was[id].frameId === m.drawing);
+                    const wrong = kids.filter((id) => Math.abs(now[id].x - was[id].x - dx) > 0.5 || Math.abs(now[id].y - was[id].y - dy) > 0.5);
+                    return { drawing: m.drawing, at: { x: now[m.drawing].x, y: now[m.drawing].y }, kids: kids.length, wrong };
+                });
+                const untouched = after.filter((f) => f.id !== first?.id && f.id !== second?.id).every((f) => f.x === was[f.id].x && f.y === was[f.id].y);
+                const inFile = await framesInFile(B4);
+                const fileMoved = column.every((m) => inFile.some((f) => f.id === m.drawing && f.x === m.x && f.y === m.y));
+                await shot("18j-moved-column");
+
+                // the real board's row: two boxes 280 apart, a long Vietnamese caption under each
+                const LEFT = "nhánh tự sinh: không có trong thiết kế 21/10";
+                const RIGHT = "tự sinh vs direct best-of-6, p=0,0023";
+                const captions = { title: "Captions", add: [skBox(0, 0, "study rig"), skBox(280, 0, "oracle"), skText(0, 90, LEFT), skText(280, 90, RIGHT)] };
+                const drawn = await land(B4, "t-b4-captions", { add: JSON.stringify(captions.add), title: captions.title });
+                // Nunito loads when the canvas first shows it, and the canvas measures its text again then: wait for it to hold
+                const read = () =>
+                    canvasPage(`return app().scene.getNonDeletedElements().filter((e) => e.type === "text" && e.containerId == null && (e.originalText === ${q(LEFT)} || e.originalText === ${q(RIGHT)})).map((e) => ({ original: e.originalText, text: e.text, x: e.x, y: e.y, width: e.width, height: e.height, autoResize: e.autoResize, fontFamily: e.fontFamily }));`);
+                let texts = await read();
+                for (let i = 0; i < 20; i++) {
+                    await polishNap(400);
+                    const next = await read();
+                    const still = JSON.stringify(next) === JSON.stringify(texts);
+                    texts = next;
+                    if (still && i >= 2) break;
+                }
+                const left = texts.find((t) => t.original === LEFT);
+                const right = texts.find((t) => t.original === RIGHT);
+                const overlap = left != null && right != null && left.x < right.x + right.width && right.x < left.x + left.width && left.y < right.y + right.height && right.y < left.y + left.height;
+                const capFrame = (await framesNow()).find((f) => f.name === captions.title);
+                if (capFrame != null) {
+                    await click(chip(B4, capFrame.id));
+                    await polishNap(700);
+                }
+                await shot("18j-captions-wrapped");
+                // every caption element on the canvas, deleted ones too, and what the canvas would draw for each
+                const all = await canvasPage(`return app().scene.getElementsIncludingDeleted().filter((e) => e.type === "text" && (e.originalText === ${q(LEFT)} || e.text === ${q(LEFT)})).map((e) => ({ id: e.id, deleted: e.isDeleted, frameId: e.frameId, text: e.text, autoResize: e.autoResize, version: e.version, w: e.width }));`);
+                await closeBoardOn();
+                rec(
+                    name,
+                    ready &&
+                        before.length >= 2 &&
+                        moved.acked &&
+                        moved.ack?.error == null &&
+                        JSON.stringify(moved.ack?.shapeids) === JSON.stringify([first.id, second.id]) &&
+                        after.length === before.length &&
+                        shifted.every((s, i) => s.at.x === column[i].x && s.at.y === column[i].y && s.wrong.length === 0) &&
+                        shifted.some((s) => s.kids > 0) &&
+                        untouched &&
+                        fileMoved &&
+                        drawn.acked &&
+                        drawn.ack?.error == null &&
+                        left != null &&
+                        right != null &&
+                        !overlap &&
+                        left.autoResize === false &&
+                        left.text.includes("\n") &&
+                        left.x + left.width <= right.x,
+                    { before, after, shifted, untouched, fileMoved, moveAck: moved.ack, left, right, overlap, all, texts }
+                );
             });
 
             // --- 11. what an open board costs the page ---

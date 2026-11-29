@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,6 +76,10 @@ func TestBoardAgentDrawCreatesAndTiesTheBoard(t *testing.T) {
 	got := r.rtn
 	if got.State != "answered" || got.Added != 1 || got.Changed != 0 || got.Removed != 0 || !got.Created || got.BoardName != "Auth flow" || got.Project != w.project {
 		t.Fatalf("result: %+v", got)
+	}
+	// the shapes the landing acked come back, so wsh can name the drawing they are in
+	if !slices.Equal(got.ShapeIds, []string{"s1"}) {
+		t.Errorf("shape ids: %q, want the acked [s1]", got.ShapeIds)
 	}
 
 	boards := w.boards()

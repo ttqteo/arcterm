@@ -3,7 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
-import { chatTurns, countAfterRead, LAST_LINE_PX, turnsRead, unreadRuleLabel, unreadTurns } from "./unreadturns";
+import {
+    chatTurns,
+    countAfterRead,
+    isScrollKey,
+    LAST_LINE_PX,
+    turnsFromItem,
+    turnsRead,
+    unreadRuleLabel,
+    unreadTurns,
+} from "./unreadturns";
 
 const you = (key: string): ChatItem => ({ kind: "you", key, text: "go on" });
 const command = (key: string, cmd: string, more: Partial<Extract<ChatItem, { command: string }>> = {}): ChatItem => ({
@@ -112,5 +121,33 @@ describe("unreadRuleLabel", () => {
         expect(unreadRuleLabel(3, true)).toBe("3 lượt mới");
         expect(unreadRuleLabel(3, false)).toBe("3 new turns");
         expect(unreadRuleLabel(1, false)).toBe("1 new turn");
+    });
+});
+
+describe("turnsFromItem", () => {
+    const items = [agent("a0"), you("y1"), agent("a1"), agent("a2"), you("y2"), agent("a3"), you("y3"), agent("a4")];
+    const turns = chatTurns(items);
+
+    it("counts the item's turn and every later one", () => {
+        expect(turnsFromItem(items, turns, "a1")).toBe(3);
+        expect(turnsFromItem(items, turns, "a2")).toBe(3);
+        expect(turnsFromItem(items, turns, "a3")).toBe(2);
+        expect(turnsFromItem(items, turns, "a4")).toBe(1);
+    });
+
+    it("is null for an item in no turn or not in the conversation", () => {
+        expect(turnsFromItem(items, turns, "a0")).toBeNull();
+        expect(turnsFromItem(items, turns, "gone")).toBeNull();
+    });
+});
+
+describe("isScrollKey", () => {
+    it("takes the keys that scroll and nothing else", () => {
+        for (const key of ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "]) {
+            expect(isScrollKey(key)).toBe(true);
+        }
+        for (const key of ["q", "Enter", "ArrowLeft", "Escape"]) {
+            expect(isScrollKey(key)).toBe(false);
+        }
     });
 });

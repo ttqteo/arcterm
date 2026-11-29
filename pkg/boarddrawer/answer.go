@@ -52,14 +52,15 @@ const NewDrawingLink = "@new"
 // compact JSON arrays, "" when empty. A drawing is new, or with Edit, a change to the drawing DrawingId names: the one
 // in view, or for the agent's request the one the answer picked. An edit that removes drawings' frames deletes those
 // drawings whole: Remove then holds every shape in them and their frames, and Removed counts the frames too, so deleting
-// an empty drawing is a change like any other.
+// an empty drawing is a change like any other. Move is an answer of its own that moves drawings whole, a compact JSON
+// array of {drawing, x, y}; Changed then counts the drawings it moves.
 type Answer struct {
-	Title, Add, Update      string
-	Remove                  []string
-	Added, Changed, Removed int
-	Question                bool
-	Edit                    bool
-	DrawingId               string
+	Title, Add, Update, Move string
+	Remove                   []string
+	Added, Changed, Removed  int
+	Question                 bool
+	Edit                     bool
+	DrawingId                string
 }
 
 func (a Answer) HasDrawing() bool {
@@ -97,6 +98,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 		Add      []json.RawMessage `json:"add"`
 		Update   []json.RawMessage `json:"update"`
 		Remove   []string          `json:"remove"`
+		Move     []json.RawMessage `json:"move"`
 		Question bool              `json:"question"`
 		Edit     bool              `json:"edit"`
 		Drawing  string            `json:"drawing"`
@@ -111,6 +113,9 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	a := Answer{
 		Title: strings.TrimSpace(raw.Title), Remove: raw.Remove,
 		Added: len(raw.Add), Changed: len(raw.Update), Removed: len(raw.Remove), Question: raw.Question, Edit: raw.Edit,
+	}
+	if len(raw.Move) > 0 {
+		return moveDrawings(a, raw.Move, scene)
 	}
 	if n := a.Added + a.Changed + a.Removed; n > MaxShapes {
 		return Answer{}, unusable("it has %d entries across add, update and remove, more than %d", n, MaxShapes)
@@ -153,6 +158,9 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 		}
 	}
 	if err := checkScope(a, updated, linkOnly, raw.Remove, scene, drawing); err != nil {
+		return Answer{}, err
+	}
+	if err := checkNotRedrawn(a, scene); err != nil {
 		return Answer{}, err
 	}
 	if a.Edit && a.HasDrawing() {
@@ -303,6 +311,74 @@ func wholeDrawing(scene Scene, drawing string) []string {
 		}
 	}
 	return append(ids, drawing)
+}
+
+// drawingMove is one entry of an answer's move: the drawing whose frame id it names goes, whole, to x and y, the new
+// top-left corner of its frame in board coordinates.
+type drawingMove struct {
+	Drawing string   `json:"drawing"`
+	X       *float64 `json:"x"`
+	Y       *float64 `json:"y"`
+}
+
+// moveDrawings is an answer that moves drawings already on the board, any number of them, each whole (its frame and
+// every shape in it): rearranging the board moves drawings, it never draws them again. It adds, updates and removes
+// nothing. Changed counts the drawings it moves, DrawingId is the first, and a missing title is given one.
+func moveDrawings(a Answer, entries []json.RawMessage, scene Scene) (Answer, error) {
+	if a.Question {
+		return Answer{}, unusable("it flags a question and also moves drawings")
+	}
+	if a.Added+a.Changed+a.Removed > 0 {
+		return Answer{}, unusable("it moves drawings and also adds, updates or removes shapes: a move is an answer of its own")
+	}
+	if len(entries) > MaxShapes {
+		return Answer{}, unusable("it moves %d drawings, more than %d", len(entries), MaxShapes)
+	}
+	moves := make([]drawingMove, len(entries))
+	for i, r := range entries {
+		m := &moves[i]
+		if json.Unmarshal(r, m) != nil {
+			return Answer{}, unusable("move entry %d is not {\"drawing\",\"x\",\"y\"}", i+1)
+		}
+		m.Drawing = strings.TrimSpace(m.Drawing)
+		if _, ok := scene.Frames[m.Drawing]; !ok {
+			return Answer{}, unusable("move entry %d names %q, which is no drawing's frame on the board", i+1, m.Drawing)
+		}
+		if m.X == nil || m.Y == nil {
+			return Answer{}, unusable("move entry %d has no x or y for the frame's new top-left corner", i+1)
+		}
+		for _, prev := range moves[:i] {
+			if prev.Drawing == m.Drawing {
+				return Answer{}, unusable("move names the drawing %q twice", m.Drawing)
+			}
+		}
+	}
+	b, err := json.Marshal(moves)
+	if err != nil {
+		return Answer{}, unusable("%s", err)
+	}
+	if a.Title == "" {
+		a.Title = fmt.Sprintf("moved %d drawings", len(moves))
+		if len(moves) == 1 {
+			a.Title = "moved a drawing"
+		}
+	}
+	a.Move, a.Changed, a.DrawingId, a.Add, a.Update, a.Remove = string(b), len(moves), moves[0].Drawing, "", "", nil
+	return a, nil
+}
+
+// checkNotRedrawn refuses a new drawing titled like one already on the board: that is the drawing drawn a second time,
+// as when a line asks to rearrange drawings and the answer redraws one instead of moving it.
+func checkNotRedrawn(a Answer, scene Scene) error {
+	if a.Edit || a.Added == 0 {
+		return nil
+	}
+	for id, title := range scene.Frames {
+		if t := strings.TrimSpace(title); t != "" && strings.EqualFold(t, a.Title) {
+			return unusable("a drawing titled %q is already on the board (%s): to move it use \"move\", to change it edit it, never draw it again", t, id)
+		}
+	}
+	return nil
 }
 
 // tooWordy is the words a text or label has, when over MaxLabelWords; else 0.
