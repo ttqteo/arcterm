@@ -101,6 +101,9 @@ const state = {
     sheet: null,
     starting: false, // a POST /api/agents/new is in flight, so even a sheet opened since cannot start a second
     closingSheet: null, // removes the nodes of a sheet still sliding away
+    // { tab, notice, path, goal, listed }: an agent a sheet started that was not taken in time. Until it is taken
+    // or leaves the list, every sheet opened offers Open this agent for it, never a second start on the same goal.
+    created: null,
 };
 
 function h(tag, props, ...children) {
@@ -210,6 +213,16 @@ async function refresh() {
     for (const tab of state.takeErrors.keys()) {
         if (list && !listed.has(tab)) {
             state.takeErrors.delete(tab);
+        }
+    }
+    // the agent a sheet started is let go once it is handed over, or once it was listed and has left the list (it
+    // may not be listed yet while it starts)
+    if (list && state.created) {
+        const handed = (list.handed ?? []).some((a) => a.tab === state.created.tab);
+        if (handed || (state.created.listed && !listed.has(state.created.tab))) {
+            state.created = null;
+        } else if (listed.has(state.created.tab)) {
+            state.created.listed = true;
         }
     }
     // an open answer keeps its picks and typing, a chat draws from its own stream and the New agent sheet sits
@@ -449,6 +462,9 @@ async function takeAgent(tab) {
     const reason = res?.status === 409 ? await bodyField(res, "reason") : "";
     state.taking.delete(tab);
     if (res?.ok) {
+        if (state.created?.tab === tab) {
+            state.created = null;
+        }
         location.hash = `#agent/${encodeURIComponent(tab)}`;
         return true;
     }
@@ -1150,6 +1166,7 @@ function openSheet() {
         h("div", { class: "scrim", "data-new-scrim": true, onclick: () => closeSheet(sheet) }),
         r.dialog
     );
+    offerCreated(sheet);
     sheet.onKey = (e) => {
         if (e.key === "Escape") {
             closeSheet(sheet);
@@ -1164,6 +1181,20 @@ function openSheet() {
     r.root.getBoundingClientRect();
     r.root.classList.add("open");
     r.dialog.focus({ preventScroll: true });
+}
+
+// A sheet opened while an agent an earlier sheet started is still untaken comes back to that agent: its project and
+// goal, the note on why it was not opened, and Open this agent in place of Start agent.
+function offerCreated(sheet) {
+    const c = state.created;
+    if (!c) {
+        return;
+    }
+    sheet.openTab = c.tab;
+    sheet.notice = c.notice;
+    sheet.path = c.path;
+    sheet.goal = c.goal;
+    sheet.regions.goal.value = c.goal;
 }
 
 // Slides the sheet away and removes its nodes when the slide ends (at once under reduced motion). Closing while it
@@ -1435,11 +1466,20 @@ async function startAgent(sheet) {
     }
     state.starting = false;
     const out = startOutcome(status, body);
+    if (out.kind === "open") {
+        state.created = { tab: out.tab, notice: out.message, path: sheet.path, goal: sheet.goal, listed: false };
+    }
     if (state.sheet !== sheet) {
-        // closed while it waited: a sheet opened since can start again, and a failure the owner never saw goes
-        // on the list; a started agent shows there on its own
+        // closed while it waited: a sheet opened since can start again (or, when the agent exists but was not
+        // taken, offers it), and a failure the owner never saw goes on the list; a started agent shows there on
+        // its own
         if (state.sheet) {
-            drawFoot(state.sheet);
+            if (out.kind === "open") {
+                offerCreated(state.sheet);
+                drawSheet(state.sheet);
+            } else {
+                drawFoot(state.sheet);
+            }
         }
         if (out.kind === "failed") {
             state.notice = `${START_FAILED} ${out.message}`;
