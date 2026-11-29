@@ -53,6 +53,13 @@ type handlerFake struct {
 	pcLockErr       error
 	pcVolumeErr     error
 	pcCalls         []string // "lock", or "volume <step>"
+	// the New agent sheet's deps: projects answers GET /api/projects, newAgent answers a create
+	projects      NewAgentOptions
+	projectsErr   error
+	projectsCalls int
+	newAgent      NewAgentResult
+	newAgentErr   error
+	newAgentReqs  []NewAgentRequest
 }
 
 type handlerActCall struct {
@@ -154,6 +161,18 @@ func (f *handlerFake) deps() Deps {
 			f.pcCalls = append(f.pcCalls, "volume "+step)
 			return f.pcVolumeErr
 		},
+		Projects: func(context.Context) (NewAgentOptions, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.projectsCalls++
+			return f.projects, f.projectsErr
+		},
+		NewAgent: func(_ context.Context, req NewAgentRequest) (NewAgentResult, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.newAgentReqs = append(f.newAgentReqs, req)
+			return f.newAgent, f.newAgentErr
+		},
 	}
 }
 
@@ -175,6 +194,8 @@ func handlerPostJSON(t *testing.T, h http.Handler, path, body string) *httptest.
 
 const handlerTestAnswer = `{"oref":"block:1","askid":"a1","answers":[{"selectedindexes":[0,2]},{"text":"own words"}]}`
 
+const handlerTestNewAgent = `{"path":"D:\\work\\arcterm","goal":"fix the flaky test","model":"opus"}`
+
 const handlerTestSub = `{"endpoint":"https://push.example.com/sub/1","expirationTime":null,"keys":{"p256dh":"P","auth":"A"}}`
 
 func TestHandlerRefusesEveryRouteWithoutAccess(t *testing.T) {
@@ -195,6 +216,8 @@ func TestHandlerRefusesEveryRouteWithoutAccess(t *testing.T) {
 		{http.MethodGet, "/api/agents/tab-a/transcript?before=0", ""},
 		{http.MethodPost, "/api/pc/lock", "{}"},
 		{http.MethodPost, "/api/pc/volume", `{"step":"up"}`},
+		{http.MethodGet, "/api/projects", ""},
+		{http.MethodPost, "/api/agents/new", handlerTestNewAgent},
 	} {
 		rec := handlerDo(t, h, rt.method, rt.path, rt.body, map[string]string{"Content-Type": "application/json", "Origin": handlerTestOrigin})
 		if rec.Code != http.StatusForbidden {
@@ -205,7 +228,8 @@ func TestHandlerRefusesEveryRouteWithoutAccess(t *testing.T) {
 		}
 	}
 	if len(f.answered) != 0 || len(f.subscribed) != 0 || len(f.offCalls) != 0 ||
-		len(f.taken) != 0 || len(f.released) != 0 || len(f.transcriptCalls) != 0 || len(f.pcCalls) != 0 {
+		len(f.taken) != 0 || len(f.released) != 0 || len(f.transcriptCalls) != 0 || len(f.pcCalls) != 0 ||
+		f.projectsCalls != 0 || len(f.newAgentReqs) != 0 {
 		t.Fatalf("a refused request reached a dep: %+v", f)
 	}
 }
@@ -810,6 +834,7 @@ var handlerNewPosts = []struct{ path, body string }{
 	{"/api/agents/tab-a/release", `{}`},
 	{"/api/pc/lock", `{}`},
 	{"/api/pc/volume", `{"step":"up"}`},
+	{"/api/agents/new", handlerTestNewAgent},
 }
 
 func TestHandlerNewPostsNeedOriginAndJSON(t *testing.T) {
@@ -824,7 +849,7 @@ func TestHandlerNewPostsNeedOriginAndJSON(t *testing.T) {
 			t.Errorf("POST %s as a form: got %d, want 415", p.path, rec.Code)
 		}
 	}
-	if len(f.taken) != 0 || len(f.released) != 0 || len(f.pcCalls) != 0 {
+	if len(f.taken) != 0 || len(f.released) != 0 || len(f.pcCalls) != 0 || len(f.newAgentReqs) != 0 {
 		t.Fatalf("a refused post reached a dep: %+v", f)
 	}
 }
@@ -976,6 +1001,10 @@ func TestHandlerNilDepsAnswer501(t *testing.T) {
 		{"PCVolume", http.MethodPost, "/api/pc/volume", `{"step":"up"}`, func(d *Deps) { d.PCVolume = nil }},
 		// the nil dep wins over a bad step: the computer cannot do any of it
 		{"PCVolume with a bad step", http.MethodPost, "/api/pc/volume", `{"step":"louder"}`, func(d *Deps) { d.PCVolume = nil }},
+		{"Projects", http.MethodGet, "/api/projects", "", func(d *Deps) { d.Projects = nil }},
+		{"NewAgent", http.MethodPost, "/api/agents/new", handlerTestNewAgent, func(d *Deps) { d.NewAgent = nil }},
+		// the nil dep wins over a blank goal
+		{"NewAgent with a blank goal", http.MethodPost, "/api/agents/new", `{"path":"p","goal":"","model":""}`, func(d *Deps) { d.NewAgent = nil }},
 	} {
 		d := handlerNewFake().deps()
 		c.clear(&d)
@@ -995,6 +1024,7 @@ func TestRemoteDepsWiresEveryRoute(t *testing.T) {
 		"Off": d.Off != nil, "Subscribe": d.Subscribe != nil, "Handed": d.Handed != nil, "Agents": d.Agents != nil,
 		"Stream": d.Stream != nil, "Act": d.Act != nil, "TakeBack": d.TakeBack != nil,
 		"Take": d.Take != nil, "Release": d.Release != nil, "Transcript": d.Transcript != nil,
+		"Projects": d.Projects != nil, "NewAgent": d.NewAgent != nil,
 	} {
 		if !wired {
 			t.Errorf("remoteDeps leaves %s unset", name)
@@ -1003,4 +1033,137 @@ func TestRemoteDepsWiresEveryRoute(t *testing.T) {
 	if (d.PCLock != nil) != pcSupported || (d.PCVolume != nil) != pcSupported {
 		t.Errorf("PCLock set %v, PCVolume set %v, want both %v (pcSupported)", d.PCLock != nil, d.PCVolume != nil, pcSupported)
 	}
+}
+
+func TestHandlerProjects(t *testing.T) {
+	f := handlerNewFake()
+	h := f.handler()
+	get := func() *httptest.ResponseRecorder { return handlerDo(t, h, http.MethodGet, "/api/projects", "", nil) }
+
+	f.projects = NewAgentOptions{
+		Projects: []ProjectChoice{{Name: "arcterm", Path: `D:\work\arcterm`, LastActive: 1764400000000, Model: "opus"}},
+		Models:   []ModelChoice{{Id: "opus", Label: "Opus"}, {Id: "sonnet", Label: "Sonnet"}},
+		Quota:    "5-hour window 72% used, resets at 18:40. This agent starts anyway.",
+	}
+	rec := get()
+	want := `{"projects":[{"name":"arcterm","path":"D:\\work\\arcterm","lastactive":1764400000000,"model":"opus"}],` +
+		`"models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"}],` +
+		`"quota":"5-hour window 72% used, resets at 18:40. This agent starts anyway."}`
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("projects: got %d %s, want 200 %s", rec.Code, rec.Body.String(), want)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control %q, want no-store: the list changes as the desk is used", cc)
+	}
+
+	// empty lists are arrays, never null, so the page can map them
+	f.projects = NewAgentOptions{}
+	rec = get()
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"projects":[],"models":[],"quota":""}` {
+		t.Errorf("empty projects: got %d %s, want 200 with [] lists", rec.Code, rec.Body.String())
+	}
+
+	f.projectsErr = errors.New("project list unreadable")
+	rec = get()
+	if rec.Code != http.StatusInternalServerError || strings.TrimSpace(rec.Body.String()) != `{"error":"project list unreadable"}` {
+		t.Errorf("failing hook: got %d %s, want 500 with the error", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandlerNewAgent(t *testing.T) {
+	post := func(f *handlerFake, body string) *httptest.ResponseRecorder {
+		return handlerPostJSON(t, f.handler(), "/api/agents/new", body)
+	}
+
+	t.Run("a taken agent answers 200 with its tab", func(t *testing.T) {
+		f := handlerNewFake()
+		f.newAgent = NewAgentResult{Tab: "t-new", Taken: true}
+		rec := post(f, handlerTestNewAgent)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-new","taken":true}` {
+			t.Fatalf("got %d %s, want 200 with the tab taken", rec.Code, rec.Body.String())
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("Cache-Control %q", cc)
+		}
+		if want := []NewAgentRequest{{Path: `D:\work\arcterm`, Goal: "fix the flaky test", Model: "opus"}}; !reflect.DeepEqual(f.newAgentReqs, want) {
+			t.Errorf("NewAgent got %+v, want %+v", f.newAgentReqs, want)
+		}
+	})
+
+	t.Run("a tab made but not taken is still 200", func(t *testing.T) {
+		f := handlerNewFake()
+		f.newAgent = NewAgentResult{Tab: "t-late", Reason: "it is still starting"}
+		rec := post(f, handlerTestNewAgent)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tab":"t-late","taken":false,"reason":"it is still starting"}` {
+			t.Errorf("got %d %s, want 200 with taken false and the reason", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("the goal is trimmed before the dep sees it", func(t *testing.T) {
+		f := handlerNewFake()
+		f.newAgent = NewAgentResult{Tab: "t-new", Taken: true}
+		post(f, `{"path":"p","goal":"  fix it \n\n","model":""}`)
+		if len(f.newAgentReqs) != 1 || f.newAgentReqs[0].Goal != "fix it" {
+			t.Errorf("NewAgent got %+v, want the trimmed goal", f.newAgentReqs)
+		}
+	})
+
+	t.Run("the goal's limit is 16 KiB of the trimmed goal", func(t *testing.T) {
+		f := handlerNewFake()
+		f.newAgent = NewAgentResult{Tab: "t-new", Taken: true}
+		atLimit := strings.Repeat("a", 16*1024)
+		if rec := post(f, `{"path":"p","goal":" `+atLimit+` ","model":""}`); rec.Code != http.StatusOK {
+			t.Errorf("a goal of exactly 16 KiB: got %d %s, want 200", rec.Code, rec.Body.String())
+		}
+		rec := post(f, `{"path":"p","goal":"`+atLimit+`a","model":""}`)
+		if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != `{"error":"goal is too long: 16385 bytes, at most 16384"}` {
+			t.Errorf("a goal over 16 KiB: got %d %s, want 400 naming the sizes", rec.Code, rec.Body.String())
+		}
+		if len(f.newAgentReqs) != 1 {
+			t.Errorf("an over-long goal reached the dep: %d calls", len(f.newAgentReqs))
+		}
+	})
+
+	t.Run("a bad body is 400 and the dep never runs", func(t *testing.T) {
+		for _, c := range []struct{ name, body, want string }{
+			{"an empty goal", `{"path":"p","goal":"","model":""}`, "goal is required"},
+			{"no goal", `{"path":"p","model":""}`, "goal is required"},
+			{"a goal of whitespace", `{"path":"p","goal":" \n\t ","model":""}`, "goal is required"},
+			{"not json", `not json`, "malformed body"},
+			{"a cut-off body", `{"path":"p","goal":"x"`, "malformed body"},
+			{"a goal that is not text", `{"path":"p","goal":5}`, "malformed body"},
+			{"an empty body", ``, "malformed body"},
+		} {
+			f := handlerNewFake()
+			rec := post(f, c.body)
+			if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != `{"error":"`+c.want+`"}` {
+				t.Errorf("%s: got %d %s, want 400 %q", c.name, rec.Code, rec.Body.String(), c.want)
+			}
+			if len(f.newAgentReqs) != 0 {
+				t.Errorf("%s reached the dep: %+v", c.name, f.newAgentReqs)
+			}
+		}
+	})
+
+	t.Run("a request the dep refuses as wrong is 400 with its reason", func(t *testing.T) {
+		f := handlerNewFake()
+		f.newAgentErr = fmt.Errorf("%w: %q is not one of the listed projects", ErrNewAgentInput, `D:\other`)
+		rec := post(f, handlerTestNewAgent)
+		var body map[string]string
+		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &body) != nil ||
+			!reflect.DeepEqual(body, map[string]string{"error": `"D:\\other" is not one of the listed projects`}) {
+			t.Errorf("got %d %s, want 400 with the reason after the sentinel", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("a failed create is 500 with the reason", func(t *testing.T) {
+		f := handlerNewFake()
+		f.newAgentErr = errors.New("arcterm has no window open on the PC. Open a window there, then press Start agent again.")
+		rec := post(f, handlerTestNewAgent)
+		var body map[string]string
+		if rec.Code != http.StatusInternalServerError || json.Unmarshal(rec.Body.Bytes(), &body) != nil ||
+			!reflect.DeepEqual(body, map[string]string{"error": "not started", "reason": f.newAgentErr.Error()}) {
+			t.Errorf("got %d %s, want 500 not started with the reason", rec.Code, rec.Body.String())
+		}
+	})
 }
