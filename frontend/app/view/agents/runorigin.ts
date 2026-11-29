@@ -7,7 +7,8 @@
 // neither. No React, no Wave runtime.
 
 import type { AgentVM } from "./agentsviewmodel";
-import { runProgress, runTitle, type RunInfo } from "./runlineage";
+import { closingRow, type ClosingRun } from "./agenttreemodel";
+import { runProgress, runSessionsOf, runTitle, type Lineage, type RunInfo } from "./runlineage";
 import { isTerminal } from "./runmodel";
 import { queuedRows } from "./runqueuemodel";
 import { sessionSelection } from "./sessionsruns";
@@ -77,6 +78,30 @@ export function finishedRun(run: { status?: string; land?: Pick<RunLand, "state"
         return true;
     }
     return run.status === "done" && !run.land && !run.landPath;
+}
+
+// finishedRunsToClose is what the run chip's "Close the N finished runs" closes: each run this session started that is
+// finished (finishedRun) and still holds an open session (runSessionsOf), hidden from the chip or not, since hiding
+// closed nothing. Only those runs' sessions, never the session itself: runs another session started are its to clear.
+export function finishedRunsToClose<
+    T extends { id: string; name: string; state: string; runId?: string; sleeping?: unknown },
+>(started: readonly Run[], lineage: Pick<Lineage, "roles">, agents: readonly T[], selfId: string): ClosingRun<T>[] {
+    return started
+        .filter((r) => finishedRun({ status: r.status, land: r.land, landPath: r.landpath }))
+        .map((r) => ({
+            runId: r.oid,
+            title: runTitle(r, undefined),
+            finished: true,
+            sessions: runSessionsOf(lineage, agents, r.oid)
+                .filter((a) => a.id !== selfId)
+                .map(closingRow),
+        }))
+        .filter((r) => r.sessions.length > 0);
+}
+
+// closeFinishedRunsLabel is that menu entry, and the button of the confirm it asks when a session in them is working
+export function closeFinishedRunsLabel(n: number): string {
+    return n === 1 ? "Close the finished run" : `Close the ${n} finished runs`;
 }
 
 // The run ids the person hid from their sessions' run chips (localStorage agents.hiddenRuns), newest last. Bad or

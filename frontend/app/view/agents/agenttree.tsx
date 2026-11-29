@@ -129,7 +129,7 @@ import { dockedTerminalAtom } from "./railstore";
 import { renamingRowAtom } from "./rowrenameatom";
 import { cancellingRunIdsAtom, resumePausedRun, resumingRunIdsAtom } from "./runactions";
 import { runEventsAtom } from "./runeventstore";
-import { brainstormRunSuperseded, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
+import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
 import {
     hiddenRunIdsAtom,
     hideStartedRuns,
@@ -255,6 +255,7 @@ import {
     runAgentsOf,
     runFocusAgent,
     runProgress,
+    runTitle,
     stageLabel,
     taskElapsed,
     taskStateLabel,
@@ -4046,8 +4047,18 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             const onPicked = picked.includes(id);
             const seats = onPicked ? discussTogetherSeats(picked, agents, roots) : [];
             const pair = onPicked ? pairPickable(picked, agents, pairs) : null;
-            // the picked agents that work for no run close together; a lead or worker stays, closed from its run
-            const closable = onPicked ? closablePicked(cur, agents, selectable) : [];
+            // the picked agents close together, a run agent with every session of its run
+            const closable = onPicked
+                ? closablePicked(cur, agents, selectable, lineage, (runId) => {
+                      const run = WOS.getObjectValue<Run>(WOS.makeORef("run", runId));
+                      return {
+                          title: lineage.runs[runId]?.title || runTitle(run, undefined),
+                          finished:
+                              run != null &&
+                              finishedRun({ status: run.status, land: run.land, landPath: run.landpath }),
+                      };
+                  })
+                : { agents: [], runs: [] };
             const items: ContextMenuItem[] = [];
             if (pair != null) {
                 // the menu takes the focus as it opens: read what held it now, for the sheet's Cancel to give back
@@ -4069,16 +4080,17 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     click: () => showCouncilSetupWithAgents(seats, model),
                 });
             }
-            if (closable.length > 0) {
-                const kept = cur.ids.filter((x) => selectable.includes(x)).length - closable.length;
+            if (closable.agents.length + closable.runs.length > 0) {
                 items.push({
-                    label: closePickedLabel(closable),
-                    sublabel: kept > 0 ? `${kept} in a run stay${kept === 1 ? "s" : ""}` : undefined,
+                    label: closePickedLabel(closable.agents, closable.runs),
                     icon: <X size={15} />,
                     danger: true,
                     click: () =>
-                        confirmCloseAgents(closable, "agent tree (picked)", () =>
-                            globalStore.set(rowSelectionAtom, NO_ROW_SELECTION)
+                        confirmCloseAgents(
+                            closable.agents,
+                            "agent tree (picked)",
+                            () => globalStore.set(rowSelectionAtom, NO_ROW_SELECTION),
+                            { runs: closable.runs }
                         ),
                 });
             }

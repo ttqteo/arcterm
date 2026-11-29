@@ -13,10 +13,17 @@ import type { AgentVM } from "./agentsviewmodel";
 import type { ConfirmHow } from "./closelog";
 import { closeTabLogged, logClose } from "./closetab";
 import { dismissKey, toggleInSet } from "./cockpitsurfacemodel";
-import { closePickedConfirm, closePickedLabel, type ClosePick } from "./consumers";
+import {
+    closedPickedToast,
+    closePickedConfirm,
+    closePickedLabel,
+    type ClosePick,
+    type CloseRunPick,
+} from "./consumers";
 import { startedRunTabIds } from "./donesuggest";
 import { noteClosed } from "./recentlyclosed";
 import { leadRunTabIds } from "./runlineage";
+import { hideStartedRuns } from "./runoriginstore";
 import { isWaking } from "./wakingstore";
 
 // The close-agent chord (bindings.ts), as a terminal app closes its tab: Windows Terminal's Ctrl+Shift+W on Windows,
@@ -174,34 +181,42 @@ export function closeSessions(vms: ClosingVM[], why: string): void {
     );
 }
 
-// Close on several agents at once (the Resource Manager's ticked rows, the Agent tree's picked rows): at once when none
-// of them is working, else after a confirm naming the working ones; a toast says what closed, and `done` runs after
-// (to clear the selection). Their conversations stay under Conversations to resume.
-export function confirmCloseAgents(rows: (ClosePick & { vm: ClosingVM })[], from: string, done?: () => void): void {
-    if (rows.length === 0) {
+type ClosingRows = (ClosePick & { vm: ClosingVM })[];
+
+// Close on several agents at once (the Resource Manager's ticked rows, the Agent tree's picked rows), and on whole runs
+// (the picked rows of run agents, the run chip's finished runs): every session of each run in `runs` closes with it. At
+// once when no session is working and every run is finished, else after a confirm naming the working sessions and the
+// runs still going; its button reads `label` (closePickedLabel by default). A toast says what closed, the closed runs
+// leave their session's run chip, and `done` runs after (to clear the selection). Their conversations stay under
+// Conversations to resume.
+export function confirmCloseAgents(
+    rows: ClosingRows,
+    from: string,
+    done?: () => void,
+    more: { runs?: readonly (CloseRunPick & { runId: string; sessions: ClosingRows })[]; label?: string } = {}
+): void {
+    const runs = more.runs ?? [];
+    const vms = [...rows, ...runs.flatMap((r) => r.sessions)]
+        .map((r) => r.vm)
+        .filter((vm, i, all) => all.findIndex((x) => x.id === vm.id) === i);
+    if (vms.length === 0) {
         return;
     }
     const closeNow = () => {
-        closeSessions(
-            rows.map((r) => r.vm),
-            from
-        );
+        closeSessions(vms, from);
+        hideStartedRuns(runs.map((r) => r.runId));
         done?.();
-        pushToast({
-            title: rows.length === 1 ? `Closed ${rows[0].name}` : `Closed ${rows.length} agents`,
-            message: "",
-            level: "info",
-        });
+        pushToast({ title: closedPickedToast(rows, runs), message: "", level: "info" });
     };
-    const ask = closePickedConfirm(rows);
+    const ask = closePickedConfirm(rows, runs);
     if (ask == null) {
         closeNow();
         return;
     }
     modalsModel.pushModal("ConfirmModal", {
-        title: "Close agents",
+        title: runs.length > 0 ? "Close runs" : "Close agents",
         message: ask,
-        confirmLabel: closePickedLabel(rows),
+        confirmLabel: more.label ?? closePickedLabel(rows, runs),
         destructive: true,
         onConfirm: closeNow,
     });

@@ -275,6 +275,20 @@ export function runAgentsOf<T extends { id: string }>(lineage: Lineage, agents: 
     });
 }
 
+// runSessionsOf is every roster tab a run still holds, a Quick run's agent included: runAgentsOf (its lead, its tasks'
+// tabs, its stage sessions) and the tabs stamped with the run, since a Quick run's agent has no lineage role. Roster
+// order, each once. The runs a Quick run's agent started in turn are runs of their own, not in it.
+export function runSessionsOf<T extends { id: string; runId?: string }>(
+    lineage: Pick<Lineage, "roles">,
+    agents: readonly T[],
+    runId: string
+): T[] {
+    return agents.filter((a) => {
+        const role = lineage.roles[a.id];
+        return (role != null && roleRunId(role) === runId) || a.runId === runId;
+    });
+}
+
 // runFocusAgent is the tab a lead-less run's row opens, standing in for the lead's terminal it lacks: the one asking,
 // else the first at work (a plan reviewer, a worker, the verifier). Only tabs with a terminal; undefined when none is
 // asking or working.

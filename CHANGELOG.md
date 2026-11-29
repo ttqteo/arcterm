@@ -66,6 +66,9 @@ and a picture given to a line that is not big.
   a board's shapes.
 - A pair's conversation pins the judge's or your last message to the top once it scrolls away, as Chat does with your
   prompts, and the counter on it lists only the judges' messages and yours, each tagged Judge or You, to jump to.
+- Close several runs at once: pick their agents' rows in the Agent tree and Close ("Close 3 runs and 2 agents") closes
+  every session of those runs, or pick "Close the N finished runs" from an agent's run chip. It closes at once unless a
+  session is working or a picked run is still going.
 
 ### Changed
 
