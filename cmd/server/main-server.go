@@ -621,6 +621,8 @@ func main() {
 	remotemode.AgentsHook = wshserver.RemoteAgents // wshserver imports remotemode, so remotemode reads the roster and transcripts through these; before Restore
 	remotemode.TranscriptHook = wshserver.RemoteTranscript
 	remotemode.TranscriptPageHook = wshserver.RemoteTranscriptPage
+	remotemode.ProjectsHook = wshserver.RemoteProjects // the phone's New agent sheet: the projects and models it lists, and the start
+	remotemode.NewAgentHook = wshserver.RemoteNewAgent
 	if !snapshotSkips("remotemode.Restore") { // the copied store may hold remote mode on, which would start a tunnel
 		go func() {
 			defer func() {

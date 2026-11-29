@@ -745,6 +745,37 @@ input {
     margin-top: 16px;
 }
 
+/* New agent: + New at the right of the Agents heading, and a full-width button where there is no heading */
+.section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin: -12px 0 -10px; /* the 44px target sits on the heading's line without pushing the rows down */
+}
+.new-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 4px 0 12px;
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.btn-new {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.main-blank .btn-new {
+    margin-top: 16px;
+}
+
 .agent-line-row {
     display: flex;
     align-items: center;
@@ -1120,4 +1151,233 @@ input {
     height: 10px;
     border-radius: 2px;
     background: currentColor;
+}
+
+/* the New agent sheet: a sibling of #app (phone.js openSheet), so the list stays behind it. It slides up from the
+   bottom edge with the scrim fading in; without .open it sits below the screen, and closing takes .open away so
+   the slide reverses from wherever it is. */
+.sheet-root {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+}
+.sheet-root:not(.open) {
+    pointer-events: none;
+}
+.scrim {
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--color-background) 80%, transparent);
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+.sheet-root.open .scrim {
+    opacity: 1;
+}
+.sheet {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    /* the board's 796px of an 844px screen: 48px of the list stays visible above it, more under a notch */
+    height: calc(100dvh - max(48px, env(safe-area-inset-top) + 8px));
+    border-radius: 12px 12px 0 0;
+    border-top: 1px solid var(--color-edge-mid);
+    background: var(--color-surface);
+    outline: none;
+    transform: translateY(100%);
+    transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.sheet-root.open .sheet {
+    transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .scrim,
+    .sheet {
+        transition: none;
+    }
+}
+.sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 4px 0 16px;
+}
+.sheet-head h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+}
+.sheet-close {
+    color: var(--color-ink-mid);
+}
+.sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+.sheet-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.sheet-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-ink-mid);
+}
+.sheet-hint {
+    font-size: 12px;
+    color: var(--color-muted);
+}
+.sheet-hint-error {
+    color: var(--color-error);
+}
+.sheet-text {
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--color-ink-mid);
+}
+.sheet-retry {
+    padding: 0;
+}
+/* 16px: under that, ios zooms the page on focus */
+.sheet-input {
+    box-sizing: border-box;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--color-edge-mid);
+    background: var(--color-surface-raised);
+    color: var(--color-primary);
+    font-family: inherit;
+    font-size: 16px;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+.sheet-input:focus {
+    border-color: var(--color-edge-strong);
+}
+.sheet-input::placeholder {
+    color: var(--color-muted);
+}
+input.sheet-input {
+    height: 44px;
+}
+textarea.sheet-input {
+    min-height: 104px;
+    padding: 10px 12px;
+    line-height: 1.45;
+    resize: none;
+}
+.pick-list,
+.pick-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.pick-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 12px 0 36px; /* 36px = the picked row's check and its gap, so every name lines up */
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--color-ink-hi);
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+.pick-row.on {
+    padding-left: 12px;
+    background: var(--color-surface-selected);
+    color: var(--color-primary);
+    font-weight: 600;
+}
+.pick-row svg {
+    flex: none;
+}
+.pick-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pick-age {
+    flex: none;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+}
+.pick-more {
+    min-height: 44px;
+    padding: 0 12px 0 36px;
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.model-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.model-btn {
+    min-height: 44px;
+    padding: 0 6px;
+    border-radius: 8px;
+    border: 1px solid var(--color-edge-mid);
+    background: var(--color-surface-raised);
+    color: var(--color-secondary);
+    font-size: 14px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.model-btn.on {
+    border-color: var(--color-edge-strong);
+    background: var(--color-surface-selected);
+    color: var(--color-primary);
+    font-weight: 600;
+}
+.sheet-note {
+    display: flex;
+    gap: 8px;
+}
+.sheet-note svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--color-warning);
+}
+.sheet-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px calc(env(safe-area-inset-bottom) + 18px);
+    border-top: 1px solid var(--color-border);
+}
+.sheet-alert {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--color-errorbg);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--color-primary);
+    overflow-wrap: anywhere;
+}
+.sheet-alert strong {
+    color: var(--color-error);
+    font-weight: 600;
 }

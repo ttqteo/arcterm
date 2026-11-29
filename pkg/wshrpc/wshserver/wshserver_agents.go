@@ -413,10 +413,15 @@ func (ws *WshServer) ReviewTokenEstimatesCommand(ctx context.Context, data wshrp
 	}, nil
 }
 
-// The app's data dir holds folders arcterm made for its own agents (the council bench's case projects, each with dozens
-// of sessions), never a project the person would register, so the picker leaves it out with the engine's worktrees.
+// pickerProjects is what the New project picker offers, newest first, and what the phone's New agent lists. The app's
+// data dir holds folders arcterm made for its own agents (the council bench's case projects, each with dozens of
+// sessions), never a project the person would register, so the picker leaves it out with the engine's worktrees.
+func pickerProjects() []agentsessions.ClaudeProject {
+	return agentsessions.PickerProjects(agentsessions.ScanClaudeProjects(), wavebase.GetHomeDir(), []string{orchestrate.WorktreeRoot(), wavebase.GetWaveDataDir()})
+}
+
 func (ws *WshServer) ScanClaudeProjectsCommand(ctx context.Context) (*wshrpc.CommandScanClaudeProjectsRtnData, error) {
-	found := agentsessions.PickerProjects(agentsessions.ScanClaudeProjects(), wavebase.GetHomeDir(), []string{orchestrate.WorktreeRoot(), wavebase.GetWaveDataDir()})
+	found := pickerProjects()
 	projects := make([]wshrpc.ClaudeProjectData, 0, len(found))
 	for _, p := range found {
 		projects = append(projects, wshrpc.ClaudeProjectData{Path: p.Path, Name: p.Name, LastActiveTs: p.LastActiveTs, Sessions: p.Sessions})

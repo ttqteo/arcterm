@@ -37,11 +37,17 @@ func (ws *WshServer) EnsureNoFolderCommand(ctx context.Context) (wshrpc.CommandE
 }
 
 func (ws *WshServer) CreateProjectCommand(ctx context.Context, data wshrpc.CommandCreateProjectData) error {
-	name := strings.TrimSpace(data.Name)
+	return registerProject(ctx, data.Name, data.Path)
+}
+
+// registerProject registers the folder at path as the project name and makes its channel: what the New project
+// picker does, and what the phone's New agent does for a listed folder that is not registered yet.
+func registerProject(ctx context.Context, rawName, rawPath string) error {
+	name := strings.TrimSpace(rawName)
 	if name == "" {
 		return fmt.Errorf("project name is required")
 	}
-	path := strings.TrimSpace(data.Path)
+	path := strings.TrimSpace(rawPath)
 	if path == "" {
 		return fmt.Errorf("project path is required")
 	}

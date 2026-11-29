@@ -81,7 +81,11 @@ Model  (Opus) Sonnet  Haiku
   (`surface-selected`), not accent; the accent is only for **Start agent**.
 - **Empty list:** with no agents the Agents heading is not drawn, so a **New agent** button sits under "Nothing is
   waiting on you.", above Computer.
-- **Motion:** the sheet slides up on open and down on close (`springReveal`), reduced motion honoured.
+- **Loading the list:** while it loads the Project section reads `Loading projects…`; if it cannot be read it reads
+  `arcterm is not reachable.` with **Try again**; with no projects it reads `No projects yet. Run Claude Code in a folder
+  at the desk once, and it shows here.` Start agent stays disabled in all three.
+- **Motion:** the sheet slides up on open and down on close with CSS transitions (the phone page is plain JS and has no
+  `springReveal`, which is the cockpit's), reduced motion honoured.
 - **Boards:** `.superpowers/design/phone-new-agent/project/`: `Main` (list with + New), `Sheet` (default),
   `Sheet-notice` (filtered, limit lines), `Sheet-failed` (failed start, goal kept), `Empty` (empty list).
 
@@ -118,7 +122,8 @@ it there: `wsh tokengate` raises the card as an ordinary `AskCommand` (`cmd/wsh/
 
 - A Go test shows a held tokengate ask comes out of `BuildWaiting` with its Allow / Deny options.
 - In a taken agent's chat, while the agent asks (a Token burn card included), the card is answered in the chat, as
-  the approve/deny card is, instead of only the "Back to the list" link (`chat.js:520`).
+  the approve/deny card is, instead of only the "Back to the list" link (`chat.js:520`). An answer sent from the chat
+  counts as acting on the take, so leaving the chat afterwards does not release the agent to the desk.
 - Only if a live check shows the card does not reach the phone is a new kind of waiting item added.
 
 ### At the desk

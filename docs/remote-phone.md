@@ -5,7 +5,8 @@ on an installed iPhone web app, and lets you answer agent questions from it. Age
 also be driven from it (see Hand an agent to the phone below). It runs only while you turn it on: off
 means the tunnel and the phone listener are both stopped. Designs:
 `docs/superpowers/specs/2026-10-27-answer-arc-from-phone-design.md` and
-`docs/superpowers/specs/2026-11-03-arc-pwa-more-design.md`.
+`docs/superpowers/specs/2026-11-03-arc-pwa-more-design.md` and
+`docs/superpowers/specs/2026-11-29-phone-remote-more-design.md` (New agent, the chat).
 
 The phone reaches Arc one of two ways, picked under Settings → Remote → Connection:
 
@@ -128,15 +129,43 @@ approval, needs input, working, idle, the longest wait first within a state.
   then what it is doing); tap again to close it. Workers are read-only, since they cannot be taken, and an open run
   stays open through the 10-second refresh, not a reload. A run's orchestrator lead and a Quick run's agent are not
   workers: they are ordinary rows.
-- **Older messages.** A chat opens on the latest messages (the stream's last 200 transcript lines). Scroll to the top
-  and it loads the page before them (`GET /api/agents/<tab>/transcript?before=<byte offset>`, 200 lines a page, until a
-  screenful of new messages or the session's start), keeping the message you were reading in place. When the connection
+- **Older messages.** A chat opens on the latest messages (the stream's last 200 transcript lines). Scroll up to
+  about one screen from the top and the page before them loads by itself (`GET /api/agents/<tab>/transcript?before=<byte
+  offset>`, 200 lines a page, until a screenful of new messages or the session's start), inserted above while the
+  message you were reading stays in place; while your finger is down it waits for the lift. Only the running session
+  loads: an earlier one (after `/clear`) does not. A new streamed line redraws only the messages that changed, and the
+  chat follows the end only when you are at the end and not touching the screen. When the connection
   drops, the stream resumes at the byte after the last line the page has (the SSE `Last-Event-ID`), so the live
   messages continue with no gap and no repeat, and what you scrolled back through stays.
+- **Answering in the chat.** While a taken agent asks one question with options (a Token burn card included), the
+  chat shows the question with its options, answered as on the main list (`POST /api/answer`); it reads **Sent** once
+  arcterm has it, and if the question was already answered elsewhere it says so. Any other ask keeps the **Back to the
+  list** link. An answer sent from the chat counts as acting on the take, so leaving the chat afterwards keeps it.
 - **The header's count.** It reads "N need you", or "Nothing waits on you", and counts each thing once: the open
   questions, the held, blocked and other items under Held runs, and every agent (handed over, listed or a run's
   worker) waiting for approval or input. An agent that is asking counts through its question, not again as an agent,
   and a working or idle agent never counts. The line under it counts what the page lists.
+
+### New agent
+
+**+ New**, at the right of the **Agents** heading (or **New agent** under "Nothing is waiting on you." when no agent is
+listed), opens a sheet that starts a plain Claude Code agent on the PC, as the desk's **New agent** dialog does, and
+opens its chat on the phone (`pkg/remotemode/newagent.go`, `pkg/wshrpc/wshserver/wshserver_remotenewagent.go`).
+
+- **Project:** the desk's project picker list (every folder Claude Code ran in, folded into its repo root, newest
+  first; `GET /api/projects`), with a filter box. Four rows show, with **Show N more** for the rest; the newest is
+  picked. While the list loads it reads `Loading projects…`, when it cannot be read it says arcterm is not reachable
+  with **Try again**, and with no projects it says to run Claude Code in a folder at the desk once.
+- **Goal:** the agent's first prompt, at most 16 KiB. **Start agent** needs a goal.
+- **Model:** the Claude models the app knows, starting on the project's saved route.
+- When the 5-hour window is at 70% or more, one line says how much is used and when it resets. It never blocks.
+
+**Start agent** sends `POST /api/agents/new` (`{path, goal, model}`). arcterm opens the agent as a new tab in its
+first window, registering the project if it has no channel yet, then takes it to the phone for up to a minute while its
+session starts, marked as acted on so leaving the chat does not give it back. At the desk it is an ordinary agent tab
+reading **On phone · Take back**; it is not a run. If the start fails (with no arcterm window open on the PC, say), the
+sheet keeps the goal and shows why. If the agent started but could not be taken in time, the sheet offers **Open this
+agent**, which takes it, and never starts a second one.
 
 ### Computer
 
@@ -167,7 +196,8 @@ What you type reaches the session as your own input.
 - **From a terminal:** `wsh remote hand [tab]` and `wsh remote take-back [tab]`. The tab is an id or a
   unique prefix. With no tab, `wsh` acts on the agent in the terminal it runs in, so an agent can hand
   itself over.
-- **From the phone:** tap the agent in the Agents list (above). A take you leave without acting on goes back by itself.
+- **From the phone:** tap the agent in the Agents list (above), or start a new one with **+ New**. A take you leave
+  without acting on goes back by itself.
 
 Only a live claude or pi session in a terminal can be handed over: a run's task worker, reviewer,
 stage session or lead-started child cannot, nor can a codex session, a closed tab, or a session that
