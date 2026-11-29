@@ -114,6 +114,35 @@ func TestLandConflictStartsAResolver(t *testing.T) {
 	}
 }
 
+// the land's resolver try is stored before the resolver starts: a save failing once it started (or a restart then)
+// leaves a pending land that a restart puts back in line, and that land must not start a second resolver
+func TestLandConflictRecordsTheTryBeforeTheResolverStarts(t *testing.T) {
+	f, _ := landFixture(t)
+	calls := captureSpawns(t)
+	spawn := spawnWorker
+	var atSpawn *waveobj.RunLand
+	spawnWorker = func(ctx context.Context, cap runroute.Capability, a, b, cwd, prompt string, opts jarvis.RunWorkerOptions) (string, error) {
+		atSpawn = f.landOf(t, f.ownerID)
+		return spawn(ctx, cap, a, b, cwd, prompt, opts)
+	}
+	commitOnBase(t, f.project, "feature.txt", "the base's own feature\n")
+	t.Cleanup(func() { f.seedLand(t, f.ownerID, heldLand("the test is over")) })
+
+	if land := f.landRun(t, false); land.State != LandState_Resolving {
+		t.Fatalf("land = %+v, want resolving", land)
+	}
+	if atSpawn == nil || atSpawn.State != LandState_Pending || !atSpawn.ResolverTried {
+		t.Fatalf("stored land when the resolver started = %+v, want pending with the resolver's try", atSpawn)
+	}
+
+	// the save after the spawn failed: the store still holds the land as it was when the resolver started
+	f.seedLand(t, f.ownerID, atSpawn)
+	land := f.landRun(t, false)
+	if land.State != LandState_Held || !strings.HasSuffix(land.Reason, "; a resolver already tried") || len(*calls) != 1 {
+		t.Fatalf("land = %+v after %d spawns, want held, one resolver per land", land, len(*calls))
+	}
+}
+
 // a queued land that the driver finds in conflict goes on to its resolver with the place and the force it asked with
 func TestResolvingLandKeepsItsPlaceAndForce(t *testing.T) {
 	f, _ := landFixture(t)

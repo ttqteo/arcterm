@@ -31,6 +31,12 @@ func landConflictLand(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGrou
 	case resolverTried(run):
 		return held("; a resolver already tried")
 	}
+	// the try is stored before the resolver starts: a save failing after it, or a restart, leaves this pending land,
+	// which goes back in line and must not start a second resolver. A start that fails is not a try: the land the
+	// caller saves then carries the try it read.
+	if err := saveLand(ctx, run.ChannelOID, run.ID, &waveobj.RunLand{State: LandState_Pending, Force: force, ResolverTried: true}); err != nil {
+		return held("; the resolver could not start: " + err.Error())
+	}
 	id, err := spawnStageSession(ctx, ctx, g, run, StageSession{Role: jarvis.UsageRole_LandResolver, Label: "land resolver", Tree: run.LandPath, Prompt: landResolverPrompt(run, files)})
 	if err != nil {
 		return held("; the resolver could not start: " + err.Error())
