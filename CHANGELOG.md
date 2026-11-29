@@ -32,6 +32,20 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- On a machine short of memory, such as an 8 GB Mac, starting arcterm no longer pushes about 1 GB into swap:
+  reading your past sessions and usage now runs as many files at once as the free memory holds, not eight.
+- On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
+  did, and `Cmd`+`Enter` did nothing.
+- On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
+  already did on Windows.
+- Chat's `@` list names agents and runs as their sidebar rows do: an agent on a quick run is found by its row's
+  name (before, only by the prompt it was given), an orchestrator run by its plan's title, a paired agent's judges are
+  no longer listed, and a live agent's conversation is no longer listed a second time beside the agent.
+
+## 1.13.0 — 2026-11-29
+
 ### Added
 
 - In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
@@ -101,12 +115,6 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
-- On a machine short of memory, such as an 8 GB Mac, starting arcterm no longer pushes about 1 GB into swap:
-  reading your past sessions and usage now runs as many files at once as the free memory holds, not eight.
-- On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
-  did, and `Cmd`+`Enter` did nothing.
-- On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
-  already did on Windows.
 - An orchestrator run's reviewer, plan reviewer or final verifier no longer loses its verdict while a long step holds
   the run: a pass or fail, and a Final's end or rerun, that arrives then is kept and applied once the run frees.
 - A run's task reviewer reads the worker's report as soon as the worker hands it in, instead of waiting up to a minute

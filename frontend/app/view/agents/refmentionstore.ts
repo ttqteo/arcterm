@@ -17,15 +17,17 @@ import { boardListAtom, loadBoardList, watchBoardUpdates } from "../boards/board
 import { buildAgentTree } from "./agenttreemodel";
 import { councilListAtom, loadCouncils } from "./councilstore";
 import { devRosterAtom } from "./devmock";
+import { usePairs, useRestingJudges } from "./pairstore";
 import { loadProjectRuns, projectRunsAtom } from "./projecthistorystore";
 import {
-    agentRefs,
     boardRefs,
     councilRefs,
     effortRefs,
+    liveSessionKeys,
     runRefs,
+    runsInTree,
     sessionRefs,
-    topLevelAgentIds,
+    treeRefs,
     type RefItem,
 } from "./refmention";
 import { lineageAtomFor } from "./runlineagestore";
@@ -104,6 +106,9 @@ export function useRefItems(
     // the roster the cockpit shows: a dev fixture's when one is loaded, else the live one
     const agents = useAtomValue(devRosterAtom);
     const lineage = useAtomValue(refLineageAtom);
+    // the pairs, so a pair's judges, which have no row in the tree, are not listed either
+    const pairList = usePairs();
+    const restingJudges = useRestingJudges();
     const runs = useAtomValue(projectRunsAtom(project)).runs;
     const councils = useAtomValue(councilListAtom(project));
     const sessions = useAtomValue(sessionsArchiveAtom);
@@ -142,22 +147,27 @@ export function useRefItems(
         }
     }, [want, sessionsUnread]);
     return useMemo(() => {
-        const runItems = project === "" ? [] : runRefs(runs);
-        // the Agent tree's top level only: a run's workers and stage sessions, and a brainstorm's checks, sit under
-        // the row that started them there and are read through it
-        const topLevel = topLevelAgentIds(buildAgentTree(agents, [], lineage));
+        // the Agent tree's top-level rows, each under the name it shows: a run's workers and stage sessions, and a
+        // brainstorm's checks, sit under the row that started them there and are read through it
+        const tree = buildAgentTree(agents, [], lineage, undefined, undefined, undefined, {
+            list: pairList,
+            resting: restingJudges,
+        });
+        const goals = new Map((runs ?? []).map((r) => [r.oid, r.goal ?? ""] as const));
         return [
-            // a run's lead is left to its run's row
-            ...agentRefs(agents, selfId, new Set(runItems.map((r) => r.id)), topLevel),
-            ...runItems,
+            ...treeRefs(tree, selfId, goals),
+            // the project's other runs: the finished ones, read by their report
+            ...(project === "" ? [] : runRefs(runs, runsInTree(tree))),
             ...(project === "" ? [] : councilRefs(councils)),
-            ...sessionRefs(sessions, projectPath, Date.now()),
+            ...sessionRefs(sessions, projectPath, Date.now(), liveSessionKeys(agents)),
             ...effortRefs(efforts, projectName),
             ...boardRefs(boards, projectName, openBoardId),
         ];
     }, [
         agents,
         lineage,
+        pairList,
+        restingJudges,
         selfId,
         project,
         runs,
