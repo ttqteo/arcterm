@@ -199,6 +199,17 @@ describe("parseAddress", () => {
         );
     });
 
+    // the Clean Slate in force: one at a time, so its ref is the word alone, like the ideas'
+    describe("cleanslate", () => {
+        it("reads the bare ref", () => {
+            expect(parseAddress("cleanslate")).toEqual({ kind: "cleanslate" });
+        });
+
+        it.each(["cleanslate:", "cleanslate:abc", "CleanSlate", " cleanslate"])("refuses %s", (address) => {
+            expect(parseAddress(address)).toEqual({ kind: "unsupported", message: CANNOT_OPEN });
+        });
+    });
+
     describe("board:", () => {
         it("reads a project and a board id", () => {
             expect(parseAddress("board:arcterm/b0a5b001")).toEqual({

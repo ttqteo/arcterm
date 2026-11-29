@@ -217,7 +217,7 @@ Bấm nút trên dòng (**Approve**, **Retry**, **Accept**, **Land again**). Nú
 
 ### Dừng mọi agent một lần (Clean Slate)
 
-`wsh cleanslate stop` dừng hết trong một lệnh, rồi in những gì nó đã dừng:
+Bấm `Ctrl+Shift+Backspace` (`Cmd+Shift+Backspace` trên Mac), hoặc chọn **Clean Slate: stop every agent** trong Search → Commands. Một hộp xác nhận đếm trước những gì sẽ dừng (bao nhiêu run, bao nhiêu agent, mấy agent đang hỏi bạn); Enter là dừng. Trong terminal, `wsh cleanslate stop` làm cùng việc đó; agent nào chạy lệnh này thì phải thêm `--yes`, chỉ khi bạn bảo nó làm. Clean Slate dừng:
 
 - Mọi run cấp cao nhất đang chạy được tạm dừng như khi bạn bấm Pause, không bao giờ bị hủy. Run mà Arc đã tạm dừng (vì RAM hay giới hạn dùng) được giữ dừng cho bạn, nên không tự chạy lại.
 - Mọi agent ngoài run được cho ngủ. Agent đang làm được gửi Esc trước để cắt lượt của nó. Agent đang hỏi hoặc đang chờ quyền thì ngủ mà không bị Esc, câu hỏi của nó vẫn giữ cho bạn trả lời.
@@ -226,7 +226,7 @@ Bấm nút trên dòng (**Approve**, **Retry**, **Accept**, **Land again**). Nú
 
 Agent gõ lệnh này thì vẫn thức, vì nó đang chờ kết quả. Báo cáo gồm: những gì đã dừng và RAM được trả lại, mỗi checkout hay worktree của agent hoặc run đã dừng mà còn file chưa commit (đường dẫn, branch, số file), và những gì còn chạy hoặc không dừng được kèm lý do. `wsh cleanslate show` in lại báo cáo đó.
 
-`wsh cleanslate resume` đưa mọi thứ trở lại theo đúng thứ tự đã dừng: các run trước, rồi các agent. Agent ngủ trong lúc đang hỏi được báo những gì bạn đã trả lời trong lúc nó ngủ. Hàng đợi được thả ra nếu chính Clean Slate đã giữ nó (một hold có từ trước là của bạn, nên vẫn giữ). Run bạn đã tự Resume hay agent bạn đã tự Wake thì được bỏ qua. Cái gì không đưa lại được thì được liệt kê kèm lý do và vẫn nằm trong Clean Slate, nên chạy `resume` lần nữa sẽ thử lại đúng những cái đó. Thẻ Clean Slate trong Needs you chưa có.
+`wsh cleanslate resume` đưa mọi thứ trở lại theo đúng thứ tự đã dừng: các run trước, rồi các agent. Agent ngủ trong lúc đang hỏi được báo những gì bạn đã trả lời trong lúc nó ngủ. Hàng đợi được thả ra nếu chính Clean Slate đã giữ nó (một hold có từ trước là của bạn, nên vẫn giữ). Run bạn đã tự Resume hay agent bạn đã tự Wake thì được bỏ qua. Cái gì không đưa lại được thì được liệt kê kèm lý do và vẫn nằm trong Clean Slate, nên chạy `resume` lần nữa sẽ thử lại đúng những cái đó. Dừng xong, báo cáo tự mở. Sau đó một dòng **Clean Slate** đứng đầu Needs you (cả trong Brief, Sidecar và popup của Jarvis) cho tới khi bạn Resume: bấm vào dòng là mở lại báo cáo, nút **Resume** trên dòng hay ở chân báo cáo đưa mọi thứ trở lại. Resume chưa đưa lại được hết thì dòng vẫn ở đó, đếm những gì còn dừng.
 
 ## Phím trên Cockpit
 

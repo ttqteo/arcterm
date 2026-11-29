@@ -215,6 +215,7 @@ const NEEDS_STATUS: Record<string, string> = {
     "plan-review": "plan",
     "bug-reports": "báo lỗi",
     "session-ideas": "ideas",
+    "clean-slate": "stopped",
 };
 
 function needsIcon(row: NeedsRow): LucideIcon {
@@ -248,6 +249,8 @@ function needsEcho(row: NeedsRow, t: NeedsTarget | null): string {
             return "Opens the council’s discussion";
         case "sessionideas":
             return "Opens the ideas from your sessions in the Brief";
+        case "cleanslate":
+            return "Opens the Clean Slate’s report, where Resume brings it all back";
         case "cockpit":
             return "Opens the Cockpit, where the rule is accepted or dismissed";
         case "dag":

@@ -1283,3 +1283,27 @@ describe("kindWord", () => {
         expect(kindWord("dag-blocked")).toBe("blocked");
     });
 });
+
+describe("buildAttentionQueue: the Clean Slate in force", () => {
+    const slate = {
+        kind: "clean-slate",
+        key: "clean-slate",
+        source: "Clean Slate",
+        text: "2 runs paused, 5 agents asleep",
+        action: "Resume",
+        oref: "cleanslate",
+        phaseidx: 0,
+        waitingsince: 1000,
+    } as AttentionItem;
+
+    it("reads as stopped, opens the cleanslate address, and draws Resume alone", () => {
+        const [row] = buildAttentionQueue({ attention: [slate], efforts: [] });
+        expect(row.kind).toBe("stopped");
+        expect(row.action).toBe("Resume");
+        expect(row.nav).toEqual({ kind: "cleanslate", oref: "cleanslate" });
+        expect(queueOpenTarget(row.nav)).toEqual({ kind: "oref", oref: "cleanslate" });
+        expect(queueKindLabel(row)).toBe("stopped");
+        expect(queueActions(row)).toEqual([{ label: "Resume", kind: "resume-cleanslate" }]);
+        expect(summarizeAttentionQueue([row], 1000 + 5 * 60_000)).toBe("stopped · oldest 5m");
+    });
+});

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { openBugReport } from "@/app/cockpit/bugreportstore";
+import { startCleanSlate } from "@/app/cockpit/cleanslateactions";
 import { reopenClosedAgent } from "@/app/cockpit/cockpit-actions";
 import { peekClickLabel } from "@/app/cockpit/ctrlheld";
 import { openNewNote } from "@/app/cockpit/quicknote";
@@ -794,6 +795,19 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             when: (ctx) => !ctx.modalOpen,
             run: () => {
                 void openBugReport(model);
+            },
+        },
+        {
+            // Clean Slate (cleanslateactions.ts): stops every agent, after a confirm with the stop's own counts. A chord,
+            // so it works from inside a terminal like the bug report's; it yields to an open modal, where its confirm would
+            // stack on the dialog. The same row in the palette.
+            id: "global:clean-slate",
+            keys: "Mod:Shift:Backspace",
+            group: "Global",
+            label: "Clean Slate: stop every agent",
+            when: (ctx) => !ctx.modalOpen,
+            run: () => {
+                void startCleanSlate();
             },
         },
         {

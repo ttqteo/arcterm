@@ -11,7 +11,7 @@
 
 // attentionact.ts and planreviewtarget.ts are pure too, and petvoice.ts is type-only, so the purity above holds
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
-import { SESSION_IDEAS_REF } from "./address";
+import { CLEAN_SLATE_REF, SESSION_IDEAS_REF } from "./address";
 import { attentionAct, attentionSecondAct } from "./attentionact";
 import { openAgentFor } from "./initiativework";
 import type { PetEventSource } from "./petvoice";
@@ -39,7 +39,9 @@ export type PetAct =
     // have room to explain themselves. Its row names no address to open, so it is a verb of its own
     | { id: string; verb: "open-brief"; label: string }
     // Next week on the session ideas' line: the Waiting line stays away for 7 days. It settles in place (petactrun.ts)
-    | { id: string; verb: "snooze-ideas"; label: string };
+    | { id: string; verb: "snooze-ideas"; label: string }
+    // Resume on the Clean Slate's line: what it stopped comes back. It settles in place (petactrun.ts)
+    | { id: string; verb: "resume-cleanslate"; label: string };
 
 // An act's transient outcome, keyed by act id in petstore.ts. Transient on purpose: the row's real value
 // comes from its own poll, and letting an act's return value become the row's value would drift from the
@@ -136,6 +138,15 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
                 target: { kind: "oref", ref: SESSION_IDEAS_REF },
             },
             ...(next != null ? [{ id: `${item.key}:snooze`, verb: "snooze-ideas" as const, label: next.label }] : []),
+        ];
+    }
+    // the Clean Slate in force has no run either: Resume brings back what it stopped, and Open shows its report (the
+    // `cleanslate` address)
+    if (item?.kind === "clean-slate") {
+        const x = { wireKind: item.kind, channelId: "", runId: null, taskId: "", retry: false };
+        return [
+            { id: `${item.key}:resume`, verb: "resume-cleanslate", label: attentionAct(x).label },
+            { id: `${item.key}:open`, verb: "open", label: "Open", target: { kind: "oref", ref: CLEAN_SLATE_REF } },
         ];
     }
     if (!item?.runid) {
