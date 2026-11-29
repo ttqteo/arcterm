@@ -98,7 +98,9 @@ function RevertButton({ id, className }: { id: string; className?: string }) {
 // What a hovered row shows after its title: the key in a pill that copies it, then where the value lives.
 // Hidden until the row is hovered or holds focus. The pill takes no focus on press, so copying a key
 // leaves the row's own control where it was.
-function KeyPill({ def }: { def: SettingRowDef }) {
+// `inline`: the one-line row's pill takes no room until it shows, so the description runs to the row's end; a hidden
+// pill that kept its width cut "Bypass all permissions…" short on every launch flag.
+function KeyPill({ def, inline }: { def: SettingRowDef; inline?: boolean }) {
     const title = keyPillTitle(def);
     const [copied, setCopied] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -122,7 +124,14 @@ function KeyPill({ def }: { def: SettingRowDef }) {
         timer.current = setTimeout(() => setCopied(false), 1200);
     };
     return (
-        <span className="invisible flex flex-none items-center gap-1.5 group-focus-within:visible group-hover:visible">
+        <span
+            className={cn(
+                "flex-none items-center gap-1.5",
+                inline
+                    ? "hidden group-focus-within:flex group-hover:flex"
+                    : "invisible flex group-focus-within:visible group-hover:visible"
+            )}
+        >
             <button
                 type="button"
                 data-key-pill
@@ -224,7 +233,7 @@ export function SettingRow({
                         {def.desc}
                     </span>
                 ) : null}
-                <KeyPill def={def} />
+                <KeyPill def={def} inline={inline} />
             </div>
             {!inline && def.desc !== "" ? (
                 <div className="mt-0.5 text-[12px] leading-[1.45] text-muted">{def.desc}</div>
@@ -256,6 +265,13 @@ export function SettingRow({
             )}
         </div>
     );
+}
+
+// The key pill of a row drawn by hand instead of through SettingRow (the Launch flags card's runtime strip). It shows
+// on hover or focus of the nearest `group`, as a SettingRow's does.
+export function RowKeyPill({ id }: { id: string }) {
+    const def = useContext(RowCtx).defs.get(id);
+    return def == null ? null : <KeyPill def={def} />;
 }
 
 // A card's last line: a status or an action the rows above it share. With `dot`, a quiet marker leads.
