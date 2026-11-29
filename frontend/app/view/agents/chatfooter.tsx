@@ -753,18 +753,20 @@ export function ChatFooter({ agent, entries }: { agent: AgentVM; entries?: Agent
         // the board chip it takes a second line, at the right, rather than run past the Chat's edge.
         <div data-chat-footer className="contents">
             {/* it takes the line's free width, its words at the right beside the model; with a basis of 0 it never
-            pushes the group to a second line, and is cut to nothing first when the line is full */}
+            pushes the group to a second line, and is cut to nothing first when the line is full. The cap is on the
+            words, not on this box: a capped box left the rest of the free width between it and the group, so the
+            account floated mid-line instead of beside the model */}
             <AnimatePresence initial={false}>
                 {account ? (
                     <motion.span
                         key="account"
                         {...accountPart}
-                        className="flex min-w-0 max-w-[220px] flex-[1_1000_0%] justify-end overflow-hidden"
+                        className="flex min-w-0 flex-[1_1000_0%] justify-end overflow-hidden"
                     >
                         <span
                             data-chat-account
                             title={account.title}
-                            className="flex h-[22px] min-w-0 items-center text-[12.5px] text-muted"
+                            className="flex h-[22px] min-w-0 max-w-[220px] items-center text-[12.5px] text-muted"
                         >
                             <span className="truncate">{account.text}</span>
                         </span>
