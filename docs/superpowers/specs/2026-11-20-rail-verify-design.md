@@ -86,13 +86,26 @@ afresh. Skips are kept with the runs (below), so a restart keeps them.
 
 ### Asking before a merge
 
-When the agent runs `git merge` (not `--abort`, `--continue`, `--quit`, `--skip`) in a checkout whose branch is the
-project's default branch, and its Verify is red or amber, the arc mod's `tool.check` hook answers `ask` with the
-reason: `Verify: chat-council-card failed steps 7, 8, 9; rail-council-tab has no result. Merge anyway?` The person
+When the agent merges into the project's default branch while its Verify is red or amber, the arc mod's `tool.check`
+hook answers `ask` with the reason: `Verify: chat-council-card failed steps 7, 8, 9; rail-council-tab has no result. Merge anyway?` The person
 approves or refuses in Claude Code's own prompt. Where nobody can be asked (an engine worker), the engine turns the
 ask into a deny and the reason tells the model to ask (the hook words it on `e.approver`, as the foreign-repo edit
 check's `foreignReason` does). Trouble reaching wsh passes the merge on (`passOn`) with a
 debug log: Verify is advice, and arcterm's own trouble must not hold the person's work.
+
+What counts as a merge into the default branch:
+
+- `git merge` (not `--abort`, `--continue`, `--quit`, `--skip`) in a checkout on the default branch.
+- `git pull <repository> <ref>...` in a checkout on the default branch, when one of the refs is another branch
+  (`git pull origin feat/x`, `git pull . feat/x`), with or without `--rebase`. A pull that names no ref, or names only
+  the default branch (`git pull`, `git pull origin main`), brings the branch up to date and does not ask: asking there
+  would stop every sync while Verify is red.
+- `gh pr merge` (not `--disable-auto`), whatever branch the checkout is on: GitHub merges into the pull request's base.
+  The base is taken to be the default branch, since reading it would mean a call to GitHub.
+
+The mod finds these anywhere in the command line: after `&&`, `||`, `;`, `|` or a newline, inside a script the command
+runs (`bash|sh|zsh -c '…'`, `pwsh -Command …`, `eval …`), and inside a command substitution (`$(…)`, backquotes), each
+in the directory the command has reached by then. A single-quoted string and a heredoc body are text.
 
 ## How it works
 
@@ -156,8 +169,9 @@ A new `pkg/verifyruns`:
 - Publishes `verify:changed` (block id) after every stored report.
 - Commands: `VerifyReportCommand` (the report above), `GetVerifyStateCommand(blockid, cwd)` (the derived rows, the
   warning's files, the verdict; empty when `cwd`'s repo has no `.arc/verify.json`), `VerifySkipCommand(blockid, scenario, undo)` (`scenario` empty for the not-run
-  warning), `VerifyGateCommand(blockid, cwd, command)` (`{ ask: bool, reason }`: a merge into the default branch while
-  the state is red or amber, skips left out). `wsh verify report|status|gate` wrap the ones an agent's shell needs;
+  warning), `VerifyGateCommand(blockid, cwd, command, kind, refs)` (`{ ask: bool, reason }`: a merge into the default
+  branch while the state is red or amber, skips left out; `kind` is `merge` (the default), `pull` or `pr`, and `refs`
+  the refs a pull names). `wsh verify report|status|gate` wrap the ones an agent's shell needs;
   `wsh` takes the block id from `WAVETERM_BLOCKID`.
 
 ### The cockpit draws it
@@ -172,8 +186,8 @@ A new `pkg/verifyruns`:
 
 ### The mod asks before a merge
 
-`claude/arc-mod/hooks/verifygate-core.ts` (pure, tested): whether a Bash command is a merge, and the `-C <dir>` or `cd`
-it runs in. `register.ts` adds a `tool.check` on Bash that calls `wsh verify gate` for a merge and answers `ask` with
+`claude/arc-mod/hooks/verifygate-core.ts` (pure, tested): whether a Bash command is a merge, of which kind (and the
+refs a pull names), and the `-C <dir>` or `cd` it runs in. `register.ts` adds a `tool.check` on Bash that calls `wsh verify gate` for a merge and answers `ask` with
 its reason, with `.catch(passOn)`. It sits beside the existing commit reminder (`withUiCheck`, which tells the model
 after a commit that changed UI no one tried in the app) and does not replace it: that one nudges at commit time, this
 one asks the person at merge time. The default branch and merge base are `gitinfo.BranchBase`'s (it prefers the local default branch).
@@ -190,7 +204,8 @@ one asks the person at merge time. The default branch and merge base are `gitinf
 
 - Mapping a scenario to the files it covers: any watched change after a run makes it out of date.
 - Engine runs: their Final already gates the merge.
-- `gh pr merge` and pushes.
+- Pushes, and merges in a tool other than git and gh (a merge button on GitHub's web page).
+- A `gh pr merge` whose pull request targets a branch other than the default: it asks as if it did.
 - Runs started outside an agent's terminal (no `WAVETERM_BLOCKID`): not reported.
 
 ## Known limits

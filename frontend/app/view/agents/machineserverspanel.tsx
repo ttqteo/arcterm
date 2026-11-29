@@ -401,8 +401,9 @@ export function MachineServersPanel({ model }: { model: AgentsViewModel }) {
             <PopoverReveal
                 open={open}
                 origin="bottom right"
-                // its chip sits at the footer's right end, so it rises from just above it
-                className="fixed bottom-[42px] right-4 z-[60] w-[520px] max-h-[60vh] overflow-y-auto rounded-lg border border-edge-strong frost shadow-popover"
+                // its chip sits at the footer's right end, so it rises from just above it. z-[63]: over Jarvis's corner
+                // hologram (z-[60]), its bubble (z-[61]) and the toasts (z-[62]), under the peek (z-[64]) and modals
+                className="fixed bottom-[42px] right-4 z-[63] w-[520px] max-h-[60vh] overflow-y-auto rounded-lg border border-edge-strong frost shadow-popover"
             >
                 <div data-machine-servers-panel role="dialog" aria-label="Servers on this machine">
                     <div className="flex items-center gap-2 border-b border-border px-3 py-2">

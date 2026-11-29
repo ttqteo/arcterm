@@ -20,6 +20,7 @@
 // [data-chat-pair-mark-spinner]; a covered row carries [data-chat-pair-bar=<pair id>] with data-chat-pair-bar-state.
 
 import { MOTION } from "@/app/element/motiontokens";
+import { pageHidden } from "@/app/element/pagehidden";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
@@ -119,7 +120,8 @@ export function ChatPairMarkLine({
     bar?: PairBar;
 }) {
     const reduce = useReducedMotion();
-    const opens = arrive && !reduce;
+    // a line that arrives while the window is hidden is drawn open: no frame would run its spring (pagehidden.ts)
+    const opens = arrive && !reduce && !pageHidden();
     const [settled, setSettled] = useState(!opens);
     // the seconds a reading round has run tick once a second, and only then
     const reading = line.state === "reading";

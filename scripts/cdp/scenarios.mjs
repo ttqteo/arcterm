@@ -69673,7 +69673,7 @@ const chatPlanReview = {
             ctx.oid = await initCreate(h, ctx, { title: CPR_TITLE, project: CPR_PROJECT, chunks: [CPR_DONE] });
             await initOps(h, ctx.oid, [
                 { op: "setChunkStatus", chunk: CPR_DONE, status: "done" },
-                { op: "addChunk", label: CPR_P1, stage: "Build", status: "proposed" },
+                { op: "addChunk", label: CPR_P1, stage: "Build", status: "proposed", priority: "high" },
                 { op: "addChunk", label: CPR_P2, stage: "Build", status: "proposed" },
                 { op: "addChunk", label: CPR_P3, stage: "Ship", status: "proposed" },
             ]);
@@ -69749,6 +69749,23 @@ const chatPlanReview = {
             const up3 = await until(`${cprCard(A)}?.querySelectorAll('[data-plan-row="proposed"]').length === 3`);
             const s3 = await status(CPR_P1);
             rec("3. Undo puts the chunk back to proposed, and the card back to three proposed rows", clicked3 && up3 && s3 === "proposed", { clicked3, up3, s3 });
+
+            // 3b. a proposal's severity: the level it came with, and one given before it is accepted
+            const level = (label) => `(${cprRowOf(A, label)})?.querySelector("[data-plan-row-priority]")`;
+            const before3b = await h.ev(`[${level(CPR_P1)}?.dataset.planRowPriority, ${level(CPR_P2)}?.innerText]`);
+            const clicked3b = await initClick(h, level(CPR_P2));
+            const menu3b = await until(`document.querySelector('[data-plan-row-priority-pick="critical"]') != null`, 5000);
+            const picked3b = menu3b && (await initClick(h, `document.querySelector('[data-plan-row-priority-pick="critical"]')`));
+            const up3b = await until(`${level(CPR_P2)}?.dataset.planRowPriority === "critical"`);
+            const chunk3b = await initChunk(h, ctx.oid, CPR_P2);
+            const meta3b = await h.ev(`(${cprRowOf(A, CPR_P2)})?.innerText ?? ""`);
+            await shot("3b-priority");
+            rec(
+                '3b. a proposed row shows its level on the line under its title ("high" on the first), and one with none a dim "Set priority"; picking critical from its menu sets the chunk\'s priority, the row then reads "critical", and its meta still reads its stage, not the "priority: critical" note',
+                Array.isArray(before3b) && before3b[0] === "high" && before3b[1] === "Set priority" && clicked3b && menu3b && picked3b &&
+                    up3b && chunk3b?.priority === "critical" && /Build/.test(meta3b) && !/priority: critical/.test(meta3b),
+                { before3b, clicked3b, menu3b, picked3b, up3b, priority: chunk3b?.priority, meta3b }
+            );
 
             // 4. Drop one, Accept all the rest
             const clicked4a = await initClick(h, cprBtn(A, CPR_P3, "Drop"));

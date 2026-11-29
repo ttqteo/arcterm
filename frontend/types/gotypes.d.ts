@@ -3288,6 +3288,8 @@ declare global {
         blockid: string;
         cwd: string;
         command: string;
+        kind?: string;
+        refs?: string[];
     };
 
     // wshrpc.CommandVerifyReportData

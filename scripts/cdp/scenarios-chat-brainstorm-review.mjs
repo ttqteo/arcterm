@@ -617,6 +617,37 @@ export default function (kit) {
                 );
             });
 
+            // 1b. a board open beside Chat leaves its column ~200px: the conversation is held to 240px, and each decided
+            // line's title, beside its gist on the wide card, sits over it, the gist taking the line's width
+            await run("1b. Decided fold, narrow", async (name) => {
+                const lines = () =>
+                    h.ev(`(() => {
+                        const l = ${cardOf(A, "question")}?.querySelector('[data-chat-bscard-fold-list="decided"]');
+                        const r = (el) => { const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) }; };
+                        return [...(l?.querySelectorAll("li") ?? [])].map((li) => {
+                            const [title, gist] = li.children[1]?.children ?? [];
+                            return title && gist ? { li: r(li), title: r(title), gist: r(gist) } : null;
+                        });
+                    })()`);
+                const hold = (w) =>
+                    h.ev(`(() => { const c = ${cardOf(A, "question")}?.closest("[data-chat-conversation]"); if (!c) return false; ${w == null ? `c.style.removeProperty("max-width")` : `c.style.maxWidth = "${w}"`}; return true; })()`);
+                const wide = await lines();
+                await hold("240px");
+                await polishNap(500);
+                const narrow = await lines();
+                await shot("1b-decided-narrow");
+                await hold(null);
+                await polishNap(300);
+                rec(
+                    `${name}: wide, each decided line's title sits beside its gist; with Chat held to 240px the title sits over the gist, which takes the line's width past the check`,
+                    wide.length === DECIDED.length &&
+                        wide.every((x) => x != null && x.title.r <= x.gist.l && Math.abs(x.title.t - x.gist.t) <= 3) &&
+                        narrow.length === DECIDED.length &&
+                        narrow.every((x) => x != null && x.title.b <= x.gist.t + 1 && x.gist.w >= x.li.w - 30),
+                    { wide, narrow }
+                );
+            });
+
             // 2. the Confirm card: two kinds of row, a New label on the unseen guess, the yours fold
             await run("2. confirm card", async (name) => {
                 await put(F2);

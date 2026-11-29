@@ -4,6 +4,7 @@ import "./tailwind.css";
 import { bootWaveCore } from "@/app/boot/boot-core";
 import { CockpitRoot } from "@/app/cockpit/cockpit-root";
 import { BUILD_COMMIT, deriveVersionInfo, versionInfoAtom } from "@/app/cockpit/versioninfo";
+import { installHiddenMotion } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { installVaultSyncTriggers } from "@/app/store/vaultsync";
 import { installChatDrafts } from "@/app/view/agents/chatdraftsstore";
@@ -84,6 +85,8 @@ async function boot() {
         installStallWatch(hlog);
         // the drafts being written to agents, kept across a close or reload: back in place before the first render
         installChatDrafts();
+        // a hidden window (display asleep while agents run) animates nothing, and showing it again ends what was mid-way
+        installHiddenMotion();
         createRoot(document.getElementById("main")).render(<CockpitRoot />);
         hlog("cockpit rendered");
         markBoot("rendered");

@@ -185,6 +185,11 @@ func splitCmdline(cmdline string) []string {
 	return argv
 }
 
+// taskArgv is a tool command's argv: its command line, already read, split as Windows splits one.
+func taskArgv(_ int, cmdline string) []string {
+	return splitCmdline(cmdline)
+}
+
 // ReadArgv is pid's argv, read from its command line; nil when it cannot be read (the process is gone, or not ours).
 func ReadArgv(pid int) []string {
 	return splitCmdline(readCmdline(pid))

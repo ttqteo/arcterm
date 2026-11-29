@@ -565,8 +565,9 @@ async function verifyGateAsk(
     }
     // a background command heldInBackground wrapped is judged as the model wrote it, as the permission check does
     const command = heldOriginal(WSH, raw) ?? raw;
-    // a command without the word merges nothing, and most shell commands have none: they read no directory
-    if (!/\bmerge\b/.test(command)) {
+    // a command without either word merges nothing (`git merge`, `gh pr merge`, `git pull`), and most shell commands
+    // have neither: they read no directory
+    if (!/\b(?:merge|pull)\b/.test(command)) {
         return null;
     }
     try {

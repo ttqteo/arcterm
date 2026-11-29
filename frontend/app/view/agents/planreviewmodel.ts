@@ -5,6 +5,7 @@
 // and an Undo until the rail re-reads (agent state changes, or a new mount). Pure: no jotai, no RPC.
 // planreviewstore.ts holds the decisions, planreviewsection.tsx draws the rows.
 
+import { CHUNK_PRIORITIES, type ChunkPriority } from "@/app/view/jarvis/chunkorder";
 import { proposedRows } from "@/app/view/jarvis/proposedmodel";
 import type { EditChunk } from "@/app/view/jarvis/trackeredit";
 
@@ -12,12 +13,15 @@ type PlanChunk = {
     label: string;
     status: string;
     stage?: string;
+    priority?: string;
     notes?: { ts: number; text: string }[];
 };
 
 export type PlanRowState = "proposed" | "accepted" | "dropped";
 
-export type PlanRow = { label: string; meta: string; state: PlanRowState };
+// `priority`: the chunk's level when it has one the scale knows (chunkorder.ts), so a row can show it and a proposal
+// can be given one before it is accepted
+export type PlanRow = { label: string; meta: string; state: PlanRowState; priority?: ChunkPriority };
 
 // A decision the person made on one chunk, with what Undo needs. `before` is the labels ahead of the chunk in the
 // whole plan when it was decided: a dropped chunk is gone from the plan, so this is all that says where it went.
@@ -60,17 +64,36 @@ export function planRows(chunks: PlanChunk[], decisions: PlanDecision[]): PlanRo
         order.splice(restoreAt(d.before, order) - 1, 0, d.label);
     }
     const decided = new Map(held.map((d) => [d.label, d]));
+    const withLevel = (row: PlanRow): PlanRow => {
+        const level = live.get(row.label)?.priority;
+        return CHUNK_PRIORITIES.includes(level as ChunkPriority) ? { ...row, priority: level as ChunkPriority } : row;
+    };
     return order.flatMap((label): PlanRow[] => {
         const p = proposed.get(label);
         if (p != null) {
-            return [{ ...p, state: "proposed" }];
+            return [withLevel({ ...p, state: "proposed" })];
         }
         const d = decided.get(label);
         if (d == null) {
             return [];
         }
-        return [{ label, meta: d.kind === "accepted" ? "accepted · now pending" : "dropped", state: d.kind }];
+        return [
+            withLevel({ label, meta: d.kind === "accepted" ? "accepted · now pending" : "dropped", state: d.kind }),
+        ];
     });
+}
+
+/** The Priority menu of a proposed row: the scale, then No priority, the level it holds ticked. */
+export function priorityMenuItems(
+    current: string | undefined,
+    pick: (priority: string) => void
+): { label: string; value: string; checked: boolean; pick: () => void }[] {
+    return [...CHUNK_PRIORITIES, ""].map((value) => ({
+        label: value === "" ? "No priority" : value,
+        value,
+        checked: (current ?? "") === value,
+        pick: () => pick(value),
+    }));
 }
 
 export function proposedCount(rows: PlanRow[]): number {

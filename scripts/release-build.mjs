@@ -4,10 +4,10 @@
 // The production build behind `task tauri:build`. It builds a commit, not the working tree: agents keep editing
 // the main checkout while a build runs, and Vite bundles whatever half-made file it reads at that moment. So the
 // commit (HEAD by default) is checked out into a detached worktree, .worktrees/release-build, with the heavy
-// build dirs junctioned from the main checkout (node_modules, src-tauri/target, dist/bin, as `task
-// worktree:prepare` does); `task tauri:build:post-bump` runs there, and the worktree goes afterwards. Through the
-// target junction the bundle lands in the main checkout's src-tauri/target, where `task install` looks, and a
-// copy goes to releases/ named with the commit it was built from.
+// build dirs junctioned from the main checkout (node_modules and src-tauri/target, as `task worktree:prepare` does,
+// but not dist/bin: see SNAPSHOT_SHARED); `task tauri:build:post-bump` runs there, and the worktree goes afterwards.
+// Through the target junction the bundle lands in the main checkout's src-tauri/target, where `task install` looks,
+// and a copy goes to releases/ named with the commit it was built from.
 //
 //   node scripts/release-build.mjs [--bump none|patch|minor|major|auto] [--force] [--from <commit>|tree] [--fast] [--dry-run]
 //
@@ -23,16 +23,20 @@
 //           busy with agents runs short of. Its bundle is copied over target/release's, so `task install` installs it;
 //           the installer is stamped <commit>-fast.
 // --dry-run sets the worktree up and removes it again, building nothing.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_BIG_LINES, MIN_RELEASE_LINES, bumpTooSmall, describeCounts, suggestBump } from "./release-bump.mjs";
 import { KEEP_RELEASES, pruneReleases } from "./release-prune.mjs";
-import { linkShared, unlinkShared } from "./worktree-junctions.mjs";
+import { SHARE_DIRS, linkShared, unlinkShared } from "./worktree-junctions.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
 const SNAPSHOT = join(ROOT, ".worktrees", "release-build");
+// The dirs the snapshot shares with the main checkout. dist/bin stays the snapshot's own: through a junction, a backend
+// build in the main checkout (`task dev`, an agent's build:backend) wrote its unstripped wavesrv over the release's a
+// minute before Tauri bundled it, so a 1.13.0 dmg shipped a wavesrv built from someone's working tree.
+const SNAPSHOT_SHARED = SHARE_DIRS.filter((d) => d !== "dist/bin");
 
 function arg(name, fallback) {
     const i = process.argv.indexOf(`--${name}`);
@@ -65,10 +69,19 @@ function writeVersion(dir, version) {
     writeFileSync(file, readFileSync(file, "utf8").replace(/("version"\s*:\s*")([^"]*)(")/, `$1${version}$3`));
 }
 
+function isLink(p) {
+    try {
+        return lstatSync(p).isSymbolicLink();
+    } catch {
+        return false;
+    }
+}
+
 function removeSnapshot() {
     if (existsSync(SNAPSHOT)) {
         // junctions first: `git worktree remove --force` deletes recursively and would follow one into the main checkout
-        unlinkShared(SNAPSHOT);
+        // every junction, dist/bin too: a snapshot an older build left behind has one there
+        unlinkShared(SNAPSHOT, SHARE_DIRS.filter((d) => SNAPSHOT_SHARED.includes(d) || isLink(join(SNAPSHOT, d))));
         const r = spawnSync("git", ["worktree", "remove", "--force", SNAPSHOT], { cwd: ROOT, encoding: "utf8" });
         if (r.status !== 0) {
             console.warn(`could not remove ${SNAPSHOT}: ${(r.stderr || r.stdout).trim()}`);
@@ -115,8 +128,24 @@ function copyInstaller(version, stamp) {
     }
     mkdirSync(join(ROOT, "releases"), { recursive: true });
     const out = `${prefix}${stamp}_${name.slice(prefix.length)}`;
-    copyFileSync(join(dir, name), join(ROOT, "releases", out));
+    if (!(name.endsWith(".dmg") && recompressDmg(join(dir, name), join(ROOT, "releases", out)))) {
+        copyFileSync(join(dir, name), join(ROOT, "releases", out));
+    }
     return `releases/${out}`;
+}
+
+// Tauri writes the dmg zlib-compressed (UDZO); LZMA (ULMO, macOS 10.15+, below the app's 13.0 floor) takes 1.12.0's
+// from 45.2 MB to 40.2 MB, and only opening the dmg is a little slower. `task install` installs the .app, not the dmg,
+// so this touches only the copy in releases/. A failed convert falls back to copying Tauri's dmg as it is.
+function recompressDmg(from, to) {
+    rmSync(to, { force: true });
+    const r = spawnSync("hdiutil", ["convert", from, "-format", "ULMO", "-o", to, "-quiet"], { encoding: "utf8" });
+    if (r.status === 0 && existsSync(to)) {
+        return true;
+    }
+    console.warn(`hdiutil convert to ULMO failed, copying the zlib dmg: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`);
+    rmSync(to, { force: true });
+    return false;
 }
 
 // tag the built commit v<version>, beside the "release: <version>" commit that follows it; an existing tag is kept
@@ -207,7 +236,7 @@ try {
     if (!fromTree) {
         removeSnapshot(); // a worktree a crashed build left behind
         git(["worktree", "add", "--detach", SNAPSHOT, commit]);
-        linkShared(SNAPSHOT, ROOT);
+        linkShared(SNAPSHOT, ROOT, SNAPSHOT_SHARED);
         buildDir = SNAPSHOT;
         if (bump !== "none") {
             writeVersion(SNAPSHOT, readVersion(ROOT));

@@ -74,6 +74,11 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
   `--ask "delete the drawing Part 2, fixed"` removes a whole drawing, its frame and title with it; one request can
   delete several (`--ask "delete the drawings Part 1 and Part 2, and the empty frames"`). A fix changes one drawing,
   so a fix and a delete are two requests. Fix in place rather than drawing a corrected copy beside the old one.
+- To change only words (a typo, a relabel, a drawing's title), skip the drawer: `wsh board shapes board:<id>` lists
+  the shapes as `<id> <text>`, then `wsh board set-text --board board:<id> <shape-id> "<new text>"` sets them at once,
+  several `<shape-id> "<text>"` pairs in one call, with no model turn. Nothing else on the board moves. An id the board
+  does not list changes nothing (exit 1). The text is not re-wrapped to its box, so a much longer label, or a change to
+  the layout, is a `--ask` fix. A board open beside Chat shows the new text once it is opened again.
 - A box can link to another drawing: a press on it moves the board there, and the header's Back (or Backspace)
   returns. For an overview with details, ask for the detail and the link in one request: `--ask "draw the detail of
   '21/10 Design' as a new drawing, and link that box in 'Timeline' to it"`. To link drawings already there:

@@ -45,11 +45,41 @@ and a picture given to a line that is not big.
 
 - A question an agent asks now waits for you however long you are away: after 30 minutes its card left arcterm and
   only Claude's own dialog was left, which could send a two-question ask with the second answer missing.
+- An agent can fix the text of a box or a drawing's title on a board with `wsh board set-text`, in a moment and with no
+  drawer turn, by the ids `wsh board shapes` lists.
+
+### Fixed
+
+- In a narrow Chat, such as with a board open beside it, the judge's marks and a brainstorm card's decided list put a
+  label over its text instead of beside it, and a card's counts drop to a second line, so text no longer runs one word
+  a line.
+- On a machine short of memory, such as an 8 GB Mac, starting arcterm no longer pushes about 1 GB into swap:
+  reading your past sessions and usage now runs as many files at once as the free memory holds, not eight.
+- Showing the last lines of an agent's conversation (Chat, the sidebar's titles, a subagent's output) no longer holds
+  its whole transcript in memory: a 52 MB transcript now takes about 8 MB while it is read, not 53 MB.
+- Reading your past sessions and usage skips the screenshots and pasted images inside transcripts, a fifth of their
+  size and over half of the largest: reading the biggest one now allocates 82 MB instead of 192 MB.
+- Chat and the rail read an agent's conversation without the screenshots its tools took, which nothing shows: the last
+  2000 lines of a long session now arrive as 4.5 MB instead of 46 MB. Images you paste into a prompt still show.
+- On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
+  did, and `Cmd`+`Enter` did nothing.
+- On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
+  already did on Windows.
+- An agent asks you before it merges into the default branch while its Verify is red or amber in more ways than a plain
+  `git merge`: `gh pr merge`, a `git pull` of another branch, and a merge inside `bash -c "…"` or `$(…)`.
+- Chat's `@` list names agents and runs as their sidebar rows do: an agent on a quick run is found by its row's
+  name (before, only by the prompt it was given), an orchestrator run by its plan's title, a paired agent's judges are
+  no longer listed, and a live agent's conversation is no longer listed a second time beside the agent.
+- The Servers on this machine panel opens over Jarvis in the bottom-right corner; before, Jarvis showed through on
+  top of the panel's last row.
 
 ## 1.13.0 — 2026-11-29
 
 ### Added
 
+- Plan to review shows each proposed chunk's severity (critical to information) under its title, and one that came
+  without a level has Set priority, so you can rank a proposal before you accept it. Agents and run leads now give
+  each proposal a level.
 - In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
   as in the pair's own conversation, so you can jump to them.
 - Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
@@ -188,6 +218,10 @@ and a picture given to a line that is not big.
   flat "about 1.5M tokens (rough)", and the estimate log says why whenever it does fall back to the flat price.
 - A council's price counts every check it runs: a message two or more seats answer is priced with its two round checks,
   not one, and a chat whose context is unknown (a pi chat, a new claude chat) costs a seat's turn instead of nothing.
+- A path an agent shortens with three dots (`media/.../file`) is no longer a link in Chat, so clicking it no longer
+  ends in "File not found".
+- A reply or a Judge card that arrives while the screen is off (the display asleep while agents run) is drawn whole
+  when you come back, instead of half-faded on top of the reply it belongs under.
 - Folding a project in the Agent tree fades everything under it out together, a split included, before the folders below
   slide up; a split no longer stays on screen for a moment after its project folds. Opening one fades its rows in as the
   folders below move out of the way.

@@ -5,24 +5,33 @@ import { describe, expect, it } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import type { AgentTreeRow } from "./agenttreemodel";
 import {
-    agentRefs,
     boardRefs,
     councilRefs,
     effortRefs,
     insertRef,
+    liveSessionKeys,
     queryKind,
     REF_MAX_ROWS,
     refHitMask,
     refMatches,
     refToken,
     runRefs,
+    runsInTree,
     sessionRefs,
-    topLevelAgentIds,
+    treeRefs,
     type RefItem,
 } from "./refmention";
 
-const agent = (id: string, task: string, extra: Partial<AgentVM> = {}): AgentVM =>
-    ({ id, name: "loom", task, state: "idle", project: "arcterm", agent: "claude", ...extra }) as AgentVM;
+// `title` is the name the agent's row shows in the tree
+const agent = (id: string, title: string, extra: Partial<AgentVM> = {}): AgentVM =>
+    ({ id, name: title, task: "", state: "idle", project: "arcterm", agent: "claude", ...extra }) as AgentVM;
+
+// the tree's plain rows for these agents, in order
+const plain = (agents: AgentVM[]): AgentTreeRow[] =>
+    agents.map((a) => ({ kind: "parent", agent: a, project: a.project ?? "" }) as AgentTreeRow);
+
+// the picker's agent rows for a tree of plain rows
+const agentRefs = (agents: AgentVM[], selfId: string) => treeRefs(plain(agents), selfId);
 
 const run = (oid: string, goal: string, extra: Partial<Run> = {}): Run =>
     ({ oid, goal, status: "done", mode: "orchestrator", createdts: 1, ...extra }) as unknown as Run;
@@ -100,49 +109,77 @@ describe("agentRefs", () => {
     });
 });
 
-describe("agentRefs and the runs listed", () => {
-    it("leaves out the lead of a run the picker lists, and keeps a worker of it and the lead of a run it does not", () => {
-        const refs = agentRefs(
-            [
-                agent("lead-1", "Build Library", { runId: "run-a" }),
-                agent("worker-1", "Task 3", { runId: "run-a-t-3" }),
-                agent("lead-2", "Old run", { runId: "run-b" }),
-            ],
-            "",
-            new Set(["run-a"])
-        );
-        expect(refs.map((r) => r.id)).toEqual(["worker-1", "lead-2"]);
+describe("treeRefs", () => {
+    const runInfo = (runId: string, title: string, extra: object = {}) =>
+        ({ runId, title, status: "running", mode: "orchestrator", createdTs: 5, ...extra }) as never;
+
+    it("lists the tree's top-level rows under the names they show: plain agents, then lead and run rows as runs", () => {
+        const rows = [
+            { kind: "group", project: "arcterm", count: 5, attn: 0, running: 0 },
+            {
+                kind: "lead",
+                agent: agent("lead-1", "lead tab"),
+                project: "arcterm",
+                run: runInfo("run-a", "Board cells"),
+                open: true,
+                live: 1,
+            },
+            { kind: "worker", agent: agent("worker-1", "Task 3"), project: "arcterm" },
+            { kind: "stage", agent: agent("reviewer-1", "plan reviewer"), project: "arcterm" },
+            { kind: "parent", agent: agent("plain-1", "Docs v5"), project: "arcterm" },
+            // a quick run's agent, nested under the agent that started it: its own row, by its own name
+            {
+                kind: "parent",
+                agent: agent("quick-1", "Fork tùy chỉnh GoogleDriveSync", { runId: "run-q" }),
+                project: "arcterm",
+                nested: true,
+                depth: 1,
+            },
+            { kind: "check", agent: agent("check-1", "check"), project: "arcterm", stageRole: "x", state: "running" },
+            { kind: "run", project: "arcterm", run: runInfo("run-b", "Settings plan"), open: true, live: 0 },
+        ] as unknown as AgentTreeRow[];
+        const refs = treeRefs(rows, "", new Map([["run-a", "Build Board cells as specified in docs/plan.md"]]));
+        expect(refs.map((r) => [r.kind, r.id, r.label])).toEqual([
+            ["agent", "plain-1", "Docs v5"],
+            ["agent", "quick-1", "Fork tùy chỉnh GoogleDriveSync"],
+            ["run", "run-a", "Board cells"],
+            ["run", "run-b", "Settings plan"],
+        ]);
+        expect(refs[2].detail).toBe("running · orchestrator");
+        // the name the sidebar shows finds the row; a run is found by its goal too
+        expect(refMatches("fork tuy", refs).map((r) => r.id)).toEqual(["quick-1"]);
+        expect(refMatches("board cells", refs).map((r) => r.id)).toEqual(["run-a"]);
+        expect(refMatches("specified plan", refs).map((r) => r.id)).toEqual(["run-a"]);
     });
 
-    it("keeps only the Agent tree's top-level agents when given them", () => {
+    it("leaves out the chat's own row and plain terminals", () => {
         const refs = agentRefs(
             [
-                agent("lead-1", "Build Library", { runId: "run-a" }),
-                agent("worker-1", "Task 3", { runId: "run-a-t-3" }),
-                agent("reviewer-1", "You are the plan reviewer for run run-a", { runId: "run-a-pr" }),
-                agent("plain-1", "Docs v5"),
+                agent("self0000-1", "this chat"),
+                agent("aaaa1111-1", "Docs v5"),
+                agent("term0000-1", "", { kind: "terminal" }),
+                agent("bbbb2222-1", "bg", { kind: "background" }),
             ],
-            "",
-            new Set(),
-            new Set(["lead-1", "plain-1"])
+            "self0000-1"
         );
-        expect(refs.map((r) => r.id)).toEqual(["lead-1", "plain-1"]);
+        expect(refs.map((r) => [r.id, r.label])).toEqual([
+            ["aaaa1111-1", "Docs v5"],
+            ["bbbb2222-1", "bg"],
+        ]);
+        expect(refs[0].detail).toBe("arcterm · claude · idle");
     });
 });
 
-describe("topLevelAgentIds", () => {
-    it("takes the plain and lead rows, nested waiters included, and leaves workers, stages and checks", () => {
-        const a = (id: string) => agent(id, id);
+describe("runsInTree", () => {
+    it("takes the lead and run rows' runs and the runs of plain agents (quick runs)", () => {
         const rows = [
-            { kind: "group", project: "arcterm", count: 5, attn: 0, running: 0 },
-            { kind: "lead", agent: a("lead-1"), project: "arcterm", run: {}, open: true, live: 1 },
-            { kind: "worker", agent: a("worker-1"), project: "arcterm" },
-            { kind: "stage", agent: a("reviewer-1"), project: "arcterm" },
-            { kind: "parent", agent: a("plain-1"), project: "arcterm" },
-            { kind: "parent", agent: a("waiter-1"), project: "arcterm", nested: true },
-            { kind: "check", agent: a("check-1"), project: "arcterm", stageRole: "builder-check", state: "running" },
+            { kind: "lead", agent: agent("lead-1", "l"), project: "arcterm", run: { runId: "run-a" } },
+            { kind: "run", project: "arcterm", run: { runId: "run-b" } },
+            { kind: "parent", agent: agent("quick-1", "q", { runId: "run-q" }), project: "arcterm" },
+            { kind: "parent", agent: agent("plain-1", "p"), project: "arcterm" },
+            { kind: "worker", agent: agent("worker-1", "w", { runId: "run-a-t-3" }), project: "arcterm" },
         ] as unknown as AgentTreeRow[];
-        expect([...topLevelAgentIds(rows)]).toEqual(["lead-1", "plain-1", "waiter-1"]);
+        expect([...runsInTree(rows)]).toEqual(["run-a", "run-b", "run-q"]);
     });
 });
 
@@ -168,6 +205,18 @@ describe("runRefs", () => {
             run("r-rev", "review task 2", { createdts: 3, review: true }),
         ]);
         expect(refs.map((r) => r.id)).toEqual(["r-lead"]);
+    });
+
+    it("leaves out the runs the tree has a row for, and names the rest by their goal's first line", () => {
+        const refs = runRefs(
+            [
+                run("r-live", "Fork it", { createdts: 9 }),
+                run("r-done", "Fix the float\n\nroot cause: platform read once"),
+            ],
+            new Set(["r-live"])
+        );
+        expect(refs.map((r) => [r.id, r.label])).toEqual([["r-done", "Fix the float"]]);
+        expect(refMatches("platform once", refs).map((r) => r.id)).toEqual(["r-done"]);
     });
 
     it("is empty before the runs load", () => {
@@ -243,6 +292,26 @@ describe("sessionRefs", () => {
             NOW
         );
         expect(refs.map((r) => r.id)).toEqual(["plain000-1", "lead0000-1"]);
+    });
+
+    it("leaves out the conversation a live agent holds, by its session id or its transcript", () => {
+        const live = liveSessionKeys([
+            agent("e7512962-1", "Fork tùy chỉnh GoogleDriveSync", { sessionId: "26D081FE-1" }),
+            agent("a0000001-1", "Docs", { transcriptPath: "C:\\Users\\me\\.claude\\projects\\x\\byPath00-1.jsonl" }),
+        ]);
+        const refs = sessionRefs(
+            [
+                session("26d081fe-1", "Fork tùy chỉnh GoogleDriveSync", HOUR),
+                session("byPath00-1", "Docs", HOUR, {
+                    transcriptpath: "c:/users/me/.claude/projects/x/bypath00-1.jsonl",
+                }),
+                session("ended000-1", "an ended one", HOUR),
+            ],
+            "",
+            NOW,
+            live
+        );
+        expect(refs.map((r) => r.id)).toEqual(["ended000-1"]);
     });
 
     it("is empty before the archive loads", () => {

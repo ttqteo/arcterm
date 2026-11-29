@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 )
 
 // BigResultChars is the size, in characters, past which a tool result counts as oversized: about 5k tokens.
@@ -44,7 +46,7 @@ func readClaudeFile(path string) ([]string, []BigToolResult) {
 	lines := scanLines(path, func(line []byte) bool {
 		// a line no longer than the threshold cannot hold an oversized result: JSON escaping only lengthens the text
 		if len(line) > BigResultChars && bytes.Contains(line, toolResultMarker) {
-			big = append(big, bigResultsOf(line)...)
+			big = append(big, bigResultsOf(utilfn.StripBase64Data(line))...) // an image counts nothing
 		}
 		return isClaudeLine(line)
 	})

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -49,6 +50,20 @@ func statTranscript(path string) (int64, error) {
 	return info.Size(), nil
 }
 
+// toolResultMark is in every transcript line that carries a tool's result.
+const toolResultMark = `"type":"tool_result"`
+
+// outgoingLine is a transcript line as wavesrv hands it on: a line with a tool result has its base64 images emptied
+// (utilfn.StripBase64Data), since no reader shows a tool's screenshot, and they were 632 MB of 711 MB of image data in a
+// Claude transcript corpus; a 2000-line tail of one session went out as 46 MB, mostly screenshots. A prompt's pasted
+// image is kept, for Chat draws it under the prompt.
+func outgoingLine(ln string) string {
+	if !strings.Contains(ln, toolResultMark) || !strings.Contains(ln, "base64") {
+		return ln
+	}
+	return string(utilfn.StripBase64Data([]byte(ln)))
+}
+
 // splitTranscriptData splits JSONL data into its non-empty newline-terminated lines and rest, the text after the
 // last newline (empty when data ends with one): an unfinished line that has no newline yet.
 func splitTranscriptData(data []byte) (lines []string, rest string) {
@@ -56,31 +71,10 @@ func splitTranscriptData(data []byte) (lines []string, rest string) {
 	rest = parts[len(parts)-1]
 	for _, ln := range parts[:len(parts)-1] {
 		if strings.TrimSpace(ln) != "" {
-			lines = append(lines, ln)
+			lines = append(lines, outgoingLine(ln))
 		}
 	}
 	return lines, rest
-}
-
-// readTranscriptFile returns all non-empty lines of the JSONL transcript at path, numbered from 0 by their position,
-// with the byte offset past the last newline-terminated line and whether the last line has no newline yet (it is
-// included in lines). The whole file is read into memory; session transcripts are MB-scale at most, so this stays
-// simple (KISS) — switch to a streamed read only if a real file proves too large.
-func readTranscriptFile(path string) (lines []string, end int64, partial bool, err error) {
-	if _, err := statTranscript(path); err != nil {
-		return nil, 0, false, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, 0, false, fmt.Errorf("read transcript: %w", err)
-	}
-	lines, rest := splitTranscriptData(data)
-	end = int64(len(data) - len(rest))
-	if strings.TrimSpace(rest) != "" {
-		lines = append(lines, rest)
-		partial = true
-	}
-	return lines, end, partial, nil
 }
 
 // tailBlockSize is how far back each step of the bounded tail read goes.
@@ -101,11 +95,11 @@ func openTranscript(path string) (*os.File, int64, error) {
 }
 
 // nonEmptyLines splits data on newlines and drops blank lines; an unterminated last line counts, as it does in
-// readTranscriptFile.
+// readTranscriptSlice.
 func nonEmptyLines(data []byte) []string {
 	lines, rest := splitTranscriptData(data)
 	if strings.TrimSpace(rest) != "" {
-		lines = append(lines, rest)
+		lines = append(lines, outgoingLine(rest))
 	}
 	return lines
 }
@@ -177,52 +171,76 @@ func readTranscriptLastLines(path string, n int) ([]string, error) {
 	return lines[max(0, len(lines)-n):], nil
 }
 
-// sliceTranscriptLines picks the window of lines a read asks for and the file index of its first line:
-//   - before > 0: the last maxLines lines of lines[:before], before clamped to len(lines);
+// readTranscriptSlice answers a line-index read of the transcript at path, numbering its non-empty lines from 0:
+//   - before > 0: the last maxLines lines before line before (all of them when the file has fewer);
 //   - fromStart: the first maxLines lines;
 //   - otherwise: the last maxLines lines.
 //
 // maxLines == 0 keeps the default size. A negative maxLines returns every line up to before (or the end) — the
 // full-history read Pi alone requests, since its parent-linked active branch can't be reconstructed from a bounded
 // tail — except for a head read, where it means the default as it always has.
-func sliceTranscriptLines(lines []string, maxLines, before int, fromStart bool) ([]string, int) {
-	if fromStart {
-		if maxLines <= 0 {
-			maxLines = defaultTranscriptTailLines
-		}
-		if len(lines) > maxLines {
-			lines = lines[:maxLines]
-		}
-		return lines, 0
-	}
-	if before > 0 && before < len(lines) {
-		lines = lines[:before]
-	}
-	if maxLines == 0 {
-		maxLines = defaultTranscriptTailLines
-	}
-	start := 0
-	if maxLines > 0 && len(lines) > maxLines {
-		start = len(lines) - maxLines
-	}
-	return lines[start:], start
-}
-
-// readTranscriptSlice answers a line-index read of the transcript at path: the window sliceTranscriptLines picks,
-// where it starts, how many lines the file holds, the offset past its last newline-terminated line, and whether the
-// window's last line is that unterminated one.
+// It returns the window, the index of its first line, how many lines the file holds, the offset past its last
+// newline-terminated line, and whether the window's last line is an unterminated last line. The file is read once,
+// line by line, and only the window is kept: reading it whole held a transcript of tens of MB to answer 20 lines,
+// and the cockpit reads many at launch.
 func readTranscriptSlice(path string, maxLines, before int, fromStart bool) (*wshrpc.CommandGetAgentTranscriptRtnData, error) {
-	all, end, partial, err := readTranscriptFile(path)
+	f, _, err := openTranscript(path)
 	if err != nil {
 		return nil, err
 	}
-	lines, start := sliceTranscriptLines(all, maxLines, before, fromStart)
+	defer f.Close()
+	if maxLines == 0 || (fromStart && maxLines < 0) {
+		maxLines = defaultTranscriptTailLines
+	}
+	// a Reader, not a Scanner: a transcript line can run to MBs, past any Scanner buffer
+	r := bufio.NewReaderSize(f, tailBlockSize)
+	var window []string
+	var total, upTo int // upTo: the lines a tail window is taken from (those before before)
+	var read, end int64
+	partial := false
+	for {
+		ln, rerr := r.ReadString('\n')
+		read += int64(len(ln))
+		text, terminated := strings.CutSuffix(ln, "\n")
+		if terminated {
+			end = read
+		}
+		if strings.TrimSpace(text) != "" {
+			idx := total
+			total++
+			partial = !terminated
+			switch {
+			case fromStart:
+				if idx < maxLines {
+					window = append(window, outgoingLine(text))
+				}
+			case before > 0 && idx >= before:
+				// past the window: counted, not kept
+			default:
+				upTo++
+				window = append(window, outgoingLine(text))
+				if maxLines > 0 && len(window) > maxLines {
+					window = window[1:]
+				}
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, fmt.Errorf("read transcript: %w", rerr)
+		}
+	}
+	start := 0
+	if !fromStart {
+		start = upTo - len(window)
+	}
 	return &wshrpc.CommandGetAgentTranscriptRtnData{
-		Lines:   lines,
+		Lines:   window,
 		Start:   start,
-		Total:   len(all),
+		Total:   total,
 		End:     end,
-		Partial: partial && start+len(lines) == len(all),
+		Partial: partial && start+len(window) == total,
 	}, nil
 }
 
@@ -288,7 +306,7 @@ func readAgentTranscript(data wshrpc.CommandGetAgentTranscriptData) (*wshrpc.Com
 // maxLines == 0 keeps the default tail size; a negative maxLines returns every line (the
 // full-history read Pi alone requests — its parent-linked active branch can't be reconstructed
 // from a bounded tail). A bounded tail reads only the end of the file, not the whole of it (readTail); the line-indexed
-// read of readTranscriptSlice, which numbers lines from the file's start, still reads it whole.
+// read of readTranscriptSlice, which numbers lines from the file's start, still reads it to the end.
 func readTranscriptTail(path string, maxLines int) ([]string, error) {
 	if maxLines < 0 {
 		rtn, err := readTranscriptSlice(path, maxLines, 0, false)
@@ -321,7 +339,7 @@ func readTranscriptHead(path string, maxLines int) ([]string, error) {
 	for len(lines) < maxLines {
 		ln, err := r.ReadString('\n')
 		if trimmed := strings.TrimSuffix(ln, "\n"); strings.TrimSpace(trimmed) != "" {
-			lines = append(lines, trimmed)
+			lines = append(lines, outgoingLine(trimmed))
 		}
 		if err == io.EOF {
 			break
@@ -359,7 +377,7 @@ func splitTranscriptLines(buf []byte, base int64) (lines []transcriptLine, rest 
 		}
 		line := strings.TrimRight(string(buf[start:i]), "\r")
 		if strings.TrimSpace(line) != "" {
-			lines = append(lines, transcriptLine{text: line, start: base + int64(start)})
+			lines = append(lines, transcriptLine{text: outgoingLine(line), start: base + int64(start)})
 		}
 		start = i + 1
 	}

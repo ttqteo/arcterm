@@ -23,6 +23,7 @@
 // button and, on the tooltip, [data-chat-judge-tip].
 
 import { MOTION } from "@/app/element/motiontokens";
+import { pageHidden } from "@/app/element/pagehidden";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { Loader2, Search } from "lucide-react";
@@ -124,7 +125,7 @@ export function ChatJudgeLine({
             {shown != null ? (
                 <motion.div
                     key="line"
-                    initial={arrive || wasAbsent.current ? closed : false}
+                    initial={(arrive || wasAbsent.current) && !pageHidden() ? closed : false}
                     animate={{ opacity: 1, height: "auto", marginTop: UNDER_MESSAGE - gap, transition: spring }}
                     exit={{ ...closed, transition: spring }}
                     // clipped for good: the line is one row under its message, and its focus ring is drawn inside the button

@@ -22,6 +22,8 @@ import (
 
 const (
 	imageClaude = "claude.exe"
+	// on a Mac the native binary is named for its version, and readTable names it by its argv[0]
+	nameClaude  = "claude"
 	imageCmd    = "cmd.exe"
 	imageBash   = "bash.exe"
 	msysPsImage = "ps.exe"
@@ -99,6 +101,11 @@ func evalIn(script string) (string, bool) {
 	}
 }
 
+// isClaudeImage reports whether a process is Claude Code: claude.exe on Windows, claude on a Mac.
+func isClaudeImage(name string) bool {
+	return strings.EqualFold(name, imageClaude) || name == nameClaude
+}
+
 // isTaskProcess reports whether a child of claude runs the background task. A PowerShell-tool task's cmd.exe
 // redirects into the output file its id names; a Bash-tool task's bash evals the command in its -c script.
 func isTaskProcess(name, cmdline string, argv []string, taskId, command string) bool {
@@ -122,11 +129,11 @@ func findTaskRoot(table map[int]proc, members []int, data wshrpc.CommandResMonKi
 	best, bestDist := 0, int64(-1)
 	for _, m := range members {
 		p, ok := table[m]
-		if !ok || !in[p.Ppid] || !strings.EqualFold(table[p.Ppid].Name, imageClaude) {
+		if !ok || !in[p.Ppid] || !isClaudeImage(table[p.Ppid].Name) {
 			continue
 		}
 		cmdline := readCmdline(m)
-		if !isTaskProcess(p.Name, cmdline, splitCmdline(cmdline), data.TaskId, data.Command) {
+		if !isTaskProcess(p.Name, cmdline, taskArgv(m, cmdline), data.TaskId, data.Command) {
 			continue
 		}
 		dist := readStat(m).createTs - data.StartedTs
