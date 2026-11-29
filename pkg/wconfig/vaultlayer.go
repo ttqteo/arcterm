@@ -51,6 +51,8 @@ var machineLocalKeys = map[string]bool{
 	// a pause answers this machine's load: synced, a pause pressed on one machine let every heavy job on another
 	// start at once (2026-11-04)
 	ConfigKey_JobsPauseUntil: true,
+	// a hold stops this machine's queue: synced, Clean Slate on one machine would hold every other machine's jobs
+	ConfigKey_JobsHold: true,
 }
 
 func IsMachineLocalKey(key string) bool {

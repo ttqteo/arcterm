@@ -134,9 +134,12 @@ type SettingsType struct {
 	TokenGateSessionPct *float64 `json:"tokengate:sessionpct,omitempty"` // ask when the asking session has used this % of the 5h window; nil = 25, 0 = off
 
 	JobsSlots *int   `json:"jobs:slots,omitempty" jsonschema:"minimum=1,maximum=4"` // heavy jobs run at once (pkg/jobqueue), 1–4 (jobqueue.MaxSlots); unset is 1
-	JobsMode  string `json:"jobs:mode,omitempty"`  // how the queue starts them: "auto" (unset; as RAM allows), "slots" (jobs:slots at once), "off" (at once)
+	JobsMode  string `json:"jobs:mode,omitempty"`                                   // how the queue starts them: "auto" (unset; as RAM allows), "slots" (jobs:slots at once), "off" (at once)
 	// JobsPauseUntil turns the queue off until then (Unix ms): the Jobs popover's Pause 1h / 4h; 0 or past is no pause
 	JobsPauseUntil *int64 `json:"jobs:pauseuntil,omitempty"`
+	// JobsHold holds the queue: no queued job starts until it is released (Run now still starts one), and running ones
+	// finish. Clean Slate sets it (`wsh jobs hold` / `release`); the Jobs popover's Release clears it
+	JobsHold bool `json:"jobs:hold,omitempty"`
 
 	RunsMaxActive  *int  `json:"runs:maxactive,omitempty"`  // active runs before a queued start waits (pkg/runqueue); unset is 3, 0 is no cap
 	RunsWakeOrigin *bool `json:"runs:wakeorigin,omitempty"` // message the session that started a run when it lands; unset is true
