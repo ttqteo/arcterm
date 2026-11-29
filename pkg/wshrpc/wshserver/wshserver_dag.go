@@ -572,6 +572,7 @@ func (ws *WshServer) DagStatusCommand(ctx context.Context, data wshrpc.CommandDa
 		Asks:     gatherDagAsks(ctx, run),
 		Retained: dagDigestRetained(ctx, data.ChannelId, data.RunId),
 		Now:      time.Now(),
+		HeldBack: orchestrate.HeldBack(g.OID),
 	}
 	return &wshrpc.CommandDagStatusRtnData{Group: g, Digest: orchestrate.BuildDigest(sn)}, nil
 }

@@ -309,3 +309,40 @@ func TestWorkerPressureObeysJobsModeOff(t *testing.T) {
 		t.Fatalf("jobs:mode off holds nothing, got %v", got)
 	}
 }
+
+// a ready task the cap or the memory gate holds back says why, for dag status and the cockpit (it read only
+// 'pending' or 'dispatch', with the reason in waveapp.log alone); the reason goes once the task starts
+func TestScheduleSaysWhyAReadyTaskIsHeldBack(t *testing.T) {
+	t.Run("the worker cap", func(t *testing.T) {
+		ctx, g, _ := workerSlotsFixture(t, "held-reason-cap", 1, 2)
+		others := []*waveobj.TaskGroup{slotDag(t, "other-run", MaxLiveWorkers, MaxLiveWorkers)}
+		pressure := jobqueue.PressureNormal
+		standInMachine(t, &others, &pressure)
+		if err := ScheduleOnce(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		if why := HeldBack(g.OID)["t-0"]; why != fmt.Sprintf("all %d worker slots are in use", MaxLiveWorkers) {
+			t.Fatalf("held reason = %q", why)
+		}
+		others[0].Tasks[0].State = TaskState_Done
+		if err := ScheduleOnce(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		if held := HeldBack(g.OID); len(held) != 0 {
+			t.Fatalf("a started task is still held: %v", held)
+		}
+	})
+	t.Run("memory", func(t *testing.T) {
+		ctx, g, _ := workerSlotsFixture(t, "held-reason-memory", 2, 2)
+		others := []*waveobj.TaskGroup{slotDag(t, "other-run", 1, 1)}
+		pressure := jobqueue.PressureWarn
+		standInMachine(t, &others, &pressure)
+		if err := ScheduleOnce(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		held := HeldBack(g.OID)
+		if len(held) != 1 || held["t-1"] != "the machine's memory is short" {
+			t.Fatalf("held = %v, want t-1 held for memory", held)
+		}
+	})
+}

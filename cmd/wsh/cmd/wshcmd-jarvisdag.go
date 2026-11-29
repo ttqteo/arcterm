@@ -475,6 +475,9 @@ func taskSignalWithHolder(state string, td wshrpc.DagTaskDigest, holderState str
 		return mergeGateSignal(td, now)
 	case td.MergeState == "held":
 		return mergeHeldSignal(td.MergeHeldBy, holderState)
+	case td.HeldReason != "":
+		// a ready task the worker cap or memory holds back reads pending; the reason was only in the server log
+		return "held: " + td.HeldReason
 	}
 	return ""
 }

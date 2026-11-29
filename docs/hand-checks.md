@@ -24,6 +24,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **A held-back task says why.** With a run going while memory is short (or the worker slots full of
+  another run's workers), its run sheet's next step reads "held back: the machine's memory is short — <task>" (or
+  "all N worker slots are in use"), not "dispatching", and `wsh jarvis dag status` shows `held: …` on that task's row;
+  both go once the task starts.
 - [ ] (arcterm) **Launch flags rows keep their whole description.** Setup > Agents > Launch flags at a narrow
   window: a flag's description (Bypass all permissions …) runs to the row's end and only shortens while the row is
   hovered and its key pill shows; hovering the runtime tab strip shows its key pill before "per runtime".

@@ -4005,6 +4005,7 @@ declare global {
         blockingtaskids?: string[];
         actions?: string[];
         terminalstatus?: string;
+        heldreason?: string;
     };
 
     // wshrpc.DagPlanPreviewTask
@@ -4091,6 +4092,7 @@ declare global {
         forwardedts?: number;
         mergeheldby?: string;
         verifyfailline?: string;
+        heldreason?: string;
     };
 
     // wshrpc.DagTaskDuration

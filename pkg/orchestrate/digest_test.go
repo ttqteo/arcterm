@@ -1367,3 +1367,24 @@ func TestRecoveredRetryIgnoresActorRetries(t *testing.T) {
 		t.Fatalf("recovered = %v %v %v, want only t-2", d.Tasks[0].RecoveredRetry, d.Tasks[1].RecoveredRetry, d.Tasks[2].RecoveredRetry)
 	}
 }
+
+// a ready task the engine holds back (HeldBack) carries the reason on its digest row, and the next step says it
+// instead of 'dispatch' when every task it would dispatch is held
+func TestBuildDigestCarriesWhyAReadyTaskIsHeldBack(t *testing.T) {
+	g := &waveobj.TaskGroup{OID: "dag-held", Parallelism: 2, Tasks: []waveobj.TaskNode{
+		{ID: "t-1", State: TaskState_Pending},
+		{ID: "t-2", State: TaskState_Pending},
+	}}
+	sn := DagDigestSnapshot{Group: g, Now: time.Now(), HeldBack: map[string]string{"t-1": "the machine's memory is short"}}
+	d := BuildDigest(sn)
+	if d.Tasks[0].HeldReason != "the machine's memory is short" || d.Tasks[1].HeldReason != "" {
+		t.Fatalf("task rows = %+v", d.Tasks)
+	}
+	if d.Next.Kind != "dispatch" || d.Next.HeldReason != "" {
+		t.Fatalf("with t-2 free to start the next step is a plain dispatch: %+v", d.Next)
+	}
+	sn.HeldBack["t-2"] = "the machine's memory is short"
+	if d := BuildDigest(sn); d.Next.Kind != "dispatch" || d.Next.HeldReason != "the machine's memory is short" {
+		t.Fatalf("every ready task held: next = %+v", d.Next)
+	}
+}

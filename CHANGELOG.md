@@ -87,6 +87,8 @@ and a picture given to a line that is not big.
 - A run's land that joins the line just as the land before it ends starts at once, instead of waiting up to 30 seconds.
 - An agent's Overview and Changes no longer wait minutes on a checkout full of untracked files: the list shows at once,
   and the untracked files past the first 2,000 (or two seconds of reading) say "uncounted" instead of +0.
+- A run's ready task that waits for a worker slot or for memory says so: the run's next step reads "held back: …"
+  instead of "dispatching", and `wsh jarvis dag status` prints the reason on the task's row.
 - A run's land in a project that is a folder inside its repo (apps/portal in a monorepo) no longer holds on an
   uncommitted edit that is already the run's version of the file.
 - Setup's Launch flags rows show more of each flag's description, and the runtime tab strip has a key pill like
