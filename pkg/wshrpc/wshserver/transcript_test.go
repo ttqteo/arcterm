@@ -1381,3 +1381,144 @@ func TestStreamTranscriptBacklogHoldsBackAnUnfinishedLine(t *testing.T) {
 		t.Fatal("no update after the line's newline")
 	}
 }
+
+// readTranscriptFile is the whole-file read readTranscriptSlice used before it streamed, kept as the reference the
+// streamed read must match: all non-empty lines of the transcript at path, numbered from 0 by their position, with the
+// byte offset past the last newline-terminated line and whether the last line has no newline yet (it is included in
+// lines).
+func readTranscriptFile(path string) (lines []string, end int64, partial bool, err error) {
+	if _, err := statTranscript(path); err != nil {
+		return nil, 0, false, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("read transcript: %w", err)
+	}
+	lines, rest := splitTranscriptData(data)
+	end = int64(len(data) - len(rest))
+	if strings.TrimSpace(rest) != "" {
+		lines = append(lines, rest)
+		partial = true
+	}
+	return lines, end, partial, nil
+}
+
+// sliceTranscriptLines is the reference window of the old readTranscriptSlice: the lines a read asks for and the file index of its first line:
+//   - before > 0: the last maxLines lines of lines[:before], before clamped to len(lines);
+//   - fromStart: the first maxLines lines;
+//   - otherwise: the last maxLines lines.
+//
+// maxLines == 0 keeps the default size. A negative maxLines returns every line up to before (or the end) — the
+// full-history read Pi alone requests, since its parent-linked active branch can't be reconstructed from a bounded
+// tail — except for a head read, where it means the default as it always has.
+func sliceTranscriptLines(lines []string, maxLines, before int, fromStart bool) ([]string, int) {
+	if fromStart {
+		if maxLines <= 0 {
+			maxLines = defaultTranscriptTailLines
+		}
+		if len(lines) > maxLines {
+			lines = lines[:maxLines]
+		}
+		return lines, 0
+	}
+	if before > 0 && before < len(lines) {
+		lines = lines[:before]
+	}
+	if maxLines == 0 {
+		maxLines = defaultTranscriptTailLines
+	}
+	start := 0
+	if maxLines > 0 && len(lines) > maxLines {
+		start = len(lines) - maxLines
+	}
+	return lines[start:], start
+}
+
+// wholeFileSlice is the old readTranscriptSlice, built from the two reference functions above.
+func wholeFileSlice(path string, maxLines, before int, fromStart bool) (*wshrpc.CommandGetAgentTranscriptRtnData, error) {
+	all, end, partial, err := readTranscriptFile(path)
+	if err != nil {
+		return nil, err
+	}
+	lines, start := sliceTranscriptLines(all, maxLines, before, fromStart)
+	return &wshrpc.CommandGetAgentTranscriptRtnData{
+		Lines: lines, Start: start, Total: len(all), End: end, Partial: partial && start+len(lines) == len(all),
+	}, nil
+}
+
+// the streamed line-index read answers every window exactly as the whole-file read did
+func TestTranscriptSliceStreamedMatchesWholeFile(t *testing.T) {
+	dir := t.TempDir()
+	fixtures := map[string]string{
+		"bounded":          boundedTranscript(),
+		"empty":            "",
+		"blank lines only": "\n  \n\n",
+		"terminated":       "a\n\nb\nc\n",
+		"unterminated":     "a\nb\n{\"partial\":",
+		"blank rest":       "a\nb\n   ",
+		"crlf":             "a\r\n\r\nb\r\n",
+		"one line":         "only",
+	}
+	for name, body := range fixtures {
+		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".jsonl")
+		writeFile(t, path, body)
+		all, _, _, err := readTranscriptFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := len(all)
+		sizes := []int{-1, 0, 1, 2, 5, n - 1, n, n + 5}
+		befores := []int{0, 1, 2, 5, n - 1, n, n + 3}
+		for _, maxLines := range sizes {
+			for _, before := range befores {
+				for _, fromStart := range []bool{false, true} {
+					if before < 0 {
+						continue
+					}
+					got, err := readTranscriptSlice(path, maxLines, before, fromStart)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, _ := wholeFileSlice(path, maxLines, before, fromStart)
+					if len(got.Lines) == 0 && len(want.Lines) == 0 {
+						got.Lines, want.Lines = nil, nil
+					}
+					if !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s maxLines=%d before=%d fromStart=%v:\n got %+v\nwant %+v", name, maxLines, before, fromStart, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// every read a transcript goes out through drops a tool result's screenshot and keeps a prompt's pasted image, which
+// Chat draws
+func TestTranscriptReadsDropToolResultImages(t *testing.T) {
+	prompt := `{"type":"user","message":{"content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"UFJPTVBU"}}]}}`
+	shot := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","data":"U0hPVA==","media_type":"image/png"}}]}]},"toolUseResult":{"type":"image","file":{"base64":"U0hPVA==","type":"image/png"}}}`
+	stripped := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","data":"","media_type":"image/png"}}]}]},"toolUseResult":{"type":"image","file":{"base64":"","type":"image/png"}}}`
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	writeFile(t, path, prompt+"\n"+shot+"\n")
+	want := []string{prompt, stripped}
+
+	slice := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path})
+	if !reflect.DeepEqual(slice.Lines, want) {
+		t.Errorf("tail read: %q", slice.Lines)
+	}
+	head := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, FromStart: true})
+	if !reflect.DeepEqual(head.Lines, want) {
+		t.Errorf("head read: %q", head.Lines)
+	}
+	if tail, err := readTranscriptTail(path, 2); err != nil || !reflect.DeepEqual(tail, want) {
+		t.Errorf("bounded tail: %q %v", tail, err)
+	}
+	from := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, FromByte: int64(len(prompt) + 1)})
+	if !reflect.DeepEqual(from.Lines, want[1:]) {
+		t.Errorf("append read: %q", from.Lines)
+	}
+	streamed, _ := splitTranscriptLines([]byte(prompt+"\n"+shot+"\n"), 0)
+	if got := []string{streamed[0].text, streamed[1].text}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stream: %q", got)
+	}
+}

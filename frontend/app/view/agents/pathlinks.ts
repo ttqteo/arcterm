@@ -57,6 +57,14 @@ function touchesElision(text: string, start: number, end: number): boolean {
     );
 }
 
+// an agent also elides with three ASCII dots: in the middle as a segment of its own ("media/.../ZaloDownloads/file"),
+// in front (".../deep/a.ts", which the pattern reads from its last two dots as "../deep/a.ts") or at the end ("2026-11-0...")
+const DOT_SEGMENT_ELISION_RE = /(?:^|[\\/])\.{3,}(?:[\\/]|$)/;
+
+function dotElided(text: string, start: number, match: string): boolean {
+    return DOT_SEGMENT_ELISION_RE.test(match) || /\.{3,}$/.test(match) || text[start - 1] === ".";
+}
+
 function isPathToken(token: string): boolean {
     if (token.startsWith("-") || !/[A-Za-z]/.test(token)) {
         return false;
@@ -81,7 +89,7 @@ export function findPathCandidates(line: string): PathCandidate[] {
         if (token === "" || !isPathToken(token)) {
             continue;
         }
-        if (touchesElision(masked, start, start + token.length)) {
+        if (touchesElision(masked, start, start + token.length) || dotElided(masked, start, m[0])) {
             continue;
         }
         const after = token.length === m[0].length ? masked.slice(start + token.length) : "";

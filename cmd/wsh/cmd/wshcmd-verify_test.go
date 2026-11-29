@@ -85,7 +85,7 @@ func TestVerifyStatusAndGateFlagsAreNamedAsTheSpecSays(t *testing.T) {
 		t.Fatal("wsh verify status has no --cwd")
 	}
 	gate, _, _ := verifyCmd.Find([]string{"gate"})
-	for _, name := range []string{"cwd", "command"} {
+	for _, name := range []string{"cwd", "command", "kind", "ref"} {
 		if gate.Flags().Lookup(name) == nil {
 			t.Fatalf("wsh verify gate has no --%s", name)
 		}
@@ -111,18 +111,31 @@ func TestVerifyStatusCwdDefaultsToTheWorkingDirectory(t *testing.T) {
 }
 
 func TestVerifyGateDataNeedsCwdAndCommand(t *testing.T) {
-	data, err := verifyGateData("b", filepath.Join("D:", "repo"), "git merge x")
+	data, err := verifyGateData("b", filepath.Join("D:", "repo"), "git merge x", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if data.BlockId != "b" || data.Cwd != filepath.Join("D:", "repo") || data.Command != "git merge x" {
 		t.Fatalf("data %+v", data)
 	}
-	if _, err := verifyGateData("b", "", "git merge x"); err == nil {
+	if _, err := verifyGateData("b", "", "git merge x", "", nil); err == nil {
 		t.Error("no --cwd: want an error")
 	}
-	if _, err := verifyGateData("b", "/w", ""); err == nil {
+	if _, err := verifyGateData("b", "/w", "", "", nil); err == nil {
 		t.Error("no --command: want an error")
+	}
+}
+
+func TestVerifyGateDataCarriesTheKindAndRefs(t *testing.T) {
+	data, err := verifyGateData("b", "/w", "git pull origin feat/x", "pull", []string{"feat/x"})
+	if err != nil || data.Kind != "pull" || len(data.Refs) != 1 || data.Refs[0] != "feat/x" {
+		t.Fatalf("data %+v err %v", data, err)
+	}
+	if _, err := verifyGateData("b", "/w", "gh pr merge", "pr", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyGateData("b", "/w", "git rebase x", "rebase", nil); err == nil {
+		t.Error("an unknown --kind: want an error")
 	}
 }
 

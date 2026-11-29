@@ -123,12 +123,17 @@ export function JudgeBlock({ raw }: { raw: string }) {
 function JudgeMarkRow({ row }: { row: JudgeRow }) {
     const Icon = row.kind === "reopen" ? RotateCcw : Plus;
     return (
-        <div data-chat-judge-mark={row.kind} className="grid grid-cols-[108px_minmax(0,1fr)] items-start gap-[10px]">
+        // the tag in a column beside the text on a card 320px wide or more (CardShell's @container), above it on a narrower
+        // one, where the column would leave the text a word a line
+        <div
+            data-chat-judge-mark={row.kind}
+            className="flex flex-col items-start gap-[6px] @min-[320px]:grid @min-[320px]:grid-cols-[108px_minmax(0,1fr)] @min-[320px]:gap-[10px]"
+        >
             <span className="inline-flex items-center gap-[5px] justify-self-start whitespace-nowrap rounded-[6px] bg-surface-selected px-[8px] py-[2px] text-[11.5px] text-primary">
                 <Icon size={11} strokeWidth={2} aria-hidden />
                 {row.tag}
             </span>
-            <div className="flex min-w-0 flex-col gap-[3px]">
+            <div className="flex min-w-0 flex-col gap-[3px] self-stretch">
                 <span className="text-[13.5px] leading-[1.45] text-ink-hi [overflow-wrap:anywhere]">{row.text}</span>
                 {row.sub !== "" ? (
                     <span className="text-[12px] leading-[1.4] text-muted [overflow-wrap:anywhere]">{row.sub}</span>

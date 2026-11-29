@@ -24,6 +24,8 @@ export interface RefItem {
     detail: string;
     // newest first within a kind
     ts: number;
+    // more text the query finds the row by, not shown: a run's whole goal
+    search?: string;
 }
 
 // the characters of an id a reference keeps: what `wsh agents list` and `wsh runs list` print, and what wsh read takes
@@ -45,65 +47,87 @@ const KIND_WORDS: Record<RefKind, readonly string[]> = {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const oneLine = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
-/** The agents the Agent tree gives a row of their own at its top level (buildAgentTree's `parent` and `lead` rows): not a
- *  run's workers, its stage sessions (plan reviewer, verifier, land resolver) or a brainstorm's check and judge
- *  sessions, which sit under the row that started them. An agent waiting on another keeps its place: it nests, but it is
- *  an agent of its own. */
-export function topLevelAgentIds(tree: readonly AgentTreeRow[]): Set<string> {
+/**
+ * The rows the Agent tree shows at its top level, as the picker lists them, under the name the row shows: a plain
+ * agent's row is `agent:` (a quick run's agent too, and one nested under the agent that started it or that it waits on);
+ * an orchestrator's lead row, or its run's row before a lead, is `run:` under the run's title. A run's workers, its stage
+ * sessions and a brainstorm's checks are read through the row that holds them, and a pair's judges have no row. The
+ * chat's own row and plain terminals are left out; the agents of the chat's own project come first, each group in tree
+ * order, and a run row carries its goal (`goals`, by run id) for the query to find it by.
+ */
+export function treeRefs(
+    tree: readonly AgentTreeRow[],
+    selfId: string,
+    goals: ReadonlyMap<string, string> = new Map()
+): RefItem[] {
+    const self = tree.find(
+        (r): r is Extract<AgentTreeRow, { kind: "parent" }> => r.kind === "parent" && r.agent.id === selfId
+    );
+    const project = self?.agent.project ?? "";
+    const agents: AgentVM[] = [];
+    const runs: RefItem[] = [];
+    for (const r of tree) {
+        if (r.kind === "parent") {
+            const a = r.agent;
+            if (a.id !== selfId && (a.kind == null || a.kind === "agent" || a.kind === "background")) {
+                agents.push(a);
+            }
+        } else if (r.kind === "lead" || r.kind === "run") {
+            runs.push({
+                kind: "run",
+                id: r.run.runId,
+                label: clip(oneLine(r.run.title) || r.run.runId, 80),
+                detail: [r.run.status, r.run.mode].filter(Boolean).join(" · "),
+                ts: r.run.createdTs ?? 0,
+                search: goals.get(r.run.runId),
+            });
+        }
+    }
+    const ordered =
+        project === ""
+            ? agents
+            : [...agents.filter((a) => a.project === project), ...agents.filter((a) => a.project !== project)];
+    return [
+        ...ordered.map((a, i) => ({
+            kind: "agent" as const,
+            id: a.id,
+            // the row's own name (a rename, else the conversation's title), as the tree draws it
+            label: clip(oneLine(a.name) || oneLine(a.task) || a.id, 80),
+            detail: [a.project, a.agent, a.state].filter(Boolean).join(" · "),
+            ts: -i,
+        })),
+        ...runs,
+    ];
+}
+
+/** The runs a tree row of treeRefs already stands for: a lead's or run row's run, and a quick run whose agent has a plain
+ *  row (its `agent:` reads the conversation still going; `run:` holds only the goal until the report lands). */
+export function runsInTree(tree: readonly AgentTreeRow[]): Set<string> {
     const ids = new Set<string>();
     for (const r of tree) {
-        if (r.kind === "parent" || r.kind === "lead") {
-            ids.add(r.agent.id);
+        if (r.kind === "lead" || r.kind === "run") {
+            ids.add(r.run.runId);
+        } else if (r.kind === "parent" && r.agent.runId != null) {
+            ids.add(r.agent.runId);
         }
     }
     return ids;
 }
 
-/** The live agents a chat can refer to: every agent but the chat's own, plain terminals, the lead of a run the picker
- *  lists (`listedRuns`, run ids: the run's row stands for it, with the same title, and `wsh read run:` reads its lead
- *  too) and, given `topLevel` (topLevelAgentIds), the agents the Agent tree nests under another row; the ones in the
- *  chat's own project first (the likeliest to name, and the ones the row cap would otherwise push out), each group in
- *  roster order. */
-export function agentRefs(
-    agents: readonly AgentVM[],
-    selfId: string,
-    listedRuns: ReadonlySet<string> = new Set(),
-    topLevel?: ReadonlySet<string>
-): RefItem[] {
-    const project = agents.find((a) => a.id === selfId)?.project ?? "";
-    const others = agents.filter(
-        (a) =>
-            a.id !== selfId &&
-            (a.kind == null || a.kind === "agent" || a.kind === "background") &&
-            !(a.runId != null && listedRuns.has(a.runId)) &&
-            (topLevel == null || topLevel.has(a.id))
-    );
-    const ordered =
-        project === ""
-            ? others
-            : [...others.filter((a) => a.project === project), ...others.filter((a) => a.project !== project)];
-    return ordered.map((a, i) => ({
-        kind: "agent" as const,
-        id: a.id,
-        label: clip(oneLine(a.task) || a.name, 80),
-        detail: [a.project, a.agent, a.state].filter(Boolean).join(" · "),
-        // the roster's order (asking, working, idle) is kept within each group
-        ts: -i,
-    }));
-}
-
-/** A project's runs a chat can refer to: the top-level ones the Agent tree gives a row, newest first. A task's run, a
- *  stage session's (plan reviewer, verifier, land resolver, builder check, judge) and a reviewer's are read through the
- *  run that started them; the rule is the backend's top-level run (pkg/runqueue/rules.go). */
-export function runRefs(runs: readonly Run[] | null | undefined): RefItem[] {
+/** A project's runs a chat can refer to that the tree has no row for (`shown`, runsInTree): the top-level ones, newest
+ *  first, under their goal's first line, the whole goal searched. A task's run, a stage session's (plan reviewer,
+ *  verifier, land resolver, builder check, judge) and a reviewer's are read through the run that started them; the rule
+ *  is the backend's top-level run (pkg/runqueue/rules.go). */
+export function runRefs(runs: readonly Run[] | null | undefined, shown: ReadonlySet<string> = new Set()): RefItem[] {
     return (runs ?? [])
-        .filter((r) => !r.parentleadoref && !r.taskid && !r.stagerole && !r.review)
+        .filter((r) => !r.parentleadoref && !r.taskid && !r.stagerole && !r.review && !shown.has(r.oid))
         .map((r) => ({
             kind: "run" as const,
             id: r.oid,
-            label: clip(oneLine(r.goal) || r.oid, 80),
+            label: clip(oneLine((r.goal ?? "").trim().split(/\r?\n/, 1)[0]) || r.oid, 80),
             detail: [r.status, r.mode].filter(Boolean).join(" · "),
             ts: r.createdts ?? 0,
+            search: r.goal,
         }))
         .sort((a, b) => b.ts - a.ts)
         .slice(0, PER_KIND);
@@ -125,15 +149,23 @@ export function councilRefs(councils: readonly Council[] | null | undefined): Re
  *  (resumable, outside an engine run or its lead; a run's workers, reviewers and stages would fill the 20), the newest
  *  20, those at the chat project's path first (`projectPath`, the registered path; the scan names a session's project for the last segment of
  *  its cwd, which a registered name need not equal), each group newest first. Ordered before the cut, so the project's one
- *  old conversation is not pushed out by 20 newer ones elsewhere. */
+ *  old conversation is not pushed out by 20 newer ones elsewhere. A conversation a live agent holds (`live`, its
+ *  liveSessionKeys) is left out: that agent's own row stands for it. */
 export function sessionRefs(
     sessions: readonly SessionActivity[] | null | undefined,
     projectPath: string,
-    now: number
+    now: number,
+    live: ReadonlySet<string> = new Set()
 ): RefItem[] {
     const here = projectPath === "" ? "" : normPath(projectPath);
     // paletteSessions' rule; sessionsarchivestore.ts is not pure, so it is repeated here
-    const picked = (sessions ?? []).filter((s) => s.resumecommand && (!s.role || s.role === "lead"));
+    const picked = (sessions ?? []).filter(
+        (s) =>
+            s.resumecommand &&
+            (!s.role || s.role === "lead") &&
+            !live.has(s.id.toLowerCase()) &&
+            !(s.transcriptpath && live.has(normPath(s.transcriptpath)))
+    );
     const newestFirst = [...picked].sort((a, b) => b.lastactivets - a.lastactivets);
     const ordered =
         here === ""
@@ -150,6 +182,20 @@ export function sessionRefs(
         // the project's group leads, then the rest; refMatches' ts sort keeps that order
         ts: -i,
     }));
+}
+
+/** The keys sessionRefs knows a live agent's conversation by: its session id and its transcript's path. */
+export function liveSessionKeys(agents: readonly Pick<AgentVM, "sessionId" | "transcriptPath">[]): Set<string> {
+    const keys = new Set<string>();
+    for (const a of agents) {
+        if (a.sessionId) {
+            keys.add(a.sessionId.toLowerCase());
+        }
+        if (a.transcriptPath) {
+            keys.add(normPath(a.transcriptPath));
+        }
+    }
+    return keys;
 }
 
 /** The initiatives a chat can refer to: those not archived, the ones of the chat's project first (`projectName`, the
@@ -326,7 +372,7 @@ export function refMatches(query: string, items: readonly RefItem[]): RefItem[] 
         if (it.id.toLowerCase().startsWith(q)) {
             return true;
         }
-        return holdsWords(`${it.label} ${it.detail}`, q) || holdsCompact(it.label, q);
+        return holdsWords(`${it.label} ${it.detail} ${it.search ?? ""}`, q) || holdsCompact(it.label, q);
     };
     return items
         .filter(hit)

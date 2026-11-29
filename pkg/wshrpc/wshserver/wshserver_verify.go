@@ -183,8 +183,9 @@ func (ws *WshServer) VerifySkipCommand(ctx context.Context, data wshrpc.CommandV
 }
 
 // VerifyGateCommand says whether a merge into the default branch wants an ask. The arc mod decides a Bash command is a
-// merge and only then calls this, so it is judged as one (data.Command is the mod's evidence, not read here); the
-// answer comes from the branch and the default branch State read in the checkout, and the verdict.
+// merge, and which kind (data.Kind, data.Refs), and only then calls this, so it is judged as one (data.Command is the
+// mod's evidence, not read here); the answer comes from the branch and the default branch State read in the checkout,
+// and the verdict.
 func (ws *WshServer) VerifyGateCommand(ctx context.Context, data wshrpc.CommandVerifyGateData) (*wshrpc.VerifyGateData, error) {
 	store, err := currentVerifyStore()
 	if err != nil {
@@ -194,6 +195,10 @@ func (ws *WshServer) VerifyGateCommand(ctx context.Context, data wshrpc.CommandV
 	if err != nil {
 		return nil, err
 	}
-	ask, reason := verifyruns.Gate(st, st.Branch, st.DefaultBranch, true)
+	kind := data.Kind
+	if kind == "" {
+		kind = verifyruns.MergeLocal
+	}
+	ask, reason := verifyruns.Gate(st, st.Branch, st.DefaultBranch, kind, data.Refs)
 	return &wshrpc.VerifyGateData{Ask: ask, Reason: reason}, nil
 }

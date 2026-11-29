@@ -87,10 +87,14 @@ type CommandVerifySkipData struct {
 	Undo     bool   `json:"undo,omitempty"`
 }
 
+// CommandVerifyGateData is the gate's question. Kind is what the command does, a verifyruns Merge kind (empty reads as
+// a `git merge`, which is all the mod sent before the others); Refs are the refs a `git pull` names.
 type CommandVerifyGateData struct {
-	BlockId string `json:"blockid"`
-	Cwd     string `json:"cwd"`
-	Command string `json:"command"`
+	BlockId string   `json:"blockid"`
+	Cwd     string   `json:"cwd"`
+	Command string   `json:"command"`
+	Kind    string   `json:"kind,omitempty"`
+	Refs    []string `json:"refs,omitempty"`
 }
 
 // VerifyGateData answers the merge gate: Ask is true when the person should be asked, and Reason is the sentence.

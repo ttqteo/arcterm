@@ -102,8 +102,9 @@ Chunks are always referenced by exact label, never index.
   chunk is done, deferred or skipped, or its date moves on (`wsh effort chunk due`). Nothing runs at the
   date; the person picks it up.
 - **Propose, don't add, what nobody asked for.** Chunks you add on your own (scope you found, a split you
-  suggest, a whole plan for an idea) go in with `--proposed`. The person accepts or drops them on your rail; a
-  proposed chunk is not progress and `advance` never starts it. Once you have proposed a plan, stop and say so.
+  suggest, a whole plan for an idea) go in with `--proposed` and a `--priority` (below). The person accepts or drops
+  them on your rail; a proposed chunk is not progress and `advance` never starts it. Once you have proposed a plan,
+  stop and say so.
 - **A chunk not yet done goes stale when the code moves under it.** Each chunk keeps the commit its text was written
   at (set on `chunk add`, `chunk rename` and `chunk recheck`; a chunk older than that gets the commit HEAD was at
   when it was added). `wsh effort show` prints it beside every open chunk with how many commits ago that was, and
@@ -135,7 +136,11 @@ last bullet below):
 - **Your own work:** progress notes and status on the chunk you hold, claiming it, ticking it done, as above.
 - **What the person asked for** ("bỏ vào initiative đi", "add that as a chunk", or a yes to a chunk you offered):
   `chunk add` with no `--proposed`, since they decided.
-- **A chunk nobody asked for** (scope you found, a split you suggest, the next step you see): `chunk add --proposed`.
+- **A chunk nobody asked for** (scope you found, a split you suggest, the next step you see): `chunk add --proposed
+  --priority <level>`. The level is its severity, which the person reads on the Plan to review row before deciding:
+  critical for a guard that does nothing, data loss or a crash, high for a wrong result the person sees, medium for
+  most defects, low for polish, information for a note to keep. `effort create --proposed` takes no level: set each
+  with `chunk priority` after.
   It waits on the initiative (the agent header's popover, the Brief) for the person to accept or drop. A yes in the
   conversation is the accept: `wsh effort chunk status <effort> "<chunk>" pending`.
 - **A note on a chunk you do not hold:** `chunk note`, saying in the note what it comes from.

@@ -1546,7 +1546,8 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             return;
         }
         setArmed(null);
-        if (e.key === "Enter" && e.ctrlKey) {
+        // Mod+Enter, as the Notes list's Edit: Command on a Mac, where Control still works too
+        if (e.key === "Enter" && (e.ctrlKey || (isMacOS() && e.metaKey))) {
             e.preventDefault();
             // a held key would add a new note once per repeat
             if (!e.repeat) {

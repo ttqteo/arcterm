@@ -50,3 +50,9 @@ func ReadArgv(pid int) []string {
 	}
 	return argv
 }
+
+// taskArgv is a tool command's argv, read again from the kernel: the command line readCmdline joined cannot be split
+// back, and the shell's -c script, where claude code puts `eval '<command>'`, holds spaces.
+func taskArgv(pid int, _ string) []string {
+	return ReadArgv(pid)
+}
