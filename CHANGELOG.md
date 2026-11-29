@@ -84,6 +84,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent's Overview and Changes no longer wait minutes on a checkout full of untracked files: the list shows at once,
+  and the untracked files past the first 2,000 (or two seconds of reading) say "uncounted" instead of +0.
+- An Antigravity (agy) conversation in History shows the title agy gave it on the next refresh, instead of the first
+  request until its next turn or an arcterm restart.
 - The agent of a finished run now goes to sleep once it has sat idle like any other agent, instead of keeping its RAM
   until you close its tab: a dozen finished quick runs held about 8 GB and made Arc pause the runs still going.
 - The route picker lists Codex with a "default" row when `~/.codex/config.toml` names no model, so a Codex worker or
