@@ -134,6 +134,21 @@ describe("loading", () => {
         expect(globalStore.get(councilAtom("a2"))).toBeNull();
     });
 
+    it("answers loads of one project that come while its read is under way with that one read", async () => {
+        let answer!: (v: Council[]) => void;
+        list.mockReturnValueOnce(new Promise<Council[]>((r) => (answer = r)));
+        const first = loadCouncils("/p/join");
+        const second = loadCouncils("/p/join");
+        answer([council("j1", "/p/join")]);
+        await Promise.all([first, second]);
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(globalStore.get(councilListAtom("/p/join"))?.map((c) => c.id)).toEqual(["j1"]);
+        // once it has landed, a load reads again
+        list.mockResolvedValueOnce([council("j1", "/p/join"), council("j2", "/p/join")]);
+        await loadCouncils("/p/join");
+        expect(list).toHaveBeenCalledTimes(2);
+    });
+
     it("keeps two spellings of one project in one list atom", async () => {
         list.mockResolvedValue([council("b1", "D:\\code\\b")]);
         await loadCouncils("D:\\code\\b");

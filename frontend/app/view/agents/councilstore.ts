@@ -86,7 +86,7 @@ function supersedeListReads(): string[] {
     const read: string[] = [];
     for (const [key, project] of knownProjects) {
         if (globalStore.get(councilListAtom(project)) == null || staleLists.has(key)) {
-            void loadCouncils(project);
+            void readCouncils(project);
         } else {
             listSeq.set(key, (listSeq.get(key) ?? 0) + 1);
             read.push(project);
@@ -119,7 +119,7 @@ async function reloadChanged(data: CouncilChangedData): Promise<void> {
                     globalStore.get(councilListAtom(project))?.some((c) => c.id === id)
                 ) {
                     staleLists.add(councilProjectKey(project));
-                    void loadCouncils(project);
+                    void readCouncils(project);
                 }
             }
         }
@@ -162,9 +162,24 @@ export async function loadCouncil(id: string): Promise<void> {
     }
 }
 
-/** Reads a project's councils into its list atom (and each one into its own, so a row and its view agree). A failure
- *  leaves the list as it was and logs. */
-export async function loadCouncils(project: string): Promise<void> {
+// the list read under way per project, which a later caller joins instead of reading the list again: views mounting
+// together at launch read the same 1.5 MB list four times. A read a council's change starts (supersedeListReads,
+// reloadChanged) never joins one, so a change is not answered by a read that began before it.
+const listReads = new Map<string, { seq: number; promise: Promise<void> }>();
+
+/** Reads a project's councils into its list atom (and each one into its own, so a row and its view agree), or joins the
+ *  read of them already under way. A failure leaves the list as it was and logs. */
+export function loadCouncils(project: string): Promise<void> {
+    const key = councilProjectKey(project);
+    const cur = listReads.get(key);
+    if (cur != null && listSeq.get(key) === cur.seq) {
+        return cur.promise;
+    }
+    return readCouncils(project);
+}
+
+// a fresh read of the project's councils, which a later read or a change supersedes
+function readCouncils(project: string): Promise<void> {
     const key = councilProjectKey(project);
     if (!knownProjects.has(key)) {
         knownProjects.set(key, project);
@@ -172,20 +187,28 @@ export async function loadCouncils(project: string): Promise<void> {
     subscribeCouncilChanged();
     const seq = (listSeq.get(key) ?? 0) + 1;
     listSeq.set(key, seq);
-    try {
-        const councils = (await RpcApi.CouncilListCommand(TabRpcClient, { project })) ?? [];
-        if (listSeq.get(key) === seq) {
-            staleLists.delete(key);
-            globalStore.set(councilListAtom(project), councils);
-            for (const c of councils) {
-                if (knownCouncils.has(c.id)) {
-                    globalStore.set(councilAtom(c.id), c);
+    const promise = (async () => {
+        try {
+            const councils = (await RpcApi.CouncilListCommand(TabRpcClient, { project })) ?? [];
+            if (listSeq.get(key) === seq) {
+                staleLists.delete(key);
+                globalStore.set(councilListAtom(project), councils);
+                for (const c of councils) {
+                    if (knownCouncils.has(c.id)) {
+                        globalStore.set(councilAtom(c.id), c);
+                    }
                 }
             }
+        } catch (err) {
+            console.error(`loading the councils of ${project || "every project"} failed`, err);
+        } finally {
+            if (listReads.get(key)?.seq === seq) {
+                listReads.delete(key);
+            }
         }
-    } catch (err) {
-        console.error(`loading the councils of ${project || "every project"} failed`, err);
-    }
+    })();
+    listReads.set(key, { seq, promise });
+    return promise;
 }
 
 // drops a removed council from every atom that holds it, and closes it if it is open; a load of it still in flight is

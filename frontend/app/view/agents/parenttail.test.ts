@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { parentTailAfter, parentTailAsk, type ParentTail } from "./parenttail";
+import { keepParentTail, PARENT_TAIL_KEEP_MS, parentTailAfter, parentTailAsk, type ParentTail } from "./parenttail";
 
 const answer = (over: Partial<CommandGetAgentTranscriptRtnData>): CommandGetAgentTranscriptRtnData => ({
     lines: [],
@@ -63,5 +63,19 @@ describe("parentTailAfter", () => {
         const held: ParentTail = { path: "/t.jsonl", win: { lines: ["a"], start: 0, total: 1, end: 2 } };
         const asked = parentTailAsk("/t.jsonl", held, 3);
         expect(parentTailAfter(held, asked, answer({ lines: [], end: 0, reset: true }), 3)).toBe("reread");
+    });
+});
+
+describe("keepParentTail", () => {
+    const now = 1_000_000_000;
+    it("keeps the window of an agent active within the keep time", () => {
+        expect(keepParentTail(now - 1000, now, false)).toBe(true);
+    });
+    it("drops the window of a quiet agent, or one never active", () => {
+        expect(keepParentTail(now - PARENT_TAIL_KEEP_MS - 1, now, false)).toBe(false);
+        expect(keepParentTail(undefined, now, false)).toBe(false);
+    });
+    it("keeps the window while a subagent or background task runs, however quiet", () => {
+        expect(keepParentTail(undefined, now, true)).toBe(true);
     });
 });

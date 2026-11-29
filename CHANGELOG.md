@@ -41,6 +41,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm's window takes less memory from launch: it no longer reads every project's runs whole to find the few an
+  agent started, reads a project's councils once however many views ask, and keeps an agent's recent conversation for
+  its subagents and background tasks only while it is active.
 - The Claude account under the Chat box sits right beside the model again, instead of floating in the middle of the
   line.
 - An agent's row in the Agent sidebar no longer counts the RAM of the background tasks listed under it, which show

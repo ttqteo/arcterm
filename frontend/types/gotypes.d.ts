@@ -1912,6 +1912,8 @@ declare global {
     // wshrpc.CommandGetChannelRunsData
     type CommandGetChannelRunsData = {
         channelid: string;
+        originonly?: boolean;
+        goalmax?: number;
     };
 
     // wshrpc.CommandGetChannelRunsRtnData

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/runroute"
@@ -77,7 +78,28 @@ func (ws *WshServer) GetChannelRunsCommand(ctx context.Context, data wshrpc.Comm
 		return nil, fmt.Errorf("getting channel runs: %w", err)
 	}
 	runs, _ = withoutBrainstormSessions(runs)
-	return &wshrpc.CommandGetChannelRunsRtnData{Runs: runs}, nil
+	return &wshrpc.CommandGetChannelRunsRtnData{Runs: listedRuns(runs, data.OriginOnly, data.GoalMax)}, nil
+}
+
+// listedRuns is runs as a list asks for them: only the ones a session started when originOnly, each goal cut to goalMax
+// runes when goalMax > 0. A cut run is a copy, so the store's own is never changed.
+func listedRuns(runs []*waveobj.Run, originOnly bool, goalMax int) []*waveobj.Run {
+	if !originOnly && goalMax <= 0 {
+		return runs
+	}
+	out := make([]*waveobj.Run, 0, len(runs))
+	for _, r := range runs {
+		if r == nil || (originOnly && r.OriginTabId == "") {
+			continue
+		}
+		if goalMax > 0 && utf8.RuneCountInString(r.Goal) > goalMax {
+			cp := *r
+			cp.Goal = string([]rune(r.Goal)[:goalMax])
+			r = &cp
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 func (ws *WshServer) GetChannelRunChangesCommand(ctx context.Context, data wshrpc.CommandGetChannelRunChangesData) (*wshrpc.CommandGetChannelRunChangesRtnData, error) {

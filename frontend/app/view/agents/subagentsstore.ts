@@ -15,12 +15,18 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { bgTaskStopNote } from "./agentrailsections";
+import { lastActivityByIdAtom } from "./livetranscriptatoms";
 import { outputTail } from "./monitortasks";
-import { parentTailAfter, parentTailAsk, type ParentTail } from "./parenttail";
+import { keepParentTail, parentTailAfter, parentTailAsk, type ParentTail } from "./parenttail";
 import { extractCompactions, type RailCompaction } from "./railcompaction";
 import { withDismissed, type SubagentVM } from "./session-models/sessionviewmodel";
 import { correlateSubagents } from "./subagentcorrelate";
-import { extractBackgroundTasks, extractSubagentSpawns, type BackgroundTask } from "./transcriptprojection";
+import {
+    extractBackgroundTasks,
+    extractSubagentSpawns,
+    runningBackgroundTasks,
+    type BackgroundTask,
+} from "./transcriptprojection";
 
 export interface FocusSubagent {
     parentId: string;
@@ -177,20 +183,20 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
         if (loadSeq.get(id) !== seq) {
             return;
         }
-        parentTails.set(id, tr.tail);
         // now on every read, so a Monitor past its timeout reads stopped at the next poll
-        setIn(
-            backgroundTasksByIdAtom,
-            id,
-            extractBackgroundTasks(tr.lines ?? [], { now: Date.now(), tasksDir: tr.tasksdir })
-        );
+        const tasks = extractBackgroundTasks(tr.lines ?? [], { now: Date.now(), tasksDir: tr.tasksdir });
+        setIn(backgroundTasksByIdAtom, id, tasks);
         setIn(compactionsByIdAtom, id, extractCompactions(tr.lines ?? []));
         const files = subs.subagents ?? [];
-        if (files.length === 0) {
-            setIn(subagentsByIdAtom, id, null);
-            return;
+        const children = files.length === 0 ? [] : correlateSubagents(extractSubagentSpawns(tr.lines ?? []), files);
+        setIn(subagentsByIdAtom, id, children.length === 0 ? null : children);
+        // the window stays only for an agent that will be read again soon; a quiet one reads its tail afresh
+        const busy = runningBackgroundTasks(tasks).length > 0 || children.some((s) => s.state === "working");
+        if (keepParentTail(globalStore.get(lastActivityByIdAtom)[id], Date.now(), busy)) {
+            parentTails.set(id, tr.tail);
+        } else {
+            parentTails.delete(id);
         }
-        setIn(subagentsByIdAtom, id, correlateSubagents(extractSubagentSpawns(tr.lines ?? []), files));
     } catch {
         parentTails.delete(id); // a failed read starts again from the tail
         if (loadSeq.get(id) === seq) {
