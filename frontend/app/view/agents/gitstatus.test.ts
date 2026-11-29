@@ -50,6 +50,13 @@ describe("parseGitChanges", () => {
         expect(r.files[0]).toMatchObject({ status: "?", adds: 0, note: "bin" });
     });
 
+    // gitinfo's row for an untracked file past its count cap or time budget: "?" adds, never read
+    it("notes an untracked file whose lines were not counted, adding nothing to the totals", () => {
+        const r = parseGitChanges(`?? a.txt${NUL}?? b.txt${NUL}`, "2\t0\ta.txt\n?\t0\tb.txt\n");
+        expect(r.files[1]).toEqual({ path: "b.txt", status: "?", adds: 0, dels: 0, note: "uncounted" });
+        expect(r.adds).toBe(2);
+    });
+
     // -uall still collapses an untracked directory holding its own .git; gitinfo writes no row for it
     it("notes an untracked directory as a nested repository", () => {
         const r = parseGitChanges(`?? vendor/tool/${NUL}`, "");

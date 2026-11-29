@@ -559,6 +559,65 @@ func TestUntrackedAdds(t *testing.T) {
 	}
 }
 
+// untrackedRows splits a numstat blob's untracked rows into the counted ones and the ones marked unknown ("?").
+func untrackedRows(t *testing.T, numstat string) (counted, unknown int) {
+	t.Helper()
+	for _, row := range strings.Split(strings.TrimSpace(numstat), "\n") {
+		cols := strings.SplitN(row, "\t", 3)
+		if len(cols) != 3 || !strings.HasPrefix(cols[2], "u") {
+			continue
+		}
+		if cols[0] == untrackedUnknown {
+			unknown++
+		} else {
+			counted++
+		}
+	}
+	return counted, unknown
+}
+
+// A checkout with more untracked files than the count cap lists every one of them, but reads only the first
+// maxUntrackedCounted: the rest come back marked unknown, so the list does not wait on reading 20,001 files.
+func TestGetChangesBoundsUntrackedCounts(t *testing.T) {
+	dir := initRepo(t)
+	writeFile(t, dir, "base.txt", "base\n")
+	commitAll(t, dir)
+	extra := 25
+	for i := 0; i < maxUntrackedCounted+extra; i++ {
+		writeFile(t, dir, "u"+strconv.Itoa(i)+".txt", "a\nb\n")
+	}
+	head := strings.TrimSpace(gitOutT(t, dir, "rev-parse", "HEAD"))
+	for _, ref := range []string{"", head} {
+		ch, err := GetChanges(context.Background(), dir, ref)
+		if err != nil {
+			t.Fatalf("ref %q: %v", ref, err)
+		}
+		counted, unknown := untrackedRows(t, ch.Numstat)
+		if counted != maxUntrackedCounted || unknown != extra {
+			t.Fatalf("ref %q: counted %d unknown %d, want %d and %d", ref, counted, unknown, maxUntrackedCounted, extra)
+		}
+		if n := strings.Count(ch.StatusZ, "?? u"); n != maxUntrackedCounted+extra {
+			t.Fatalf("ref %q: %d untracked listed, want all %d", ref, n, maxUntrackedCounted+extra)
+		}
+	}
+}
+
+// Once its time is up, counting stops: every untracked file still gets a row, marked unknown rather than +0.
+func TestUntrackedNumstatStopsWhenTimeIsUp(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "u1.txt", "a\n")
+	writeFile(t, dir, "u2.txt", "a\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got := untrackedNumstat(ctx, dir, "?? u1.txt\x00?? u2.txt\x00")
+	if want := "?\t0\tu1.txt\n?\t0\tu2.txt\n"; got != want {
+		t.Fatalf("numstat = %q, want %q", got, want)
+	}
+	if got := untrackedNumstat(context.Background(), dir, "?? u1.txt\x00"); got != "1\t0\tu1.txt\n" {
+		t.Fatalf("numstat with time left = %q", got)
+	}
+}
+
 func TestGetChangesExpandsUntrackedDir(t *testing.T) {
 	dir := initRepo(t)
 	writeFile(t, dir, "base.txt", "base\n")

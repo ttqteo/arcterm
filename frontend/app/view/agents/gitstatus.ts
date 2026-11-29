@@ -9,7 +9,8 @@
 //   bin   — git counts no lines in a binary file (numstat "-")
 //   repo  — an untracked directory porcelain collapses even under -uall: a nested git repository
 //   dirty — a tracked path with no numstat row: a submodule whose own working tree changed
-export type ChangeNote = "bin" | "repo" | "dirty";
+//   uncounted — an untracked file gitinfo listed but did not read (numstat "?"), past its file cap or time budget
+export type ChangeNote = "bin" | "repo" | "dirty" | "uncounted";
 
 export interface GitChange {
     path: string;
@@ -24,6 +25,7 @@ export const CHANGE_NOTE_TITLE: Record<ChangeNote, string> = {
     bin: "Binary file: git counts no lines",
     repo: "A nested git repository: its own changes are not counted here",
     dirty: "A submodule with uncommitted changes inside it",
+    uncounted: "Too many untracked files to count them all: this one's lines were not counted",
 };
 
 export interface GitChanges {
@@ -64,8 +66,10 @@ export function numstatPath(raw: string): string {
     return arrow === -1 ? expanded : expanded.slice(arrow + " => ".length);
 }
 
-function parseNumstat(numstat: string): Map<string, { adds: number; dels: number; binary: boolean }> {
-    const m = new Map<string, { adds: number; dels: number; binary: boolean }>();
+function parseNumstat(
+    numstat: string
+): Map<string, { adds: number; dels: number; binary: boolean; uncounted: boolean }> {
+    const m = new Map<string, { adds: number; dels: number; binary: boolean; uncounted: boolean }>();
     for (const line of numstat.split("\n")) {
         if (!line.trim()) {
             continue;
@@ -81,6 +85,7 @@ function parseNumstat(numstat: string): Map<string, { adds: number; dels: number
             adds: a === "-" ? 0 : parseInt(a, 10) || 0,
             dels: d === "-" ? 0 : parseInt(d, 10) || 0,
             binary: a === "-" || d === "-",
+            uncounted: a === "?",
         });
     }
     return m;
@@ -101,6 +106,8 @@ export function parseGitChanges(statusZ: string, numstat: string): GitChanges {
             change.note = "repo";
         } else if (n?.binary) {
             change.note = "bin";
+        } else if (n?.uncounted) {
+            change.note = "uncounted";
         } else if (n == null && status !== "?") {
             change.note = "dirty";
         }
