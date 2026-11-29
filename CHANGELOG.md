@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In a narrow Chat, such as with a board open beside it, the judge's marks and a brainstorm card's decided list put a
+  label over its text instead of beside it, and a card's counts drop to a second line, so text no longer runs one word
+  a line.
 - On a machine short of memory, such as an 8 GB Mac, starting arcterm no longer pushes about 1 GB into swap:
   reading your past sessions and usage now runs as many files at once as the free memory holds, not eight.
 - On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
