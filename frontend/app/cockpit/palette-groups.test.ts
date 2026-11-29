@@ -60,6 +60,14 @@ describe("assembleAllGroups", () => {
         ...over,
     });
 
+    it("leads with the answer to a sum, above the launch block and above names", () => {
+        const calc = [item("calc", "calc", "")];
+        const asSum = assembleAllGroups(input({ query: "216+50", calc, launch, asGoalItem }));
+        expect(asSum.map((g) => g.key)).toEqual(["calc", "launch"]);
+        const withName = assembleAllGroups(input({ query: "radar", calc, ranked: [radar], launch, asGoalItem }));
+        expect(withName.map((g) => g.key)).toEqual(["calc", "surface", "as-goal"]);
+    });
+
     it("shows Recent then Go to on an empty query, without repeating a recent surface", () => {
         const groups = assembleAllGroups(input({ recent: [radar], goto: [cockpit, radar] }));
         expect(groups.map((g) => g.label)).toEqual(["Recent", "Go to"]);

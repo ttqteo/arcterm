@@ -38,9 +38,12 @@ and a picture given to a line that is not big.
   drawer turn, by the ids `wsh board shapes` lists.
 - A command block in Chat has a second button beside Run that runs it in a new terminal docked under the agent, for a
   server or watcher that would otherwise hold the agent's `!` until you stop it.
+- The search palette answers a sum: type `216+50` and its first row shows `= 266`, which Enter copies. It takes
+  `+ - * / ^`, `x` or `×` for times, a trailing `%`, brackets, `.` as the decimal point and `,` between thousands.
 
 ### Fixed
 
+- A visual in Chat no longer shows a white bar down its right edge.
 - arcterm's window takes less memory from launch: it no longer reads every project's runs whole to find the few an
   agent started, reads a project's councils once however many views ask, keeps an agent's recent conversation for
   its subagents and background tasks only while it is active, and sends a storage scan's progress as one report, not
