@@ -97,6 +97,7 @@ import { diffWrapPathAtom, ignoreWsAtom, splitAvailableAtom, splitViewAtom } fro
 import { parseDocReview } from "@/app/view/agents/docreview";
 import { focusedDocReview, openReview, stepDocReviewTab } from "@/app/view/agents/docreviewstore";
 import { doneSuggestion } from "@/app/view/agents/donesuggest";
+import { loadCommitList } from "@/app/view/agents/commitstore";
 import { filesStateAtom, reloadChanges } from "@/app/view/agents/filesstore";
 import { collapsedDirsAtom, expandToShow, listOrder, stepInList, treeModeAtom } from "@/app/view/agents/filetree";
 import { minimizeRequested, toggleFloat } from "@/app/view/agents/floatstore";
@@ -3232,6 +3233,10 @@ export function buildFilesBindings(): Binding[] {
             run: () => {
                 const cwd = globalStore.get(filesStateAtom)?.cwd ?? null;
                 void reloadChanges(cwd);
+                // the Commit tab's list is a read of its own, on its own poll; its refresh button names this key
+                if (cwd && globalStore.get(panelTabAtom) === "commit") {
+                    void loadCommitList(cwd);
+                }
                 if (!globalStore.get(compareOnAtom)) {
                     refreshHistory();
                 } else {
