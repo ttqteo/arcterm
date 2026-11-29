@@ -22,6 +22,18 @@ describe("formatCensus", () => {
         expect(lines[2]).toBe("[census] term aaaaaaaa 100x1000 lines ~1.1 MB dom");
     });
 
+    it("lists the runs each store holds", () => {
+        expect(formatCensus([], {}, 1, { origin: 769, history: 0 })[1]).toBe(
+            "[census] runs held: origin=769 history=0"
+        );
+    });
+
+    it("lists the transcript each store holds", () => {
+        expect(formatCensus([], {}, 1, {}, { "live-entries": "9/1200", "parent-lines": "3/6000" })[1]).toBe(
+            "[census] transcripts held: live-entries=9/1200 parent-lines=3/6000"
+        );
+    });
+
     it("says none for an empty cache", () => {
         expect(formatCensus([], {}, 10)[0]).toBe(
             "[census] 0 terminals (0 webgl), buffers ~0.0 MB; objects none; dom 10 nodes"

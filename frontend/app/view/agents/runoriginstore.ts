@@ -87,6 +87,11 @@ export function openRunOrigin(model: AgentsViewModel, origin: RunOrigin): void {
 // the origin is read from these copies, which never changes; a run's status is its live object's.
 const originRunsAtom = atom<Record<string, Run>>({}) as PrimitiveAtom<Record<string, Run>>;
 
+/** How many runs the origin index holds (the launch census, launchcensus.ts). */
+export function originRunCount(): number {
+    return Object.keys(globalStore.get(originRunsAtom)).length;
+}
+
 // originChannelIds is the channels a load reads. The full load asks wavesrv for the list rather than reading
 // channelsAtom: that is the boot's snapshot, and a channel made since while no header watched (its run-created event
 // heard by nobody) is not in it, so its runs never reached the index.
