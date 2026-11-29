@@ -7,9 +7,12 @@
 package agentsessions
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -25,6 +28,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/pisession"
 	"github.com/wavetermdev/waveterm/pkg/sessionarchive"
 	"github.com/wavetermdev/waveterm/pkg/util/memutil"
+	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
@@ -798,22 +802,38 @@ func assembleEvents(raw []SessionEvent, firstTs, lastTs int64, startedText, fini
 // readLines reads non-blank lines from a transcript file. A package var so tests can assert
 // scanProvider's read-count invariant (only the newest candidates' content is read). A file that is gone has no
 // lines and no error; any other read error comes back, so a scan never caches a lock or a handle limit as an
-// empty transcript.
+// empty transcript. The file is read line by line with each line's base64 image data emptied
+// (utilfn.StripBase64Data): nothing here reads an image, and a whole file held twice (its bytes, then as one string)
+// was what each parse worker carried.
 var readLines = func(path string) ([]string, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 64<<10)
 	var lines []string
-	for _, ln := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(ln) != "" {
-			lines = append(lines, ln)
+	var buf []byte
+	for {
+		chunk, rerr := r.ReadSlice('\n')
+		buf = append(buf, chunk...)
+		if rerr == bufio.ErrBufferFull {
+			continue // a line longer than the reader's buffer: keep gathering it
+		}
+		if ln := bytes.TrimSuffix(buf, []byte("\n")); len(bytes.TrimSpace(ln)) > 0 {
+			lines = append(lines, string(utilfn.StripBase64Data(ln)))
+		}
+		buf = buf[:0]
+		if rerr == io.EOF {
+			return lines, nil
+		}
+		if rerr != nil {
+			return lines, rerr
 		}
 	}
-	return lines, nil
 }
 
 // transcriptLines is readLines for a one-off read that caches nothing, where a read error reads as no lines.
