@@ -75,7 +75,7 @@ export function PaletteNoteEditor(props: NoteEditorProps) {
             <div className="flex shrink-0 flex-col gap-1 border-t border-border px-4 py-[9px]">
                 <div className="flex items-center gap-3">
                     <span className="w-[76px] shrink-0 font-mono text-[11px] text-accent-soft">
-                        {formatChordString("Ctrl:Enter")}
+                        {formatChordString("Mod:Enter")}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
                         {title === "" ? "Saves the note" : `Saves “${title}”`}
