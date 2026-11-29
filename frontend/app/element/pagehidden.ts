@@ -1,0 +1,85 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Motion while the window is hidden. arcterm keeps the Mac awake while agents run, so with the display asleep (or the
+// window covered) the page is hidden but rows, replies and judge cards keep arriving. WKWebView stops animation frames
+// for a hidden page, so a spring or fade that starts then stands still part-way, and on wake WebKit can keep showing
+// that half-drawn layer (a judge card at half opacity over the reply it belongs under). Two guards:
+//   - while the page is hidden, every motion animation is instant (MotionGlobalConfig.instantAnimations) and a caller
+//     that animates by hand asks pageHidden() first and draws its end state instead;
+//   - on hiding and again on showing, every animation still running is taken to its end: the imperative runs callers
+//     register with trackRun (whose own `finished` handlers then clear their temporary styles), and the page's Web
+//     Animations (motion's accelerated opacity and transform, CSS transitions). An endless one (a spinner) is left alone.
+
+import { MotionGlobalConfig } from "motion/react";
+
+/** the part of a motion run this needs: take it to its end, and know when it is over */
+export type TrackedRun = { complete: () => void; finished: Promise<unknown> };
+
+const runs = new Set<TrackedRun>();
+
+/** whether the page is hidden now (display asleep, window minimised or covered) */
+export function pageHidden(doc: Pick<Document, "visibilityState"> | undefined = globalThis.document): boolean {
+    return doc?.visibilityState === "hidden";
+}
+
+/** Registers an imperative run (motion's `animate`) so a hide or a show takes it to its end. Returns the run. */
+export function trackRun<T extends TrackedRun>(run: T): T {
+    runs.add(run);
+    const drop = () => runs.delete(run);
+    run.finished.then(drop, drop);
+    return run;
+}
+
+/** Takes every tracked run and every finite Web Animation on the page to its end. */
+export function finishRunning(doc: Pick<Document, "getAnimations"> | undefined = globalThis.document): void {
+    for (const run of [...runs]) {
+        runs.delete(run);
+        try {
+            run.complete();
+        } catch {
+            // a run already stopped has nothing left to finish
+        }
+    }
+    let anims: Animation[] = [];
+    try {
+        anims = doc?.getAnimations?.() ?? [];
+    } catch {
+        return;
+    }
+    for (const a of anims) {
+        const timing = a.effect?.getComputedTiming?.();
+        if (timing == null || timing.endTime === Infinity || a.playState === "finished" || a.playState === "idle") {
+            continue;
+        }
+        try {
+            a.finish();
+        } catch {
+            // finish() throws on an endless or a detached animation: leave it as it is
+        }
+    }
+}
+
+let installed = false;
+
+/** Installs the guards once, for the window's whole life. */
+export function installHiddenMotion(doc: Document = document): void {
+    if (installed) {
+        return;
+    }
+    installed = true;
+    const apply = () => {
+        const hidden = pageHidden(doc);
+        MotionGlobalConfig.instantAnimations = hidden;
+        finishRunning(doc);
+    };
+    MotionGlobalConfig.instantAnimations = pageHidden(doc);
+    doc.addEventListener("visibilitychange", apply);
+}
+
+/** test-only: forget the tracked runs and the install */
+export function resetHiddenMotionForTest(): void {
+    runs.clear();
+    installed = false;
+    MotionGlobalConfig.instantAnimations = false;
+}
