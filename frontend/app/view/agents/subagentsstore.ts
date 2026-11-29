@@ -114,6 +114,15 @@ const loadSeq = new Map<string, number>();
 // each parent's transcript window: the first refresh reads the tail, later ones only what was written after it
 const parentTails = new Map<string, ParentTail>();
 
+/** How many parents hold a transcript window here, and the lines they hold (the launch census, launchcensus.ts). */
+export function parentTailCounts(): { parents: number; lines: number } {
+    let lines = 0;
+    for (const t of parentTails.values()) {
+        lines += t.win.lines.length;
+    }
+    return { parents: parentTails.size, lines };
+}
+
 // the parent's window of its last PARENT_TAIL_LINES lines, and its tasks dir, grown from the held window when there is
 // one; the caller keeps it only while its load is still the current one, so a dropped parent holds nothing
 async function readParentTail(
