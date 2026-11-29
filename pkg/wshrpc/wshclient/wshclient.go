@@ -495,6 +495,18 @@ func ClaudeMemoryDeleteCommand(w *wshutil.WshRpc, data wshrpc.CommandClaudeMemor
 	return resp, err
 }
 
+// command "cleanslateget", wshserver.CleanSlateGetCommand
+func CleanSlateGetCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CleanSlateData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CleanSlateData](w, "cleanslateget", nil, opts)
+	return resp, err
+}
+
+// command "cleanslatestop", wshserver.CleanSlateStopCommand
+func CleanSlateStopCommand(w *wshutil.WshRpc, data wshrpc.CommandCleanSlateStopData, opts *wshrpc.RpcOpts) (*wshrpc.CleanSlateData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CleanSlateData](w, "cleanslatestop", data, opts)
+	return resp, err
+}
+
 // command "cleanstorage", wshserver.CleanStorageCommand
 func CleanStorageCommand(w *wshutil.WshRpc, data wshrpc.CommandCleanStorageData, opts *wshrpc.RpcOpts) (*storage.StorageCleanResult, error) {
 	resp, err := sendRpcRequestCallHelper[*storage.StorageCleanResult](w, "cleanstorage", data, opts)

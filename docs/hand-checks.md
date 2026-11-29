@@ -49,6 +49,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   the warning colour. Open the popover: a "Held" strip with Release in place of Pause 1h / 4h; Run now on the row
   starts it. Release: the strip goes back to Pause (it swaps at once, like Pause/Resume) and queued jobs start. Restart
   arcterm while held: still held. Not watched live; the chip and strip swaps are untraced.
+- [ ] (arcterm) **Clean Slate stop.** After a build, with one quick run working, one Claude agent working, one asking
+  a two-question ask and one idle: run `wsh cleanslate stop` from a fifth agent's terminal. The run reads Paused ·
+  until you resume; the working agent's turn ends with an interrupt before it sleeps; the asking agent sleeps with its
+  card kept (answer it, Wake: the answer arrives); the idle one sleeps; the fifth stays awake and is listed under Left
+  running. The Jobs chip reads "held". Leave a file uncommitted in one agent's tree: the report lists that checkout
+  with its branch and file count. `wsh cleanslate show` prints the same report after a restart. Not run live; tests
+  script every side effect.
 - [ ] (arcterm) **Close several runs at once.** Start two quick runs from one agent (`wsh runs start`) and let them
   finish. In the Agent tree, Ctrl+click both runs' agent rows and a plain agent, right-click: "Close 2 runs and 1 agent"
   closes at once, the rows leave the tree with their usual exit (no snap, no gap left behind), a "Closed 2 runs and 1
