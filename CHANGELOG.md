@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 - Chat's `@` list names agents and runs as their sidebar rows do: an agent on a quick run is found by its row's
   name (before, only by the prompt it was given), an orchestrator run by its plan's title, a paired agent's judges are
   no longer listed, and a live agent's conversation is no longer listed a second time beside the agent.
+- The Servers on this machine panel opens over Jarvis in the bottom-right corner; before, Jarvis showed through on
+  top of the panel's last row.
 
 ## 1.13.0 — 2026-11-29
 
