@@ -37,18 +37,22 @@ func agyTranscriptPath(brainRoot, id string) string {
 }
 
 // agyIDOf names the conversation a transcript path belongs to: the brain child directory three levels above the
-// file. ok is false for a transcript_full.jsonl that sits anywhere else.
-func agyIDOf(path string) (id, brainRoot string, ok bool) {
+// file, and the brain folder that holds it. With a root (a scan's), that folder must be it: a transcript nested
+// deeper is no conversation of its own. ok is false for a transcript_full.jsonl that sits anywhere else.
+func agyIDOf(root, path string) (id, brain string, ok bool) {
 	logs := filepath.Dir(path)
 	gen := filepath.Dir(logs)
 	conv := filepath.Dir(gen)
 	if filepath.Base(path) != agyTranscriptName || filepath.Base(logs) != "logs" || filepath.Base(gen) != ".system_generated" {
 		return "", "", false
 	}
+	if brain = filepath.Dir(conv); root != "" && brain != filepath.Clean(root) {
+		return "", "", false
+	}
 	if id = filepath.Base(conv); id == "" || id == "." || id == string(filepath.Separator) {
 		return "", "", false
 	}
-	return id, filepath.Dir(conv), true
+	return id, brain, true
 }
 
 // agySummary is the part of a conversation_summaries row the history list shows.
@@ -196,7 +200,7 @@ func agyProvider(root string) provider {
 		root:    root,
 		matches: func(name string) bool { return name == agyTranscriptName },
 		fused: func(path, _ string, lines []string) (*SessionInfo, sessionEvents) {
-			id, brain, ok := agyIDOf(path)
+			id, brain, ok := agyIDOf(root, path)
 			if !ok {
 				return nil, sessionEvents{}
 			}

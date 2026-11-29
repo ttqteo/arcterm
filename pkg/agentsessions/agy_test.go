@@ -319,3 +319,15 @@ func TestLastAnswerAgySkipsAToolOnlyResponse(t *testing.T) {
 		t.Fatalf("no answer yet gave %q, %d", text, ts)
 	}
 }
+
+// a transcript nested deeper than brain/<id>/ (a copied conversation inside another's folder) is no conversation of
+// its own: it used to be listed under its parent folder's name, with the summaries looked up beside the wrong folder
+func TestAgyProviderSkipsATranscriptNotDirectlyUnderBrain(t *testing.T) {
+	brain := filepath.Join(t.TempDir(), "brain")
+	writeAgyConversation(t, brain, agyConvA, []string{agyUserInput(0, "2026-10-08T01:00:00Z", "the real one")})
+	writeAgyConversation(t, filepath.Join(brain, agyConvA, "copies"), agyConvB, []string{agyUserInput(0, "2026-10-08T02:00:00Z", "nested")})
+	got := scanAgy(t, brain)
+	if len(got) != 1 || got[0].ID != agyConvA {
+		t.Fatalf("got %+v; want only %s", got, agyConvA)
+	}
+}
