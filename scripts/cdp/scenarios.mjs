@@ -73100,6 +73100,21 @@ const newProjectModal = {
             ok: opened && picked && empty.open && empty.createDisabled === true && empty.cancel,
             detail: JSON.stringify({ opened, picked, ...empty }),
         });
+        // Rescan runs both scans again in place: it reads Scanning… while they run and Rescan once they answer
+        const rescan = await lookEval(h, `
+            const btn = () => dialog()?.querySelector("[data-new-project-rescan]");
+            await until(() => btn() != null && !btn().disabled, 5000);
+            btn()?.click();
+            await nap(30);
+            const during = flat(btn());
+            await until(() => btn() != null && !btn().disabled, 5000);
+            return { during, after: flat(btn()), open: dialog() != null };
+        `);
+        steps.push({
+            step: "Rescan scans again without closing the modal",
+            ok: rescan.open && rescan.after === "Rescan",
+            detail: JSON.stringify(rescan),
+        });
         // the submit hint is this platform's chord: no ⌘ glyph off macOS
         const macHint = /⌘/.test(empty.createText ?? "");
         steps.push({
