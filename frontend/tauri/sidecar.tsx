@@ -6,6 +6,7 @@
 // popover's page (tray.tsx) it never boots the cockpit, the wsh client, WOS or a store: the main window owns all of
 // them, and a second copy here would cost its RAM again. Spec 2026-11-13-sidecar-design.md, section 2.
 
+import { installSidecarCensus, noteSidecarSnapshot } from "@/app/cockpit/sidecarcensus";
 import { SidecarCompact } from "@/app/cockpit/sidecarcompact";
 import { HudLabel } from "@/app/cockpit/sidecarhud";
 import { layoutFor, type FormChange, type SidecarLayout } from "@/app/cockpit/sidecarlayout";
@@ -239,6 +240,7 @@ function SidecarRoot() {
         let retry: ReturnType<typeof setInterval> | undefined;
         const unlisten = listen<SidecarSnapshot>(SIDECAR_SNAPSHOT_EVENT, (e) => {
             answered = true;
+            noteSidecarSnapshot(e.payload);
             const at = Date.now();
             setHeard({ snap: e.payload, at });
             setMachine(e.payload.machine);
@@ -358,4 +360,5 @@ if (NATIVE_MAC_FRAME) {
 }
 // the window never scrolls: P is drawn to fit it, and Q's Needs you list scrolls inside itself
 document.body.classList.add("overflow-hidden");
+installSidecarCensus();
 createRoot(document.getElementById("sidecar")!).render(<SidecarRoot />);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { formatCensus } from "./launchcensus";
+import { formatCensus, formatWiring } from "./launchcensus";
 
 describe("formatCensus", () => {
     it("sums the buffers and lists the terminals biggest first", () => {
@@ -38,5 +38,14 @@ describe("formatCensus", () => {
         expect(formatCensus([], {}, 10)[0]).toBe(
             "[census] 0 terminals (0 webgl), buffers ~0.0 MB; objects none; dom 10 nodes"
         );
+    });
+});
+
+describe("formatWiring", () => {
+    it("heads the census with its minute and counts the subscriptions and open calls", () => {
+        expect(formatWiring(13, { events: 4, handlers: 9, files: 2, openRpcs: 3, routedRpcs: 1, routes: 5 })).toEqual([
+            "[census] at 13m",
+            "[census] wiring: events 4 (handlers 9), file subjects 2, open rpcs 3, routed rpcs 1, routes 5",
+        ]);
     });
 });
