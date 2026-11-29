@@ -277,6 +277,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `r` | Review: open the focused lead's Spec review or Plan review dialog, or show the focused agent's Doc review in place of its terminal |
 | `p` | Hand the agent to the phone (remote mode), or take it back; a run's worker or a codex session cannot be handed over |
 | `Esc` | Back to where you jumped from, else to Cockpit (not while a Claude agent showing Chat works: then it stops the turn, above); exits fullscreen first; from a council, a project's Overview or a held agent, back to the terminal |
+| `Enter` / `Mod`+`Enter` | With a held agent showing: Start now. `Enter` from anywhere on the surface but a field or a button; `Mod`+`Enter` from a button too |
 | `Shift`+`Esc` | Return focus to the nav (from inside the terminal) |
 | `Ctrl`+`C` | In a terminal on Windows: copy while text is selected (the selection goes with it), else the interrupt as always. `Cmd`+`C` copies on a Mac. `Ctrl`+`Shift`+`C` copies too |
 | `←` / `→` / `Home` / `End` | Move between the panel's tabs (Overview, Files, Changes, Transcript, File; Transcript is missing while the agent shows Chat) while its tab strip has focus; the agent keys stand down there |

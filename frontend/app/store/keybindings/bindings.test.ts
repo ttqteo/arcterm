@@ -2662,6 +2662,38 @@ describe("Agent centre modes", () => {
         find("agent:leave-center").run(agentCtx);
         expect(globalStore.get(centerModeAtom)).toBe("terminal");
     });
+
+    it("starts a held agent on Enter and Mod+Enter wherever the focus sits but a field, the hidden terminal included", () => {
+        const enter = find("agent:held-start");
+        const mod = find("agent:held-start-mod");
+        expect(enter.when!(agentCtx)).toBe(false);
+        expect(mod.when!(agentCtx)).toBe(false);
+        globalStore.set(centerModeAtom, "held");
+        expect(enter.when!(agentCtx)).toBe(true);
+        expect(mod.when!(agentCtx)).toBe(true);
+        expect(enter.when!({ ...agentCtx, modalOpen: true })).toBe(false);
+        expect(enter.when!({ ...agentCtx, leader: "g" })).toBe(false);
+        // a field keeps both keys; the terminal's textarea under the pane does not
+        const focus = (el: { tagName: string; classList?: { contains: (c: string) => boolean } }) =>
+            vi.stubGlobal("document", { activeElement: el });
+        focus({ tagName: "INPUT", classList: { contains: () => false } });
+        expect(enter.when!(typing)).toBe(false);
+        expect(mod.when!(typing)).toBe(false);
+        focus({ tagName: "TEXTAREA", classList: { contains: (c) => c === "xterm-helper-textarea" } });
+        expect(enter.when!(typing)).toBe(true);
+        expect(mod.when!(typing)).toBe(true);
+        // a focused button keeps Enter as its own press; Mod+Enter still starts
+        focus({ tagName: "BUTTON", classList: { contains: () => false } });
+        expect(enter.when!(agentCtx)).toBe(false);
+        expect(mod.when!(agentCtx)).toBe(true);
+        // run presses the pane's Start now; with no button on screen the key passes
+        const click = vi.fn();
+        vi.stubGlobal("document", { querySelector: () => ({ click }) });
+        enter.run(agentCtx);
+        expect(click).toHaveBeenCalledOnce();
+        vi.stubGlobal("document", { querySelector: () => null });
+        expect(mod.run(agentCtx)).toBe(false);
+    });
 });
 
 // What Library shows is module state that outlives a test: put it back to its defaults

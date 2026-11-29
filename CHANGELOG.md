@@ -48,6 +48,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A held agent's Start now answers `Enter` and `Cmd`+`Enter`: before, the keys did nothing unless the pane itself held
+  the focus, and `Cmd`+`Enter` never.
 - A visual in Chat no longer shows a white bar down its right edge.
 - arcterm's window takes less memory from launch: it no longer reads every project's runs whole to find the few an
   agent started, reads a project's councils once however many views ask, keeps an agent's recent conversation for

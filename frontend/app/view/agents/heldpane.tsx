@@ -71,7 +71,9 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
     const [picking, setPicking] = useState(false);
     const chevronRef = useRef<HTMLButtonElement>(null);
     const rootRef = useRef<HTMLDivElement>(null);
-    // the pane takes focus when it opens, so Enter starts the agent as it does in New
+    // the pane takes focus when it opens, off the terminal under it. Enter and Mod+Enter start it from anywhere on the
+    // surface: agent:held-start(-mod) in bindings.ts press the Start now button, as the pane had no key of its own that
+    // survived the New dialog handing the focus back after it.
     useEffect(() => rootRef.current?.focus({ preventScroll: true }), []);
 
     const line = heldLine(p, now);
@@ -102,19 +104,6 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
             ref={rootRef}
             data-held-pane={p.id}
             tabIndex={-1}
-            onKeyDown={(e) => {
-                if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.metaKey &&
-                    !e.ctrlKey &&
-                    !e.altKey &&
-                    e.target === e.currentTarget
-                ) {
-                    e.preventDefault();
-                    start();
-                }
-            }}
             className="flex min-h-0 min-w-0 flex-1 flex-col outline-none"
         >
             <div className="flex h-[40px] flex-none items-center gap-[10px] border-b border-border px-[18px]">
