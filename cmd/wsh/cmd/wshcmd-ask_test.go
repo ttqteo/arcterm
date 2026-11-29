@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"testing"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -68,5 +69,16 @@ func TestParseAskQuestionsKeepsPreview(t *testing.T) {
 	}
 	if qs[0].Options[0].Preview != "mockup A" || qs[0].Options[1].Preview != "" {
 		t.Fatalf("preview not carried: %#v", qs[0].Options)
+	}
+}
+
+// a question waits for a person who is away: an hour and a half away (2026-11-29) ran past the old 30 minutes, the card
+// went and the dialog alone took a partial answer. An overnight absence must not reach the ceiling.
+func TestAskWaitOutlastsAnAwayPerson(t *testing.T) {
+	if askWaitCeiling < 24*time.Hour {
+		t.Fatalf("wsh ask --wait gives up after %s: a question must outlast a night away", askWaitCeiling)
+	}
+	if ms := int64(askWaitCeiling / time.Millisecond); ms <= 0 {
+		t.Fatalf("the ceiling must stay a positive RPC timeout in ms, got %d (0 means the 5s default)", ms)
 	}
 }

@@ -25,6 +25,12 @@ var askQuestionsJson string
 // (signal -> killed child -> ctx cancel) covers the "user gave up" case before this.
 const askWaitTimeout = 30 * time.Minute
 
+// askWaitCeiling is how long `wsh ask --wait` waits for the person. A question waits as long as they are away: past the
+// ceiling wsh gives up, the mod takes the cockpit card down and only Claude's own dialog is left, where a multi-question
+// ask can be sent with its later questions empty (2026-11-29: asked 19:51, answered 21:20, the second answer lost). The
+// caller ending (the dialog answered, the agent gone) still ends the wait at once; this only bounds a waiter nobody ends.
+const askWaitCeiling = 7 * 24 * time.Hour
+
 var askCmd = &cobra.Command{
 	Use:                   "ask",
 	Short:                 "project an AskUserQuestion into the Wave Agents panel (non-blocking)",
@@ -82,7 +88,7 @@ func askRun(cmd *cobra.Command, args []string) (rtnErr error) {
 
 	timeout := int64(5000)
 	if askWait {
-		timeout = int64(askWaitTimeout / time.Millisecond)
+		timeout = int64(askWaitCeiling / time.Millisecond)
 	}
 	rtn, err := wshclient.AskCommand(RpcClient, wshrpc.CommandAskData{ORef: oref.String(), Questions: questions, Wait: askWait, Prose: askProse}, &wshrpc.RpcOpts{Timeout: timeout})
 	if err != nil {
