@@ -24,6 +24,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **A checkout of many untracked files lists at once.** In a scratch repo add 20,001 small untracked
+  files, start an agent there and focus it: the rail's Overview and Changes fill within seconds, not minutes; on the
+  Changes list and the Diff surface the first 2,000 untracked files show +N and the rest read "uncounted" (hover says
+  why), never +0 (c1a604ee4).
 - [ ] (arcterm) **A finished quick run's agent sleeps.** Start a small quick run, let it land, and leave its tab
   closed to view: after `agents:sleepaftermin` idle its row reads asleep and its claude process is gone from Task
   Manager; Send to it wakes it in its own session (fbf6830e3).
