@@ -8,6 +8,8 @@
 // newprojectmodel.ts.
 
 import { FileIcon } from "@/app/element/fileicon";
+import { springFoldHeight } from "@/app/element/motiontokens";
+import { PaneReveal } from "@/app/element/panereveal";
 import { DialogButton } from "@/app/modals/dialogbutton";
 import { ModalShell } from "@/app/modals/modalshell";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -50,8 +52,11 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
     const [name, setName] = useState("");
     const [path, setPath] = useState("");
     const [error, setError] = useState<string | null>(null);
-    // bumped by Rescan: runs both scans again without closing the modal
+    // bumped by Rescan: runs both scans again without closing the modal, the lists staying as they are until the new
+    // answers land, so nothing blinks to Scanning… and back
     const [scanTick, setScanTick] = useState(0);
+    // a scan (the opening one or a Rescan) has not answered both halves yet
+    const [scanBusy, setScanBusy] = useState(false);
     const rowRefs = useRef(new Map<string, HTMLDivElement>());
 
     useEffect(() => {
@@ -60,13 +65,15 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         }
         let live = true;
         openGen.current++;
-        setScanned(null);
-        setScanFailed(false);
-        setOnDisk(null);
-        setCursor(0);
+        setScanBusy(true);
         diskAsked.current = false;
         RpcApi.ScanClaudeProjectsCommand(TabRpcClient)
-            .then((rtn) => live && setScanned(rtn.projects ?? []))
+            .then((rtn) => {
+                if (live) {
+                    setScanFailed(false);
+                    setScanned(rtn.projects ?? []);
+                }
+            })
             .catch(() => {
                 if (live) {
                     setScanned([]);
@@ -87,11 +94,16 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         diskAsked.current = true;
         const gen = openGen.current;
         const near = [...scanned.map((p) => p.path), ...rows.map((r) => r.path)];
+        const land = (folders: ProjectFolderData[]) => {
+            if (gen === openGen.current) {
+                setOnDisk(folders);
+                setScanBusy(false);
+            }
+        };
         RpcApi.FindProjectFoldersCommand(TabRpcClient, { near })
-            .then((rtn) => gen === openGen.current && setOnDisk(rtn.folders ?? []))
-            .catch(() => gen === openGen.current && setOnDisk([]));
+            .then((rtn) => land(rtn.folders ?? []))
+            .catch(() => land([]));
     }, [open, scanned, rows]);
-    const scanning = scanned == null || onDisk == null;
 
     const candidates = filterProjects(unregisteredProjects(scanned ?? [], rows), query, home);
     const diskRows = onDiskProjects(onDisk ?? [], scanned ?? [], rows, query, home);
@@ -107,6 +119,13 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
           )
         : "";
 
+    // a Rescan can shorten the list under the cursor: keep it on a row
+    useEffect(() => {
+        if (cursor > 0 && cursor >= options.length) {
+            setCursor(Math.max(0, options.length - 1));
+        }
+    }, [cursor, options.length]);
+
     useEffect(() => {
         if (picked) {
             rowRefs.current.get(picked.path)?.scrollIntoView({ block: "nearest" });
@@ -115,6 +134,9 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
 
     const close = () => {
         globalStore.set(model.newProjectOpenAtom, false);
+        setScanned(null);
+        setScanFailed(false);
+        setOnDisk(null);
         setMode("scan");
         setQuery("");
         setCursor(0);
@@ -211,13 +233,13 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                     <button
                                         type="button"
                                         data-new-project-rescan
-                                        disabled={scanning}
+                                        disabled={scanBusy}
                                         onClick={() => setScanTick((t) => t + 1)}
                                         title="Look for project folders again"
                                         className="flex cursor-pointer items-center gap-1 text-[11px] font-medium normal-case tracking-normal text-muted hover:text-primary disabled:cursor-default disabled:hover:text-muted"
                                     >
                                         <RotateCw size={11} aria-hidden />
-                                        {scanning ? "Scanning…" : "Rescan"}
+                                        {scanBusy ? "Scanning…" : "Rescan"}
                                     </button>
                                 </div>
                                 <div
@@ -254,39 +276,39 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                     )}
                                 </div>
                             </div>
-                            {showDisk ? (
-                                <div>
-                                    <div className={LABEL}>{typed ? "Found on disk" : "New on disk"}</div>
-                                    <div
-                                        role="listbox"
-                                        aria-label="Project folders found on disk"
-                                        className="max-h-[180px] overflow-y-auto rounded border border-edge-mid"
-                                    >
-                                        {onDisk == null ? (
-                                            <div className="px-[13px] py-3 text-[12.5px] text-muted">
-                                                Searching folders near your projects…
-                                            </div>
-                                        ) : diskRows.length === 0 ? (
-                                            <div className="px-[13px] py-3 text-[12.5px] text-muted">
-                                                No other project folder matches.
-                                            </div>
-                                        ) : (
-                                            diskRows.map((f, j) => (
-                                                <FolderRow
-                                                    key={f.path}
-                                                    name={f.name}
-                                                    path={f.path}
-                                                    meta={`${f.kind} · ${formatAgo(Date.now() - f.modts)}`}
-                                                    selected={candidates.length + j === cursor}
-                                                    rowRefs={rowRefs.current}
-                                                    onPick={() => setCursor(candidates.length + j)}
-                                                    onOpen={() => void create()}
-                                                />
-                                            ))
-                                        )}
-                                    </div>
+                            {/* lands a beat after the modal opens, so it grows in on the spring rather than pushing the
+                                footer down in one frame */}
+                            <PaneReveal open={showDisk} variants={springFoldHeight}>
+                                <div className={LABEL}>{typed ? "Found on disk" : "New on disk"}</div>
+                                <div
+                                    role="listbox"
+                                    aria-label="Project folders found on disk"
+                                    className="max-h-[180px] overflow-y-auto rounded border border-edge-mid"
+                                >
+                                    {onDisk == null ? (
+                                        <div className="px-[13px] py-3 text-[12.5px] text-muted">
+                                            Searching folders near your projects…
+                                        </div>
+                                    ) : diskRows.length === 0 ? (
+                                        <div className="px-[13px] py-3 text-[12.5px] text-muted">
+                                            No other project folder matches.
+                                        </div>
+                                    ) : (
+                                        diskRows.map((f, j) => (
+                                            <FolderRow
+                                                key={f.path}
+                                                name={f.name}
+                                                path={f.path}
+                                                meta={`${f.kind} · ${formatAgo(Date.now() - f.modts)}`}
+                                                selected={candidates.length + j === cursor}
+                                                rowRefs={rowRefs.current}
+                                                onPick={() => setCursor(candidates.length + j)}
+                                                onOpen={() => void create()}
+                                            />
+                                        ))
+                                    )}
                                 </div>
-                            ) : null}
+                            </PaneReveal>
                             {picked && pickedName !== picked.name ? (
                                 <div className="text-[12px] text-muted">
                                     A project named {picked.name} exists, so this one registers as{" "}
