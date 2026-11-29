@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SHARE_DIRS = ["node_modules", "src-tauri/target", "dist/bin"];
+export const SHARE_DIRS = ["node_modules", "src-tauri/target", "dist/bin"];
 
 function git(args, cwd) {
     const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -35,9 +35,10 @@ function isJunction(p) {
     }
 }
 
-// junction each of SHARE_DIRS in wtPath to the main checkout's copy; scripts/release-build.mjs uses it too
-export function linkShared(wtPath, main) {
-    for (const rel of SHARE_DIRS) {
+// junction each of dirs (SHARE_DIRS by default) in wtPath to the main checkout's copy; scripts/release-build.mjs uses
+// it too, with fewer
+export function linkShared(wtPath, main, dirs = SHARE_DIRS) {
+    for (const rel of dirs) {
         const wtDir = join(wtPath, rel);
         const mainDir = join(main, rel);
         if (isJunction(wtDir)) {
@@ -77,9 +78,9 @@ export function prepare(cwd) {
     console.log("then `CDP_PORT=9223 task verify:ui`.");
 }
 
-// remove the SHARE_DIRS junction links in wtPath, never a real directory
-export function unlinkShared(wtPath) {
-    for (const rel of SHARE_DIRS) {
+// remove the junction links of dirs (SHARE_DIRS by default) in wtPath, never a real directory
+export function unlinkShared(wtPath, dirs = SHARE_DIRS) {
+    for (const rel of dirs) {
         const d = join(wtPath, rel);
         if (!existsSync(d)) continue;
         if (isJunction(d)) {
