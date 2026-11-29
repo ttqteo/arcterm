@@ -41,6 +41,11 @@ and a picture given to a line that is not big.
   starts one. The Jobs chip says "held", and Release in the Jobs popover (or `wsh jobs release`) lets the queue go.
   The hold stays through a restart.
 
+### Fixed
+
+- A question an agent asks now waits for you however long you are away: after 30 minutes its card left arcterm and
+  only Claude's own dialog was left, which could send a two-question ask with the second answer missing.
+
 ## 1.13.0 — 2026-11-29
 
 ### Added

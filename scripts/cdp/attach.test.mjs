@@ -34,11 +34,19 @@ describe("pickMainTarget", () => {
         expect(pickMainTarget([side, tray, main])).toBe(main);
     });
 
-    it("keeps preferring the app's own page, then any other page, as before", () => {
-        const other = page("o", "https://example.com/");
-        expect(pickMainTarget([other, MAIN])).toBe(MAIN);
+    it("prefers the dev server on :5174, then any other local page", () => {
         const onAnotherPort = page("p", "http://localhost:5199/");
+        expect(pickMainTarget([onAnotherPort, MAIN])).toBe(MAIN);
         expect(pickMainTarget([SIDECAR, onAnotherPort])).toBe(onAnotherPort);
+        expect(pickMainTarget([page("q", "http://127.0.0.1:5180/#/x")])).toBeDefined();
+    });
+
+    it("never takes a remote page, even one whose url holds 'arc' or 'wave' (a person's own Chrome on the port)", () => {
+        const search = page("s", "http://mp.vndev/#/search?src=hot&mode=filters");
+        const wave = page("w", "https://wave.example.com/");
+        expect(pickMainTarget([search, MAIN])).toBe(MAIN);
+        expect(pickMainTarget([search, wave])).toBeUndefined();
+        expect(pickMainTarget([page("t", "http://localhost.evil.com/")])).toBeUndefined();
     });
 
     it("never takes a target that is not a page", () => {

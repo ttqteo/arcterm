@@ -4,7 +4,7 @@
 // pair control: ⚖ is the way in, and its menu starts the pair from the reply it sits under (`from`, the record's uuid).
 // No agent runs and wavesrv's pair commands are never called: the roster is pair-fixtures.mjs's, set into the page's dev
 // mock roster, its worker reading a fixture transcript of two turns whose replies carry uuids (writeWorkerTranscript); the
-// pairs are its views, set into the page's dev mock pairs; the seven RpcApi.Pair*Command methods are the fixtures'
+// pairs are its views, set into the page's dev mock pairs; the eight RpcApi.Pair*Command methods are the fixtures'
 // recording stubs. Open a new judge (a real launch of a claude tab) is not run: pairlaunch.test.ts covers its order and its
 // gate over mocks; here a live agent is picked, which is PairStart and the conversation. Waking the resting judge (a
 // launched judge asleep after its round, seeded with seedResting) is the menu's first entry: wake-judge.
