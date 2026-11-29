@@ -230,9 +230,11 @@ export function CardShell({
                 data-chat-bscard-state={state}
                 data-chat-bscard-stage={stage}
                 aria-label={label ?? head}
-                className="flex flex-col gap-[12px] rounded-[12px] border border-edge-strong bg-surface-raised px-[16px] py-[14px]"
+                className="@container flex flex-col gap-[12px] rounded-[12px] border border-edge-strong bg-surface-raised px-[16px] py-[14px]"
             >
-                <div className="flex items-center gap-[8px] text-[12px] text-muted">
+                {/* a narrow Chat (a board open beside it) drops the tag and actions to a second line rather than squeezing
+                    the head to a few letters and the tag to a word a line */}
+                <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[4px] text-[12px] text-muted">
                     {icon}
                     <span data-chat-bscard-head className="min-w-0 truncate">
                         {head}
@@ -242,7 +244,7 @@ export function CardShell({
                         <span
                             data-chat-bscard-tag
                             className={cn(
-                                "ml-[6px] flex min-w-0 items-center gap-[6px]",
+                                "ml-[6px] flex min-w-0 items-center gap-[6px] whitespace-nowrap",
                                 state === "waiting"
                                     ? "text-warning"
                                     : state === "static"
@@ -341,18 +343,22 @@ export function Fold({
                                         className="mt-[3px] flex-none text-success"
                                         aria-hidden
                                     />
-                                    {it.title !== "" ? (
-                                        <span className="w-[196px] flex-none font-medium text-primary @max-[520px]:w-[120px]">
-                                            {it.title}
+                                    {/* the title column beside the gist, the title over it under 320px, where a column
+                                        would leave the gist a word a line */}
+                                    <span className="flex min-w-0 flex-1 gap-[10px] @max-[320px]:flex-col @max-[320px]:gap-[1px]">
+                                        {it.title !== "" ? (
+                                            <span className="w-[196px] flex-none font-medium text-primary @max-[520px]:w-[120px] @max-[320px]:w-auto">
+                                                {it.title}
+                                            </span>
+                                        ) : null}
+                                        <span
+                                            className={cn(
+                                                "min-w-0 flex-1 [overflow-wrap:anywhere]",
+                                                it.title !== "" ? "text-muted" : "text-secondary"
+                                            )}
+                                        >
+                                            {it.gist}
                                         </span>
-                                    ) : null}
-                                    <span
-                                        className={cn(
-                                            "min-w-0 flex-1",
-                                            it.title !== "" ? "text-muted" : "text-secondary"
-                                        )}
-                                    >
-                                        {it.gist}
                                     </span>
                                 </li>
                             ))}

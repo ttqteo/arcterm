@@ -272,6 +272,45 @@ export default function (kit) {
                     );
                 });
 
+                // a board open beside Chat leaves its column ~200px: the conversation is held to that width here, and the
+                // judge card is read for its geometry wide and narrow
+                const judgeBoxes = () =>
+                    h.ev(`(() => {
+                        const judge = ${layerOf(id)}?.querySelector('[data-chat-judge="marks"]');
+                        if (judge == null) return null;
+                        const r = (el) => { const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+                        const head = judge.querySelector("[data-chat-bscard-head]");
+                        const tag = judge.querySelector("[data-chat-bscard-tag]");
+                        return {
+                            card: r(judge),
+                            headCut: head.scrollWidth > head.clientWidth + 1,
+                            tag: r(tag),
+                            marks: [...judge.querySelectorAll("[data-chat-judge-mark]")].map((m) => ({ pill: r(m.children[0]), text: r(m.children[1]) })),
+                        };
+                    })()`);
+                await run("4b. judge marks, narrow", async (name) => {
+                    await scrollTo('[data-chat-judge="marks"]');
+                    await polishNap(300);
+                    const wide = await judgeBoxes();
+                    await h.ev(`(() => { const c = ${layerOf(id)}?.querySelector("[data-chat-conversation]"); if (c) c.style.maxWidth = "240px"; return !!c; })()`);
+                    await polishNap(500);
+                    await scrollTo('[data-chat-judge="marks"]');
+                    await polishNap(300);
+                    const narrow = await judgeBoxes();
+                    await shot(h, "4b-judge-narrow");
+                    await h.ev(`(() => { const c = ${layerOf(id)}?.querySelector("[data-chat-conversation]"); if (c) c.style.removeProperty("max-width"); return true; })()`);
+                    await polishNap(300);
+                    const side = (m) => m.pill.r < m.text.l && Math.abs(m.pill.t - m.text.t) <= 4;
+                    const stacked = (m, card) => m.pill.b <= m.text.t + 1 && m.text.w >= card.w - 40;
+                    rec(
+                        `${name}: on a wide card each mark's tag sits beside its text; on a card under 320px (Chat held to 240px, as with a board open) the tag sits above the text, which takes the card's width, and the head ("Judge marks") stays whole with its counts on one line`,
+                        wide != null && narrow != null && wide.card.w >= 354 && wide.marks.length === 2 && wide.marks.every(side) &&
+                            narrow.card.w < 354 && narrow.marks.length === 2 && narrow.marks.every((m) => stacked(m, narrow.card)) &&
+                            !narrow.headCut && narrow.tag.h <= 20,
+                        { wide, narrow }
+                    );
+                });
+
                 await run("5. chip answers", async (name) => {
                     await scrollTo('[data-chat-pair="latest"]');
                     await click('[data-chat-pair-chip="50%, go on"]');
