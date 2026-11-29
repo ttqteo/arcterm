@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/wavetermdev/waveterm/pkg/verifyruns"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc/wshclient"
 )
@@ -56,6 +57,8 @@ func init() {
 	verifyStatusCmd.Flags().String("cwd", "", "the checkout to read the changed files in (default: the working directory)")
 	verifyGateCmd.Flags().String("cwd", "", "the directory the command runs in")
 	verifyGateCmd.Flags().String("command", "", "the Bash command the agent is about to run")
+	verifyGateCmd.Flags().String("kind", "", "what the command does: merge (git merge, the default), pull (git pull) or pr (gh pr merge)")
+	verifyGateCmd.Flags().StringArray("ref", nil, "a ref the git pull names (repeatable)")
 	verifyCmd.AddCommand(verifyReportCmd, verifyStatusCmd, verifyGateCmd)
 	rootCmd.AddCommand(verifyCmd)
 }
@@ -144,14 +147,19 @@ func verifyStatusRun(cmd *cobra.Command, args []string) error {
 
 // verifyGateData is the gate's question. Both flags are needed: the gate judges the checkout the merge runs in, which
 // is not always the agent's own, so there is no default for --cwd as there is for status.
-func verifyGateData(blockId, cwd, command string) (wshrpc.CommandVerifyGateData, error) {
+func verifyGateData(blockId, cwd, command, kind string, refs []string) (wshrpc.CommandVerifyGateData, error) {
 	if cwd == "" {
 		return wshrpc.CommandVerifyGateData{}, errors.New("--cwd is required: the directory the command runs in")
 	}
 	if command == "" {
 		return wshrpc.CommandVerifyGateData{}, errors.New("--command is required: the Bash command about to run")
 	}
-	return wshrpc.CommandVerifyGateData{BlockId: blockId, Cwd: cwd, Command: command}, nil
+	switch kind {
+	case "", verifyruns.MergeLocal, verifyruns.MergePull, verifyruns.MergePR:
+	default:
+		return wshrpc.CommandVerifyGateData{}, fmt.Errorf("--kind %q: want merge, pull or pr", kind)
+	}
+	return wshrpc.CommandVerifyGateData{BlockId: blockId, Cwd: cwd, Command: command, Kind: kind, Refs: refs}, nil
 }
 
 // verifyGateLine is the one JSON line the mod reads. It always carries both keys: wshrpc.VerifyGateData leaves an empty
@@ -173,7 +181,12 @@ func verifyGateRun(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	data, err := verifyGateData(blockId, mustFlagString(cmd, "cwd"), mustFlagString(cmd, "command"))
+	refs, err := cmd.Flags().GetStringArray("ref")
+	if err != nil {
+		return err
+	}
+	data, err := verifyGateData(blockId, mustFlagString(cmd, "cwd"), mustFlagString(cmd, "command"),
+		mustFlagString(cmd, "kind"), refs)
 	if err != nil {
 		return err
 	}
