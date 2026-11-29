@@ -123,6 +123,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/agents/{tab}/transcript", d.handleTranscript)
 	mux.Handle("POST /api/pc/lock", d.handlerPost(d.handlePCLock))
 	mux.Handle("POST /api/pc/volume", d.handlerPost(d.handlePCVolume))
+	mux.HandleFunc("GET /api/projects", d.handleProjects)
+	mux.Handle("POST /api/agents/new", d.handlerPost(d.handleNewAgent))
 	static := http.FileServerFS(d.Static)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if ct, ok := handlerStaticTypes[path.Ext(r.URL.Path)]; ok {
@@ -339,14 +341,76 @@ func (d Deps) handleTake(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		handlerOK(w)
 	case errors.Is(err, ErrRefused):
-		reason := err.Error()
-		if _, after, ok := strings.Cut(reason, ErrRefused.Error()+": "); ok {
-			reason = after
-		}
-		handlerWriteJSON(w, http.StatusConflict, map[string]string{"error": "refused", "reason": reason})
+		handlerWriteJSON(w, http.StatusConflict, map[string]string{"error": "refused", "reason": handlerReason(err, ErrRefused)})
 	default:
 		log.Printf("remote mode: %s: %v\n", r.URL.Path, err)
 		handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+}
+
+// handlerReason is the text a phone shows for err, which wraps sentinel as fmt.Errorf("%w: <reason>"): the
+// reason without the sentinel's own words, or err's whole text when it carries none.
+func handlerReason(err, sentinel error) string {
+	reason := err.Error()
+	if _, after, ok := strings.Cut(reason, sentinel.Error()+": "); ok {
+		reason = after
+	}
+	return reason
+}
+
+// handleProjects answers what the New agent sheet lists; the lists are arrays even when empty.
+func (d Deps) handleProjects(w http.ResponseWriter, r *http.Request) {
+	if d.Projects == nil {
+		handlerUnsupportedResult(w)
+		return
+	}
+	opts, err := d.Projects(r.Context())
+	if err != nil {
+		log.Printf("remote mode: projects: %v\n", err)
+		handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if opts.Projects == nil {
+		opts.Projects = []ProjectChoice{}
+	}
+	if opts.Models == nil {
+		opts.Models = []ModelChoice{}
+	}
+	handlerWriteJSON(w, http.StatusOK, opts)
+}
+
+// handleNewAgent starts an agent. A blank or over-long goal is refused here, before the dep runs, and so is
+// anything else the phone got wrong (the dep wraps ErrNewAgentInput): 400 with what is wrong. A create that
+// failed is 500 with "not started" and the reason. A tab that was made but not taken is still 200, with
+// taken false, so the phone opens it instead of starting a second one.
+func (d Deps) handleNewAgent(w http.ResponseWriter, r *http.Request) {
+	if d.NewAgent == nil {
+		handlerUnsupportedResult(w)
+		return
+	}
+	var req NewAgentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		handlerBadRequest(w, "malformed body")
+		return
+	}
+	req.Goal = strings.TrimSpace(req.Goal)
+	switch {
+	case req.Goal == "":
+		handlerBadRequest(w, "goal is required")
+		return
+	case len(req.Goal) > newAgentMaxGoalBytes:
+		handlerBadRequest(w, fmt.Sprintf("goal is too long: %d bytes, at most %d", len(req.Goal), newAgentMaxGoalBytes))
+		return
+	}
+	res, err := d.NewAgent(r.Context(), req)
+	switch {
+	case err == nil:
+		handlerWriteJSON(w, http.StatusOK, res)
+	case errors.Is(err, ErrNewAgentInput):
+		handlerBadRequest(w, handlerReason(err, ErrNewAgentInput))
+	default:
+		log.Printf("remote mode: start an agent: %v\n", err)
+		handlerWriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "not started", "reason": err.Error()})
 	}
 }
 

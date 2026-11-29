@@ -5,11 +5,14 @@ package remotemode
 
 import (
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/tokengate"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -53,6 +56,47 @@ func TestBuildWaiting(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Shown, wantS) {
 		t.Errorf("shown:\n got %+v\nwant %+v", got.Shown, wantS)
+	}
+}
+
+// a held Token burn ask is an ordinary question to the phone: the chat answers it with a tap on one of its options
+func TestBuildWaitingCarriesATokenBurnCard(t *testing.T) {
+	spawn := tokengate.Spawn{Tool: "Agent", Agents: 2, Types: []string{"general-purpose", "Explore"}}
+	card := tokengate.Question(spawn, tokengate.Price(spawn, nil), tokengate.Quota{}, time.UTC)
+	items := []wshrpc.AttentionItem{
+		{Kind: jarvis.AttentionAsk, Key: "ask:block:burn", Source: "claude", WaitingSince: 5},
+	}
+	asks := map[string]agentask.PendingAsk{
+		"block:burn": {AskId: "a-burn", Questions: []baseds.AgentAskQuestion{card}, Ts: 7},
+	}
+
+	got := BuildWaiting(items, asks, waitingBlockInfo(map[string][2]string{"block:burn": {"claude", "arcterm"}}))
+
+	if len(got.Questions) != 1 {
+		t.Fatalf("questions = %+v, want the one Token burn ask", got.Questions)
+	}
+	w := got.Questions[0]
+	if w.ORef != "block:burn" || w.AskId != "a-burn" || w.Project != "arcterm" || w.Runtime != "claude" || w.Prose {
+		t.Errorf("question = %+v, want the ask for block:burn, not prose", w)
+	}
+	if len(w.Questions) != 1 || w.Questions[0].Header != "Token burn" {
+		t.Fatalf("questions = %+v, want one with the header Token burn", w.Questions)
+	}
+	var labels []string
+	for _, o := range w.Questions[0].Options {
+		labels = append(labels, o.Label)
+	}
+	if want := []string{"Allow", "Allow this turn", "Allow this session", "Don't spawn"}; !slices.Equal(labels, want) {
+		t.Errorf("options = %v, want %v in this order", labels, want)
+	}
+	// the phone sends the picked index back, so the options must keep the order tokengate's verdict reads
+	for i, want := range map[int]string{
+		tokengate.OptionAllow: "Allow", tokengate.OptionAllowTurn: "Allow this turn",
+		tokengate.OptionAllowSession: "Allow this session", tokengate.OptionDeny: "Don't spawn",
+	} {
+		if label := w.Questions[0].Options[i].Label; label != want {
+			t.Errorf("option %d = %q, want %q", i, label, want)
+		}
 	}
 }
 
