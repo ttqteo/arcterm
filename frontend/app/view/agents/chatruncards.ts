@@ -234,14 +234,16 @@ export function pairRunEnded(
  *    last item that ran a tool before it ended (`endOf`: its completed or cancelled time; `times`: each item's latest
  *    tool-call time, in the conversation's order, from `itemTimes`). Only tool calls carry a time in the conversation,
  *    so a message or a reply with none between that item and the run's end draws after the run.
+ *  - a run over before the first item that ran a tool goes `before` the conversation: Chat loads a long transcript's
+ *    tail only, so the call that started it is in the part not loaded yet, and it must not sit under every new reply.
  *  - any other stays at the end.
  *
- *  `at` lists, by item key, the runs drawn after it, oldest first; `end` keeps `trailing`'s order. */
+ *  `at` lists, by item key, the runs drawn after it, oldest first; `before` and `end` keep `trailing`'s order. */
 export function placeTrailingRuns(
     trailing: readonly string[],
     ended: ReadonlyMap<string, { runId: string }>,
     byTime?: { endOf: ReadonlyMap<string, number>; times: readonly { key: string; ms?: number }[] }
-): { at: Map<string, string[]>; end: string[] } {
+): { at: Map<string, string[]>; before: string[]; end: string[] } {
     const lastMessage = new Map<string, string>();
     for (const [key, { runId }] of ended) {
         lastMessage.set(runId, key);
@@ -255,18 +257,22 @@ export function placeTrailingRuns(
         }
         return key;
     };
+    const anyTimed = (byTime?.times ?? []).some((t) => t.ms != null);
     const at = new Map<string, string[]>();
+    const before: string[] = [];
     const end: string[] = [];
     for (const runId of trailing) {
         const endMs = byTime?.endOf.get(runId);
         const key = lastMessage.get(runId) ?? (endMs != null ? lastBefore(endMs) : undefined);
-        if (key == null) {
-            end.push(runId);
-        } else {
+        if (key != null) {
             at.set(key, [...(at.get(key) ?? []), runId]);
+        } else if (endMs != null && anyTimed) {
+            before.push(runId);
+        } else {
+            end.push(runId);
         }
     }
-    return { at, end };
+    return { at, before, end };
 }
 
 /** Each item's latest tool-call time (UnixMilli), in order: an agent item's work actions' `startedAt`; none for an item
