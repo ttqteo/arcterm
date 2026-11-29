@@ -520,8 +520,13 @@ func TestAResolverCompletingMovesItsLandOn(t *testing.T) {
 			if resolver.Status != jarvis.RunStatus_Done || resolver.Report != report {
 				t.Fatalf("resolver run = %s with report %q, want done with its report", resolver.Status, resolver.Report)
 			}
-			if resolver.Land != nil || resolver.EndCommit != "" {
-				t.Fatalf("resolver run has land %+v and end commit %q: it was taken for the plan run", resolver.Land, resolver.EndCommit)
+			if resolver.Land != nil {
+				t.Fatalf("resolver run has land %+v: it was taken for the plan run", resolver.Land)
+			}
+			// its work is the merge it committed, so the seal reads BaseCommit..merge, not whatever the landing tree
+			// holds by the time the seal runs
+			if merge := gitIn(t, f.tree, "rev-parse", "HEAD"); resolver.EndCommit != merge {
+				t.Fatalf("resolver end commit = %q, want its merge %s", resolver.EndCommit, merge)
 			}
 			if ev := resolver.Evidence; ev == nil || ev.Dag != nil || ev.Verification != nil {
 				t.Fatalf("resolver evidence = %+v, want sealed without the plan run's record or verification", ev)
