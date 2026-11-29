@@ -10,6 +10,19 @@ import "context"
 type CleanSlateCommands interface {
 	CleanSlateStopCommand(ctx context.Context, data CommandCleanSlateStopData) (*CleanSlateData, error) // stop everything and return the report
 	CleanSlateGetCommand(ctx context.Context) (*CleanSlateData, error)                                  // what the Clean Slate in force stopped; nil when none is
+	CleanSlateResumeCommand(ctx context.Context) (*CleanSlateResumeData, error)                         // bring back what it stopped, in stop order, and end it
+}
+
+// CleanSlateResumeData is what a Resume did. Skipped is what had come back or gone already (resumed or woken by hand, a
+// tab closed, a run that ended); Failed is what it could not bring back, with why, and stays in the Clean Slate (Kept)
+// for the next Resume.
+type CleanSlateResumeData struct {
+	Runs          []CleanSlateRun   `json:"runs,omitempty"`   // resumed
+	Agents        []CleanSlateAgent `json:"agents,omitempty"` // woken
+	ReleasedQueue bool              `json:"releasedqueue,omitempty"`
+	Skipped       []CleanSlateItem  `json:"skipped,omitempty"`
+	Failed        []CleanSlateItem  `json:"failed,omitempty"`
+	Kept          bool              `json:"kept,omitempty"` // the Clean Slate is still in force, holding what failed
 }
 
 // CommandCleanSlateStopData is a Clean Slate stop. CallerORef is the block of the agent that asked for it (`wsh
