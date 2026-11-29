@@ -31,6 +31,9 @@ type HandedAgent struct {
 	State   string `json:"state"`   // Phone* constants
 	Since   int64  `json:"since"`   // unix ms
 	Line    string `json:"line"`
+	// ORef is the agent's terminal block as an oref ("block:<id>", "" with no block): the same oref a waiting
+	// question carries, so the chat finds the question this agent is asking.
+	ORef string `json:"oref"`
 }
 
 // AgentAction is what the phone asks of a handed-over agent.
@@ -102,6 +105,10 @@ var actionStates = map[string][]string{
 
 func handedAgent(a Agent, since int64) HandedAgent {
 	state := PhoneState(a)
+	oref := ""
+	if a.BlockId != "" {
+		oref = "block:" + a.BlockId
+	}
 	return HandedAgent{
 		Tab:     a.TabId,
 		Name:    a.Name,
@@ -110,6 +117,7 @@ func handedAgent(a Agent, since int64) HandedAgent {
 		State:   state,
 		Since:   since,
 		Line:    handedLine(a, state),
+		ORef:    oref,
 	}
 }
 

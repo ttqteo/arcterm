@@ -228,9 +228,20 @@ func TestHandedLine(t *testing.T) {
 	}
 	a := agentsTestWorking("tab-a")
 	a.Project = "waveterm"
-	want := HandedAgent{Tab: "tab-a", Name: "agent tab-a", Project: "waveterm", Runtime: "claude", State: PhoneWorking, Since: 7, Line: "Running node build.mjs"}
+	want := HandedAgent{Tab: "tab-a", Name: "agent tab-a", Project: "waveterm", Runtime: "claude", State: PhoneWorking, Since: 7, Line: "Running node build.mjs", ORef: "block:blk-tab-a"}
 	if got := handedAgent(a, 7); got != want {
 		t.Errorf("handedAgent = %+v, want %+v", got, want)
+	}
+}
+
+func TestHandedAgentORef(t *testing.T) {
+	a := agentsTestWorking("tab-a")
+	if got := handedAgent(a, 7).ORef; got != "block:blk-tab-a" {
+		t.Errorf("ORef = %q, want the agent's block as an oref", got)
+	}
+	a.BlockId = ""
+	if got := handedAgent(a, 7).ORef; got != "" {
+		t.Errorf("an agent with no block has no oref, got %q", got)
 	}
 }
 

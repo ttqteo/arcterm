@@ -404,8 +404,8 @@ func TestWaitingIncludesHanded(t *testing.T) {
 	if got := decode(); string(got["handed"]) != "[]" {
 		t.Errorf("handed should be [] when none is handed over, got %s", got["handed"])
 	}
-	f.handed = []HandedAgent{{Tab: "tab-a", Name: "siem-deploy", Runtime: "claude", State: PhonePermission, Since: 5, Line: "Wants to run: ssh"}}
-	want := `[{"tab":"tab-a","name":"siem-deploy","project":"","runtime":"claude","state":"permission","since":5,"line":"Wants to run: ssh"}]`
+	f.handed = []HandedAgent{{Tab: "tab-a", Name: "siem-deploy", Runtime: "claude", State: PhonePermission, Since: 5, Line: "Wants to run: ssh", ORef: "block:blk-a"}}
+	want := `[{"tab":"tab-a","name":"siem-deploy","project":"","runtime":"claude","state":"permission","since":5,"line":"Wants to run: ssh","oref":"block:blk-a"}]`
 	if got := decode(); string(got["handed"]) != want {
 		t.Errorf("handed = %s, want %s", got["handed"], want)
 	}
@@ -489,7 +489,7 @@ func TestStreamFramesAgentLinesAndEnded(t *testing.T) {
 		}
 	}
 	want := []handlerSSEEvent{
-		{name: "agent", data: `{"tab":"tab-a","name":"phone-chat","project":"","runtime":"","state":"working","since":0,"line":""}`},
+		{name: "agent", data: `{"tab":"tab-a","name":"phone-chat","project":"","runtime":"","state":"working","since":0,"line":"","oref":""}`},
 		// a lines event carries the chunk and an id that is the byte offset after its last line; End itself
 		// stays out of the data
 		{name: "lines", id: "57", data: `{"lines":["{\"type\":\"user\"}","{\"type\":\"assistant\"}"],"cursor":12,"backlog":true}`},
