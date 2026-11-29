@@ -111,6 +111,9 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
     const options: { name: string; path: string }[] = [...candidates, ...diskRows];
     // before a query the disk section shows only once it has something, so an empty one never flashes up
     const showDisk = typed || diskRows.length > 0;
+    // the Claude Code list keeps the height it has beside the disk section from the start, which nearly always comes,
+    // and takes the taller one only once the disk search has answered with nothing
+    const listMax = !typed && onDisk != null && diskRows.length === 0 ? "max-h-[300px]" : "max-h-[180px]";
     const picked = mode === "scan" ? options[cursor] : undefined;
     const pickedName = picked
         ? uniqueProjectName(
@@ -200,10 +203,17 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
             {open ? (
                 <>
                     <div className="flex items-center gap-[11px] border-b border-border px-[18px] py-[15px]">
-                        <span className="flex-1 text-[15px] font-semibold text-primary">New project</span>
-                        <span className="rounded-[5px] border border-edge-mid px-[7px] py-0.5 font-mono text-[10.5px] text-muted">
+                        <h2 className="m-0 flex-1 text-[15px] font-semibold text-primary">New project</h2>
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label="Close"
+                            title="Close (Esc)"
+                            onClick={close}
+                            className="cursor-pointer rounded-[5px] border border-edge-mid px-[7px] py-0.5 font-mono text-[10.5px] text-muted hover:border-edge-strong hover:text-primary"
+                        >
                             esc
-                        </span>
+                        </button>
                     </div>
                     {mode === "scan" ? (
                         <div className="flex flex-col gap-3 px-[18px] py-4">
@@ -245,13 +255,13 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                 <div
                                     role="listbox"
                                     aria-label="Folders Claude Code has sessions in"
-                                    className={cn(
-                                        "overflow-y-auto rounded border border-edge-mid",
-                                        showDisk ? "max-h-[180px]" : "max-h-[300px]"
-                                    )}
+                                    className={cn("overflow-y-auto rounded border border-edge-mid", listMax)}
                                 >
                                     {scanned == null ? (
-                                        <div className="px-[13px] py-3 text-[12.5px] text-muted">Scanning…</div>
+                                        // holds the list's usual height, so the dialog does not jump when the rows land
+                                        <div className="h-[178px] px-[13px] py-3 text-[12.5px] text-muted">
+                                            Scanning…
+                                        </div>
                                     ) : candidates.length === 0 ? (
                                         <div className="px-[13px] py-3 text-[12.5px] text-muted">
                                             {scanFailed
