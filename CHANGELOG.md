@@ -32,6 +32,11 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- An agent can fix the text of a box or a drawing's title on a board with `wsh board set-text`, in a moment and with no
+  drawer turn, by the ids `wsh board shapes` lists.
+
 ### Fixed
 
 - In a narrow Chat, such as with a board open beside it, the judge's marks and a brainstorm card's decided list put a
