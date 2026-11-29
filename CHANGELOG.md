@@ -87,6 +87,7 @@ and a picture given to a line that is not big.
 - A run's land that joins the line just as the land before it ends starts at once, instead of waiting up to 30 seconds.
 - An agent's Overview and Changes no longer wait minutes on a checkout full of untracked files: the list shows at once,
   and the untracked files past the first 2,000 (or two seconds of reading) say "uncounted" instead of +0.
+- On Diff's Commit tab, `r` reads the working tree again, as the refresh button's tooltip says.
 - A comparison on Diff > Log no longer reads "0 files +0 −0" while its files load: it says it is reading them.
 - An Antigravity (agy) conversation in History shows the title agy gave it on the next refresh, instead of the first
   request until its next turn or an arcterm restart.

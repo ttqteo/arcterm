@@ -55,10 +55,12 @@ import { registerCommentSend } from "@/app/view/agents/commentsend";
 import { compareRefsAtom, setCompareRefs } from "@/app/view/agents/comparestore";
 import { councilChatNavAtom, type CouncilChatNav } from "@/app/view/agents/councilchatnav";
 import { commentOnSelection } from "@/app/view/agents/diffcommentlayer";
+import { panelTabAtom } from "@/app/view/agents/difflayout";
 import { splitAvailableAtom, splitViewAtom } from "@/app/view/agents/diffoptions";
 import { diffScopeAtom } from "@/app/view/agents/diffscopeatom";
 import { docReviewAtom } from "@/app/view/agents/docreview";
 import { addComment, getDocReview, setGeneralNote, syncDocReview } from "@/app/view/agents/docreviewstore";
+import { loadCommitList } from "@/app/view/agents/commitstore";
 import { filesStateAtom, reloadChanges } from "@/app/view/agents/filesstore";
 import { treeModeAtom } from "@/app/view/agents/filetree";
 import { floatModeAtom, minimizeRequested } from "@/app/view/agents/floatstore";
@@ -173,6 +175,10 @@ vi.mock("@/app/view/agents/githistorystore", async (orig) => ({
 vi.mock("@/app/view/agents/filesstore", async (orig) => ({
     ...(await orig<typeof import("@/app/view/agents/filesstore")>()),
     reloadChanges: vi.fn(async () => {}),
+}));
+vi.mock("@/app/view/agents/commitstore", async (orig) => ({
+    ...(await orig<typeof import("@/app/view/agents/commitstore")>()),
+    loadCommitList: vi.fn(async () => {}),
 }));
 // The Kael-sync keys call into Code and the Diff comment layer. Each is the real function, watched: with no editor
 // mounted they decline on their own, and a case that needs another answer sets it for that case alone.
@@ -1186,6 +1192,23 @@ describe("diff-surface history bindings", () => {
             expect(setCompareRefs).not.toHaveBeenCalled();
         } finally {
             globalStore.set(compareRefsAtom, null);
+            globalStore.set(filesStateAtom, null);
+        }
+    });
+
+    // the Commit tab's list polls on its own cadence, and its refresh button names (r): the key must re-read it too
+    it("r re-reads the Commit tab's list while that tab is open, and only then", () => {
+        globalStore.set(filesStateAtom, { cwd: "/repo" } as any);
+        vi.mocked(loadCommitList).mockClear();
+        try {
+            globalStore.set(panelTabAtom, "log");
+            find("files:refresh").run(ctx);
+            expect(loadCommitList).not.toHaveBeenCalled();
+            globalStore.set(panelTabAtom, "commit");
+            find("files:refresh").run(ctx);
+            expect(loadCommitList).toHaveBeenCalledExactlyOnceWith("/repo");
+        } finally {
+            globalStore.set(panelTabAtom, "log");
             globalStore.set(filesStateAtom, null);
         }
     });
