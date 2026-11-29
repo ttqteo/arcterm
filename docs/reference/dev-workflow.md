@@ -24,8 +24,9 @@ The upstream Electron-era docs were deleted on 2026-07-31 (`BUILD.md`, `CONTRIBU
 ## Release builds (`task tauri:build`)
 
 `task tauri:build` (alias `build:app`, and what `npm run build` runs) builds a **commit**, not the working tree
-(`scripts/release-build.mjs`): it checks HEAD out into `.worktrees/release-build` (junctioning `node_modules`,
-`src-tauri/target`, `dist/bin`), so edits other agents make in the checkout meanwhile stay out; syncs the version,
+(`scripts/release-build.mjs`): it checks HEAD out into `.worktrees/release-build` (junctioning `node_modules` and
+`src-tauri/target`; `dist/bin` is the snapshot's own, since a backend build in the checkout wrote its wavesrv through
+that junction into a release), so edits other agents make in the checkout meanwhile stay out; syncs the version,
 builds the backend, then `cargo tauri build`, and copies the installer (`.exe`, or `.dmg` on a Mac) into the gitignored
 `releases/` with the commit in its name (`arcterm_0.15.11_5900060a2_x64-setup.exe`). `releases/` keeps the newest 3
 installers: each build deletes the older ones (`scripts/release-prune.mjs`, `KEEP_RELEASES`), since each is 30-50 MB
