@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -398,5 +400,47 @@ func TestJudgeNeedsASummary(t *testing.T) {
 	}
 	if f.calls != 0 {
 		t.Errorf("consult calls = %d, want none for a report with nothing in it", f.calls)
+	}
+}
+
+// a case with its code on disk gives the judge read tools in that folder: with none it could never check an item and
+// called nothing wrong in any 0b run, so 'wrong' meant nothing. It is told to read before it calls an item wrong.
+func TestJudgeReadsTheCaseCodeWhenItIsThere(t *testing.T) {
+	c := judgeCase(council.ModeReview)
+	c.Project = t.TempDir()
+	reply := `{"matches":{"K1":1,"K2":null,"K3":null},"items":[{"rank":1,"verdict":"key:K1"}]}`
+	for name, judge := range map[string]func() error{
+		"Judge": func() error {
+			_, err := Judge(context.Background(), c, judgeReport(council.ModeReview, 1))
+			return err
+		},
+		"JudgeDesign": func() error {
+			_, err := JudgeDesign(context.Background(), c, designItems(1))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeClaude{reply: reply}
+			useFakeClaude(t, f)
+			if err := judge(); err != nil {
+				t.Fatal(err)
+			}
+			if f.cwd != c.Project || !slices.Equal(f.opts.Tools, []string{"Read", "Grep", "Glob"}) {
+				t.Fatalf("judge ran in %q with tools %v, want the case's folder with read tools", f.cwd, f.opts.Tools)
+			}
+			if !strings.Contains(f.prompt, "before you call an item wrong") {
+				t.Fatalf("the prompt does not tell the judge to read the code:\n%s", f.prompt)
+			}
+		})
+	}
+	// a folder that is gone (a case whose snapshot was cleaned) keeps the judge tool-less, as before
+	c.Project = filepath.Join(c.Project, "gone")
+	f := &fakeClaude{reply: reply}
+	useFakeClaude(t, f)
+	if _, err := Judge(context.Background(), c, judgeReport(council.ModeReview, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.opts.Tools) != 0 || strings.Contains(f.prompt, "before you call an item wrong") {
+		t.Fatalf("a missing folder still gave tools %v", f.opts.Tools)
 	}
 }

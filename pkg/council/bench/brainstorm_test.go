@@ -499,8 +499,9 @@ func TestRunBrainstormDone(t *testing.T) {
 		if !strings.Contains(call.prompt, want) || strings.Contains(call.prompt, "Left to the builder") {
 			t.Errorf("bench judge call %d should %s and leave the builder part out:\n%s", i+1, want, call.prompt)
 		}
-		if call.opts.Model != "opus" || len(call.opts.Tools) != 0 {
-			t.Errorf("bench judge call %d opts = %+v", i+1, call.opts)
+		// the case's project is on disk, so the judge reads it to check an item before calling it wrong
+		if call.opts.Model != "opus" || !slices.Equal(call.opts.Tools, judgeReadTools) {
+			t.Errorf("bench judge call %d opts = %+v, want opus with the read tools", i+1, call.opts)
 		}
 	}
 

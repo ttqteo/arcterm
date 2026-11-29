@@ -1500,7 +1500,8 @@ var councilBenchRejudgeCmd = &cobra.Command{
 	Short: "judge again the Review reports scored before Review reports were judged whole",
 	Long: "Judge again, one at a time, every saved bench council of a Review case (council and solo variants) that was " +
 		"scored on its first 5 items only, so its score counts every item as a run scored now does. Each is one opus " +
-		"call with no tools (tens of thousands of tokens); no council runs again. --dry-run lists them and judges nothing. " +
+		"call (tens of thousands of tokens, more when it reads the case's code, which it may with read-only tools); no " +
+		"council runs again. --dry-run lists them and judges nothing. " +
 		"The results file keeps the old line and gains a rejudge line that `wsh council bench results` reads in its place.",
 	Args:    cobra.NoArgs,
 	PreRunE: preRunSetupRpcClient,
