@@ -17492,6 +17492,66 @@ const agentTreeRail = {
             JSON.stringify(nested)
         );
 
+        // The lead's RAM cell (agenttree.tsx ParentRow): the lead alone while its run is open, since each worker row
+        // shows its own under it; the whole run's once Hide workers folds the run, with the lead's own in the tooltip.
+        // This fixture's dispatched worker is not in the fixture roster (read once at boot, before it existed), so the
+        // run's figure here is the lead's block alone: the sum itself is runRamBytes' unit test; this step checks which
+        // figure the cell stands for, by its tooltip, and that the fold switches it both ways
+        const GIB = 1024 * 1024 * 1024;
+        await h.ev(
+            `window.__resmonFixture.set(${JSON.stringify({
+                supported: true,
+                ready: true,
+                ts: Date.now(),
+                cpu: 5,
+                mem: 8 * GIB,
+                totalmem: 16 * GIB,
+                busycpu: false,
+                busymem: false,
+                groups: [
+                    {
+                        key: "g-lead",
+                        ownerkind: "block",
+                        ownerid: "fx-blk-lead",
+                        label: "lead",
+                        killable: true,
+                        cpu: 1,
+                        mem: Math.round(1.3 * GIB),
+                        rows: [],
+                    },
+                ],
+            })})`
+        );
+        const leadRam = await h.ev(`(async () => {
+            const tree = ${TREE};
+            const cell = () => tree?.querySelector('[data-agent-ram="${TREE_RAIL_LEAD_ID}"]');
+            const row = () => cell()?.closest(".relative");
+            const wait = async (ok) => {
+                for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
+                return ok();
+            };
+            const read = () => ({ text: cell()?.textContent.trim() ?? null, title: cell()?.title ?? "" });
+            const runWide = () => /run's agents/.test(read().title);
+            await wait(() => read().text === "1.3 GB");
+            const open = read();
+            row()?.querySelector('button[aria-label="Hide workers"]')?.click();
+            await wait(runWide);
+            const folded = read();
+            row()?.querySelector('button[aria-label="Show workers"]')?.click();
+            await wait(() => !runWide());
+            return { open, folded, reopened: read() };
+        })()`);
+        await h.ev(`window.__resmonFixture.clear()`);
+        rec(
+            "9b. the lead's RAM cell stands for the lead alone while its workers show under it, for the whole run (the lead's own in its tooltip) once they are hidden, and for the lead alone again when they show",
+            leadRam?.open?.text === "1.3 GB" &&
+                !/run's agents/.test(leadRam.open.title) &&
+                /run's agents.*the lead alone: 1\.3 GB/.test(leadRam?.folded?.title ?? "") &&
+                leadRam?.reopened?.text === "1.3 GB" &&
+                !/run's agents/.test(leadRam.reopened.title),
+            JSON.stringify(leadRam)
+        );
+
         const sections = await h.ev(`(() => {
             const rail = ${RAIL};
             if (!rail) return null;

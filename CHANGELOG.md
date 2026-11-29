@@ -41,8 +41,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
-- A run lead's row in the Agent sidebar shows the RAM the lead itself holds while its workers are listed under it, not
-  the whole run's, which counted them a second time; folded, it still shows the whole run's.
+- An agent's row in the Agent sidebar no longer counts the RAM of the background tasks listed under it, which show
+  their own (hover it for the total), and a run lead's row leaves out its workers listed under it the same way; with
+  those rows folded, it shows the total again.
 - In a narrow Chat, such as with a board open beside it, the judge's marks and a brainstorm card's decided list put a
   label over its text instead of beside it, and a card's counts drop to a second line, so text no longer runs one word
   a line.
