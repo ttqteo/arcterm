@@ -37,25 +37,11 @@ func init() {
 }
 
 func boardShapesRun(cmd *cobra.Command, args []string) error {
-	id, ok := boardRefID(args[0])
-	if !ok {
-		return fmt.Errorf("pass the board as board:<id>, as Chat's @ picker writes it (got %q)", args[0])
-	}
-	list, err := wshclient.BoardListCommand(RpcClient, wshrpc.CommandBoardListData{}, nil)
+	ref, err := boardByRef(args[0])
 	if err != nil {
 		return err
 	}
-	var info *wshrpc.BoardInfo
-	for i := range list.Boards {
-		if list.Boards[i].ID == id {
-			info = &list.Boards[i]
-			break
-		}
-	}
-	if info == nil {
-		return fmt.Errorf("no board has the id %s", id)
-	}
-	read, err := wshclient.BoardReadCommand(RpcClient, wshrpc.CommandBoardRefData{Project: info.Project, BoardId: id}, nil)
+	read, err := wshclient.BoardReadCommand(RpcClient, ref, nil)
 	if err != nil {
 		return err
 	}
@@ -68,6 +54,24 @@ func boardShapesRun(cmd *cobra.Command, args []string) error {
 		fmt.Printf("… and %d more shapes not listed\n", more)
 	}
 	return nil
+}
+
+// boardByRef finds the board `board:<id>` names, in whichever project holds it
+func boardByRef(arg string) (wshrpc.CommandBoardRefData, error) {
+	id, ok := boardRefID(arg)
+	if !ok {
+		return wshrpc.CommandBoardRefData{}, fmt.Errorf("pass the board as board:<id>, as Chat's @ picker writes it (got %q)", arg)
+	}
+	list, err := wshclient.BoardListCommand(RpcClient, wshrpc.CommandBoardListData{}, nil)
+	if err != nil {
+		return wshrpc.CommandBoardRefData{}, err
+	}
+	for _, b := range list.Boards {
+		if b.ID == id {
+			return wshrpc.CommandBoardRefData{Project: b.Project, BoardId: id}, nil
+		}
+	}
+	return wshrpc.CommandBoardRefData{}, fmt.Errorf("no board has the id %s", id)
 }
 
 // boardRefID is the id in `board:<id>` (any case), as boardstore.RefID reads it; not imported, since boardstore pulls
@@ -98,7 +102,12 @@ type boardShapeElement struct {
 	FrameID      *string `json:"frameId"`
 }
 
-type boardShapeRow struct{ id, text string }
+// boardShapeRow is one line of the list: the id it is listed under, its text, and the element that holds the text
+// (the frame for a drawing, the text element for a label)
+type boardShapeRow struct {
+	id, text, elem string
+	frame          bool
+}
 
 // boardShapeRows reads the board file: its live elements, and the rows `wsh board shapes` lists, its drawings (frames,
 // "[drawing]" before the title) first, then each text in file order under its box's id (a text in no box under its own)
@@ -119,7 +128,7 @@ func boardShapeRows(data string) ([]boardShapeElement, []boardShapeRow, error) {
 		switch e.Type {
 		case "frame":
 			if e.Name != nil && strings.TrimSpace(*e.Name) != "" {
-				frames = append(frames, boardShapeRow{e.ID, "[drawing] " + oneLine(*e.Name)})
+				frames = append(frames, boardShapeRow{id: e.ID, text: "[drawing] " + oneLine(*e.Name), elem: e.ID, frame: true})
 			}
 		case "text":
 			text := e.Text
@@ -133,7 +142,7 @@ func boardShapeRows(data string) ([]boardShapeElement, []boardShapeRow, error) {
 			if e.ContainerID != nil && *e.ContainerID != "" {
 				id = *e.ContainerID
 			}
-			texts = append(texts, boardShapeRow{id, oneLine(text)})
+			texts = append(texts, boardShapeRow{id: id, text: oneLine(text), elem: e.ID})
 		}
 	}
 	return live, append(frames, texts...), nil
