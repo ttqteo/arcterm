@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -49,6 +50,20 @@ func statTranscript(path string) (int64, error) {
 	return info.Size(), nil
 }
 
+// toolResultMark is in every transcript line that carries a tool's result.
+const toolResultMark = `"type":"tool_result"`
+
+// outgoingLine is a transcript line as wavesrv hands it on: a line with a tool result has its base64 images emptied
+// (utilfn.StripBase64Data), since no reader shows a tool's screenshot, and they were 632 MB of 711 MB of image data in a
+// Claude transcript corpus; a 2000-line tail of one session went out as 46 MB, mostly screenshots. A prompt's pasted
+// image is kept, for Chat draws it under the prompt.
+func outgoingLine(ln string) string {
+	if !strings.Contains(ln, toolResultMark) || !strings.Contains(ln, "base64") {
+		return ln
+	}
+	return string(utilfn.StripBase64Data([]byte(ln)))
+}
+
 // splitTranscriptData splits JSONL data into its non-empty newline-terminated lines and rest, the text after the
 // last newline (empty when data ends with one): an unfinished line that has no newline yet.
 func splitTranscriptData(data []byte) (lines []string, rest string) {
@@ -56,7 +71,7 @@ func splitTranscriptData(data []byte) (lines []string, rest string) {
 	rest = parts[len(parts)-1]
 	for _, ln := range parts[:len(parts)-1] {
 		if strings.TrimSpace(ln) != "" {
-			lines = append(lines, ln)
+			lines = append(lines, outgoingLine(ln))
 		}
 	}
 	return lines, rest
@@ -84,7 +99,7 @@ func openTranscript(path string) (*os.File, int64, error) {
 func nonEmptyLines(data []byte) []string {
 	lines, rest := splitTranscriptData(data)
 	if strings.TrimSpace(rest) != "" {
-		lines = append(lines, rest)
+		lines = append(lines, outgoingLine(rest))
 	}
 	return lines
 }
@@ -197,13 +212,13 @@ func readTranscriptSlice(path string, maxLines, before int, fromStart bool) (*ws
 			switch {
 			case fromStart:
 				if idx < maxLines {
-					window = append(window, text)
+					window = append(window, outgoingLine(text))
 				}
 			case before > 0 && idx >= before:
 				// past the window: counted, not kept
 			default:
 				upTo++
-				window = append(window, text)
+				window = append(window, outgoingLine(text))
 				if maxLines > 0 && len(window) > maxLines {
 					window = window[1:]
 				}
@@ -324,7 +339,7 @@ func readTranscriptHead(path string, maxLines int) ([]string, error) {
 	for len(lines) < maxLines {
 		ln, err := r.ReadString('\n')
 		if trimmed := strings.TrimSuffix(ln, "\n"); strings.TrimSpace(trimmed) != "" {
-			lines = append(lines, trimmed)
+			lines = append(lines, outgoingLine(trimmed))
 		}
 		if err == io.EOF {
 			break
@@ -362,7 +377,7 @@ func splitTranscriptLines(buf []byte, base int64) (lines []transcriptLine, rest 
 		}
 		line := strings.TrimRight(string(buf[start:i]), "\r")
 		if strings.TrimSpace(line) != "" {
-			lines = append(lines, transcriptLine{text: line, start: base + int64(start)})
+			lines = append(lines, transcriptLine{text: outgoingLine(line), start: base + int64(start)})
 		}
 		start = i + 1
 	}
