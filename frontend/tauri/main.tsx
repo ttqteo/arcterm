@@ -8,6 +8,7 @@ import { installHiddenMotion } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { installVaultSyncTriggers } from "@/app/store/vaultsync";
 import { installChatDrafts } from "@/app/view/agents/chatdraftsstore";
+import { installLaunchCensus } from "@/app/cockpit/launchcensus";
 import { hlog, installTauriApi, type InitData } from "./api";
 import { installChromeListeners } from "./chrome";
 import { resolveBootIds } from "./bootids";
@@ -83,6 +84,8 @@ async function boot() {
 
         installVaultSyncTriggers();
         installStallWatch(hlog);
+        // what the webview holds three minutes in, beside wavesrv's launch-load summary (launchcensus.ts)
+        installLaunchCensus(hlog);
         // the drafts being written to agents, kept across a close or reload: back in place before the first render
         installChatDrafts();
         // a hidden window (display asleep while agents run) animates nothing, and showing it again ends what was mid-way

@@ -423,7 +423,18 @@ function setObjectValue<T extends WaveObj>(value: T, setFn?: Setter, pushToServe
     }
 }
 
+// How many wave objects the cache holds, by type (the launch census, launchcensus.ts).
+function cachedObjectCounts(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const oref of waveObjectValueCache.keys()) {
+        const otype = oref.split(":")[0];
+        out[otype] = (out[otype] ?? 0) + 1;
+    }
+    return out;
+}
+
 export {
+    cachedObjectCounts,
     callBackendService,
     getObjectValue,
     getWaveObjectAtom,
