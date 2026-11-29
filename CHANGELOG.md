@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- New project shows the newest project folders on disk before you type, so a repo you just made is there without
+  searching for it, and a Rescan button looks for folders again without closing the dialog.
 - The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
   and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
 

@@ -1,10 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// New project: pick one of the projects Claude Code already has sessions in, or once you type, a project folder
-// found on disk near them, or, as the fallback, name a folder by hand (path field + the native picker). The list
-// comes from wavesrv's ScanClaudeProjects each time the modal opens and the disk search (FindProjectFolders) runs
-// on the first typed character; the rules for what they show are in newprojectmodel.ts.
+// New project: pick one of the projects Claude Code already has sessions in, or a project folder found on disk near
+// them (the newest few, or every match once you type), or, as the fallback, name a folder by hand (path field + the
+// native picker). The list comes from wavesrv's ScanClaudeProjects each time the modal opens or Rescan is pressed,
+// and the disk search (FindProjectFolders) runs once it answers; the rules for what they show are in
+// newprojectmodel.ts.
 
 import { FileIcon } from "@/app/element/fileicon";
 import { DialogButton } from "@/app/modals/dialogbutton";
@@ -15,7 +16,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowLeft, FolderOpen } from "lucide-react";
+import { ArrowLeft, FolderOpen, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
@@ -37,7 +38,7 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
     const [scanned, setScanned] = useState<ClaudeProjectData[] | null>(null);
     // the scan failed (an older backend without the command), which an empty list must not pass for
     const [scanFailed, setScanFailed] = useState(false);
-    // the disk search, asked once per opening on the first typed character: null until it answers
+    // the disk search, asked once per scan when the Claude Code one answers: null until it answers
     const [onDisk, setOnDisk] = useState<ProjectFolderData[] | null>(null);
     const diskAsked = useRef(false);
     // the home folder, so the search reads paths from "~" ("" until the server says, or when it cannot)
@@ -49,6 +50,8 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
     const [name, setName] = useState("");
     const [path, setPath] = useState("");
     const [error, setError] = useState<string | null>(null);
+    // bumped by Rescan: runs both scans again without closing the modal
+    const [scanTick, setScanTick] = useState(0);
     const rowRefs = useRef(new Map<string, HTMLDivElement>());
 
     useEffect(() => {
@@ -60,6 +63,7 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         setScanned(null);
         setScanFailed(false);
         setOnDisk(null);
+        setCursor(0);
         diskAsked.current = false;
         RpcApi.ScanClaudeProjectsCommand(TabRpcClient)
             .then((rtn) => live && setScanned(rtn.projects ?? []))
@@ -73,11 +77,11 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         return () => {
             live = false;
         };
-    }, [open]);
+    }, [open, scanTick]);
 
     const typed = query.trim() !== "";
     useEffect(() => {
-        if (!open || !typed || scanned == null || diskAsked.current) {
+        if (!open || scanned == null || diskAsked.current) {
             return;
         }
         diskAsked.current = true;
@@ -86,12 +90,15 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         RpcApi.FindProjectFoldersCommand(TabRpcClient, { near })
             .then((rtn) => gen === openGen.current && setOnDisk(rtn.folders ?? []))
             .catch(() => gen === openGen.current && setOnDisk([]));
-    }, [open, typed, scanned, rows]);
+    }, [open, scanned, rows]);
+    const scanning = scanned == null || onDisk == null;
 
     const candidates = filterProjects(unregisteredProjects(scanned ?? [], rows), query, home);
     const diskRows = onDiskProjects(onDisk ?? [], scanned ?? [], rows, query, home);
     // one cursor runs down both sections: the Claude Code rows, then the disk ones
     const options: { name: string; path: string }[] = [...candidates, ...diskRows];
+    // before a query the disk section shows only once it has something, so an empty one never flashes up
+    const showDisk = typed || diskRows.length > 0;
     const picked = mode === "scan" ? options[cursor] : undefined;
     const pickedName = picked
         ? uniqueProjectName(
@@ -199,13 +206,26 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                 className={cn(FIELD, "text-[13.5px]")}
                             />
                             <div>
-                                <div className={LABEL}>From Claude Code</div>
+                                <div className={cn(LABEL, "flex items-center")}>
+                                    <span className="flex-1">From Claude Code</span>
+                                    <button
+                                        type="button"
+                                        data-new-project-rescan
+                                        disabled={scanning}
+                                        onClick={() => setScanTick((t) => t + 1)}
+                                        title="Look for project folders again"
+                                        className="flex cursor-pointer items-center gap-1 text-[11px] font-medium normal-case tracking-normal text-muted hover:text-primary disabled:cursor-default disabled:hover:text-muted"
+                                    >
+                                        <RotateCw size={11} aria-hidden />
+                                        {scanning ? "Scanning…" : "Rescan"}
+                                    </button>
+                                </div>
                                 <div
                                     role="listbox"
                                     aria-label="Folders Claude Code has sessions in"
                                     className={cn(
                                         "overflow-y-auto rounded border border-edge-mid",
-                                        typed ? "max-h-[180px]" : "max-h-[300px]"
+                                        showDisk ? "max-h-[180px]" : "max-h-[300px]"
                                     )}
                                 >
                                     {scanned == null ? (
@@ -234,9 +254,9 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                     )}
                                 </div>
                             </div>
-                            {typed ? (
+                            {showDisk ? (
                                 <div>
-                                    <div className={LABEL}>Found on disk</div>
+                                    <div className={LABEL}>{typed ? "Found on disk" : "New on disk"}</div>
                                     <div
                                         role="listbox"
                                         aria-label="Project folders found on disk"
