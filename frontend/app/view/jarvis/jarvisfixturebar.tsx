@@ -21,6 +21,21 @@ export function JarvisFixtureBar() {
         >
             <div data-testid="jarvis-briefing-fixture-bar" className="flex flex-wrap items-center gap-1">
                 <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-muted">briefing</span>
+                {/* back to live data without a reload: a CDP scenario's teardown clicks it. Its own attribute, so
+                    a scenario reading [data-briefing-fixture] for the active fixture never takes it for one */}
+                <button
+                    type="button"
+                    data-briefing-fixture-live
+                    onClick={() => {
+                        globalStore.set(briefingFixtureAtom, null);
+                    }}
+                    className={cn(
+                        "cursor-pointer rounded-[6px] px-2 py-0.5 text-[11px]",
+                        briefingActive == null ? "bg-accentbg text-accent-soft" : "text-ink-mid hover:bg-surface-hover"
+                    )}
+                >
+                    live
+                </button>
                 {(Object.keys(BRIEFING_FIXTURES) as BriefingFixtureName[]).map((s) => (
                     <button
                         key={s}
