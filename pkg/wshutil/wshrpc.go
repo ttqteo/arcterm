@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/loadledger"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/streamclient"
 	"github.com/wavetermdev/waveterm/pkg/util/ds"
@@ -782,8 +783,9 @@ func (handler *RpcResponseHandler) SendResponse(data any, done bool) error {
 		handler.SendResponseError(fmt.Errorf("cannot encode %q response: %w", handler.command, err))
 		return err
 	}
+	loadledger.Add("rpc", loadledger.RouteKind(handler.source), handler.command, len(barr))
 	if len(barr) >= largeResponseBytes {
-		log.Printf("rpc %s: large response, %.1f MB\n", handler.command, float64(len(barr))/(1<<20))
+		log.Printf("rpc %s: large response to %s, %.1f MB\n", handler.command, loadledger.RouteKind(handler.source), float64(len(barr))/(1<<20))
 	}
 	if !handler.sendToOutput(barr) {
 		return fmt.Errorf("timeout sending response")
