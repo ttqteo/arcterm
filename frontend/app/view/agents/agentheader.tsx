@@ -64,7 +64,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { boardCellRef } from "../boards/boardcell";
 import { openBoardsAtom } from "../boards/boardentries";
-import { closeAgentChord, confirmCloseSession, interruptAgent } from "./agentactions";
+import { closeAgentChord, confirmCloseAgents, confirmCloseSession, interruptAgent } from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
 import { pruneMissing } from "./agentgrid";
 import { contextLevel, contextTokens } from "./agentrailmodel";
@@ -138,7 +138,7 @@ import { railVisibleAtom, terminalFullscreenAtom } from "./railstore";
 import { VerifyChip } from "./railverify";
 import { remoteStatusAtom, toggleHandToPhone } from "./remotestore";
 import { agentProject, isEndedWorkerId, leadAgentOf } from "./runlineage";
-import { finishedRun, startedRunsShown } from "./runorigin";
+import { closeFinishedRunsLabel, finishedRun, finishedRunsToClose, startedRunsShown } from "./runorigin";
 import { hiddenRunIdsAtom, hideStartedRuns, openRunOrigin, useRunOrigin, useRunsStartedBy } from "./runoriginstore";
 import { runQueueAtom } from "./runqueuestore";
 import { RuntimeMark } from "./runtimemark";
@@ -404,7 +404,8 @@ function RunLinkItem({
     width: HeaderWidth;
 }) {
     const hiddenRuns = useAtomValue(hiddenRunIdsAtom);
-    const started = startedRunsShown(useRunsStartedBy(agent).filter((r) => !hiddenRuns.has(r.oid)));
+    const allStarted = useRunsStartedBy(agent);
+    const started = startedRunsShown(allStarted.filter((r) => !hiddenRuns.has(r.oid)));
     // a worker's or stage session's way back is its lead
     const back = lineage?.kind === "worker" || lineage?.kind === "stage" ? lineage : null;
     // a lead's run, or a Quick run's agent's: a worker's or stage session's run is its task's, not its own
@@ -448,6 +449,25 @@ function RunLinkItem({
                                   : () => openRunOrigin(model, target.origin),
                     });
                 }
+            }
+            // the finished runs it started that still hold sessions, those hidden from the chip included
+            const closing = finishedRunsToClose(
+                allStarted,
+                globalStore.get(model.lineageAtom),
+                globalStore.get(model.agentsAtom),
+                agent.id
+            );
+            if (closing.length > 0) {
+                const label = closeFinishedRunsLabel(closing.length);
+                items.push({ type: "separator" });
+                items.push({
+                    label,
+                    icon: <X size={15} />,
+                    danger: true,
+                    attrs: { "data-run-menu-close": "finished" },
+                    click: () =>
+                        confirmCloseAgents([], "agent header (finished runs)", undefined, { runs: closing, label }),
+                });
             }
             ContextMenuModel.getInstance().showContextMenu(items, e);
         }

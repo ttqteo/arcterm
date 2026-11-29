@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 import {
     brainstormRunSuperseded,
+    closeFinishedRunsLabel,
     finishedRun,
+    finishedRunsToClose,
     HIDDEN_RUNS_CAP,
     hideableOriginRuns,
     originLinks,
@@ -405,5 +407,46 @@ describe("hiding finished runs from the chip", () => {
         expect(next).toHaveLength(HIDDEN_RUNS_CAP);
         expect(next[0]).toBe("r1");
         expect(next.at(-1)).toBe("new");
+    });
+});
+
+describe("closing the finished runs from the chip", () => {
+    const run = (oid: string, more: Partial<Run> = {}) =>
+        ({
+            oid,
+            goal: `Goal ${oid}
+more`,
+            status: "done",
+            ...more,
+        }) as Run;
+    const vm = (id: string, runId?: string, state = "idle") => ({ id, name: id, state, runId });
+    const lineage = {
+        roles: { lead: { kind: "lead", runId: "orch" }, w: { kind: "worker", leadRunId: "orch", taskId: "t-1" } },
+    } as const;
+    const agents = [vm("me"), vm("q1", "quick"), vm("lead", "orch"), vm("w", "child", "working"), vm("q2", "going")];
+
+    it("takes each finished run that still holds a session, with every session of it, never the agent itself", () => {
+        const started = [
+            run("quick"),
+            run("orch", { land: { state: "landed" } as RunLand }),
+            run("going", { status: "executing" }),
+            run("held", { land: { state: "held" } as RunLand }),
+            // finished, but nothing of it is open any more
+            run("empty", { status: "failed" }),
+            // the agent's own run: only itself is in it
+            run("mine", { status: "cancelled" }),
+        ];
+        const roster = [...agents, vm("me2", "mine")];
+        const got = finishedRunsToClose(started, lineage, roster, "me2");
+        expect(got.map((r) => [r.runId, r.title, r.finished, r.sessions.map((s) => s.vm.id)])).toEqual([
+            ["quick", "Goal quick", true, ["q1"]],
+            ["orch", "Goal orch", true, ["lead", "w"]],
+        ]);
+        expect(got[1].sessions[1]).toMatchObject({ state: "working", sleeping: false });
+    });
+
+    it("names the entry for one run and for several", () => {
+        expect(closeFinishedRunsLabel(1)).toBe("Close the finished run");
+        expect(closeFinishedRunsLabel(12)).toBe("Close the 12 finished runs");
     });
 });

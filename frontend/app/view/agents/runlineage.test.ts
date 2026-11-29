@@ -35,6 +35,7 @@ import {
     runInfoOf,
     runProgress,
     runRoleOf,
+    runSessionsOf,
     runTitle,
     runTreeAgent,
     stageLabel,
@@ -223,6 +224,28 @@ describe("run facts", () => {
         const agents = [{ id: "w1" }, { id: "plain" }, { id: "w2" }, { id: "l" }, { id: "other" }];
         expect(runAgentsOf(lineage, agents, "r1").map((a) => a.id)).toEqual(["w1", "w2", "l"]);
         expect(runAgentsOf(lineage, agents, "r3")).toEqual([]);
+    });
+
+    it("finds every session a run holds, a Quick run's agent included, and not the runs that agent started", () => {
+        const lineage = {
+            roles: {
+                l: { kind: "lead", runId: "r1" },
+                w: { kind: "worker", leadRunId: "r1", taskId: "t-1" },
+            },
+            runs: {},
+            origins: { nested: "q" },
+        } as const;
+        const agents = [
+            { id: "l", runId: "r1" },
+            // a worker's own run is its task's child run, but its role puts it in the lead's run
+            { id: "w", runId: "child-1" },
+            { id: "q", runId: "quick" },
+            { id: "nested", runId: "quick-2" },
+            { id: "plain" },
+        ];
+        expect(runSessionsOf(lineage, agents, "r1").map((a) => a.id)).toEqual(["l", "w"]);
+        expect(runSessionsOf(lineage, agents, "quick").map((a) => a.id)).toEqual(["q"]);
+        expect(runSessionsOf(lineage, agents, "gone")).toEqual([]);
     });
 
     it("offers a lead's whole run to close only when the run holds tabs besides the lead", () => {

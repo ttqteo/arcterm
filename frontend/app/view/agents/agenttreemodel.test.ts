@@ -1857,25 +1857,58 @@ describe("row multi-selection", () => {
             runId: extra.runId,
             sleeping: extra.sleeping,
         });
-        const agents = [vm("a"), vm("b", { state: "working" }), vm("c", { runId: "run-1" }), vm("d", { sleeping: {} })];
-        const all = ["a", "b", "c", "d"];
+        const noRoles = { roles: {} };
+        const runOf = (runId: string) => ({ title: `T-${runId}`, finished: runId !== "going" });
+        const agents = [vm("a"), vm("b", { state: "working" }), vm("d", { sleeping: {} })];
+        const all = ["a", "b", "d"];
         it("takes the picked agents that work for no run, in the order they were picked, with what the label reads", () => {
-            const got = closablePicked({ ids: ["d", "c", "b", "a"], anchor: "a" }, agents, all);
-            expect(got.map((r) => r.vm.id)).toEqual(["d", "b", "a"]);
-            expect(got.map((r) => [r.name, r.state, r.sleeping])).toEqual([
-                ["D", "idle", true],
-                ["B", "working", false],
-                ["A", "idle", false],
+            const got = closablePicked({ ids: ["d", "b", "a"], anchor: "a" }, agents, all, noRoles, runOf);
+            expect(got.runs).toEqual([]);
+            expect(got.agents.map((r) => [r.vm.id, r.name, r.state, r.sleeping])).toEqual([
+                ["d", "D", "idle", true],
+                ["b", "B", "working", false],
+                ["a", "A", "idle", false],
             ]);
         });
         it("is empty with fewer than two rows picked, counting only rows still in the tree", () => {
-            expect(closablePicked(selectOnly("a"), agents, all)).toEqual([]);
-            expect(closablePicked({ ids: ["a", "gone"], anchor: "a" }, agents, all)).toEqual([]);
-            expect(closablePicked(NO_ROW_SELECTION, agents, all)).toEqual([]);
+            const none = { agents: [], runs: [] };
+            expect(closablePicked(selectOnly("a"), agents, all, noRoles, runOf)).toEqual(none);
+            expect(closablePicked({ ids: ["a", "gone"], anchor: "a" }, agents, all, noRoles, runOf)).toEqual(none);
+            expect(closablePicked(NO_ROW_SELECTION, agents, all, noRoles, runOf)).toEqual(none);
         });
-        it("is empty when every picked agent works for a run", () => {
-            const runs = [vm("x", { runId: "r" }), vm("y", { runId: "r" })];
-            expect(closablePicked({ ids: ["x", "y"], anchor: "y" }, runs, ["x", "y"])).toEqual([]);
+        it("takes a picked run agent's whole run, each run once, beside the plain agents picked", () => {
+            const lineage = {
+                roles: {
+                    lead: { kind: "lead", runId: "r1" },
+                    w: { kind: "worker", leadRunId: "r1", taskId: "t-1" },
+                    s: { kind: "stage", leadRunId: "r1", stageRole: "plan-reviewer" },
+                },
+            } as const;
+            const roster = [
+                vm("lead", { runId: "r1" }),
+                vm("w", { runId: "child", state: "working" }),
+                vm("s", { runId: "stage-run" }),
+                vm("q1", { runId: "going" }),
+                vm("q2", { runId: "q-2" }),
+                // a Quick run the agent q1 started in turn: a run of its own
+                vm("nested", { runId: "q-3" }),
+                vm("plain"),
+            ];
+            const rows = ["lead", "s", "q1", "q2", "plain", "nested"];
+            const got = closablePicked(
+                { ids: ["q1", "lead", "plain", "s", "q2"], anchor: "q2" },
+                roster,
+                rows,
+                lineage,
+                runOf
+            );
+            expect(got.agents.map((r) => r.vm.id)).toEqual(["plain"]);
+            expect(got.runs.map((r) => [r.runId, r.title, r.finished, r.sessions.map((x) => x.vm.id)])).toEqual([
+                ["going", "T-going", false, ["q1"]],
+                ["r1", "T-r1", true, ["lead", "w", "s"]],
+                ["q-2", "T-q-2", true, ["q2"]],
+            ]);
+            expect(got.runs[1].sessions[1]).toMatchObject({ name: "W", state: "working", sleeping: false });
         });
     });
 

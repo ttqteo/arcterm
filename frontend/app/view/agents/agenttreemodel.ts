@@ -36,6 +36,8 @@ import {
     NO_LINEAGE,
     PLAN_REVIEWER_ROLE,
     planReviewerOf,
+    roleRunId,
+    runSessionsOf,
     workerAsk,
     type Lineage,
     type RunInfo,
@@ -914,27 +916,56 @@ export function pickedRowIds(sel: RowSelection, focusId: string | null | undefin
     return focusId != null && rows.includes(focusId) ? [focusId] : [];
 }
 
-/** Pure: what Close on a multi-selection takes, in the order the rows were picked: the picked agents that work for no
- *  run (a run's lead or worker is closed from its run, as the Resource Manager's Close leaves them too), each with the
- *  fields its label and confirm read. Empty with fewer than two rows picked: one row's own menu has Close agent. */
+/** One session Close takes, with the fields its label and confirm read. */
+export type ClosingRow<T extends { state: string }> = { vm: T; name: string; state: T["state"]; sleeping: boolean };
+/** A whole run Close takes: every session it still holds. */
+export type ClosingRun<T extends { state: string }> = {
+    runId: string;
+    title: string;
+    finished: boolean;
+    sessions: ClosingRow<T>[];
+};
+
+/** Pure: a session as Close reads it. */
+export function closingRow<T extends { name: string; state: string; sleeping?: unknown }>(vm: T): ClosingRow<T> {
+    return { vm, name: vm.name, state: vm.state, sleeping: vm.sleeping != null };
+}
+
+/** Pure: what Close on a multi-selection takes, in the order the rows were picked. A picked agent that works for no run
+ *  closes alone; one that works for a run (a lead, a Quick run's agent, a worker or stage session drawn as a row of its
+ *  own) closes that whole run: every session it still holds (runSessionsOf), each run once however many of its rows are
+ *  picked. `runOf` reads what the label and confirm say of a run. Empty with fewer than two rows picked: one row's own
+ *  menu has Close agent. */
 export function closablePicked<
     T extends { id: string; name: string; state: string; runId?: string; sleeping?: unknown },
 >(
     sel: RowSelection,
     agents: readonly T[],
-    rows: readonly string[]
-): { vm: T; name: string; state: T["state"]; sleeping: boolean }[] {
+    rows: readonly string[],
+    lineage: Pick<Lineage, "roles">,
+    runOf: (runId: string) => { title: string; finished: boolean }
+): { agents: ClosingRow<T>[]; runs: ClosingRun<T>[] } {
+    const out: { agents: ClosingRow<T>[]; runs: ClosingRun<T>[] } = { agents: [], runs: [] };
     const ids = sel.ids.filter((x) => rows.includes(x));
     if (ids.length < 2) {
-        return [];
+        return out;
     }
     const byId = new Map(agents.map((a) => [a.id, a]));
-    return ids.flatMap((id) => {
+    for (const id of ids) {
         const vm = byId.get(id);
-        return vm == null || vm.runId != null
-            ? []
-            : [{ vm, name: vm.name, state: vm.state, sleeping: vm.sleeping != null }];
-    });
+        if (vm == null) {
+            continue;
+        }
+        const role = lineage.roles[id];
+        const runId = role != null ? roleRunId(role) : vm.runId;
+        if (!runId) {
+            out.agents.push(closingRow(vm));
+        } else if (!out.runs.some((r) => r.runId === runId)) {
+            const sessions = runSessionsOf(lineage, agents, runId).map(closingRow);
+            out.runs.push({ runId, ...runOf(runId), sessions });
+        }
+    }
+    return out;
 }
 
 /** Pure: an agent as a council seat, or null when it cannot sit in one: Setup's seat rule (`seatableAgents`: only a
