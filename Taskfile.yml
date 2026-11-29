@@ -206,14 +206,17 @@ tasks:
             - dist/bin/wavesrv.*
 
     build:server:macos:
-        desc: Build the wavesrv component for macOS (Darwin) platforms (generates artifacts for both arm64 and amd64).
+        desc: Build the wavesrv component for macOS on Apple silicon (arm64 only, the one arch tauri.macos.conf.json bundles).
         platforms: [darwin]
         cmds:
             - cmd: rm -f dist/bin/wavesrv*
               ignore_error: true
             - task: build:server:internal
               vars:
-                  ARCHS: arm64,amd64
+                  ARCHS: arm64
+                  # drops the symbol table and DWARF (36.9 MB -> 24.3 MB, ~10 MB off the dmg); panic stacks
+                  # come from pclntab and survive
+                  GO_LDFLAGS: -s -w
                   # without it clang stamps the build machine's macOS as the minimum; 13.0 is Go's own
                   # floor and src-tauri/tauri.macos.conf.json's minimumSystemVersion. The flag rides in
                   # CGO_CFLAGS because Go's build cache keys on that, not on MACOSX_DEPLOYMENT_TARGET.
