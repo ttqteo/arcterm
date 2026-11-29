@@ -19,7 +19,7 @@ const cleanSlateStopTimeoutMs = 10 * 60 * 1000
 
 var cleanSlateCmd = &cobra.Command{
 	Use:   "cleanslate",
-	Short: "stop every agent at once (Clean Slate), or show what the Clean Slate in force stopped",
+	Short: "stop every agent at once (Clean Slate), show what it stopped, or resume it all",
 	RunE:  func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 }
 
@@ -35,8 +35,9 @@ var cleanSlateStopCmd = &cobra.Command{
   - the heavy-job queue is held: nothing queued starts, jobs already running finish
   - services (dev servers, databases) keep running
 
-The agent that runs this command stays awake. What was stopped is kept until the Resume, and listed again by
-'wsh cleanslate show'. The report lists every checkout of a stopped agent or run that still has uncommitted files.`,
+The agent that runs this command stays awake. What was stopped is kept until 'wsh cleanslate resume', and listed
+again by 'wsh cleanslate show'. The report lists every checkout of a stopped agent or run that still has uncommitted
+files.`,
 	Args:    cobra.NoArgs,
 	PreRunE: preRunSetupRpcClient,
 	RunE:    cleanSlateStopRun,
@@ -50,10 +51,66 @@ var cleanSlateShowCmd = &cobra.Command{
 	RunE:    cleanSlateShowRun,
 }
 
+var cleanSlateResumeCmd = &cobra.Command{
+	Use:   "resume",
+	Short: "bring back what the Clean Slate stopped, in the order it stopped it, and end it",
+	Long: `Resume the Clean Slate in force: each run it paused resumes, then each agent it put to sleep wakes, in the
+order they were stopped (an agent that slept with a question kept is told what you answered meanwhile). The heavy-job
+queue is released if the Clean Slate held it. What you resumed or woke by hand meanwhile is skipped. What cannot be
+brought back is listed with why and stays in the Clean Slate, so running resume again tries it again.`,
+	Args:    cobra.NoArgs,
+	PreRunE: preRunSetupRpcClient,
+	RunE:    cleanSlateResumeRun,
+}
+
 func init() {
 	cleanSlateCmd.AddCommand(cleanSlateStopCmd)
 	cleanSlateCmd.AddCommand(cleanSlateShowCmd)
+	cleanSlateCmd.AddCommand(cleanSlateResumeCmd)
 	rootCmd.AddCommand(cleanSlateCmd)
+}
+
+func cleanSlateResumeRun(cmd *cobra.Command, args []string) error {
+	d, err := wshclient.CleanSlateResumeCommand(RpcClient, &wshrpc.RpcOpts{Timeout: cleanSlateStopTimeoutMs})
+	if err != nil {
+		return err
+	}
+	WriteStdout("%s", cleanSlateResumeReport(d))
+	return nil
+}
+
+// cleanSlateResumeReport is what a Resume did, as text.
+func cleanSlateResumeReport(d *wshrpc.CleanSlateResumeData) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Resumed %s, woke %s", plural(len(d.Runs), "run"), plural(len(d.Agents), "agent"))
+	if d.ReleasedQueue {
+		b.WriteString(", released the job queue")
+	}
+	b.WriteString("\n")
+	for _, r := range d.Runs {
+		b.WriteString("  run " + shortId(r.RunId) + "  " + r.Goal + "\n")
+	}
+	for _, a := range d.Agents {
+		b.WriteString("  agent " + a.Name + "\n")
+	}
+	if len(d.Skipped) > 0 {
+		b.WriteString("\nSkipped\n")
+		for _, it := range d.Skipped {
+			fmt.Fprintf(&b, "  %s %s  (%s)\n", it.Kind, it.Name, it.Reason)
+		}
+	}
+	if len(d.Failed) > 0 {
+		b.WriteString("\nCould not resume\n")
+		for _, it := range d.Failed {
+			fmt.Fprintf(&b, "  %s %s: %s\n", it.Kind, it.Name, it.Reason)
+		}
+	}
+	if d.Kept {
+		b.WriteString("\nThe Clean Slate stays in force for what could not resume: run 'wsh cleanslate resume' again.\n")
+	} else {
+		b.WriteString("\nThe Clean Slate is over.\n")
+	}
+	return b.String()
 }
 
 func cleanSlateStopRun(cmd *cobra.Command, args []string) error {
@@ -159,6 +216,7 @@ func cleanSlateReport(d *wshrpc.CleanSlateData) string {
 			fmt.Fprintf(&b, "  %s %s: %s\n", it.Kind, it.Name, it.Reason)
 		}
 	}
+	b.WriteString("\nBring it all back: wsh cleanslate resume\n")
 	return b.String()
 }
 

@@ -700,6 +700,16 @@ declare global {
         reason?: string;
     };
 
+    // wshrpc.CleanSlateResumeData
+    type CleanSlateResumeData = {
+        runs?: CleanSlateRun[];
+        agents?: CleanSlateAgent[];
+        releasedqueue?: boolean;
+        skipped?: CleanSlateItem[];
+        failed?: CleanSlateItem[];
+        kept?: boolean;
+    };
+
     // wshrpc.CleanSlateRun
     type CleanSlateRun = {
         channelid: string;
