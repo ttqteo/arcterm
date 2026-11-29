@@ -969,6 +969,23 @@ func WorktreeStatuses(ctx context.Context, wts []Worktree) []Worktree {
 	return out
 }
 
+// CheckoutChanges is the checkout holding dir: its root, its branch ("" when detached or unborn), its head and how
+// many files it has uncommitted (Changed, as WorktreeStatuses counts them). No divergence is read. It errors when dir is
+// in no git checkout.
+func CheckoutChanges(ctx context.Context, dir string) (Worktree, error) {
+	co, err := checkoutOf(ctx, dir)
+	if err != nil {
+		return Worktree{}, err
+	}
+	wt := Worktree{Path: co.top}
+	// an unborn HEAD has no branch to name and is no failure: its files still count
+	wt.Branch, _ = CurrentBranch(ctx, co.top)
+	if err := worktreeStatus(ctx, &wt, ""); err != nil {
+		wt.Error = err.Error()
+	}
+	return wt, nil
+}
+
 // worktreeStatus reads one checkout's head, change count and, for a linked checkout, its divergence from
 // mainBranch ("" skips it). The returned error carries git's own stderr.
 func worktreeStatus(ctx context.Context, wt *Worktree, mainBranch string) error {
