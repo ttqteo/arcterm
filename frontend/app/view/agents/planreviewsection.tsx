@@ -10,11 +10,14 @@
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { springFoldHeight } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
+import { ContextMenuModel } from "@/app/store/contextmenu";
+import { priorityBadge } from "@/app/view/jarvis/chunkorder";
 import {
     acceptProposed,
     dropProposed,
     renameChunk,
     restoreProposed,
+    setChunkPriority,
     unacceptProposed,
 } from "@/app/view/jarvis/effortstore";
 import { continueMessage } from "@/app/view/jarvis/proposedmodel";
@@ -26,7 +29,7 @@ import { useState } from "react";
 import { sendToAgent } from "./agentsubmit";
 import type { AgentVM } from "./agentsviewmodel";
 import { canDrive } from "./consumers";
-import { decisionsFor, planEditChunks, restoreAt, type PlanRow } from "./planreviewmodel";
+import { decisionsFor, planEditChunks, priorityMenuItems, restoreAt, type PlanRow } from "./planreviewmodel";
 import { holdDecisions, releaseDecision, usePlanReview, type PlanReviewView } from "./planreviewstore";
 import { SectionLabel } from "./sectionlabel";
 
@@ -146,6 +149,30 @@ export function PlanReviewSection({
             releaseDecision(oref, label);
         });
     };
+    // a proposal's level, set before it is accepted: the same scale and words as the initiative's own Priority menu
+    const openPriority = (e: React.MouseEvent, r: PlanRow) => {
+        const pick = (next: string) => {
+            if (next !== (r.priority ?? "")) {
+                void run(() => setChunkPriority(oref, refOf(r.label), next));
+            }
+        };
+        ContextMenuModel.getInstance().showContextMenu(
+            [
+                { type: "header", label: "Priority" },
+                ...priorityMenuItems(r.priority, pick).map((item) => ({
+                    label: item.label,
+                    type: "radio" as const,
+                    checked: item.checked,
+                    click: item.pick,
+                    attrs: { "data-plan-row-priority-pick": item.value === "" ? "none" : item.value } as Record<
+                        `data-${string}`,
+                        string
+                    >,
+                })),
+            ],
+            e
+        );
+    };
     const saveRename = () => {
         if (renaming == null) {
             return;
@@ -255,9 +282,11 @@ export function PlanReviewSection({
                                             {r.label}
                                         </span>
                                     )}
-                                    {r.meta ? (
-                                        <span className="truncate text-[10.5px] text-ink-mid">{r.meta}</span>
-                                    ) : null}
+                                    <PlanRowMeta
+                                        row={r}
+                                        busy={busy}
+                                        onPriority={r.state === "proposed" ? (e) => openPriority(e, r) : undefined}
+                                    />
                                 </div>
                                 {open ? (
                                     // on the rail, folded to no width until the pointer is over the row or a key focuses into it, so
@@ -367,5 +396,73 @@ export function PlanReviewSection({
                 ) : null}
             </div>
         </section>
+    );
+}
+
+// Where the Priority menu opens: at the pointer, or under the button for a press from the keyboard, whose click
+// carries no pointer (clientX and clientY are 0, which would open the menu in the window's corner)
+function menuAnchor(e: React.MouseEvent<HTMLButtonElement>): React.MouseEvent {
+    if (e.detail !== 0) {
+        return e;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    return {
+        clientX: r.left,
+        clientY: r.bottom,
+        preventDefault: () => e.preventDefault(),
+        stopPropagation: () => e.stopPropagation(),
+    } as unknown as React.MouseEvent;
+}
+
+// The line under a row's title: its level, then its meta ("proposed", the stage, its newest note). A proposed row's
+// level is a button that opens the Priority menu; one without a level offers "Set priority" there, dim, so a plan
+// with none set reads as quiet and a row is still one press from a level. A decided row shows its level as words only.
+function PlanRowMeta({
+    row,
+    busy,
+    onPriority,
+}: {
+    row: PlanRow;
+    busy: boolean;
+    onPriority?: (e: React.MouseEvent) => void;
+}) {
+    const badge = priorityBadge(row.priority);
+    if (badge == null && onPriority == null && !row.meta) {
+        return null;
+    }
+    const level =
+        onPriority != null ? (
+            <button
+                type="button"
+                data-plan-row-priority={badge?.text ?? "none"}
+                aria-haspopup="menu"
+                title={badge != null ? `Priority: ${badge.text}. Change it` : "Give it a priority before you accept it"}
+                disabled={busy}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onPriority(menuAnchor(e));
+                }}
+                className={cn(
+                    "flex-none cursor-pointer rounded-[4px] text-[10.5px] hover:underline disabled:cursor-default disabled:opacity-50",
+                    badge != null ? badge.className : "text-ink-faint hover:text-ink-mid"
+                )}
+            >
+                {badge?.text ?? "Set priority"}
+            </button>
+        ) : badge != null ? (
+            <span data-plan-row-priority={badge.text} className={cn("flex-none text-[10.5px]", badge.className)}>
+                {badge.text}
+            </span>
+        ) : null;
+    return (
+        <span className="flex min-w-0 items-center gap-[6px] text-[10.5px] text-ink-mid">
+            {level}
+            {level != null && row.meta ? (
+                <span aria-hidden className="flex-none text-ink-faint">
+                    ·
+                </span>
+            ) : null}
+            {row.meta ? <span className="min-w-0 truncate">{row.meta}</span> : null}
+        </span>
     );
 }

@@ -29,6 +29,15 @@ describe("proposedRows", () => {
         ]);
     });
 
+    it("passes over a priority change's note, which the row shows as a badge", () => {
+        const notes = [
+            { ts: 1, text: "proposed" },
+            { ts: 5, text: "priority: high" },
+            { ts: 6, text: "priority cleared" },
+        ];
+        expect(proposedRows([{ label: "A", status: "proposed", notes }])).toEqual([{ label: "A", meta: "proposed" }]);
+    });
+
     it("reads the newest note whatever order the trail is in", () => {
         const trail = [
             { ts: 9, text: "newest" },

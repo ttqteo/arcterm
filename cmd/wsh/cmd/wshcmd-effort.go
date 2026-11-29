@@ -353,8 +353,25 @@ advance, Work on and runs never pick it up, whatever its priority.`,
 		if err != nil {
 			return err
 		}
-		return mutateOne(args[0], op, isJSON(cmd))
+		if err := mutateOne(args[0], op, isJSON(cmd)); err != nil {
+			return err
+		}
+		if hint := proposedPriorityHint(op); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
+		return nil
 	},
+}
+
+// proposedPriorityHint is the line `chunk add` prints when a proposal goes in with no level: the person decides a
+// proposal on its Plan to review row, which shows its level, so one without reads as no severity at all. The chunk is
+// added either way.
+func proposedPriorityHint(op wshrpc.EffortOp) string {
+	if op.Status != "proposed" || op.Priority != "" {
+		return ""
+	}
+	return fmt.Sprintf("note: %q has no priority, so Plan to review shows it without a severity; set one with "+
+		"`wsh effort chunk priority <effort> <chunk> <critical|high|medium|low|information>`", op.Label)
 }
 
 // chunkAddOp is the addChunk op `chunk add` sends, built from its arguments and flags; now is the day "+Nd" counts from.

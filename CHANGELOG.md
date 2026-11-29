@@ -48,6 +48,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Plan to review shows each proposed chunk's severity (critical to information) under its title, and one that came
+  without a level has Set priority, so you can rank a proposal before you accept it. Agents and run leads now give
+  each proposal a level.
 - In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
   as in the pair's own conversation, so you can jump to them.
 - Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
