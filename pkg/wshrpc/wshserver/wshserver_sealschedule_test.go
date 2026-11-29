@@ -119,7 +119,8 @@ func TestSealingATaskWorkerStartsItsReviewer(t *testing.T) {
 	worker.Status = jarvis.RunStatus_Done
 	worker.BaseCommit, worker.EndCommit = base, end
 	worker.DagORef, worker.TaskId = dag.OID, "t-1"
-	worker.Report = "Added work.txt."
+	// no --report on the run: a worker that handed one in starts its reviewer at once, without the seal (81fef80d6), so
+	// only a worker with none waits for the seal this test is about
 	worker.Phases[0].DoneTs = time.Now().UnixMilli()
 	if err := wstore.AppendRun(ctx, ch.OID, worker); err != nil {
 		t.Fatal(err)
