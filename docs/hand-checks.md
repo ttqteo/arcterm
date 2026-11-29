@@ -24,6 +24,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Old run rows leave the bottom of a long Chat.** In the "Chunk tự động và agent" agent (13 quick runs
+  started early in a 15 MB transcript), the 12 ✓ "Run · Fix initiative chunk…" rows no longer sit above the input under
+  every reply; Show earlier until the top, and they draw there (or at their `wsh runs start` calls once those load).
+  A run still going stays at the end.
 - [ ] (arcterm) **A held-back task says why.** With a run going while memory is short (or the worker slots full of
   another run's workers), its run sheet's next step reads "held back: the machine's memory is short — <task>" (or
   "all N worker slots are in use"), not "dispatching", and `wsh jarvis dag status` shows `held: …` on that task's row;
