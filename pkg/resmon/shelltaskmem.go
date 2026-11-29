@@ -88,7 +88,7 @@ func outputTaskId(cmdline string) string {
 // taskOf reads whether p, a child of parent, runs a claude tool command: a PowerShell task's cmd.exe by its task id, a
 // Bash task's bash by the command it evals.
 func taskOf(p, parent proc) (taskId, command string, ok bool) {
-	if !strings.EqualFold(parent.Name, imageClaude) {
+	if !isClaudeImage(parent.Name) {
 		return "", "", false
 	}
 	if strings.EqualFold(p.Name, imageCmd) {
@@ -96,7 +96,7 @@ func taskOf(p, parent proc) (taskId, command string, ok bool) {
 		return id, "", id != ""
 	}
 	// the transcript keeps the command the agent wrote, not the jobslot wrapper the arc mod ran it in
-	command, ok = EvalCommand(splitCmdline(p.Command))
+	command, ok = EvalCommand(taskArgv(p.Pid, p.Command))
 	return "", HeldOriginal(command), ok
 }
 

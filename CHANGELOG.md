@@ -101,6 +101,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
+  already did on Windows.
 - An orchestrator run's reviewer, plan reviewer or final verifier no longer loses its verdict while a long step holds
   the run: a pass or fail, and a Final's end or rerun, that arrives then is kept and applied once the run frees.
 - A run's task reviewer reads the worker's report as soon as the worker hands it in, instead of waiting up to a minute
