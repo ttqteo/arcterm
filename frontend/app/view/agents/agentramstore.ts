@@ -8,7 +8,7 @@
 import { resmonSnapshotAtom } from "@/app/cockpit/resmonstore";
 import { atom, useAtomValue, type Atom, type Getter } from "jotai";
 import { useEffect } from "react";
-import { agentRamBytes, bgTaskRamBytes, needsConsumersPoll, runRamBytes } from "./agentram";
+import { agentOwnRamBytes, agentRamBytes, bgTaskRamBytes, needsConsumersPoll, runRamBytes } from "./agentram";
 import { consumersReadingAtom, loadConsumers } from "./consumersstore";
 import { ramReading, sameRamReading, type RamReading } from "./rowcols";
 import { rowFieldsAtom } from "./rowfieldsstore";
@@ -36,6 +36,28 @@ export function agentRamAtom(blockId: string | undefined): Atom<RamReading | nul
     if (a == null) {
         a = readingAtom((get) => agentRamBytes(key, get(resmonSnapshotAtom), get(consumersReadingAtom).data));
         ramAtoms.set(key, a);
+    }
+    return a;
+}
+
+type TaskRef = { toolUseId: string; taskId?: string; command?: string; startMs?: number };
+
+const ownRamAtoms = new Map<string, Atom<RamReading | null>>();
+
+/** The RAM reading an agent's row shows: its own, less the shell tasks listed as rows under it (agentOwnRamBytes).
+ * Keyed by its block and the listed tasks' tool-use ids, which name a task whose id, command and start never change. */
+export function agentOwnRamAtom(blockId: string | undefined, shownTasks: TaskRef[]): Atom<RamReading | null> {
+    if (shownTasks.length === 0) {
+        return agentRamAtom(blockId);
+    }
+    const key = `${blockId ?? ""}\u0000${shownTasks.map((t) => t.toolUseId).join(",")}`;
+    let a = ownRamAtoms.get(key);
+    if (a == null) {
+        const tasks = shownTasks.map(({ taskId, command, startMs }) => ({ taskId, command, startMs }));
+        a = readingAtom((get) =>
+            agentOwnRamBytes(blockId, tasks, get(resmonSnapshotAtom), get(consumersReadingAtom).data)
+        );
+        ownRamAtoms.set(key, a);
     }
     return a;
 }
