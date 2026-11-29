@@ -7,9 +7,13 @@
 // instead, the surface renders the shipped CommitPane — a compare commit row is a HistoryRow, so no
 // adapter is needed.
 
+import { cn } from "@/util/util";
+import { Loader2 } from "lucide-react";
 import { ChangedFileList, ReviewProgress, TreeModeToggle } from "./changedfilelist";
+import type { ChangesStatus } from "./changesstatus";
 import { formSentence } from "./comparerows";
 import type { CompareForm } from "./diffcontent";
+import { filesListLabel } from "./fileslistlabel";
 import type { GitChanges } from "./gitstatus";
 import type { ReviewSubject } from "./reviewmarks";
 
@@ -19,6 +23,7 @@ export function AggregatePane({
     form,
     mergeBase = "",
     changes,
+    listStatus,
     selectedFile,
     onSelectFile,
     review,
@@ -28,11 +33,13 @@ export function AggregatePane({
     form: CompareForm;
     mergeBase?: string;
     changes: GitChanges | null;
+    // the aggregate's read: while it loads or after it failed the totals are not the comparison's, so none show
+    listStatus: ChangesStatus;
     selectedFile: string | null;
     onSelectFile: (path: string) => void;
     review: ReviewSubject | null;
 }) {
-    const count = changes?.files.length ?? 0;
+    const label = filesListLabel(listStatus, changes, "comparison");
     return (
         <div className="flex min-h-0 flex-1 flex-col">
             {/* The refs and the range form are the compare bar's now (diffpanel.tsx); this pane says what the form
@@ -40,15 +47,26 @@ export function AggregatePane({
             <div className="flex-none border-b border-edge-faint px-[12px] pb-[8px] pt-[8px]">
                 <p className="text-[11px] leading-[1.45] text-muted">{formSentence(form, base, head, mergeBase)}</p>
                 <div className="mt-[8px] flex items-center gap-[8px]">
-                    <span className="text-[11px] font-semibold tabular-nums text-ink-mid">
-                        {count} {count === 1 ? "file" : "files"}
+                    <span
+                        role={listStatus === "loading" ? "status" : undefined}
+                        className={cn(
+                            "flex items-center gap-[7px] text-[11px] tabular-nums text-ink-mid",
+                            listStatus !== "loading" && "font-semibold"
+                        )}
+                    >
+                        {listStatus === "loading" ? <Loader2 size={12} className="animate-spin" /> : null}
+                        {label.text}
                     </span>
-                    <span className="text-[11px] font-semibold tabular-nums text-diff-added">
-                        +{changes?.adds ?? 0}
-                    </span>
-                    <span className="text-[11px] font-semibold tabular-nums text-diff-removed">
-                        −{changes?.dels ?? 0}
-                    </span>
+                    {label.counts ? (
+                        <>
+                            <span className="text-[11px] font-semibold tabular-nums text-diff-added">
+                                +{changes?.adds ?? 0}
+                            </span>
+                            <span className="text-[11px] font-semibold tabular-nums text-diff-removed">
+                                −{changes?.dels ?? 0}
+                            </span>
+                        </>
+                    ) : null}
                     <div className="flex-1" />
                     <TreeModeToggle />
                 </div>
