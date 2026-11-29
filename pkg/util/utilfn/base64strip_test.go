@@ -23,6 +23,11 @@ func TestStripBase64Data(t *testing.T) {
 		},
 		{"no data key near the mark", `{"type":"base64","x":1}`, `{"type":"base64","x":1}`},
 		{"an escape in the payload is left whole", `{"type":"base64","data":"AA\"BB"}`, `{"type":"base64","data":"AA\"BB"}`},
+		{
+			"a toolUseResult copy of a read image",
+			`{"toolUseResult":{"type":"image","file":{"base64":"iVBORw0K","type":"image/png","originalSize":9}}}`,
+			`{"toolUseResult":{"type":"image","file":{"base64":"","type":"image/png","originalSize":9}}}`,
+		},
 		{"unterminated payload", `{"type":"base64","data":"AAAA`, `{"type":"base64","data":"AAAA`},
 	}
 	for _, c := range cases {

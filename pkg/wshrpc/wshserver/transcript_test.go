@@ -1491,3 +1491,34 @@ func TestTranscriptSliceStreamedMatchesWholeFile(t *testing.T) {
 		}
 	}
 }
+
+// every read a transcript goes out through drops a tool result's screenshot and keeps a prompt's pasted image, which
+// Chat draws
+func TestTranscriptReadsDropToolResultImages(t *testing.T) {
+	prompt := `{"type":"user","message":{"content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"UFJPTVBU"}}]}}`
+	shot := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","data":"U0hPVA==","media_type":"image/png"}}]}]},"toolUseResult":{"type":"image","file":{"base64":"U0hPVA==","type":"image/png"}}}`
+	stripped := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","data":"","media_type":"image/png"}}]}]},"toolUseResult":{"type":"image","file":{"base64":"","type":"image/png"}}}`
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	writeFile(t, path, prompt+"\n"+shot+"\n")
+	want := []string{prompt, stripped}
+
+	slice := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path})
+	if !reflect.DeepEqual(slice.Lines, want) {
+		t.Errorf("tail read: %q", slice.Lines)
+	}
+	head := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, FromStart: true})
+	if !reflect.DeepEqual(head.Lines, want) {
+		t.Errorf("head read: %q", head.Lines)
+	}
+	if tail, err := readTranscriptTail(path, 2); err != nil || !reflect.DeepEqual(tail, want) {
+		t.Errorf("bounded tail: %q %v", tail, err)
+	}
+	from := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, FromByte: int64(len(prompt) + 1)})
+	if !reflect.DeepEqual(from.Lines, want[1:]) {
+		t.Errorf("append read: %q", from.Lines)
+	}
+	streamed, _ := splitTranscriptLines([]byte(prompt+"\n"+shot+"\n"), 0)
+	if got := []string{streamed[0].text, streamed[1].text}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stream: %q", got)
+	}
+}
