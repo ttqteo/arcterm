@@ -829,6 +829,9 @@ type provider struct {
 	fused     func(path, stem string, lines []string) (*SessionInfo, sessionEvents)
 	resumeCmd func(s *SessionInfo) string
 	beginScan func() // run once before a scan walks or parses; nil when the provider keeps no per-scan state
+	// sideStamp names the state of what fused reads beside the transcript (agy's summaries database), read once per
+	// walk: a cached derivation is reused only while it is unchanged too. nil when fused reads the transcript alone
+	sideStamp func() string
 	// projectDir is the folder under root that holds a project's sessions, when the runtime files them by project;
 	// nil when it does not
 	projectDir func(projectPath string) string
@@ -1370,6 +1373,7 @@ type candidate struct {
 	stem  string
 	mtime time.Time
 	size  int64
+	side  string // the provider's sideStamp when the walk found the file
 	p     provider
 }
 
@@ -1385,6 +1389,10 @@ func walkCandidates(p provider, windowDays int) []candidate {
 // walkSince collects a provider's candidate files modified at or after cutoff, newest first; a zero cutoff takes all.
 func walkSince(p provider, cutoff time.Time) []candidate {
 	var cands []candidate
+	var side string
+	if p.sideStamp != nil {
+		side = p.sideStamp()
+	}
 	headlessSlug := agentobserve.HeadlessAgentSlug()
 	_ = filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -1409,7 +1417,7 @@ func walkSince(p provider, cutoff time.Time) []candidate {
 		if !cutoff.IsZero() && info.ModTime().Before(cutoff) {
 			return nil
 		}
-		cands = append(cands, candidate{path: path, stem: strings.TrimSuffix(strings.TrimSuffix(d.Name(), ".jsonl"), ".json"), mtime: info.ModTime(), size: info.Size(), p: p})
+		cands = append(cands, candidate{path: path, stem: strings.TrimSuffix(strings.TrimSuffix(d.Name(), ".jsonl"), ".json"), mtime: info.ModTime(), size: info.Size(), side: side, p: p})
 		return nil
 	})
 	sort.Slice(cands, func(i, j int) bool { return candidateLess(cands[i], cands[j]) })
@@ -1419,10 +1427,11 @@ func walkSince(p provider, cutoff time.Time) []candidate {
 // scanCacheEntry pins a parsed candidate to its on-disk state. Transcripts only change by append, so
 // mtime+size equality means the cached derivation is still the file's. A nil info caches a file that
 // carries no session (subagent/tool-only) — those dominate the candidate set and must not be re-read
-// on every scan.
+// on every scan. side is the candidate's sideStamp: what the derivation read beside the file must be unchanged too.
 type scanCacheEntry struct {
 	mtime time.Time
 	size  int64
+	side  string
 	info  *SessionInfo // nil = parsed, but not a session
 	se    sessionEvents
 }
@@ -1443,7 +1452,7 @@ func scanSessionCached(c candidate) (*SessionInfo, sessionEvents) {
 	scanCacheMu.Lock()
 	e, ok := scanCache[c.path]
 	scanCacheMu.Unlock()
-	if ok && e.mtime.Equal(c.mtime) && e.size == c.size {
+	if ok && e.mtime.Equal(c.mtime) && e.size == c.size && e.side == c.side {
 		return e.info, e.se
 	}
 	lines, err := readLines(c.path)
@@ -1459,7 +1468,7 @@ func scanSessionCached(c candidate) (*SessionInfo, sessionEvents) {
 	if len(scanCache) >= scanCacheMax {
 		clear(scanCache)
 	}
-	scanCache[c.path] = scanCacheEntry{mtime: c.mtime, size: c.size, info: s, se: se}
+	scanCache[c.path] = scanCacheEntry{mtime: c.mtime, size: c.size, side: c.side, info: s, se: se}
 	scanCacheMu.Unlock()
 	return s, se
 }

@@ -6,6 +6,7 @@ package agentsessions
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/url"
 	"os"
@@ -214,7 +215,24 @@ func agyProvider(root string) provider {
 		},
 		resumeCmd: func(s *SessionInfo) string { return "agy --conversation " + s.ID },
 		beginScan: st.begin,
+		// agy writes a conversation's title and folder into the database after its transcript: a transcript cached
+		// before then is read again once the database changes, not only at its next turn
+		sideStamp: func() string { return agyDBStamp(filepath.Join(filepath.Dir(root), agySummariesName)) },
 	}
+}
+
+// agyDBStamp is the summaries database's mtime and size with its write-ahead log's, which takes SQLite's writes
+// until a checkpoint copies them in; "" when neither exists.
+func agyDBStamp(dbPath string) string {
+	var b strings.Builder
+	for _, p := range []string{dbPath, dbPath + "-wal"} {
+		if fi, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, "%d/%d;", fi.ModTime().UnixNano(), fi.Size())
+		} else {
+			b.WriteString("-;")
+		}
+	}
+	return b.String()
 }
 
 // agyStep is one transcript line. Fields agy adds later are ignored; a line that does not parse is dropped.

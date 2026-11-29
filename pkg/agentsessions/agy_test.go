@@ -331,3 +331,18 @@ func TestAgyProviderSkipsATranscriptNotDirectlyUnderBrain(t *testing.T) {
 		t.Fatalf("got %+v; want only %s", got, agyConvA)
 	}
 }
+
+// agy writes a conversation's title into the summaries database after its transcript: a scan that cached the
+// transcript before the row existed must pick the title up once the database changes, not wait for the next turn
+func TestAgyProviderPicksUpATitleWrittenAfterTheTranscript(t *testing.T) {
+	dir := t.TempDir()
+	brain := filepath.Join(dir, "brain")
+	writeAgyConversation(t, brain, agyConvA, []string{agyUserInput(0, "2026-10-08T01:00:00Z", "fix the login bug")})
+	if got := scanAgy(t, brain); len(got) != 1 || got[0].Task != "fix the login bug" {
+		t.Fatalf("first scan = %+v, want the first request as the title", got)
+	}
+	writeAgySummaries(t, dir, []agyRow{{agyConvA, "Fix login", `["file:///Users/x/repo"]`, "2026-10-08T01:00:09Z"}})
+	if got := scanAgy(t, brain); len(got) != 1 || got[0].Task != "Fix login" {
+		t.Fatalf("scan after the row landed = %+v, want the database title", got)
+	}
+}
