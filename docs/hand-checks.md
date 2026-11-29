@@ -24,6 +24,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Close several runs at once.** Start two quick runs from one agent (`wsh runs start`) and let them
+  finish. In the Agent tree, Ctrl+click both runs' agent rows and a plain agent, right-click: "Close 2 runs and 1 agent"
+  closes at once, the rows leave the tree with their usual exit (no snap, no gap left behind), a "Closed 2 runs and 1
+  agent" toast shows and the picks clear. With one of them working, a confirm names it first. Then on an agent with
+  two or more started runs, some finished with sessions open: its header's run chip menu ends with "Close the N
+  finished runs", which closes them, the chip's count drops without a jump, and the entry is gone the next time the
+  menu opens.
 - [ ] (arcterm) **Old run rows leave the bottom of a long Chat.** In the "Chunk tự động và agent" agent (13 quick runs
   started early in a 15 MB transcript), the 12 ✓ "Run · Fix initiative chunk…" rows no longer sit above the input under
   every reply; Show earlier until the top, and they draw there (or at their `wsh runs start` calls once those load).

@@ -383,24 +383,66 @@ export function pickedRows(view: ConsumersView, picked: ReadonlySet<string>): Co
 /** What closing several agents at once reads of each: the Resource Manager's ticked rows, the Agent tree's picked rows. */
 export type ClosePick = Pick<ConsumerRow, "name" | "state" | "sleeping">;
 
+/** A run Close takes whole (the Agent tree's picked run agents, the run chip's finished runs): every session it still
+ *  holds, and whether it is finished (runorigin finishedRun), since closing one still going asks first. */
+export type CloseRunPick = { title: string; finished: boolean; sessions: ClosePick[] };
+
 const working = (rows: ClosePick[]) => rows.filter((r) => !r.sleeping && r.state === "working");
 
-/** The Close button under the ticked rows: how many it closes, and how many of them are working. */
-export function closePickedLabel(rows: ClosePick[]): string {
-    const n = rows.length;
-    const busy = working(rows).length;
-    return `Close ${n} ${n === 1 ? "agent" : "agents"}${busy > 0 ? ` · ${busy} working` : ""}`;
+const everySession = (rows: ClosePick[], runs: readonly CloseRunPick[]) => [
+    ...rows,
+    ...runs.flatMap((r) => r.sessions),
+];
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+// runs and agents counted apart: "3 runs and 2 agents", "3 runs", "2 agents"
+function closeCount(agents: number, runs: number): string {
+    if (runs === 0) {
+        return plural(agents, "agent");
+    }
+    return agents === 0 ? plural(runs, "run") : `${plural(runs, "run")} and ${plural(agents, "agent")}`;
 }
 
-/** What Close asks first when a ticked agent is working, naming each; null when none is, which closes at once: the
- * conversations of the rest stay under Conversations to resume. */
-export function closePickedConfirm(rows: ClosePick[]): string | null {
-    const names = working(rows).map((r) => r.name);
+function namesList(names: string[]): string {
+    return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The Close button under the ticked rows, or on the Agent tree's picked rows: how many agents and whole runs it
+ *  closes, and how many of the sessions in them are working. */
+export function closePickedLabel(rows: ClosePick[], runs: readonly CloseRunPick[] = []): string {
+    const busy = working(everySession(rows, runs)).length;
+    return `Close ${closeCount(rows.length, runs.length)}${busy > 0 ? ` · ${busy} working` : ""}`;
+}
+
+/** The toast once they closed: the one agent by name, else how many agents and runs. */
+export function closedPickedToast(rows: ClosePick[], runs: readonly CloseRunPick[] = []): string {
+    return runs.length === 0 && rows.length === 1
+        ? `Closed ${rows[0].name}`
+        : `Closed ${closeCount(rows.length, runs.length)}`;
+}
+
+/** What Close asks first when a session in it is working, or a run in it is not finished (an orchestrator lead between
+ * wakes, a run waiting on a land or on you reads idle), naming each; null when neither, which closes at once: the
+ * conversations stay under Conversations to resume. */
+export function closePickedConfirm(rows: ClosePick[], runs: readonly CloseRunPick[] = []): string | null {
+    const names = working(everySession(rows, runs)).map((r) => r.name);
+    const going = runs.filter((r) => !r.finished).map((r) => `"${r.title}"`);
+    if (going.length > 0) {
+        const runsPart = `${namesList(going)} ${going.length === 1 ? "is" : "are"} still going`;
+        if (names.length === 0) {
+            return going.length === 1
+                ? `${runsPart}. Closing stops it and can't be undone; its conversations stay under Conversations.`
+                : `${runsPart}. Closing stops them and can't be undone; their conversations stay under Conversations.`;
+        }
+        const who = `${namesList(names)} ${names.length === 1 ? "is" : "are"} working`;
+        return `${who}, and ${runsPart}. Closing stops them and can't be undone; their conversations stay under Conversations.`;
+    }
     if (names.length === 0) {
         return null;
     }
     const one = names.length === 1;
-    const who = one ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    const who = namesList(names);
     return one
         ? `${who} is working. Closing stops it mid-turn and can't be undone; its conversation stays under Conversations.`
         : `${who} are working. Closing stops them mid-turn and can't be undone; their conversations stay under Conversations.`;

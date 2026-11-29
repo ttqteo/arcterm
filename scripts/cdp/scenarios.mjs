@@ -60557,10 +60557,13 @@ const jobqueueRunTag = {
 
 // --- tree-multi-close: Close on the Agent tree's multi-selection. agent-tree-rail's fixture roster (a run's lead, two
 // askers, a scribe here made working) with the lead focused; Ctrl/Cmd+click picks rows, and the right-click menu of a
-// picked row offers Close N agents for the picked ones that work for no run, the lead staying. The confirm is only
-// read and cancelled: the fixture's tabs are not real, so nothing is closed.
+// picked row offers one Close for them all, the picked lead's run whole (docs/superpowers/specs/
+// 2026-11-29-bulk-close-runs-design.md): "Close 1 run and 2 agents". The confirm is only read and cancelled: the
+// fixture's tabs are not real, so nothing is closed.
 const TMC_TREE = `document.querySelector("[data-agent-tree]")`;
 const tmcRow = (id) => `${TMC_TREE}?.querySelector('[data-agent-row="${id}"]')`;
+// the picked lead's run (its lead alone open, working) and the wave asker and the scribe (made working)
+const TMC_CLOSE = "Close 1 run and 2 agents · 2 working";
 
 const treeMultiClose = {
     name: "tree-multi-close",
@@ -60621,44 +60624,45 @@ const treeMultiClose = {
                 { c1, up1, picked1 }
             );
 
-            // 2. the right-click menu of a picked row offers Close for the two that work for no run, the lead staying
+            // 2. the right-click menu of a picked row offers one Close: the lead's run whole and the two plain agents
             const c2 = await clickRow("fx-idle", { button: "right" });
             const open2 = await polishWaitFor(h, menuOpen, 3000);
             const menu2 = await h.ev(`(() => {
                 const items = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")];
-                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Close 2"));
+                const close = items.find((el) => (el.getAttribute("data-menu-item") || "").startsWith("Close 1 run"));
                 return { items: items.map((el) => el.getAttribute("data-menu-item")), close: close?.textContent.trim() ?? null };
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-menu.png");
             rec(
-                "2. the picked row's menu offers `Close 2 agents · 1 working` (sublabel `1 in a run stays`) beside Discuss together",
-                c2 && open2 && menu2.items.includes("Close 2 agents · 1 working") && /1 in a run stays/.test(menu2.close ?? ""),
+                "2. the picked row's menu offers `Close 1 run and 2 agents · 2 working` (the lead's run counted apart, the lead and the scribe working, no `in a run stays`)",
+                c2 && open2 && menu2.items.includes(TMC_CLOSE) && !/in a run stay/.test(menu2.close ?? ""),
                 { c2, open2, menu2 }
             );
 
-            // 3. with the scribe working it asks first, naming it; Escape cancels and the picks stay
+            // 3. with the scribe and the lead working, and the lead's run still going, it asks first naming them; Escape
+            // cancels and the picks stay
             const pressed3 = await h.ev(`(() => {
-                const el = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")].find((x) => x.getAttribute("data-menu-item") === "Close 2 agents · 1 working");
+                const el = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")].find((x) => x.getAttribute("data-menu-item") === ${JSON.stringify(TMC_CLOSE)});
                 el?.click();
                 return !!el;
             })()`);
-            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close agents"))`, 3000);
+            const asked3 = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
             const dialog3 = await h.ev(`(() => {
-                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close agents"));
+                const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
                 return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
             })()`);
             await polishNap(300);
             await h.shot("cdp-shots/tree-multi-close-confirm.png");
             await escape();
-            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close agents"))`, 3000);
+            const gone3 = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, 3000);
             const picked3 = await picked();
             rec(
-                "3. Close asks first: the dialog names idle scribe as working and its button reads `Close 2 agents · 1 working`; Escape cancels with the three rows still picked",
+                "3. Close asks first: the dialog names idle scribe and the lead as working and the lead's run as still going, its button reads `Close 1 run and 2 agents · 2 working`; Escape cancels with the three rows still picked",
                 pressed3 &&
                     asked3 &&
-                    /idle scribe is working/.test(dialog3?.text ?? "") &&
-                    (dialog3?.buttons ?? []).some((b) => b.startsWith("Close 2 agents · 1 working")) &&
+                    /idle scribe and .+ are working, and ".+" is still going/.test(dialog3?.text ?? "") &&
+                    (dialog3?.buttons ?? []).some((b) => b.startsWith(TMC_CLOSE)) &&
                     gone3 &&
                     picked3.length === 3,
                 { pressed3, asked3, dialog3, gone3, picked3 }
