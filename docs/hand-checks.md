@@ -56,6 +56,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   running. The Jobs chip reads "held". Leave a file uncommitted in one agent's tree: the report lists that checkout
   with its branch and file count. `wsh cleanslate show` prints the same report after a restart. Not run live; tests
   script every side effect.
+- [ ] (arcterm) **Clean Slate resume.** Right after the stop above, answer the asleep asking agent's card, Wake one
+  other agent by hand, then run `wsh cleanslate resume`: the run comes back first, then each slept agent in the order
+  it slept (the asking one gets the answer you gave), the one you woke is listed under Skipped, the Jobs chip leaves
+  "held", and `wsh cleanslate show` says no Clean Slate is in force. Not run live; tests script every side effect.
 - [ ] (arcterm) **Close several runs at once.** Start two quick runs from one agent (`wsh runs start`) and let them
   finish. In the Agent tree, Ctrl+click both runs' agent rows and a plain agent, right-click: "Close 2 runs and 1 agent"
   closes at once, the rows leave the tree with their usual exit (no snap, no gap left behind), a "Closed 2 runs and 1

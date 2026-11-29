@@ -58,14 +58,29 @@ func Record(stop wshrpc.CleanSlateData) (*wshrpc.CleanSlateData, error) {
 		return nil, err
 	}
 	merged := Merge(cur, stop)
-	raw, err := json.MarshalIndent(merged, "", "  ")
-	if err != nil {
+	if err := save(merged); err != nil {
 		return nil, err
 	}
-	if err := fileutil.AtomicWriteFile(storePath(), raw, 0600); err != nil {
-		return nil, fmt.Errorf("writing %s: %w", storePath(), err)
-	}
 	return merged, nil
+}
+
+// Replace stores d as the Clean Slate in force: a Resume that could not bring everything back keeps only what is left
+// for the next one.
+func Replace(d wshrpc.CleanSlateData) error {
+	mu.Lock()
+	defer mu.Unlock()
+	return save(&d)
+}
+
+func save(d *wshrpc.CleanSlateData) error {
+	raw, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := fileutil.AtomicWriteFile(storePath(), raw, 0600); err != nil {
+		return fmt.Errorf("writing %s: %w", storePath(), err)
+	}
+	return nil
 }
 
 // Merge is Record's rule, without the file: stop added to cur (nil for none).

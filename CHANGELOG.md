@@ -43,7 +43,8 @@ and a picture given to a line that is not big.
 - `wsh cleanslate stop` stops every agent at once: it pauses every running run (never cancels one), puts every agent
   outside a run to sleep (a working turn gets Esc first, a question or permission it waits on is kept), and holds the
   job queue. Services keep running. It prints what it stopped, every checkout left with uncommitted files, and
-  anything it could not stop; `wsh cleanslate show` prints it again.
+  anything it could not stop; `wsh cleanslate show` prints it again. `wsh cleanslate resume` brings it all back in
+  the order it stopped, releases the queue, and skips what you already resumed or woke by hand.
 
 ### Fixed
 

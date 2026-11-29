@@ -62,6 +62,13 @@ func TestRecordKeepsTheStopUntilClearedAndASecondStopAddsInOrder(t *testing.T) {
 	if err != nil || loaded == nil || len(loaded.Agents) != 3 {
 		t.Fatalf("Load after Record = %+v, %v", loaded, err)
 	}
+	// a Resume that brought back all but one agent keeps only that one
+	if err := Replace(wshrpc.CleanSlateData{StoppedTs: 100, Agents: []wshrpc.CleanSlateAgent{{TabId: "t3"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := Load(); err != nil || left == nil || len(left.Agents) != 1 || left.Agents[0].TabId != "t3" || len(left.Runs) != 0 {
+		t.Fatalf("after Replace: Load = %+v, %v; want t3 alone", left, err)
+	}
 	if err := Clear(); err != nil {
 		t.Fatal(err)
 	}

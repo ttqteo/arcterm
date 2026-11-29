@@ -224,7 +224,9 @@ Bấm nút trên dòng (**Approve**, **Retry**, **Accept**, **Land again**). Nú
 - Hàng đợi lệnh nặng bị giữ (`wsh jobs hold`): không lệnh nào đang chờ được bắt đầu, lệnh đang chạy thì chạy nốt.
 - Service (dev server, database) vẫn chạy.
 
-Agent gõ lệnh này thì vẫn thức, vì nó đang chờ kết quả. Báo cáo gồm: những gì đã dừng và RAM được trả lại, mỗi checkout hay worktree của agent hoặc run đã dừng mà còn file chưa commit (đường dẫn, branch, số file), và những gì còn chạy hoặc không dừng được kèm lý do. `wsh cleanslate show` in lại báo cáo đó. Nút Resume một lần và thẻ Clean Slate trong Needs you chưa có: tới lúc đó, Wake từng agent và Resume từng run.
+Agent gõ lệnh này thì vẫn thức, vì nó đang chờ kết quả. Báo cáo gồm: những gì đã dừng và RAM được trả lại, mỗi checkout hay worktree của agent hoặc run đã dừng mà còn file chưa commit (đường dẫn, branch, số file), và những gì còn chạy hoặc không dừng được kèm lý do. `wsh cleanslate show` in lại báo cáo đó.
+
+`wsh cleanslate resume` đưa mọi thứ trở lại theo đúng thứ tự đã dừng: các run trước, rồi các agent. Agent ngủ trong lúc đang hỏi được báo những gì bạn đã trả lời trong lúc nó ngủ. Hàng đợi được thả ra nếu chính Clean Slate đã giữ nó (một hold có từ trước là của bạn, nên vẫn giữ). Run bạn đã tự Resume hay agent bạn đã tự Wake thì được bỏ qua. Cái gì không đưa lại được thì được liệt kê kèm lý do và vẫn nằm trong Clean Slate, nên chạy `resume` lần nữa sẽ thử lại đúng những cái đó. Thẻ Clean Slate trong Needs you chưa có.
 
 ## Phím trên Cockpit
 

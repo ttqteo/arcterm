@@ -53,7 +53,34 @@ func TestCleanSlateReportListsWhatStoppedTreesLeftAndFailed(t *testing.T) {
 			t.Errorf("quiet report has %q:\n%s", absent, quiet)
 		}
 	}
-	if !strings.Contains(quiet, "0 runs paused, 1 agent asleep, 3 MB freed") {
+	if !strings.Contains(quiet, "0 runs paused, 1 agent asleep, 3 MB freed") || !strings.Contains(quiet, "wsh cleanslate resume") {
 		t.Errorf("quiet report:\n%s", quiet)
+	}
+}
+
+func TestCleanSlateResumeReportSaysWhatCameBackAndWhetherItIsOver(t *testing.T) {
+	d := &wshrpc.CleanSlateResumeData{
+		Runs:          []wshrpc.CleanSlateRun{{RunId: "0123456789", Goal: "Ship"}},
+		Agents:        []wshrpc.CleanSlateAgent{{Name: "worker"}, {Name: "asker"}},
+		ReleasedQueue: true,
+		Skipped:       []wshrpc.CleanSlateItem{{Kind: "agent", Name: "idler", Reason: "it is awake already"}},
+		Failed:        []wshrpc.CleanSlateItem{{Kind: "run", Name: "Bad", Reason: "its dag failed to resume"}},
+		Kept:          true,
+	}
+	got := cleanSlateResumeReport(d)
+	for _, want := range []string{
+		"Resumed 1 run, woke 2 agents, released the job queue",
+		"run 01234567  Ship",
+		"agent asker",
+		"Skipped\n  agent idler  (it is awake already)",
+		"Could not resume\n  run Bad: its dag failed to resume",
+		"run 'wsh cleanslate resume' again",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("resume report lacks %q:\n%s", want, got)
+		}
+	}
+	if over := cleanSlateResumeReport(&wshrpc.CleanSlateResumeData{}); !strings.Contains(over, "The Clean Slate is over.") || strings.Contains(over, "Skipped") {
+		t.Errorf("an empty resume:\n%s", over)
 	}
 }

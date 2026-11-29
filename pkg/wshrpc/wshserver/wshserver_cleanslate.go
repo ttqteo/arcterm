@@ -9,6 +9,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsleep"
@@ -120,10 +121,16 @@ var (
 	cleanSlateEscPoll = 250 * time.Millisecond
 )
 
+// cleanSlateMu keeps a stop and a Resume (or two of either) from running at once: a stop during a Resume would sleep
+// what the Resume just woke and record it in a file the Resume is about to clear.
+var cleanSlateMu sync.Mutex
+
 func (ws *WshServer) CleanSlateStopCommand(ctx context.Context, data wshrpc.CommandCleanSlateStopData) (*wshrpc.CleanSlateData, error) {
 	// a stop cut off when its caller stops waiting would leave runs paused and agents asleep with no record to resume
 	// them from: it finishes, and records, whatever the caller does
 	ctx = context.WithoutCancel(ctx)
+	cleanSlateMu.Lock()
+	defer cleanSlateMu.Unlock()
 	stop := cleanSlateStop(ctx, data.CallerORef, time.Now())
 	rec, err := cleanSlateRecord(stop)
 	if err != nil {
