@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A run lead's row in the Agent sidebar shows the RAM the lead itself holds, not the whole run's, which counted the
+  workers listed under it a second time.
 - In a narrow Chat, such as with a board open beside it, the judge's marks and a brainstorm card's decided list put a
   label over its text instead of beside it, and a card's counts drop to a second line, so text no longer runs one word
   a line.
