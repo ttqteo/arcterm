@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"sync"
 
 	"github.com/wavetermdev/waveterm/pkg/jobqueue"
@@ -117,11 +118,11 @@ func workerGrant(want, mine int, l workerLoad, pressure jobqueue.Pressure) int {
 	return max(0, min(want, room))
 }
 
-// claimWorkers reserves up to want new workers for g's dispatch and returns how many it got. The caller
-// releases the claim with releaseWorkerClaim once the dispatch is persisted.
-func claimWorkers(ctx context.Context, g *waveobj.TaskGroup, want int) int {
+// claimWorkers reserves up to want new workers for g's dispatch and returns how many it got, with why it got fewer.
+// The caller releases the claim with releaseWorkerClaim once the dispatch is persisted.
+func claimWorkers(ctx context.Context, g *waveobj.TaskGroup, want int) (int, string) {
 	if want == 0 {
-		return 0
+		return 0, ""
 	}
 	workerClaims.Lock()
 	defer workerClaims.Unlock()
@@ -132,14 +133,59 @@ func claimWorkers(ctx context.Context, g *waveobj.TaskGroup, want int) int {
 		dags = nil
 	}
 	pressure := workerPressure(ctx)
-	n := workerGrant(want, len(busyTaskIDs(g)), workerLoadOf(dags, g.OID, workerClaims.byDag), pressure)
+	load := workerLoadOf(dags, g.OID, workerClaims.byDag)
+	n := workerGrant(want, len(busyTaskIDs(g)), load, pressure)
 	if n < want && memoryShort(pressure) {
 		log.Printf("dag %s: %d of %d ready tasks held back while the machine's memory is short", g.OID, want-n, want)
 	}
 	if n > 0 {
 		workerClaims.byDag[g.OID] += n
 	}
-	return n
+	if n < want {
+		return n, heldReason(pressure, load)
+	}
+	return n, ""
+}
+
+// heldBack is, per dag, the ready tasks its last dispatch held back and why. In memory only: it is what the last tick
+// saw, and the next tick of a restarted server says it again.
+var heldBack = struct {
+	sync.Mutex
+	byDag map[string]map[string]string
+}{byDag: make(map[string]map[string]string)}
+
+// HeldBack is the ready tasks of dag dagID its last dispatch held back, each with why: dag status and the cockpit say
+// it, where the task alone reads pending.
+func HeldBack(dagID string) map[string]string {
+	heldBack.Lock()
+	defer heldBack.Unlock()
+	return maps.Clone(heldBack.byDag[dagID])
+}
+
+// noteHeldBack records what a dispatch held back of ready: the tasks past the granted ones. None held clears it.
+func noteHeldBack(dagID string, ready []string, granted int, reason string) {
+	heldBack.Lock()
+	defer heldBack.Unlock()
+	if granted >= len(ready) {
+		delete(heldBack.byDag, dagID)
+		return
+	}
+	held := make(map[string]string, len(ready)-granted)
+	for _, id := range ready[granted:] {
+		held[id] = reason
+	}
+	heldBack.byDag[dagID] = held
+}
+
+// heldReason words why workerGrant gave fewer than want: memory when the pressure cut it, else the cap's share.
+func heldReason(pressure jobqueue.Pressure, l workerLoad) string {
+	if memoryShort(pressure) {
+		return "the machine's memory is short"
+	}
+	if l.waiting > 0 {
+		return "other runs are waiting for their share of the worker slots"
+	}
+	return fmt.Sprintf("all %d worker slots are in use", MaxLiveWorkers)
 }
 
 func releaseWorkerClaim(dagID string) {

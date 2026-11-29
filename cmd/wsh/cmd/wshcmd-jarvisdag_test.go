@@ -1279,3 +1279,11 @@ func TestDagTaskStatusLinesShowOnlyThatTask(t *testing.T) {
 		}
 	}
 }
+
+// a pending task the engine holds back says why on its row: the worker cap or memory, once only in waveapp.log
+func TestTaskSignalSaysWhyAReadyTaskIsHeldBack(t *testing.T) {
+	td := wshrpc.DagTaskDigest{TaskId: "t-2", HeldReason: "the machine's memory is short"}
+	if got := taskSignalWithHolder(orchestrate.TaskState_Pending, td, "", 0); got != "held: the machine's memory is short" {
+		t.Fatalf("signal = %q", got)
+	}
+}

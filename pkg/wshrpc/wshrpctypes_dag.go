@@ -264,6 +264,7 @@ type DagNextStep struct {
 	BlockingTaskIds []string `json:"blockingtaskids,omitempty"`
 	Actions         []string `json:"actions,omitempty"` // answer | approve | sendback | merge | resolve-merge | retry | skip | escalate | retry-cleanup | fix-round
 	TerminalStatus  string   `json:"terminalstatus,omitempty"`
+	HeldReason      string   `json:"heldreason,omitempty"` // dispatch: why the engine holds back every task it names (the worker cap, memory)
 }
 
 type DagTaskDigest struct {
@@ -294,6 +295,7 @@ type DagTaskDigest struct {
 	ForwardedTs      int64    `json:"forwardedts,omitempty"`      // UnixMilli the lead forwarded this task's open failure to the human; 0 while the lead still holds it
 	MergeHeldBy      string   `json:"mergeheldby,omitempty"`      // the task whose merge-point Verify holds this tip (mergestate "held")
 	VerifyFailLine   string   `json:"verifyfailline,omitempty"`   // the failing Verify check's first line, for a verify-failed task
+	HeldReason       string   `json:"heldreason,omitempty"`       // why the engine holds back this ready task (the worker cap, memory)
 }
 
 type DagDurationDigest struct {

@@ -139,6 +139,10 @@ export function nextStepText(next: DagNextStep, briefs?: Map<string, TaskBrief>)
         case "merge-ready":
             return "merge ready for review" + (named ? `: ${named}` : "");
         case "dispatch":
+            // the engine holds every task it would start back (the worker cap, memory): say why, not "dispatching"
+            if (next.heldreason) {
+                return `held back: ${next.heldreason}` + (named ? ` — ${named}` : "");
+            }
             return named ? `dispatching ${named}` : "dispatching next task";
         case "parallelism-wait": {
             const busy = nameList(next.blockingtaskids, briefs);

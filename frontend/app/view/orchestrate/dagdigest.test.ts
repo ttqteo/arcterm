@@ -82,6 +82,10 @@ describe("nextStepText", () => {
         );
         expect(nextStepText({ kind: "merge-ready" })).toBe("merge ready for review");
         expect(nextStepText({ kind: "dispatch" })).toBe("dispatching next task");
+        // the engine holds every task it would start back (the worker cap, memory): it says why, not "dispatching"
+        expect(nextStepText({ kind: "dispatch", taskids: ["t-2"], heldreason: "the machine's memory is short" })).toBe(
+            "held back: the machine's memory is short — t-2"
+        );
         expect(nextStepText({ kind: "parallelism-wait" })).toBe("waiting on parallelism limit");
         expect(nextStepText({ kind: "dependency-wait" })).toBe("waiting on dependencies");
         expect(nextStepText({ kind: "cleanup-wait" })).toBe("waiting on worktree cleanup");

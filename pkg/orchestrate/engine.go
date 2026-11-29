@@ -843,7 +843,9 @@ func scheduleLocked(ctx context.Context, dagID string, held map[string]bool, job
 	// what the cap holds back stays pending, and a later tick dispatches it once a worker or memory frees up. A task
 	// held this call is not claimed again by it
 	next := slices.DeleteFunc(NextToSpawn(g), func(taskID string) bool { return held[taskID] })
-	next = next[:claimWorkers(ctx, g, len(next))]
+	granted, why := claimWorkers(ctx, g, len(next))
+	noteHeldBack(g.OID, next, granted, why)
+	next = next[:granted]
 	defer releaseWorkerClaim(g.OID)
 	var claimed []treePrepJob
 	if IsGitRepo(owner.ProjectPath) {

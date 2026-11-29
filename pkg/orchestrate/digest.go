@@ -26,6 +26,9 @@ type DagDigestSnapshot struct {
 	Asks     []wshrpc.DagAskItem
 	Retained []waveobj.RunEvent
 	Now      time.Time
+	// the ready tasks the last dispatch held back and why (HeldBack): the worker cap or memory, which the dag itself
+	// does not record
+	HeldBack map[string]string
 }
 
 // digest action sets, mirroring the digest contract's enum. Single derivation shared by CLI and UI —
@@ -55,7 +58,7 @@ func BuildDigest(sn DagDigestSnapshot) wshrpc.DagStatusDigest {
 		DagVersion: g.Version,
 		Health:     buildHealth(g, sn.Owner, askByTask, staleGate),
 		Counts:     buildCounts(g, askByTask, retried, staleGate),
-		Next:       buildNext(g, askByTask),
+		Next:       withHeldReason(buildNext(g, askByTask), sn.HeldBack),
 		Durations:  buildDurations(sn),
 	}
 	d.Report = buildReport(sn, d.Durations)
@@ -73,10 +76,32 @@ func BuildDigest(sn DagDigestSnapshot) wshrpc.DagStatusDigest {
 	for i := range g.Tasks {
 		td := buildTaskDigest(g, &g.Tasks[i], askByTask, retried, gateClock, sn.Now.UnixMilli())
 		td.ForwardedTs = forwardedFailureTs(&g.Tasks[i], sn.Retained)
+		if g.Tasks[i].State == TaskState_Pending {
+			td.HeldReason = sn.HeldBack[g.Tasks[i].ID]
+		}
 		withReview(&td, &g.Tasks[i], runByID[g.Tasks[i].RunID])
 		d.Tasks = append(d.Tasks, td)
 	}
 	return d
+}
+
+// withHeldReason says why a dispatch step is not happening when the engine holds back every task it names; one task
+// free to start leaves it a plain dispatch.
+func withHeldReason(next wshrpc.DagNextStep, held map[string]string) wshrpc.DagNextStep {
+	if next.Kind != "dispatch" || len(next.TaskIds) == 0 {
+		return next
+	}
+	reason := held[next.TaskIds[0]]
+	for _, id := range next.TaskIds {
+		if held[id] == "" {
+			return next
+		}
+		if held[id] != reason {
+			reason = "the worker cap and memory"
+		}
+	}
+	next.HeldReason = reason
+	return next
 }
 
 // reportSectionKeys names the sections of a worker's report the lead can pull. Done is always there, so it is
