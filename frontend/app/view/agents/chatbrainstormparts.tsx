@@ -7,6 +7,7 @@
 // chatbrainstormcheck.tsx, chatbrainstormrun.tsx); the strings come from chatbrainstorm.ts.
 
 import { MOTION, springReveal, turnTransition } from "@/app/element/motiontokens";
+import { pageHidden, trackRun } from "@/app/element/pagehidden";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { ArrowUpRight, Check, ChevronRight } from "lucide-react";
@@ -148,12 +149,13 @@ export function CardSlot({ swap, children }: { swap: string; children: ReactNode
         box.style.removeProperty("height");
         box.style.removeProperty("overflow");
         const end = content.getBoundingClientRect().height;
-        if (reduce || start == null || start === end) {
+        // a hidden window runs no frames, so the slot takes its new height at once (pagehidden.ts)
+        if (reduce || start == null || start === end || pageHidden()) {
             return;
         }
         box.style.overflow = "hidden";
         box.style.height = `${start}px`;
-        const playing = animate(box, { height: [start, end] }, MOTION.spring);
+        const playing = trackRun(animate(box, { height: [start, end] }, MOTION.spring));
         run.current = playing;
         // a spring stopped for a newer one must not clear the newer one's styles
         const rest = () => {

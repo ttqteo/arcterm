@@ -37,6 +37,7 @@
 
 import { CopyButton } from "@/app/element/copybutton";
 import { MOTION } from "@/app/element/motiontokens";
+import { pageHidden, trackRun } from "@/app/element/pagehidden";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { Tooltip } from "@/app/element/tooltip";
 import { ContextMenuModel } from "@/app/store/contextmenu";
@@ -852,7 +853,8 @@ function Arriving({
     const arrivedAtMount = useRef(arrive);
     useLayoutEffect(() => {
         const el = ref.current;
-        if (!arrivedAtMount.current || el == null) {
+        // a row that arrives while the window is hidden is drawn whole: no frame would run its spring (pagehidden.ts)
+        if (!arrivedAtMount.current || el == null || pageHidden()) {
             return;
         }
         const full = el.getBoundingClientRect().height;
@@ -869,10 +871,11 @@ function Arriving({
         el.style.height = `${from}px`;
         el.style.marginTop = `${-gap}px`;
         el.style.opacity = "0";
+        // tracked, so the window hiding or showing again takes them to their end and `end` clears the styles
         const runs = [
-            animate(el, { height: [from, full] }, MOTION.spring),
-            animate(el, { marginTop: [-gap, 0] }, MOTION.spring),
-            animate(el, { opacity: [0, 1] }, { duration: MOTION.durMicro, ease: MOTION.easeFluid }),
+            trackRun(animate(el, { height: [from, full] }, MOTION.spring)),
+            trackRun(animate(el, { marginTop: [-gap, 0] }, MOTION.spring)),
+            trackRun(animate(el, { opacity: [0, 1] }, { duration: MOTION.durMicro, ease: MOTION.easeFluid })),
         ];
         let over = false;
         const end = () => {

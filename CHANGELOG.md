@@ -172,6 +172,8 @@ and a picture given to a line that is not big.
   flat "about 1.5M tokens (rough)", and the estimate log says why whenever it does fall back to the flat price.
 - A council's price counts every check it runs: a message two or more seats answer is priced with its two round checks,
   not one, and a chat whose context is unknown (a pi chat, a new claude chat) costs a seat's turn instead of nothing.
+- A reply or a Judge card that arrives while the screen is off (the display asleep while agents run) is drawn whole
+  when you come back, instead of half-faded on top of the reply it belongs under.
 - Folding a project in the Agent tree fades everything under it out together, a split included, before the folders below
   slide up; a split no longer stays on screen for a moment after its project folds. Opening one fades its rows in as the
   folders below move out of the way.
