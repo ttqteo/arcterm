@@ -70,8 +70,16 @@ const b = (name: string, description: string): SlashCommand => ({
     source: "builtin",
 });
 
+/** `/btw`: Chat answers it itself (agentsubmit.ts sendBtw, a side answer card), so the menu always offers it, though the
+ *  live list Claude Code's typeahead gives the mod leaves it out. It takes its question after it: a pick inserts it. */
+export const BTW_COMMAND: SlashCommand = b(
+    "btw",
+    "Ask a quick side question without interrupting the main conversation"
+);
+
 export const BUILTIN_COMMANDS: SlashCommand[] = [
     b("add-dir", "Add a new working directory"),
+    BTW_COMMAND,
     b("clear", "Start a new session with empty context; previous session stays on disk (resumable with /resume)"),
     b("compact", "Free up context by summarizing the conversation so far"),
     b("config", "Open settings"),
@@ -115,6 +123,11 @@ export function fromLive(
             ...(c.plugin != null ? { plugin: c.plugin } : {}),
         };
     });
+}
+
+/** Pure: `commands` with `/btw` first when they lack it: the live list leaves it out, and Chat answers it itself. */
+export function withBtw(commands: SlashCommand[]): SlashCommand[] {
+    return commands.some((c) => c.name === BTW_COMMAND.name) ? commands : [BTW_COMMAND, ...commands];
 }
 
 export type SlashGroup = "In Chat" | "Built-in" | "Skills" | "Plugins" | "MCP";

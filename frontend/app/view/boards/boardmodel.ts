@@ -532,8 +532,57 @@ function landEdit(
     return { elements, drawingId: frameId };
 }
 
-/** Re-wraps and re-measures the named text. landAnswer hands in Excalidraw's, so this module never loads it. */
-export type MeasureText = (elements: readonly ExcalidrawElement[], textIds: readonly string[]) => ExcalidrawElement[];
+interface DrawingMove {
+    drawing: string; // a drawing's frame id
+    x: number; // the frame's new top-left corner
+    y: number;
+}
+
+function parseMoves(move: string | undefined): DrawingMove[] {
+    if (!move) {
+        return [];
+    }
+    const parsed: unknown = JSON.parse(move);
+    if (!Array.isArray(parsed)) {
+        throw new Error("the answer's move is not a list");
+    }
+    return parsed.filter(
+        (m): m is DrawingMove =>
+            isObject(m) && typeof m.drawing === "string" && typeof m.x === "number" && typeof m.y === "number"
+    );
+}
+
+// Drawings moved whole: each frame to its new top-left corner, and every shape in it, with its bound text, by as much,
+// so the drawing looks as it did. A drawing you deleted while the drawer answered is skipped. The frames moved.
+function moveDrawings(els: ExcalidrawElement[], moves: readonly DrawingMove[], now: number): string[] {
+    const moved: string[] = [];
+    for (const m of moves) {
+        const frame = els.find((el) => el.id === m.drawing && !el.isDeleted && isFrame(el));
+        if (frame == null) {
+            continue;
+        }
+        const dx = m.x - frame.x;
+        const dy = m.y - frame.y;
+        const inside = new Set(els.filter((el) => el.frameId === frame.id && !el.isDeleted).map((el) => el.id));
+        for (let i = 0; i < els.length && (dx !== 0 || dy !== 0); i++) {
+            const el = els[i];
+            const bound = isBoundText(el) && inside.has((el as { containerId: string }).containerId);
+            if (!el.isDeleted && (el.id === frame.id || inside.has(el.id) || bound)) {
+                els[i] = bump(el, { x: el.x + dx, y: el.y + dy }, now);
+            }
+        }
+        moved.push(frame.id);
+    }
+    return moved;
+}
+
+/** Re-wraps and re-measures the named text, and wraps the added captions that run into each other (addedIds). landAnswer
+ * hands in Excalidraw's, so this module never loads it. */
+export type MeasureText = (
+    elements: readonly ExcalidrawElement[],
+    textIds: readonly string[],
+    addedIds: ReadonlySet<string>
+) => ExcalidrawElement[];
 
 const unmeasured: MeasureText = (elements) => [...elements];
 
@@ -548,6 +597,16 @@ export function applyAnswer(
     now: number,
     measureText: MeasureText = unmeasured
 ): AnswerResult {
+    // a move is an answer of its own: it moves drawings already on the board, whole, and changes nothing else
+    const moves = parseMoves(answer.move);
+    if (moves.length > 0) {
+        const els = [...scene.elements];
+        const moved = moveDrawings(els, moves, now);
+        if (moved.length === 0) {
+            throw new Error("none of the drawings to move is on the board any more");
+        }
+        return { scene: { ...scene, elements: els }, shapeIds: moved, textIds: [], drawingId: moved[0] };
+    }
     const board = wrapEarlier(scene, now);
     const editing = liveFrameId(board.elements, answer.drawingid);
     const addedIds = new Set(added.map((el) => el.id));
@@ -579,7 +638,7 @@ export function applyAnswer(
     }
     routeArrows(els, addedIds, movedIds, now);
     const changedText = [...new Set(textIds)].filter((id) => liveAt(id) >= 0);
-    const measured = measureText(els, changedText);
+    const measured = measureText(els, changedText, addedIds);
     const landed =
         editing != null
             ? landEdit(measured, editing, addedIds, now)

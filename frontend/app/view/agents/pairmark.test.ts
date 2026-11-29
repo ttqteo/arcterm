@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
-import { agentPairIds, markWords, pairMarks, replyBody, type PairMarkLine } from "./pairmark";
+import { agentPairIds, judgeNameOf, markWords, pairMarks, replyBody, type PairMarkLine } from "./pairmark";
 
 const fence = (lang: string, ...lines: string[]) => "```" + lang + "\n" + lines.join("\n") + "\n```";
 const pairBlock = (...lines: string[]) => fence("arc-pair", ...lines);
@@ -123,6 +123,39 @@ const items: ChatItem[] = [
 ];
 
 describe("pairMarks", () => {
+    it("puts a withheld judge reply under the worker reply it answers, counting the pause lines after it as read with it", () => {
+        const stopped = view("p1", {
+            state: "stopped",
+            messages: [
+                msg("m1", "worker", B, at(13, 40)),
+                msg("m2", "judge", "reopen O2", at(13, 44)),
+                msg("m3", "worker", C, at(13, 45)),
+                {
+                    ...msg("m4", "judge", "Nothing new.", at(13, 46)),
+                    tab: "4c6ba858-0d7e-4f31-8a90-b1c2d3e4f5a6",
+                    withheld: true,
+                },
+                msg("m5", "system", "Paused: the judge has no new points", at(13, 46)),
+            ],
+        });
+        const marks = pairMarks(items, [stopped]);
+        expect([...marks.withheld.keys()]).toEqual(["agent:5"]);
+        const [reply] = marks.withheld.get("agent:5") ?? [];
+        expect([reply?.message.id, reply?.index, reply?.seenThrough]).toEqual(["m4", 3, 5]);
+        expect(judgeNameOf([stopped], reply!)).toBe("Judge");
+    });
+
+    it("draws no withheld reply whose worker reply is not in Chat", () => {
+        const elsewhere = view("p1", {
+            messages: [
+                msg("m1", "worker", B, at(13, 40)),
+                msg("m2", "worker", "a reply of an earlier session", at(13, 41)),
+                { ...msg("m3", "judge", "Nothing new.", at(13, 42)), withheld: true },
+            ],
+        });
+        expect(pairMarks(items, [elsewhere]).withheld.size).toBe(0);
+    });
+
     it("marks a live pair on the reply it started from, with its bar down to the last item", () => {
         const live = view("p1", {
             createdts: at(13, 41),

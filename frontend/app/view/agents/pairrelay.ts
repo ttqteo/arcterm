@@ -156,6 +156,12 @@ export function relaySenderTab(pair: PairSides | null, msg: Pick<RelayMessage, "
     return named.length === 1 ? (named[0]?.tab ?? null) : null;
 }
 
+/** A time as a relay's head writes it: Go's "15:04", local. */
+export function clockOf(ts: number): string {
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 /** The name a sender shows under: its tab's name in the cockpit now, else the name the relay carried. A relay's names
  *  are fixed when it is sent, so one sent before its judge had a name keeps the project's; the live tab corrects it. */
 export function liveSenderName(
@@ -167,13 +173,25 @@ export function liveSenderName(
     return live || stored;
 }
 
-/** The judges a brief names, each under its live name when the pair has exactly one judge of that name. */
+/** The sender's tab in the first of `pairs` that resolves it (relaySenderTab): the live pair, then the pairs that ended,
+ *  newest first. A relay outlives its pair, and a worker may have been paired more than once. */
+export function relaySenderTabIn(pairs: readonly PairSides[], msg: Pick<RelayMessage, "from" | "name">): string | null {
+    for (const pair of pairs) {
+        const tab = relaySenderTab(pair, msg);
+        if (tab != null) {
+            return tab;
+        }
+    }
+    return null;
+}
+
+/** The judges a brief names, each under its live name when one of `pairs` has exactly one judge of that name. */
 export function liveBriefJudges(
     names: string[],
-    pair: PairSides | null,
+    pairs: readonly PairSides[],
     agents: readonly { id: string; name: string }[]
 ): string[] {
-    return names.map((name) => liveSenderName(name, relaySenderTab(pair, { from: "judge", name }), agents));
+    return names.map((name) => liveSenderName(name, relaySenderTabIn(pairs, { from: "judge", name }), agents));
 }
 
 /** The key the n-th message of a relay item is drawn under, as an agent's prose part is (stepsPartKey): Chat's pair

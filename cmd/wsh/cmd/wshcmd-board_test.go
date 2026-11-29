@@ -23,12 +23,12 @@ func TestBoardDrawNeedsABoardAndSomethingToSay(t *testing.T) {
 		return &wshrpc.BoardAgentDrawRtnData{}, nil
 	}
 	for _, board := range []string{"", "   "} {
-		if _, _, err := boardDrawStart(boardTestBlock, board, "the briefing", "the steps", send); err == nil {
+		if _, _, _, err := boardDrawStart(boardTestBlock, board, "the briefing", "the steps", send); err == nil {
 			t.Errorf("board %q: no error", board)
 		}
 	}
 	for _, blank := range []string{"", "  "} {
-		_, _, err := boardDrawStart(boardTestBlock, "Auth flow", blank, blank, send)
+		_, _, _, err := boardDrawStart(boardTestBlock, "Auth flow", blank, blank, send)
 		if err == nil || !strings.Contains(err.Error(), "--ask") || !strings.Contains(err.Error(), "--context") {
 			t.Errorf("blank %q: err = %v", blank, err)
 		}
@@ -56,7 +56,7 @@ func TestBoardDrawSendsTheTrimmedRequest(t *testing.T) {
 			got = append(got, d)
 			return &wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered"}, nil
 		}
-		if _, _, err := boardDrawStart(boardTestBlock, c.board, c.brief, c.ask, send); err != nil {
+		if _, _, _, err := boardDrawStart(boardTestBlock, c.board, c.brief, c.ask, send); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if len(got) != 1 || got[0] != c.want {
@@ -114,7 +114,7 @@ func TestBoardDrawPrintsTheLine(t *testing.T) {
 			rtn := c.rtn
 			return &rtn, nil
 		}
-		line, failed, err := boardDrawStart(boardTestBlock, " auth flow ", "the briefing", "", send)
+		line, _, failed, err := boardDrawStart(boardTestBlock, " auth flow ", "the briefing", "", send)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -196,7 +196,7 @@ func TestBoardDrawCmdContextAndContextFileRefused(t *testing.T) {
 func TestBoardDrawRpcErrorIsReturned(t *testing.T) {
 	boom := errors.New("boards are for Claude agents")
 	send := func(wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error) { return nil, boom }
-	line, failed, err := boardDrawStart(boardTestBlock, "Auth flow", "the briefing", "", send)
+	line, _, failed, err := boardDrawStart(boardTestBlock, "Auth flow", "the briefing", "", send)
 	if !errors.Is(err, boom) || line != "" || failed {
 		t.Errorf("got (%q, failed=%v, %v), want the rpc error alone", line, failed, err)
 	}

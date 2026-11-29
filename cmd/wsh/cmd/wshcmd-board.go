@@ -48,6 +48,10 @@ A board whose agent ended (its tab is gone) goes to the agent that draws on it n
 Pass --context, --ask or both. The command waits for the drawing (up to 9 minutes) and prints one line:
 
   Drawn on board "<name>": +A shapes, C changed, R removed.
+    then, for the drawing it drew or changed, the id to link it by in your reply (it is not in a shapes list read
+    before the draw):
+    Drawing <id> "<title>": link it in your reply as [the words](#shape-<id>).
+    Its boxes, to link them too: wsh board shapes board:<board id>
   Still drawing on board "<name>"; its card in Chat shows when it lands.
   Couldn't draw on board "<name>": <reason>        (exit 1)
 
@@ -124,7 +128,7 @@ func boardDrawRun(cmd *cobra.Command, args []string) error {
 	send := func(data wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error) {
 		return wshclient.BoardAgentDrawCommand(RpcClient, data, &wshrpc.RpcOpts{Timeout: boardDrawTimeoutMs})
 	}
-	line, failed, err := boardDrawStart(oref.OID, board, brief, ask, send)
+	line, rtn, failed, err := boardDrawStart(oref.OID, board, brief, ask, send)
 	if err != nil {
 		return err
 	}
@@ -135,7 +139,23 @@ func boardDrawRun(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	fmt.Println(line)
+	for _, l := range boardDrawnAfter(rtn) {
+		fmt.Println(l)
+	}
 	return nil
+}
+
+// boardDrawnAfter reads the board a draw answered on and names the drawings it drew (boardDrawnLines); none when the
+// board can't be read, which leaves the draw's line as the whole answer
+func boardDrawnAfter(rtn *wshrpc.BoardAgentDrawRtnData) []string {
+	if rtn == nil || rtn.State != "answered" || len(rtn.ShapeIds) == 0 || rtn.BoardId == "" {
+		return nil
+	}
+	read, err := wshclient.BoardReadCommand(RpcClient, wshrpc.CommandBoardRefData{Project: rtn.Project, BoardId: rtn.BoardId}, nil)
+	if err != nil || read == nil {
+		return nil
+	}
+	return boardDrawnLines(read.Data, rtn.BoardId, rtn.ShapeIds)
 }
 
 // maxBoardContextBytes bounds a --context-file: a briefing is a few paragraphs, and the drawer reads the conversation
@@ -198,20 +218,20 @@ func checkBoardDrawText(brief, ask string) error {
 // boardDrawStart sends the request to the board's drawer and returns the line to print and whether it is a failure
 // (exit 1). An error is the request not reaching an answer: bad input, or an rpc error such as "boards are for Claude
 // agents".
-func boardDrawStart(blockId, board, brief, ask string, send func(wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error)) (line string, failed bool, err error) {
+func boardDrawStart(blockId, board, brief, ask string, send func(wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error)) (line string, rtn *wshrpc.BoardAgentDrawRtnData, failed bool, err error) {
 	board = strings.TrimSpace(board)
 	if board == "" {
-		return "", false, errors.New("pass the board's name with --board")
+		return "", nil, false, errors.New("pass the board's name with --board")
 	}
 	if err := checkBoardDrawText(brief, ask); err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
-	rtn, err := send(wshrpc.CommandBoardAgentDrawData{BlockId: blockId, Board: board, Context: strings.TrimSpace(brief), Ask: strings.TrimSpace(ask)})
+	rtn, err = send(wshrpc.CommandBoardAgentDrawData{BlockId: blockId, Board: board, Context: strings.TrimSpace(brief), Ask: strings.TrimSpace(ask)})
 	if err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
 	line, failed = boardDrawLine(board, rtn)
-	return line, failed, nil
+	return line, rtn, failed, nil
 }
 
 // boardDrawLine is what became of the request, in the words the arc:cockpit skill quotes. asked is the name the agent

@@ -3,7 +3,8 @@
 //
 // Reply to text selected in Chat's conversation (chatquote.ts): the passage goes into the agent's chat box as a quote,
 // the caret under it. Two ways in: a small ↩ button diagonally off the selection's top-right corner (its bottom-right
-// when the pane has no room above), so it never covers the words it would quote or the ones after them, and a right-click on the selection, which opens a menu of Reply and Copy, and in Chat Save as
+// when the pane has no room above), so it never covers the words it would quote or the ones after them, hinting the q
+// key that presses it while it shows (never from a box being typed in), and a right-click on the selection, which opens a menu of Reply and Copy, and in Chat Save as
 // idea (a new idea on Jarvis's Ideas), Save for later (a later chunk of an initiative) and Add note (a note in the
 // palette's Notes), each named by the passage's first
 // sentence and holding the passage under the agent it came from (chatsaveselection.ts). It takes any text
@@ -26,6 +27,7 @@ import { briefingStateAtom } from "@/app/view/jarvis/briefingstore";
 import { createIdea, effortDetailAtom, loadEffortDetail } from "@/app/view/jarvis/effortstore";
 import { InitiativePicker } from "@/app/view/jarvis/initiativepicker";
 import { openAddress } from "@/app/view/jarvis/openref";
+import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import { Clock, Copy, Lightbulb, Reply, StickyNote } from "lucide-react";
@@ -45,6 +47,8 @@ import {
 import { LaterSaveError, moveLaterChunk, saveLaterTo } from "./savelater";
 
 const BTN = 22;
+// the button's width: the ↩ and its `q` key hint
+const BTN_W = 38;
 // the longest initiative title a toast spells out
 const TOAST_TITLE_MAX = 60;
 // how far the button sits off the selection's corner, across and up
@@ -400,7 +404,7 @@ export function QuoteMenu({
             }
             setAt({
                 top,
-                left: Math.min(Math.max(right + CORNER_GAP, view.left + 8), view.right - BTN - 8),
+                left: Math.min(Math.max(right + CORNER_GAP, view.left + 8), view.right - BTN_W - 8),
             });
         };
         document.addEventListener("selectionchange", update);
@@ -504,6 +508,30 @@ export function QuoteMenu({
         }
         setAt(null);
     };
+    // q replies too, while the button shows: never from a box being typed in, which takes the q as a letter
+    const shown = at != null;
+    useEffect(() => {
+        if (!shown) {
+            return;
+        }
+        const onKey = (e: globalThis.KeyboardEvent) => {
+            if (e.key !== "q" || e.ctrlKey || e.metaKey || e.altKey || e.repeat || editable(e.target as Node | null)) {
+                return;
+            }
+            const root = rootRef.current;
+            const p = root != null ? picked(root, target) : null;
+            if (p == null) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            reply(target, p);
+            setAt(null);
+        };
+        // capture: before the cockpit's single-letter keys see it
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [shown, rootRef, target]);
     const closeLater = () => setLaterAt((p) => (p != null ? { ...p, open: false } : p));
     const closeMove = () => setMoveAt((p) => (p != null ? { ...p, open: false } : p));
     return (
@@ -556,18 +584,21 @@ export function QuoteMenu({
                       <button
                           type="button"
                           data-chat-quote-button
-                          title="Reply: quote the selection in the box"
+                          title={`Reply: quote the selection in the box (${formatChordString("q")})`}
                           aria-label="Reply"
                           // keep the selection: a press would otherwise collapse it before the click
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={press}
-                          style={{ top: at.top, left: at.left, width: BTN, height: BTN }}
+                          style={{ top: at.top, left: at.left, width: BTN_W, height: BTN }}
                           className={cn(
-                              "fixed z-50 flex cursor-pointer items-center justify-center rounded-[6px] border border-border p-0",
+                              "fixed z-50 flex cursor-pointer items-center justify-center gap-[3px] rounded-[6px] border border-border p-0",
                               "bg-surface-raised text-secondary shadow-popover-sm hover:bg-surface-hover hover:text-accent"
                           )}
                       >
                           <Reply size={13} strokeWidth={2.2} aria-hidden />
+                          <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
+                              {formatChordString("q")}
+                          </span>
                       </button>,
                       document.body
                   )

@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
+  as in the pair's own conversation, so you can jump to them.
+- Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
+  again, and stays up until you scroll; then it counts down as each turn comes into view.
 - **Clickable prototypes**: a board the agent draws as a prototype now runs where you open it large: click through its
   screens, and swap A/B/C on one part of a screen from the chip sitting on that part, with the rest of the screen left
   as it was. In the Canvas, Try | Mark switches between clicking through and drawing marks (`m` toggles), and the header
@@ -74,6 +78,16 @@ and a picture given to a line that is not big.
 
 - Chat's Fork from here icon explains itself in a tooltip: it starts a new session from that point and leaves this one
   as it is.
+- The ↩ Reply button on text selected in Chat shows a `q` hint, and pressing `q` quotes the selection into the chat box.
+- A judge that sees a different way to do the work no longer only picks at the working agent's: it raises the other
+  direction, and the working agent puts both to you as a Keep / Switch choice in Decided instead of deciding alone.
+- A slash command or skill you pick with Tab, or type out, shows as a badge at the start of the chat box instead of
+  loose `/name` text.
+- With Focus read on, scrolling steps the lit blocks like J and K: one notch of the mouse wheel or one trackpad swipe
+  moves them one block, in Chat and in a markdown Preview, so you no longer reach for the step buttons. Past the last
+  block the wheel scrolls as usual, and dragging the scrollbar stays free.
+- Focus read no longer has Q: the quote button is gone from its pill and the `q` key no longer quotes the lit
+  blocks into the chat box. Select text and use the selection's quote instead.
 - Settings → Storage lists build output at once and sizes a project when you open its row, or all of them with Size all.
   A project not sized yet reads `not sized`, and one sized more than a day ago says how long ago.
 - A Storage scan finishes in seconds: the package caches are measured in the background, and their card fills in when
@@ -158,6 +172,20 @@ and a picture given to a line that is not big.
   flat "about 1.5M tokens (rough)", and the estimate log says why whenever it does fall back to the flat price.
 - A council's price counts every check it runs: a message two or more seats answer is priced with its two round checks,
   not one, and a chat whose context is unknown (a pi chat, a new claude chat) costs a seat's turn instead of nothing.
+- Folding a project in the Agent tree fades everything under it out together, a split included, before the folders below
+  slide up; a split no longer stays on screen for a moment after its project folds. Opening one fades its rows in as the
+  folders below move out of the way.
+- In a narrow Chat, the model, mode and context under the message box no longer draw over the board chip beside them:
+  the account under the box gives way first, then the board's name.
+- A board's box no longer drops a lone word onto a line of its own ("đóng băng / không / vượt direct"): its label wraps
+  afresh each time it is measured, and a board fixed this way heals when it is opened.
+- Replying to or copying a formula in Chat gives `+5`, not `+`, `5` and `+5` on three lines.
+- A link in Chat to a drawing the agent just drew on a board now opens that drawing, not the one before it.
+- In Chat, a reply's Copy, Fork and Mark unread buttons no longer show through under the message box, over the
+  "Asleep since…" line.
+- Right-clicking selected text in the Mac app keeps it selected while the menu is open, instead of losing the highlight.
+- Selecting text in Chat by dragging up to the pinned question at the top selects up to the line under it, instead
+  of the whole conversation above.
 - A question an agent in a paused run had open no longer disappears when the run pauses: you can answer it while the
   run is paused, and the agent gets your answer when the run resumes.
 - A split keeps its agents across a restart of arcterm: an agent coming back used to drop out of its split until it
@@ -165,7 +193,9 @@ and a picture given to a line that is not big.
 - A message you write to both sides of a pair reaches the judge when the working agent's turn on it ends, even when
   that turn only ran tools and wrote no reply; the judge no longer sits waiting for a reply that never comes.
 - A judge arcterm starts for a pair is named "Judge: <agent>" on its replies in Chat, not the project's name, in
-  the replies it already sent too while its tab is open.
+  the replies it already sent too while its tab is open, after the pair has ended as well.
+- An agent's unread count (the badge on its row and on Agent) stays across a restart of arcterm and a Mac sleep,
+  where it used to start back at nothing.
 - A pair's new-message count on the ⚖ line drops as you scroll the working agent's Chat past each judge reply, and no
   longer counts the working agent's own messages.
 - A board question forwarded to a Claude agent, and a council seat held by one, take the agent's last reply of the
@@ -177,6 +207,11 @@ and a picture given to a line that is not big.
 - Free up in the menu bar and tray popover, and the Sidecar's busiest command, no longer offer an agent started through
   a wrapper (npm-installed codex, a .cmd shim, npx, a shell that kept running) as one of its own commands, so Stop
   cannot end the agent itself.
+- A judge reply a pair kept from the working agent when it paused now shows in that agent's Chat, under the reply it
+  answers, marked not sent; every judge card has Mark unread from here, which puts the ⚖ count back up.
+- The `/` menu in Chat offers `/btw` again: typing `/b` lists it, and Tab puts it in the box for your side question.
+- A board's drawer moves every drawing a line asks it to rearrange, whole and in one turn, where it moved only one
+  or drew a copy of one; captions it puts side by side under a row of boxes wrap instead of running into each other.
 
 ## 1.12.0 — 2026-11-27
 

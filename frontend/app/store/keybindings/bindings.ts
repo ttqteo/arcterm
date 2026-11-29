@@ -2347,7 +2347,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
         ),
         {
             // Escape leaves focus read, as it leaves the other reading modes; the focus stays where it is, so a second
-            // Escape goes back or stops a working turn as it would have (agent:back, agent:chat-interrupt). Unlike J/K/Q
+            // Escape goes back or stops a working turn as it would have (agent:back, agent:chat-interrupt). Unlike J/K
             // it acts wherever the focus is while the agent in focus shows its Chat read with focus read (an input, the
             // chat box and the terminal keep their own Escape: strict), so Escape never leaves focus read on behind
             // the Cockpit.
@@ -2366,21 +2366,6 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 } else {
                     setFocusReadOn(id, false);
                 }
-            },
-        },
-        {
-            id: "agent:focus-read-quote",
-            keys: "q",
-            group: "Agent",
-            label: "Focus read: quote the lit block into the chat box",
-            when: focusReadKeys,
-            // a step list or a card quotes nothing, and the key is still taken; a document has no Q, so q passes on
-            run: () => {
-                const reader = focusReaderOf(focusReadAgent() ?? "");
-                if (reader?.quote == null) {
-                    return false;
-                }
-                reader.quote();
             },
         },
         {
@@ -2734,7 +2719,6 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
 const CHAT_KEEPS = new Set([
     "agent:focus-read-next",
     "agent:focus-read-prev",
-    "agent:focus-read-quote",
     "agent:focus-read-next-space",
     "agent:focus-read-prev-space",
 ]);

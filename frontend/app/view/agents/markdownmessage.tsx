@@ -124,14 +124,10 @@ function MdLink({ href, children }: { href?: string; children?: ReactNode }) {
     );
 }
 
-// A fenced block, a diagram or a formula as one block: Chat's focus read lights and dims it whole and Q quotes a code block
-// in it fenced with `data-md-lang` (chatfocusreadview.ts). A plain div, so the margins inside collapse through it as before.
-function Fenced({ lang, children }: { lang?: string; children: ReactNode }) {
-    return (
-        <div data-md-block="fence" data-md-lang={lang ?? ""}>
-            {children}
-        </div>
-    );
+// A fenced block, a diagram or a formula as one block: Chat's focus read lights and dims it whole (chatfocusreadview.ts).
+// A plain div, so the margins inside collapse through it as before.
+function Fenced({ children }: { children: ReactNode }) {
+    return <div data-md-block="fence">{children}</div>;
 }
 
 // A list item holding a list: the words before that list wrapped as one block (`data-md-li-head`), so focus read lights
@@ -184,11 +180,7 @@ const MD_COMPONENTS: Components = {
     ),
     pre: ({ children }) => {
         const { lang, raw } = fencedOf(children);
-        return (
-            <Fenced lang={lang}>
-                {lang === "math" ? <DisplayMath tex={raw} /> : <CodeBlock code={raw} lang={lang} />}
-            </Fenced>
-        );
+        return <Fenced>{lang === "math" ? <DisplayMath tex={raw} /> : <CodeBlock code={raw} lang={lang} />}</Fenced>;
     },
     code: ({ className, children }) => <InlineCode className={className}>{children}</InlineCode>,
 };
@@ -264,7 +256,7 @@ const MARK_COMPONENT: Components = {
 const DIAGRAM_COMPONENT: Components = {
     pre: ({ children }) => {
         const { lang, raw } = fencedOf(children);
-        return <Fenced lang={lang}>{diagramOf(lang, raw)}</Fenced>;
+        return <Fenced>{diagramOf(lang, raw)}</Fenced>;
     },
 };
 

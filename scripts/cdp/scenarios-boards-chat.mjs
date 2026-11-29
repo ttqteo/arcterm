@@ -582,6 +582,64 @@ export default function (kit) {
                 );
             });
 
+            await run("7a. in a narrow Chat the account, then the board chip's name, give way; the model, mode and context stay clear of the chip", async (name) => {
+                // the chat column narrowed to about 300px, as a Chat beside a board on a small screen
+                const narrow = (px) =>
+                    AC.agentPage(
+                        h,
+                        `const G = await mod("app/view/agents/gridstore.ts");
+                        const S = await mod("app/view/agents/gridsash.tsx");
+                        const grid = document.querySelector("[data-agent-grid]");
+                        if (!grid) return false;
+                        const col = ${px} / grid.getBoundingClientRect().width;
+                        globalStore.set(S.gridSizesAtom, globalStore.get(G.projectGridsAtom).project ?? "", { col, row: 0.5 });
+                        return true;`
+                    );
+                const measure = () =>
+                    AC.agentPage(
+                        h,
+                        `const under = ${LAYER}?.querySelector("[data-chat-under]");
+                        const chip = under?.querySelector("[data-chat-board-chip]");
+                        const footer = under?.querySelector("[data-chat-footer]");
+                        if (!under || !chip || !footer) return { under: !!under, chip: !!chip, footer: !!footer };
+                        const c = chip.getBoundingClientRect();
+                        const parts = [...footer.children].map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0);
+                        const account = footer.querySelector("[data-chat-account]");
+                        const name = chip.querySelector(".truncate");
+                        return {
+                            account: account ? Math.round(account.getBoundingClientRect().width) : null,
+                            nameCut: name ? name.scrollWidth > name.clientWidth + 1 : null,
+                            under: Math.round(under.getBoundingClientRect().width),
+                            chipRight: Math.round(c.right),
+                            chipWidth: Math.round(c.width),
+                            footerStart: parts.length ? Math.round(Math.min(...parts.map((r) => r.left))) : null,
+                            footerText: flat(footer),
+                        };`
+                    );
+                const set = await narrow(300);
+                await until(async () => {
+                    const m = await measure();
+                    return typeof m.under === "number" && m.under < 320;
+                }, 5000);
+                await polishNap(400); // the sash's resize settles before the shot
+                const m = await measure();
+                await shot("chip-narrow");
+                rec(
+                    name,
+                    set &&
+                        typeof m.under === "number" &&
+                        m.under < 320 &&
+                        m.footerStart != null &&
+                        // the footer's first part starts right of the chip, never over it
+                        m.footerStart >= m.chipRight &&
+                        // the chip keeps its icons
+                        m.chipWidth >= 50 &&
+                        // the account is cut before the board's name: a name cut while the account shows is the wrong order
+                        !(m.nameCut && (m.account ?? 0) > 1),
+                    m
+                );
+            });
+
             await run("7b. Focus board in the agent header folds the tree, hides the rail, gives the board 7 of 10; a second press puts it back", async (name) => {
                 // the layout the header button changes, as the stores and the page hold it
                 const layout = () =>

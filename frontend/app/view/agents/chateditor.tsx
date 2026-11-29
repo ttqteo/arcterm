@@ -76,6 +76,7 @@ import {
     useState,
     type RefObject,
 } from "react";
+import { $createCommandNode, $isCommandNode, CommandNode } from "./chateditorcmdpill";
 import {
     atomRunsIn,
     bangSkip,
@@ -175,6 +176,9 @@ export interface ChatEditorProps {
     /** grey text drawn right after the last character, not part of the message (bash mode's suggestion from Claude Code's
      *  history); empty draws nothing */
     ghost?: string;
+    /** whether a name is one of the session's slash commands or skills: the text's leading `/name` is drawn as a command
+     *  badge (chateditorcmdpill.tsx) once a space follows it. Left out, a command stays text */
+    isCommand?: (name: string) => boolean;
 }
 
 // ---- reading the editor's content as lines (all `$` functions run inside editor.read / editor.update) ----
@@ -188,9 +192,9 @@ interface Doc {
 
 const END: EditorPlace = { line: Number.MAX_SAFE_INTEGER, index: Number.MAX_SAFE_INTEGER, offset: 0 };
 
-/** a file pill or a reference badge: the two things the caret steps over whole */
-function $isPillNode(node: LexicalNode | null | undefined): node is FileMentionNode | RefMentionNode {
-    return $isFileMentionNode(node) || $isRefMentionNode(node);
+/** a file pill, a reference badge or a command badge: the things the caret steps over whole */
+function $isPillNode(node: LexicalNode | null | undefined): node is FileMentionNode | RefMentionNode | CommandNode {
+    return $isFileMentionNode(node) || $isRefMentionNode(node) || $isCommandNode(node);
 }
 
 function segmentOfNode(node: LexicalNode): Segment {
@@ -199,6 +203,9 @@ function segmentOfNode(node: LexicalNode): Segment {
     }
     if ($isRefMentionNode(node)) {
         return { kind: "ref", ref: node.getRefKind(), id: node.getId(), raw: node.getRaw() };
+    }
+    if ($isCommandNode(node)) {
+        return { kind: "cmd", name: node.getName() };
     }
     return { kind: "text", text: $isLineBreakNode(node) ? "\n" : node.getTextContent() };
 }
@@ -233,13 +240,15 @@ function $gapAroundPills(node: TextNode): void {
  *  in and a caret at a token's end (still typing) never splits it, but `replace` moves a caret on the part it replaces to
  *  the new node's far side: a caret at 0 with a token starting there would end up after its badge, so the caret is put
  *  back at its offset in the text (`caretAmongRuns`) once the swaps are done. */
-function $atomsInTypedText(node: TextNode): void {
+function $atomsInTypedText(node: TextNode, isCommand?: (name: string) => boolean): void {
     const selection = $getSelection();
     const caret =
         $isRangeSelection(selection) && selection.focus.type === "text" && selection.focus.key === node.getKey()
             ? selection.focus.offset
             : undefined;
-    const runs = atomRunsIn(node.getTextContent(), caret);
+    // a command badge only for the box's very first text: the leading `/name` of the message
+    const first = node.getPreviousSibling() == null && node.getParent()?.is($getRoot().getFirstChild()) === true;
+    const runs = atomRunsIn(node.getTextContent(), caret, first ? { command: isCommand } : undefined);
     if (runs.length === 0) {
         return;
     }
@@ -262,7 +271,9 @@ function $atomsInTypedText(node: TextNode): void {
                 part.replace(
                     run.seg.kind === "ref"
                         ? $createRefMentionNode(run.seg.ref, run.seg.id, run.seg.raw)
-                        : $createFileMentionNode(run.seg.path)
+                        : run.seg.kind === "cmd"
+                          ? $createCommandNode(run.seg.name)
+                          : $createFileMentionNode(run.seg.path)
                 )
             );
         } else {
@@ -298,10 +309,10 @@ function $atomsInTypedText(node: TextNode): void {
  *  tokens in it that are finished become pills and badges. A bash command draws no pill or badge (`bash`: the shell knows
  *  no `@` mention), so only the gap rule applies there, and it has no pill to be against. The new nodes' text neighbours are
  *  dirty (`splitText` marks them), so the transform looks at them again and the gap rule covers them too. */
-function $settleTypedText(node: TextNode, bash: boolean): void {
+function $settleTypedText(node: TextNode, bash: boolean, isCommand?: (name: string) => boolean): void {
     $gapAroundPills(node);
     if (!bash && node.isAttached()) {
-        $atomsInTypedText(node);
+        $atomsInTypedText(node, isCommand);
     }
 }
 
@@ -438,6 +449,8 @@ function $rebuild(segments: Segment[], caret: number | null): void {
             paragraph.append($createFileMentionNode(seg.path));
         } else if (seg.kind === "ref") {
             paragraph.append($createRefMentionNode(seg.ref, seg.id, seg.raw));
+        } else if (seg.kind === "cmd") {
+            paragraph.append($createCommandNode(seg.name));
         } else if (isBreak(seg)) {
             paragraph.append($createLineBreakNode());
         } else {
@@ -808,7 +821,7 @@ const Bridge = forwardRef<EditorLike, BridgeProps>(function Bridge({ props, said
     useLayoutEffect(() => {
         const offTransform = editor.registerNodeTransform(TextNode, (node) => {
             if (!editor.isComposing()) {
-                $settleTypedText(node, props.current.bash ?? false);
+                $settleTypedText(node, props.current.bash ?? false, props.current.isCommand);
             }
         });
         const offComposed = editor.registerCommand(
@@ -817,12 +830,13 @@ const Bridge = forwardRef<EditorLike, BridgeProps>(function Bridge({ props, said
                 queueMicrotask(() =>
                     editor.update(() => {
                         const bash = props.current.bash ?? false;
+                        const isCommand = props.current.isCommand;
                         for (const paragraph of $getRoot().getChildren()) {
                             if ($isElementNode(paragraph)) {
                                 // a snapshot: a node a token was cut out of is gone, its parts are looked at by the transform
                                 for (const node of paragraph.getChildren().filter($isTextNode)) {
                                     if (node.isAttached()) {
-                                        $settleTypedText(node, bash);
+                                        $settleTypedText(node, bash, isCommand);
                                     }
                                 }
                             }
@@ -936,7 +950,11 @@ const Bridge = forwardRef<EditorLike, BridgeProps>(function Bridge({ props, said
         const at = caret == null ? null : Math.max(0, caret - skip);
         // a bash command draws no pills: `@path` stays text, which the ghost text's mirror of the text lines up with
         editor.update(
-            () => $rebuild(segmentsOf(shown, at ?? undefined, { pills: !bash }), at ?? (focused ? shown.length : null)),
+            () =>
+                $rebuild(
+                    segmentsOf(shown, at ?? undefined, { pills: !bash, command: props.current.isCommand }),
+                    at ?? (focused ? shown.length : null)
+                ),
             {
                 tag: "external",
                 discrete: true,
@@ -1081,11 +1099,12 @@ export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatE
     // read once, when the editor is made; later values reach it through the Bridge
     const [initialConfig] = useState(() => ({
         namespace: "arc-chat-editor",
-        nodes: [FileMentionNode, RefMentionNode],
+        nodes: [FileMentionNode, RefMentionNode, CommandNode],
         editable: !p.readOnly,
         onError: (error: Error) => console.error("chat editor:", error),
         // the draft the box mounts with (a restored one, with its pills; a bash command has none)
-        editorState: () => $rebuild(segmentsOf(shown, undefined, { pills: p.bash !== true }), null),
+        editorState: () =>
+            $rebuild(segmentsOf(shown, undefined, { pills: p.bash !== true, command: p.isCommand }), null),
     }));
     return (
         <LexicalComposer initialConfig={initialConfig}>

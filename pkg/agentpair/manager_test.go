@@ -849,6 +849,10 @@ func TestRoundKeepsAnAnswerToAJudgeReplySentBeforeTheStop(t *testing.T) {
 		t.Fatalf("withheld marks: judge one's %v, judge two's %v: only the reply the stop took out of the queue is withheld",
 			in.Messages[len(in.Messages)-3].Withheld, in.Messages[len(in.Messages)-2].Withheld)
 	}
+	// the view carries the mark, for the working agent's Chat to draw the reply it was never sent
+	if shown := r.view(v.Id).Messages; !shown[len(shown)-2].Withheld || shown[len(shown)-3].Withheld {
+		t.Fatalf("view withheld marks %v / %v: want the stored ones", shown[len(shown)-3].Withheld, shown[len(shown)-2].Withheld)
+	}
 
 	r.reply("w", "Thanks, answered.\n"+pairBlock("O1 a"))
 	view := r.view(v.Id)

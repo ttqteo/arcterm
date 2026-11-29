@@ -124,6 +124,8 @@ type BoardAgentDrawRtnData struct {
 	Changed   int    `json:"changed,omitempty"`
 	Removed   int    `json:"removed,omitempty"`
 	Reason    string `json:"reason,omitempty"` // failed: why
+	// answered: the shapes the drawing added or changed (a move: the frames it moved), for wsh to name their drawing
+	ShapeIds []string `json:"shapeids,omitempty"`
 }
 
 // BoardArcRecord is the board file's "arc" key (its first key). Go reads it; the frontend writes it.
@@ -204,6 +206,9 @@ type BoardAnswer struct {
 	Add     string   `json:"add,omitempty"`    // JSON array text of Excalidraw element skeletons
 	Update  string   `json:"update,omitempty"` // JSON array text of element patches
 	Remove  []string `json:"remove,omitempty"`
+	// Move is JSON array text of {drawing, x, y}: drawings moved whole, each frame's new top-left. An answer that moves
+	// adds, updates and removes nothing.
+	Move string `json:"move,omitempty"`
 	// Title is a new drawing's frame name; DrawingId is the frame an edit changes, empty for a new drawing.
 	Title     string `json:"title,omitempty"`
 	DrawingId string `json:"drawingid,omitempty"`
