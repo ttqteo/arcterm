@@ -5,6 +5,7 @@ import {
     decisionsFor,
     planEditChunks,
     planRows,
+    priorityMenuItems,
     proposedCount,
     removeDecision,
     restoreAt,
@@ -67,6 +68,39 @@ describe("planRows", () => {
         const d: PlanDecision[] = [{ label: "Panel", kind: "dropped", stage: "Build", before: ["Spec", "Model"] }];
         expect(planRows(plan, d).map((r) => r.label)).toEqual(["Model", "Panel", "Scenario"]);
         expect(planRows(plan, d).find((r) => r.label === "Panel")?.state).toBe("proposed");
+    });
+});
+
+describe("planRows: priority", () => {
+    it("gives a row the level its chunk holds, and none for an unknown or missing one", () => {
+        const withLevels = [
+            { ...chunk("Model", "proposed"), priority: "high" },
+            { ...chunk("Panel", "proposed"), priority: "urgent" },
+            chunk("Scenario", "proposed"),
+        ];
+        expect(planRows(withLevels, []).map((r) => [r.label, r.priority])).toEqual([
+            ["Model", "high"],
+            ["Panel", undefined],
+            ["Scenario", undefined],
+        ]);
+    });
+    it("keeps the level on a row just accepted", () => {
+        const after = [{ ...chunk("Model", "pending"), priority: "critical" }];
+        const d: PlanDecision[] = [{ label: "Model", kind: "accepted", stage: "", before: [] }];
+        expect(planRows(after, d)[0]).toMatchObject({ state: "accepted", priority: "critical" });
+    });
+});
+
+describe("priorityMenuItems", () => {
+    it("lists the scale then No priority, ticking the level held, or No priority for none", () => {
+        const picked: string[] = [];
+        const items = priorityMenuItems("high", (p) => picked.push(p));
+        expect(items.map((i) => i.label)).toEqual(["critical", "high", "medium", "low", "information", "No priority"]);
+        expect(items.filter((i) => i.checked).map((i) => i.value)).toEqual(["high"]);
+        expect(priorityMenuItems(undefined, () => {}).find((i) => i.checked)?.label).toBe("No priority");
+        items[0].pick();
+        items[5].pick();
+        expect(picked).toEqual(["critical", ""]);
     });
 });
 

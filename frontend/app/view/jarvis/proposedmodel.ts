@@ -15,13 +15,18 @@ type ProposedChunk = {
 
 export type ProposedRow = { label: string; meta: string };
 
-// the proposed chunks in plan order; meta is the stage, then the newest note, joined with " · "
+// the trail note a priority change leaves ("priority: high", "priority cleared"): the row shows the level as a badge,
+// so the note would only repeat it in place of why the chunk was proposed
+const PRIORITY_NOTE_RE = /^priority(?:: \S+| cleared)$/;
+
+// the proposed chunks in plan order; meta is the stage, then the newest note that is not a priority change, joined
+// with " · "
 export function proposedRows(chunks: ProposedChunk[]): ProposedRow[] {
     return chunks
         .filter((c) => c.status === "proposed")
         .map((c) => {
             const newest = (c.notes ?? []).reduce<{ ts: number; text: string } | undefined>(
-                (best, n) => (best == null || n.ts >= best.ts ? n : best),
+                (best, n) => (PRIORITY_NOTE_RE.test(n.text) ? best : best == null || n.ts >= best.ts ? n : best),
                 undefined
             );
             const meta = [c.stage ?? "", newest?.text ?? ""].filter((s) => s !== "").join(" · ");

@@ -495,3 +495,16 @@ func TestFormatEffortStale(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// a proposal added with no level gets a hint to set one; one with a level, and a chunk that is not a proposal, get none
+func TestProposedPriorityHint(t *testing.T) {
+	if h := proposedPriorityHint(wshrpc.EffortOp{Op: "addChunk", Label: "Gate", Status: "proposed"}); !strings.Contains(h, `"Gate" has no priority`) {
+		t.Fatalf("proposed without a level: %q; want the hint naming the chunk", h)
+	}
+	if h := proposedPriorityHint(wshrpc.EffortOp{Op: "addChunk", Label: "Gate", Status: "proposed", Priority: "high"}); h != "" {
+		t.Fatalf("proposed with a level: %q; want no hint", h)
+	}
+	if h := proposedPriorityHint(wshrpc.EffortOp{Op: "addChunk", Label: "Gate"}); h != "" {
+		t.Fatalf("a plain chunk: %q; want no hint", h)
+	}
+}
