@@ -191,7 +191,7 @@ func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
 		}
 		// git diff omits untracked files (nothing in HEAD/index to diff), so a new file would show +0.
 		// Append synthetic numstat rows for untracked files so their added lines count in the totals.
-		numstat += untrackedNumstat(cwd, statusZ)
+		numstat += untrackedNumstat(ctx, cwd, statusZ)
 		return &Changes{Branch: strings.TrimSpace(branch), StatusZ: statusZ, Numstat: numstat, IsRepo: true, Head: head,
 			Upstream: up, UpstreamAhead: ahead, UpstreamBehind: behind, NumstatError: numstatError}, nil
 	}
@@ -208,7 +208,7 @@ func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
 	if nerr != nil {
 		refNumstatError = describeGitError(refNumstatArgs, nerr)
 	}
-	numstat += untrackedNumstat(cwd, untrackedZ)
+	numstat += untrackedNumstat(ctx, cwd, untrackedZ)
 	// the name-status error is not checked (a ref git cannot diff leaves the untracked rows), but one that ran out of
 	// time dropped every tracked change
 	if err := ctx.Err(); err != nil {
@@ -742,11 +742,23 @@ func stripPrefixZ(statusZ, prefix string) string {
 
 const maxUntrackedScan = 5 << 20 // 5 MiB; beyond this, report "-" instead of scanning the whole file
 
+// The untracked line counts are read file by file, so a checkout holding 20,001 untracked files kept the change list
+// waiting over two minutes. Past either bound the rest of the files are still listed, their counts marked unknown.
+const (
+	maxUntrackedCounted  = 2000            // files read for a line count, per read
+	untrackedCountBudget = 2 * time.Second // time spent reading them, per read
+	untrackedUnknown     = "?"             // numstat adds field of a file not read: the UI shows it uncounted, not +0
+)
+
 // untrackedNumstat produces numstat-format rows ("<adds>\t0\t<path>\n") for the untracked files in a
 // `git status --porcelain=v1 -z` listing, so brand-new files contribute their added lines to the
 // Files-surface totals. Binary/oversized/unreadable files report "-" (git's convention); wholly
 // untracked directories (porcelain collapses these to a trailing "/") are skipped — no file to count.
-func untrackedNumstat(cwd, statusZ string) string {
+// Past maxUntrackedCounted files, untrackedCountBudget or ctx's end, a file's row carries untrackedUnknown.
+func untrackedNumstat(ctx context.Context, cwd, statusZ string) string {
+	ctx, cancel := context.WithTimeout(ctx, untrackedCountBudget)
+	defer cancel()
+	counted := 0
 	var b strings.Builder
 	parts := strings.Split(statusZ, "\x00")
 	for i := 0; i < len(parts); i++ {
@@ -766,7 +778,12 @@ func untrackedNumstat(cwd, statusZ string) string {
 		if path == "" || strings.HasSuffix(path, "/") {
 			continue
 		}
-		fmt.Fprintf(&b, "%s\t0\t%s\n", untrackedAdds(filepath.Join(cwd, path)), path)
+		adds := untrackedUnknown
+		if counted < maxUntrackedCounted && ctx.Err() == nil {
+			adds = untrackedAdds(filepath.Join(cwd, path))
+			counted++
+		}
+		fmt.Fprintf(&b, "%s\t0\t%s\n", adds, path)
 	}
 	return b.String()
 }
