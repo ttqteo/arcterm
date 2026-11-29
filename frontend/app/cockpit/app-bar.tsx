@@ -11,7 +11,7 @@ import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { ChristmasLights } from "@/app/view/agents/christmaslights";
 import { ChristmasMark } from "@/app/view/agents/christmasmark";
 import { useChristmasDecor } from "@/app/view/agents/christmasstore";
-import { foldToSprout, minimizeRequested, setSproutCorner, sproutSpotAtom } from "@/app/view/agents/floatstore";
+import { minimizeRequested, setSproutCorner, sproutSpotAtom } from "@/app/view/agents/floatstore";
 import { spotCorner, SPROUT_CORNER_LABEL, SPROUT_CORNERS } from "@/app/view/agents/floatwindow";
 import { reopenLauncher } from "@/app/view/agents/launcherstore";
 import { ProjectSwitcher } from "@/app/view/agents/projectswitcher";
@@ -21,16 +21,14 @@ import { HeaderUsage } from "@/app/view/agents/usagemeters";
 import { autoSproutOn, minimizeChoice } from "@/app/view/agents/windowsize";
 import { petForm } from "@/app/view/jarvis/hologrammodel";
 import { PET_CHARACTER_NAME, petCharacter } from "@/app/view/jarvis/petcharacter";
-import { spriteFor } from "@/app/view/jarvis/petsprite";
 import { petCharacterAtom, petFormAtom } from "@/app/view/jarvis/petstore";
-import { SproutSvg } from "@/app/view/jarvis/sproutsvg";
 import { formatChordString } from "@/util/keysym";
 import { isMacOS } from "@/util/platformutil";
 import { fireAndForget } from "@/util/util";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
 import { useAtomValue } from "jotai";
-import { TriangleAlert } from "lucide-react";
+import { MonitorUp, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { debounce } from "throttle-debounce";
 import { JobQueueChip } from "./jobqueuechip";
@@ -46,38 +44,6 @@ import { versionInfoAtom } from "./versioninfo";
 // Window dragging: a bare data-tauri-drag-region only fires on a press directly on its own element,
 // so every non-interactive piece carries one. Not "deep" on the bar: the switchers' click-away
 // backdrops and dropdowns render inside it and would start a drag instead of closing.
-// the creature sitting, on the button that folds the window into it; in its Santa hat while the Christmas decor shows
-function foldSprites(outfit: "santa-hat" | null) {
-    return {
-        sprout: spriteFor("sit", [], outfit, "sprout"),
-        minion: spriteFor("sit", [], outfit, "minion"),
-        // standing, in the suit: his sitting pose is a crouch, which does not read as the one the window folds into
-        spidey: spriteFor("stand", [], outfit, "spidey"),
-    };
-}
-const FOLD_SPRITE = foldSprites(null);
-const FOLD_SPRITE_HAT = foldSprites("santa-hat");
-
-// Jarvis in its hologram form (Settings → Jarvis → Form), still, at the button's size: rings around a lit centre, in the
-// hologram's blue (hologramscene.ts readHologramColours) and a pale highlight. No GL canvas for 18px.
-function HologramGlyph() {
-    return (
-        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden className="pointer-events-none">
-            <circle
-                cx="9"
-                cy="9"
-                r="7.5"
-                stroke="var(--color-conn-1)"
-                strokeWidth="1"
-                strokeDasharray="9 3 3 3"
-                opacity="0.75"
-            />
-            <circle cx="9" cy="9" r="4.75" stroke="var(--color-conn-1)" strokeWidth="1.25" strokeDasharray="6 2.5" />
-            <circle cx="9" cy="9" r="2" fill="var(--color-accent-100)" />
-        </svg>
-    );
-}
-
 // The fold buttons' tooltip, here and on the float bar: on a Mac, ⌘M folds too while window:minimize says Sprout
 export function useFoldTitle(): string {
     const into = useFoldName();
@@ -132,10 +98,6 @@ export function showFoldMenu(e: React.MouseEvent): void {
 
 export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     const mac = isMacOS();
-    const character = petCharacter(useAtomValue(petCharacterAtom));
-    // the hologram form draws its HUD on the fold button in place of the creature
-    const hologram = petForm(useAtomValue(petFormAtom)) === "hologram";
-    const foldTitle = useFoldTitle();
     // the lights hide in macOS fullscreen, so their room goes with them
     const fullscreen = useAtomValue(atoms.isFullScreen);
     const newAgentKeys = useBindingKeys("new-agent");
@@ -225,22 +187,17 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                         className={clsx(HINT_SM, HINT_FIT, "border-background/30 text-background/75")}
                     />
                 </button>
-                {/* one click from the cockpit to Sprout alone, over every app (floatstore.ts foldToSprout); the
-                    creature alone, its name only in the tooltip, since the bar has no room to spare for a word */}
+                {/* Sidecar, the second window: every agent at a glance on another screen (sidecaropen.ts). In the fold
+                    button's old place: the fold is ⌘M / Ctrl+M or the window's −, its options in Settings → Jarvis */}
                 <button
                     type="button"
-                    data-app-sprout
-                    aria-label={`Fold into ${PET_CHARACTER_NAME[character]}`}
-                    title={foldTitle}
-                    onClick={() => fireAndForget(foldToSprout)}
-                    onContextMenu={showFoldMenu}
-                    className="flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center rounded-[7px] border border-edge-mid bg-surface-raised hover:bg-surface-hover"
+                    data-app-sidecar
+                    aria-label="Open Sidecar"
+                    title="Open Sidecar: every agent at a glance, on another screen"
+                    onClick={openSidecar}
+                    className="flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center rounded-[7px] border border-edge-mid bg-surface-raised text-secondary hover:bg-surface-hover hover:text-primary"
                 >
-                    {hologram ? (
-                        <HologramGlyph />
-                    ) : (
-                        <SproutSvg sprite={(christmas ? FOLD_SPRITE_HAT : FOLD_SPRITE)[character]} cellPx={1} />
-                    )}
+                    <MonitorUp size={14} strokeWidth={1.8} aria-hidden />
                 </button>
 
                 {mac ? null : <WindowControls />}

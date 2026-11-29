@@ -41,6 +41,11 @@ and a picture given to a line that is not big.
 - The search palette answers a sum: type `216+50` and its first row shows `= 266`, which Enter copies. It takes
   `+ - * / ^`, `x` or `×` for times, a trailing `%`, brackets, `.` as the decimal point and `,` between thousands.
 
+### Changed
+
+- The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
+  and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
+
 ### Fixed
 
 - A visual in Chat no longer shows a white bar down its right edge.
