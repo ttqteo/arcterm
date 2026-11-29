@@ -1372,8 +1372,12 @@ function ParentRow({
     const shownBranch = fields.branch ? notableBranch(branch) : undefined;
     const shownModel = fields.model ? agent.model : undefined;
     // what its processes hold now (agentram.ts); an asleep agent has none, whatever a reading still names. A lead's row
-    // shows the lead alone too: its workers show their own on the rows under it, so a run total here counts them twice
-    const ram = useAtomValue(agentRamAtom(agent.sleeping != null ? undefined : agent.blockId));
+    // shows the lead alone too while its run is open: its workers show their own on the rows under it, so a run total
+    // would count them twice. Folded, no worker row shows, so it shows what the whole run holds
+    const ownRam = useAtomValue(agentRamAtom(agent.sleeping != null ? undefined : agent.blockId));
+    const runTotal = lead != null && !lead.open;
+    const runRam = useRunRam(model, runTotal ? lead.run.runId : undefined);
+    const ram = runTotal ? runRam : ownRam;
     const focusId = useSelectedRowId(model);
     const now = useAtomValue(model.nowAtom);
     const oref = `block:${agent.blockId}`;
@@ -1548,7 +1552,9 @@ function ParentRow({
             })}
             ram={{
                 attrs: { "data-agent-ram": agent.id },
-                title: "RAM the agent and the commands it runs hold now",
+                title: runTotal
+                    ? `RAM the run's agents and the commands they run hold now (the lead alone: ${ownRam?.label ?? "not read"})`
+                    : "RAM the agent and the commands it runs hold now",
             }}
         />
     );
