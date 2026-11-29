@@ -52,6 +52,8 @@ and a picture given to a line that is not big.
   size and over half of the largest: reading the biggest one now allocates 82 MB instead of 192 MB.
 - Chat and the rail read an agent's conversation without the screenshots its tools took, which nothing shows: the last
   2000 lines of a long session now arrive as 4.5 MB instead of 46 MB. Images you paste into a prompt still show.
+- The window no longer grows past a gigabyte while agents work: keeping an agent's subagents, background tasks and
+  compactions up to date reads only what it wrote since the last look, not its last 2000 lines every few seconds.
 - On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
   did, and `Cmd`+`Enter` did nothing.
 - On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
