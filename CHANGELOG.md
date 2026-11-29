@@ -87,6 +87,26 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An orchestrator run's reviewer, plan reviewer or final verifier no longer loses its verdict while a long step holds
+  the run: a pass or fail, and a Final's end or rerun, that arrives then is kept and applied once the run frees.
+- A run's task reviewer reads the worker's report as soon as the worker hands it in, instead of waiting up to a minute
+  for the task's seal and sometimes starting without it; a note the lead leaves for a later task's reviewer reaches it
+  whole, not cut off at 1,000 characters.
+- A task worker retried after an arcterm restart cut the one before it short is told where that worker's unsaved edits
+  were kept (a patch under `.waveterm/recovery/`) and how to apply the part that was lost.
+- Once tasks have merged, a run's workers are no longer simply told the plan's Check fails on the base: the note names
+  the tasks merged since and says a pass may mean one of them fixed it.
+- A lead started on a run whose Setup failed now gets the plan's spec to check the tasks against.
+- A restart right after a run's land started its conflict resolver no longer starts a second resolver, and the land is
+  recorded at the merge the resolver made.
+- Settings → Storage's Clean on one package cache finishes in seconds: it no longer measures every other cache again,
+  which took up to two minutes.
+- A broken agy `hooks.json` no longer stops arcterm's launch setup from installing pi's extensions and theme and
+  Codex's hooks.
+- History no longer lists a copy of an agy conversation saved inside another conversation's folder as a conversation of
+  its own.
+- A worktree reached through a symlinked folder (a repo under a linked folder on a Mac) now belongs to its main
+  checkout's project, and Claude Code agents there are not asked again to trust the folder.
 - In a long Chat, the ✓ rows of runs that finished before the part on screen no longer pile up under every new reply:
   they sit at the top of the conversation, where they started.
 - A run's land that joins the line just as the land before it ends starts at once, instead of waiting up to 30 seconds.
