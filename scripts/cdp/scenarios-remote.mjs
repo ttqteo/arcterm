@@ -1328,21 +1328,6 @@ async function phoneSheetSettled(page) {
     return last;
 }
 
-// captureWhatsnewShot (whatsnewshot.mjs) takes the screenshot's pixels for the clip's, which holds only while one
-// screenshot pixel is one CSS px; the phone browser runs at a device scale of 2, where Chrome reads the clip in CSS
-// px. So the picture is taken at a scale of 1 and the phone's own scale is put back after.
-async function phoneWhatsnewShot(page, topic, opts) {
-    const phone = { width: 390, height: 844, mobile: true };
-    await page.cdp("Emulation.setDeviceMetricsOverride", { ...phone, deviceScaleFactor: 1 });
-    try {
-        await polishNap(300);
-        return await captureWhatsnewShot(page, topic, opts);
-    } finally {
-        await page.cdp("Emulation.setDeviceMetricsOverride", { ...phone, deviceScaleFactor: 2 });
-        await polishNap(300);
-    }
-}
-
 // what the list says of itself, without the ages that tick: the same before and after a sheet that changed nothing
 const phoneListSignature = (r) =>
     JSON.stringify({
@@ -1467,11 +1452,12 @@ const remotePhoneNew = {
                 typed.start?.disabled === false,
             JSON.stringify({ ...s2, typedStart: typed.start })
         );
-        // The What's new picture: the sheet as step 2 shows it, with a goal typed. It lands in this tree's
-        // public/whatsnew; the CHANGELOG line says `shot: none` until a hand check swaps it in.
+        // The What's new picture: the sheet's head as step 2 shows it (New agent, the filter and the picked project).
+        // A 2:1 slice of the 390 px phone is 195 px tall, and centred on the 796 px sheet it showed only Show 9 more and
+        // Goal, so it is read from the sheet's top. It lands in this tree's public/whatsnew.
         let picture;
         try {
-            picture = await phoneWhatsnewShot(page, "phone-new-agent", { selector: "[data-new-sheet]", root: PHONE_REPO });
+            picture = await captureWhatsnewShot(page, "phone-new-agent", { selector: "[data-new-sheet]", pad: 8, align: "top", root: PHONE_REPO });
         } catch (e) {
             picture = { error: String(e?.message ?? e) };
         }

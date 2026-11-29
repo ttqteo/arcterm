@@ -29,8 +29,10 @@ export function shotSlug(topic) {
 
 // The 2:1 area to capture: the element's box (or the whole viewport when there is none) widened or heightened to 2:1
 // around its centre, kept inside the viewport, and as large as the viewport allows when the box is too big for it. The
-// box and the viewport are in the same unit (captureWhatsnewShot gives both in screenshot pixels).
-export function clip2to1(box, viewport) {
+// box and the viewport are in the same unit (captureWhatsnewShot gives both in clip units, see clipUnits). align "top"
+// keeps the box's top edge instead of its middle when the area is shorter than the box: a tall element (a phone's
+// sheet, a long panel) is read from its head, and a slice of its middle shows neither the head nor what it is.
+export function clip2to1(box, viewport, { align = "center" } = {}) {
     const vw = viewport.width;
     const vh = viewport.height;
     const b = box ?? { x: 0, y: 0, width: vw, height: vh };
@@ -46,8 +48,9 @@ export function clip2to1(box, viewport) {
     }
     const cx = b.x + b.width / 2;
     const cy = b.y + b.height / 2;
+    const top = align === "top" && h < b.height ? b.y : cy - h / 2;
     const x = Math.min(Math.max(cx - w / 2, 0), vw - w);
-    const y = Math.min(Math.max(cy - h / 2, 0), vh - h);
+    const y = Math.min(Math.max(top, 0), vh - h);
     return { x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) };
 }
 
@@ -59,25 +62,49 @@ export function pngSize(base64) {
     return { width: head.readUInt32BE(16), height: head.readUInt32BE(20) };
 }
 
-// A box measured in CSS px, in the screenshot's pixels: `ratio` screenshot pixels to a CSS px. null stays null.
+// The unit Page.captureScreenshot reads a clip in, from two captures: the whole window (shot, in pixels, beside css,
+// the window in CSS px) and a probe clip probeClip units wide that came out probeOut pixels wide. Chrome reads a clip in
+// CSS px under a screen's scale or Emulation.setDeviceMetricsOverride's deviceScaleFactor (measured 2026-11-29: a phone
+// page at a scale of 2, a 1.5x screen), and in the screenshot's pixels in a zoomed WebView2 window (110%: 1400 px wide,
+// 1280 CSS px). Dividing the screenshot's pixels per CSS px by the pixels one clip unit makes covers both. Returns ratio
+// (clip units per CSS px), pxPerUnit (pixels per clip unit) and the window in clip units.
+export function clipUnits({ shot, css, probeClip, probeOut }) {
+    const pxPerUnit = probeOut / probeClip;
+    return {
+        ratio: shot.width / css.width / pxPerUnit,
+        pxPerUnit,
+        viewport: { width: shot.width / pxPerUnit, height: shot.height / pxPerUnit },
+    };
+}
+
+// A box measured in CSS px, in clip units: `ratio` clip units to a CSS px (clipUnits). null stays null.
 export function toShotPixels(box, ratio) {
     if (box == null) return null;
     return { x: box.x * ratio, y: box.y * ratio, width: box.width * ratio, height: box.height * ratio };
 }
 
 // Captures the picture through h (an attach.mjs handle) and writes it under root's public/whatsnew. opts: selector (the
-// element to centre on, padded by pad CSS px; none for the whole window), version (default: the next minor after root's
-// package.json). Returns the file name and the comment to end the CHANGELOG line with.
-export async function captureWhatsnewShot(h, topic, { selector, pad = 24, version, root = process.cwd() } = {}) {
+// element to centre on, padded by pad CSS px; none for the whole window), align ("top" to read a tall element from its
+// head, see clip2to1), version (default: the next minor after root's package.json). Returns the file name and the
+// comment to end the CHANGELOG line with.
+export async function captureWhatsnewShot(h, topic, { selector, pad = 24, align, version, root = process.cwd() } = {}) {
     const ver = version ?? nextMinor(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version);
     const file = `${ver}-${shotSlug(topic)}.webp`;
     const cssViewport = await h.ev(`({ width: window.innerWidth, height: window.innerHeight })`);
-    // The page measures itself in CSS px but Page.captureScreenshot's clip is in the screenshot's pixels, and the two
-    // differ when the window is zoomed (a WebView2 window at 110% is 1400 px wide and 1280 CSS px): a box from
-    // getBoundingClientRect then names a region up and left of the element. A probe of the whole window gives the ratio.
+    // The page measures itself in CSS px, and the clip's unit depends on how the window is scaled (clipUnits): a box
+    // from getBoundingClientRect taken as the wrong unit names a region away from the element. Two probes give the unit.
     const probe = await h.cdp("Page.captureScreenshot", { format: "png" });
-    const viewport = pngSize(probe.data);
-    const ratio = viewport.width / cssViewport.width;
+    const PROBE_CLIP = 100;
+    const unit = await h.cdp("Page.captureScreenshot", {
+        format: "png",
+        clip: { x: 0, y: 0, width: PROBE_CLIP, height: PROBE_CLIP, scale: 1 },
+    });
+    const { ratio, pxPerUnit, viewport } = clipUnits({
+        shot: pngSize(probe.data),
+        css: cssViewport,
+        probeClip: PROBE_CLIP,
+        probeOut: pngSize(unit.data).width,
+    });
     let box = null;
     if (selector) {
         box = await h.ev(`(() => {
@@ -88,8 +115,9 @@ export async function captureWhatsnewShot(h, topic, { selector, pad = 24, versio
         })()`);
         if (box == null) throw new Error(`no element matches ${selector}`);
     }
-    const clip = clip2to1(toShotPixels(box, ratio), viewport);
-    const scale = Math.min(1, SHOT_WIDTH / clip.width);
+    const clip = clip2to1(toShotPixels(box, ratio), viewport, { align });
+    // the picture is clip.width * scale * pxPerUnit pixels wide
+    const scale = Math.min(1, SHOT_WIDTH / (clip.width * pxPerUnit));
     let bytes = null;
     for (const quality of QUALITIES) {
         const { data } = await h.cdp("Page.captureScreenshot", { format: "webp", quality, clip: { ...clip, scale } });
