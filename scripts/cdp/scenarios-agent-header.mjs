@@ -5,6 +5,7 @@
 // from wavesrv: a channel on a temp dir with two deferred orchestrator runs started from the plain session (the lead's run
 // and one more), and an initiative for the Chat agent. The worker's run and the dag naming its task are seeded in the
 // page's object cache only (the engine never sees them), and its queued heavy command is set into the job queue atom.
+// Step 8 adds a third run, cancelled, with a working session in the roster, for the run menu's Close the finished run.
 // Narrow and very narrow are the header given a fixed width, which its ResizeObserver reads as a 2x2 cell's.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
 
@@ -410,6 +411,68 @@ export default function (kit) {
                     "7. very narrow (460px): the initiative is its ◇ alone (title and count both out of the chip), its title and count in the tooltip; the model and context still show",
                     tiny?.width === "tiny" && tiny.initiative === "" && tiny.initiativeIcon && iniTitle.includes(`${INITIATIVE} · 0/1`) && /^sonnet\s*\d+(\.\d+)?k$/.test(tiny.model ?? ""),
                     { tiny, iniTitle }
+                );
+
+                // 8. Close the finished runs (docs/superpowers/specs/2026-11-29-bulk-close-runs-design.md): a third run the
+                // plain session started, cancelled (finished, so the chip neither counts nor lists it), with a working
+                // session still open in it. The plain session's run menu offers "Close the finished run"; with that
+                // session working it asks first, naming it, and Escape cancels (the fixture's tabs are not real, so
+                // nothing is closed); with no open session left in the run the entry is gone.
+                const LOGS = { id: "fx-hdr-logs", name: "logs worker", project: "mit-thesis", task: "Tidy the logs", state: "working", agent: "claude", model: "sonnet 4.5", activeMs: 60_000, blockId: "fx-blk-hdr-logs", previousInfo: [] };
+                const ENTRY = "Close the finished run";
+                // the menu is built as it opens, from runs that load and change status in the background: reopen until it reads right
+                const menuUntil = async (want) => {
+                    const deadline = Date.now() + WAIT_MS;
+                    let text = "";
+                    for (;;) {
+                        await mouse(h, "[data-agent-header] [data-run-link]");
+                        await polishWaitFor(h, `${menuText}.length > 0`, 2000);
+                        text = await h.ev(menuText);
+                        if (want(text) || Date.now() > deadline) return text;
+                        await closeMenu(h);
+                        await polishNap(400);
+                    }
+                };
+                const logsRun = await h.rpc(
+                    "createrun",
+                    { channelid: ctx.channelId, workspaceid: ctx.workspaceId, goal: "Tidy the logs", runtime: "claude", mode: "orchestrator", deferstart: true, origintabid: IDS.plain },
+                    RPC
+                );
+                await h.rpc("cancelrun", { channelid: ctx.channelId, runid: logsRun.run.id }, RPC);
+                await setRoster(h, [...ctx.roster, { ...LOGS, runId: logsRun.run.id }]);
+                await show(h, IDS.plain, "terminal");
+                await waitHeader(h, "Pull history and sync", `${HEADER}.querySelector("[data-run-link]")?.getAttribute("data-run-link") === "menu"`);
+                const offered = await menuUntil((t) => t.includes(ENTRY));
+                const chip8 = await h.ev(readHeader);
+                await polishNap(300);
+                await shot(h, "8-close-finished-runs");
+                const pressed = await h.ev(`(() => {
+                    const el = document.querySelector('[data-context-menu] [data-run-menu-close="finished"]');
+                    el?.click();
+                    return !!el;
+                })()`);
+                const asked = await polishWaitFor(h, `[...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, WAIT_MS);
+                const dialog = await h.ev(`(() => {
+                    const d = [...document.querySelectorAll("[role=dialog]")].find((x) => x.textContent.includes("Close runs"));
+                    return d ? { text: d.textContent.replace(/\\s+/g, " ").trim(), buttons: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()) } : null;
+                })()`);
+                await shot(h, "8-close-finished-runs-confirm");
+                await closeMenu(h);
+                const cancelled = await polishWaitFor(h, `![...document.querySelectorAll("[role=dialog]")].some((d) => d.textContent.includes("Close runs"))`, WAIT_MS);
+                await setRoster(h, ctx.roster);
+                const after = await menuUntil((t) => !t.includes(ENTRY));
+                await closeMenu(h);
+                rec(
+                    `8. a cancelled run the plain session started, with "logs worker" working in it: the chip still reads "2 runs · 2 active", its menu ends with "${ENTRY}", which asks first naming logs worker as working with a "${ENTRY}" button (Escape cancels); with no session of it open the entry is gone`,
+                    offered.includes(ENTRY) &&
+                        chip8?.run?.text === "2 runs · 2 active" &&
+                        pressed === true &&
+                        asked === true &&
+                        /logs worker is working/.test(dialog?.text ?? "") &&
+                        (dialog?.buttons ?? []).some((b) => b.startsWith(ENTRY)) &&
+                        cancelled === true &&
+                        !after.includes(ENTRY),
+                    { offered, chip8: chip8?.run, pressed, asked, dialog, cancelled, after }
                 );
                 return steps;
             },

@@ -9,6 +9,7 @@ import {
     canDrive,
     canPick,
     canSleep,
+    closedPickedToast,
     closePickedConfirm,
     closePickedLabel,
     holdOrder,
@@ -725,6 +726,41 @@ describe("picking agents to close", () => {
         );
         expect(closePickedConfirm([byId("work"), { ...byId("idle"), state: "working", name: "Fern" }])).toBe(
             "Lumen and Fern are working. Closing stops them mid-turn and can't be undone; their conversations stay under Conversations."
+        );
+    });
+
+    it("counts whole runs and agents apart, and the working sessions in either", () => {
+        const done = (title: string, ...sessions: ReturnType<typeof byId>[]) => ({ title, finished: true, sessions });
+        expect(closePickedLabel([byId("z1"), byId("idle")], [done("A", byId("z2")), done("B", byId("z2"))])).toBe(
+            "Close 2 runs and 2 agents"
+        );
+        expect(closePickedLabel([], [done("A", byId("z2"))])).toBe("Close 1 run");
+        expect(closePickedLabel([], [done("A", byId("z2")), done("B", byId("work"))])).toBe("Close 2 runs · 1 working");
+        expect(closePickedLabel([byId("z1")], [done("A", byId("z2"))])).toBe("Close 1 run and 1 agent");
+        expect(closedPickedToast([byId("z1")])).toBe(`Closed ${byId("z1").name}`);
+        expect(closedPickedToast([byId("z1"), byId("idle")])).toBe("Closed 2 agents");
+        expect(closedPickedToast([], [done("A", byId("z2")), done("B", byId("z2"))])).toBe("Closed 2 runs");
+        expect(closedPickedToast([byId("z1")], [done("A", byId("z2"))])).toBe("Closed 1 run and 1 agent");
+    });
+
+    it("asks first for a run still going even when every session in it is idle, naming it", () => {
+        const run = (title: string, finished: boolean, ...sessions: ReturnType<typeof byId>[]) => ({
+            title,
+            finished,
+            sessions,
+        });
+        expect(closePickedConfirm([byId("idle")], [run("Fix login", true, byId("z1"))])).toBeNull();
+        expect(closePickedConfirm([], [run("Fix login", false, byId("idle"))])).toBe(
+            `"Fix login" is still going. Closing stops it and can't be undone; its conversations stay under Conversations.`
+        );
+        expect(closePickedConfirm([], [run("A", false, byId("idle")), run("B", false, byId("z1"))])).toBe(
+            `"A" and "B" are still going. Closing stops them and can't be undone; their conversations stay under Conversations.`
+        );
+        expect(closePickedConfirm([], [run("A", true, byId("work"))])).toBe(
+            "Lumen is working. Closing stops it mid-turn and can't be undone; its conversation stays under Conversations."
+        );
+        expect(closePickedConfirm([byId("work")], [run("A", false, byId("idle"))])).toBe(
+            `Lumen is working, and "A" is still going. Closing stops them and can't be undone; their conversations stay under Conversations.`
         );
     });
 });
