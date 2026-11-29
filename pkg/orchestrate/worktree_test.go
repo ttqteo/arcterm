@@ -761,3 +761,38 @@ func TestGitFaultFailsOnlyTheNamedCalls(t *testing.T) {
 		t.Fatalf("an injected failure is an error, never a no: yes=%v err=%v", yes, err)
 	}
 }
+
+// git worktree add can exit nonzero after it made the tree: a post-checkout hook that fails leaves the tree registered
+// and checked out on its new branch (t-6 of run adc0e838). The task fails; its retry must take that tree over, not
+// fail again on the branch or the directory the first add left.
+func TestEnsureRunWorktreeRetriesAfterAnAddThatFailedOnceTheTreeWasMade(t *testing.T) {
+	dir := newGitRepo(t)
+	base := gitCmd(t, dir, "rev-parse", "HEAD")
+	key := TaskWorktreeKey("owner-1", "t-6")
+	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := EnsureRunWorktree(context.Background(), dir, key, base); err == nil {
+		t.Skip("this git ran no post-checkout hook, so the add did not fail")
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	got, head, _, err := EnsureRunWorktree(context.Background(), dir, key, base)
+	if err != nil || head != base {
+		t.Fatalf("retry: got %q head=%q err=%v, want a tree at %s", got, head, err, base)
+	}
+	if !worktreeOnBranch(context.Background(), got, key) || gitCmd(t, got, "status", "--porcelain") != "" {
+		t.Fatalf("retry: %s is not a clean checkout of wave/%s", got, key)
+	}
+	if err := RemoveRunWorktree(context.Background(), dir, key); err != nil {
+		t.Fatal(err)
+	}
+	if left := laneLeftovers(context.Background(), dir, key); len(left) != 0 {
+		t.Fatalf("leftovers after removal: %v", left)
+	}
+}
