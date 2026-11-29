@@ -56,8 +56,14 @@ var inProgressOps = []struct{ path, what string }{
 // land one at a time: a run whose turn has not come gets a queued land back, and the land driver lands it later.
 func LandRun(ctx context.Context, channelID, runID string, force bool) (*waveobj.RunLand, error) {
 	landLocks.Lock(runID)
-	defer landLocks.Unlock(runID)
-	return landRunLocked(ctx, channelID, runID, force, false)
+	land, err := landRunLocked(ctx, channelID, runID, force, false)
+	landLocks.Unlock(runID)
+	// after the unlock: the driver cannot start a land whose lock is held, and the turn may have come free since this
+	// land queued, with only this land waiting for it
+	if land != nil && land.State == LandState_Queued {
+		driveLandLine(context.Background())
+	}
+	return land, err
 }
 
 // landRunLocked is LandRun under the run's land lock. haveTurn is the driver landing a queued land whose project's
@@ -87,10 +93,8 @@ func landRunLocked(ctx context.Context, channelID, runID string, force, haveTurn
 		force = run.Land.Force
 	} else {
 		if !takeLineTurn(ctx, run) {
-			land, err := queueLand(ctx, run, force, queuedTs(run))
-			// the turn may be free, with only an older land waiting for the next tick to start
-			driveLandLine(context.Background())
-			return land, err
+			// LandRun drives the line once it lets go of this land's lock
+			return queueLand(ctx, run, force, queuedTs(run))
 		}
 		defer func() {
 			releaseTurn(run.ProjectPath, run.ID)
