@@ -2,8 +2,22 @@
 // pages older lines in from /api/agents/<tab>/transcript, draws them with the cockpit's projectors, and sends,
 // stops, approves, denies and takes back through the action routes. Leaving the chat releases a take the
 // phone never acted on. Every string from the server or the agent goes in as text, never as markup.
+//
+// The body draws only what changed: every chat item has a key (chatmodel.js), a new line keeps the nodes of the
+// items it leaves alone, and a reader's finger on the screen is never moved from under it.
 
-import { chatItems, composerFor, endedText, headerStateLabel, liveElapsed, permissionCard } from "./chatmodel.js";
+import {
+    ASK_GONE_NOTICE,
+    chatAskCard,
+    chatItems,
+    composerFor,
+    drawPlan,
+    endedText,
+    headerStateLabel,
+    liveElapsed,
+    permissionCard,
+} from "./chatmodel.js";
+import { buildAnswers, splitRecommended } from "./model.js";
 import { projectFor } from "./projectors.js";
 import { allLines, canLoadOlder, createPages, merge, needMore, prependPage } from "./transcriptpages.js";
 
@@ -11,8 +25,6 @@ const HEADER_TICK_MS = 30 * 1000;
 const ELAPSED_TICK_MS = 1000;
 // a little slack so a list a pixel short of the end still follows new lines
 const STICK_PX = 48;
-// scrolling this close to the top asks for the page of older messages
-const TOP_PX = 48;
 // the release post may not hold the list up longer than this: the stream died with the tunnel, and a post
 // into the same tunnel never answers
 const RELEASE_TIMEOUT_MS = 2000;
@@ -38,8 +50,26 @@ export function openChat(root, tab, ui) {
         pages: createPages(),
         // chat items in the last body drawn: what a page of older lines is measured against
         items: 0,
+        // the item nodes in the body, in order, with the key each was drawn for (chatmodel.js drawPlan)
+        nodes: [],
+        keys: [],
+        // reply text -> its parsed tree, from the last draw: a reply whose text did not change is not parsed again
+        trees: new Map(),
+        // the rows around the items, each { node, sig } or null: "earlier" above the first item, "card" (the
+        // permission or ask card) and "notice" below the last; a row whose sig did not change keeps its node
+        rows: { earlier: null, card: null, notice: null },
         // "", "loading" or "failed": the line above the first message
         earlier: "",
+        // a finger is on the body; owed is how far the end moved away under it while it was there
+        touching: false,
+        owed: 0,
+        // resolvers of the loads waiting for the finger to lift
+        liftWaiters: [],
+        // the asking agent's question from /api/waiting (chatmodel.js chatAskCard), and where its answer is:
+        // "" (not answered), "sending" or "sent" (until the next agent event)
+        ask: null,
+        askRead: 0,
+        answer: "",
         paging: false,
         // a failed load waits for the reader to scroll off the top and back before it tries again
         stalled: false,
@@ -57,6 +87,9 @@ export function openChat(root, tab, ui) {
 
     const header = h("header", { class: "back-head chat-head" });
     const body = h("main", { class: "main chat-body", "aria-live": "polite", "data-chat-body": true });
+    // the nodes stay put, so the browser's own scroll anchoring would move the page a second time on top of the
+    // anchor drawBody keeps by hand
+    body.style.overflowAnchor = "none";
     const box = h("textarea", {
         id: "chat-msg",
         rows: "1",
@@ -91,6 +124,9 @@ export function openChat(root, tab, ui) {
     es.addEventListener("agent", (e) => {
         st.agent = JSON.parse(e.data);
         st.notice = "";
+        // a sent answer reads Sent until the agent says something
+        st.answer = "";
+        readAsk();
         draw();
     });
     es.addEventListener("lines", (e) => {
@@ -111,6 +147,10 @@ export function openChat(root, tab, ui) {
         }
     });
     body.addEventListener("scroll", onScroll);
+    // passive: they only note where a finger is, so they never hold the scroll up
+    body.addEventListener("touchstart", onTouchStart, { passive: true });
+    body.addEventListener("touchend", onTouchEnd, { passive: true });
+    body.addEventListener("touchcancel", onTouchEnd, { passive: true });
     const tick = setInterval(drawHeader, HEADER_TICK_MS);
     const elapsedTick = setInterval(drawElapsed, ELAPSED_TICK_MS);
 
@@ -122,6 +162,8 @@ export function openChat(root, tab, ui) {
         es.close();
         clearInterval(tick);
         clearInterval(elapsedTick);
+        // a load waiting for a finger to lift has nothing left to draw into
+        st.liftWaiters.splice(0).forEach((resolve) => resolve());
         // an ended chat has no hand-over left to release
         st.released = st.ended ? Promise.resolve() : release();
         return st.released;
@@ -374,15 +416,195 @@ export function openChat(root, tab, ui) {
         );
     }
 
-    // anchor: this draw changes what lies above the reader (an older page, the loading line), so the reading
-    // position moves down by the height gained and the message under the reader's thumb stays where it was.
-    // A draw for a live line adds below and leaves the position alone; a list that follows the end still does.
+    // The ask card: the asking agent's one question, answered with a tap on an option (chatmodel.js chatAskCard
+    // says which asks come here). It borrows the permission card's look and the answer page's option buttons.
+    function askBlock(card) {
+        const question = card.question.questions[0];
+        const sent = st.answer === "sent";
+        const paragraphs = (question.question ?? "").split(/\n{2,}/).filter((p) => p.trim() !== "");
+        return h(
+            "div",
+            { class: "perm", "data-chat-ask": true },
+            question.header
+                ? h("div", { class: "perm-head" }, h("span", { class: "qheader perm-tool" }, question.header))
+                : null,
+            // a paragraph's own line breaks stay (the calls a Token burn card lists, one to a line)
+            paragraphs.map((p, i) =>
+                h(
+                    "p",
+                    { class: i ? "perm-note" : "perm-ask" },
+                    p.split("\n").flatMap((line, li) => (li ? [h("br"), line] : [line]))
+                )
+            ),
+            sent
+                ? h("div", { class: "perm-note", role: "status", "data-chat-ask-sent": true }, "Sent")
+                : h(
+                      "div",
+                      { class: "options", role: "group", "aria-label": question.header || "Options" },
+                      (question.options ?? []).map((opt, oi) => {
+                          const { label, recommended } = splitRecommended(opt.label);
+                          return h(
+                              "button",
+                              {
+                                  type: "button",
+                                  class: recommended ? "option rec" : "option",
+                                  disabled: st.answer === "sending",
+                                  "data-chat-ask-option": String(oi),
+                                  onclick: () => answerAsk(card, oi),
+                              },
+                              h("span", { class: "option-num" }, String(oi + 1)),
+                              h(
+                                  "span",
+                                  { class: "option-body" },
+                                  h(
+                                      "span",
+                                      { class: "option-label" },
+                                      label,
+                                      recommended ? h("span", { class: "rec-mark" }, "recommended") : null
+                                  ),
+                                  opt.description ? h("span", { class: "option-desc" }, opt.description) : null
+                              )
+                          );
+                      })
+                  )
+        );
+    }
+
+    // whether the chat answers the asking agent's question itself: the card is up, not the list's link
+    function askInline() {
+        return st.agent?.state === "asking" && st.ask?.inline === true;
+    }
+
+    // The agent's question, read from /api/waiting on each agent event that is asking (not on a timer). A read
+    // that fails or finds no question leaves the card out, and the note sends the reader to the list.
+    async function readAsk() {
+        const read = ++st.askRead;
+        if (st.agent?.state !== "asking") {
+            st.ask = null;
+            return;
+        }
+        let waiting = null;
+        try {
+            const res = await fetch("/api/waiting", { cache: "no-store", redirect: "manual" });
+            waiting = res.ok ? await res.json() : null;
+        } catch {
+            // no card: the list is where the question is answered
+        }
+        // a newer agent event, or a leave, took over while this read was out
+        if (st.closed || read !== st.askRead) {
+            return;
+        }
+        st.ask = waiting ? chatAskCard(waiting, st.agent) : null;
+        draw();
+    }
+
+    // A tap on an option answers the question. The post is the chat's acting one, so a release cannot overtake
+    // it: the server marks the take acted on once the answer goes through.
+    async function answerAsk(card, optionIndex) {
+        const q = card.question;
+        const answers = buildAnswers(q.questions, [[optionIndex]], [""], q.prose);
+        if (st.answer || st.closed || !answers) {
+            return;
+        }
+        st.answer = "sending";
+        st.error = "";
+        st.notice = "";
+        draw();
+        let res = null;
+        const posting = post("/api/answer", { oref: q.oref, askid: q.askid, answers });
+        st.acting = posting;
+        try {
+            res = await posting;
+        } catch {
+            // reported below as not reachable
+        }
+        if (st.acting === posting) {
+            st.acting = null;
+        }
+        if (st.closed) {
+            return;
+        }
+        if (res?.ok) {
+            st.answer = "sent";
+        } else {
+            st.answer = "";
+            if (res?.status === 409) {
+                // the question is no longer pending: nothing is left to answer
+                st.ask = null;
+                st.notice = ASK_GONE_NOTICE;
+            } else {
+                st.error = res
+                    ? `Not sent: arcterm refused the answer (${res.status || "login expired"}). Try again.`
+                    : "Not sent: arcterm is not reachable. Try again.";
+            }
+        }
+        draw();
+    }
+
+    function itemNode(item) {
+        if (item.kind === "user") {
+            return h("div", { class: "bubble", "data-chat-user": true }, item.text);
+        }
+        if (item.kind === "action") {
+            return actionRow(item, item === st.live);
+        }
+        return replyBlock(item.tree);
+    }
+
+    // One of the rows around the items. A row whose sig is unchanged keeps its node (so a button under a finger
+    // is not replaced by a redraw); a changed one is swapped in place; an empty sig takes the row away.
+    function syncRow(name, sig, build) {
+        const cur = st.rows[name];
+        if ((cur?.sig ?? "") === sig) {
+            return;
+        }
+        const node = sig ? build() : null;
+        if (cur && node) {
+            cur.node.replaceWith(node);
+        } else if (cur) {
+            cur.node.remove();
+        } else if (name === "earlier") {
+            body.prepend(node);
+        } else {
+            // the card goes above the notice; the notice is last
+            body.insertBefore(node, name === "card" ? (st.rows.notice?.node ?? null) : null);
+        }
+        st.rows[name] = node ? { node, sig } : null;
+    }
+
+    // The first node that stays and has not scrolled off the top, and where it is: after the draw the page is
+    // moved so it is back there, which keeps the message under the reader's thumb where it was.
+    function anchorNode(head, oldEnd) {
+        const edge = body.getBoundingClientRect().top;
+        for (let i = 0; i < st.nodes.length; i++) {
+            if (i >= head && i < oldEnd) {
+                continue;
+            }
+            const at = st.nodes[i].getBoundingClientRect();
+            if (at.bottom > edge) {
+                return { node: st.nodes[i], top: at.top };
+            }
+        }
+        return null;
+    }
+
+    // Draws what changed since the last draw: items whose key matches keep their nodes (chatmodel.js drawPlan),
+    // so a new line adds a node, a reply that grew has only its own node replaced, and an older page goes in
+    // above. The rows around them are swapped in place. Never a replaceChildren of the items.
+    //
+    // anchor: this draw changes what lies above the reader (an older page, the line above the first message),
+    // so the page is moved by what the nodes above did and the message under the reader stays where it was.
+    // A draw for a live line adds below and leaves the position alone. The list follows the end when the
+    // reader is within STICK_PX of it and no finger is down; with one down it never sets scrollTop (it keeps
+    // what arrived in st.owed, and the finger lifting at the end catches up, see onTouchEnd).
     function drawBody(anchor = false) {
-        const stick = body.scrollHeight - body.scrollTop - body.clientHeight < STICK_PX;
-        const top = body.scrollTop;
+        const touching = st.touching;
+        const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight - st.owed < STICK_PX;
         const height = body.scrollHeight;
         const entries = st.agent ? projectFor(st.agent.runtime, allLines(st.pages)) : [];
-        const items = chatItems(entries);
+        const trees = new Map();
+        const items = chatItems(entries, st.trees, trees);
+        st.trees = trees;
         st.items = items.length;
         const state = st.agent?.state;
         const last = items[items.length - 1];
@@ -392,42 +614,88 @@ export function openChat(root, tab, ui) {
         if (state === "permission" && pendingLast) {
             items.pop();
         }
-        const rows = items.map((item) => {
-            if (item.kind === "user") {
-                return h("div", { class: "bubble", "data-chat-user": true }, item.text);
+        // a live row draws a different node from the settled one it becomes
+        const keys = items.map((item) => (item === st.live ? `${item.key}|live` : item.key));
+
+        const { head, tail } = drawPlan(st.keys, keys);
+        const oldEnd = st.keys.length - tail;
+        const mark = anchor && !touching && !atEnd ? anchorNode(head, oldEnd) : null;
+        const fresh = items.slice(head, items.length - tail).map(itemNode);
+        const ref = st.nodes[oldEnd] ?? st.rows.card?.node ?? st.rows.notice?.node ?? null;
+        st.nodes.slice(head, oldEnd).forEach((node) => node.remove());
+        fresh.forEach((node) => body.insertBefore(node, ref));
+        st.nodes = [...st.nodes.slice(0, head), ...fresh, ...st.nodes.slice(oldEnd)];
+        st.keys = keys;
+
+        // the line above the first message waits for the finger to lift: it would push everything down
+        syncRow("earlier", touching ? (st.rows.earlier?.sig ?? "") : st.earlier, () =>
+            h(
+                "div",
+                { class: "blank-text", "data-chat-earlier": st.earlier },
+                st.earlier === "loading" ? EARLIER_LOADING : EARLIER_FAILED
+            )
+        );
+        const ask = askInline() ? st.ask : null;
+        syncRow(
+            "card",
+            state === "permission"
+                ? JSON.stringify(["permission", permissionCard(entries, st.agent), st.sending])
+                : ask
+                  ? JSON.stringify(["ask", ask.question.askid, st.answer])
+                  : "",
+            () => (state === "permission" ? permissionBlock(entries) : askBlock(ask))
+        );
+        syncRow("notice", st.notice, () => h("div", { class: "notice", role: "status" }, st.notice));
+
+        if (touching) {
+            if (atEnd) {
+                st.owed = Math.max(0, st.owed + body.scrollHeight - height);
             }
-            if (item.kind === "action") {
-                return actionRow(item, item === st.live);
-            }
-            return replyBlock(item.tree);
-        });
-        if (state === "permission") {
-            rows.push(permissionBlock(entries));
-        }
-        if (st.notice) {
-            rows.push(h("div", { class: "notice", role: "status" }, st.notice));
-        }
-        if (st.earlier) {
-            rows.unshift(
-                h(
-                    "div",
-                    { class: "blank-text", "data-chat-earlier": st.earlier },
-                    st.earlier === "loading" ? EARLIER_LOADING : EARLIER_FAILED
-                )
-            );
-        }
-        body.replaceChildren(...rows);
-        if (stick) {
+        } else if (atEnd) {
             body.scrollTop = body.scrollHeight;
-        } else if (anchor) {
-            body.scrollTop = top + (body.scrollHeight - height);
+        } else if (mark) {
+            const shift = mark.node.getBoundingClientRect().top - mark.top;
+            if (Math.abs(shift) >= 0.5) {
+                body.scrollTop += shift;
+            }
         }
     }
 
-    // scrolling to the top loads the page of older messages; after a failure only once the reader has
-    // scrolled off the top and back, so a dead tunnel is not asked again by the scroll its own redraw causes
+    function onTouchStart() {
+        st.touching = true;
+    }
+
+    // The finger lifted (the last one, with several down). What it held back goes in now: the older page a load
+    // waited with, else the line above the first message; and a reader who was at the end when the finger went
+    // down, and so was not followed while it was, is caught up with what arrived.
+    function onTouchEnd(e) {
+        if (e.touches?.length) {
+            return;
+        }
+        st.touching = false;
+        const owed = st.owed;
+        st.owed = 0;
+        const waiting = st.liftWaiters.splice(0);
+        if (st.closed) {
+            waiting.forEach((resolve) => resolve());
+            return;
+        }
+        if (!waiting.length && st.earlier !== (st.rows.earlier?.sig ?? "")) {
+            drawBody(true);
+        }
+        if (owed > 0 && body.scrollHeight - body.scrollTop - body.clientHeight - owed < STICK_PX) {
+            body.scrollTop = body.scrollHeight;
+        }
+        // each load goes on to draw its page above, with the anchor kept
+        waiting.forEach((resolve) => resolve());
+    }
+
+    // Being less than a screen from the top loads the page of older messages, and the next one once that
+    // lands, until the reader is a screen or more below the top or the session's start is reached. After a
+    // failure it waits for the reader to scroll off that stretch and back, so a dead tunnel is not asked
+    // again by the scroll its own redraw causes.
     function onScroll() {
-        if (body.scrollTop >= TOP_PX) {
+        if (body.scrollTop >= body.clientHeight) {
             st.stalled = false;
         } else if (!st.stalled) {
             fillScreen(0);
@@ -496,18 +764,31 @@ export function openChat(root, tab, ui) {
         if (st.closed) {
             return false;
         }
+        // a page that lands under a finger waits, undrawn, until it lifts: a swipe never has scrollTop set under
+        // it. The page is merged after the wait, so no other draw shows it early, and fillScreen asks for no
+        // second page meanwhile (it is still inside this load).
+        if (st.touching) {
+            await new Promise((resolve) => st.liftWaiters.push(resolve));
+            if (st.closed) {
+                return false;
+            }
+        }
         st.pages = prependPage(st.pages, page);
         drawBody(true);
         return true;
     }
 
+    function composer() {
+        return st.agent ? composerFor(st.agent, { askInline: askInline() }) : null;
+    }
+
     function syncSend() {
-        const c = st.agent ? composerFor(st.agent) : null;
+        const c = composer();
         send.disabled = !c || c.disabled || st.sending || box.value.trim() === "";
     }
 
     function drawFooter() {
-        const c = st.agent ? composerFor(st.agent) : null;
+        const c = composer();
         box.placeholder = c?.placeholder ?? "";
         box.disabled = !c || c.disabled;
         boxLabel.textContent = c?.label ?? "";
@@ -517,7 +798,8 @@ export function openChat(root, tab, ui) {
             ...(c?.note
                 ? [
                       c.note,
-                      st.agent.state === "asking"
+                      // an ask the chat cannot answer (two questions, a typed answer) is answered in the list
+                      st.agent.state === "asking" && !askInline()
                           ? h("button", { type: "button", class: "link", onclick: ui.onBack }, "Back to the list")
                           : null,
                   ].filter(Boolean)

@@ -185,23 +185,90 @@ export function liveElapsed(item, now) {
     return item.startedTs > 0 ? duration(Math.max(SECOND, now - item.startedTs)) : "";
 }
 
-/** The chat's rows: the owner's messages, one-line tool calls and replies. Other entries are left out. */
-export function chatItems(entries) {
+// An item's key is a content signature: the fields its row draws, as JSON. Two projections of the same lines
+// give the same keys, and a row whose content changed (a reply that grew, a call that got its outcome) gets
+// a new one. What a row ticks on its own (a running call's elapsed time) is not in it.
+const signature = (...fields) => JSON.stringify(fields);
+
+/**
+ * The chat's rows: the owner's messages, one-line tool calls and replies. Other entries are left out. Each
+ * item carries its `key` (a content signature, see drawPlan) and a reply its `text`. A reply's tree comes
+ * from prevTrees (a Map from reply text to the tree the last draw parsed) when its text is there, else it is
+ * parsed; every reply's tree lands in nextTrees, which the caller passes as prevTrees to the next draw, so a
+ * reply is parsed again only when its text changed.
+ */
+export function chatItems(entries, prevTrees = new Map(), nextTrees = new Map()) {
     const items = [];
     for (const e of entries ?? []) {
         if (e.kind === "user") {
-            items.push({ kind: "user", text: e.text });
+            items.push({ kind: "user", text: e.text, key: signature("user", e.text) });
         } else if (e.kind === "action") {
-            items.push(actionItem(e));
+            const item = actionItem(e);
+            items.push({
+                ...item,
+                key: signature(
+                    "action",
+                    item.mark,
+                    item.verb,
+                    item.target,
+                    item.summary,
+                    item.adds ?? null,
+                    item.dels ?? null
+                ),
+            });
         } else if (e.kind === "message") {
-            const tree = replyTree(e.text);
+            const tree = prevTrees.get(e.text) ?? replyTree(e.text);
             if (tree.children.length) {
-                items.push({ kind: "reply", tree });
+                nextTrees.set(e.text, tree);
+                items.push({ kind: "reply", text: e.text, tree, key: signature("reply", e.text) });
             }
         }
     }
     return items;
 }
+
+/**
+ * What to keep of the nodes drawn for oldKeys when the list becomes newKeys: the first `head` nodes and the
+ * last `tail` nodes stay, and the nodes between them are replaced by new ones for newKeys[head, len - tail).
+ * The two never overlap. An append keeps every old node, a reply growing replaces only the last one, an older
+ * page goes in above the kept tail. The DOM order always equals newKeys, so a key that repeats is never wrong,
+ * only reused less.
+ */
+export function drawPlan(oldKeys, newKeys) {
+    const most = Math.min(oldKeys.length, newKeys.length);
+    let head = 0;
+    while (head < most && oldKeys[head] === newKeys[head]) {
+        head++;
+    }
+    let tail = 0;
+    while (tail < most - head && oldKeys[oldKeys.length - 1 - tail] === newKeys[newKeys.length - 1 - tail]) {
+        tail++;
+    }
+    return { head, tail };
+}
+
+/**
+ * The pending question a handed agent is asking, from the /api/waiting answer: the entry whose oref is the
+ * agent's block, and whether the chat answers it with a tap (one single-select question with options, a Token
+ * burn card among them). Any other ask is answered under Questions. Null when the agent has no oref or no
+ * question waits on it.
+ */
+export function chatAskCard(waiting, agent) {
+    if (!agent?.oref) {
+        return null;
+    }
+    const question = (waiting?.questions ?? []).find((q) => q.oref === agent.oref);
+    if (!question) {
+        return null;
+    }
+    const asked = question.questions ?? [];
+    const inline = asked.length === 1 && !asked[0].multiselect && (asked[0].options ?? []).length > 0;
+    return { question, inline };
+}
+
+// The same text as GONE_NOTICE in phone.js (the list's answer view shows it on a 409); the page's two scripts
+// do not share a module, and chatmodel.test.js checks the two stay equal.
+export const ASK_GONE_NOTICE = "That question was already answered or withdrawn, so nothing was sent.";
 
 /**
  * What a permission wait asks: the tool call the menu waits on is the transcript's last action, still
@@ -223,8 +290,11 @@ export function permissionCard(entries, agent) {
     return { tool: last.verb, ask: "Wants to use a tool", target: last.target };
 }
 
-/** The message box for the agent's state, with Stop and the permission card when they apply. */
-export function composerFor(agent) {
+/**
+ * The message box for the agent's state, with Stop and the permission card when they apply. askInline: the
+ * chat draws the asking agent's question as a card (chatAskCard), so the note points up to it.
+ */
+export function composerFor(agent, { askInline = false } = {}) {
     const message = `Message ${agent.name}`;
     const base = { label: message, placeholder: message, disabled: false, stop: false, permission: false };
     switch (agent.state) {
@@ -240,7 +310,11 @@ export function composerFor(agent) {
         case "input":
             return { ...base, disabled: true, note: "Needs input · answer it at the desk" };
         case "asking":
-            return { ...base, disabled: true, note: "Asking you · answer it under Questions" };
+            return {
+                ...base,
+                disabled: true,
+                note: askInline ? "Asking you · pick an answer above" : "Asking you · answer it under Questions",
+            };
         default:
             return base;
     }
