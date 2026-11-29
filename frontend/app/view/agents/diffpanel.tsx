@@ -320,6 +320,7 @@ export function DiffPanel({
                 form={compareForm}
                 mergeBase={compareSides?.mergeBase ?? ""}
                 changes={compareChanges}
+                listStatus={compareChangesStatus}
                 selectedFile={compareFile}
                 onSelectFile={(path) => selectCompareFile(path)}
                 review={review}

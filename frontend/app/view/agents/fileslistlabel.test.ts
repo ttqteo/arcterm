@@ -28,4 +28,12 @@ describe("filesListLabel", () => {
         // the store keeps the previous changes until the next read lands only by accident; the label must not trust them
         expect(filesListLabel("loading", { files: [file("a")], adds: 1, dels: 0 }).counts).toBe(false);
     });
+    it("names a comparison's files for the compare aggregate", () => {
+        expect(filesListLabel("loading", null, "comparison")).toEqual({
+            text: "Reading this comparison's files…",
+            counts: false,
+        });
+        expect(filesListLabel("failed", null, "comparison").text).toBe("Couldn't read this comparison's files");
+        expect(filesListLabel("ready", { files: [file("a")], adds: 1, dels: 0 }, "comparison").text).toBe("1 file");
+    });
 });

@@ -24,6 +24,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **A comparison's file count waits for its read.** On Diff > Log, compare two branches far apart (a
+  slow read), and with the aggregate row selected watch the line over the files: a spinner and "Reading this
+  comparison's files…", no "0 files +0 −0", then the count and totals once it lands.
 - [ ] (arcterm) **A checkout of many untracked files lists at once.** In a scratch repo add 20,001 small untracked
   files, start an agent there and focus it: the rail's Overview and Changes fill within seconds, not minutes; on the
   Changes list and the Diff surface the first 2,000 untracked files show +N and the rest read "uncounted" (hover says
