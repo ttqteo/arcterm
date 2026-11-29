@@ -1939,3 +1939,37 @@ func TestMergeAgentHooksKeepsForeignHookInAManagedGroup(t *testing.T) {
 		t.Fatal("re-merge duplicated managed entries")
 	}
 }
+
+// a malformed ~/.gemini/config/hooks.json fails the install, but only after the pi and Codex integrations after it
+// have landed: it used to return at once and leave them out on every launch
+func TestInstallAgentHooks_malformedAgyHooksStillInstallTheOthers(t *testing.T) {
+	home := stubInstallHome(t)
+	piLookPath = func(string) (string, error) { return "pi", nil }
+	for _, d := range []string{filepath.Join(home, ".gemini", "antigravity-cli"), filepath.Join(home, ".codex")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(agyHooksPath(home)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyHooksPath(home), []byte(`{"hooks":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := installAgentHooksRun(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), agyHooksPath(home)) {
+		t.Fatalf("install err = %v, want the agy hooks error", err)
+	}
+	if b, _ := os.ReadFile(agyHooksPath(home)); string(b) != `{"hooks":` {
+		t.Fatalf("malformed agy hooks were rewritten: %s", b)
+	}
+	for _, p := range []string{
+		filepath.Join(home, ".pi", "agent", "settings.json"),
+		filepath.Join(home, ".codex", "hooks.json"),
+		filepath.Join(home, ".claude", "settings.json"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s was not installed: %v", p, err)
+		}
+	}
+}
