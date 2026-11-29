@@ -24,6 +24,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **Launch flags rows keep their whole description.** Setup > Agents > Launch flags at a narrow
+  window: a flag's description (Bypass all permissions …) runs to the row's end and only shortens while the row is
+  hovered and its key pill shows; hovering the runtime tab strip shows its key pill before "per runtime".
 - [ ] (arcterm) **A comparison's file count waits for its read.** On Diff > Log, compare two branches far apart (a
   slow read), and with the aggregate row selected watch the line over the files: a spinner and "Reading this
   comparison's files…", no "0 files +0 −0", then the count and totals once it lands.

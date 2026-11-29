@@ -35,6 +35,7 @@ import {
     Note,
     RowCtx,
     RowInlineInput,
+    RowKeyPill,
     Select,
     SettingCard,
     SettingRow,
@@ -81,7 +82,7 @@ function FlagTabs({ runtime, onRuntime }: { runtime: Runtime; onRuntime: (r: Run
             data-flag-tabs
             role="tablist"
             aria-label="Launch flags runtime"
-            className="flex items-center gap-0.5 border-b border-edge-mid px-3 py-2"
+            className="group flex items-center gap-0.5 border-b border-edge-mid px-3 py-2"
         >
             {FLAG_RUNTIMES.map((r) => (
                 <button
@@ -99,7 +100,8 @@ function FlagTabs({ runtime, onRuntime }: { runtime: Runtime; onRuntime: (r: Run
                 </button>
             ))}
             <span className="flex-1" />
-            <span className="text-[11.5px] text-muted">per runtime</span>
+            <RowKeyPill id="newagent.runtime" />
+            <span className="ml-2 text-[11.5px] text-muted">per runtime</span>
         </div>
     );
 }
