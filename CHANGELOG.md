@@ -30,13 +30,18 @@ in the dev app: `node scripts/whatsnew-shot.mjs <topic> [--selector <css>]` writ
 `whatsnew.test.ts` fails a big line with neither (in Unreleased and from 1.9.0 on), a missing file, one over 120 KB,
 and a picture given to a line that is not big.
 
-## 1.13.0 — 2026-11-29
+## Unreleased
 
 ### Added
 
 - `wsh jobs hold` holds the heavy-job queue: nothing waiting starts, jobs already running finish, and Run now still
   starts one. The Jobs chip says "held", and Release in the Jobs popover (or `wsh jobs release`) lets the queue go.
   The hold stays through a restart.
+
+## 1.13.0 — 2026-11-29
+
+### Added
+
 - In a paired agent's Chat, the list behind the pinned prompt bar holds the judge's replies too, tagged Judge and You
   as in the pair's own conversation, so you can jump to them.
 - Mark unread from here, under an agent's reply in Chat: the agent's unread badge counts that turn and every later one
