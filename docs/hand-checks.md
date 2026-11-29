@@ -24,8 +24,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
-- [ ] (arcterm) **The What's new picture for the phone's New agent.** The run's Final leaves
-  `public/whatsnew/1.14.0-phone-new-agent.webp` (`remote-phone-new` step 2: a 2:1 slice of the sheet, 390 px wide).
+- [ ] (arcterm) **The What's new picture for the phone's New agent.** Run e378f9b3's Final wrote
+  `public/whatsnew/1.14.0-phone-new-agent.webp` into its own tree, which was removed after landing, so the picture is
+  not on `main`. Make it with `task verify:ui -- remote-phone-new` (step 2a: a 2:1 slice of the sheet, 390 px wide).
   Open it: it shows part of the New agent sheet and reads as one, not a blank strip; if the slice misses the point,
   re-aim step 2's selector. Commit it, change the CHANGELOG line's `<!-- shot: none -->` to `<!-- shot:
   1.14.0-phone-new-agent.webp -->`, and run `npx vitest run frontend/app/cockpit/whatsnew.test.ts`.
