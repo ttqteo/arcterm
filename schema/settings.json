@@ -242,6 +242,9 @@
         "jobs:pauseuntil": {
           "type": "integer"
         },
+        "jobs:hold": {
+          "type": "boolean"
+        },
         "runs:maxactive": {
           "type": "integer"
         },

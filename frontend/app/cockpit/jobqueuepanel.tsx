@@ -3,7 +3,7 @@
 //
 // The Jobs popover (spec 2026-10-09-heavy-job-queue-design.md): every heavy shell job running or waiting its turn, with
 // Run now and Skip on a queued one, the Slots picker for how many run at once (or Auto, as RAM and CPU allow, or
-// Off), and Pause 1h / 4h to turn the queue off for a while. It hangs from the app bar's Jobs
+// Off), Pause 1h / 4h to turn the queue off for a while, and Release while the queue is held (`wsh jobs hold`). It hangs from the app bar's Jobs
 // chip and shares the Consumers panel's shell. jobqueue.ts decides; this draws. Mounted once in cockpit-root, which
 // also keeps the one feed of the queue (useJobQueueFeed) the chip reads.
 
@@ -21,7 +21,7 @@ import { runTitle } from "@/app/view/agents/runlineage";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
-import { Pause, ShieldCheck } from "lucide-react";
+import { Hand, Pause, ShieldCheck } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
     bypassLine,
@@ -35,6 +35,8 @@ import {
     PAUSE_CHOICES,
     pauseLeft,
     pausePatch,
+    queueHeld,
+    releasePatch,
     sizeLabel,
     sourceLabel,
     type JobAgent,
@@ -73,6 +75,10 @@ function setPause(ms: number | null): void {
     );
 }
 
+function release(): void {
+    act("release the queue", () => RpcApi.SetConfigCommand(TabRpcClient, releasePatch()));
+}
+
 // the clock the rows' elapsed times read, ticking once a second while the popover is open
 function useNow(open: boolean): number {
     const [now, setNow] = useState(() => Date.now());
@@ -91,9 +97,30 @@ const ROW_BUTTON =
     "cursor-pointer rounded border border-edge-mid px-1.5 py-[1px] text-[11px] text-secondary hover:border-edge-strong hover:bg-surface-hover";
 
 // Pause 1h or 4h turns the queue off for that long, so every heavy job starts at once; Resume ends it early. wavesrv
-// turns it back on by itself when the time is up.
+// turns it back on by itself when the time is up. A held queue (jobs:hold, Clean Slate) says so in its place, with
+// Release: the hold wins over a pause, and nothing ends it but a release.
 function PauseBar({ data, now }: { data: JobQueueData | null; now: number }) {
     const left = pauseLeft(data, now);
+    if (queueHeld(data)) {
+        return (
+            <div
+                data-job-queue-held-bar
+                className="flex items-center gap-2 border-b border-border px-3 py-[6px] text-[11.5px] text-muted"
+            >
+                <Hand size={11} aria-hidden className="flex-none" />
+                <span className="flex-1">Held: nothing queued starts until you release it</span>
+                <button
+                    type="button"
+                    data-job-queue-release
+                    title="Let the queued jobs start again; Run now on a row starts one while the queue stays held"
+                    onClick={release}
+                    className={ROW_BUTTON}
+                >
+                    Release
+                </button>
+            </div>
+        );
+    }
     return (
         <div
             data-job-queue-pause

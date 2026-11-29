@@ -3,7 +3,7 @@
 
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { Layers, Pause, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Hand, Layers, Pause, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
     bypassOnly,
@@ -12,6 +12,7 @@ import {
     longWait,
     pauseLeft,
     protectedJob,
+    queueHeld,
     queuedTag,
     recentBypass,
     runQueuedTag,
@@ -24,7 +25,7 @@ import { jobQueueAtom, toggleJobQueue } from "./jobqueuestore";
 const LONG_WAIT_CHECK_MS = 15_000;
 
 // The app bar's Jobs chip: how many heavy shell jobs run and how many wait their turn; a click opens the Jobs popover.
-// Nothing while the queue is empty, unless a pause is on: then it counts the pause down; or, for RECENT_BYPASS_MS after
+// Nothing while the queue is empty, unless it is held ("held") or a pause is on: then it counts the pause down; or, for RECENT_BYPASS_MS after
 // a command ran without a slot, "N ran unqueued" in the warning tone. It takes the warning tone
 // once a job has waited past LONG_WAIT_MS.
 // compact (Float's ledge): the icon and how many jobs, the words in the tooltip, so the chip showing barely moves the ledge
@@ -48,14 +49,16 @@ export function JobQueueChip({ compact = false }: { compact?: boolean } = {}) {
         return null;
     }
     const protecting = protectedJob(data) != null;
-    // a Protect job keeps every queued job waiting on purpose: that is not a stuck queue
-    const warn = !protecting && (longWait(data, now) || bypassOnly(data, now));
-    const Icon = warn ? TriangleAlert : protecting ? ShieldCheck : paused ? Pause : Layers;
+    const held = queueHeld(data);
+    // a hold or a Protect job keeps every queued job waiting on purpose: that is not a stuck queue
+    const warn = !held && !protecting && (longWait(data, now) || bypassOnly(data, now));
+    const Icon = warn ? TriangleAlert : held ? Hand : protecting ? ShieldCheck : paused ? Pause : Layers;
     return (
         <button
             type="button"
             data-job-queue-chip
             data-job-queue-paused={paused ? "" : undefined}
+            data-job-queue-held={held ? "" : undefined}
             data-job-queue-protected={protecting ? "" : undefined}
             aria-haspopup="dialog"
             aria-label={compact ? label : undefined}
