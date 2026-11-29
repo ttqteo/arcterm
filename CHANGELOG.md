@@ -46,6 +46,8 @@ and a picture given to a line that is not big.
   reading your past sessions and usage now runs as many files at once as the free memory holds, not eight.
 - Showing the last lines of an agent's conversation (Chat, the sidebar's titles, a subagent's output) no longer holds
   its whole transcript in memory: a 52 MB transcript now takes about 8 MB while it is read, not 53 MB.
+- Reading your past sessions and usage skips the screenshots and pasted images inside transcripts, a fifth of their
+  size and over half of the largest: reading the biggest one now allocates 82 MB instead of 192 MB.
 - On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
   did, and `Cmd`+`Enter` did nothing.
 - On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it

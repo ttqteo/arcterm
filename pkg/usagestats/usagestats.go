@@ -24,6 +24,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/pisession"
 	"github.com/wavetermdev/waveterm/pkg/sessionarchive"
 	"github.com/wavetermdev/waveterm/pkg/util/memutil"
+	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
@@ -361,7 +362,8 @@ func scanLines(path string, keep func(line []byte) bool) []string {
 		if len(bytes.TrimSpace(ln)) == 0 || (keep != nil && !keep(ln)) {
 			continue
 		}
-		lines = append(lines, string(ln))
+		// nothing here reads an image, and its base64 was most of a big transcript's bytes
+		lines = append(lines, string(utilfn.StripBase64Data(ln)))
 	}
 	if err := scanner.Err(); err != nil {
 		log.Printf("usagestats: reading %s stopped early: %v", path, err)
