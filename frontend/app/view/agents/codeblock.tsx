@@ -6,7 +6,7 @@ import { CopyButton } from "@/app/element/copybutton";
 import { cn } from "@/util/util";
 import { useAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import { Play } from "lucide-react";
+import { Play, SquareTerminal } from "lucide-react";
 import { chatBoxText, submitIntoChatBox } from "./chatinsert";
 import { useChatSelfId } from "./chatrefbadge";
 import { isCompactBlock, isPromptedCommand, isRunnableLang, runnableCommand } from "./coderun";
@@ -37,11 +37,15 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
     const selfId = useChatSelfId();
     const command = shell ? runnableCommand(code) : undefined;
     const runLabel = selfId != null ? "Run in this agent (! in Chat)" : "Run in a new terminal";
-    const run = () => {
+    // In a Chat a second button runs it in a new terminal docked under the agent instead: for a command that keeps
+    // running (a server, a watcher), which as a `!` would hold the agent's bash mode and show its output only in the TUI.
+    // The agent does not see that output. Outside a Chat Run already does this, so there is no second button.
+    const belowLabel = "Run in a terminal below";
+    const runIn = (where: "agent" | "below") => {
         if (command == null) {
             return;
         }
-        if (selfId != null) {
+        if (selfId != null && where === "agent") {
             if (chatBoxText(selfId).trim() !== "") {
                 pushToast({
                     level: "warn",
@@ -54,7 +58,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                 return;
             }
         }
-        runInTerminal(command).catch((e) =>
+        runInTerminal(command, selfId ?? undefined).catch((e) =>
             pushToast({
                 level: "warn",
                 title: "Could not run the command",
@@ -88,10 +92,22 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                             data-code-run=""
                             aria-label={runLabel}
                             title={runLabel}
-                            onClick={run}
+                            onClick={() => runIn("agent")}
                             className="flex size-[24px] cursor-pointer items-center justify-center rounded-[5px] hover:bg-surface-hover hover:text-primary"
                         >
                             <Play size={13} strokeWidth={2} />
+                        </button>
+                    ) : null}
+                    {command != null && selfId != null ? (
+                        <button
+                            type="button"
+                            data-code-run-below=""
+                            aria-label={belowLabel}
+                            title={belowLabel}
+                            onClick={() => runIn("below")}
+                            className="flex size-[24px] cursor-pointer items-center justify-center rounded-[5px] hover:bg-surface-hover hover:text-primary"
+                        >
+                            <SquareTerminal size={13} strokeWidth={2} />
                         </button>
                     ) : null}
                     <span
@@ -128,11 +144,23 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                     <button
                         type="button"
                         title={runLabel}
-                        onClick={run}
+                        onClick={() => runIn("agent")}
                         className={cnHeadButton("text-muted hover:text-accent")}
                     >
                         <Play size={9} strokeWidth={2.5} />
                         Run
+                    </button>
+                ) : null}
+                {command != null && selfId != null ? (
+                    <button
+                        type="button"
+                        data-code-run-below=""
+                        title={belowLabel}
+                        onClick={() => runIn("below")}
+                        className={cnHeadButton("text-muted hover:text-accent")}
+                    >
+                        <SquareTerminal size={10} strokeWidth={2.5} />
+                        Run below
                     </button>
                 ) : null}
                 <button

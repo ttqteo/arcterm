@@ -36,6 +36,8 @@ and a picture given to a line that is not big.
 
 - An agent can fix the text of a box or a drawing's title on a board with `wsh board set-text`, in a moment and with no
   drawer turn, by the ids `wsh board shapes` lists.
+- A command block in Chat has a second button beside Run that runs it in a new terminal docked under the agent, for a
+  server or watcher that would otherwise hold the agent's `!` until you stop it.
 
 ### Fixed
 
