@@ -24,6 +24,27 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **The What's new picture for the phone's New agent.** The run's Final leaves
+  `public/whatsnew/1.14.0-phone-new-agent.webp` (`remote-phone-new` step 2: a 2:1 slice of the sheet, 390 px wide).
+  Open it: it shows part of the New agent sheet and reads as one, not a blank strip; if the slice misses the point,
+  re-aim step 2's selector. Commit it, change the CHANGELOG line's `<!-- shot: none -->` to `<!-- shot:
+  1.14.0-phone-new-agent.webp -->`, and run `npx vitest run frontend/app/cockpit/whatsnew.test.ts`.
+- [ ] (arcterm) **A new agent from a real phone.** Over the tunnel on a phone: Agents > + New, pick a project, type a
+  goal, pick a model, Start agent. The chat opens within a minute on the phone, the agent works in that project's
+  folder, and at the desk its tab shows **On phone · Take back**. With the PC's window closed, Start agent says why
+  and keeps the goal (27c211408, d14a86767, fa831331f).
+- [ ] (arcterm) **The New agent sheet's slide on iOS Safari.** Open the sheet and Close it, then Close it again
+  half-way through the slide: it rises and drops smoothly, the list behind does not scroll or jump, the keyboard
+  opening on the Goal box leaves Start agent reachable, and with Reduce Motion on it appears and goes at once
+  (fa831331f).
+- [ ] (arcterm) **An older page landing during a momentum scroll on iOS.** In a chat with a long history, flick up
+  hard toward the top: the older page loads before you reach the top, and the message under your thumb keeps its place
+  when it lands, with no jump and no stopped scroll. While the agent streams, a finger down mid-list is never moved
+  (1e73701eb).
+- [ ] (arcterm) **A real Token burn card in the phone chat.** Hand an agent to the phone and have it spawn three or
+  more subagents: its chat shows the Token burn card with Allow, Allow this turn, Allow this session and Don't spawn.
+  Tap Allow: the card reads Sent, the spawn runs at the desk, and leaving the chat does not hand the agent back
+  (1e73701eb, d14a86767).
 - [ ] (arcterm) **A held job queue.** After a build, run `wsh jobs hold` in an agent's terminal: the Jobs chip should
   read "held" with a hand icon even with nothing queued. Start a heavy command (`task check:ts`) in an agent: it waits,
   its row saying "the queue is held: Release in the Jobs popover", and the chip "held · 1 queued" without turning to
