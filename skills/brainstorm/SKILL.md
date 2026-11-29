@@ -315,7 +315,10 @@ shows), so the user may take more than one; leave it out when they exclude each 
 light, one threshold or one per group). Arc says "Pick one" or "Pick one or more" over the options
 and, on a `multi` question, gives each row a tick box. Write pros and cons whenever the
 choice is a trade-off; a question whose answers need no weighing leaves them and `read` out. An open question (a story, a moment, a number only the user knows) has no
-`options`. An approach question is the exception: the judge writes its options, pick and `read`
+`options`, unless what you already know lists its likely answers: a question about what the user
+needs, after recon found what is missing (a gap list, the features a rival has and Arc lacks), offers
+those as `options`, usually `multi`, and the free-text box takes the story they do not cover. Only a
+question with nothing to draw answers from goes out bare. An approach question is the exception: the judge writes its options, pick and `read`
 (below).
 
 **Approach questions go to the judge.** A question that picks an approach (how to build something,
