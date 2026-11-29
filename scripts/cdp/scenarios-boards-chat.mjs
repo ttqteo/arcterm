@@ -582,7 +582,7 @@ export default function (kit) {
                 );
             });
 
-            await run("7a. in a narrow Chat the account, then the board chip's name, give way; the model, mode and context stay clear of the chip", async (name) => {
+            await run("7a. in a narrow Chat the model, mode and context wrap under the board chip, inside the Chat's edge, never over the chip", async (name) => {
                 // the chat column narrowed to about 300px, as a Chat beside a board on a small screen
                 const narrow = (px) =>
                     AC.agentPage(
@@ -603,16 +603,20 @@ export default function (kit) {
                         const footer = under?.querySelector("[data-chat-footer]");
                         if (!under || !chip || !footer) return { under: !!under, chip: !!chip, footer: !!footer };
                         const c = chip.getBoundingClientRect();
-                        const parts = [...footer.children].map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0);
-                        const account = footer.querySelector("[data-chat-account]");
-                        const name = chip.querySelector(".truncate");
+                        const u = under.getBoundingClientRect();
+                        const group = footer.querySelector("[data-chat-footer-group]")?.getBoundingClientRect();
+                        const parts = [...(footer.querySelector("[data-chat-footer-group]")?.children ?? [])]
+                            .map((p) => p.getBoundingClientRect())
+                            .filter((r) => r.width > 0);
                         return {
-                            account: account ? Math.round(account.getBoundingClientRect().width) : null,
-                            nameCut: name ? name.scrollWidth > name.clientWidth + 1 : null,
-                            under: Math.round(under.getBoundingClientRect().width),
+                            under: Math.round(u.width),
+                            underRight: Math.round(u.right),
                             chipRight: Math.round(c.right),
+                            chipBottom: Math.round(c.bottom),
                             chipWidth: Math.round(c.width),
+                            groupTop: group ? Math.round(group.top) : null,
                             footerStart: parts.length ? Math.round(Math.min(...parts.map((r) => r.left))) : null,
+                            footerEnd: parts.length ? Math.round(Math.max(...parts.map((r) => r.right))) : null,
                             footerText: flat(footer),
                         };`
                     );
@@ -630,12 +634,12 @@ export default function (kit) {
                         typeof m.under === "number" &&
                         m.under < 320 &&
                         m.footerStart != null &&
-                        // the footer's first part starts right of the chip, never over it
-                        m.footerStart >= m.chipRight &&
+                        // the model's group sits right of the chip, or on a line under it: never over it
+                        (m.footerStart >= m.chipRight || m.groupTop >= m.chipBottom) &&
+                        // nothing runs past the Chat's edge (it was cut there before the line wrapped, 2026-11-29)
+                        m.footerEnd <= m.underRight + 1 &&
                         // the chip keeps its icons
-                        m.chipWidth >= 50 &&
-                        // the account is cut before the board's name: a name cut while the account shows is the wrong order
-                        !(m.nameCut && (m.account ?? 0) > 1),
+                        m.chipWidth >= 50,
                     m
                 );
             });
