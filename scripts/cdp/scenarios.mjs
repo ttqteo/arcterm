@@ -45036,9 +45036,19 @@ const acBox = (id) => `document.querySelector('[data-agent-chat="${id}"] [data-a
 // What the box holds, read from an expression that finds it: its innerText, null when the box is not there. A contenteditable
 // has no .value, and an empty one reads "\n" (its <br>), so one trailing newline is dropped. A pill reads its short name
 // here, so a step that holds a pill asserts on [data-chat-pill] and on what the mock recorded. A bash command's `!` is drawn
-// beside the editor ([data-chat-bang]), not in it, so it is put back in front.
+// beside the editor ([data-chat-bang]), not in it, so it is put back in front. A known command at the box's start is a
+// badge (chateditorcmdpill.tsx, 35324c3d3) that draws its name without the `/` and breaks the line after it in innerText;
+// its text, and what the agent gets, is still `/name`, so it reads back as that.
 const acVal = (boxExpr) =>
-    `((e) => (e ? (e.closest("[data-agent-chat-composer]")?.querySelector("[data-chat-bang]")?.textContent ?? "") + e.innerText.replace(/\\n$/, "") : null))(${boxExpr})`;
+    `((e) => {
+        if (!e) return null;
+        let text = e.innerText.replace(/\\n$/, "");
+        const cmd = e.querySelector("[data-chat-command]");
+        if (cmd && text.startsWith(cmd.innerText)) {
+            text = "/" + cmd.getAttribute("data-chat-command") + text.slice(cmd.innerText.length).replace(/^\\n/, "");
+        }
+        return (e.closest("[data-agent-chat-composer]")?.querySelector("[data-chat-bang]")?.textContent ?? "") + text;
+    })(${boxExpr})`;
 // the box's placeholder: the sibling the editor draws while the box is empty
 const acPlaceholder = (wrapExpr) =>
     `((w) => w?.querySelector("[data-chat-input]")?.parentElement?.querySelector(":scope > [aria-hidden]")?.textContent ?? null)(${wrapExpr})`;
@@ -45837,13 +45847,16 @@ const agentChat = {
             );
             // the fold opened: one step line per call under the sentence, then folded again for the steps below
             const foldA = `${acLayer(A)}?.querySelector("[data-chat-work] [data-fold]")`;
+            // the fold's own stretch: a later stretch of one call draws its row with no fold, so a read across the layer
+            // took those rows for this fold's
+            const workA = `${foldA}?.closest("[data-chat-work]")`;
             await h.ev(`${foldA}?.click()`);
-            const foldOpened = await polishWaitFor(h, `(${acLayer(A)}?.querySelectorAll("[data-chat-work] [data-chat-step]").length ?? 0) === 2`, AC_WAIT_MS);
+            const foldOpened = await polishWaitFor(h, `(${workA}?.querySelectorAll("[data-chat-step]").length ?? 0) === 2`, AC_WAIT_MS);
             await polishNap(450);
             const foldOpen = await h.ev(`(() => {
-                const box = ${acLayer(A)}?.querySelector("[data-chat-work] [data-chat-tools] > div");
+                const box = ${workA}?.querySelector("[data-chat-tools] > div");
                 const cs = box ? getComputedStyle(box) : null;
-                const steps = [...(${acLayer(A)}?.querySelectorAll("[data-chat-work] [data-chat-step]") ?? [])];
+                const steps = [...(${workA}?.querySelectorAll("[data-chat-step]") ?? [])];
                 return {
                     expanded: ${foldA}?.getAttribute("aria-expanded") ?? null,
                     sentence: ${foldA}?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? null,
@@ -45859,7 +45872,7 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-1-fold-open.png");
             await h.ev(`${foldA}?.click()`);
-            const foldRefolded = await polishWaitFor(h, `!${acLayer(A)}?.querySelector("[data-chat-work] [data-chat-step]")`, AC_WAIT_MS);
+            const foldRefolded = await polishWaitFor(h, `!${workA}?.querySelector("[data-chat-step]")`, AC_WAIT_MS);
             rec(
                 "1a2. a click opens the fold into a bordered box (radius 10px, 1px border) of two rows divided by a hairline, Read client.ts then Edited client.ts with its counts, each a muted verb and a chevron with no tool icon, under the same sentence with no caret in front; a second click folds it",
                 foldOpened && foldRefolded && foldOpen.expanded === "true" && foldOpen.sentence === "Edited client.ts, read client.ts" &&
@@ -46823,6 +46836,7 @@ const agentChat = {
             await h.cdp("Input.insertText", { text: "mp" });
             await acKey(h, acKeys.enter);
             const picked23 = await polishWaitFor(h, `${acVal(acBox(A))} === "/compact "`, 3000);
+            const box23 = await h.ev(`JSON.stringify(${acVal(acBox(A))})`);
             const fetched23 = await acCalls(h, "listclaudecommands");
             const live23 = await acCalls(h, "getclaudelivecommands");
             await acClear(h, acBox(A));
@@ -46843,7 +46857,7 @@ const agentChat = {
                     live23.length >= 1 && live23.every((c) => c.data.blockid === blockA) &&
                     flipped23 && header23?.buttons?.find((b) => b.pressed)?.text === "Terminal" &&
                     JSON.stringify(sentModel) === JSON.stringify(["/model", "\r"]),
-                { slashUp, items23, picked23, fetched23: fetched23.length, live23: live23.length, flipped23, header23, sentModel }
+                { slashUp, items23, picked23, box23, fetched23: fetched23.length, live23: live23.length, flipped23, header23, sentModel }
             );
 
             // 24. the footer shows the model chip and the context as a ring with its percent; once the fixture terminal shows the
@@ -47094,6 +47108,19 @@ const agentChat = {
             })()`);
             await h.ev(`${acLayer(A)}?.querySelector("[data-chat-conversation] [data-prompt-counter]")?.click()`);
             const open27b = await polishWaitFor(h, `!!${pmMenu} && document.activeElement?.dataset?.promptItem === "0"`, 3000);
+            // the list is focused as it mounts, while its entry motion still moves it: its box is read once it holds still
+            // (run of 2026-11-30 read it mid-motion and failed `under`; the shot a beat later shows it in place)
+            await polishWaitFor(
+                h,
+                `(() => {
+                    const r = ${pmMenu}?.getBoundingClientRect();
+                    const key = r ? [r.top, r.right, r.width].map(Math.round).join() : "";
+                    const same = key !== "" && key === window.__pm27bLast;
+                    window.__pm27bLast = key;
+                    return same;
+                })()`,
+                2000
+            );
             const menu27b = await h.ev(`(() => {
                 const m = ${pmMenu};
                 const rows = [...(m?.querySelectorAll("[data-prompt-item]") ?? [])];
@@ -47788,7 +47815,11 @@ const agentChat = {
             await polishWaitFor(h, `!!${acBox(A)}`, AC_WAIT_MS);
             await acClear(h, acBox(A));
             await acType(h, acBox(A), "/", false);
-            const total50 = AC_LIVE_COMMANDS.length;
+            // the menu puts /btw first on a live list that lacks it (slashcommands.ts withBtw, ccf887dbe)
+            const live50 = AC_LIVE_COMMANDS.some((c) => c.name === "btw")
+                ? AC_LIVE_COMMANDS
+                : [{ name: "btw", source: "builtin" }, ...AC_LIVE_COMMANDS];
+            const total50 = live50.length;
             const up50 = await polishWaitFor(
                 h,
                 `document.querySelector("[data-chat-slash]")?.getAttribute("data-chat-slash-live") === "true" && document.querySelectorAll("[data-chat-slash-item]").length === ${total50}`,
@@ -47813,14 +47844,14 @@ const agentChat = {
                 ["Plugins", (c) => c.source === "plugin"],
                 ["MCP", (c) => c.source === "mcp"],
             ].map(([title, is]) => {
-                const rows = AC_LIVE_COMMANDS.filter(is).map((c) => c.name);
+                const rows = live50.filter(is).map((c) => c.name);
                 return { title, count: String(rows.length), rows };
             });
             rec(
-                "50. / in the main agent's box lists the live list grouped In Chat 1 (help), Built-in 11, Skills 2, Plugins 4, MCP 1 with all 19 rows (no cap) in a box at most 420 px tall whose rows scroll, the footer reads 19 commands in this session, arc:council and skim show their plugin chips, model says opens in Terminal but help (In Chat) does not, and code-review sits in Built-in",
+                "50. / in the main agent's box lists the live list and /btw grouped In Chat 1 (help), Built-in 12, Skills 2, Plugins 4, MCP 1 with all 20 rows (no cap) in a box at most 420 px tall whose rows scroll, the footer reads 20 commands in this session, arc:council and skim show their plugin chips, model says opens in Terminal but help (In Chat) does not, and code-review sits in Built-in",
                 up50 && s50 != null && s50.live === "true" && s50.rows.length === total50 &&
                     JSON.stringify(s50.groups) === JSON.stringify(want50) &&
-                    JSON.stringify(s50.groups.map((g) => g.count)) === JSON.stringify(["1", "11", "2", "4", "1"]) &&
+                    JSON.stringify(s50.groups.map((g) => g.count)) === JSON.stringify(["1", "12", "2", "4", "1"]) &&
                     s50.height >= 200 && s50.height <= 420.5 &&
                     s50.scroller?.overflowY === "auto" && s50.scroller.scroll > s50.scroller.client && moved50 > 0 &&
                     s50.footer === `${total50} commands in this session` &&
@@ -47843,6 +47874,7 @@ const agentChat = {
             const second51 = await polishWaitFor(h, `document.querySelector('[data-chat-slash-item][aria-selected="true"]')?.getAttribute("data-chat-slash-item") === "resume"`, 3000);
             await acKey(h, acKeys.tab);
             const picked51 = await polishWaitFor(h, `${acVal(acBox(A))} === "/resume "`, 3000);
+            const box51 = await h.ev(`JSON.stringify(${acVal(acBox(A))})`);
             const closed51 = await polishWaitFor(h, `!document.querySelector("[data-chat-slash]")`, 3000);
             await acClear(h, acBox(A));
             rec(
@@ -47851,7 +47883,7 @@ const agentChat = {
                     s51.rows.every((r) => r.name.includes("re")) &&
                     JSON.stringify(s51.groups.map((g) => [g.title, g.count])) === JSON.stringify([["Built-in", "5"], ["Plugins", "1"]]) &&
                     s51.live === "true" && second51 && picked51 && closed51,
-                { filtered51, s51, second51, picked51, closed51 }
+                { filtered51, s51, second51, picked51, box51, closed51 }
             );
 
             // 52. "The + menu": the + button (still data-chat-attach) opens a menu of five rows in order, the first focused;
@@ -47969,7 +48001,9 @@ const agentChat = {
             await h.shot("cdp-shots/agent-chat-60-file-pile.png");
             await h.ev(`(${acYouWith(A, AC_FILES_KEY)})?.querySelector("[data-chat-file-pile]")?.click()`);
             const opened60 = await polishWaitFor(h, `!!(${acYouWith(A, AC_FILES_KEY)})?.querySelector("[data-chat-file-list]")`, 3000);
-            await polishNap(450);
+            // the pile leaves through its exit motion (AnimatePresence) after the list is in: a fixed 450 ms read it mid-exit
+            // on a loaded machine (run of 2026-11-30), so the read waits for it to be gone
+            await polishWaitFor(h, `!(${acYouWith(A, AC_FILES_KEY)})?.querySelector("[data-chat-file-pile]")`, 3000);
             const cards60 = await acFileCards(h, A, AC_FILES_KEY);
             // the pill and the words around it, on one line: the vertical centre of the pill against that of each text node
             const pill60 = await h.ev(`(() => {
