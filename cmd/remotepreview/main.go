@@ -2,13 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command remotepreview serves the phone page on loopback with a fixture waiting list and an Access check
-// that lets everything through, for the remote-phone CDP scenario and for looking at the page by hand.
+// that lets everything through, for the remote-phone CDP scenarios and for looking at the page by hand.
 // A dev tool only: neither wavesrv nor build:backend builds it.
 //
+// -fixture picks what the page finds:
+//   - main: the waiting list, hand-overs, agents and a run (remote-phone);
+//   - empty: nothing waiting; input: one hand-over that needs input at the desk;
+//   - quota: main, and the New agent sheet says the 5-hour window is 72% used;
+//   - noprojects: main, and the sheet's project list is empty after a short wait;
+//   - projectsdown: main, and the sheet's project list fails after a short wait;
+//   - chat: the streaming chat (a listed agent whose last 12 lines arrive one per 800 ms after its backlog) and two
+//     handed agents asking a Token burn question, one of them answered at the desk meanwhile (remote-phone-stream).
+//
+// Every fixture lists the same 13 projects and 3 models for the New agent sheet. A create waits 600 ms, then
+// records what was asked: cuscofi-app fails (no window), template makes fx-new-late but cannot take it yet, and any
+// other project makes fx-new-<n>, taken and acted on.
+//
 // It prints "REMOTEPREVIEW <url>" once it listens, then one "REMOTEPREVIEW <what> <json>" line for each
-// answer, subscribe, off, agent input, take-back, take, release, transcript page, lock and volume press the
-// page sends, so a driver can check what reached it. A request the preview refuses records nothing, and a
-// release records only when it ended a take.
+// answer, subscribe, off, agent input, take-back, take, release, transcript page, new agent, lock and volume
+// press the page sends, so a driver can check what reached it. A request the preview refuses records nothing, and
+// a release records only when it ended a take. Reading the project list records nothing.
 package main
 
 import (
@@ -37,6 +50,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/remotemode"
 	"github.com/wavetermdev/waveterm/pkg/remotemode/web"
+	"github.com/wavetermdev/waveterm/pkg/tokengate"
 )
 
 const (
@@ -45,6 +59,13 @@ const (
 	fixtureEmpty = "empty"
 	// one hand-over that needs input at the desk, and nothing else
 	fixtureInput = "input"
+	// main, with the quota line on the New agent sheet
+	fixtureQuota = "quota"
+	// main, with no projects on the sheet, and with a project list that cannot be read
+	fixtureNoProjects   = "noprojects"
+	fixtureProjectsDown = "projectsdown"
+	// the streaming chat and the asks answered in it
+	fixtureChat = "chat"
 	// the question whose Answer always reports gone, as if answered at the desk meanwhile
 	withdrawnORef = "block:fx-remote-withdrawn"
 	// the tab whose stream always reports the agent exited, so the page's exited case can be opened directly
@@ -60,13 +81,50 @@ const (
 	previewPageLines    = 200
 )
 
+// the New agent sheet's fixtures
+const (
+	// a create takes this long, and so does a project list that is empty or fails, so the sheet's Starting… and
+	// Loading projects… states can be seen
+	previewCreateDelay   = 600 * time.Millisecond
+	previewProjectsDelay = 600 * time.Millisecond
+	// the project whose create fails as if no window were open on the PC (the text is the real create's)
+	failingProject = "cuscofi-app"
+	noWindowText   = "arcterm has no window open on the PC. Open a window there, then press Start agent again."
+	// the project whose create makes its tab but cannot take it before the wait ends
+	lateProject = "template"
+	lateTab     = "fx-new-late"
+	// why the create's own take did not go through in time, as the real create words it
+	lateReason = "it is still starting"
+	// what a project list that cannot be read answers with
+	projectsDownReason = "arcterm is not reachable."
+	// the quota line the quota fixture shows (remotemode.NewAgentQuotaLine's wording)
+	quotaLine = "5-hour window 72% used, resets at 18:40. This agent starts anyway."
+)
+
+// the chat fixture's tabs: a listed agent whose last lines arrive while the page watches, and two handed agents
+// asking a Token burn question
+const (
+	streamTab      = "fx-stream"
+	askingTab      = "fx-asking"
+	askingGoneTab  = "fx-asking-gone"
+	streamHeld     = 12
+	streamHoldStep = 800 * time.Millisecond
+)
+
+// the transcript a tab shows when it is not the one named after its agent
+var tabTranscripts = map[string]string{
+	askingTab:     "phone-chat",
+	askingGoneTab: "phone-chat",
+}
+
 // each hand-over's recorded transcript, testdata/<agent name>.jsonl
 //
 //go:embed testdata/*.jsonl
 var testdata embed.FS
 
 func main() {
-	fixture := flag.String("fixture", fixtureMain, "fixture to serve: main, empty or input")
+	fixture := flag.String("fixture", fixtureMain,
+		"fixture to serve: main, empty, input, quota, noprojects, projectsdown or chat")
 	// a restart must keep the port: the page's origin, its service worker and its last-reached time hang on it
 	port := flag.Int("port", 0, "loopback port to listen on; 0 picks a free one")
 	build := flag.String("build", "preview", "build the waiting list names; an open page reloads when it changes")
@@ -110,6 +168,22 @@ type preview struct {
 	// build is what the waiting list names as the serving build (-build): restarting the preview on the same
 	// port with another one shows an open page reloading itself
 	build string
+
+	// fixture and now are what the sheet's projects and the agents a create makes are built from
+	fixture string
+	now     time.Time
+	// createDelay and projectsDelay are how long a create, and an empty or failing project list, wait before
+	// answering; tests shorten them
+	createDelay   time.Duration
+	projectsDelay time.Duration
+	// newCount numbers the agents a create makes: fx-new-1, fx-new-2, ...
+	newCount int
+	// held is how many of a tab's last transcript lines its stream leaves out of the backlog and then sends one
+	// per holdStep, counted from the tab's first connection after its take (heldStart). Everything else about the
+	// stream, a reconnect included, follows from how many lines exist by then.
+	held      map[string]int
+	holdStep  time.Duration
+	heldStart map[string]time.Time
 }
 
 func newPreview(fixture string, now time.Time, out io.Writer) (*preview, error) {
@@ -118,36 +192,59 @@ func newPreview(fixture string, now time.Time, out io.Writer) (*preview, error) 
 		return nil, err
 	}
 	p := &preview{
-		list:        list,
-		handed:      fixtureHanded(fixture, now),
-		agents:      fixtureAgents(fixture, now),
-		runs:        fixtureRuns(fixture, now),
-		taken:       map[string]bool{},
-		transcripts: map[string][]string{},
-		out:         out,
+		list:          list,
+		handed:        fixtureHanded(fixture, now),
+		agents:        fixtureAgents(fixture, now),
+		runs:          fixtureRuns(fixture, now),
+		taken:         map[string]bool{},
+		transcripts:   map[string][]string{},
+		out:           out,
+		fixture:       fixture,
+		now:           now,
+		createDelay:   previewCreateDelay,
+		projectsDelay: previewProjectsDelay,
+		held:          map[string]int{},
+		holdStep:      streamHoldStep,
+		heldStart:     map[string]time.Time{},
+	}
+	if fixture == fixtureChat {
+		p.held[streamTab] = streamHeld
 	}
 	for _, a := range p.handed {
-		data, err := testdata.ReadFile("testdata/" + a.Name + ".jsonl")
+		lines, err := transcriptOf(a.Tab, a.Name)
 		if err != nil {
-			return nil, fmt.Errorf("transcript of %s: %w", a.Name, err)
+			return nil, err
 		}
-		p.transcripts[a.Tab] = transcriptLines(data)
+		p.transcripts[a.Tab] = lines
 	}
 	// an agent the phone can take shows its transcript once taken; one without a file opens empty
 	for _, a := range p.agents {
 		if _, ok := p.transcripts[a.Tab]; ok {
 			continue
 		}
-		data, err := testdata.ReadFile("testdata/" + a.Name + ".jsonl")
+		lines, err := transcriptOf(a.Tab, a.Name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("transcript of %s: %w", a.Name, err)
+			return nil, err
 		}
-		p.transcripts[a.Tab] = transcriptLines(data)
+		p.transcripts[a.Tab] = lines
 	}
 	return p, nil
+}
+
+// transcriptOf reads the recorded transcript a tab shows: its own entry in tabTranscripts, else the one named
+// after its agent.
+func transcriptOf(tab, name string) ([]string, error) {
+	if file, ok := tabTranscripts[tab]; ok {
+		name = file
+	}
+	data, err := testdata.ReadFile("testdata/" + name + ".jsonl")
+	if err != nil {
+		return nil, fmt.Errorf("transcript of %s: %w", name, err)
+	}
+	return transcriptLines(data), nil
 }
 
 func transcriptLines(data []byte) []string {
@@ -188,6 +285,8 @@ func (p *preview) handler(origin, vapid string) http.Handler {
 		PCLock:     p.pcLock,
 		PCVolume:   p.pcVolume,
 		PCLocked:   p.pcLocked,
+		Projects:   p.projects,
+		NewAgent:   p.newAgent,
 	})
 }
 
@@ -230,10 +329,43 @@ func lineOffsets(lines []string) []int64 {
 	return offs
 }
 
+// linesOf is tab's recorded transcript. A create adds one while the stream reads, so the map is read under the
+// lock; a slice in it is never changed, only replaced.
+func (p *preview) linesOf(tab string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.transcripts[tab]
+}
+
+// shown is how many of tab's n lines exist now, and when the next one appears (zero when none is to come). A
+// tab with held lines starts with the last ones missing and gains one per holdStep from its first connection,
+// which stamps the clock; take starts the clock over.
+func (p *preview) shown(tab string, n int, now time.Time) (int, time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	held := min(p.held[tab], n)
+	if held == 0 || p.holdStep <= 0 {
+		return n, time.Time{}
+	}
+	start, ok := p.heldStart[tab]
+	if !ok {
+		start = now
+		p.heldStart[tab] = start
+	}
+	appeared := min(held, int(now.Sub(start)/p.holdStep))
+	count := n - held + appeared
+	if appeared == held {
+		return count, time.Time{}
+	}
+	return count, start.Add(time.Duration(appeared+1) * p.holdStep)
+}
+
 // stream sends the agent and its backlog, then holds the stream open until the page leaves. The backlog is
 // the last 200 lines on a first connection (from below 0) and the lines from byte offset from on after a
 // reconnect, as the real stream has it; either way it carries the offsets of its first line and its end, so
-// the page's cursor and Last-Event-ID are real. Nothing is appended afterwards.
+// the page's cursor and Last-Event-ID are real. A tab with held lines (the chat fixture's fx-stream) leaves
+// them out until their time, then sends each as a chunk of its own after the backlog; its backlog and a
+// reconnect's hold only the lines that exist by then.
 func (p *preview) stream(ctx context.Context, tab string, from int64, sink remotemode.StreamSink) error {
 	a, err := p.lookup(tab)
 	if err != nil {
@@ -242,18 +374,49 @@ func (p *preview) stream(ctx context.Context, tab string, from int64, sink remot
 	if err := sink.Agent(a); err != nil {
 		return err
 	}
-	lines := p.transcripts[tab]
+	lines := p.linesOf(tab)
 	offs := lineOffsets(lines)
-	first := max(0, len(lines)-previewBacklogLines)
+	shown, next := p.shown(tab, len(lines), time.Now())
+	first := max(0, shown-previewBacklogLines)
 	if from >= 0 {
-		first = sort.Search(len(lines), func(i int) bool { return offs[i] >= from })
+		first = min(shown, sort.Search(len(lines), func(i int) bool { return offs[i] >= from }))
 	}
-	chunk := remotemode.TranscriptChunk{Lines: lines[first:], Cursor: offs[first], End: offs[len(lines)], Backlog: true}
+	chunk := remotemode.TranscriptChunk{Lines: lines[first:shown], Cursor: offs[first], End: offs[shown], Backlog: true}
 	if err := sink.Lines(chunk); err != nil {
 		return err
 	}
+	for !next.IsZero() {
+		if sleepFor(ctx, time.Until(next)) != nil {
+			return nil
+		}
+		var now int
+		now, next = p.shown(tab, len(lines), time.Now())
+		if now <= shown {
+			continue
+		}
+		chunk := remotemode.TranscriptChunk{Lines: lines[shown:now], Cursor: offs[shown], End: offs[now]}
+		if err := sink.Lines(chunk); err != nil {
+			return err
+		}
+		shown = now
+	}
 	<-ctx.Done()
 	return nil
+}
+
+// sleepFor waits d, or until ctx ends, and returns ctx's error in that case.
+func sleepFor(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // transcript is the page of up to 200 lines that ends at byte offset before, and records the request. Like
@@ -262,7 +425,7 @@ func (p *preview) transcript(_ context.Context, tab string, before int64) (remot
 	if _, err := p.lookup(tab); err != nil {
 		return remotemode.TranscriptChunk{}, err
 	}
-	lines := p.transcripts[tab]
+	lines := p.linesOf(tab)
 	offs := lineOffsets(lines)
 	// the first line that ends past before bounds the page: every line before it ends at or before before
 	end := sort.Search(len(lines), func(i int) bool { return offs[i+1] > before })
@@ -349,14 +512,20 @@ func (p *preview) takeLocked(tab string) (bool, error) {
 	}
 	p.handed = append(p.handed, remotemode.HandedAgent{
 		Tab: a.Tab, Name: a.Name, Project: a.Project, Runtime: a.Runtime, State: a.State, Since: since, Line: a.Line,
+		ORef: blockORef(a.Tab),
 	})
 	p.agents[i].Handed = true
 	if p.taken == nil {
 		p.taken = map[string]bool{}
 	}
 	p.taken[tab] = false
+	// a fresh take starts a held tab's lines over, so every take of it streams its last lines the same way
+	delete(p.heldStart, tab)
 	return true, nil
 }
+
+// blockORef is the oref of a fixture tab's terminal block: the preview's blocks are named after their tabs.
+func blockORef(tab string) string { return "block:" + tab }
 
 // release gives back a take nothing was acted on. Every other case, a take acted on, a hand-over of the
 // fixture (one made at the desk) and a tab not handed over, is a no-op that records nothing.
@@ -370,6 +539,103 @@ func (p *preview) release(_ context.Context, tab string) error {
 	p.mu.Unlock()
 	if released {
 		p.record("release", map[string]string{"tab": tab})
+	}
+	return nil
+}
+
+// options is what the New agent sheet lists in this fixture, without the wait an empty or failing list makes.
+func (p *preview) options() remotemode.NewAgentOptions {
+	opts := remotemode.NewAgentOptions{Projects: fixtureProjects(p.now), Models: slices.Clone(fixtureModels)}
+	switch p.fixture {
+	case fixtureNoProjects:
+		opts.Projects = []remotemode.ProjectChoice{}
+	case fixtureQuota:
+		opts.Quota = quotaLine
+	}
+	return opts
+}
+
+// projects is Deps.Projects. It answers at once, except where the sheet's Loading projects… state is shown:
+// the project list that is empty and the one that cannot be read answer after projectsDelay. Reading it
+// records nothing.
+func (p *preview) projects(ctx context.Context) (remotemode.NewAgentOptions, error) {
+	if p.fixture == fixtureNoProjects || p.fixture == fixtureProjectsDown {
+		if err := sleepFor(ctx, p.projectsDelay); err != nil {
+			return remotemode.NewAgentOptions{}, err
+		}
+	}
+	if p.fixture == fixtureProjectsDown {
+		return remotemode.NewAgentOptions{}, errors.New(projectsDownReason)
+	}
+	return p.options(), nil
+}
+
+// newAgent is Deps.NewAgent. A path or model the sheet did not list is a bad request, as the real create has
+// it. A valid one waits createDelay, so the sheet's Starting… can be seen, then records the request and:
+//   - cuscofi-app fails with the no-window text;
+//   - template makes fx-new-late, listed as takeable but not taken, and answers taken: false with the reason;
+//   - any other project makes fx-new-<n>, which the phone takes and has acted on (a release leaves it).
+func (p *preview) newAgent(ctx context.Context, req remotemode.NewAgentRequest) (remotemode.NewAgentResult, error) {
+	if p.fixture == fixtureProjectsDown {
+		return remotemode.NewAgentResult{}, errors.New(projectsDownReason)
+	}
+	opts := p.options()
+	i := slices.IndexFunc(opts.Projects, func(c remotemode.ProjectChoice) bool { return c.Path == req.Path })
+	if i < 0 {
+		return remotemode.NewAgentResult{}, fmt.Errorf("%w: %q is not a listed project", remotemode.ErrNewAgentInput, req.Path)
+	}
+	if req.Model != "" && !slices.ContainsFunc(opts.Models, func(m remotemode.ModelChoice) bool { return m.Id == req.Model }) {
+		return remotemode.NewAgentResult{}, fmt.Errorf("%w: %q is not a listed model", remotemode.ErrNewAgentInput, req.Model)
+	}
+	if err := sleepFor(ctx, p.createDelay); err != nil {
+		return remotemode.NewAgentResult{}, err
+	}
+	p.record("newagent", req)
+	proj := opts.Projects[i]
+	switch proj.Name {
+	case failingProject:
+		return remotemode.NewAgentResult{}, errors.New(noWindowText)
+	case lateProject:
+		if err := p.addNewAgent(lateTab, proj, false); err != nil {
+			return remotemode.NewAgentResult{}, err
+		}
+		return remotemode.NewAgentResult{Tab: lateTab, Reason: lateReason}, nil
+	}
+	p.mu.Lock()
+	p.newCount++
+	tab := fmt.Sprintf("fx-new-%d", p.newCount)
+	p.mu.Unlock()
+	if err := p.addNewAgent(tab, proj, true); err != nil {
+		return remotemode.NewAgentResult{}, err
+	}
+	return remotemode.NewAgentResult{Tab: tab, Taken: true}, nil
+}
+
+// addNewAgent lists the agent a create made: a working claude in the project's name, takeable, with the phone-chat
+// transcript. With taken it is the phone's already, as a take the owner has acted on (the create's own take is
+// marked acted, so leaving its chat does not release it); without, the phone can still take it.
+func (p *preview) addNewAgent(tab string, proj remotemode.ProjectChoice, taken bool) error {
+	lines, err := transcriptOf(tab, "phone-chat")
+	if err != nil {
+		return err
+	}
+	const line = "Starting up"
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.transcripts[tab] = lines
+	p.agents = append(p.agents, remotemode.ListedAgent{
+		Tab: tab, Name: proj.Name, Project: proj.Name, Runtime: "claude", State: remotemode.PhoneWorking,
+		Line: line, Handed: taken, Takeable: true,
+	})
+	if taken {
+		p.handed = append(p.handed, remotemode.HandedAgent{
+			Tab: tab, Name: proj.Name, Project: proj.Name, Runtime: "claude", State: remotemode.PhoneWorking,
+			Since: time.Now().UnixMilli(), Line: line, ORef: blockORef(tab),
+		})
+		if p.taken == nil {
+			p.taken = map[string]bool{}
+		}
+		p.taken[tab] = true
 	}
 	return nil
 }
@@ -405,7 +671,7 @@ func (p *preview) waiting(context.Context) (remotemode.WaitingList, error) {
 }
 
 func (p *preview) answer(_ context.Context, oref, askID string, answers []baseds.AgentAnswerItem) error {
-	if oref == withdrawnORef {
+	if oref == withdrawnORef || oref == blockORef(askingGoneTab) {
 		return remotemode.ErrAskGone
 	}
 	p.mu.Lock()
@@ -448,22 +714,37 @@ func vapidPublic() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), nil
 }
 
-func fixtureList(name string, now time.Time) (remotemode.WaitingList, error) {
+// mainBased is the fixtures that are main, some with a change to the New agent sheet.
+func mainBased(name string) bool {
 	switch name {
-	case fixtureEmpty, fixtureInput:
-		return remotemode.WaitingList{}, nil
-	case fixtureMain:
-		return mainFixture(now), nil
+	case fixtureMain, fixtureQuota, fixtureNoProjects, fixtureProjectsDown:
+		return true
 	}
-	return remotemode.WaitingList{}, fmt.Errorf("unknown fixture %q: want %s, %s or %s", name, fixtureMain, fixtureEmpty, fixtureInput)
+	return false
 }
 
-// fixtureHanded is the boards' hand-overs; each one's Name names its transcript under testdata/.
+func fixtureList(name string, now time.Time) (remotemode.WaitingList, error) {
+	switch {
+	case name == fixtureEmpty || name == fixtureInput:
+		return remotemode.WaitingList{}, nil
+	case mainBased(name):
+		return mainFixture(now), nil
+	case name == fixtureChat:
+		return chatFixture(now), nil
+	}
+	return remotemode.WaitingList{}, fmt.Errorf("unknown fixture %q: want %s, %s, %s, %s, %s, %s or %s", name,
+		fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureChat)
+}
+
+// fixtureHanded is the boards' hand-overs; each one's Name names its transcript under testdata/, unless its tab
+// has an entry in tabTranscripts. A hand-over's oref is its tab's block (blockORef), which the waiting
+// questions of the chat fixture are asked on.
 func fixtureHanded(name string, now time.Time) []remotemode.HandedAgent {
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
-	switch name {
-	case fixtureMain:
-		return []remotemode.HandedAgent{
+	var handed []remotemode.HandedAgent
+	switch {
+	case mainBased(name):
+		handed = []remotemode.HandedAgent{
 			{
 				Tab: "fx-siem-deploy", Name: "siem-deploy", Project: "siem", Runtime: "claude",
 				State: remotemode.PhonePermission, Since: ago(4 * time.Minute),
@@ -480,14 +761,67 @@ func fixtureHanded(name string, now time.Time) []remotemode.HandedAgent {
 				Line: "Moved the 3 stale notes to archive/ and pushed. Anything else?",
 			},
 		}
-	case fixtureInput:
-		return []remotemode.HandedAgent{{
+	case name == fixtureInput:
+		handed = []remotemode.HandedAgent{{
 			Tab: "fx-docs-worker", Name: "docs-worker", Project: "waveterm", Runtime: "claude",
 			State: remotemode.PhoneInput, Since: ago(3 * time.Minute),
 			Line: "Drafted the Access policy section with the one-email rule:",
 		}}
+	case name == fixtureChat:
+		// both ask a Token burn question; the second's is answered at the desk by the time the phone answers it
+		handed = []remotemode.HandedAgent{
+			{
+				Tab: askingTab, Name: "review-fanout", Project: "waveterm", Runtime: "claude",
+				State: remotemode.PhoneAsking, Since: ago(2 * time.Minute), Line: "Asking you a question",
+			},
+			{
+				Tab: askingGoneTab, Name: "review-fanout-b", Project: "waveterm", Runtime: "claude",
+				State: remotemode.PhoneAsking, Since: ago(3 * time.Minute), Line: "Asking you a question",
+			},
+		}
 	}
-	return nil
+	for i := range handed {
+		handed[i].ORef = blockORef(handed[i].Tab)
+	}
+	return handed
+}
+
+// fixtureModels are the models the sheet offers: aliases, in the catalog's order.
+var fixtureModels = []remotemode.ModelChoice{
+	{Id: "opus", Label: "Opus"},
+	{Id: "sonnet", Label: "Sonnet"},
+	{Id: "haiku", Label: "Haiku"},
+}
+
+// fixtureProjects is the sheet's project list, newest first, in every fixture: arcterm (2 minutes ago, its
+// saved route Opus), cuscofi-app (yesterday, Sonnet), template (3 days ago), oki_backend_public (Nov 2),
+// arcterm-vault (Nov 6) and eight older ones, none of which has "arc" in its name. The two dates are the ones the
+// boards show, so Nov 2 is this year's (a week or more back) and Nov 6 the year before, which keeps the list newest
+// first; each older project is ten days older than the one above it.
+func fixtureProjects(now time.Time) []remotemode.ProjectChoice {
+	const day = 24 * time.Hour
+	noon := func(year int, month time.Month, d int) time.Time {
+		return time.Date(year, month, d, 12, 0, 0, 0, now.Location())
+	}
+	nov2 := noon(now.Year(), time.November, 2)
+	if nov2.After(now.Add(-7 * day)) {
+		nov2 = nov2.AddDate(-1, 0, 0)
+	}
+	nov6 := noon(nov2.Year()-1, time.November, 6)
+	at := []time.Time{now.Add(-2 * time.Minute), now.Add(-day), now.Add(-3 * day), nov2, nov6}
+	names := []string{"arcterm", "cuscofi-app", "template", "oki_backend_public", "arcterm-vault"}
+	models := map[string]string{"arcterm": "opus", "cuscofi-app": "sonnet"}
+	for i, older := range []string{"api-gateway", "docs-site", "mobile-app", "notes", "infra", "billing", "design-kit", "scratch"} {
+		names = append(names, older)
+		at = append(at, nov6.Add(-time.Duration(i+1)*10*day))
+	}
+	projects := make([]remotemode.ProjectChoice, len(names))
+	for i, n := range names {
+		projects[i] = remotemode.ProjectChoice{
+			Name: n, Path: `C:\Users\arc\IdeaProjects\` + n, LastActive: at[i].UnixMilli(), Model: models[n],
+		}
+	}
+	return projects
 }
 
 // fixtureAgents is the roster behind the Agents list, in the order the real list has: by state, then the
@@ -501,8 +835,11 @@ func fixtureHanded(name string, now time.Time) []remotemode.HandedAgent {
 //   - fx-refused, idle and listed as takeable, but the fake Take refuses it.
 //
 // fx-refused is idle so it adds nothing to the page's "N need you".
+//
+// The chat fixture's roster is its two asking hand-overs and fx-stream, an idle claude agent the phone can take,
+// whose transcript is lab-notes' and whose last lines arrive after the backlog (preview.held).
 func fixtureAgents(name string, now time.Time) []remotemode.ListedAgent {
-	if name != fixtureMain {
+	if !mainBased(name) && name != fixtureChat {
 		return nil
 	}
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
@@ -517,6 +854,16 @@ func fixtureAgents(name string, now time.Time) []remotemode.ListedAgent {
 		}
 	}
 	handed := fixtureHanded(name, now)
+	if name == fixtureChat {
+		return []remotemode.ListedAgent{
+			desk(handed[0]),
+			desk(handed[1]),
+			{
+				Tab: streamTab, Name: "lab-notes", Project: "mit-thesis", Runtime: "claude",
+				State: remotemode.PhoneIdle, Since: ago(25 * time.Minute), Takeable: true, Line: "Rewrote the related-work paragraph and added the two missing citations.",
+			},
+		}
+	}
 	siem, chat, vault := desk(handed[0]), desk(handed[1]), desk(handed[2])
 	return []remotemode.ListedAgent{
 		siem,
@@ -545,7 +892,7 @@ func fixtureAgents(name string, now time.Time) []remotemode.ListedAgent {
 // fixtureRuns is the run behind the Runs section: "Phone agent list", with two workers working and one
 // waiting on a permission, which only the desk can answer, so the run needs you.
 func fixtureRuns(name string, now time.Time) []remotemode.ListedRun {
-	if name != fixtureMain {
+	if !mainBased(name) {
 		return nil
 	}
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
@@ -590,6 +937,56 @@ error: Your local changes to the following files would be overwritten by merge:
 	scripts/cdp/scenarios.mjs
 Please commit your changes or stash them before you merge.
 Aborting`
+
+// burnQuestion is a Token burn card as the gate asks it: three subagents, what they would cost and where the
+// session and the windows stand. It is built by tokengate.Question, so the phone shows the real card.
+func burnQuestion(now time.Time) baseds.AgentAskQuestion {
+	fiveHour, week := 63.0, 21.0
+	fiveHourReset := now.Add(95 * time.Minute).Unix()
+	weekReset := now.Add(3 * 24 * time.Hour).Unix()
+	share, weekShare := 9, 2
+	sessionFiveHour, sessionWeek := 18, 3
+	return tokengate.Question(
+		tokengate.Spawn{
+			Tool: "Agent", Agents: 3, ContextTokens: 182_000, ContextMax: 1_000_000, SessionModel: "opus",
+			Calls: []tokengate.Call{
+				{Type: "general-purpose", Model: "sonnet", Description: "Review the transcript pages"},
+				{Type: "general-purpose", Model: "sonnet", Description: "Review the stream route"},
+				{Type: "Explore", Description: "Find every caller of drawBody"},
+			},
+		},
+		tokengate.Priced{
+			Estimate: 1_400_000, Typical: 1_200_000, Low: 800_000, High: 2_100_000,
+			Basis: []string{"14 general-purpose", "3 Explore"},
+		},
+		tokengate.Quota{
+			FiveHourPct: &fiveHour, FiveHourReset: &fiveHourReset, Share: &share,
+			WeekPct: &week, WeekReset: &weekReset, WeekShare: &weekShare,
+			Session: &tokengate.SessionUse{FiveHourPct: &sessionFiveHour, WeekPct: &sessionWeek, Subagents: 2},
+		},
+		time.Local,
+	)
+}
+
+// chatFixture is the waiting list of the chat fixture: one Token burn question for each of its two asking
+// hand-overs, each on the block its agent is in.
+func chatFixture(now time.Time) remotemode.WaitingList {
+	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+	ask := func(tab, name, askID string, d time.Duration) remotemode.WaitingQuestion {
+		return remotemode.WaitingQuestion{
+			Key: "ask:" + blockORef(tab), ORef: blockORef(tab), AskId: askID,
+			Source: name, Project: "waveterm", Runtime: "claude", WaitingSince: ago(d),
+			Questions: []baseds.AgentAskQuestion{burnQuestion(now)},
+		}
+	}
+	return remotemode.WaitingList{
+		Questions: []remotemode.WaitingQuestion{
+			ask(askingGoneTab, "review-fanout-b", "fx-ask-burn-gone", 3*time.Minute),
+			ask(askingTab, "review-fanout", "fx-ask-burn", 2*time.Minute),
+		},
+		Shown: []remotemode.WaitingShown{},
+	}
+}
 
 func mainFixture(now time.Time) remotemode.WaitingList {
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
