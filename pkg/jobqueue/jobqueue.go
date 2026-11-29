@@ -7,7 +7,8 @@
 // queued job. By default (jobs:mode auto) the head starts as soon as its RAM peak fits, so a job waits only when
 // running it would push the machine into swap; jobs:mode slots also caps how many run at once, and off never makes
 // one wait. Where the OS reads its own memory pressure (macOS) that decides instead of the free-RAM count, and
-// jobs:pauseuntil turns the queue off for a while.
+// jobs:pauseuntil turns the queue off for a while. jobs:hold (Clean Slate) holds it: nothing queued starts, Protect,
+// engine steps and NoCPU calls included, until it is released; running jobs finish, and Run now still starts one.
 //
 // Protect holds the machine for one long job: its request starts once no heavy job runs, and while it is queued or
 // running every other heavy job waits, engine steps included, even with the queue off or paused (the one exception
@@ -51,6 +52,8 @@ const (
 	ModeAuto  = "auto"  // no slot count: the head starts as soon as its peak fits the free RAM; the default
 	ModeSlots = "slots" // the head starts while fewer than jobs:slots run and its peak fits the free RAM
 	ModeOff   = "off"   // no wait: every job starts at once, and is still listed
+	// modeHeld is jobs:hold, which wins over every mode and a pause: only a forced job starts. Never a setting value.
+	modeHeld = "held"
 )
 
 // NormMode reads the jobs:mode setting: unset or unknown is ModeAuto.
@@ -89,6 +92,8 @@ const (
 	reasonProtected = "protected: %s is running"
 	// a Protect job waits for the heavy jobs already running to finish, and every job behind it waits with it
 	reasonProtectWaits = "protected: %s waits for %d running %s to finish"
+	// jobs:hold is on (Clean Slate): nothing queued starts until it is released
+	ReasonHeld = "the queue is held: Release in the Jobs popover"
 )
 
 // autoCap is how many heavy jobs ModeAuto runs at once on cpus CPUs: one per CPUsPerJob, and always one.
@@ -201,6 +206,7 @@ type Snapshot struct {
 	Slots       int
 	Mode        string
 	PausedUntil time.Time // zero unless a pause is on: until then every job starts at once
+	Held        bool      // jobs:hold is on: nothing queued starts until it is released
 	Jobs        []Job     // running first, then the queue in order
 	// Bypassed counts the agent commands that ran without a slot since wavesrv started: the queue answered after
 	// their `wsh jobslot` had stopped waiting. LastBypass is the latest; zero when none did.
@@ -230,6 +236,8 @@ type Config struct {
 	Mode  func() string // jobs:mode, read through NormMode; nil counts slots (tests), unlike an unset setting
 	// PausedUntil is jobs:pauseuntil: before it the queue runs as ModeOff. nil or a past time is no pause.
 	PausedUntil func() time.Time
+	// Held is jobs:hold: while true only a forced job starts. nil is never held.
+	Held func() bool
 	// Pressure is the OS's memory pressure; nil or PressureUnknown leaves the decision to Available.
 	Pressure  func(context.Context) Pressure
 	Available func(context.Context) (uint64, error)
@@ -379,6 +387,10 @@ func plan(jobs []Job, slots, cpus int, mode string, available uint64, pressure P
 			admit(j)
 			continue
 		}
+		if mode == modeHeld {
+			reason = ReasonHeld
+			continue
+		}
 		if !j.NoCPU && protect != "" {
 			// a second Protect waits behind the first, like any job
 			if reason == "" {
@@ -516,7 +528,9 @@ func (q *Queue) evaluate(ctx context.Context) {
 		jobs[i] = e.Job
 	}
 	mode := NormMode(q.cfg.Mode())
-	if !q.pausedUntil(now).IsZero() {
+	if q.held() {
+		mode = modeHeld
+	} else if !q.pausedUntil(now).IsZero() {
 		mode = ModeOff
 	}
 	start, reason := plan(jobs, clampSlots(q.cfg.Slots()), q.cpus(), mode, available, pressure, now)
@@ -584,7 +598,7 @@ func (q *Queue) evaluate(ctx context.Context) {
 		n.wait(n.w)
 	}
 	if q.cfg.OnChange != nil && (q.lastSnap.Slots != snap.Slots || q.lastSnap.Mode != snap.Mode ||
-		!q.lastSnap.PausedUntil.Equal(snap.PausedUntil) || !slices.Equal(q.lastSnap.Jobs, snap.Jobs) ||
+		!q.lastSnap.PausedUntil.Equal(snap.PausedUntil) || q.lastSnap.Held != snap.Held || !slices.Equal(q.lastSnap.Jobs, snap.Jobs) ||
 		q.lastSnap.Bypassed != snap.Bypassed) {
 		q.lastSnap = snap
 		q.cfg.OnChange(snap)
@@ -631,6 +645,7 @@ func (q *Queue) snapshotLocked() Snapshot {
 		Slots:       clampSlots(q.cfg.Slots()),
 		Mode:        NormMode(q.cfg.Mode()),
 		PausedUntil: q.pausedUntil(q.cfg.Now()),
+		Held:        q.held(),
 		Bypassed:    q.bypassed,
 		LastBypass:  q.last,
 	}
@@ -757,7 +772,8 @@ func Hold(ctx context.Context, req Request) (release func(), err error) {
 
 // Off reports whether the default queue starts every job at once: jobs:mode off, or a jobs:pauseuntil still ahead.
 // It is the person's "don't wait for memory", which the engine's worker gate obeys too. While a Protect job is
-// queued or running it is false: Protect holds whatever the mode. With no default queue it is false.
+// queued or running, or the queue is held (jobs:hold), it is false: both hold whatever the mode. With no default queue
+// it is false.
 func Off() bool {
 	q := Default
 	if q == nil {
@@ -767,10 +783,15 @@ func Off() bool {
 }
 
 func (q *Queue) off() bool {
-	if q.protecting() {
+	if q.held() || q.protecting() {
 		return false
 	}
 	return NormMode(q.cfg.Mode()) == ModeOff || !q.pausedUntil(q.cfg.Now()).IsZero()
+}
+
+// held says jobs:hold is on.
+func (q *Queue) held() bool {
+	return q.cfg.Held != nil && q.cfg.Held()
 }
 
 // protecting says a Protect job is queued or running.

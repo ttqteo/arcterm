@@ -498,6 +498,24 @@ export class RpcApiType {
         return client.wshRpcCall("claudememorydelete", data, opts);
     }
 
+    // command "cleanslateget" [call]
+    CleanSlateGetCommand(client: WshClient, opts?: RpcOpts): Promise<CleanSlateData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "cleanslateget", null, opts);
+        return client.wshRpcCall("cleanslateget", null, opts);
+    }
+
+    // command "cleanslateresume" [call]
+    CleanSlateResumeCommand(client: WshClient, opts?: RpcOpts): Promise<CleanSlateResumeData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "cleanslateresume", null, opts);
+        return client.wshRpcCall("cleanslateresume", null, opts);
+    }
+
+    // command "cleanslatestop" [call]
+    CleanSlateStopCommand(client: WshClient, data: CommandCleanSlateStopData, opts?: RpcOpts): Promise<CleanSlateData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "cleanslatestop", data, opts);
+        return client.wshRpcCall("cleanslatestop", data, opts);
+    }
+
     // command "cleanstorage" [call]
     CleanStorageCommand(client: WshClient, data: CommandCleanStorageData, opts?: RpcOpts): Promise<StorageCleanResult> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "cleanstorage", data, opts);

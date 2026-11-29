@@ -1286,7 +1286,8 @@ export const register: Register = (on) => {
             // cancel takes the card down. a no-op once wsh has exited
             void wait.return(undefined as never).catch(() => undefined);
         }
-        // wsh failed or hit its 30-minute ceiling: take the card down, and the dialog still up answers alone
+        // wsh failed or hit its ceiling (a week, wshcmd-ask.go askWaitCeiling): take the card down, and the dialog still
+        // up answers alone
         try {
             await $.process.run([WSH, "ask", "--clear"]);
         } catch (err) {

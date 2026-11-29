@@ -3419,3 +3419,35 @@ func TestCommitChangesKeepsRenameSource(t *testing.T) {
 		t.Errorf("StatusZ = %q, want %q", ch.StatusZ, want)
 	}
 }
+
+func TestCheckoutChangesReadsTheCheckoutHoldingADir(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-b", "main")
+	git(t, dir, "config", "core.autocrlf", "false")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "sub/a.txt", "one\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "init")
+	feat := filepath.Join(t.TempDir(), "feat")
+	git(t, dir, "worktree", "add", "-b", "feat", feat)
+	writeFile(t, feat, "sub/a.txt", "one\ntwo\n")
+	writeFile(t, feat, "new.txt", "new\n")
+
+	// a subfolder of the linked checkout names the checkout, its branch and its two uncommitted files
+	got, err := CheckoutChanges(context.Background(), filepath.Join(feat, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !samePath(got.Path, feat) || got.Branch != "feat" || got.Changed != 2 || got.Error != "" || got.Head == "" {
+		t.Fatalf("got %+v, want %s on feat with 2 changed", got, feat)
+	}
+	clean, err := CheckoutChanges(context.Background(), dir)
+	if err != nil || clean.Changed != 0 || clean.Branch != "main" {
+		t.Fatalf("main checkout: got %+v, %v; want main with nothing changed", clean, err)
+	}
+	if _, err := CheckoutChanges(context.Background(), t.TempDir()); err == nil {
+		t.Fatal("a directory in no checkout: want an error")
+	}
+}

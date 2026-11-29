@@ -24,6 +24,42 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-29
 
+- [ ] (arcterm) **A new agent from a real phone.** Over the tunnel on a phone: Agents > + New, pick a project, type a
+  goal, pick a model, Start agent. The chat opens within a minute on the phone, the agent works in that project's
+  folder, and at the desk its tab shows **On phone · Take back**. With the PC's window closed, Start agent says why
+  and keeps the goal (27c211408, d14a86767, fa831331f).
+- [ ] (arcterm) **The New agent sheet's slide on iOS Safari.** Open the sheet and Close it, then Close it again
+  half-way through the slide: it rises and drops smoothly, the list behind does not scroll or jump, the keyboard
+  opening on the Goal box leaves Start agent reachable, and with Reduce Motion on it appears and goes at once
+  (fa831331f).
+- [ ] (arcterm) **An older page landing during a momentum scroll on iOS.** In a chat with a long history, flick up
+  hard toward the top: the older page loads before you reach the top, and the message under your thumb keeps its place
+  when it lands, with no jump and no stopped scroll. While the agent streams, a finger down mid-list is never moved
+  (1e73701eb).
+- [ ] (arcterm) **A real Token burn card in the phone chat.** Hand an agent to the phone and have it spawn three or
+  more subagents: its chat shows the Token burn card with Allow, Allow this turn, Allow this session and Don't spawn.
+  Tap Allow: the card reads Sent, the spawn runs at the desk, and leaving the chat does not hand the agent back
+  (1e73701eb, d14a86767).
+- [ ] (arcterm) **Agent tree after its imports were reordered (fa0612709).** Format-only, typecheck clean; open the
+  Agent surface and check the tree draws as before (agents, runs, boards, services rows), since an import reorder can
+  change module side-effect order. Not opened live.
+- [ ] (arcterm) **A held job queue.** After a build, run `wsh jobs hold` in an agent's terminal: the Jobs chip should
+  read "held" with a hand icon even with nothing queued. Start a heavy command (`task check:ts`) in an agent: it waits,
+  its row saying "the queue is held: Release in the Jobs popover", and the chip "held · 1 queued" without turning to
+  the warning colour. Open the popover: a "Held" strip with Release in place of Pause 1h / 4h; Run now on the row
+  starts it. Release: the strip goes back to Pause (it swaps at once, like Pause/Resume) and queued jobs start. Restart
+  arcterm while held: still held. Not watched live; the chip and strip swaps are untraced.
+- [ ] (arcterm) **Clean Slate stop.** After a build, with one quick run working, one Claude agent working, one asking
+  a two-question ask and one idle: run `wsh cleanslate stop` from a fifth agent's terminal. The run reads Paused ·
+  until you resume; the working agent's turn ends with an interrupt before it sleeps; the asking agent sleeps with its
+  card kept (answer it, Wake: the answer arrives); the idle one sleeps; the fifth stays awake and is listed under Left
+  running. The Jobs chip reads "held". Leave a file uncommitted in one agent's tree: the report lists that checkout
+  with its branch and file count. `wsh cleanslate show` prints the same report after a restart. Not run live; tests
+  script every side effect.
+- [ ] (arcterm) **Clean Slate resume.** Right after the stop above, answer the asleep asking agent's card, Wake one
+  other agent by hand, then run `wsh cleanslate resume`: the run comes back first, then each slept agent in the order
+  it slept (the asking one gets the answer you gave), the one you woke is listed under Skipped, the Jobs chip leaves
+  "held", and `wsh cleanslate show` says no Clean Slate is in force. Not run live; tests script every side effect.
 - [ ] (arcterm) **Close several runs at once.** Start two quick runs from one agent (`wsh runs start`) and let them
   finish. In the Agent tree, Ctrl+click both runs' agent rows and a plain agent, right-click: "Close 2 runs and 1 agent"
   closes at once, the rows leave the tree with their usual exit (no snap, no gap left behind), a "Closed 2 runs and 1

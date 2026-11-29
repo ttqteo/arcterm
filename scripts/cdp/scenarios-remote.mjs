@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Remote mode's scenarios, ported from the kael fork: remote-switch (Settings > Remote and the footer's Remote chip)
-// and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser). scenarios.mjs
-// passes the helpers it keeps to itself (lookEval, polishNap, polishWaitFor) as a kit.
+// and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its two
+// follow-ups on the same preview: remote-phone-new (the New agent sheet) and remote-phone-stream (the chat that
+// draws only what changed, pages older messages in by itself and answers asks). scenarios.mjs passes the helpers it
+// keeps to itself (lookEval, polishNap, polishWaitFor) as a kit.
 
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -11,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./attach.mjs";
+import { captureWhatsnewShot } from "./whatsnewshot.mjs";
 
 let lookEval, polishNap, polishWaitFor;
 
@@ -529,25 +532,43 @@ async function phoneChatSettled(page) {
     return last;
 }
 
-// the byte offset the preview gives the start of the 200-line backlog: lines joined by newlines, so the first
-// (total - 200) lines' lengths plus one each (cmd/remotepreview lineOffsets)
-function phoneLabCursor() {
+// the byte offset the preview gives the start of the backlog: lines joined by newlines, so the first `skipped` lines'
+// lengths plus one each (cmd/remotepreview lineOffsets). By default the backlog is the last 200 lines of the file; a
+// tab that holds its last lines back (fx-stream) passes how many lines its first connection leaves out.
+function phoneLabCursor(held = 0) {
     const lines = readFileSync(join(PHONE_REPO, PHONE_LAB_FILE), "utf8")
         .split("\n")
         .map((l) => l.trim())
         .filter(Boolean);
-    return lines.slice(0, Math.max(0, lines.length - PHONE_LAB_BACKLOG)).reduce((n, l) => n + Buffer.byteLength(l) + 1, 0);
+    const shown = lines.length - held;
+    return lines.slice(0, Math.max(0, shown - PHONE_LAB_BACKLOG)).reduce((n, l) => n + Buffer.byteLength(l) + 1, 0);
+}
+
+// the context every phone scenario runs in: the preview built once into a temp dir, its record lines, its port
+function phoneArrange() {
+    const dir = mkdtempSync(join(tmpdir(), "verify-remote-phone-"));
+    const bin = join(dir, `remotepreview${process.platform === "win32" ? ".exe" : ""}`);
+    // a built binary, not go run: killing go run on Windows leaves its child serving
+    execFileSync("go", ["build", "-o", bin, "./cmd/remotepreview"], { cwd: PHONE_REPO, stdio: "pipe" });
+    return { dir, bin, records: [], port: 0 };
+}
+
+async function phoneTeardown(ctx) {
+    ctx.page?.close();
+    await phoneStopPreview(ctx).catch(() => {});
+    if (ctx.browser && ctx.browser.exitCode == null) {
+        const exited = new Promise((r) => ctx.browser.once("exit", r));
+        ctx.browser.kill();
+        await exited;
+    }
+    rmSync(ctx.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 const remotePhone = {
     name: "remote-phone",
     surface: "cockpit",
     async arrange() {
-        const dir = mkdtempSync(join(tmpdir(), "verify-remote-phone-"));
-        const bin = join(dir, `remotepreview${process.platform === "win32" ? ".exe" : ""}`);
-        // a built binary, not go run: killing go run on Windows leaves its child serving
-        execFileSync("go", ["build", "-o", bin, "./cmd/remotepreview"], { cwd: PHONE_REPO, stdio: "pipe" });
-        return { dir, bin, records: [], port: 0 };
+        return phoneArrange();
     },
     async assert(h, ctx) {
         const steps = [];
@@ -1216,14 +1237,858 @@ const remotePhone = {
         return steps;
     },
     async teardown(_h, ctx) {
-        ctx.page?.close();
-        await phoneStopPreview(ctx).catch(() => {});
-        if (ctx.browser && ctx.browser.exitCode == null) {
-            const exited = new Promise((r) => ctx.browser.once("exit", r));
-            ctx.browser.kill();
-            await exited;
+        await phoneTeardown(ctx);
+    },
+};
+
+// --- remote-phone-new: the New agent sheet ----------------------------------------------------------------------
+// The same preview and phone-sized headless browser as remote-phone, on the fixtures of cmd/remotepreview that feed the
+// sheet. Every fixture lists the same 13 projects (read from /api/projects, never hard-coded) and 3 models. A create
+// waits 600 ms, so Starting… can be seen, then records one `newagent` line {path, goal, model}: cuscofi-app fails with
+// the no-window text, template makes fx-new-late but cannot take it in time, and any other project makes fx-new-<n>,
+// taken and acted on (so Back records no release). Reading /api/projects records nothing, so a re-read is counted by a
+// wrapper on fetch. noprojects and projectsdown wait 600 ms before every read: each starts on Loading projects….
+const PHONE_NEW_GOAL = "Add a dark mode toggle to the settings page";
+const PHONE_NO_WINDOW = "arcterm has no window open on the PC. Open a window there, then press Start agent again.";
+const PHONE_START_FAILED = "The agent did not start.";
+const PHONE_OPEN_NOTE = "The agent started, but the phone could not open it yet: it is still starting";
+const PHONE_QUOTA_LINE = "5-hour window 72% used, resets at 18:40. This agent starts anyway.";
+const PHONE_NO_PROJECTS = "No projects yet. Run Claude Code in a folder at the desk once, and it shows here.";
+const PHONE_PROJECTS_DOWN = "arcterm is not reachable.";
+const PHONE_PROJECTS_LOADING = "Loading projects…";
+// the four rows the sheet shows before Show N more, newest first
+const PHONE_FOLDED = ["arcterm", "cuscofi-app", "template", "oki_backend_public"];
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// what the sheet draws, whatever state it is in; every field is empty or null when its part is not there
+const PHONE_SHEET_READ = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    const q = (s) => document.querySelector(s);
+    const filter = q("[data-new-filter]");
+    const goal = q("[data-new-goal]");
+    const quota = q("[data-new-quota]");
+    const start = q("[data-new-start]");
+    const open = q("[data-new-open]");
+    return {
+        sheet: q("[data-new-sheet]") != null,
+        inert: q("#app")?.inert ?? null,
+        rows: [...document.querySelectorAll("[data-new-project]")].map((r) => ({
+            name: r.dataset.newProject,
+            checked: r.getAttribute("aria-checked") === "true",
+            on: r.classList.contains("on"),
+        })),
+        more: text(q("[data-new-more]")),
+        state: q("[data-new-state]")?.dataset.newState ?? "",
+        stateText: text(q("[data-new-state]")),
+        retry: text(q("[data-new-retry]")),
+        filterShown: filter != null && !filter.hidden,
+        models: [...document.querySelectorAll("[data-new-model]")].map((b) => ({
+            id: b.dataset.newModel,
+            label: text(b),
+            checked: b.getAttribute("aria-checked") === "true",
+        })),
+        caption: text(q("[data-new-caption]")),
+        quota: quota && !quota.hidden ? text(quota) : "",
+        goal: goal?.value ?? null,
+        goalDisabled: goal?.disabled ?? null,
+        start: start ? { text: text(start), disabled: start.disabled } : null,
+        open: open ? { text: text(open), disabled: open.disabled } : null,
+        openNote: text(q("[data-new-open-note]")),
+        failure: text(q("[data-new-failure]")),
+    };
+})()`;
+// the sheet's rows have drawn once its list is ready; a closed or still-loading sheet has none
+const PHONE_SHEET_READY = `document.querySelector(".sheet-root.open [data-new-project]") != null`;
+// a value typed into a field the page reads on `input`
+const phoneTypeInto = (selector, value) =>
+    `(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b) return false; b.value = ${JSON.stringify(value)}; b.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`;
+// + New pressed and the sheet read in the same task: its Project section starts on Loading projects… and the read sees it
+const PHONE_SHEET_OPEN_AND_READ = `(() => {
+    const q = (s) => document.querySelector(s);
+    q("[data-new-agent]")?.click();
+    return {
+        sheet: q("[data-new-sheet]") != null,
+        state: q("[data-new-state]")?.dataset.newState ?? "",
+        text: (q("[data-new-state]")?.textContent || "").trim(),
+        startDisabled: q("[data-new-start]")?.disabled ?? null,
+        goalDisabled: q("[data-new-goal]")?.disabled ?? null,
+    };
+})()`;
+
+// The sheet's top, once two reads 150 ms apart agree: it slides up in about 280 ms.
+async function phoneSheetSettled(page) {
+    let last = null;
+    for (let i = 0; i < 20; i++) {
+        const top = await page.ev(`document.querySelector("[data-new-sheet]")?.getBoundingClientRect().top ?? null`);
+        if (top != null && top === last) return top;
+        last = top;
+        await polishNap(150);
+    }
+    return last;
+}
+
+// what the list says of itself, without the ages that tick: the same before and after a sheet that changed nothing
+const phoneListSignature = (r) =>
+    JSON.stringify({
+        title: r.title,
+        sections: r.sections,
+        cards: r.cards,
+        handed: r.handed.map((a) => [a.tab, a.name, a.state]),
+        agents: r.agents.map((a) => [a.tab, a.state, a.project]),
+        runs: r.runs.map((x) => [x.key, x.name, x.counts]),
+    });
+
+const remotePhoneNew = {
+    name: "remote-phone-new",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const records = (what) => ctx.records.filter((r) => r.what === what);
+        const recorded = async (what, n) => {
+            for (const start = Date.now(); records(what).length < n && Date.now() - start < PHONE_WAIT_MS; ) await polishNap(200);
+            return records(what).length >= n;
+        };
+
+        await phoneStartPreview(ctx, "main");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        const shot = (n) => page.shot(`cdp-shots/remote-phone-new-${n}.png`);
+        const read = () => page.ev(PHONE_READ);
+        const sheet = () => page.ev(PHONE_SHEET_READ);
+        const names = (s) => s.rows.map((r) => r.name);
+        // every fixture lists the same projects, so the paths a create carries are read from the first preview's list
+        const { projects } = await (await fetch(`${ctx.url}api/projects`)).json();
+        const pathOf = (name) => projects.find((p) => p.name === name)?.path ?? "";
+        const MAIN_READY = `document.querySelectorAll(".card").length === 3 && document.querySelector("[data-new-agent]") != null`;
+        // another fixture on the same port, the page loaded on it and its list drawn
+        const restartOn = async (fixture, ready = MAIN_READY) => {
+            await phoneStopPreview(ctx);
+            await phoneStartPreview(ctx, fixture);
+            await phoneLoad(page, ctx.url);
+            await polishWaitFor(page, ready, PHONE_WAIT_MS);
+            await polishNap(300);
+        };
+        // + New, then the sheet once its rows are in and its slide is over
+        const openSheet = async () => {
+            await page.ev(phoneClick("[data-new-agent]"));
+            await polishWaitFor(page, PHONE_SHEET_READY, PHONE_WAIT_MS);
+            await phoneSheetSettled(page);
+        };
+
+        // 1. Main: + New at the right of the Agents heading
+        await phoneLoad(page, ctx.url);
+        await polishWaitFor(page, MAIN_READY, PHONE_WAIT_MS);
+        await polishNap(300);
+        await page.ev(`document.querySelector('section[aria-label="Agents"]')?.scrollIntoView({ block: "center" })`);
+        await polishNap(200);
+        await shot("1-main");
+        const plus = await page.ev(`(() => {
+            const text = (el) => (el?.textContent || "").trim();
+            const box = (el) => (el ? (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(el.getBoundingClientRect()) : null);
+            const head = document.querySelector('section[aria-label="Agents"] .section-head');
+            const h2 = head?.querySelector("h2");
+            const btn = head?.querySelector("[data-new-agent]");
+            return {
+                heading: text(h2),
+                order: head ? [...head.children].map((c) => c.tagName) : [],
+                text: text(btn),
+                label: btn?.getAttribute("aria-label") ?? "",
+                link: btn?.classList.contains("new-link") ?? false,
+                count: document.querySelectorAll("[data-new-agent]").length,
+                head: box(head),
+                h2: box(h2),
+                btn: box(btn),
+            };
+        })()`);
+        rec(
+            "1. Main: + New sits at the right of the Agents heading, on its line, and is the only New agent button on the page",
+            plus.heading === "Agents" &&
+                same(plus.order, ["H2", "BUTTON"]) &&
+                plus.text === "New" &&
+                plus.label === "New agent" &&
+                plus.link &&
+                plus.count === 1 &&
+                plus.btn != null &&
+                plus.btn.left >= plus.h2.right - 1 &&
+                Math.abs(plus.head.right - plus.btn.right) <= 2 &&
+                plus.btn.top < plus.h2.bottom &&
+                plus.btn.bottom > plus.h2.top,
+            JSON.stringify(plus)
+        );
+
+        // 2. The sheet after its slide
+        await openSheet();
+        await shot("2-sheet");
+        const s2 = await sheet();
+        await page.ev(phoneTypeInto("[data-new-goal]", PHONE_NEW_GOAL));
+        const typed = await sheet();
+        rec(
+            "2. The sheet after its slide: four rows and Show 9 more, arcterm checked, Opus picked with arcterm's saved route is Opus., Start agent disabled until a goal is typed, the list behind it inert",
+            s2.sheet &&
+                same(names(s2), PHONE_FOLDED) &&
+                s2.rows[0].checked &&
+                s2.rows[0].on &&
+                s2.rows.slice(1).every((r) => !r.checked && !r.on) &&
+                s2.more === "Show 9 more" &&
+                s2.filterShown &&
+                same(
+                    s2.models.map((m) => [m.id, m.label, m.checked]),
+                    [
+                        ["opus", "Opus", true],
+                        ["sonnet", "Sonnet", false],
+                        ["haiku", "Haiku", false],
+                    ]
+                ) &&
+                s2.caption === "arcterm's saved route is Opus." &&
+                s2.quota === "" &&
+                s2.start?.text === "Start agent" &&
+                s2.start.disabled === true &&
+                s2.inert === true &&
+                typed.goal === PHONE_NEW_GOAL &&
+                typed.start?.disabled === false,
+            JSON.stringify({ ...s2, typedStart: typed.start })
+        );
+        // The What's new picture: the sheet's head as step 2 shows it (New agent, the filter and the picked project).
+        // A 2:1 slice of the 390 px phone is 195 px tall, and centred on the 796 px sheet it showed only Show 9 more and
+        // Goal, so it is read from the sheet's top. It lands in this tree's public/whatsnew.
+        let picture;
+        try {
+            picture = await captureWhatsnewShot(page, "phone-new-agent", { selector: "[data-new-sheet]", pad: 8, align: "top", root: PHONE_REPO });
+        } catch (e) {
+            picture = { error: String(e?.message ?? e) };
         }
-        rmSync(ctx.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        rec("2a. The What's new picture of the sheet is captured into public/whatsnew, under 120 KB", picture.file != null, JSON.stringify(picture));
+
+        // 3. Show 9 more: all 13 rows
+        await page.ev(phoneClick("[data-new-more]"));
+        await polishWaitFor(page, `document.querySelectorAll("[data-new-project]").length === ${projects.length}`, PHONE_WAIT_MS);
+        await polishNap(200);
+        await shot("3-all-rows");
+        const s3 = await sheet();
+        rec(
+            "3. Show 9 more pressed: all 13 rows in the list's order, no Show more button, the pick kept",
+            projects.length === 13 && same(names(s3), projects.map((p) => p.name)) && s3.more === "" && s3.rows[0].checked && s3.rows.filter((r) => r.checked).length === 1,
+            JSON.stringify({ rows: names(s3), more: s3.more })
+        );
+
+        // 4. quota, filter "arc"
+        await restartOn("quota");
+        await openSheet();
+        await page.ev(phoneTypeInto("[data-new-filter]", "arc"));
+        await polishNap(300);
+        await shot("4-quota-filter");
+        const s4 = await sheet();
+        rec(
+            "4. quota fixture, filter arc: arcterm and arcterm-vault only, arcterm still picked, the 5-hour window line",
+            same(names(s4), ["arcterm", "arcterm-vault"]) && s4.rows[0].checked && s4.more === "" && s4.quota === PHONE_QUOTA_LINE,
+            JSON.stringify({ rows: names(s4), more: s4.more, quota: s4.quota })
+        );
+
+        // 5. a create that fails: cuscofi-app, Sonnet by its saved route
+        await restartOn("main");
+        await openSheet();
+        const created0 = records("newagent").length;
+        await page.ev(phoneClick('[data-new-project="cuscofi-app"]'));
+        await page.ev(phoneTypeInto("[data-new-goal]", PHONE_NEW_GOAL));
+        const s5a = await sheet();
+        // Starting… is set in the press itself, before the POST answers
+        const pressed = await page.ev(`(() => {
+            const b = document.querySelector("[data-new-start]");
+            b?.click();
+            return { text: (b?.textContent || "").trim(), disabled: b?.disabled ?? null };
+        })()`);
+        const failedShown = await polishWaitFor(page, `document.querySelector("[data-new-failure]") != null`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await shot("5-failed");
+        const s5 = await sheet();
+        const created5 = await recorded("newagent", created0 + 1);
+        rec(
+            "5. cuscofi-app with a goal: Start agent reads Starting… and is disabled right after the press; then The agent did not start. with the no-window text, the goal kept, Start agent enabled again, one newagent record with model sonnet",
+            s5a.rows.find((r) => r.checked)?.name === "cuscofi-app" &&
+                s5a.models.find((m) => m.checked)?.id === "sonnet" &&
+                pressed.text === "Starting…" &&
+                pressed.disabled === true &&
+                failedShown &&
+                s5.failure === `${PHONE_START_FAILED} ${PHONE_NO_WINDOW}` &&
+                s5.goal === PHONE_NEW_GOAL &&
+                s5.start?.text === "Start agent" &&
+                s5.start.disabled === false &&
+                s5.sheet &&
+                created5 &&
+                records("newagent").length === created0 + 1 &&
+                JSON.stringify(records("newagent")[created0].data) === JSON.stringify({ path: pathOf("cuscofi-app"), goal: PHONE_NEW_GOAL, model: "sonnet" }),
+            JSON.stringify({ pressed, failure: s5.failure, goal: s5.goal, start: s5.start, records: records("newagent").slice(created0) })
+        );
+
+        // 6. arcterm, Sonnet, Start: the chat of fx-new-1, and Back leaves it handed over
+        await page.ev(phoneClick('[data-new-project="arcterm"]'));
+        await page.ev(phoneClick('[data-new-model="sonnet"]'));
+        const s6a = await sheet();
+        await page.ev(phoneClick("[data-new-start]"));
+        await polishWaitFor(page, `location.hash === "#agent/fx-new-1" && ${PHONE_CHAT_DRAWN}`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await shot("6-chat");
+        const chat6 = await page.ev(PHONE_CHAT_READ);
+        const hash6 = await page.ev(`location.hash`);
+        const sheetGone6 = await polishWaitFor(page, `document.querySelector("[data-new-sheet]") == null`, PHONE_WAIT_MS);
+        const [takes6, releases6] = [records("take").length, records("release").length];
+        await page.ev(phoneClick('[aria-label="Back to the list"]'));
+        await polishWaitFor(page, `document.querySelector('[data-handed-row="fx-new-1"]') != null`, PHONE_WAIT_MS);
+        await polishNap(500);
+        const list6 = await read();
+        rec(
+            "6. arcterm, Sonnet, Start: the sheet closes into the chat of fx-new-1, the newagent record's model is sonnet, and Back records no release (the agent stays handed over)",
+            s6a.models.find((m) => m.checked)?.id === "sonnet" &&
+                hash6 === "#agent/fx-new-1" &&
+                chat6.name === "arcterm" &&
+                sheetGone6 &&
+                records("newagent").length === created0 + 2 &&
+                JSON.stringify(records("newagent")[created0 + 1].data) === JSON.stringify({ path: pathOf("arcterm"), goal: PHONE_NEW_GOAL, model: "sonnet" }) &&
+                records("release").length === releases6 &&
+                records("take").length === takes6 &&
+                list6.handed.some((a) => a.tab === "fx-new-1"),
+            JSON.stringify({ hash6, chat: chat6.name, created: records("newagent").slice(created0 + 1), handed: list6.handed.map((a) => a.tab), releases: records("release") })
+        );
+
+        // 7. template: the agent starts but cannot be taken in time, so the sheet offers Open this agent
+        await polishWaitFor(page, `document.querySelector("[data-new-agent]") != null`, PHONE_WAIT_MS);
+        await openSheet();
+        await page.ev(phoneClick('[data-new-project="template"]'));
+        await page.ev(phoneTypeInto("[data-new-goal]", PHONE_NEW_GOAL));
+        const [created7, takes7] = [records("newagent").length, records("take").length];
+        await page.ev(phoneClick("[data-new-start]"));
+        await polishWaitFor(page, `document.querySelector("[data-new-open]") != null`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await shot("7-open-this-agent");
+        const s7 = await sheet();
+        const createdOnly = records("newagent").length === created7 + 1;
+        // closed and opened again, the sheet comes back to that agent instead of offering a second start
+        await page.ev(phoneClick("[data-new-close]"));
+        await polishWaitFor(page, `document.querySelector("[data-new-sheet]") == null`, PHONE_WAIT_MS);
+        await openSheet();
+        const s7b = await sheet();
+        await page.ev(phoneClick("[data-new-open]"));
+        const took7 = await recorded("take", takes7 + 1);
+        await polishWaitFor(page, `location.hash === "#agent/fx-new-late" && ${PHONE_CHAT_DRAWN}`, PHONE_WAIT_MS);
+        const chat7 = await page.ev(PHONE_CHAT_READ);
+        rec(
+            "7. template: the foot says the agent started but could not be opened yet and offers Open this agent (no Start agent), one newagent record; closed and opened again it still offers Open this agent with template and the goal; pressing it records one take of fx-new-late and opens its chat, with no second create",
+            s7.openNote === PHONE_OPEN_NOTE &&
+                s7.start === null &&
+                s7.open?.text === "Open this agent" &&
+                s7.open.disabled === false &&
+                createdOnly &&
+                s7b.openNote === PHONE_OPEN_NOTE &&
+                s7b.start === null &&
+                s7b.open?.text === "Open this agent" &&
+                s7b.rows.find((r) => r.checked)?.name === "template" &&
+                s7b.goal === PHONE_NEW_GOAL &&
+                JSON.stringify(records("newagent")[created7].data) === JSON.stringify({ path: pathOf("template"), goal: PHONE_NEW_GOAL, model: "" }) &&
+                took7 &&
+                records("take").length === takes7 + 1 &&
+                JSON.stringify(records("take")[takes7].data) === JSON.stringify({ tab: "fx-new-late" }) &&
+                chat7.name === "template" &&
+                records("newagent").length === created7 + 1,
+            JSON.stringify({ note: s7.openNote, start: s7.start, open: s7.open, reopened: { note: s7b.openNote, start: s7b.start, open: s7b.open, goal: s7b.goal }, created: records("newagent").slice(created7), takes: records("take").slice(takes7), chat: chat7.name })
+        );
+        // back to the list: the release hands fx-new-late back, so it is listed as an agent again
+        await page.ev(phoneClick('[aria-label="Back to the list"]'));
+        await polishWaitFor(
+            page,
+            `document.querySelector('[data-agent-row="fx-new-late"]') != null && document.querySelector('[data-handed-row="fx-new-late"]') == null && document.querySelector("[data-new-agent]") != null`,
+            PHONE_WAIT_MS
+        );
+        await polishNap(500);
+
+        // 8. Close pressed mid-slide. The transitions run at a tenth of their speed (Animation.setPlaybackRate), so
+        // the press lands part-way however busy the machine is; without that domain it lands about 150 ms in.
+        const before8 = await read();
+        const created8 = records("newagent").length;
+        const slowed = await page.cdp("Animation.enable").then(
+            () => page.cdp("Animation.setPlaybackRate", { playbackRate: 0.1 }).then(() => true),
+            () => false
+        );
+        const mid = await page.ev(`(async () => {
+            document.querySelector("[data-new-agent]").click();
+            await new Promise((r) => setTimeout(r, 150));
+            const dialog = document.querySelector("[data-new-sheet]");
+            // how far the sheet still is below where it rests
+            const lift = dialog ? new DOMMatrix(getComputedStyle(dialog).transform).m42 : null;
+            document.querySelector("[data-new-close]")?.click();
+            return { open: dialog != null, lift };
+        })()`);
+        const gone8 = await polishWaitFor(page, `document.querySelector("[data-new-sheet]") == null`, PHONE_WAIT_MS);
+        if (slowed) {
+            await page.cdp("Animation.setPlaybackRate", { playbackRate: 1 }).catch(() => {});
+            await page.cdp("Animation.disable").catch(() => {});
+        }
+        await polishNap(500);
+        await shot("8-closed-mid-slide");
+        const after8 = await read();
+        const left8 = await page.ev(
+            `({ roots: document.querySelectorAll(".sheet-root").length, scrims: document.querySelectorAll("[data-new-scrim]").length, inert: document.querySelector("#app")?.inert ?? null })`
+        );
+        rec(
+            "8. Close pressed mid-slide: the sheet, its scrim and the inert on the list are gone, the list is as it was, and nothing was created",
+            mid.open &&
+                (!slowed || mid.lift > 1) &&
+                gone8 &&
+                left8.roots === 0 &&
+                left8.scrims === 0 &&
+                left8.inert === false &&
+                phoneListSignature(before8) === phoneListSignature(after8) &&
+                records("newagent").length === created8,
+            JSON.stringify({ slowed, mid, left: left8, before: phoneListSignature(before8) === phoneListSignature(after8) })
+        );
+
+        // 9. prefers-reduced-motion: reduce: Close removes the sheet in the press itself, with no transitionend to wait for
+        await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+        let reduced;
+        let s9;
+        let closed9;
+        try {
+            reduced = await page.ev(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
+            await openSheet();
+            s9 = await sheet();
+            closed9 = await page.ev(`(() => {
+                document.querySelector("[data-new-close]")?.click();
+                return {
+                    gone: document.querySelector("[data-new-sheet]") == null,
+                    roots: document.querySelectorAll(".sheet-root").length,
+                    inert: document.querySelector("#app")?.inert ?? null,
+                };
+            })()`);
+            await shot("9-reduced-motion-closed");
+        } finally {
+            await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+        }
+        rec(
+            "9. With prefers-reduced-motion: reduce emulated, Close removes [data-new-sheet] and its scrim in the press itself, and the list is live again",
+            reduced === true && s9.sheet && closed9.gone && closed9.roots === 0 && closed9.inert === false,
+            JSON.stringify({ reduced, open: s9?.sheet, closed: closed9 })
+        );
+
+        // 10. noprojects: Loading projects… first (the fixture waits 600 ms), then the empty text
+        await restartOn("noprojects");
+        const loading10 = await page.ev(PHONE_SHEET_OPEN_AND_READ);
+        const empty10 = await polishWaitFor(page, `document.querySelector('[data-new-state="empty"]') != null`, PHONE_WAIT_MS);
+        await phoneSheetSettled(page);
+        await page.ev(phoneTypeInto("[data-new-goal]", PHONE_NEW_GOAL));
+        await shot("10-noprojects");
+        const s10 = await sheet();
+        rec(
+            "10. noprojects: Loading projects… first, then No projects yet…, Start agent disabled in both, and the Goal box usable",
+            loading10.sheet &&
+                loading10.state === "loading" &&
+                loading10.text === PHONE_PROJECTS_LOADING &&
+                loading10.startDisabled === true &&
+                loading10.goalDisabled === false &&
+                empty10 &&
+                s10.state === "empty" &&
+                s10.stateText === PHONE_NO_PROJECTS &&
+                s10.rows.length === 0 &&
+                !s10.filterShown &&
+                s10.goalDisabled === false &&
+                s10.goal === PHONE_NEW_GOAL &&
+                s10.start?.disabled === true,
+            JSON.stringify({ loading10, state: s10.stateText, goal: s10.goal, start: s10.start })
+        );
+
+        // 11. projectsdown: Loading projects…, then arcterm is not reachable. and Try again, which reads /api/projects again
+        await restartOn("projectsdown");
+        await page.ev(`(() => {
+            window.__projectReads = 0;
+            const real = window.fetch;
+            window.fetch = (...args) => {
+                if (String(args[0]).includes("/api/projects")) window.__projectReads++;
+                return real.apply(window, args);
+            };
+        })()`);
+        const loading11 = await page.ev(PHONE_SHEET_OPEN_AND_READ);
+        const failed11 = await polishWaitFor(page, `document.querySelector('[data-new-state="failed"]') != null`, PHONE_WAIT_MS);
+        await phoneSheetSettled(page);
+        await page.ev(phoneTypeInto("[data-new-goal]", PHONE_NEW_GOAL));
+        await shot("11-projectsdown");
+        const s11 = await sheet();
+        const reads11 = await page.ev(`window.__projectReads`);
+        const again = await page.ev(`(() => {
+            document.querySelector("[data-new-retry]")?.click();
+            const s = document.querySelector("[data-new-state]");
+            return { state: s?.dataset.newState ?? "", text: (s?.textContent || "").trim(), reads: window.__projectReads };
+        })()`);
+        const failedAgain = await polishWaitFor(page, `document.querySelector('[data-new-state="failed"]') != null`, PHONE_WAIT_MS);
+        rec(
+            "11. projectsdown: Loading projects…, then arcterm is not reachable. with Try again and Start agent disabled; Try again reads /api/projects a second time and shows Loading projects… again",
+            loading11.state === "loading" &&
+                loading11.text === PHONE_PROJECTS_LOADING &&
+                loading11.startDisabled === true &&
+                failed11 &&
+                s11.stateText === PHONE_PROJECTS_DOWN &&
+                s11.retry === "Try again" &&
+                s11.start?.disabled === true &&
+                s11.goalDisabled === false &&
+                reads11 === 1 &&
+                again.state === "loading" &&
+                again.text === PHONE_PROJECTS_LOADING &&
+                again.reads === 2 &&
+                failedAgain,
+            JSON.stringify({ loading11, state: s11.stateText, retry: s11.retry, start: s11.start, reads11, again, failedAgain })
+        );
+
+        // 12. empty: New agent under the blank text, above Computer
+        await restartOn("empty", `document.querySelector(".blank-title") != null`);
+        await shot("12-empty");
+        const empty12 = await page.ev(`(() => {
+            const q = (s) => document.querySelector(s);
+            const btn = q("[data-new-agent]");
+            const blank = q(".blank-text");
+            const pc = q('section[aria-label="Computer"]');
+            const follows = (a, b) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+            return {
+                count: document.querySelectorAll("[data-new-agent]").length,
+                text: (btn?.textContent || "").trim(),
+                wide: btn?.classList.contains("btn-new") ?? false,
+                link: q(".new-link") != null,
+                afterBlank: follows(blank, btn),
+                beforeComputer: follows(btn, pc),
+                blankBottom: blank?.getBoundingClientRect().bottom ?? null,
+                btnTop: btn?.getBoundingClientRect().top ?? null,
+                btnBottom: btn?.getBoundingClientRect().bottom ?? null,
+                computerTop: pc?.getBoundingClientRect().top ?? null,
+            };
+        })()`);
+        rec(
+            "12. empty: a New agent button under the blank text and above Computer, and no + New link",
+            empty12.count === 1 &&
+                empty12.text === "New agent" &&
+                empty12.wide &&
+                !empty12.link &&
+                empty12.afterBlank &&
+                empty12.beforeComputer &&
+                empty12.blankBottom <= empty12.btnTop + 1 &&
+                empty12.btnBottom <= empty12.computerTop + 1,
+            JSON.stringify(empty12)
+        );
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
+    },
+};
+
+// --- remote-phone-stream: the chat that draws only what changed, and the asks answered in it ------------------------
+// Fixture `chat` of cmd/remotepreview: fx-stream, an idle claude agent the phone can take, whose first connection's
+// backlog (the last 200 of its first 248 lines) leaves out the last 12 lines of lab-notes.jsonl and then sends them
+// one per 800 ms from that first connection: 9.6 s in all. They project to user, pending action, finished action
+// (which replaces the pending row), reply, ... so only some of them add a chat item. Steps 1 to 3 each wait for the
+// next appended item rather than for a clock, and need seven of the nine that come (about 5 s in). fx-asking and
+// fx-asking-gone are handed agents in state asking a Token burn question; the second's answer always reports gone.
+// A delivered answer is consumed, so step 8 restarts the preview to have fx-asking's question again.
+const PHONE_ASK_GONE_TEXT = "That question was already answered or withdrawn, so nothing was sent.";
+const PHONE_ASK_NOTE = "Asking you · pick an answer above";
+const PHONE_ASK_OPTIONS = ["Allow", "Allow this turn", "Allow this session", "Don't spawn"];
+const PHONE_STREAM_HELD = 12;
+const PHONE_STREAM_TAB = "fx-stream";
+// the chat body's item nodes: user bubbles, action rows and replies, never the card, the notice or the earlier line
+const PHONE_CHAT_ITEMS = `document.querySelectorAll("[data-chat-body] > [data-chat-user], [data-chat-body] > [data-chat-action], [data-chat-body] > [data-chat-reply]")`;
+const PHONE_CHAT_BODY = `document.querySelector("[data-chat-body]")`;
+// how far the body's end lies below the reader
+const PHONE_CHAT_GAP = `(() => { const b = ${PHONE_CHAT_BODY}; return b.scrollHeight - b.scrollTop - b.clientHeight; })()`;
+
+const PHONE_ASK_READ = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    const q = (s) => document.querySelector(s);
+    const card = q("[data-chat-ask]");
+    const note = q("[data-chat-note]");
+    const err = q(".send-error");
+    return {
+        card: card != null,
+        header: text(card?.querySelector(".qheader")),
+        options: [...(card?.querySelectorAll("[data-chat-ask-option]") ?? [])].map((o) => ({
+            label: text(o.querySelector(".option-label")),
+            disabled: o.disabled,
+        })),
+        sent: text(card?.querySelector("[data-chat-ask-sent]")),
+        note: note && !note.hidden ? text(note) : "",
+        noteButtons: note?.querySelectorAll("button").length ?? 0,
+        notice: text(q("[data-chat-body] .notice")),
+        error: err && !err.hidden ? text(err) : "",
+        state: text(q("[data-chat-state]")),
+    };
+})()`;
+
+// Cuts the page off from arcterm for what it sends: a fetch that fails the way one does with no network. The
+// preview and its stream stay up (the stream's own reconnects are not what step 8 looks at), and `on: false` puts the
+// real fetch back. page.setOfflineMode does not exist on this handle, and a CDP network override would race the
+// stream's reconnects.
+const phoneOffline = (page, on) =>
+    page.ev(`(() => {
+        if (${on}) {
+            if (!window.__realFetch) window.__realFetch = window.fetch;
+            window.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+        } else if (window.__realFetch) {
+            window.fetch = window.__realFetch;
+            window.__realFetch = null;
+        }
+        return true;
+    })()`);
+
+const remotePhoneStream = {
+    name: "remote-phone-stream",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const records = (what) => ctx.records.filter((r) => r.what === what);
+        const recorded = async (what, n) => {
+            for (const start = Date.now(); records(what).length < n && Date.now() - start < PHONE_WAIT_MS; ) await polishNap(200);
+            return records(what).length >= n;
+        };
+
+        await phoneStartPreview(ctx, "chat");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        const shot = (n) => page.shot(`cdp-shots/remote-phone-stream-${n}.png`);
+        const itemCount = () => page.ev(`${PHONE_CHAT_ITEMS}.length`);
+        const LIST_READY = `document.querySelector('[data-agent-row="${PHONE_STREAM_TAB}"]') != null && document.querySelectorAll("[data-handed-row]").length === 2`;
+        const askRead = () => page.ev(PHONE_ASK_READ);
+        const backToList = async () => {
+            await page.ev(phoneClick('[aria-label="Back to the list"]'));
+            await polishWaitFor(page, `document.querySelector("[data-chat-body]") == null && ${LIST_READY}`, PHONE_WAIT_MS);
+            await polishNap(300);
+        };
+        // a handed agent's chat, once its ask card has drawn
+        const openAsking = async (tab) => {
+            await page.ev(phoneClick(`[data-handed-row="${tab}"]`));
+            await polishWaitFor(page, `document.querySelector("[data-chat-ask]") != null`, PHONE_WAIT_MS);
+            await polishNap(300);
+        };
+        // an appended item: the item count one past n, within the held lines' reach
+        const itemsPast = (n) => polishWaitFor(page, `${PHONE_CHAT_ITEMS}.length >= ${n}`, PHONE_WAIT_MS);
+
+        await phoneLoad(page, ctx.url);
+        await polishWaitFor(page, LIST_READY, PHONE_WAIT_MS);
+        await polishNap(300);
+
+        // 1. take fx-stream, scroll to the middle, tag every item node but the last, and let three items append
+        const take0 = records("take").length;
+        await page.ev(phoneClick(`[data-agent-row="${PHONE_STREAM_TAB}"]`));
+        await recorded("take", take0 + 1);
+        await polishWaitFor(page, PHONE_CHAT_DRAWN, PHONE_WAIT_MS);
+        // the last node is the one an append may replace (a pending action that finishes), so it is not tagged
+        const tag = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            const items = [...${PHONE_CHAT_ITEMS}];
+            body.scrollTop = Math.max(0, (body.scrollHeight - body.clientHeight) / 2);
+            window.__tagged = items.slice(0, -1);
+            return { items: items.length, tagged: window.__tagged.length, top: body.scrollTop, height: body.scrollHeight, view: body.clientHeight };
+        })()`);
+        const appended = await itemsPast(tag.items + 3);
+        await shot("1-middle");
+        const kept = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            return {
+                connected: window.__tagged.filter((n) => n.isConnected).length,
+                items: ${PHONE_CHAT_ITEMS}.length,
+                top: body.scrollTop,
+            };
+        })()`);
+        rec(
+            "1. fx-stream scrolled to the middle with its item nodes tagged: after three appended items every tagged node is still in the page and the scroll position moved by at most 1 px",
+            tag.items > 100 &&
+                tag.tagged === tag.items - 1 &&
+                tag.top > tag.view &&
+                tag.top < tag.height - 2 * tag.view &&
+                appended &&
+                kept.items >= tag.items + 3 &&
+                kept.connected === tag.tagged &&
+                Math.abs(kept.top - tag.top) <= 1,
+            JSON.stringify({ tag, kept })
+        );
+
+        // 2. at the end, an append keeps the end in view
+        const end2 = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            body.scrollTop = body.scrollHeight;
+            return { items: ${PHONE_CHAT_ITEMS}.length, gap: ${PHONE_CHAT_GAP} };
+        })()`);
+        const appended2 = await itemsPast(end2.items + 1);
+        await polishNap(150);
+        const gap2 = await page.ev(PHONE_CHAT_GAP);
+        await shot("2-end-followed");
+        rec(
+            "2. at the end, an appended item keeps the end in view",
+            end2.gap < 2 && appended2 && gap2 < 2,
+            JSON.stringify({ before: end2, afterGap: gap2 })
+        );
+
+        // 3. a finger down at the end: an append leaves scrollTop alone; the finger lifting catches up with it
+        const down3 = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            body.scrollTop = body.scrollHeight;
+            body.dispatchEvent(new Event("touchstart", { bubbles: true }));
+            return { items: ${PHONE_CHAT_ITEMS}.length, top: body.scrollTop, gap: ${PHONE_CHAT_GAP} };
+        })()`);
+        const appended3 = await itemsPast(down3.items + 1);
+        const held3 = await page.ev(`({ top: ${PHONE_CHAT_BODY}.scrollTop, gap: ${PHONE_CHAT_GAP} })`);
+        await shot("3-finger-down");
+        const up3 = await page.ev(`(() => {
+            ${PHONE_CHAT_BODY}.dispatchEvent(new Event("touchend", { bubbles: true }));
+            return { top: ${PHONE_CHAT_BODY}.scrollTop, gap: ${PHONE_CHAT_GAP} };
+        })()`);
+        rec(
+            "3. a touchstart at the end and an appended item: scrollTop is unchanged and the end lies below; the touchend brings the end back into view",
+            down3.gap < 2 && appended3 && Math.abs(held3.top - down3.top) <= 1 && held3.gap > 4 && up3.gap < 2,
+            JSON.stringify({ down3, held3, up3 })
+        );
+
+        // 4. half a screen from the top: one older page, and the item on top stays where it was
+        const transcripts0 = records("transcript").length;
+        const top4 = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            body.scrollTop = body.clientHeight / 2;
+            const edge = body.getBoundingClientRect().top;
+            const node = [...${PHONE_CHAT_ITEMS}].find((n) => n.getBoundingClientRect().bottom > edge);
+            window.__topItem = node;
+            return { top: node.getBoundingClientRect().top - edge, scrollTop: body.scrollTop, items: ${PHONE_CHAT_ITEMS}.length };
+        })()`);
+        const paged = await recorded("transcript", transcripts0 + 1);
+        await polishWaitFor(
+            page,
+            `document.querySelector("[data-chat-user]")?.textContent.trim() === ${JSON.stringify(PHONE_LAB_FIRST)} && document.querySelector("[data-chat-earlier]") == null`,
+            PHONE_WAIT_MS
+        );
+        await polishNap(600);
+        await shot("4-older-page");
+        const top4After = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            const edge = body.getBoundingClientRect();
+            const r = window.__topItem.getBoundingClientRect();
+            return {
+                connected: window.__topItem.isConnected,
+                top: r.top - edge.top,
+                inView: r.bottom > edge.top && r.top < edge.bottom,
+                scrollTop: body.scrollTop,
+                items: ${PHONE_CHAT_ITEMS}.length,
+            };
+        })()`);
+        const pages4 = records("transcript").slice(transcripts0);
+        rec(
+            "4. half a screen from the top: one transcript request before the backlog's cursor, the thread's first message lands above, and the item that was on top stays where it was",
+            paged &&
+                pages4.length === 1 &&
+                JSON.stringify(pages4[0].data) === JSON.stringify({ tab: PHONE_STREAM_TAB, before: phoneLabCursor(PHONE_STREAM_HELD) }) &&
+                top4After.connected &&
+                top4After.inView &&
+                Math.abs(top4After.top - top4.top) <= 2 &&
+                top4After.items > top4.items &&
+                top4After.scrollTop > top4.scrollTop,
+            JSON.stringify({ top4, top4After, pages: pages4 })
+        );
+
+        // 5. fx-asking: the Token burn card in the chat
+        await backToList();
+        await openAsking("fx-asking");
+        await shot("5-ask-card");
+        const ask5 = await askRead();
+        rec(
+            "5. fx-asking: the card with the Token burn header and its four options, and the composer note Asking you · pick an answer above with no button in it",
+            ask5.card &&
+                ask5.header === "Token burn" &&
+                same(ask5.options.map((o) => o.label), PHONE_ASK_OPTIONS) &&
+                ask5.options.every((o) => !o.disabled) &&
+                ask5.sent === "" &&
+                ask5.note === PHONE_ASK_NOTE &&
+                ask5.noteButtons === 0 &&
+                ask5.state.startsWith("asking"),
+            JSON.stringify(ask5)
+        );
+
+        // 6. Allow
+        const answers0 = records("answer").length;
+        await page.ev(phoneClick('[data-chat-ask-option="0"]'));
+        const answered6 = await recorded("answer", answers0 + 1);
+        await polishWaitFor(page, `document.querySelector("[data-chat-ask-sent]") != null`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await shot("6-ask-sent");
+        const ask6 = await askRead();
+        const sent6 = records("answer")[answers0]?.data;
+        rec(
+            "6. Allow: one answer record with index 0 for block:fx-asking, and the card reads Sent with the options gone",
+            answered6 &&
+                records("answer").length === answers0 + 1 &&
+                sent6?.oref === "block:fx-asking" &&
+                sent6.askid === "fx-ask-burn" &&
+                JSON.stringify(sent6.answers) === JSON.stringify([{ selectedindexes: [0] }]) &&
+                ask6.sent === "Sent" &&
+                ask6.options.length === 0,
+            JSON.stringify({ record: sent6, sent: ask6.sent, options: ask6.options.length })
+        );
+
+        // 7. fx-asking-gone: answered at the desk meanwhile
+        await backToList();
+        await openAsking("fx-asking-gone");
+        const answers7 = records("answer").length;
+        await page.ev(phoneClick('[data-chat-ask-option="0"]'));
+        await polishWaitFor(page, `document.querySelector("[data-chat-body] .notice") != null`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await shot("7-ask-gone");
+        const ask7 = await askRead();
+        rec(
+            "7. fx-asking-gone, Allow: the notice says the question was already answered or withdrawn, and nothing was recorded",
+            ask7.notice === PHONE_ASK_GONE_TEXT && records("answer").length === answers7 && ask7.error === "",
+            JSON.stringify({ notice: ask7.notice, error: ask7.error, answers: records("answer").length })
+        );
+
+        // 8. fx-asking again, with the page cut off from arcterm. Step 6 consumed its question, so the preview starts over.
+        await backToList();
+        await phoneStopPreview(ctx);
+        await phoneStartPreview(ctx, "chat");
+        await phoneLoad(page, ctx.url);
+        await polishWaitFor(page, LIST_READY, PHONE_WAIT_MS);
+        await openAsking("fx-asking");
+        const answers8 = records("answer").length;
+        await phoneOffline(page, true);
+        let ask8;
+        let ask8Back;
+        try {
+            await page.ev(phoneClick('[data-chat-ask-option="0"]'));
+            await polishWaitFor(page, `document.querySelector(".send-error:not([hidden])") != null`, PHONE_WAIT_MS);
+            await polishNap(300);
+            await shot("8-ask-offline");
+            ask8 = await askRead();
+        } finally {
+            await phoneOffline(page, false);
+        }
+        // back online, the same tap goes through
+        await page.ev(phoneClick('[data-chat-ask-option="0"]'));
+        const answered8 = await recorded("answer", answers8 + 1);
+        await polishWaitFor(page, `document.querySelector("[data-chat-ask-sent]") != null`, PHONE_WAIT_MS);
+        ask8Back = await askRead();
+        rec(
+            "8. fx-asking again with the page offline, Allow: the send-error line shows and the options come back; back online the same tap is recorded and the card reads Sent",
+            ask8.error === "Not sent: arcterm is not reachable. Try again." &&
+                ask8.card &&
+                ask8.options.length === 4 &&
+                ask8.options.every((o) => !o.disabled) &&
+                ask8.sent === "" &&
+                answered8 &&
+                records("answer").length === answers8 + 1 &&
+                records("answer")[answers8].data?.oref === "block:fx-asking" &&
+                ask8Back.sent === "Sent" &&
+                ask8Back.error === "",
+            JSON.stringify({ offline: { error: ask8.error, options: ask8.options.length }, back: { sent: ask8Back.sent, error: ask8Back.error }, answers: records("answer").slice(answers8) })
+        );
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
     },
 };
 
@@ -1400,5 +2265,5 @@ const remoteHand = {
 
 export default function remoteScenarios(kit) {
     ({ lookEval, polishNap, polishWaitFor } = kit);
-    return [remoteSwitchScenario, remotePhone, remoteHand];
+    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteHand];
 }

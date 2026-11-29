@@ -891,3 +891,33 @@ func TestClearOnCancelIsANoOpForAPlainRun(t *testing.T) {
 		t.Errorf("calls %v, err %v", f.calls, err)
 	}
 }
+
+func TestKeepPausedMakesArcsPauseThePersonsSoBootLeavesIt(t *testing.T) {
+	f := newFixture(t)
+	auto, mine, running := f.run(), f.run(), f.run()
+	f.expectMarked(auto)
+	if err := Pause(f.ctx, f.ch.OID, auto.ID, By_Auto); err != nil {
+		t.Fatal(err)
+	}
+	f.expectMarked(mine)
+	if err := Pause(f.ctx, f.ch.OID, mine.ID, By_Manual); err != nil {
+		t.Fatal(err)
+	}
+
+	was, err := KeepPaused(f.ctx, f.ch.OID, auto.ID)
+	if err != nil || was != By_Auto {
+		t.Fatalf("KeepPaused(auto-paused) = %q, %v; want %q", was, err, By_Auto)
+	}
+	if was, err := KeepPaused(f.ctx, f.ch.OID, mine.ID); err != nil || was != "" {
+		t.Fatalf("KeepPaused(person-paused) = %q, %v; want \"\", nil", was, err)
+	}
+	_, err = KeepPaused(f.ctx, f.ch.OID, running.ID)
+	wantErr(t, err, "not a paused top-level run")
+
+	ResumeAtBoot(f.ctx)
+	for _, r := range []*waveobj.Run{auto, mine} {
+		if got := f.get(r.ID); got.Pause == nil || got.Pause.By != By_Manual || got.Status != jarvis.RunStatus_Paused {
+			t.Errorf("run %s after boot: pause %+v status %q, want paused by the person", r.ID, got.Pause, got.Status)
+		}
+	}
+}

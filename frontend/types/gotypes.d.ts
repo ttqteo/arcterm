@@ -667,6 +667,66 @@ declare global {
         reset?: number;
     };
 
+    // wshrpc.CleanSlateAgent
+    type CleanSlateAgent = {
+        tabid: string;
+        blockid: string;
+        name: string;
+        harness: string;
+        project?: string;
+        asking?: boolean;
+        interrupted?: boolean;
+        freedbytes?: number;
+        background?: string[];
+    };
+
+    // wshrpc.CleanSlateData
+    type CleanSlateData = {
+        stoppedts: number;
+        runs?: CleanSlateRun[];
+        agents?: CleanSlateAgent[];
+        heldqueue?: boolean;
+        queuedjobs?: number;
+        trees?: CleanSlateTree[];
+        left?: CleanSlateItem[];
+        failed?: CleanSlateItem[];
+    };
+
+    // wshrpc.CleanSlateItem
+    type CleanSlateItem = {
+        kind: string;
+        id?: string;
+        name: string;
+        reason?: string;
+    };
+
+    // wshrpc.CleanSlateResumeData
+    type CleanSlateResumeData = {
+        runs?: CleanSlateRun[];
+        agents?: CleanSlateAgent[];
+        releasedqueue?: boolean;
+        skipped?: CleanSlateItem[];
+        failed?: CleanSlateItem[];
+        kept?: boolean;
+    };
+
+    // wshrpc.CleanSlateRun
+    type CleanSlateRun = {
+        channelid: string;
+        runid: string;
+        goal?: string;
+        heldbytes?: number;
+        waspausedby?: string;
+    };
+
+    // wshrpc.CleanSlateTree
+    type CleanSlateTree = {
+        path: string;
+        branch?: string;
+        changed: number;
+        owners: string[];
+    };
+
     // waveobj.Client
     type Client = WaveObj & {
         windowids: string[];
@@ -1221,6 +1281,11 @@ declare global {
     // wshrpc.CommandClaudeMemoryDeleteRtnData
     type CommandClaudeMemoryDeleteRtnData = {
         trashpath: string;
+    };
+
+    // wshrpc.CommandCleanSlateStopData
+    type CommandCleanSlateStopData = {
+        calleroref?: string;
     };
 
     // wshrpc.CommandCleanStorageData
@@ -4725,6 +4790,7 @@ declare global {
         slots: number;
         mode: string;
         pauseduntil?: number;
+        held?: boolean;
         jobs: JobQueueJob[];
         bypassed?: number;
         lastbypass?: JobQueueBypass;
@@ -6059,6 +6125,7 @@ declare global {
         "jobs:slots"?: number;
         "jobs:mode"?: string;
         "jobs:pauseuntil"?: number;
+        "jobs:hold"?: boolean;
         "runs:maxactive"?: number;
         "runs:wakeorigin"?: boolean;
         "dume:*"?: boolean;

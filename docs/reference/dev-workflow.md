@@ -161,6 +161,9 @@ never queues.
   against the RAM.
 - A `wsh protect` job goes ahead of the queue, starts once no heavy job runs, and holds every other heavy one back,
   engine steps included, whatever the mode, until its command exits.
+- `wsh jobs hold` (the machine-local `jobs:hold`, Clean Slate's) holds the queue: nothing queued starts, Protect, engine
+  steps and NoCPU calls included, over any mode or pause, until `wsh jobs release` or Release in the Jobs popover;
+  running jobs finish and Run now still starts one. A command your agent runs then waits too: release it, or Run now.
 - A heavy Claude command run with `run_in_background` waits inside its own shell instead (the mod puts
   `wsh jobslot --hold-parent` in front of it), and wavesrv holds the slot until that shell exits; the permission check
   still reads the command as written. The engine's Verify, Final and heavy Setup queue too.
