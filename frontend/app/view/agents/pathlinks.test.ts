@@ -265,6 +265,19 @@ describe("findPathCandidates: a path shortened with an ellipsis", () => {
         expect(names("Editing src/foo.ts…")).toEqual([]);
     });
 
+    it("leaves a path shortened with three dots unlinked, in inline code too", () => {
+        expect(names("Read media/.../ZaloDownloads/resource")).toEqual([]);
+        expect(names("Read .../deep/a.ts")).toEqual([]);
+        expect(names("Read C:\\w\\...\\deep\\a.ts")).toEqual([]);
+        expect(names("Running sed -n 1,9p docs/specs/2026-11-01-c...")).toEqual([]);
+        expect(inlinePathOf("media/.../ZaloDownloads/resource")).toBeNull();
+    });
+
+    it("still links a parent-relative path and a sentence that ends on a path", () => {
+        expect(names("Read ../deep/a.ts")).toEqual(["../deep/a.ts"]);
+        expect(names("See src/a.ts.")).toEqual(["src/a.ts"]);
+    });
+
     it("keeps a path elsewhere on the line, and an ellipsis set apart from one", () => {
         expect(names("Read src/a.ts … and src/b.ts…")).toEqual(["src/a.ts"]);
         expect(names("… +12 lines (ctrl+o to expand) src/a.ts")).toEqual(["src/a.ts"]);
