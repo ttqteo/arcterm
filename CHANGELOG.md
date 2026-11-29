@@ -41,6 +41,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The Claude account under the Chat box sits right beside the model again, instead of floating in the middle of the
+  line.
 - An agent's row in the Agent sidebar no longer counts the RAM of the background tasks listed under it, which show
   their own (hover it for the total), and a run lead's row leaves out its workers listed under it the same way; with
   those rows folded, it shows the total again.
