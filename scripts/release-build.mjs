@@ -115,8 +115,24 @@ function copyInstaller(version, stamp) {
     }
     mkdirSync(join(ROOT, "releases"), { recursive: true });
     const out = `${prefix}${stamp}_${name.slice(prefix.length)}`;
-    copyFileSync(join(dir, name), join(ROOT, "releases", out));
+    if (!(name.endsWith(".dmg") && recompressDmg(join(dir, name), join(ROOT, "releases", out)))) {
+        copyFileSync(join(dir, name), join(ROOT, "releases", out));
+    }
     return `releases/${out}`;
+}
+
+// Tauri writes the dmg zlib-compressed (UDZO); LZMA (ULMO, macOS 10.15+, below the app's 13.0 floor) takes 1.12.0's
+// from 45.2 MB to 40.2 MB, and only opening the dmg is a little slower. `task install` installs the .app, not the dmg,
+// so this touches only the copy in releases/. A failed convert falls back to copying Tauri's dmg as it is.
+function recompressDmg(from, to) {
+    rmSync(to, { force: true });
+    const r = spawnSync("hdiutil", ["convert", from, "-format", "ULMO", "-o", to, "-quiet"], { encoding: "utf8" });
+    if (r.status === 0 && existsSync(to)) {
+        return true;
+    }
+    console.warn(`hdiutil convert to ULMO failed, copying the zlib dmg: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`);
+    rmSync(to, { force: true });
+    return false;
 }
 
 // tag the built commit v<version>, beside the "release: <version>" commit that follows it; an existing tag is kept
