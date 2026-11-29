@@ -279,7 +279,10 @@ export default function (kit) {
                 const items1 = await h.ev(`${ITEMS}?.length ?? 0`);
                 const heap1 = await heapMb(h);
                 await h.shot("cdp-shots/rail-transcript-tab-opened.png");
-                const want = await h.ev(`Math.min(${WIDE_PX}, Math.max(360, window.innerWidth - (window.innerWidth < 900 ? 56 : 78) - 248 - 640))`);
+                // the widest the window leaves, as the open tab's grip states it (aria-valuemax, wideWidthMax)
+                const want = await h.ev(
+                    `Math.min(${WIDE_PX}, Number(${ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN))`
+                );
                 // the last turn's Read names notes.txt: its fold opened, the tool line's link opens the file in the File tab
                 await h.ev(`${ROOT}?.querySelector(":scope > [data-compact-item]:last-child [data-fold], :scope > [data-compact-item]:nth-last-child(2) [data-fold]")?.click()`);
                 const linked = await polishWaitFor(h, `!![...(${ROOT}?.querySelectorAll("[data-path-link]") ?? [])].find((b) => b.dataset.pathLink.endsWith("notes.txt"))`, 8000);
@@ -488,13 +491,37 @@ export default function (kit) {
 
                 // 9. a scroller with a top padding: the pinned prompt's band covers it, so nothing shows above the band
                 await h.ev(`${SCROLLER}.style.paddingTop = ${JSON.stringify(PAD_TOP)}`);
-                await h.ev(`(() => { const s = ${SCROLLER}; s.scrollTop = Math.round((s.scrollHeight - s.clientHeight) / 2); })()`);
+                // mid-transcript, just past a prompt's bottom: the band pins a prompt only once it has scrolled off the top
+                // (pinnedPromptIndex), and the plain middle landed on a prompt still half in view (run of 2026-11-30)
+                await h.ev(`(() => {
+                    const s = ${SCROLLER};
+                    const mid = (s.scrollHeight - s.clientHeight) / 2;
+                    const top = s.getBoundingClientRect().top - s.scrollTop;
+                    const bottoms = [...s.querySelectorAll("[data-compact-transcript] [data-user-prompt]")].map((p) => p.getBoundingClientRect().bottom - top);
+                    const past = bottoms.find((b) => b >= mid) ?? mid;
+                    s.scrollTop = Math.round(past + 40);
+                })()`);
                 const PROBE = `(() => {
                     const s = ${SCROLLER};
                     const r = s.getBoundingClientRect();
                     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 1);
                     const band = s.querySelector("[data-pinned-prompt] > div")?.getBoundingClientRect();
-                    return { pad: getComputedStyle(s).paddingTop, inBand: !!hit?.closest("[data-pinned-prompt]"), hit: hit ? hit.tagName + "." + String(hit.className).slice(0, 50) : null, bandTop: band ? Math.round(band.top - r.top) : null };
+                    // what the bar follows: the transcript's own scroll parent and the prompts that have gone above the top
+                    const root = s.querySelector("[data-compact-transcript]");
+                    let sp = root?.parentElement;
+                    while (sp && !["auto", "scroll"].includes(getComputedStyle(sp).overflowY)) sp = sp.parentElement;
+                    const prompts = [...(root?.querySelectorAll("[data-user-prompt]") ?? [])];
+                    return {
+                        pad: getComputedStyle(s).paddingTop,
+                        inBand: !!hit?.closest("[data-pinned-prompt]"),
+                        hit: hit ? hit.tagName + "." + String(hit.className).slice(0, 50) : null,
+                        bandTop: band ? Math.round(band.top - r.top) : null,
+                        rootScrollerIsS: sp === s,
+                        rootScroller: sp ? sp.tagName + "." + String(sp.className).slice(0, 60) + (sp.hasAttribute("data-rail-transcript") ? " [data-rail-transcript]" : "") : null,
+                        prompts: prompts.length,
+                        above: prompts.filter((p) => p.getBoundingClientRect().bottom < r.top).length,
+                        pinnedNodes: s.querySelectorAll("[data-pinned-prompt]").length,
+                    };
                 })()`;
                 const covered9 = await polishWaitFor(h, `(${PROBE}).inBand`, 6000);
                 await polishNap(300);

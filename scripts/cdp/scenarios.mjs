@@ -38890,8 +38890,10 @@ const RAIL_TABS_CARD = `document.querySelector('[data-cockpit-surface] [data-age
 const railTabLabels = `[...(${RAIL_TABS_ASIDE}?.querySelectorAll('[role="tab"]') ?? [])].map((t) => t.getAttribute("aria-label") + (t.getAttribute("aria-selected") === "true" ? "*" : ""))`;
 const railTabsWidth = `Math.round(${RAIL_TABS_ASIDE}?.getBoundingClientRect().width ?? 0)`;
 const railTabsFileText = `(${RAIL_TABS_ASIDE}?.querySelector("[data-rail-file]")?.innerText ?? "")`;
-// the widest a wide tab may be in this window: the centre keeps 640 beside the nav (56 below 900px) and the tree
-const railTabsMax = `Math.max(360, window.innerWidth - (window.innerWidth < 900 ? 56 : 78) - 280 - 640)`;
+// the widest a wide tab may be in this window, as the open tab's grip states it (aria-valuemax, agentrailpanel.tsx
+// wideWidthMax): the chat's minimum and the tree's width have changed under a copied formula before (640 then 420; the
+// tree 280, 248 or its 20px strip)
+const railTabsMax = `Number(${RAIL_TABS_ASIDE}?.querySelector('[role="separator"]')?.getAttribute("aria-valuemax") ?? NaN)`;
 const railTabsNap = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function railTabsFixture(base) {
