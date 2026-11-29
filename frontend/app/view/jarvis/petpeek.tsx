@@ -165,6 +165,8 @@ const ROW_DOT: Record<string, string> = {
     "bug-reports": "bg-muted",
     // so do ideas waiting for a decision
     "session-ideas": "bg-muted",
+    // a Clean Slate holds every run and agent it stopped until its Resume
+    "clean-slate": "bg-warning",
 };
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";

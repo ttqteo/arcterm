@@ -186,3 +186,11 @@ describe("attentionAct: the session ideas' line", () => {
         expect(attentionSecondAct(extra)).toEqual({ label: "Next week", kind: "snooze-ideas" });
     });
 });
+
+describe("attentionAct: the Clean Slate's line", () => {
+    it("is Resume, whatever else the item carries, with no second act", () => {
+        const slate = a({ wireKind: "clean-slate", channelId: "", runId: null, oref: "cleanslate" });
+        expect(attentionAct(slate)).toEqual({ label: "Resume", kind: "resume-cleanslate" });
+        expect(attentionSecondAct(slate)).toBeNull();
+    });
+});

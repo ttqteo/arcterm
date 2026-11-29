@@ -660,3 +660,26 @@ describe("buildNeedsYouRows: the ideas from your sessions", () => {
         expect(rowsFor().map((r) => r.key)).toEqual(["session-ideas"]);
     });
 });
+
+describe("buildNeedsYouRows: the Clean Slate in force", () => {
+    const slate = item({
+        kind: "clean-slate",
+        key: "clean-slate",
+        channelid: "",
+        runid: "",
+        taskid: "",
+        source: "Clean Slate",
+        text: "2 runs paused, 5 agents asleep",
+        why: "1 checkout with uncommitted files",
+        action: "Resume",
+        oref: "cleanslate",
+    });
+
+    it("reads Clean Slate, opens its report, and offers Resume", () => {
+        const [row] = buildNeedsYouRows({ ...base, attention: [slate] });
+        expect(row.kindLabel).toBe("Clean Slate");
+        expect(row.open).toEqual({ kind: "cleanslate" });
+        expect(row.act).toEqual({ label: "Resume", kind: "resume-cleanslate" });
+        expect(row.secondAct).toBeNull();
+    });
+});

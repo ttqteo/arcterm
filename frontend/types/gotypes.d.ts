@@ -700,6 +700,15 @@ declare global {
         reason?: string;
     };
 
+    // wshrpc.CleanSlatePreviewData
+    type CleanSlatePreviewData = {
+        runs: number;
+        agents: number;
+        asking: number;
+        working: number;
+        inforce?: boolean;
+    };
+
     // wshrpc.CleanSlateResumeData
     type CleanSlateResumeData = {
         runs?: CleanSlateRun[];

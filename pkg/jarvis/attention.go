@@ -21,6 +21,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
+	"github.com/wavetermdev/waveterm/pkg/cleanslate"
 	"github.com/wavetermdev/waveterm/pkg/council"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/learn"
@@ -65,6 +66,9 @@ const (
 	// the ideas a scan found in the person's sessions (pkg/sessionideas), after 7 days with nothing opened: one row for all of
 	// them, which opens the Brief's From your sessions region and offers Next week
 	AttentionSessionIdeas = "session-ideas"
+	// a Clean Slate in force (pkg/cleanslate): what it stopped waits on one Resume. One row, kept until the Resume ends
+	// it; it opens the report (ORef cleanslate) and its button resumes
+	AttentionCleanSlate = "clean-slate"
 )
 
 // mirrors orchestrate.TaskState_*, spelled here for the same reason as the dag statuses above.
@@ -115,6 +119,8 @@ type AttentionInput struct {
 	// against, unix ms. Passed in, not read off the clock, so the builder stays pure.
 	SessionIdeas *wshrpc.SessionIdeasData
 	NowMs        int64
+	// CleanSlate is the Clean Slate in force, nil when none is (or it could not be read)
+	CleanSlate *wshrpc.CleanSlateData
 }
 
 // runForWorker finds the run whose phases claim this worker tab oref.
@@ -448,6 +454,7 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	councils := councilItems(in.Councils)
 	bugReports := bugReportItems(in.BugReports, in.BugReportsSince)
 	ideas := sessionIdeasItems(in.SessionIdeas, in.NowMs)
+	slate := cleanSlateItems(in.CleanSlate)
 	for _, group := range [][]wshrpc.AttentionItem{gates, escalations, asks, queued, plans, unverified, due, learned, councils} {
 		g := group
 		sort.SliceStable(g, func(i, j int) bool {
@@ -458,7 +465,9 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 		})
 	}
 
-	out := make([]wshrpc.AttentionItem, 0, len(gates)+len(escalations)+len(asks)+len(queued)+len(plans)+len(unverified)+len(due)+len(learned)+len(councils)+len(bugReports)+len(ideas))
+	out := make([]wshrpc.AttentionItem, 0, len(gates)+len(escalations)+len(asks)+len(queued)+len(plans)+len(unverified)+len(due)+len(learned)+len(councils)+len(bugReports)+len(ideas)+len(slate))
+	// a Clean Slate holds everything at once: every run and agent it stopped waits on its one Resume
+	out = append(out, slate...)
 	out = append(out, gates...)
 	out = append(out, escalations...)
 	out = append(out, asks...)
@@ -480,6 +489,53 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	// a reminder of ideas nobody asked about: nothing is stopped or late if they wait
 	out = append(out, ideas...)
 	return out
+}
+
+// CleanSlateRef is the address of the Clean Slate's report, the one ORef its row carries (the frontend's address.ts).
+const CleanSlateRef = "cleanslate"
+
+// cleanSlateItems is the one row for the Clean Slate in force, or none: what it stopped, in a line, waiting since the
+// stop. The row stays until the Resume clears the record; one that could not bring everything back leaves it, and
+// the row then counts what is still stopped.
+func cleanSlateItems(d *wshrpc.CleanSlateData) []wshrpc.AttentionItem {
+	if d == nil {
+		return nil
+	}
+	asking := 0
+	for _, a := range d.Agents {
+		if a.Asking {
+			asking++
+		}
+	}
+	text := fmt.Sprintf("%s paused, %s asleep", countNoun(len(d.Runs), "run"), countNoun(len(d.Agents), "agent"))
+	if asking > 0 {
+		text += fmt.Sprintf(", %d with a question kept", asking)
+	}
+	var why []string
+	if len(d.Trees) > 0 {
+		why = append(why, countNoun(len(d.Trees), "checkout")+" with uncommitted files")
+	}
+	if len(d.Failed) > 0 {
+		why = append(why, countNoun(len(d.Failed), "thing")+" could not be stopped or resumed")
+	}
+	return []wshrpc.AttentionItem{{
+		Kind:         AttentionCleanSlate,
+		Key:          "clean-slate",
+		Source:       "All agents",
+		Text:         text,
+		Action:       "Resume",
+		ORef:         CleanSlateRef,
+		WaitingSince: d.StoppedTs,
+		Why:          strings.Join(why, " · "),
+	}}
+}
+
+// countNoun is n and its noun, plural unless n is 1.
+func countNoun(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // sessionIdeasWaitMs is how long the ideas wait in review, unopened, before the Waiting line raises them (and what Next
@@ -1077,6 +1133,12 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 		log.Printf("jarvis attention: session ideas unreadable, their row omitted: %v", ierr)
 	} else {
 		in.SessionIdeas, in.NowMs = &ideas, time.Now().UnixMilli()
+	}
+	// and for the Clean Slate: an unreadable record means no row, logged, as the ideas above
+	if slate, serr := cleanslate.Load(); serr != nil {
+		log.Printf("jarvis attention: clean slate unreadable, its row omitted: %v", serr)
+	} else {
+		in.CleanSlate = slate
 	}
 	queue, qerr := runqueue.List()
 	if qerr != nil {

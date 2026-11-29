@@ -8,6 +8,7 @@
 // brings its own feedback, because the Brief answers in its undo bar and the Cockpit has none. The creature's peek
 // has its own runner (petactrun.ts), which keeps its failures on the act that caused them.
 
+import { resumeCleanSlate } from "@/app/cockpit/cleanslateactions";
 import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -90,6 +91,14 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
         case "remove-queued":
             await RpcApi.RunQueueRemoveCommand(TabRpcClient, { id: row.queueId! });
             return;
+        case "resume-cleanslate": {
+            // what could not come back keeps the Clean Slate in force, and its row: the feedback says why, as a failure
+            const said = await resumeCleanSlate();
+            if (!said.ok) {
+                throw new Error(said.text);
+            }
+            return said.text;
+        }
         case "snooze-ideas":
             // a refusal is thrown to the feedback as the server worded it, like the acts above: the line stays
             await RpcApi.SessionIdeasMarkCommand(TabRpcClient, { op: "snooze" });

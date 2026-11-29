@@ -252,3 +252,34 @@ func TestCleanSlateStopReportsEachDirtyCheckoutOnceWithItsOwners(t *testing.T) {
 		t.Errorf("failed %v, want the unreadable lane tree", itemNames(got.Failed))
 	}
 }
+
+func TestCleanSlatePreviewCountsWhatTheStopWouldStopAndStopsNothing(t *testing.T) {
+	w := newSlateWorld(t)
+	w.runs = []*waveobj.Run{
+		{ID: "r-exec", ChannelOID: "c", Status: jarvis.RunStatus_Executing},
+		{ID: "r-auto", ChannelOID: "c", Status: jarvis.RunStatus_Paused, Pause: &waveobj.RunPause{By: runpause.By_Auto}},
+		{ID: "r-mine", ChannelOID: "c", Status: jarvis.RunStatus_Paused, Pause: &waveobj.RunPause{By: runpause.By_Manual}},
+		{ID: "r-child", ChannelOID: "c", Status: jarvis.RunStatus_Executing, ParentLeadORef: "tab:lead"},
+	}
+	w.rows = []agentRow{
+		slateRow("t1", "b-work", "worker", "claude", wshrpc.AgentsState_Working, baseds.AgentState_Working),
+		slateRow("t2", "b-ask", "asker", "claude", wshrpc.AgentsState_Asking, baseds.AgentState_Asking),
+		slateRow("t3", "b-idle", "idler", "pi", wshrpc.AgentsState_Idle, baseds.AgentState_Idle),
+		slateRow("t4", "b-sleep", "sleeper", "claude", wshrpc.AgentsState_Sleeping, ""),
+		slateRow("t5", "b-me", "caller", "claude", wshrpc.AgentsState_Working, baseds.AgentState_Working),
+		slateRow("t6", "b-codex", "codex", "codex", wshrpc.AgentsState_Idle, baseds.AgentState_Idle),
+		slateRow("t7", "b-run", "run worker", "claude", wshrpc.AgentsState_Working, baseds.AgentState_Working),
+		slateRow("t8", "b-service", "vite", "claude", wshrpc.AgentsState_Idle, baseds.AgentState_Idle),
+	}
+	w.rows[6].RunId = "r-exec"
+
+	got := cleanSlatePreview(context.Background(), "block:b-me")
+
+	want := wshrpc.CleanSlatePreviewData{Runs: 2, Agents: 3, Asking: 1, Working: 1}
+	if *got != want {
+		t.Errorf("preview %+v, want %+v", *got, want)
+	}
+	if len(w.calls) != 0 {
+		t.Errorf("a preview stopped something: %v", w.calls)
+	}
+}

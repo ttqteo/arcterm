@@ -220,3 +220,14 @@ describe("palette-needs: the ideas from your sessions", () => {
         expect(needsTarget(needsRows([ideas], [])[0])).toEqual({ kind: "sessionideas" });
     });
 });
+
+describe("palette-needs: the Clean Slate in force", () => {
+    const slate = item("clean-slate", "clean-slate");
+    it("is its own Stopped group, ahead of every other", () => {
+        const g = needsGroups(needsRows([item("ask", "ask:block:b1"), slate], []));
+        expect(g.map((x) => x.group)).toEqual(["stopped", "asks"]);
+    });
+    it("lands on the cleanslate address, its report", () => {
+        expect(needsTarget(needsRows([slate], [])[0])).toEqual({ kind: "cleanslate" });
+    });
+});

@@ -51,6 +51,8 @@ const DETAIL_KINDS = new Set([
     "bug-reports",
     // the source is just "Session ideas": its text ("3 ideas from your sessions, waiting 8 days") is the count and the wait
     "session-ideas",
+    // the source is just "Clean Slate": its text ("2 runs paused, 5 agents asleep") is what it stopped
+    "clean-slate",
 ]);
 
 // A row names its kind in a word beside its dot, so the kind never rides on colour alone.
@@ -65,6 +67,7 @@ const ROW_KIND_LABEL: Record<string, string> = {
     "plan-review": "Plan to review",
     "bug-reports": "Báo lỗi",
     "session-ideas": "Ideas",
+    "clean-slate": "Clean Slate",
 };
 
 export function rowKindLabel(kind: string): string {

@@ -44,7 +44,8 @@ export type AttentionAct = {
         | "Next week"
         | "Xử lý"
         | "Mở agent"
-        | "Chọn thư mục…";
+        | "Chọn thư mục…"
+        | "Resume";
     kind:
         | "approve-dag"
         | "retry-dag"
@@ -57,7 +58,8 @@ export type AttentionAct = {
         | "open"
         | "snooze-ideas"
         | "process-reports"
-        | "pick-repo";
+        | "pick-repo"
+        | "resume-cleanslate";
 };
 
 // Next week on the session ideas' line: the Waiting line stays away for 7 days (SessionIdeasMark snooze, attentionrun.ts)
@@ -112,6 +114,11 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
     // `sessionideas` address, which the callers route), and Next week is its second act (attentionSecondAct)
     if (x.wireKind === "session-ideas") {
         return { label: "Review", kind: "open" };
+    }
+    // the Clean Slate in force: Resume brings back what it stopped; the row itself opens its report (the `cleanslate`
+    // address)
+    if (x.wireKind === "clean-slate") {
+        return { label: "Resume", kind: "resume-cleanslate" };
     }
     return { label: "Open", kind: "open" };
 }

@@ -57,6 +57,7 @@ import {
 import * as agentPageFixtures from "./agent-page-fixtures.mjs";
 import { makeCouncilScenarios } from "./councilscenarios.mjs";
 import agentHeaderScenarios from "./scenarios-agent-header.mjs";
+import { cleanSlate } from "./scenarios-clean-slate.mjs";
 import pairConversationScenarios from "./scenarios-pair-conversation.mjs";
 import libraryPairsScenarios from "./scenarios-library-pairs.mjs";
 import { PAIR, pairView, seedPair } from "./pair-fixtures.mjs";
@@ -77265,6 +77266,7 @@ export const SCENARIOS = [
     diffWorktrees,
     diffCommitTab,
     surfaceSmoke,
+    cleanSlate,
     codeSearch,
     codeSidebar,
     codeGitStatus,

@@ -56,6 +56,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   running. The Jobs chip reads "held". Leave a file uncommitted in one agent's tree: the report lists that checkout
   with its branch and file count. `wsh cleanslate show` prints the same report after a restart. Not run live; tests
   script every side effect.
+- [ ] (arcterm) **Clean Slate from the key.** After a build, with an agent working and one asking: press
+  Ctrl+Shift+Backspace (Cmd on a Mac), also from inside a terminal. The confirm counts them ("Stop 2 agents? 1 is
+  asking you a question…"); Enter stops, the "Stopping every agent…" toast leaves when it is done, and the report opens
+  listing both (the working one "turn cancelled", the asking one "question kept"). The Needs you row (also in the Brief,
+  the Sidecar and Ctrl+J's popup) reads Clean Slate with Resume; Resume brings both back and the row leaves. The
+  clean-slate scenario ran this on an empty store only (no agents to stop).
 - [ ] (arcterm) **Clean Slate resume.** Right after the stop above, answer the asleep asking agent's card, Wake one
   other agent by hand, then run `wsh cleanslate resume`: the run comes back first, then each slept agent in the order
   it slept (the asking one gets the answer you gave), the one you woke is listed under Skipped, the Jobs chip leaves

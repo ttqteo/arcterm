@@ -6,7 +6,7 @@
 // here; React components do not reinterpret wire kinds inline.
 
 import { formatAge, type AgentVM } from "@/app/view/agents/agentsviewmodel";
-import { SESSION_IDEAS_REF } from "./address";
+import { CLEAN_SLATE_REF, SESSION_IDEAS_REF } from "./address";
 import { attentionAct, attentionSecondAct, type AttentionAct } from "./attentionact";
 import { buildEffortCards, type EffortCardModel } from "./effortmodel";
 import { openAgentFor } from "./initiativework";
@@ -136,7 +136,9 @@ export type QueueNav =
     // a council paused for the person: its Discussion is where Continue is pressed
     | { kind: "council"; oref: string }
     // the ideas a scan found in the sessions: the Brief's From your sessions region (the `sessionideas` address)
-    | { kind: "ideas"; oref: string };
+    | { kind: "ideas"; oref: string }
+    // the Clean Slate in force: its report dialog (the `cleanslate` address)
+    | { kind: "cleanslate"; oref: string };
 export interface QueueRow {
     key: string;
     kind: string;
@@ -213,6 +215,7 @@ const QUEUE_KIND_LABEL: Record<string, string> = {
     council: "Council",
     "bug-reports": "Báo lỗi",
     "session-ideas": "ideas",
+    "clean-slate": "stopped",
 };
 
 export function buildAttentionQueue(input: {
@@ -249,7 +252,11 @@ export function buildAttentionQueue(input: {
             bugs && (a.oref ?? "").startsWith("agent:") ? { kind: "agent", oref: a.oref! } : null;
         // the ideas a scan found in the sessions name no channel or oref: the kind is the address
         const ideasNav: QueueNav | null =
-            a.kind === "session-ideas" ? { kind: "ideas", oref: SESSION_IDEAS_REF } : null;
+            a.kind === "session-ideas"
+                ? { kind: "ideas", oref: SESSION_IDEAS_REF }
+                : a.kind === "clean-slate"
+                  ? { kind: "cleanslate", oref: CLEAN_SLATE_REF }
+                  : null;
         return {
             key: a.key,
             kind: QUEUE_KIND_LABEL[a.kind] ?? a.kind,
@@ -394,6 +401,7 @@ export type KindWord =
     | "rule"
     | "council"
     | "ideas"
+    | "stopped"
     | "báo lỗi";
 
 // the same word from a wire kind alone, for a surface that holds no QueueRow (the tray popover's waits)
@@ -422,6 +430,8 @@ export function kindWord(wireKind: string, retry = false): KindWord {
             return "council";
         case "session-ideas":
             return "ideas";
+        case "clean-slate":
+            return "stopped";
         case "bug-reports":
             return "báo lỗi";
         default:
@@ -514,6 +524,7 @@ const KIND_PLURAL: Record<KindWord, string> = {
     rule: "rules",
     council: "councils",
     ideas: "ideas",
+    stopped: "stopped",
     // Vietnamese has no plural: the row is one, so the count is a count of one row anyway
     "báo lỗi": "báo lỗi",
 };
