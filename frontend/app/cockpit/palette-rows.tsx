@@ -11,6 +11,7 @@ import { formatChord, formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import {
     Braces,
+    Calculator,
     Contrast,
     CornerDownRight,
     File,
@@ -84,6 +85,7 @@ export const KIND_ICONS: Partial<Record<GroupKind, LucideIcon>> = {
     line: CornerDownRight,
     symbol: Braces,
     action: Play,
+    calc: Calculator,
 };
 
 const LAUNCH_ICONS: Record<LaunchIcon, LucideIcon> = {
@@ -237,7 +239,7 @@ function AnswerRow({ it, onFire }: Pick<RowProps, "it" | "onFire">) {
 
 function PlainRow({ it, idx, active, query, onHover, onFire, onActions }: RowProps) {
     const Icon = it.icon ?? KIND_ICONS[it.kind] ?? Play;
-    const plainTitle = it.kind === "as-goal" || it.kind === "widen" || it.kind === "line";
+    const plainTitle = it.kind === "as-goal" || it.kind === "widen" || it.kind === "line" || it.kind === "calc";
     return (
         <button
             type="button"
