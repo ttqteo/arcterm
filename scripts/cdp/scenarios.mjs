@@ -148,6 +148,7 @@ import runNestingScenarios from "./scenarios-run-nesting.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
 import overlaysFrostScenarios from "./scenarios-overlays-frost.mjs";
 import paletteBrainstormResumeScenarios from "./scenarios-palette-brainstorm-resume.mjs";
+import paletteCalcScenarios from "./scenarios-palette-calc.mjs";
 import railBrainstormInitiativeScenarios from "./scenarios-rail-brainstorm-initiative.mjs";
 import railCouncilScenarios from "./scenarios-rail-council.mjs";
 import railTranscriptScenarios from "./scenarios-rail-transcript.mjs";
@@ -77423,6 +77424,7 @@ export const SCENARIOS = [
     ...protoPaneScenarios(CANVAS_KIT),
     ...protoRailScenarios({ ...BS_KIT, ...CANVAS_KIT }),
     ...paletteBrainstormResumeScenarios(BS_KIT),
+    ...paletteCalcScenarios({ openPalette, polishWaitFor, polishNap, skipStep }),
     ...briefActScenarios(JARVIS_KIT),
     ...agentHeaderScenarios(RT_KIT),
     ...pairConversationScenarios(RT_KIT),
