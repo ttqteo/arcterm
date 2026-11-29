@@ -1566,24 +1566,34 @@ const remotePhoneNew = {
         await shot("7-open-this-agent");
         const s7 = await sheet();
         const createdOnly = records("newagent").length === created7 + 1;
+        // closed and opened again, the sheet comes back to that agent instead of offering a second start
+        await page.ev(phoneClick("[data-new-close]"));
+        await polishWaitFor(page, `document.querySelector("[data-new-sheet]") == null`, PHONE_WAIT_MS);
+        await openSheet();
+        const s7b = await sheet();
         await page.ev(phoneClick("[data-new-open]"));
         const took7 = await recorded("take", takes7 + 1);
         await polishWaitFor(page, `location.hash === "#agent/fx-new-late" && ${PHONE_CHAT_DRAWN}`, PHONE_WAIT_MS);
         const chat7 = await page.ev(PHONE_CHAT_READ);
         rec(
-            "7. template: the foot says the agent started but could not be opened yet and offers Open this agent (no Start agent), one newagent record; pressing it records one take of fx-new-late and opens its chat, with no second create",
+            "7. template: the foot says the agent started but could not be opened yet and offers Open this agent (no Start agent), one newagent record; closed and opened again it still offers Open this agent with template and the goal; pressing it records one take of fx-new-late and opens its chat, with no second create",
             s7.openNote === PHONE_OPEN_NOTE &&
                 s7.start === null &&
                 s7.open?.text === "Open this agent" &&
                 s7.open.disabled === false &&
                 createdOnly &&
+                s7b.openNote === PHONE_OPEN_NOTE &&
+                s7b.start === null &&
+                s7b.open?.text === "Open this agent" &&
+                s7b.rows.find((r) => r.checked)?.name === "template" &&
+                s7b.goal === PHONE_NEW_GOAL &&
                 JSON.stringify(records("newagent")[created7].data) === JSON.stringify({ path: pathOf("template"), goal: PHONE_NEW_GOAL, model: "" }) &&
                 took7 &&
                 records("take").length === takes7 + 1 &&
                 JSON.stringify(records("take")[takes7].data) === JSON.stringify({ tab: "fx-new-late" }) &&
                 chat7.name === "template" &&
                 records("newagent").length === created7 + 1,
-            JSON.stringify({ note: s7.openNote, start: s7.start, open: s7.open, created: records("newagent").slice(created7), takes: records("take").slice(takes7), chat: chat7.name })
+            JSON.stringify({ note: s7.openNote, start: s7.start, open: s7.open, reopened: { note: s7b.openNote, start: s7b.start, open: s7b.open, goal: s7b.goal }, created: records("newagent").slice(created7), takes: records("take").slice(takes7), chat: chat7.name })
         );
         // back to the list: the release hands fx-new-late back, so it is listed as an agent again
         await page.ev(phoneClick('[aria-label="Back to the list"]'));
