@@ -132,7 +132,7 @@ func recoveredNote(patches []string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("An earlier attempt at this lane left uncommitted edits, which were saved before your tree was checked out clean from its branch. Read them before you start: take what still fits this task with `git apply <patch>` in your tree, and leave the rest.")
+	b.WriteString("An earlier attempt at this lane left uncommitted edits, which were saved before your tree was checked out clean from its branch. Read the patch before you start: it holds the lane's whole diff from its base, so its hunks your tree already has are the branch's commits, and the rest is the uncommitted work. Take what still fits this task (by hand, or `git apply --3way <patch>`, keeping your tree's side where it already matches), and leave the rest.")
 	for _, p := range patches {
 		fmt.Fprintf(&b, "\n- %s", p)
 	}
