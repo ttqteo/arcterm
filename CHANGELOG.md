@@ -43,6 +43,8 @@ and a picture given to a line that is not big.
   did, and `Cmd`+`Enter` did nothing.
 - On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it
   already did on Windows.
+- An agent asks you before it merges into the default branch while its Verify is red or amber in more ways than a plain
+  `git merge`: `gh pr merge`, a `git pull` of another branch, and a merge inside `bash -c "…"` or `$(…)`.
 - Chat's `@` list names agents and runs as their sidebar rows do: an agent on a quick run is found by its row's
   name (before, only by the prompt it was given), an orchestrator run by its plan's title, a paired agent's judges are
   no longer listed, and a live agent's conversation is no longer listed a second time beside the agent.
