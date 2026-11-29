@@ -11,10 +11,10 @@ import { jobQueueAtom } from "@/app/cockpit/jobqueuestore";
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { resmonSnapshotAtom } from "@/app/cockpit/resmonstore";
 import { useSettle } from "@/app/element/motionhooks";
-import { Tooltip } from "@/app/element/tooltip";
 import { cardVariants, composerReveal, computeEntrances, initialEntranceState } from "@/app/element/motiontokens";
-import { globalStore } from "@/app/store/jotaiStore";
+import { Tooltip } from "@/app/element/tooltip";
 import { ContextMenuModel } from "@/app/store/contextmenu";
+import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
 import { openTarget, peekTarget } from "@/app/view/jarvis/openref";
@@ -26,10 +26,10 @@ import {
     ArrowRight,
     ArrowUpRight,
     Ban,
-    Check,
     Bookmark,
     BookmarkCheck,
     Bot,
+    Check,
     ChevronDown,
     ChevronRight,
     ChevronUp,
@@ -42,9 +42,9 @@ import {
     ExternalLink,
     EyeOff,
     FileDiff,
-    Gift,
     Folder,
     FolderOpen,
+    Gift,
     GitBranch,
     Hash,
     Hourglass,
@@ -73,14 +73,66 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { boardKey, openBoardsAtom } from "../boards/boardentries";
+import {
+    boardMaxAtom,
+    boardOpenAtom,
+    closeBoard,
+    hiddenBoardsAtom,
+    openBoard,
+    removeBoardFromList,
+    setBoardMax,
+    unhide,
+} from "../boards/boardsplitstore";
+import { useBoardList } from "../boards/boardstore";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
-import { DONE_TITLE, doneSuggestion, ORIGIN_DONE_TITLE, startedRunLanded } from "./donesuggest";
-import { DRAFT_TITLE, draftAgentIdsAtom } from "./draftmarks";
-import { LandedClose } from "./landedclose";
-import { fallAsleepLabel, fallingAsleepOf } from "./fallasleepstore";
+import {
+    boardAloneAtom,
+    centerModeAtom,
+    heldSelAtom,
+    leaveCenter,
+    overviewProjectAtom,
+    showBoardAlone,
+    showCouncil,
+    showCouncilSetupWithAgents,
+    showProjectOverview,
+    showTerminal,
+} from "./agentcenter";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
+import { placementStyle } from "./agentgrid";
+import { agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
+import {
+    agentDigits,
+    agentsElsewhere,
+    ALL_PROJECTS,
+    councilRowsByProject,
+    folderCounts,
+    HOME_PROJECT,
+    isBoardSplitCell,
+    jarvisCountsByProject,
+    liveBranches,
+    notableBranch,
+    projectClose,
+    projectLabel,
+    projectTree,
+    terminalRowState,
+    terminalShows,
+    treeBoardCellId,
+    treeBoards,
+    treeNavIds,
+    type BoardSplitCell,
+    type CouncilRowSeat,
+    type CouncilRowVM,
+    type ProjectTreeRow,
+    type TabSplitCell,
+    type TerminalRowState,
+    type TerminalShows,
+    type TreeBoard,
+} from "./agentsidebarmodel";
+import { sleepingAge, sleepWithConfirm, wakeAgent, wakeErrorToast } from "./agentsleep";
+import { askingCount, askingLabel, displayAgeMs, formatAgeShort, type AgentVM } from "./agentsviewmodel";
 import {
     agentsInCouncil,
     backgroundTaskRows,
@@ -97,8 +149,8 @@ import {
     stageOutcomeText,
     stageRowAge,
     stageSubline,
-    tasksShown,
     TASK_FOLD_AT,
+    tasksShown,
     toggleRow,
     workerRowTone,
     type BackgroundTaskRow,
@@ -109,96 +161,19 @@ import {
 } from "./agenttreemodel";
 import { setAgentView } from "./agentview";
 import { waitMap } from "./agentwaits";
+import { attentionAtom, splitAttention } from "./attentionstore";
 import { BackgroundTaskPeek } from "./backgroundtaskpeek";
-import { focusConversationSoon, focusReadOn } from "./chatfocusreadstore";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
-import { compactingNow } from "./chatmodel";
-import { selectCellView } from "./chatmodestore";
-import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { treeLine, treeLineAsks, waitsOnUser, type BrainstormFile, type BuilderCheckRecord } from "./brainstormmodel";
 import { runStepView, runTreeText } from "./brainstormrunmodel";
 import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
 import { canvasStateAtom } from "./canvasstore";
-import { laterSince, laterTitle } from "./latermodel";
-import { laterMarksAtom, setLater } from "./laterstore";
-import { openLauncher } from "./launcherstore";
-import { machineServersReadingAtom } from "./machineserversstore";
-import { RenameBox, startRowRename } from "./rowrename";
-import { dockedTerminalAtom } from "./railstore";
-import { renamingRowAtom } from "./rowrenameatom";
-import { cancellingRunIdsAtom, resumePausedRun, resumingRunIdsAtom } from "./runactions";
-import { runEventsAtom } from "./runeventstore";
-import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
-import {
-    hiddenRunIdsAtom,
-    hideStartedRuns,
-    openOriginLink,
-    openOriginSession,
-    useOriginName,
-    useOriginRuns,
-} from "./runoriginstore";
-import {
-    isBlockedEntry,
-    queuedMeta,
-    queuedTooltip,
-    type QueuedRow,
-    type QueuedTooltip,
-} from "./runqueuemodel";
-import {
-    confirmRemoveQueued,
-    queuedRowsAtom,
-    runQueueAtom,
-    runQueuedNext,
-    startQueuedNow,
-    useRunQueueFeed,
-} from "./runqueuestore";
-import { runMenuEntries } from "./runrowmenu";
-import { startingMeta, type StartingRun } from "./startingrunsmodel";
-import { cancelStartingRun, dismissStartingRun, retryStartingRun, startingRunsAtom } from "./startingrunsstore";
-import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
-import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
-import { terminalStatusLine, type TerminalStatusLine } from "./terminalstatus";
-import {
-    boardAloneAtom,
-    centerModeAtom,
-    heldSelAtom,
-    leaveCenter,
-    overviewProjectAtom,
-    showBoardAlone,
-    showCouncil,
-    showCouncilSetupWithAgents,
-    showProjectOverview,
-    showTerminal,
-} from "./agentcenter";
-import {
-    agentDigits,
-    agentsElsewhere,
-    ALL_PROJECTS,
-    councilRowsByProject,
-    folderCounts,
-    HOME_PROJECT,
-    projectClose,
-    jarvisCountsByProject,
-    liveBranches,
-    notableBranch,
-    projectLabel,
-    isBoardSplitCell,
-    projectTree,
-    terminalRowState,
-    terminalShows,
-    treeBoardCellId,
-    treeBoards,
-    treeNavIds,
-    type BoardSplitCell,
-    type CouncilRowSeat,
-    type CouncilRowVM,
-    type ProjectTreeRow,
-    type TabSplitCell,
-    type TerminalRowState,
-    type TreeBoard,
-    type TerminalShows,
-} from "./agentsidebarmodel";
+import { focusConversationSoon, focusReadOn } from "./chatfocusreadstore";
+import { compactingNow } from "./chatmodel";
+import { selectCellView } from "./chatmodestore";
+import { useChristmasDecor } from "./christmasstore";
+import { canSleep, closePickedLabel } from "./consumers";
 import { CouncilAvatar } from "./councilchat";
 import type { CouncilTone } from "./councilmodel";
 import { closeCouncil, councilOpenedAtom } from "./councilopened";
@@ -212,42 +187,44 @@ import {
     stopCouncil,
     useCouncils,
 } from "./councilstore";
-import { projectsAtom } from "./projectsstore";
-import { openRunFromAgent } from "./runopen";
-import { runtimeMeta } from "./runtimemeta";
-import { sessionsArchiveAtom } from "./sessionsarchivestore";
-import { liveTokensAtom, useLiveTokens } from "./livetokensstore";
-import { duplicateSession } from "./session-models/sessionsidebarmodel";
-import { sleepingAge, sleepWithConfirm, wakeAgent, wakeErrorToast } from "./agentsleep";
-import { askingCount, askingLabel, displayAgeMs, formatAgeShort, type AgentVM } from "./agentsviewmodel";
+import { DigitHint } from "./digithint";
 import { parseDocReview } from "./docreview";
 import { openReview } from "./docreviewstore";
-import { placementStyle } from "./agentgrid";
-import { boardKey, openBoardsAtom } from "../boards/boardentries";
-import { useBoardList } from "../boards/boardstore";
-import {
-    boardMaxAtom,
-    boardOpenAtom,
-    closeBoard,
-    hiddenBoardsAtom,
-    openBoard,
-    removeBoardFromList,
-    setBoardMax,
-    unhide,
-} from "../boards/boardsplitstore";
-import {
-    canOpenInSplit,
-    isInSplit,
-    openInSplit,
-    projectGridsAtom,
-    removeFromSplit,
-    treeSplits,
-} from "./gridstore";
+import { DONE_TITLE, doneSuggestion, ORIGIN_DONE_TITLE, startedRunLanded } from "./donesuggest";
+import { DRAFT_TITLE, draftAgentIdsAtom } from "./draftmarks";
+import { fallAsleepLabel, fallingAsleepOf } from "./fallasleepstore";
 import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
+import { foldVariants, newlyOpened, rowProjects, type FoldCustom } from "./foldmotion";
+import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
+import { LandedClose } from "./landedclose";
+import { LandLine } from "./landprogressview";
+import { laterSince, laterTitle } from "./latermodel";
+import { laterMarksAtom, setLater } from "./laterstore";
+import { openLauncher } from "./launcherstore";
 import { LEAD_MARK_CLASS, leadMark } from "./leadcardmodel";
 import { rosterSeededAtom } from "./liveagents";
+import { liveTokensAtom, useLiveTokens } from "./livetokensstore";
+import { machineServersReadingAtom } from "./machineserversstore";
+import { clockTime } from "./monitortasks";
+import { PairJudgeLineSlot } from "./pairjudgelineview";
+import { openPairOf } from "./pairopen";
+import { PairSheet } from "./pairsheet";
+import type { PairSheetPick } from "./pairsheetmodel";
+import { usePairs, useRestingJudges } from "./pairstore";
+import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
+import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
+import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
+import { projectsAtom } from "./projectsstore";
+import { dockedTerminalAtom } from "./railstore";
+import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
+import { AGENT_TREE_WIDE_PX, agentTreeWidth } from "./rowfields";
+import { rowFieldsAtom } from "./rowfieldsstore";
+import { RenameBox, startRowRename } from "./rowrename";
+import { renamingRowAtom } from "./rowrenameatom";
+import { cancellingRunIdsAtom, resumePausedRun, resumingRunIdsAtom } from "./runactions";
+import { runEventsAtom } from "./runeventstore";
 import {
     endedWorkerId,
     isEndedWorkerId,
@@ -266,7 +243,6 @@ import {
     workerSubtext,
     type RunInfo,
 } from "./runlineage";
-import { planReviewLensTitle } from "./runtimeline";
 import {
     openRunFold,
     toggleChecksOpen,
@@ -279,49 +255,32 @@ import {
     useRunDigests,
     useRunInfo,
 } from "./runlineagestore";
-import { useChristmasDecor } from "./christmasstore";
-import { canSleep, closePickedLabel } from "./consumers";
-import { LandLine } from "./landprogressview";
 import { dagProgressLabel, finishedRunLabel, runComplete, runStatusView, splitProgressText } from "./runmodel";
+import { openRunFromAgent } from "./runopen";
+import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
+import {
+    hiddenRunIdsAtom,
+    hideStartedRuns,
+    openOriginLink,
+    openOriginSession,
+    useOriginName,
+    useOriginRuns,
+} from "./runoriginstore";
+import { isBlockedEntry, queuedMeta, queuedTooltip, type QueuedRow, type QueuedTooltip } from "./runqueuemodel";
+import {
+    confirmRemoveQueued,
+    queuedRowsAtom,
+    runQueueAtom,
+    runQueuedNext,
+    startQueuedNow,
+    useRunQueueFeed,
+} from "./runqueuestore";
 import { openRunDag } from "./runrailsections";
+import { runMenuEntries } from "./runrowmenu";
 import { runStage, type StageTone } from "./runstage";
 import { FINAL_FILL, PIP_FILL, SEG_FILL, taskStrip, taskStripLabel } from "./runstrip";
-import {
-    getSubagentExpandAtom,
-    toggleSubagentExpand,
-} from "./session-models/agentstatusstore";
-import {
-    SUBAGENT_FOLD_AT,
-    subagentExpanded,
-    visibleSubagents,
-    type SubagentState,
-} from "./session-models/sessionviewmodel";
-import { DigitHint } from "./digithint";
-import { ServerMark, StatusDot } from "./statusdot";
-import { folderServers, rowServers } from "./treeservers";
-import { foldVariants, newlyOpened, rowProjects, type FoldCustom } from "./foldmotion";
-import { clockTime } from "./monitortasks";
-import {
-    backgroundTasksByIdAtom,
-    dismissedSubagentsAtom,
-    dismissSubagent,
-    focusSubagentAtom,
-    monitorPeekAtom,
-    subagentsByIdAtom,
-} from "./subagentsstore";
-import { rowFieldsAtom } from "./rowfieldsstore";
-import { AGENT_TREE_WIDE_PX, agentTreeWidth } from "./rowfields";
-import { agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
-import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
-import { runningBackgroundTasks } from "./transcriptprojection";
-import { unreadLabel } from "./unreadagents";
-import { attentionAtom, splitAttention } from "./attentionstore";
-import { unreadAgentsAtom } from "./unreadagentsstore";
-import { PairSheet } from "./pairsheet";
-import type { PairSheetPick } from "./pairsheetmodel";
-import { openPairOf } from "./pairopen";
-import { PairJudgeLineSlot } from "./pairjudgelineview";
-import { usePairs, useRestingJudges } from "./pairstore";
+import { planReviewLensTitle } from "./runtimeline";
+import { runtimeMeta } from "./runtimemeta";
 import { showServiceMenu } from "./servicemenu";
 import { canRestart, serviceHeaderLine, serviceRowWords, serviceTreeWords, treeServiceInput } from "./servicesmodel";
 import {
@@ -332,13 +291,38 @@ import {
     servicesAtom,
     setServiceHidden,
 } from "./servicesstore";
+import { getSubagentExpandAtom, toggleSubagentExpand } from "./session-models/agentstatusstore";
+import { duplicateSession } from "./session-models/sessionsidebarmodel";
+import {
+    SUBAGENT_FOLD_AT,
+    subagentExpanded,
+    visibleSubagents,
+    type SubagentState,
+} from "./session-models/sessionviewmodel";
+import { sessionsArchiveAtom } from "./sessionsarchivestore";
+import { startingMeta, type StartingRun } from "./startingrunsmodel";
+import { cancelStartingRun, dismissStartingRun, retryStartingRun, startingRunsAtom } from "./startingrunsstore";
+import { ServerMark, StatusDot } from "./statusdot";
+import {
+    backgroundTasksByIdAtom,
+    dismissedSubagentsAtom,
+    dismissSubagent,
+    focusSubagentAtom,
+    monitorPeekAtom,
+    subagentsByIdAtom,
+} from "./subagentsstore";
 import { showTerminalMenu, splitCellMenuItems, ToolGlyph } from "./terminalsrail";
+import { terminalStatusLine, type TerminalStatusLine } from "./terminalstatus";
 import { PanelWeb, TreeSpider } from "./themedecorview";
 import { toolIcon, toolTerminalName, type ToolIconName } from "./toolsmodel";
 import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolsstore";
+import { runningBackgroundTasks } from "./transcriptprojection";
+import { folderServers, rowServers } from "./treeservers";
+import { unreadLabel } from "./unreadagents";
+import { unreadAgentsAtom } from "./unreadagentsstore";
+import { isWaking } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
-import { isWaking } from "./wakingstore";
 
 const SUB_COLOR: Record<SubagentState, string> = {
     working: "var(--color-working)",
@@ -574,7 +558,12 @@ function taskRowMenuItems(model: AgentsViewModel, agent: AgentVM, ended = false)
     return [
         ...split,
         ...(split.length > 0 ? [{ type: "separator" as const }] : []),
-        { label: "Close agent", icon: <X size={15} />, danger: true, click: () => confirmCloseSession(agent, undefined, "tree menu") },
+        {
+            label: "Close agent",
+            icon: <X size={15} />,
+            danger: true,
+            click: () => confirmCloseSession(agent, undefined, "tree menu"),
+        },
     ];
 }
 
@@ -653,7 +642,9 @@ function FoldChip({
             {open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
             {label}
             {word ? (
-                <span className={cn("hidden", crowded ? "@[320px]:inline" : wide ? "@[250px]:inline" : "@[200px]:inline")}>
+                <span
+                    className={cn("hidden", crowded ? "@[320px]:inline" : wide ? "@[250px]:inline" : "@[200px]:inline")}
+                >
                     {word}
                 </span>
             ) : null}
@@ -1631,9 +1622,7 @@ function ParentRow({
                         e.stopPropagation();
                         confirmCloseSession(agent, model, "tree Done chip");
                     }}
-                    title={
-                        !agent.committed && startedRunLanded(agent.id, lineageRuns) ? ORIGIN_DONE_TITLE : DONE_TITLE
-                    }
+                    title={!agent.committed && startedRunLanded(agent.id, lineageRuns) ? ORIGIN_DONE_TITLE : DONE_TITLE}
                     aria-label="Close"
                     className="flex h-[16px] w-[16px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-success hover:bg-surface-hover"
                 >
@@ -1803,7 +1792,14 @@ function ParentRow({
                 It is not a layout node itself, so its height animation and the row-list reflow don't fight. */}
             <AnimatePresence initial={false}>
                 {expanded ? (
-                    <motion.div key="subs" variants={composerReveal} initial="initial" animate="animate" exit="exit" className="overflow-hidden">
+                    <motion.div
+                        key="subs"
+                        variants={composerReveal}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        className="overflow-hidden"
+                    >
                         {/* a row folds on the same reveal as it leaves: a failure the agent moved past or the person dismissed */}
                         <AnimatePresence initial={false}>
                             {subs.map((s) => (
@@ -2153,7 +2149,11 @@ function WorkerRow({
                         title={sub}
                         className={cn(
                             "truncate text-[10.5px] tabular-nums",
-                            asksYou || tone === "warning" ? "text-warning" : tone === "error" ? "text-error" : "text-muted"
+                            asksYou || tone === "warning"
+                                ? "text-warning"
+                                : tone === "error"
+                                  ? "text-error"
+                                  : "text-muted"
                         )}
                     >
                         {sub}
@@ -2296,7 +2296,12 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
             return;
         }
         const items: ContextMenuItem[] = [
-            { label: "Close agent", icon: <X size={15} />, danger: true, click: () => confirmCloseSession(agent, undefined, "tree menu") },
+            {
+                label: "Close agent",
+                icon: <X size={15} />,
+                danger: true,
+                click: () => confirmCloseSession(agent, undefined, "tree menu"),
+            },
         ];
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
@@ -3285,7 +3290,9 @@ function CouncilRow({ model, row }: { model: AgentsViewModel; row: CouncilRowVM 
                 : []),
             ...(closable || row.pinned || row.removable === true ? [{ type: "separator" } as const] : []),
             ...(row.pinned ? [{ label: "Unpin", icon: <PinOff size={15} />, click: unpin }] : []),
-            ...(closable ? [{ label: "Close", sublabel: "Councils keeps it", icon: <X size={15} />, click: close }] : []),
+            ...(closable
+                ? [{ label: "Close", sublabel: "Councils keeps it", icon: <X size={15} />, click: close }]
+                : []),
             ...(row.removable === true
                 ? [{ label: "Remove council…", icon: <Trash2 size={15} />, danger: true, click: removeForGood }]
                 : []),
@@ -3441,7 +3448,12 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
     const act =
         "flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[4px] text-muted hover:text-primary";
     return (
-        <Tooltip content={<QueuedTooltipCard tip={queuedTooltip(entry, now)} />} placement="right" openDelay={400} hideOnClick>
+        <Tooltip
+            content={<QueuedTooltipCard tip={queuedTooltip(entry, now)} />}
+            placement="right"
+            openDelay={400}
+            hideOnClick
+        >
             <div
                 data-run-queue-row={entry.id}
                 onContextMenu={onContextMenu}
