@@ -796,3 +796,33 @@ func TestEnsureRunWorktreeRetriesAfterAnAddThatFailedOnceTheTreeWasMade(t *testi
 		t.Fatalf("leftovers after removal: %v", left)
 	}
 }
+
+// a retry that rebuilds a dirty lane tree names the patch it saved the uncommitted edits to, so the next worker's
+// brief can say where they went; a clean tree saves nothing and names none
+func TestEnsureRunWorktreeNamesTheRecoveryPatchItWrote(t *testing.T) {
+	dir := newGitRepo(t)
+	base := gitCmd(t, dir, "rev-parse", "HEAD")
+	key := TaskWorktreeKey("owner-1", "t-2")
+	wt, err := CreateRunWorktree(context.Background(), dir, key, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, recovered, err := ensureRunWorktree(context.Background(), dir, key, base); err != nil || len(recovered) != 0 {
+		t.Fatalf("a clean tree: recovered=%v err=%v, want none", recovered, err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "wip.txt"), []byte("wip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, recovered, err := ensureRunWorktree(context.Background(), dir, key, base)
+	want := filepath.Join(dir, ".waveterm", "recovery", key+".patch")
+	if err != nil || len(recovered) != 1 || recovered[0] != want {
+		t.Fatalf("a dirty tree: recovered=%v err=%v, want [%s]", recovered, err, want)
+	}
+	note := recoveredNote(recovered)
+	if !strings.Contains(note, want) || !strings.Contains(note, "git apply") {
+		t.Fatalf("the worker's note does not name the patch and how to use it:\n%s", note)
+	}
+	if recoveredNote(nil) != "" {
+		t.Fatal("a note for no patch")
+	}
+}

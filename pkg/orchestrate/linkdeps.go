@@ -124,6 +124,21 @@ const unlinkDependencyDir = "node -e \"require('fs').rmdirSync('node_modules')\"
 // sharedDependencyRule is in every worker's contract: a project's .arc/setup can link node_modules too, not only the default
 const sharedDependencyRule = "A `node_modules` that is a link into the main checkout is shared with it: run the project's tools in it, but never install into it, delete it, or `rm -r` through it. A task that must change a dependency manifest in such a dir first unlinks it, in that dir, with `" + unlinkDependencyDir + "` (it removes only the link), then installs with the project's package manager."
 
+// recoveredNote tells the next worker of a lane that an earlier attempt's uncommitted edits were saved, and where: the
+// tree it starts in was checked out clean from the branch (a worker that died with the app, a dirty tree rebuilt), and
+// without this it would never know the work existed.
+func recoveredNote(patches []string) string {
+	if len(patches) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("An earlier attempt at this lane left uncommitted edits, which were saved before your tree was checked out clean from its branch. Read them before you start: take what still fits this task with `git apply <patch>` in your tree, and leave the rest.")
+	for _, p := range patches {
+		fmt.Fprintf(&b, "\n- %s", p)
+	}
+	return b.String()
+}
+
 // notLinkedNote tells a worker which dirs the link step left without node_modules, so it installs there before running
 // their tools instead of reading a missing module as its own bug.
 func notLinkedNote(notLinked []string) string {

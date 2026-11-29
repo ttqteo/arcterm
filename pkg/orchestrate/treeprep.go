@@ -38,6 +38,7 @@ type treePrep struct {
 	worktreeMs int64
 	setupMs    int64
 	notLinked  []string
+	recovered  []string // the recovery patches the tree's rebuild wrote, which the worker's brief names
 }
 
 // treePrepJob is what the prepare of one claimed task needs, copied out of the dag the claiming pass held: the prepare
@@ -228,12 +229,13 @@ func prepareTree(ctx, wtCtx context.Context, job treePrepJob) (treePrep, string)
 	var out treePrep
 	// a lane's tasks share one tree, so each starts from the commits of the task before it
 	wtStart := time.Now()
-	wt, head, _, err := EnsureRunWorktree(wtCtx, job.projectPath, job.key, job.spawnBase)
+	wt, head, _, recovered, err := ensureRunWorktree(wtCtx, job.projectPath, job.key, job.spawnBase)
 	out.worktreeMs = time.Since(wtStart).Milliseconds()
 	if err != nil {
 		out.failKind, out.err = FailureKindWorktree, err
 		return out, ""
 	}
+	out.recovered = recovered
 	out.leftovers = laneLeftovers(wtCtx, job.projectPath, job.key)
 	// not "created by this call": a failed add or a server that died during Setup leaves a clean tree the retry reuses.
 	// With no Setup the default link step runs on a reused tree too: it is idempotent and takes milliseconds

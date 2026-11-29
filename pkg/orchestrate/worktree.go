@@ -429,15 +429,31 @@ func unlinkReparsePoints(wt string) error {
 // a process holds is left behind (leftBehind) and the tree checked out at a fresh path; the caller records the
 // directory as cleanup debt.
 func EnsureRunWorktree(ctx context.Context, projectPath, runID, baseCommit string) (string, string, bool, error) {
+	wt, head, created, _, err := ensureRunWorktree(ctx, projectPath, runID, baseCommit)
+	return wt, head, created, err
+}
+
+// ensureRunWorktree is EnsureRunWorktree, also naming each recovery patch it wrote (full paths): the next worker of
+// the lane is told where an earlier attempt's uncommitted edits went (recoveredNote).
+func ensureRunWorktree(ctx context.Context, projectPath, runID, baseCommit string) (_, _ string, _ bool, recovered []string, _ error) {
+	// best effort: the rebuild proceeds whether or not the dump was written
+	dump := func() {
+		if file, err := dumpRecoveryPatch(ctx, projectPath, runID, baseCommit, runID); err == nil {
+			path := filepath.Join(projectPath, ".waveterm", "recovery", file)
+			if fi, serr := os.Stat(path); serr == nil && fi.Size() > 0 {
+				recovered = append(recovered, path)
+			}
+		}
+	}
 	wt := laneTree(ctx, projectPath, runID)
 	_, statErr := os.Stat(wt)
 	head, headErr := WorktreeHeadCommit(ctx, projectPath, runID)
 	if headErr != nil {
 		if statErr == nil {
-			DumpRecoveryPatch(ctx, projectPath, runID, baseCommit) // best effort; rebuild proceeds either way
+			dump()
 			if err := RemoveRunWorktree(ctx, projectPath, runID); err != nil {
 				if !leftBehind(ctx, projectPath, wt) {
-					return "", "", false, fmt.Errorf("recreating stale worktree: %w", err)
+					return "", "", false, nil, fmt.Errorf("recreating stale worktree: %w", err)
 				}
 				log.Printf("worktree %s left behind, checking wave/%s out at a fresh path: %v", wt, runID, err)
 			}
@@ -445,41 +461,41 @@ func EnsureRunWorktree(ctx context.Context, projectPath, runID, baseCommit strin
 		// a removed legacy tree comes back under the short root, so the path is the one the claim returns
 		wt, err := CreateRunWorktree(ctx, projectPath, runID, baseCommit)
 		if err != nil {
-			return "", "", false, err
+			return "", "", false, nil, err
 		}
 		created, err := WorktreeHeadCommit(ctx, projectPath, runID)
 		if err != nil {
-			return "", "", false, fmt.Errorf("reading new worktree head: %w", err)
+			return "", "", false, nil, fmt.Errorf("reading new worktree head: %w", err)
 		}
-		return wt, created, true, nil
+		return wt, created, true, recovered, nil
 	}
 	if statErr == nil {
 		if worktreeOnBranch(ctx, wt, runID) {
 			status, err := git(ctx, wt, "status", "--porcelain")
 			if err == nil && strings.TrimSpace(status) == "" {
-				return wt, head, false, nil
+				return wt, head, false, recovered, nil
 			}
-			DumpRecoveryPatch(ctx, projectPath, runID, baseCommit) // best effort; rebuild proceeds either way
+			dump()
 		}
 		if err := removeWorktreeDir(ctx, projectPath, wt); err != nil {
 			if !leftBehind(ctx, projectPath, wt) {
-				return "", "", false, fmt.Errorf("recreating worktree: %w", err)
+				return "", "", false, nil, fmt.Errorf("recreating worktree: %w", err)
 			}
 			log.Printf("worktree %s left behind, checking wave/%s out at a fresh path: %v", wt, runID, err)
 		}
 	}
 	// a registration whose directory is already gone makes the add refuse
 	if _, err := gitLocked(ctx, projectPath, "worktree", "prune"); err != nil {
-		return "", "", false, fmt.Errorf("pruning worktrees: %w", err)
+		return "", "", false, nil, fmt.Errorf("pruning worktrees: %w", err)
 	}
 	wt, err := claimLaneTreeDir(projectPath, runID)
 	if err != nil {
-		return "", "", false, fmt.Errorf("checking out worktree from wave/%s: %w", runID, err)
+		return "", "", false, nil, fmt.Errorf("checking out worktree from wave/%s: %w", runID, err)
 	}
 	if _, err := addWorktree(ctx, projectPath, wt, nil, "wave/"+runID); err != nil {
-		return "", "", false, fmt.Errorf("checking out worktree from wave/%s: %w", runID, err)
+		return "", "", false, nil, fmt.Errorf("checking out worktree from wave/%s: %w", runID, err)
 	}
-	return wt, head, true, nil
+	return wt, head, true, recovered, nil
 }
 
 // checkLandingTree refuses a run whose landing tree is no longer its wave/<runId> checkout. git run in a
