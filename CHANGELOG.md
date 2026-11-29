@@ -84,6 +84,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In a long Chat, the ✓ rows of runs that finished before the part on screen no longer pile up under every new reply:
+  they sit at the top of the conversation, where they started.
 - A run's land that joins the line just as the land before it ends starts at once, instead of waiting up to 30 seconds.
 - An agent's Overview and Changes no longer wait minutes on a checkout full of untracked files: the list shows at once,
   and the untracked files past the first 2,000 (or two seconds of reading) say "uncounted" instead of +0.

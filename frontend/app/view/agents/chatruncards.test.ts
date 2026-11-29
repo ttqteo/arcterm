@@ -636,9 +636,20 @@ describe("placeTrailingRuns", () => {
             ]),
             times,
         });
-        // ended before any tool ran: nothing to follow, so it stays at the end, as one still going does
+        // ended before any tool ran here: its call is in the part of the transcript not loaded, so it goes before the
+        // conversation, never under every new reply; only the one still going stays at the end
         expect(placed.at).toEqual(new Map([["agent:6", ["quick"]]]));
-        expect(placed.end).toEqual(["going", "early"]);
+        expect(placed.before).toEqual(["early"]);
+        expect(placed.end).toEqual(["going"]);
+    });
+
+    it("keeps a run over at the end when no item has a time to tell it by", () => {
+        const placed = placeTrailingRuns(["done"], ended([]), {
+            endOf: new Map([["done", 500]]),
+            times: [{ key: "you:1" }, { key: "agent:2" }],
+        });
+        expect(placed.before).toEqual([]);
+        expect(placed.end).toEqual(["done"]);
     });
 
     it("prefers the run-ended message to the run's end time", () => {

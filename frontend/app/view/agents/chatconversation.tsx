@@ -2109,7 +2109,8 @@ export function ChatConversation({
     // The ended cards that stay where they ended, after the item they follow: a run no call names after its run-ended
     // message (which draws nothing itself), a council after the item its report reached the agent in, or its call
     // (placeTrailingRuns, placeCouncilCards `at`). One whose item is not among the items draws at the end; one whose item
-    // is above the drawn window draws with it, once Show earlier draws it.
+    // is above the drawn window draws with it, once Show earlier draws it; a run over before any of it (`before`) draws
+    // at the top.
     const itemKeys = new Set(items.map((it) => it.key));
     const tailRuns = [
         ...[...trailingRuns.at].flatMap(([key, ids]) => (itemKeys.has(key) ? [] : ids)),
@@ -2290,6 +2291,15 @@ export function ChatConversation({
                     Show earlier
                 </button>
             ) : null}
+            {/* the runs over before anything here ran a tool (placeTrailingRuns `before`): their calls are in the part of
+                the transcript not loaded, so they draw at its top, and only once nothing earlier is left to show */}
+            {hidden === 0 && onLoadEarlier == null
+                ? trailingRuns.before.map((runId) => (
+                      <div key={`run:${runId}`} data-chat-run-in-place className="flex flex-col">
+                          <ChatRunCard slot={{ runId }} model={model} live={!exited} ended={endedByRun.get(runId)} />
+                      </div>
+                  ))
+                : null}
             {/* one wrapper per item, keyed by its first entry: the place kept and restored is found by it */}
             {rows}
             {/* Reply, Save as idea, Save for later and Add note on the right-click menu of selected text: only a live
