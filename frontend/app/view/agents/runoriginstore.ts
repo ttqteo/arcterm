@@ -85,6 +85,9 @@ export function openRunOrigin(model: AgentsViewModel, origin: RunOrigin): void {
 
 // every run a session started, by id, as its channel listed it: what the session's header finds its runs among. Only
 // the origin is read from these copies, which never changes; a run's status is its live object's.
+// how much of a run's goal the lists here keep: they name a run by its goal's first line
+export const RUN_GOAL_MAX = 300;
+
 const originRunsAtom = atom<Record<string, Run>>({}) as PrimitiveAtom<Record<string, Run>>;
 
 /** How many runs the origin index holds (the launch census, launchcensus.ts). */
@@ -112,7 +115,9 @@ async function loadOriginRuns(channelId?: string): Promise<void> {
     const ids = await originChannelIds(channelId);
     const lists = await Promise.all(
         ids.map((id) =>
-            RpcApi.GetChannelRunsCommand(TabRpcClient, { channelid: id }).then(
+            // only the runs a session started, each goal cut to a line's worth: every channel's whole list (7.8 MB at
+            // launch, one goal a 240 KB plan) came here to keep thirty
+            RpcApi.GetChannelRunsCommand(TabRpcClient, { channelid: id, originonly: true, goalmax: RUN_GOAL_MAX }).then(
                 (rtn) => rtn.runs ?? [],
                 () => [] as Run[]
             )

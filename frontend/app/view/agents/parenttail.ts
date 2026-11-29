@@ -46,3 +46,14 @@ export function parentTailAfter(
     const next = appendLines(held.win, { lines, end: answer.end, reset: answer.reset });
     return next === "reread" ? next : tailWindow(next, maxLines);
 }
+
+/** How long after an agent's last activity its window is kept for the next refresh to append to. */
+export const PARENT_TAIL_KEEP_MS = 10 * 60 * 1000;
+
+/** Pure: whether to hold a parent's window after a refresh. Only one that will be read again soon: active in the last
+ *  PARENT_TAIL_KEEP_MS, or with a subagent or background task still running (the poll reads it again). Every agent in
+ *  the roster held up to 2000 lines (10 agents, 10,562 lines at launch on 2026-11-30), sleeping ones included, which a
+ *  refresh after a quiet spell reads afresh at no more cost than one tail. */
+export function keepParentTail(lastActivityMs: number | undefined, nowMs: number, busy: boolean): boolean {
+    return busy || (lastActivityMs != null && nowMs - lastActivityMs < PARENT_TAIL_KEEP_MS);
+}
