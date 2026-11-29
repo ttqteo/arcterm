@@ -8,6 +8,9 @@ import (
 	"fmt"
 )
 
+// takeTabGone is the refusal for a tab the roster does not list.
+const takeTabGone = "its tab is gone"
+
 // remoteTake is Deps.Take: it hands the tab to the phone, or returns an error wrapping ErrRefused with the
 // reason the phone shows on the agent's row. It runs Hand's rule (resolve, Eligible, handAdd) but takes the
 // tab exactly, not by prefix, and never starts remote mode: the phone is already talking to it. The hand-over
@@ -28,7 +31,7 @@ func remoteTake(ctx context.Context, tab string) error {
 		publishStatus()
 		return nil
 	}
-	return fmt.Errorf("%w: its tab is gone", ErrRefused)
+	return fmt.Errorf("%w: %s", ErrRefused, takeTabGone)
 }
 
 // remoteRelease is Deps.Release: it ends a take the owner never acted on, with reason EndTaken. For a tab
@@ -56,5 +59,20 @@ func handMarkActed(tab string) {
 	defer handMu.Unlock()
 	if h := handed[tab]; h != nil {
 		h.acted = true
+	}
+}
+
+// handMarkActedBlock is handMarkActed for the hand-over whose agent's terminal block is blockId: an answer to
+// an ask names the block, not the tab. A block no hand-over has, and a blank one, change nothing.
+func handMarkActedBlock(blockId string) {
+	if blockId == "" {
+		return
+	}
+	handMu.Lock()
+	defer handMu.Unlock()
+	for _, h := range handed {
+		if h.agent.BlockId == blockId {
+			h.acted = true
+		}
 	}
 }
