@@ -204,7 +204,8 @@ main checkout. `ARC_DEV_NO_GLOBAL_INSTALL=1` keeps it from installing its hooks 
 keeps its wavesrv on a vault in its own data dir with no agent sync into your harnesses (`browser-app.mjs` always sets
 it). `scripts/cdp/final-verify.mjs` does all of it and runs the scenarios itself, but only with an out dir: by hand,
 `ARC_FINAL_OUT=<dir> node scripts/cdp/final-verify.mjs <scenario...>` (without it, it exits 3 "ARC_FINAL_OUT is not
-set"). Against a worktree app you started yourself, `CDP_PORT=<port> task verify:ui -- <scenario...>`.
+set"). Against a worktree app you started yourself, `CDP_PORT=<port> task verify:ui -- <scenario...>` (CDP_PORT means
+`--live`).
 
 ## Visual verification
 
@@ -219,14 +220,18 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
   `claude-in-chrome` MCP can't attach (needs Chrome + extension): use raw CDP.
 - **On a Mac:** WKWebView answers no CDP. `task dev:browser` runs the cockpit in headless Chrome on CDP `:9222` (vite
   `:5180`; `-- --headed` to watch) with its own store (`~/Library/Application Support/dev.arc.app-browser`), then
-  `task verify:ui -- <name>` as usual (it and Final pass `--experimental-websocket` for node 20, which has no global
+  `task verify:ui -- --live <name>` (it and Final pass `--experimental-websocket` for node 20, which has no global
   WebSocket without it; run `node --experimental-websocket scripts/cdp-shot.mjs` there too). It is
   Chromium, like WebView2, not WebKit, and has no Tauri host: a WebKit-only bug, or a scenario marked `host: true`,
   needs the real app.
-- **Scenario harness:** `task verify:ui -- <name...>` (→ `scripts/cdp/verify.mjs`) runs each scenario in
-  `scripts/cdp/scenarios.mjs` as arrange → goto → shot → assert → teardown, prints a PASS/FAIL table, writes a contact
-  sheet to `cdp-shots/index.html`, and exits nonzero on failure. With no names it runs every scenario. Shared attach
-  logic is in `scripts/cdp/attach.mjs`.
+- **Scenario harness:** `task verify:ui -- <name...>` (→ `scripts/cdp/verify-ui.mjs`) starts an app of its own from
+  the tree through `final-verify.mjs` (its own store, vault, ports and build slot; ~90 s to boot on a warm slot, a cold
+  cargo build the first time a slot is used), then runs each scenario in `scripts/cdp/scenarios.mjs` as arrange → goto
+  → shot → assert → teardown, prints a PASS/FAIL table, writes a contact sheet, and exits nonzero on failure. With no
+  names it runs every scenario. `-- --live <name...>` (or `CDP_PORT=<port>`) runs `scripts/cdp/verify.mjs` against an
+  app already running instead: quicker while iterating, but the main dev app shares your vault, so a scenario that
+  creates initiatives or notes shows them in your installed arcterm while it runs, and leaves them if its teardown
+  breaks. Shared attach logic is in `scripts/cdp/attach.mjs`; it attaches only to a local page.
 - **A scenario that needs a run with a DAG** follows `docs/reference/cdp-run-fixtures.md`.
 - **Test data:** `node scripts/inject-live-agents.mjs <scenario>` (see that script's header).
 - **Motion:** `node scripts/cdp/motion-trace.mjs` watches a change frame by frame (a change drawn in one frame prints as

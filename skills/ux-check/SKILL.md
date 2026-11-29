@@ -46,8 +46,8 @@ no two copies of it.
 An end-state screenshot cannot show motion or a stuck in-between size. Record the change frame by frame.
 
 In arcterm, with the dev app running (`task dev` on Windows; `task dev:browser` on a Mac, CDP :9222), this is the
-one live pass for the work: run the view's scenario (`task verify:ui -- <name>`) for the end state, then trace the
-motion:
+one live pass for the work: run the view's scenario for the end state (`task verify:ui -- <name>`, on an app of its
+own; `-- --live <name>` on the running one while you iterate), then trace the motion on the running dev app:
 
 ```
 node scripts/cdp/motion-trace.mjs --selector "<css of the parts that move>" \

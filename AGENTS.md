@@ -72,9 +72,10 @@ Builds run through [Task](https://taskfile.dev) (`Taskfile.yml`), chaining Go, R
 
 ### Verifying UI
 
-There are no jsdom render tests: verify rendered UI on the live dev app over CDP (`task verify:ui -- <scenario...>`,
-`scripts/cdp/scenarios.mjs`; `node scripts/cdp-shot.mjs` for one shot; on a Mac `task dev:browser` first, since
-WKWebView has no CDP). Setup, ports and fixtures: dev-workflow "Visual verification".
+There are no jsdom render tests: verify rendered UI over CDP (`task verify:ui -- <scenario...>`,
+`scripts/cdp/scenarios.mjs`), which runs the scenarios on an app of its own with its own vault; `-- --live` attaches to
+the running dev app (`node scripts/cdp-shot.mjs` for one shot; on a Mac `task dev:browser` first, since WKWebView has
+no CDP). Setup, ports and fixtures: dev-workflow "Visual verification".
 
 - **One live pass, when the UI work is done: the `arc:ux-check` skill.** Its last step runs the view's scenario (end
   state) and `motion-trace` (motion) on the same dev app; there is no separate check per commit. If it could not run,

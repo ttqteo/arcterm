@@ -19,8 +19,8 @@ Workflow for changing code in this repository (Tauri cockpit + Go backend).
 src-tauri/Cargo.toml`.
 4. **Typecheck.** `npx tsc` stack-overflows here. Use
    `node --stack-size=4000 node_modules/typescript/lib/tsc.js --noEmit` (baseline is clean).
-5. **Verify UI.** Run `task dev`, then `task verify:ui -- <scenario>` (CDP scenario harness,
-   contact sheet in `cdp-shots/index.html`).
+5. **Verify UI.** `task verify:ui -- <scenario>` (CDP scenario harness on an app of its own with its own
+   vault; `-- --live <scenario>` attaches to a running `task dev` app instead).
 6. **Theme/skill edits.** If changing `pi/themes/arc.json` run `node scripts/validate-pi-theme.mjs`
    and `task sync:piartifacts`; if changing `pi/extensions/` or `pi/themes/`, re-run
    `task sync:piartifacts` so the embedded copies stay in sync.
