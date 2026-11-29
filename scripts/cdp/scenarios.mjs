@@ -73081,12 +73081,16 @@ const newProjectModal = {
             b?.click();
             return b != null;
         })()`);
+        // the scan answers: Create project follows the picked row, enabled with one and disabled with none
         const empty = await lookEval(h, `
-            await until(() => /New project/.test(flat(dialog())) && dialog()?.querySelector("input") != null, 3000);
-            await nap(400);
+            await until(() => /New project/.test(flat(dialog())) && dialog()?.querySelector("[data-new-project-search]") != null, 3000);
+            await until(() => button(dialog(), /^Rescan/) != null, 5000);
             const create = button(dialog(), /^Create project/);
+            const rows = dialog()?.querySelectorAll("[data-new-project-option]").length ?? 0;
             return {
                 open: dialog() != null,
+                rows,
+                picked: dialog()?.querySelector('[data-new-project-option][aria-selected="true"]')?.getAttribute("data-new-project-option") ?? null,
                 createDisabled: create?.disabled ?? null,
                 cancel: button(dialog(), /^Cancel/) != null,
                 createText: flat(create),
@@ -73096,8 +73100,13 @@ const newProjectModal = {
         `);
         await h.shot(lookShot("new-project-modal"));
         steps.push({
-            step: "palette New project opens the modal with Create project disabled until both fields are filled",
-            ok: opened && picked && empty.open && empty.createDisabled === true && empty.cancel,
+            step: "palette New project opens the modal on the scanned folders, the first one picked and Create project enabled for it",
+            ok:
+                opened &&
+                picked &&
+                empty.open &&
+                empty.cancel &&
+                (empty.rows > 0 ? empty.picked != null && empty.createDisabled === false : empty.createDisabled === true),
             detail: JSON.stringify({ opened, picked, ...empty }),
         });
         // Rescan runs both scans again in place: it reads Scanning… while they run and Rescan once they answer
@@ -73121,6 +73130,17 @@ const newProjectModal = {
             step: "the title is a heading, the close button is labelled, and the submit hint names this platform's key",
             ok: empty.heading === "New project" && empty.closeLabelled && macHint === (process.platform === "darwin"),
             detail: JSON.stringify({ heading: empty.heading, closeLabelled: empty.closeLabelled, createText: empty.createText }),
+        });
+        // Choose a folder: by hand, Create project waits for both a name and a path
+        const manual = await lookEval(h, `
+            dialog()?.querySelector('[data-new-project-mode="manual"]')?.click();
+            await until(() => dialog()?.querySelector('input[placeholder="my-service"]') != null, 2000);
+            return { fields: dialog()?.querySelector('input[placeholder="my-service"]') != null, createDisabled: button(dialog(), /^Create project/)?.disabled ?? null };
+        `);
+        steps.push({
+            step: "Choose a folder switches to the name and path fields with Create project disabled until both are filled",
+            ok: manual.fields && manual.createDisabled === true,
+            detail: JSON.stringify(manual),
         });
         await h.ev(setInputExpr(`document.querySelector('[role="dialog"] input[placeholder="my-service"]')`, "billing-api"));
         await h.ev(setInputExpr(`document.querySelector('[role="dialog"] input[placeholder="~/code/my-service"]')`, "~/code/billing-api"));
