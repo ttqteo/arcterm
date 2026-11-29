@@ -4,6 +4,7 @@
 package orchestrate
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -100,6 +101,32 @@ func landedOrder(t *testing.T, project string) []string {
 		}
 	}
 	return ids
+}
+
+// the land in the turn ends between a new land's look at the turn and its queueing: the new land's own kick starts
+// it, without waiting for the watchdog's next tick
+func TestLandQueuedAsTheTurnFreesStartsAtOnce(t *testing.T) {
+	f, _ := landFixture(t)
+	project := f.projectPath(t)
+	if !tryTakeTurn(project, "someone-else") {
+		t.Fatal("the turn was not free")
+	}
+	old := appendRunEvent
+	appendRunEvent = func(ctx context.Context, channelId, runId, kind string, phaseIdx *int, detail any) {
+		if kind == waveobj.RunEventKindLandQueued && runId == f.ownerID {
+			releaseTurn(project, "someone-else")
+		}
+		old(ctx, channelId, runId, kind, phaseIdx, detail)
+	}
+	restoreAfterStages(t, func() { appendRunEvent = old })
+
+	if land := f.landRun(t, false); land.State != LandState_Queued {
+		t.Fatalf("land = %+v, want queued behind the land in its turn", land)
+	}
+	waitLandStages(t)
+	if got := f.landOf(t, f.ownerID); got.State != LandState_Landed {
+		t.Fatalf("land = %+v, want landed by its own kick once the turn was free", got)
+	}
 }
 
 func TestLandLineThreeAtOnce(t *testing.T) {
