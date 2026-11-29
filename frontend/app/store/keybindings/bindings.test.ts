@@ -52,6 +52,7 @@ import { activeChannelRunsAtom } from "@/app/view/agents/channelsstore";
 import { getChatMode, setChatMode } from "@/app/view/agents/chatmodestore";
 import { liveJudgeAtom, runLiveJudge } from "@/app/view/agents/chatsuggeststore";
 import { registerCommentSend } from "@/app/view/agents/commentsend";
+import { loadCommitList } from "@/app/view/agents/commitstore";
 import { compareRefsAtom, setCompareRefs } from "@/app/view/agents/comparestore";
 import { councilChatNavAtom, type CouncilChatNav } from "@/app/view/agents/councilchatnav";
 import { commentOnSelection } from "@/app/view/agents/diffcommentlayer";
@@ -60,7 +61,6 @@ import { splitAvailableAtom, splitViewAtom } from "@/app/view/agents/diffoptions
 import { diffScopeAtom } from "@/app/view/agents/diffscopeatom";
 import { docReviewAtom } from "@/app/view/agents/docreview";
 import { addComment, getDocReview, setGeneralNote, syncDocReview } from "@/app/view/agents/docreviewstore";
-import { loadCommitList } from "@/app/view/agents/commitstore";
 import { filesStateAtom, reloadChanges } from "@/app/view/agents/filesstore";
 import { treeModeAtom } from "@/app/view/agents/filetree";
 import { floatModeAtom, minimizeRequested } from "@/app/view/agents/floatstore";
@@ -4888,7 +4888,8 @@ describe("Chat takes the letters", () => {
             tagName: active.tag ?? "DIV",
             isContentEditable: false,
             closest: (sel: string) =>
-                (sel === "[data-agent-chat-composer]" && active.inComposer) || (sel === "[data-agent-tree]" && active.inTree)
+                (sel === "[data-agent-chat-composer]" && active.inComposer) ||
+                (sel === "[data-agent-tree]" && active.inTree)
                     ? {}
                     : null,
         };

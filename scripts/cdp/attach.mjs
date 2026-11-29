@@ -123,11 +123,18 @@ function connect(wsUrl) {
 // popover (tray.html) and the Sidecar window (sidecar.html). A scenario drives the main page, so the pick skips them.
 const SECONDARY_PAGE_URL = /\/(?:tray|sidecar)\.html(?:[?#]|$)/i;
 
-// The page every scenario attaches to: the main window's. Prefers the app's own url, then any other page, and never a
-// secondary window's page, which may be listed first. undefined when no main page is open.
+// the app is only ever served from this machine: the dev Vite server (localhost:<port>), a packaged build
+// (tauri.localhost), or task dev:browser. A person's own Chrome can hold the same CDP port with remote tabs open, and an
+// older pick matched /wave|arc/ anywhere in the url, so it drove a tab whose url held "search"
+const LOCAL_PAGE_URL = /^https?:\/\/(?:localhost|127\.0\.0\.1|[\w-]+\.localhost)(?::\d+)?\//i;
+
+// The page every scenario attaches to: the main window's. Prefers the dev server on :5174, then any other local page,
+// and never a remote page or a secondary window's page, which may be listed first. undefined when no main page is open.
 export function pickMainTarget(targets) {
-    const pages = targets.filter((t) => t.type === "page" && !SECONDARY_PAGE_URL.test(t.url ?? ""));
-    return pages.find((t) => /localhost:5174|wave|arc/i.test(t.url ?? "")) ?? pages[0];
+    const pages = targets.filter(
+        (t) => t.type === "page" && LOCAL_PAGE_URL.test(t.url ?? "") && !SECONDARY_PAGE_URL.test(t.url ?? "")
+    );
+    return pages.find((t) => /^https?:\/\/localhost:5174\//i.test(t.url ?? "")) ?? pages[0];
 }
 
 // The first page target whose url matches (a RegExp, or a string it contains): how a scenario finds a secondary
@@ -157,7 +164,7 @@ export async function attach(port = 9222) {
     const target = pickMainTarget(await listTargets(port));
     if (!target) {
         throw new Error(
-            `no page target on :${port} — is the dev app running with the debug flag? ` +
+            `no arcterm page on :${port} (only a local page counts) — is the dev app running with the debug flag? ` +
                 `(task dev; the flag is dev-only in src-tauri/src/main.rs)`
         );
     }

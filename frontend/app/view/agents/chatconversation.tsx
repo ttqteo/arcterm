@@ -106,6 +106,8 @@ import { CardSlot, FOCUS_RING } from "./chatbrainstormparts";
 import { ChatBrainstormRunDone, ChatBrainstormRunRow, useDoneRuns } from "./chatbrainstormrun";
 import { brainstormAnswersAtom } from "./chatbrainstormstore";
 import { answerMessages, answeredText, pairedHidden } from "./chatbrainstormwire";
+import { turnCanvas } from "./chatcanvaspeek";
+import { ChatCanvasPeekCard } from "./chatcanvaspeekcard";
 import { councilEndedOnce, councilReports, placeCouncilCards } from "./chatcouncil";
 import { ChatCouncilCard, ChatCouncilEnded, ChatCouncilSummary } from "./chatcouncilcard";
 import { useChatCouncils, useCouncilsEndedOnce } from "./chatcouncilstore";
@@ -122,7 +124,6 @@ import { judgeKeysByItem } from "./chatjudge";
 import { ChatJudgeLine } from "./chatjudgeline";
 import { judgeReplyParts } from "./chatjudgereply";
 import { linkAt } from "./chatlink";
-import { ChatQuoteMenu } from "./chatquotemenu";
 import { liveTexts, withLiveReply, type LiveReply } from "./chatlive";
 import { withLostBash, type LostBash } from "./chatlostbash";
 import {
@@ -139,6 +140,7 @@ import { ChatPairMarkLine, pairBarAttrs, pairBarClass, useAgentPairViews } from 
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { ChatPlanReview } from "./chatplanreview";
+import { ChatQuoteMenu } from "./chatquotemenu";
 import { ChatRunCard } from "./chatruncard";
 import {
     itemTimes,
@@ -158,8 +160,6 @@ import { recentPrompts, writesVietnamese } from "./chatsuggest";
 import { chatJudgeAtom } from "./chatsuggeststore";
 import { TaggedPromptText } from "./chattagblock";
 import { ChatTurnFiles } from "./chatturnfiles";
-import { turnCanvas } from "./chatcanvaspeek";
-import { ChatCanvasPeekCard } from "./chatcanvaspeekcard";
 import { useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
@@ -182,8 +182,8 @@ import { railVisibleAtom } from "./railstore";
 import { agentProject } from "./runlineage";
 import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
-import { compactionsByIdAtom } from "./subagentsstore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
+import { compactionsByIdAtom } from "./subagentsstore";
 import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
 import { markTurnsUnread } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
@@ -263,7 +263,9 @@ function BubbleCopy({
                     content={
                         <div data-chat-fork-tip className="flex max-w-[260px] flex-col gap-[2px] py-[2px]">
                             <span className="font-semibold">Fork from here</span>
-                            <span className="text-muted">Starts a new session from this point. This one stays as it is.</span>
+                            <span className="text-muted">
+                                Starts a new session from this point. This one stays as it is.
+                            </span>
                         </div>
                     }
                 >

@@ -1,6 +1,6 @@
 // pair-decided: board R1's rail, the Decided tab (docs/superpowers/specs/2026-11-25-agent-pair-judge-design.md;
 // frontend/app/view/agents/raildecidedpane.tsx, raildecided.ts, agentrailtabs.ts). Over pair-fixtures.mjs: the roster goes in
-// the page's dev mock roster, the pair in its dev mock pairs, and the seven RpcApi.Pair*Command methods are stubs that record
+// the page's dev mock roster, the pair in its dev mock pairs, and the eight RpcApi.Pair*Command methods are stubs that record
 // their calls, so no agent runs and wavesrv is never asked about a pair. The fixture agents' blocks are not real ones; the
 // rail never reads them.
 //
