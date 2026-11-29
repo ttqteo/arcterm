@@ -753,6 +753,11 @@ func (handler *RpcResponseHandler) SendMessage(msg string) {
 	}
 }
 
+// largeResponseBytes is the size from which a response is logged with its command. The JSON of a response is held
+// twice while it goes out (encoded, then queued for the socket), and a burst of big ones at launch pushed wavesrv into
+// swap on an 8 GB Mac without saying which command sent them.
+const largeResponseBytes = 2 << 20
+
 func (handler *RpcResponseHandler) SendResponse(data any, done bool) error {
 	defer func() {
 		panichandler.PanicHandler("SendResponse", recover())
@@ -776,6 +781,9 @@ func (handler *RpcResponseHandler) SendResponse(data any, done bool) error {
 		// the caller must still hear back: once done, Finalize sends nothing and it would wait out its timeout
 		handler.SendResponseError(fmt.Errorf("cannot encode %q response: %w", handler.command, err))
 		return err
+	}
+	if len(barr) >= largeResponseBytes {
+		log.Printf("rpc %s: large response, %.1f MB\n", handler.command, float64(len(barr))/(1<<20))
 	}
 	if !handler.sendToOutput(barr) {
 		return fmt.Errorf("timeout sending response")
