@@ -76,6 +76,12 @@ type Deps struct {
 	// PCLocked reads whether the computer's session is locked. Nil, or a failed read, leaves the waiting
 	// list's locked null, and the page then says nothing about it.
 	PCLocked func(ctx context.Context) (bool, error)
+	// Projects reads what the New agent sheet lists: the projects, the models and the quota line. A nil dep is
+	// a computer that cannot start an agent: its route answers 501.
+	Projects func(ctx context.Context) (NewAgentOptions, error)
+	// NewAgent starts an agent in a listed project and takes it to the phone when it can; a request the phone
+	// got wrong wraps ErrNewAgentInput, and any other error is a failed create. A nil dep answers 501.
+	NewAgent func(ctx context.Context, req NewAgentRequest) (NewAgentResult, error)
 }
 
 // handlerUnsupported is what a route answers when its dep is nil.
