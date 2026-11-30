@@ -58,6 +58,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- New agent is smaller: the agents are chips under the Task box (Alt+1–3), the projects are chips too (the nine last
+  used, the rest behind "+N more" or `/`, each with a count of agents running there), and the Start and Session columns
+  are gone. Resume… (Alt+R) opens the past sessions on the latest one, and the footer's one line holds Quick run,
+  Orchestrate, Tool and Council on their Alt keys.
 - A Pair list item's badge reads as its number, `Reopened #7` or `Agreed #4`, so it no longer looks like a count.
 - The composer's judge button is one ⚖, bright while the judge reads the agent's replies and grey once it is paused,
   instead of ⚖ ⏸ and a ▶ Resume judge pill.

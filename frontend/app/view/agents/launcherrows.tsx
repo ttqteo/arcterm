@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The New launcher's list parts, shared by its three columns (Start, Project, and the pick's own list: Session or Tool):
-// the row tone, the digit keycap, the column label and the filter line; and the empty Task box over them.
+// The New launcher's list parts, shared by the project chips and the pick's own lists (the resume step's sessions, the
+// Tool list, a run's fields): the row tone, the digit keycap, the column label and the filter line; and the empty Task
+// box over them.
 
 import { cn } from "@/util/util";
 import { Search, X } from "lucide-react";
