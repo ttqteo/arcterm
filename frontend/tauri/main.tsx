@@ -8,6 +8,9 @@ import { BUILD_COMMIT, deriveVersionInfo, versionInfoAtom } from "@/app/cockpit/
 import { installHiddenMotion } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { installVaultSyncTriggers } from "@/app/store/vaultsync";
+import { setServiceProbe } from "@/app/store/wos";
+import { setWSRecvProbe } from "@/app/store/ws";
+import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { installChatDrafts } from "@/app/view/agents/chatdraftsstore";
 import { hlog, installTauriApi, type InitData } from "./api";
 import { installChromeListeners } from "./chrome";
@@ -22,6 +25,7 @@ import {
     type LaunchFrame,
     type LongTask,
 } from "./launchmarks";
+import { trafficLine, wsLabel, type TrafficRecord } from "./launchtraffic";
 import { installStallWatch, type LongFrame } from "./stallwatch";
 import { loadFonts } from "@/util/fontutil";
 
@@ -77,6 +81,30 @@ const addLongFrames = (entries: PerformanceEntryList) => {
 };
 const longFrameObserver = longFrames && new PerformanceObserver((list) => addLongFrames(list.getEntries()));
 longFrameObserver?.observe({ type: "long-animation-frame", buffered: true });
+
+// what wavesrv sent the page until the first frame, to tell a main thread full of messages from one full of rendering
+const traffic: TrafficRecord[] = [];
+// a launch that never paints (a window hidden for hours) stops counting here
+const TRAFFIC_RECORDS_MAX = 50_000;
+const keepTraffic = (r: TrafficRecord) => {
+    if (traffic.length < TRAFFIC_RECORDS_MAX) traffic.push(r);
+};
+setWSRecvProbe((msg, chars, start, ms) =>
+    keepTraffic({
+        at: performance.timeOrigin + start,
+        kind: "ws",
+        label: wsLabel(msg, (reqid) => TabRpcClient?.openRpcs.get(reqid)?.command),
+        bytes: chars,
+        ms,
+    })
+);
+setServiceProbe((method, start, ms) =>
+    keepTraffic({ at: performance.timeOrigin + start, kind: "service", label: method, bytes: 0, ms })
+);
+const stopTraffic = () => {
+    setWSRecvProbe(null);
+    setServiceProbe(null);
+};
 
 // the most the long frames line waits for the first frame's entry: a first frame under 50 ms never has one
 const FIRST_FRAME_ENTRY_WAIT_MS = 2000;
@@ -191,7 +219,8 @@ async function boot() {
         installChatDrafts();
         // a hidden window (display asleep while agents run) animates nothing, and showing it again ends what was mid-way
         installHiddenMotion();
-        pageMarks.push(["render", pageNow()]);
+        const rendered = pageNow();
+        pageMarks.push(["render", rendered]);
         let logged = false;
         // a reload (Ctrl+R, a full HMR reload) runs this again with the shell's old marks and creation time, which would
         // read as a launch tens of seconds long: only the page's first load writes the line
@@ -200,6 +229,7 @@ async function boot() {
         const onFirstFrame = (raf: number) => {
             const frame = pageNow();
             stopLongTasks();
+            stopTraffic();
             if (logged || (nav && nav.type !== "navigate")) {
                 stopLongFrames();
                 return;
@@ -213,6 +243,15 @@ async function boot() {
                 stopLongFrames();
                 const frames = longFrameLine(init.launch, pageMarks, longFrames, frame, raf);
                 if (frames) hlog(frames);
+                hlog(
+                    trafficLine(traffic, [
+                        ["boot", pageMarks[1][1], rendered],
+                        ["render-commit", rendered, committed],
+                        ["commit-raf", committed, raf],
+                        ["raf-frame", raf, frame],
+                    ])
+                );
+                traffic.length = 0;
             });
         };
         createRoot(document.getElementById("main")).render(

@@ -67,6 +67,16 @@ function onWSReconnect(handler: () => void): () => void {
 
 type WSEventCallback = (arg0: WSEventType) => void;
 
+/** Told of each rpc message handled: the message, its length, when its handling began and how long it ran (ms). */
+type WSRecvProbe = (msg: any, chars: number, start: number, ms: number) => void;
+
+let recvProbe: WSRecvProbe | null = null;
+
+/** The launch's traffic count (frontend/tauri/launchtraffic.ts) sets this until the first frame, then clears it. */
+function setWSRecvProbe(probe: WSRecvProbe | null) {
+    recvProbe = probe;
+}
+
 class WSControl {
     wsConn: WebSocket;
     open: boolean;
@@ -220,6 +230,23 @@ class WSControl {
 
     onmessage(event: MessageEvent) {
         this.lastRecvTs = Date.now();
+        const probe = recvProbe;
+        const start = probe ? performance.now() : 0;
+        this.handleMessage(event);
+        if (probe && this.lastProbed != null && typeof event.data === "string") {
+            try {
+                probe(this.lastProbed, event.data.length, start, performance.now() - start);
+            } catch {
+                // a probe never breaks the link
+            }
+        }
+        this.lastProbed = null;
+    }
+
+    // the rpc message the probe names: kept from the parse instead of parsing again
+    private lastProbed: any = null;
+
+    private handleMessage(event: MessageEvent) {
         let eventData = null;
         if (event.data != null) {
             try {
@@ -240,6 +267,7 @@ class WSControl {
             // nothing
             return;
         }
+        this.lastProbed = eventData.data;
         if (this.messageCallback) {
             try {
                 this.messageCallback(eventData);
@@ -346,4 +374,5 @@ export {
     removeWSReconnectHandler,
     sendRawRpcMessage,
     sendWSCommand,
+    setWSRecvProbe,
 };

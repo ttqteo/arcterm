@@ -27,6 +27,15 @@ describe("launchFrame", () => {
         });
     });
 
+    it("splits the time before the rendering from the rendering's callbacks", () => {
+        const f = launchFrame({ startTime: 100, duration: 100, renderStart: 197, styleAndLayoutStart: 199 }, 0);
+        expect(f).toMatchObject({ script: 0, tasks: 97, callbacks: 2, layout: 1 });
+        expect(launchFrame({ startTime: 0, duration: 60, renderStart: 50 }, 0)).toMatchObject({
+            tasks: 50,
+            callbacks: 10,
+        });
+    });
+
     it("counts no style+layout when the frame did not reach it, and no top without scripts", () => {
         expect(launchFrame({ startTime: 0, duration: 60 }, 0)).toEqual({
             start: 0,
@@ -60,6 +69,13 @@ describe("longFrameLine", () => {
         );
         expect(longFrameLine(shell, [], frames, 4000, 2300)).toBe(
             "launch long frames: 1, 460 ms before frame: 1000+460 (script=451 style+layout=5)"
+        );
+    });
+
+    it("shows a frame's tasks and callbacks when it has them", () => {
+        const frames = [{ start: 2000, duration: 100, script: 0, layout: 1, tasks: 97, callbacks: 2 }];
+        expect(longFrameLine(shell, [], frames, 4000)).toBe(
+            "launch long frames: 1, 100 ms before frame: 1000+100 (script=0 tasks=97 callbacks=2 style+layout=1)"
         );
     });
 
