@@ -536,6 +536,19 @@ export class TermWrap {
                 focus: () => this.terminal.focus(),
                 lines: (count) => this.recentLines(count),
                 ready: () => this.loaded,
+                shape: () => {
+                    const buffer = this.terminal.buffer.active;
+                    return {
+                        rows: this.terminal.rows,
+                        cols: this.terminal.cols,
+                        alt: buffer.type === "alternate",
+                        length: buffer.length,
+                        baseY: buffer.baseY,
+                        viewportY: buffer.viewportY,
+                        hidden: this.isHidden(),
+                        bytes: this.dataBytesProcessed,
+                    };
+                },
             }),
         });
         // a lost glyph texture (see startFitAudit) also redraws when the terminal takes focus
