@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent whose reply a judge is reading, and the judge itself, no longer fall asleep while the round runs: the
+  judge's answer reaches an agent that is still awake.
 - arcterm lags less while Claude agents work: an agent's card no longer rebuilds its edited-files count every few
   seconds when the agent has only been talking, reading or running commands since the last count.
 - Chat's tool steps say what a web search looked for and which page a fetch read: a "Searched the web" row now shows
