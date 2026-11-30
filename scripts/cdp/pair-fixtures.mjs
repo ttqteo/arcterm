@@ -178,7 +178,10 @@ export function writeRoundsTranscript(dir, now) {
 // message after the first); `last` (an index) adds the worker's reply the round ended at, after the judge's; `ended` is
 // the state "ended" (the grey static mark), else the pair relays. The round began `startedAgo` ms before `now`; `agreed` and
 // `open` are the counts of its Decided list.
-export function roundView(now, { id, from, judged = false, last = null, ended = false, startedAgo, agreed = 0, open = 0 }) {
+export function roundView(
+    now,
+    { id, from, judged = false, last = null, ended = false, stopped = false, startedAgo, agreed = 0, open = 0 }
+) {
     const base = pairView(now, { judges: 1 });
     const began = now - startedAgo;
     const msg = (suffix, who, tab, ts, text) => ({
@@ -206,9 +209,9 @@ export function roundView(now, { id, from, judged = false, last = null, ended = 
         ...base,
         id,
         project: ROUND_PROJECT,
-        state: ended ? "ended" : "relaying",
-        stopreason: ended ? "settled" : "",
-        owed: !ended && messages.at(-1).from === "worker",
+        state: ended ? "ended" : stopped ? "stopped" : "relaying",
+        stopreason: ended ? "settled" : stopped ? "no-new-points" : "",
+        owed: !ended && !stopped && messages.at(-1).from === "worker",
         messagecount: messages.length,
         lastts: messages.at(-1).ts,
         createdts: began,

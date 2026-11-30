@@ -135,8 +135,13 @@ func (ws *WshServer) PairResumeCommand(ctx context.Context, data wshrpc.CommandP
 	return getPairManager().Resume(ctx, data.PairId)
 }
 
-func (ws *WshServer) PairSkipNextCommand(ctx context.Context, data wshrpc.CommandPairSkipNextData) error {
-	return getPairManager().SkipNext(ctx, data.WorkerTab)
+func (ws *WshServer) PairWorkerMessageCommand(ctx context.Context, data wshrpc.CommandPairWorkerMessageData) error {
+	return getPairManager().WorkerMessage(ctx, data.WorkerTab)
+}
+
+// PairPauseCommand is the composer's ⏸ and ▶ on the working agent's pair.
+func (ws *WshServer) PairPauseCommand(ctx context.Context, data wshrpc.CommandPairPauseData) error {
+	return getPairManager().Pause(ctx, data.PairId, data.Paused)
 }
 
 // pairWork is the turn ends being handled, so a test can wait for them.

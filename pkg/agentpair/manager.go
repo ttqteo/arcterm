@@ -884,9 +884,6 @@ func (m *Manager) takeAnswer(ctx context.Context, id, tab string, turnEnd bool) 
 		if strings.TrimSpace(text) == "" || ts <= p.Seen[tab] {
 			return turnEnd && tab == p.Worker.Tab && markNoReply(p)
 		}
-		if m.takeSkipped(p, tab, ts) {
-			return true
-		}
 		from := FromJudge
 		switch {
 		case tab == p.Worker.Tab:
@@ -999,6 +996,8 @@ func (m *Manager) stop(p *Pair, reason string) {
 		m.addPause(p, fmt.Sprintf("Paused: judge token cap reached (%.1fM)", float64(p.TokenCap)/1e6), reason)
 	case StopJudgesGone:
 		m.addPause(p, "Paused: no judge is left", reason)
+	case StopPaused:
+		m.addPause(p, "Paused: you paused the judge", reason)
 	}
 	if reason == StopNoNewPoints || reason == StopSettled {
 		var behind []string

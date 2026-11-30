@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
-import { agentPairIds, judgeNameOf, markWords, pairMarks, replyBody, type PairMarkLine } from "./pairmark";
+import {
+    agentPairIds,
+    foldCardWords,
+    judgeNameOf,
+    markWords,
+    pairMarks,
+    replyBody,
+    type PairMarkLine,
+} from "./pairmark";
 
 const fence = (lang: string, ...lines: string[]) => "```" + lang + "\n" + lines.join("\n") + "\n```";
 const pairBlock = (...lines: string[]) => fence("arc-pair", ...lines);
@@ -416,16 +424,6 @@ describe("markWords", () => {
         expect(markWords(reading, false, at(13, 41, 5)).text).toBe("The judge is reading this reply · 65 s");
     });
 
-    it("says how many turns a folded round hides", () => {
-        expect(markWords(line({}), false, at(13, 45), 3).text).toBe("⚖ The judge round starts here · 3 turns folded");
-        expect(markWords(line({}), false, at(13, 45), 1).text).toBe("⚖ The judge round starts here · 1 turn folded");
-        expect(markWords(line({}), true, at(13, 45), 2)).toEqual({
-            text: "⚖ Vòng judge bắt đầu ở đây · 2 lượt đã gập",
-            action: "Open pair",
-        });
-        expect(markWords(line({}), false, at(13, 45), 0).text).toBe("⚖ The judge round starts here");
-    });
-
     it("counts the seconds from the round's start, never below 0", () => {
         // a clock a little behind the server's
         expect(markWords(line({ state: "reading" }), false, at(13, 39, 58)).text).toBe(
@@ -457,5 +455,56 @@ describe("markWords", () => {
         expect(
             markWords(line({ state: "ended", startTs: at(9, 5), endTs: at(23, 9), agreed: 0, open: 2 }), false, 0).text
         ).toBe("⚖ Judge round 09:05–23:09 · 0 agreed, 2 open");
+    });
+});
+
+describe("foldCardWords", () => {
+    const line = (extra: Partial<PairMarkLine>): PairMarkLine => ({
+        pairId: "p1",
+        state: "live",
+        startTs: at(13, 40),
+        endTs: at(13, 52),
+        agreed: 2,
+        open: 1,
+        ...extra,
+    });
+    const item = (num: number, text: string): PairItem =>
+        ({ num, kind: "", text, note: "", chips: [], msgid: "", reopenedby: "", newby: "", answer: "" }) as PairItem;
+    const decided = {
+        agreed: [item(1, "Search set of 36, 12 per class"), item(2, "path/secbench keeps all 4")],
+        open: [item(3, "Skew toward older cases?")],
+    };
+
+    it("heads a live round with its judge, start, folded turns and counts, and offers Open pair", () => {
+        expect(foldCardWords(line({}), false, at(14, 0), 9, ["Codex"], decided)).toEqual({
+            head: "⚖ Judge round · Codex · from 13:40 · 9 turns · 2 agreed, 1 open",
+            action: "Open pair",
+            items: [
+                { kind: "open", text: "Skew toward older cases?" },
+                { kind: "agreed", text: "path/secbench keeps all 4" },
+                { kind: "agreed", text: "Search set of 36, 12 per class" },
+            ],
+            more: "",
+            show: "Show 9 turns",
+        });
+        expect(foldCardWords(line({}), true, at(14, 0), 1, [], null)).toEqual({
+            head: "⚖ Vòng judge · từ 13:40 · 1 lượt · 2 chốt, 1 còn mở",
+            action: "Open pair",
+            items: [],
+            more: "",
+            show: "Hiện 1 lượt",
+        });
+    });
+
+    it("gives an ended round its span and no action, and a reading round its seconds", () => {
+        const ended = foldCardWords(line({ state: "ended" }), false, at(15, 0), 1, ["Codex", "Gemini"], decided, 1);
+        expect(ended.head).toBe("⚖ Judge round · Codex, Gemini · 13:40–13:52 · 1 turn · 2 agreed, 1 open");
+        expect(ended.action).toBe("");
+        expect(ended.items).toEqual([{ kind: "open", text: "Skew toward older cases?" }]);
+        expect(ended.more).toBe("+2 more");
+        expect(foldCardWords(line({ state: "ended" }), true, 0, 4, [], decided, 2).more).toBe("+1 mục nữa");
+        expect(foldCardWords(line({ state: "reading" }), false, at(13, 40, 12), 2, ["Codex"], null).head).toBe(
+            "⚖ The judge is reading · 12 s · Codex · 2 turns"
+        );
     });
 });

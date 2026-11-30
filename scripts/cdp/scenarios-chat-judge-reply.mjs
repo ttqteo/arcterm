@@ -461,51 +461,54 @@ export default function (kit) {
                     const m = await read(h);
                     const line = lineOf(m, "round-a");
                     const hiddenN = covered - 2;
+                    const card = await h.ev(
+                        `(() => { const c = ${LAYER}?.querySelector('${MARK("round-a")} [data-chat-pair-fold-card]'); return c == null ? null : { show: (c.querySelector("[data-chat-pair-mark-fold]")?.textContent ?? "").trim(), open: !!c.querySelector('[data-chat-pair-mark-open="pair"]') }; })()`
+                    );
                     await shot(h, "round-fold");
                     const reopened = await tap(h, `${MARK("round-a")} [data-chat-pair-mark-fold]`);
                     await polishWaitFor(h, `!${LAYER}?.querySelector('${MARK("round-a")}[data-folded]')`, WAIT_MS);
                     await waitSettled(h, "round-a", "live");
                     const after = await read(h);
                     rec(
-                        "round-fold: the chevron on the live round's line folds the round: of the rows its bar covers only the third reply (the line's) and the last item stay, the line reads \"⚖ The judge round starts here · N turns folded\" with N the rows gone, and a second press shows every row again",
+                        "round-fold: the chevron on the live round's line folds the round: of the rows its bar covers only the third reply (the line's) and the last item stay, a card stands in for the line, headed \"⚖ Judge round · … · N turns · …\" with N the rows gone, Open pair in its head and \"Show N turns\" at its foot, and that button shows every row again under the plain line",
                         tapped === true &&
                             covered > 2 &&
                             m.rows.length === before.rows.length - hiddenN &&
                             m.rows.filter((r) => r.bar === "round-a").length === 2 &&
-                            line?.text === `⚖ The judge round starts here · ${hiddenN} turns folded` &&
+                            line?.text?.startsWith("⚖ Judge round · ") === true &&
+                            line.text.includes(` · ${hiddenN} turns · `) &&
                             line.under === FROM &&
+                            card?.show === `Show ${hiddenN} turns` &&
+                            card.open === true &&
                             reopened === true &&
                             after.rows.length === before.rows.length &&
                             lineOf(after, "round-a")?.text === "⚖ The judge round starts here",
-                        { covered, rows: [before.rows.length, m.rows.length, after.rows.length], line: line?.text, under: line?.under, tapped, reopened }
+                        { covered, rows: [before.rows.length, m.rows.length, after.rows.length], line: line?.text, under: line?.under, card, tapped, reopened }
                     );
                 });
 
-                await run("skip-judge", async () => {
-                    // while the round relays, the working agent's composer offers Skip judge: a quiet ⚖ that, pressed, widens to
-                    // "Skip judge" and is pressed; a second press turns it off. Once the round has ended the switch is gone
-                    const SKIP = "[data-chat-judge-skip]";
-                    const state = () => h.ev(`(() => { const b = document.querySelector(${q(SKIP)}); return b == null ? null : { on: b.getAttribute("data-chat-judge-skip"), pressed: b.getAttribute("aria-pressed"), text: (b.textContent ?? "").trim() }; })()`);
-                    const shown = await polishWaitFor(h, `!!document.querySelector(${q(SKIP)})`, WAIT_MS);
-                    const off = await state();
-                    await tap(h, SKIP);
-                    await polishWaitFor(h, `document.querySelector(${q(SKIP)})?.getAttribute("data-chat-judge-skip") === "on"`, WAIT_MS);
+                await run("judge-pause", async () => {
+                    // the working agent's composer carries the judge's ⏸ / ▶: while the round relays a quiet ⚖ ⏸ ("Pause the
+                    // judge", no words); once the round is stopped "▶ Resume judge" on the accent's tint; once it has ended,
+                    // nothing. The fixtures' pairs are not the server's, so the step presses nothing: the press is a hand check
+                    const BTN = "[data-chat-judge-pause]";
+                    const state = () => h.ev(`(() => { const b = document.querySelector(${q(BTN)}); return b == null ? null : { state: b.getAttribute("data-chat-judge-pause"), label: b.getAttribute("aria-label"), text: (b.textContent ?? "").trim() }; })()`);
+                    const shown = await polishWaitFor(h, `!!document.querySelector(${q(BTN)})`, WAIT_MS);
+                    const relaying = await state();
+                    await seedPair(h, [roundView(now(), { id: "round-a", from: FROM - 1, last: FROM, stopped: true, startedAgo: 25 * MIN, agreed: 3, open: 0 })]);
+                    await polishWaitFor(h, `document.querySelector(${q(BTN)})?.getAttribute("data-chat-judge-pause") === "paused"`, WAIT_MS);
                     await polishNap(300);
-                    const on = await state();
-                    await shot(h, "skip-judge-on");
-                    await tap(h, SKIP);
-                    await polishWaitFor(h, `document.querySelector(${q(SKIP)})?.getAttribute("data-chat-judge-skip") === "off"`, WAIT_MS);
-                    const offAgain = await state();
+                    const paused = await state();
+                    await shot(h, "judge-paused");
                     await seedPair(h, [roundView(now(), { id: "round-a", from: FROM - 1, last: FROM, ended: true, startedAgo: 25 * MIN, agreed: 3, open: 0 })]);
-                    const gone = await polishWaitFor(h, `!document.querySelector(${q(SKIP)})`, WAIT_MS);
+                    const gone = await polishWaitFor(h, `!document.querySelector(${q(BTN)})`, WAIT_MS);
                     rec(
-                        "skip-judge: while the round relays the composer shows the Skip judge switch, off and quiet; a press turns it on (pressed, reading \"Skip judge\"), another turns it off, and once the round has ended the switch is gone",
+                        "judge-pause: while the round relays the composer shows a quiet ⚖ ⏸ labelled \"Pause the judge\" with no words; a stopped round turns it to \"Resume judge\" (labelled \"Resume the judge\"); once the round has ended the button is gone",
                         shown === true &&
-                            off?.on === "off" && off.pressed === "false" && off.text === "" &&
-                            on?.on === "on" && on.pressed === "true" && on.text === "Skip judge" &&
-                            offAgain?.on === "off" &&
+                            relaying?.state === "relaying" && relaying.label === "Pause the judge" && relaying.text === "" &&
+                            paused?.state === "paused" && paused.label === "Resume the judge" && paused.text === "Resume judge" &&
                             gone === true,
-                        { shown, off, on, offAgain, gone }
+                        { shown, relaying, paused, gone }
                     );
                 });
 

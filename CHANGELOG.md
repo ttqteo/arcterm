@@ -34,10 +34,11 @@ and a picture given to a line that is not big.
 
 ### Added
 
-- Skip judge: while a judge round runs, the ⚖ beside Send keeps the agent's reply to your next message from the judge;
-  the round goes on and judges the reply after it.
-- Fold the judge in Chat: the chevron on a round's ⚖ line folds the turns of that round, and older judge reply cards
-  fold to one line (the newest stays open).
+- Pause the judge: while a judge round runs, ⚖ ⏸ beside Send pauses the judge; once the round is paused it reads ▶
+  Resume judge, and a message you send instead ends the round as it reaches the agent.
+- Fold the judge in Chat: the chevron on a round's ⚖ line folds the turns of that round into a card that names the
+  judge, how many turns are folded and what the round agreed and left open; older judge reply cards fold to one line
+  (the newest stays open).
 - Start a new agent from the phone page: pick a project, type a goal, pick a model, and chat with it there. The phone
   chat no longer jumps while an agent streams, loads older messages as you scroll up, and answers a Token burn card in
   place. <!-- big --> <!-- shot: 1.14.0-phone-new-agent.webp -->
