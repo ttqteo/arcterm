@@ -7,7 +7,7 @@
 // holds the whole request. The board's latest drawn turn also has an Undo, which takes the whole turn back (boardapplier.ts
 // undoBoardTurn) and leaves the row reading "undone". Stop and Retry are the status line's (boardstatus.tsx).
 
-import { popoverReveal, springPop } from "@/app/element/motiontokens";
+import { microFade, popoverReveal, springPop } from "@/app/element/motiontokens";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
