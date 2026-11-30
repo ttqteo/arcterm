@@ -112,8 +112,8 @@ func TestParseAnswer(t *testing.T) {
 		{"edit updating its frame", edit(`,"update":[{"id":"f1","x":1}]`), "f1", `"f1", a drawing's frame`},
 		{"new drawing that updates", answerWith(`,"update":[{"id":"box","x":1}]`), "f1", "a new drawing only adds"},
 		{"new drawing that removes", answerWith(`,"remove":["loose"]`), "", "a new drawing only adds"},
-		{"41 adds", answerWith(`,"add":` + manyAdds(MaxDrawingAdds+1)), "", "adds 41 shapes"},
-		{"41 adds in an edit", edit(`,"add":` + manyAdds(MaxDrawingAdds+1)), "f1", "adds 41 shapes"},
+		{"201 adds", answerWith(`,"add":` + manyAdds(MaxShapes+1)), "", "201 entries"},
+		{"201 adds in an edit", edit(`,"add":` + manyAdds(MaxShapes+1)), "f1", "201 entries"},
 		{"added text over 12 words", answerWith(`,"add":[{"type":"text","id":"t","text":"` + thirteenWords + `"}]`), "", "13 words"},
 		{"added label over 12 words", answerWith(`,"add":[{"type":"ellipse","id":"e","label":{"text":"` + thirteenWords + `"}}]`), "", "13 words"},
 		{"updated label over 12 words", edit(`,"update":[{"id":"box","label":"` + thirteenWords + `"}]`), "f1", "13 words"},
@@ -131,8 +131,14 @@ func TestParseAnswer(t *testing.T) {
 		})
 	}
 
-	if _, err := ParseAnswer(answerWith(`,"add":`+manyAdds(MaxDrawingAdds)), checkScene, "", false); err != nil {
-		t.Errorf("%d adds must pass: %v", MaxDrawingAdds, err)
+	// the 40-add limit is gone on every board: only the 200 entries of the whole answer cap an ordinary board's adds
+	for _, n := range []int{40, 41, MaxShapes} {
+		if a, err := ParseAnswer(answerWith(`,"add":`+manyAdds(n)), checkScene, "", false); err != nil || a.Added != n {
+			t.Errorf("%d adds in a new drawing must pass: %+v %v", n, a, err)
+		}
+		if a, err := ParseAnswer(answerWith(`,"edit":true,"add":`+manyAdds(n)), checkScene, "f1", false); err != nil || a.Added != n {
+			t.Errorf("%d adds in an edit must pass: %+v %v", n, a, err)
+		}
 	}
 	// an edit that touches no shape draws nothing, so it has no drawing to keep to, wherever it points
 	if a, err := ParseAnswer(`{"edit":true,"question":true}`, checkScene, "", false); err != nil || !a.Question || a.HasDrawing() {
@@ -296,7 +302,8 @@ func bigScene(n int) Scene {
 	return s
 }
 
-// MaxShapes caps the whole answer across add, update and remove; a new drawing (40 adds, nothing else) never gets there
+// MaxShapes caps the whole answer across add, update and remove, on an ordinary board: 200 adds of a new drawing pass,
+// 201 do not
 func TestParseAnswerCapsTheWholeAnswer(t *testing.T) {
 	scene := bigScene(MaxShapes)
 	entries := func(adds, updates, removes int) string {
@@ -311,38 +318,40 @@ func TestParseAnswerCapsTheWholeAnswer(t *testing.T) {
 		return fmt.Sprintf(`,"edit":true,"add":%s,"update":[%s],"remove":[%s]`, manyAdds(adds), strings.Join(upd, ","), strings.Join(rem, ","))
 	}
 	// 40 + 80 + 80
-	a, err := ParseAnswer(answerWith(entries(MaxDrawingAdds, 80, 80)), scene, "f1", false)
+	a, err := ParseAnswer(answerWith(entries(40, 80, 80)), scene, "f1", false)
 	if err != nil || a.Added+a.Changed+a.Removed != MaxShapes {
 		t.Errorf("%d entries in an edit must pass: %+v %v", MaxShapes, a, err)
 	}
-	_, err = ParseAnswer(answerWith(entries(MaxDrawingAdds, 81, 80)), scene, "f1", false)
+	_, err = ParseAnswer(answerWith(entries(40, 81, 80)), scene, "f1", false)
 	if err == nil || !strings.Contains(err.Error(), "201 entries") || !strings.HasPrefix(err.Error(), unusableHead) {
 		t.Errorf("201 entries in an edit: %v", err)
 	}
-	// a new drawing past 40 adds is refused, however far under 200 it is
-	_, err = ParseAnswer(answerWith(`,"add":`+manyAdds(MaxDrawingAdds+1)), scene, "", false)
-	if err == nil || !strings.Contains(err.Error(), "adds 41 shapes") {
-		t.Errorf("41 adds in a new drawing: %v", err)
+	if a, err := ParseAnswer(answerWith(`,"add":`+manyAdds(MaxShapes)), scene, "", false); err != nil || a.Added != MaxShapes {
+		t.Errorf("%d adds in a new drawing must pass: %+v %v", MaxShapes, a, err)
+	}
+	_, err = ParseAnswer(answerWith(`,"add":`+manyAdds(MaxShapes+1)), scene, "", false)
+	if err == nil || !strings.Contains(err.Error(), "201 entries") {
+		t.Errorf("201 adds in a new drawing: %v", err)
 	}
 }
 
-// the 40 counts what the drawer wrote: a chart is one entry, however many shapes Arc lays out for it
-func TestParseAnswerChartCountsOnceTowardTheAddLimit(t *testing.T) {
+// a chart is one entry of the 200, however many shapes Arc lays out for it
+func TestParseAnswerChartCountsOnceTowardTheEntryLimit(t *testing.T) {
 	chart := `{"type":"chart","id":"c%d","kind":"bar","x":0,"y":0,"data":[["a",1],["b",2],["c",3],["d",4]]}`
-	parts := make([]string, MaxDrawingAdds)
+	parts := make([]string, MaxShapes)
 	for i := range parts {
 		parts[i] = fmt.Sprintf(chart, i)
 	}
 	a, err := ParseAnswer(answerWith(`,"add":[`+strings.Join(parts, ",")+`]`), checkScene, "", false)
-	if err != nil || a.Added != MaxDrawingAdds {
-		t.Fatalf("%d charts must pass as %d adds: %+v %v", MaxDrawingAdds, MaxDrawingAdds, a, err)
+	if err != nil || a.Added != MaxShapes {
+		t.Fatalf("%d charts must pass as %d adds: %+v %v", MaxShapes, MaxShapes, a, err)
 	}
-	if n := strings.Count(a.Add, `"type":"rectangle"`); n <= MaxDrawingAdds {
+	if n := strings.Count(a.Add, `"type":"rectangle"`); n <= MaxShapes {
 		t.Errorf("the charts must still land as the shapes they lay out, got %d rectangles", n)
 	}
-	more := append(parts, fmt.Sprintf(chart, MaxDrawingAdds))
-	if _, err := ParseAnswer(answerWith(`,"add":[`+strings.Join(more, ",")+`]`), checkScene, "", false); err == nil || !strings.Contains(err.Error(), "adds 41 shapes") {
-		t.Errorf("41 charts: %v", err)
+	more := append(parts, fmt.Sprintf(chart, MaxShapes))
+	if _, err := ParseAnswer(answerWith(`,"add":[`+strings.Join(more, ",")+`]`), checkScene, "", false); err == nil || !strings.Contains(err.Error(), "201 entries") {
+		t.Errorf("201 charts: %v", err)
 	}
 	// a chart's title is laid out by Arc, not written as a label: the 12 words are the drawer's own text
 	title := fmt.Sprintf(`[{"type":"chart","id":"c","kind":"bar","x":0,"y":0,"title":%q,"data":[["a",1]]}]`, thirteenWords)
@@ -415,6 +424,176 @@ func TestParseAnswerLinks(t *testing.T) {
 				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
 			}
 		})
+	}
+}
+
+// modelScene is a model board: m1 is the model frame (a, and keep, which the person locked) and f2 a detail drawing (d)
+// beside it.
+var modelScene = Scene{
+	Types: map[string]string{
+		"m1": "frame", "a": "rectangle", "keep": "ellipse", "f2": "frame", "d": "rectangle", "loose": "text",
+	},
+	Frames:  map[string]string{"m1": "Method", "f2": "Detail"},
+	FrameOf: map[string]string{"a": "m1", "keep": "m1", "d": "f2"},
+	Shapes:  4,
+	Model:   "m1",
+	Locked:  map[string]bool{"keep": true},
+}
+
+// a model board has no cap at all: 300 entries in one answer, a 20-word label, a move of more than 200 drawings
+func TestParseAnswerModelBoardHasNoCaps(t *testing.T) {
+	twentyWords := twelveWords + " " + twelveWords[:len("one two three four five six seven eight")]
+	if n := len(strings.Fields(twentyWords)); n != 20 {
+		t.Fatalf("the fixture has %d words", n)
+	}
+
+	a, err := ParseAnswer(answerWith(`,"edit":true,"add":`+manyAdds(300)), modelScene, "m1", false)
+	if err != nil || a.Added != 300 || a.DrawingId != "m1" {
+		t.Errorf("300 adds on a model board must pass: %+v %v", a, err)
+	}
+	// 300 entries across add and remove
+	big := bigScene(100)
+	big.Model = "f1"
+	var rem []string
+	for i := 0; i < 100; i++ {
+		rem = append(rem, fmt.Sprintf("%q", fmt.Sprintf("s%d", i)))
+	}
+	if a, err := ParseAnswer(answerWith(`,"edit":true,"add":`+manyAdds(200)+`,"remove":[`+strings.Join(rem, ",")+`]`), big, "f1", false); err != nil ||
+		a.Added+a.Removed != 300 {
+		t.Errorf("300 entries across add and remove on a model board must pass: %+v %v", a, err)
+	}
+	// the same answer on an ordinary board is refused
+	ordinary := bigScene(100)
+	if _, err := ParseAnswer(answerWith(`,"edit":true,"add":`+manyAdds(200)+`,"remove":[`+strings.Join(rem, ",")+`]`), ordinary, "f1", false); err == nil ||
+		!strings.Contains(err.Error(), "300 entries") {
+		t.Errorf("300 entries on an ordinary board: %v", err)
+	}
+
+	at := fmt.Sprintf(`,"edit":true,"add":[{"type":"rectangle","id":"r","label":{"text":%q}},{"type":"text","id":"t","text":%q}],"update":[{"id":"a","label":%q},{"id":"loose","text":%q}]`,
+		twentyWords, twentyWords, twentyWords, twentyWords)
+	scene := modelScene
+	scene.FrameOf = map[string]string{"a": "m1", "keep": "m1", "loose": "m1"}
+	if _, err := ParseAnswer(answerWith(at), scene, "m1", false); err != nil {
+		t.Errorf("20-word labels and texts must pass on a model board: %v", err)
+	}
+	scene.Model = ""
+	if _, err := ParseAnswer(answerWith(at), scene, "m1", false); err == nil || !strings.Contains(err.Error(), "20 words") {
+		t.Errorf("20 words on an ordinary board: %v", err)
+	}
+
+	// a move names more than 200 drawings
+	crowded := Scene{Types: map[string]string{}, Frames: map[string]string{}, FrameOf: map[string]string{}, Model: "f0"}
+	moves := make([]string, 0, MaxShapes+1)
+	for i := 0; i <= MaxShapes; i++ {
+		id := fmt.Sprintf("f%d", i)
+		crowded.Types[id], crowded.Frames[id] = "frame", fmt.Sprintf("Part %d", i)
+		moves = append(moves, fmt.Sprintf(`{"drawing":%q,"x":%d,"y":0}`, id, i*400))
+	}
+	move := `{"title":"in a row","move":[` + strings.Join(moves, ",") + `]}`
+	if a, err := ParseAnswer(move, crowded, "", true); err != nil || a.Changed != MaxShapes+1 {
+		t.Errorf("moving %d drawings on a model board must pass: %+v %v", MaxShapes+1, a, err)
+	}
+	crowded.Model = ""
+	if _, err := ParseAnswer(move, crowded, "", true); err == nil || !strings.Contains(err.Error(), "moves 201 drawings") {
+		t.Errorf("moving 201 drawings on an ordinary board: %v", err)
+	}
+}
+
+// a shape the person locked is off limits: an answer that updates or removes it is refused, an add beside it and a move of
+// its drawing whole are not
+func TestParseAnswerRefusesLockedShapes(t *testing.T) {
+	ordinary := checkScene
+	ordinary.Locked = map[string]bool{"box": true}
+	frameLocked := checkScene
+	frameLocked.Locked = map[string]bool{"f2": true}
+	edit := func(fields string) string { return answerWith(`,"edit":true` + fields) }
+
+	cases := []struct {
+		name, reply, drawing string
+		pick                 bool
+		scene                Scene
+		wantErr              string
+	}{
+		{"updating it", edit(`,"update":[{"id":"box","x":40}]`), "f1", false, ordinary, `updates "box", a shape the person locked`},
+		{"setting its link", edit(`,"update":[{"id":"box","link":"f2"}]`), "f1", false, ordinary, `updates "box", a shape the person locked`},
+		{"setting its link from another drawing", edit(`,"drawing":"f2","update":[{"id":"other","x":1},{"id":"box","link":"f2"}]`), "", true, ordinary, `updates "box", a shape the person locked`},
+		{"removing it", edit(`,"remove":["box"]`), "f1", false, ordinary, `removes "box", a shape the person locked`},
+		{"removing it among others", edit(`,"remove":["wire","box"]`), "f1", false, ordinary, `removes "box", a shape the person locked`},
+		{"deleting the drawing that holds it", edit(`,"remove":["f1"]`), "f1", false, ordinary, `deletes the drawing "f1", which holds "box", a shape the person locked`},
+		{"deleting it on an agent's request", edit(`,"drawing":"f1","remove":["f1"]`), "", true, ordinary, `which holds "box", a shape the person locked`},
+		{"deleting a locked frame", edit(`,"remove":["f2","other"]`), "f2", false, frameLocked, `removes "f2", a shape the person locked`},
+		{"updating it on a model board", edit(`,"update":[{"id":"keep","x":1}]`), "m1", false, modelScene, `updates "keep", a shape the person locked`},
+		{"removing it on a model board", edit(`,"remove":["keep"]`), "m1", false, modelScene, `removes "keep", a shape the person locked`},
+		{"deleting the model frame that holds it", edit(`,"remove":["m1"]`), "m1", false, modelScene, `which holds "keep", a shape the person locked`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ParseAnswer(c.reply, c.scene, c.drawing, c.pick)
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.HasPrefix(err.Error(), unusableHead) {
+				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
+			}
+		})
+	}
+
+	fine := []struct {
+		name, reply, drawing string
+		pick                 bool
+		scene                Scene
+	}{
+		{"an add beside it", edit(`,"add":` + goodAdd), "f1", false, ordinary},
+		{"an update of its neighbour", edit(`,"update":[{"id":"note","x":40}]`), "f1", false, ordinary},
+		{"a remove of its neighbour", edit(`,"remove":["wire"]`), "f1", false, ordinary},
+		{"moving its drawing whole", `{"title":"moved","move":[{"drawing":"f1","x":0,"y":900}]}`, "", true, ordinary},
+		{"deleting another drawing", edit(`,"remove":["f2"]`), "f2", false, ordinary},
+		{"an add beside it on a model board", edit(`,"add":` + goodAdd + `,"update":[{"id":"a","x":5}]`), "m1", false, modelScene},
+		{"moving the model frame whole", `{"title":"moved","move":[{"drawing":"m1","x":0,"y":900}]}`, "", true, modelScene},
+		{"deleting the detail drawing", edit(`,"remove":["f2"]`), "f2", false, modelScene},
+	}
+	for _, c := range fine {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := ParseAnswer(c.reply, c.scene, c.drawing, c.pick); err != nil {
+				t.Errorf("must pass: %v", err)
+			}
+		})
+	}
+}
+
+// On a model board the agent's request may leave the drawing key out: its edit is then an edit of the model frame. An
+// ordinary board still wants the key.
+func TestParseAnswerRequestEditDefaultsToTheModelFrame(t *testing.T) {
+	a, err := ParseAnswer(answerWith(`,"edit":true,"update":[{"id":"a","x":1}],"add":`+goodAdd), modelScene, "", true)
+	if err != nil || !a.Edit || a.DrawingId != "m1" || a.Changed != 1 || a.Added != 3 {
+		t.Fatalf("a request's edit with no drawing key must edit the model frame: %+v %v", a, err)
+	}
+	// blanks count as no key
+	if a, err := ParseAnswer(answerWith(`,"edit":true,"drawing":"  ","update":[{"id":"a","x":1}]`), modelScene, "", true); err != nil || a.DrawingId != "m1" {
+		t.Errorf("a blank drawing key is no key: %+v %v", a, err)
+	}
+	// a key that names a drawing wins, and the edit stays in it
+	if a, err := ParseAnswer(answerWith(`,"edit":true,"drawing":"f2","update":[{"id":"d","x":1}]`), modelScene, "", true); err != nil || a.DrawingId != "f2" {
+		t.Errorf("a request's edit of the detail drawing: %+v %v", a, err)
+	}
+	// the default is the model frame: a shape of another drawing is outside it, and a named drawing that is gone is no default
+	cases := []struct{ name, reply, wantErr string }{
+		{"a shape of another drawing", answerWith(`,"edit":true,"update":[{"id":"d","x":1}]`), `"d", which is outside the drawing`},
+		{"a drawing that is gone", answerWith(`,"edit":true,"drawing":"gone","update":[{"id":"a","x":1}]`), `"gone", which is no drawing`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := ParseAnswer(c.reply, modelScene, "", true); err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("want error containing %q, got %v", c.wantErr, err)
+			}
+		})
+	}
+	if _, err := ParseAnswer(answerWith(`,"edit":true,"update":[{"id":"other","x":1}]`), checkScene, "", true); err == nil || !strings.Contains(err.Error(), "names none") {
+		t.Errorf("an ordinary board's request edit with no drawing key: %v", err)
+	}
+	// a delete that names its frames needs no key on any board; and a person's ask takes the drawing in view alone
+	if _, err := ParseAnswer(answerWith(`,"edit":true,"remove":["f2"]`), modelScene, "", true); err != nil {
+		t.Errorf("a request's delete of the detail drawing: %v", err)
+	}
+	if _, err := ParseAnswer(answerWith(`,"edit":true,"update":[{"id":"a","x":1}]`), modelScene, "", false); err == nil || !strings.Contains(err.Error(), "no drawing is in view") {
+		t.Errorf("ParseAnswer takes the person's drawing in view as given; drawer.answer settles it: %v", err)
 	}
 }
 

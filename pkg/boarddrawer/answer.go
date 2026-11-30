@@ -14,13 +14,14 @@ import (
 	"strings"
 )
 
+// The caps below bind an ordinary board only: a model board (Scene.Model set) has none, since the person wants one model
+// assembled turn by turn, however much a turn draws.
 const (
-	// MaxShapes is the most entries one answer may carry across add, update and remove. A new drawing only adds, so
-	// only an edit can reach it.
+	// MaxShapes is the most entries one answer may carry across add, update and remove, and the most drawings a move
+	// names.
 	MaxShapes = 200
-	// MaxDrawingAdds and MaxLabelWords refuse only a clear breach of "kept short": the prompt asks for far less.
-	MaxDrawingAdds = 40
-	MaxLabelWords  = 12
+	// MaxLabelWords refuses only a clear breach of "kept short": the prompt asks for far less.
+	MaxLabelWords = 12
 )
 
 const (
@@ -53,7 +54,9 @@ const NewDrawingLink = "@new"
 // in view, or for the agent's request the one the answer picked. An edit that removes drawings' frames deletes those
 // drawings whole: Remove then holds every shape in them and their frames, and Removed counts the frames too, so deleting
 // an empty drawing is a change like any other. Move is an answer of its own that moves drawings whole, a compact JSON
-// array of {drawing, x, y}; Changed then counts the drawings it moves.
+// array of {drawing, x, y}; Changed then counts the drawings it moves. Model asks the board to mark the frame the answer
+// lands in as the model frame: the turn was made with --model, the board has none yet, and the answer adds or changes
+// shapes (a move or a delete lands in no frame).
 type Answer struct {
 	Title, Add, Update, Move string
 	Remove                   []string
@@ -61,6 +64,7 @@ type Answer struct {
 	Question                 bool
 	Edit                     bool
 	DrawingId                string
+	Model                    bool
 }
 
 func (a Answer) HasDrawing() bool {
@@ -85,9 +89,10 @@ type bindingId struct {
 
 // ParseAnswer checks the drawer's reply against the scene it was shown and drawing, the frame id of the drawing in
 // view (none when it is not a live frame). pick is the agent's request, which has no drawing in view: its edit names
-// the drawing it changes with the answer's drawing key, any drawing on the board. Code, not the drawer, decides whether
-// an answer is usable: one that would not apply, or reaches outside its drawing, fails the turn with the reason. Keys
-// the drawer is not told about (a words reply, elsewhere, a person's ask's drawing key) are ignored.
+// the drawing it changes with the answer's drawing key, any drawing on the board; on a model board the key may be left
+// out, for the model frame. Code, not the drawer, decides whether an answer is usable: one that would not apply, reaches
+// outside its drawing, or touches a shape the person locked, fails the turn with the reason. Keys the drawer is not told
+// about (a words reply, elsewhere, a person's ask's drawing key) are ignored.
 func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, error) {
 	body := strings.TrimSpace(reply)
 	if body == "" {
@@ -117,7 +122,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if len(raw.Move) > 0 {
 		return moveDrawings(a, raw.Move, scene)
 	}
-	if n := a.Added + a.Changed + a.Removed; n > MaxShapes {
+	if n := a.Added + a.Changed + a.Removed; n > MaxShapes && scene.Model == "" {
 		return Answer{}, unusable("it has %d entries across add, update and remove, more than %d", n, MaxShapes)
 	}
 	if a.Question && a.HasDrawing() {
@@ -126,7 +131,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if a.HasDrawing() && a.Title == "" {
 		return Answer{}, unusable("it changes the drawing but has no title")
 	}
-	if err := checkAdd(raw.Add); err != nil {
+	if err := checkAdd(raw.Add, scene); err != nil {
 		return Answer{}, err
 	}
 	// a chart counts as one entry above, and lands as the shapes it lays out
@@ -145,12 +150,19 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 			return Answer{}, unusable("remove names %q, which is not on the board", id)
 		}
 	}
+	if err := checkLocked(updated, raw.Remove, scene); err != nil {
+		return Answer{}, err
+	}
 	// an edit that removes frames deletes those drawings, every shape in them with them, and changes nothing else
 	if frames := framesIn(raw.Remove, scene); a.Edit && len(frames) > 0 {
 		return deleteDrawings(a, raw.Remove, frames, scene)
 	}
 	if pick && a.Edit && a.HasDrawing() {
+		// the model frame stands in for a drawing key left out, so the agent's turn on a model board need not name it
 		if drawing = strings.TrimSpace(raw.Drawing); drawing == "" {
+			drawing = scene.Model
+		}
+		if drawing == "" {
 			return Answer{}, unusable("it edits a drawing, but its drawing key names none")
 		}
 		if _, ok := scene.Frames[drawing]; !ok {
@@ -227,14 +239,27 @@ func checkLinks(add, update []json.RawMessage, scene Scene, newDrawing bool) err
 	return nil
 }
 
-// checkScope keeps an answer to one drawing: a new drawing only adds, and an edit changes (updates or removes) only
-// shapes of the drawing it edits, never a frame (an edit that removes frames is deleteDrawings'). Both are kept
-// short. An answer that draws nothing has no drawing to keep to, so its edit key is moot. updated and removed are the
-// ids the answer updates and removes.
-func checkScope(a Answer, updated []string, linkOnly map[string]bool, removed []string, scene Scene, drawing string) error {
-	if a.Added > MaxDrawingAdds {
-		return unusable("it adds %d shapes, more than %d", a.Added, MaxDrawingAdds)
+// checkLocked refuses an answer that updates or removes a shape the person locked, a link set on it included: a locked
+// shape is off limits, and the reason says what to do instead. Adding next to it is fine.
+func checkLocked(updated, removed []string, scene Scene) error {
+	for _, id := range updated {
+		if scene.Locked[id] {
+			return unusable("it updates %q, a shape the person locked: never update or remove a locked shape, add next to it instead", id)
+		}
 	}
+	for _, id := range removed {
+		if scene.Locked[id] {
+			return unusable("it removes %q, a shape the person locked: never update or remove a locked shape, add next to it instead", id)
+		}
+	}
+	return nil
+}
+
+// checkScope keeps an answer to one drawing: a new drawing only adds, and an edit changes (updates or removes) only
+// shapes of the drawing it edits, never a frame (an edit that removes frames is deleteDrawings'). An answer that draws
+// nothing has no drawing to keep to, so its edit key is moot. updated and removed are the ids the answer updates and
+// removes.
+func checkScope(a Answer, updated []string, linkOnly map[string]bool, removed []string, scene Scene, drawing string) error {
 	if _, ok := scene.Frames[drawing]; a.Edit && a.HasDrawing() && !ok {
 		return unusable("it edits the drawing in view, but no drawing is in view")
 	}
@@ -292,6 +317,10 @@ func deleteDrawings(a Answer, remove, frames []string, scene Scene) (Answer, err
 	var ids []string
 	for _, f := range frames {
 		for _, id := range wholeDrawing(scene, f) {
+			// deleting the drawing would remove a shape the person locked
+			if scene.Locked[id] {
+				return Answer{}, unusable("it deletes the drawing %q, which holds %q, a shape the person locked: a locked shape is never removed", f, id)
+			}
 			if !slices.Contains(ids, id) {
 				ids = append(ids, id)
 			}
@@ -331,7 +360,7 @@ func moveDrawings(a Answer, entries []json.RawMessage, scene Scene) (Answer, err
 	if a.Added+a.Changed+a.Removed > 0 {
 		return Answer{}, unusable("it moves drawings and also adds, updates or removes shapes: a move is an answer of its own")
 	}
-	if len(entries) > MaxShapes {
+	if len(entries) > MaxShapes && scene.Model == "" {
 		return Answer{}, unusable("it moves %d drawings, more than %d", len(entries), MaxShapes)
 	}
 	moves := make([]drawingMove, len(entries))
@@ -381,15 +410,16 @@ func checkNotRedrawn(a Answer, scene Scene) error {
 	return nil
 }
 
-// tooWordy is the words a text or label has, when over MaxLabelWords; else 0.
-func tooWordy(s string) int {
-	if n := len(strings.Fields(s)); n > MaxLabelWords {
+// tooWordy is the words a text or label has, when over MaxLabelWords on an ordinary board; else 0. A model board has no
+// word cap.
+func tooWordy(s string, scene Scene) int {
+	if n := len(strings.Fields(s)); n > MaxLabelWords && scene.Model == "" {
 		return n
 	}
 	return 0
 }
 
-func checkAdd(add []json.RawMessage) error {
+func checkAdd(add []json.RawMessage, scene Scene) error {
 	entries := make([]skeletonEntry, len(add))
 	ids := make(map[string]bool, len(add))
 	for i, r := range add {
@@ -412,7 +442,7 @@ func checkAdd(add []json.RawMessage) error {
 			words = append(words, e.Label.Text)
 		}
 		for _, s := range words {
-			if n := tooWordy(s); n > 0 {
+			if n := tooWordy(s, scene); n > 0 {
 				return unusable("add entry %d's text has %d words, more than %d", i+1, n, MaxLabelWords)
 			}
 		}
@@ -474,7 +504,7 @@ func checkUpdate(update []json.RawMessage, scene Scene) (ids []string, linkOnly 
 			if json.Unmarshal(patch[k], &words) != nil {
 				continue
 			}
-			if n := tooWordy(words); n > 0 {
+			if n := tooWordy(words, scene); n > 0 {
 				return nil, nil, unusable("update entry %d's %s has %d words, more than %d", i+1, k, n, MaxLabelWords)
 			}
 		}

@@ -21,6 +21,13 @@ const (
 	requestDrawingLine = "The agent's request is a new drawing, unless it asks to fix, change or delete a drawing " +
 		"already on the board: then it edits that one. Set `\"edit\": true` and `\"drawing\"` to its frame's id, and " +
 		"change only its shapes (marked `\"frame\":\"<that id>\"`)."
+	// modelBoardHead opens the line naming the board's model frame, on a model board only
+	modelBoardHead = "This board has a model: "
+	// modelAssemblyRule stands in, on a model board, for the rule that keeps an ordinary board's drawings short
+	modelAssemblyRule = "Here the rule above to keep a drawing short, and the limits it names on entries and words, do not " +
+		"apply: assemble the model as large as it needs, with no cap on what a turn adds. Place new parts so they fit the " +
+		"model, connect them to what is there, and when a part needs room move or rearrange the existing shapes with " +
+		"`update` and `x`/`y`."
 )
 
 //go:embed drawer-prompt.md
@@ -97,14 +104,7 @@ func turnPrompt(t turnInput) string {
 		fmt.Fprintf(&b, "\nSelected: %s (ids %s, marked \"selected\" above). The question is about these shapes.\n",
 			on, strings.Join(t.SelectedIds, ", "))
 	}
-	if t.Request {
-		b.WriteString("\n" + requestDrawingLine + "\n")
-	} else if title, ok := t.Scene.Frames[t.DrawingId]; ok {
-		fmt.Fprintf(&b, "\n%s%q (id %s). A follow-up that changes it sets `\"edit\": true` and changes only its shapes "+
-			"(marked `\"frame\":\"%s\"`); a new question gets a new drawing.\n", drawingInViewHead, title, t.DrawingId, t.DrawingId)
-	} else {
-		b.WriteString("\n" + noDrawingLine + "\n")
-	}
+	drawingLines(&b, t)
 	if turns := strings.TrimSpace(t.AgentTurns); turns != "" {
 		fmt.Fprintf(&b, "\n%s, the agent this board belongs to, said this since you last heard from it. Draw from it when "+
 			"a line asks for what was discussed:\n\n<agent-turns>\n%s\n</agent-turns>\n", agentLabel(t), turns)
@@ -120,6 +120,44 @@ func turnPrompt(t turnInput) string {
 		}
 	}
 	return b.String()
+}
+
+// drawingLines says which drawing the turn edits. On an ordinary board that is the drawing in view, or none (a new
+// drawing), and the agent's request has none in view. A model board says every turn assembles into its model frame, so
+// the person's ask and the agent's request need name nothing, and only another live drawing in view is named besides.
+func drawingLines(b *strings.Builder, t turnInput) {
+	model := t.Scene.Model
+	title, inView := t.Scene.Frames[t.DrawingId]
+	switch {
+	case model != "":
+		modelSection(b, t)
+		if !t.Request && inView && t.DrawingId != model {
+			fmt.Fprintf(b, "\n%s%q (id %s), a separate drawing. A follow-up that changes it sets `\"edit\": true` and changes "+
+				"only its shapes (marked `\"frame\":\"%s\"`); any other line assembles into the model.\n",
+				drawingInViewHead, title, t.DrawingId, t.DrawingId)
+		}
+	case t.Request:
+		b.WriteString("\n" + requestDrawingLine + "\n")
+	case inView:
+		fmt.Fprintf(b, "\n%s%q (id %s). A follow-up that changes it sets `\"edit\": true` and changes only its shapes "+
+			"(marked `\"frame\":\"%s\"`); a new question gets a new drawing.\n", drawingInViewHead, title, t.DrawingId, t.DrawingId)
+	default:
+		b.WriteString("\n" + noDrawingLine + "\n")
+	}
+}
+
+// modelSection names the model frame and gives the assembly rule: what a model board's turn says in place of the drawing
+// in view and the rule that keeps drawings short.
+func modelSection(b *strings.Builder, t turnInput) {
+	model := t.Scene.Model
+	fmt.Fprintf(b, "\n%s%q (id %s), the frame marked `\"model\":true` above. It is one large drawing and every turn "+
+		"assembles into it: answer as an edit of it, `\"edit\": true`, with `add`, `update` and `remove` on its shapes "+
+		"(marked `\"frame\":\"%s\"`). A separate new drawing is only for a line that asks for one (a detail drawing for a "+
+		"box of the model, say).", modelBoardHead, t.Scene.Frames[model], model, model)
+	if t.Request {
+		fmt.Fprintf(b, " Set `\"drawing\"` to `%s`, or leave the key out.", model)
+	}
+	b.WriteString("\n\n" + modelAssemblyRule + "\n")
 }
 
 // requestSection is the agent's request: a briefing with its ask, or, on a board it already briefed, one line.
