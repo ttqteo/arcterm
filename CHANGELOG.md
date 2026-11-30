@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A run's open issues stay in its own project: a lead with no initiative to file on now looks only at that project's
+  initiatives, so an issue no longer turns up in To review on another project's bugs-and-polish initiative.
 - On Windows, a new or resumed Claude agent installed with npm no longer closes a second after it opens: PowerShell's
   default script policy refused Claude's launcher, so the agent quit before showing anything.
 - arcterm's window no longer grows in memory the longer it stays open: it kept every answer it had asked the

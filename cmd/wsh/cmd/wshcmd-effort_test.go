@@ -45,7 +45,9 @@ func TestEffortListFlags(t *testing.T) {
 	f := effortListCmd.Flags()
 	// without --archived there is no way to learn an archived effort's oid, and `effort unarchive`
 	// needs one.
-	for _, want := range []string{"project", "archived", "json"} {
+	// --here is how a run's lead lists only its own project's efforts when it files open issues (jarvis
+	// OrchestrationRules)
+	for _, want := range []string{"project", "here", "archived", "json"} {
 		if f.Lookup(want) == nil {
 			t.Fatalf("missing --%s flag", want)
 		}
@@ -468,6 +470,25 @@ func TestTopicEffortsKeepsOnlyParents(t *testing.T) {
 	}
 	if want := "Chat|Council|Council memory: follow-ups"; strings.Join(titles, "|") != want {
 		t.Fatalf("topicEfforts = %q, want %q", strings.Join(titles, "|"), want)
+	}
+}
+
+// --here and --project both name the project to list; given both, which one wins would be a guess, so it fails
+// before any rpc
+func TestEffortListHereWithProjectFails(t *testing.T) {
+	f := effortListCmd.Flags()
+	t.Cleanup(func() {
+		f.Set("here", "false")
+		f.Set("project", "")
+	})
+	f.Set("here", "true")
+	f.Set("project", "arcterm")
+	if _, err := effortListProject(effortListCmd); err == nil || !strings.Contains(err.Error(), "pass one") {
+		t.Fatalf("effortListProject(--here --project) = %v, want the pass-one error", err)
+	}
+	f.Set("here", "false")
+	if got, err := effortListProject(effortListCmd); err != nil || got != "arcterm" {
+		t.Fatalf("effortListProject(--project arcterm) = %q, %v; want arcterm", got, err)
 	}
 }
 
