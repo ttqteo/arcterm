@@ -143,6 +143,7 @@ func readAgentRosterFacts(ctx context.Context) (*agentRosterFacts, error) {
 		return nil, fmt.Errorf("loading channels: %w", err)
 	}
 	facts := &agentRosterFacts{Runs: runs, Channels: chans}
+	var stopped []string
 	for _, tab := range tabs {
 		if len(tab.BlockIds) == 0 {
 			continue
@@ -160,14 +161,22 @@ func readAgentRosterFacts(ctx context.Context) (*agentRosterFacts, error) {
 			HasStream:    agentctl.Has(blockId),
 		}
 		if !tf.ShellRunning {
-			// a slept agent has no process, and the bare idle its exit published carries no cwd or transcript
-			// path: its block meta keeps what the row needs
-			if block, err := wstore.DBGet[*waveobj.Block](ctx, blockId); err == nil && block != nil {
-				applySleepMeta(&tf, block.Meta)
-			}
+			stopped = append(stopped, blockId)
+		}
+		facts.Tabs = append(facts.Tabs, tf)
+	}
+	// a slept agent has no process, and the bare idle its exit published carries no cwd or transcript path: its
+	// block meta keeps what the row needs. One shared read for all of them: a block is decoded only when it changed
+	var blocks map[string]*waveobj.Block
+	if len(stopped) > 0 {
+		blocks, _ = wstore.DBGetObjsShared[*waveobj.Block](ctx, stopped)
+	}
+	for i := range facts.Tabs {
+		tf := &facts.Tabs[i]
+		if block := blocks[tf.BlockId]; block != nil {
+			applySleepMeta(tf, block.Meta)
 		}
 		tf.ProjectPath = jarvis.MainCheckoutCached(tf.Status.Cwd)
-		facts.Tabs = append(facts.Tabs, tf)
 	}
 	return facts, nil
 }
