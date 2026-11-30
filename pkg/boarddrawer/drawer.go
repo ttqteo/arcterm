@@ -496,6 +496,11 @@ func (d *Drawer) answer(ctx context.Context, b Board, talk wshrpc.BoardTalk, tur
 	if err != nil {
 		return Answer{}, errors.New(wontOpenHead + err.Error())
 	}
+	// on a model board, a person's ask with no live drawing in view edits the model frame: the prompt and the checks both
+	// see it as the drawing in view. The turn saved on the talk keeps what was really in view, for Retry.
+	if _, live := scene.Frames[turn.DrawingId]; turn.Kind != KindRequest && scene.Model != "" && !live {
+		turn.DrawingId = scene.Model
+	}
 	agent := d.readAgent(ctx, b, talk.Agent)
 	ti := turnInput{
 		Scene: scene, SelectedIds: turn.SelectedIds, DrawingId: turn.DrawingId, On: turn.On, Question: turn.Question,
@@ -565,12 +570,18 @@ func (d *Drawer) answer(ctx context.Context, b Board, talk wshrpc.BoardTalk, tur
 
 // checkAnswer is a reply read as the turn's answer: parsed against the scene, and routed (a turn that must be drawn
 // may not come back as a question). Every error it returns is the reply's fault, so the drawer may be asked again.
+// A turn made with --model on a board with no model frame yet asks the board to mark the frame its drawing lands in.
 func checkAnswer(reply string, scene Scene, turn wshrpc.BoardTurn) (Answer, error) {
 	answer, err := ParseAnswer(reply, scene, turn.DrawingId, turn.Kind == KindRequest)
 	if err != nil {
 		return Answer{}, err
 	}
-	return routeAnswer(answer, mustDraw(turn))
+	answer, err = routeAnswer(answer, mustDraw(turn))
+	if err != nil {
+		return Answer{}, err
+	}
+	answer.Model = turn.Model && scene.Model == "" && answer.Move == "" && answer.Added+answer.Changed > 0
+	return answer, nil
 }
 
 // boardBriefing is what the board's first request told the drawer it is about, "" when the agent gave no context.
@@ -611,6 +622,7 @@ func (d *Drawer) deliver(ctx context.Context, b Board, turn wshrpc.BoardTurn, a 
 	// only an edit joins the frame it names (the one in view, or the one the agent's request picked): a new drawing
 	// gets a frame of its own. A move names the first drawing it moves, for the board to show.
 	delivered.DrawingId = a.DrawingId
+	delivered.Model = a.Model
 	if err = d.d.Deliver(delivered); err != nil {
 		return fmt.Errorf("the drawer's answer could not be delivered: %w", err)
 	}

@@ -136,17 +136,113 @@ func TestPromptDrawingInView(t *testing.T) {
 func TestPromptOneDrawingAtATime(t *testing.T) {
 	first := firstPrompt(firstInput{BoardName: "Board talk"}, turnInput{Scene: Scene{}, Question: "Draw it."})
 	for _, want := range []string{
-		"One drawing at a time", `"edit": true`, "At most 40 shapes in `add`", "at most 12 words", "An agent's request has no drawing in view", `"drawing"`, "To delete a whole drawing",
+		"One drawing at a time", `"edit": true`, "At most 200 entries across `add`, `update` and `remove`", "at most 12 words", "An agent's request has no drawing in view", `"drawing"`, "To delete a whole drawing",
 		"chart", // main's vocabulary stays
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"At most 200 entries", "The whole board is shared", "beside or under what is there", "[ABOUT]", "[TURN]", "elsewhere"} {
+	for _, gone := range []string{"At most 40 shapes", "The whole board is shared", "beside or under what is there", "[ABOUT]", "[TURN]", "elsewhere"} {
 		if strings.Contains(first, gone) {
 			t.Errorf("the prompt still says %q", gone)
 		}
+	}
+}
+
+// A model board's turn names the model frame (title and id), says every turn assembles into it as an edit, a separate
+// drawing only for a line that asks for one, and carries the assembly rule that lifts the caps. The drawing in view stays
+// named when it is another live frame.
+func TestPromptModelBoard(t *testing.T) {
+	scene := mustScene(t, modelSceneFile, nil)
+	common := []string{
+		modelBoardHead + `"Method" (id m1)`, "every turn assembles into it", `"edit": true`, `"frame":"m1"`,
+		"only for a line that asks for one", modelAssemblyRule, "no cap", "connect them to what is there", "`update`",
+	}
+	for _, id := range []string{"m1", "", "gonef", "a"} { // the model itself, nothing in view, a gone frame, a shape
+		p := turnPrompt(turnInput{Scene: scene, DrawingId: id, Question: "Add the cache."})
+		for _, want := range common {
+			if !strings.Contains(p, want) {
+				t.Errorf("drawing %q: the model board's turn lacks %q:\n%s", id, want, p)
+			}
+		}
+		for _, not := range []string{noDrawingLine, requestDrawingLine, drawingInViewHead, "a new question gets a new drawing"} {
+			if strings.Contains(p, not) {
+				t.Errorf("drawing %q: the model board's turn must not say %q:\n%s", id, not, p)
+			}
+		}
+	}
+
+	// another live drawing in view keeps its follow-ups: named as in view, with the model still named
+	detail := turnPrompt(turnInput{Scene: scene, DrawingId: "f2", Question: "Simpler."})
+	for _, want := range append([]string{drawingInViewHead + `"Detail" (id f2)`, `"frame":"f2"`}, common...) {
+		if !strings.Contains(detail, want) {
+			t.Errorf("a detail drawing in view: the turn lacks %q:\n%s", want, detail)
+		}
+	}
+	if strings.Contains(detail, noDrawingLine) || strings.Contains(detail, "a new question gets a new drawing") {
+		t.Errorf("a detail drawing in view on a model board must not send a new question to a new drawing:\n%s", detail)
+	}
+
+	// the agent's request names the model frame instead of requestDrawingLine, and may leave the drawing key out
+	req := turnPrompt(turnInput{Scene: scene, Request: true, Question: "Add the cache.", AgentTitle: agentName})
+	for _, want := range append([]string{agentRequestLine, "`\"drawing\"`"}, common...) {
+		if !strings.Contains(req, want) {
+			t.Errorf("a request on a model board lacks %q:\n%s", want, req)
+		}
+	}
+	for _, not := range []string{requestDrawingLine, drawingInViewHead, noDrawingLine} {
+		if strings.Contains(req, not) {
+			t.Errorf("a request on a model board must not say %q:\n%s", not, req)
+		}
+	}
+	// the session's first prompt is the rules and this turn: the model section sits in the turn
+	first := firstPrompt(firstInput{BoardName: "Method"}, turnInput{Scene: scene, Question: "Add the cache."})
+	if strings.Count(first, modelAssemblyRule) != 1 || !strings.Contains(first, `"model":true`) {
+		t.Errorf("the first prompt carries the assembly rule once, in the turn, and the board shows its model:\n%s", first)
+	}
+}
+
+// the assembly rule and the model frame are named only on a model board: an ordinary board's prompt, first or follow-up,
+// asks for one short drawing and has no word of a model
+func TestPromptOrdinaryBoardHasNoModelText(t *testing.T) {
+	for name, scene := range map[string]Scene{
+		"no frame": mustScene(t, sceneFile, nil), "drawings": mustScene(t, framedSceneFile, nil), "empty": {},
+	} {
+		for tname, in := range map[string]turnInput{
+			"an ask":     {Scene: scene, DrawingId: "f1", Question: "Simpler."},
+			"no drawing": {Scene: scene, Question: "Draw it."},
+			"a request":  {Scene: scene, Request: true, Question: "Draw it.", Context: "facts"},
+		} {
+			follow, first := turnPrompt(in), firstPrompt(firstInput{BoardName: "Board talk"}, in)
+			for _, p := range []string{follow, first} {
+				for _, not := range []string{modelBoardHead, modelAssemblyRule, "no cap", "model"} {
+					if strings.Contains(p, not) {
+						t.Errorf("%s, %s: an ordinary board's prompt must not say %q:\n%s", name, tname, not, p)
+					}
+				}
+			}
+		}
+	}
+	// the one with no drawing in view still says so, and a request still says how it picks a drawing
+	if p := turnPrompt(turnInput{Scene: mustScene(t, framedSceneFile, nil), Question: "q"}); !strings.Contains(p, noDrawingLine) {
+		t.Errorf("an ordinary board with nothing in view says so:\n%s", p)
+	}
+}
+
+// a locked shape is off limits on every board: the rules tell the drawer so, and the scene shows which shapes are locked
+func TestPromptLockedShapes(t *testing.T) {
+	for name, scene := range map[string]Scene{"ordinary": mustScene(t, sceneFile, nil), "model": mustScene(t, modelSceneFile, nil)} {
+		first := firstPrompt(firstInput{BoardName: "Board talk"}, turnInput{Scene: scene, Question: "Draw it."})
+		for _, want := range []string{`"locked":true`, "never update or remove it"} {
+			if !strings.Contains(first, want) {
+				t.Errorf("%s board: the rules lack %q", name, want)
+			}
+		}
+	}
+	if p := turnPrompt(turnInput{Scene: mustScene(t, modelSceneFile, nil), DrawingId: "m1", Question: "q"}); !strings.Contains(p, `"id":"keep","type":"ellipse"`) ||
+		!strings.Contains(p, `"locked":true`) {
+		t.Errorf("the turn shows the locked shape's line:\n%s", p)
 	}
 }
 

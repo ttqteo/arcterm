@@ -943,6 +943,132 @@ func TestRequestDrawsNewOrEditsTheDrawingItNames(t *testing.T) {
 	}
 }
 
+const modelEditAnswer = `{"title":"Method, with a cache","edit":true,"add":[{"type":"text","id":"n","x":0,"y":60,"text":"cache"}],"update":[{"id":"a","label":"c"}]}`
+
+// On a model board a person's ask with no live drawing in view edits the model frame: the prompt names it and the answer
+// is delivered as an edit of it. The turn keeps what was in view, for Retry.
+func TestAnswerOfAnAskWithNoDrawingInViewEditsTheModelFrame(t *testing.T) {
+	for _, inView := range []string{"", "gonef", "a"} { // nothing, a drawing deleted since, a shape
+		t.Run("in view "+inView, func(t *testing.T) {
+			f := newFake(reply(modelEditAnswer))
+			f.files["b1"] = modelSceneFile
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			if _, err := d.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Add the cache.", DrawingId: inView}); err != nil {
+				t.Fatal(err)
+			}
+			got := settled(t, f, d).Turns[0]
+			if got.State != StateAnswered || got.DrawingId != inView || got.Title != "Method, with a cache" {
+				t.Errorf("turn: %+v", got)
+			}
+			if len(f.delivered) != 1 || f.delivered[0].DrawingId != "m1" || f.delivered[0].Add == "" || f.delivered[0].Update == "" {
+				t.Errorf("an edit of the model frame must be delivered: %+v", f.delivered)
+			}
+			if calls := f.callList(); len(calls) != 1 || !strings.Contains(calls[0].Prompt, modelBoardHead+`"Method" (id m1)`) ||
+				strings.Contains(calls[0].Prompt, noDrawingLine) {
+				t.Errorf("the prompt must name the model frame and not say nothing is in view: %+v", calls)
+			}
+		})
+	}
+}
+
+// the drawing in view, when it is a live frame, still wins on a model board: a detail drawing keeps its follow-ups, and an
+// edit of the model's shapes from there is out of scope
+func TestAnswerOfAnAskKeepsALiveDrawingInViewOnAModelBoard(t *testing.T) {
+	f := newFake(reply(`{"title":"Detail, plainer","edit":true,"update":[{"id":"d","x":520}]}`))
+	f.files["b1"] = modelSceneFile
+	d := New(f.deps())
+	f.landsAnswers(d, board)
+	if _, err := d.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Simpler.", DrawingId: "f2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(t, f, d).Turns[0]; got.State != StateAnswered || len(f.delivered) != 1 || f.delivered[0].DrawingId != "f2" {
+		t.Errorf("an edit of the detail drawing in view: %+v, delivered %+v", got, f.delivered)
+	}
+	if p := f.callList()[0].Prompt; !strings.Contains(p, drawingInViewHead+`"Detail" (id f2)`) {
+		t.Errorf("the prompt must name the drawing in view:\n%s", p)
+	}
+
+	g := newFake(reply(modelEditAnswer))
+	g.files["b1"] = modelSceneFile
+	e := New(g.deps())
+	if _, err := e.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Add the cache.", DrawingId: "f2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(t, g, e).Turns[0]; got.State != StateFailed || !strings.Contains(got.Reason, "outside the drawing it edits") || g.deliveredCount() != 0 {
+		t.Errorf("an edit of the model's shapes with the detail drawing in view is out of scope: %+v", got)
+	}
+}
+
+// the agent's request on a model board is told the model frame, and its edit may leave the drawing key out; a new drawing
+// is still allowed
+func TestAnswerOfARequestEditsTheModelFrameWithoutNamingIt(t *testing.T) {
+	for name, c := range map[string]struct{ answer, drawingId string }{
+		"an edit with no drawing key": {modelEditAnswer, "m1"},
+		"an edit of the detail":       {`{"title":"Detail, plainer","edit":true,"drawing":"f2","update":[{"id":"d","x":520}]}`, "f2"},
+		"a new drawing":               {drawAnswer, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(reply(c.answer))
+			f.files["b1"] = modelSceneFile
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			if _, err := d.Ask(board, requests("Add the cache.", "facts")); err != nil {
+				t.Fatal(err)
+			}
+			got := settled(t, f, d).Turns[0]
+			if got.State != StateAnswered || len(f.delivered) != 1 || f.delivered[0].DrawingId != c.drawingId {
+				t.Errorf("want drawing %q: %+v, delivered %+v", c.drawingId, got, f.delivered)
+			}
+			if p := f.callList()[0].Prompt; !strings.Contains(p, modelBoardHead+`"Method" (id m1)`) || strings.Contains(p, requestDrawingLine) {
+				t.Errorf("a request on a model board is told the model frame, not requestDrawingLine:\n%s", p)
+			}
+		})
+	}
+}
+
+// --model marks the frame an answer lands in only on a board with no model frame yet, and only when the answer draws:
+// a move or a delete has no frame to mark
+func TestAnswerMarksTheModelFrameOnlyOnABoardWithNone(t *testing.T) {
+	const (
+		editF1 = `{"title":"Cache path, more","edit":true,"drawing":"f1","add":[{"type":"text","id":"n","x":0,"y":60,"text":"hot"}]}`
+		moveF1 = `{"title":"in a column","move":[{"drawing":"f1","x":0,"y":0},{"drawing":"f2","x":0,"y":400}]}`
+		dropF1 = `{"title":"Cache path, gone","edit":true,"drawing":"f1","remove":["f1"]}`
+	)
+	cases := []struct {
+		name, file, answer string
+		model, want        bool
+	}{
+		{"a new drawing", framedSceneFile, drawAnswer, true, true},
+		{"on an empty board", emptyBoard, drawAnswer, true, true},
+		{"an edit of a drawing", framedSceneFile, editF1, true, true},
+		{"no --model", framedSceneFile, drawAnswer, false, false},
+		{"a model frame already there", modelSceneFile, drawAnswer, true, false},
+		{"a model frame already there, an edit", modelSceneFile, modelEditAnswer, true, false},
+		{"a move", framedSceneFile, moveF1, true, false},
+		{"a delete", framedSceneFile, dropF1, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(reply(c.answer))
+			f.files["b1"] = c.file
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			in := requests("Draw the store.", "facts")
+			in.Model = c.model
+			if _, err := d.Ask(board, in); err != nil {
+				t.Fatal(err)
+			}
+			if got := settled(t, f, d).Turns[0]; got.State != StateAnswered || len(f.delivered) != 1 {
+				t.Fatalf("the turn must be delivered: %+v, delivered %+v", got, f.delivered)
+			}
+			if got := f.delivered[0].Model; got != c.want {
+				t.Errorf("BoardAnswer.Model: got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // a line the drawer flags, or one it answers with nothing at all, goes to the agent: a question is never dropped
 func TestForwardQuestionOnAsk(t *testing.T) {
 	for name, answer := range map[string]string{

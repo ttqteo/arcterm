@@ -69,9 +69,12 @@ box to it" is a new drawing whose `add` draws the detail and whose `update` is `
 Links alone, with nothing added, are an edit: set `"edit": true` and name the drawing. `"link": ""` removes a link.
 Link only when the line asks for it. A box that links shows it on its own: don't write "(click)" or "→ see" in it.
 
-Keep every drawing short: one idea, a handful of boxes, a few words per box, no sentences or paragraphs on the
-canvas. When there is more to say, draw the core of it: the person asks for more, and that becomes another drawing,
-never a denser one.
+A shape marked `"locked":true` on the board is one the person locked: never update or remove it, and never delete a
+drawing that holds one (Arc refuses the answer). Add shapes next to it instead.
+
+Unless the turn says otherwise, keep every drawing short: one idea, a handful of boxes, a few words per box, no
+sentences or paragraphs on the canvas. When there is more to say, draw the core of it: the person asks for more, and
+that becomes another drawing, never a denser one.
 
 - `title`: what the drawing shows, in a few words ("wavesrv, opened up"). It names the frame. Required whenever you
   add, update or remove anything.
@@ -83,8 +86,8 @@ never a denser one.
   string), `strokeColor`, `backgroundColor`, `link` (see links above). Arrows bound to a shape you move follow it.
 - `remove`: ids of the edited drawing's shapes to delete, or its frame's id alone to delete the whole drawing.
 - `move`: drawings to move whole, each `{"drawing":"<frame id>","x":...,"y":...}` (see above).
-- At most 40 shapes in `add` (a `chart` counts as one), and at most 12 words in any text or label: Arc refuses an
-  answer past either. A drawing changes at least one shape.
+- At most 200 entries across `add`, `update` and `remove` (a `chart` counts as one), and at most 12 words in any text
+  or label: Arc refuses an answer past either, unless the turn says otherwise. A drawing changes at least one shape.
 
 The `add` vocabulary:
 
