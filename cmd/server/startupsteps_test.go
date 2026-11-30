@@ -40,6 +40,18 @@ func TestStartupStepsAllShort(t *testing.T) {
 	}
 }
 
+func TestStartupStepsFormatUnderAnotherHead(t *testing.T) {
+	ms := time.Millisecond
+	s := newStartupSteps(fakeClock(214*ms, 138*ms, 3*ms))
+	for _, name := range []string{"cleanupdebt", "interruptedruns", "watchdog"} {
+		s.mark(name)
+	}
+	want := "run recovery: 355 ms, beside the startup; cleanupdebt=214 interruptedruns=138 (1 shorter steps, 3 ms)"
+	if got := s.format("run recovery: %d ms, beside the startup"); got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
 func TestStartupStepsNoMarks(t *testing.T) {
 	s := newStartupSteps(fakeClock())
 	if got, want := s.line(), "startup: 0 ms from main to listening"; got != want {

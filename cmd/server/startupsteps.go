@@ -38,6 +38,11 @@ func (s *startupSteps) mark(name string) {
 // line is the "startup:" log line: the time from main to the last mark, then the steps at or over the floor in the
 // order they ran, then how much the shorter steps add up to.
 func (s *startupSteps) line() string {
+	return s.format("startup: %d ms from main to listening")
+}
+
+// format is line under another head, whose %d is the ms from the start to the last mark.
+func (s *startupSteps) format(head string) string {
 	var named []string
 	var short time.Duration
 	var nshort int
@@ -49,7 +54,7 @@ func (s *startupSteps) line() string {
 		}
 		named = append(named, fmt.Sprintf("%s=%d", st.name, st.d.Milliseconds()))
 	}
-	out := fmt.Sprintf("startup: %d ms from main to listening", s.last.Sub(s.start).Milliseconds())
+	out := fmt.Sprintf(head, s.last.Sub(s.start).Milliseconds())
 	if len(named) > 0 {
 		out += "; " + strings.Join(named, " ")
 	}
