@@ -21,6 +21,7 @@ import { CodeBlock } from "./codeblock";
 import {
     JUDGE_LANG,
     PAIR_LANG,
+    itemBadge,
     itemLabel,
     judgeCounts,
     judgeRowsOf,
@@ -33,8 +34,10 @@ import {
     parsePairItems,
     waitingCount,
     waitingLabel,
+    type ItemBadge,
     type JudgeRow,
     type PairBlockItem,
+    type PairKind,
     type PairRow,
     type PlacedPair,
 } from "./pairblocks";
@@ -159,19 +162,40 @@ function Chevron({ open, size }: { open: boolean; size: number }) {
     );
 }
 
-// a row's number column and its text, with the note under the text
-function NumberedRow({ row, textClass }: { row: PairRow; textClass: string }) {
+const BADGE_TONE: Record<ItemBadge["tone"], string> = {
+    ask: "bg-askingbg text-asking",
+    open: "bg-surface-selected text-secondary",
+    agreed: "bg-surface-selected text-success",
+    judge: "bg-surface-selected text-primary",
+};
+
+// an item's badge (`Ask 27`, `Open 3`, `Agreed 4`), set in the text's first line so the text wraps under it
+function ItemBadgeTag({ label, section }: { label: string; section: PairKind }) {
+    const badge = itemBadge(label, section);
     return (
-        <div data-chat-pair-item={row.label || "new"} className="grid grid-cols-[34px_minmax(0,1fr)] gap-x-[4px]">
-            <span className="pt-px text-[12px] tabular-nums text-muted">{row.label}</span>
-            <div className="flex min-w-0 flex-col gap-[2px]">
-                <span className={cn("text-[13.5px] leading-[1.45] [overflow-wrap:anywhere]", textClass)}>
-                    {row.text}
-                </span>
-                {row.note !== "" ? (
-                    <span className="text-[12px] leading-[1.4] text-muted [overflow-wrap:anywhere]">{row.note}</span>
-                ) : null}
-            </div>
+        <span
+            data-chat-pair-badge={badge.tone}
+            className={cn(
+                "mr-[7px] inline-block whitespace-nowrap rounded-[5px] px-[6px] align-[1px] text-[11px] font-medium leading-[18px] tabular-nums",
+                BADGE_TONE[badge.tone]
+            )}
+        >
+            {badge.text}
+        </span>
+    );
+}
+
+// a row's badge and its text, with the note under the text
+function NumberedRow({ row, section, textClass }: { row: PairRow; section: PairKind; textClass: string }) {
+    return (
+        <div data-chat-pair-item={row.label || "new"} className="flex min-w-0 flex-col gap-[2px]">
+            <span className={cn("text-[13.5px] leading-[1.45] [overflow-wrap:anywhere]", textClass)}>
+                <ItemBadgeTag label={row.label} section={section} />
+                {row.text}
+            </span>
+            {row.note !== "" ? (
+                <span className="text-[12px] leading-[1.4] text-muted [overflow-wrap:anywhere]">{row.note}</span>
+            ) : null}
         </div>
     );
 }
@@ -239,7 +263,7 @@ function PairListCard({
                         <Section id="open" label="Still open">
                             {card.open.map((row) => (
                                 <div key={row.key} className="px-[12px]">
-                                    <NumberedRow row={row} textClass="text-secondary" />
+                                    <NumberedRow row={row} section="open" textClass="text-secondary" />
                                 </div>
                             ))}
                         </Section>
@@ -272,10 +296,10 @@ function AskBox({
             data-chat-pair-answered={answered ? "" : undefined}
             className="flex flex-col gap-[8px] rounded-[10px] border border-edge-mid bg-surface px-[12px] py-[10px]"
         >
-            <NumberedRow row={row} textClass="text-ink-hi" />
+            <NumberedRow row={row} section="asks" textClass="text-ink-hi" />
             {pairId != null ? (
                 // the chips row and the answer share one cell and crossfade, as tall as each other, so the box never resizes
-                <div className="grid pl-[38px]">
+                <div className="grid">
                     <AnimatePresence initial={false}>
                         {answered ? (
                             <motion.div
@@ -352,7 +376,7 @@ function AgreedFold({ rows, newly }: { rows: PairRow[]; newly: string[] }) {
                     <motion.div key="agreed" {...reveal} className="overflow-hidden">
                         <div className="flex flex-col gap-[10px] px-[12px] pb-[2px] pt-[8px]">
                             {rows.map((row) => (
-                                <NumberedRow key={row.key} row={row} textClass="text-ink-hi" />
+                                <NumberedRow key={row.key} row={row} section="agreed" textClass="text-ink-hi" />
                             ))}
                         </div>
                     </motion.div>
@@ -387,11 +411,9 @@ function OlderPairList({ items }: { items: PairBlockItem[] }) {
                     <motion.div key="lines" {...reveal} className="overflow-hidden">
                         <div className="flex flex-col gap-[5px] px-[14px] pb-[2px] pt-[10px] text-[12.5px] leading-[1.45] text-muted">
                             {items.map((item, i) => (
-                                <div key={i} className="grid grid-cols-[34px_minmax(0,1fr)] gap-x-[4px]">
-                                    <span className="tabular-nums text-ink-faint">
-                                        {itemLabel(item.kind, item.num)}
-                                    </span>
-                                    <span className="[overflow-wrap:anywhere]">{item.text}</span>
+                                <div key={i} className="[overflow-wrap:anywhere]">
+                                    <ItemBadgeTag label={itemLabel(item.kind, item.num)} section={item.kind} />
+                                    {item.text}
                                 </div>
                             ))}
                         </div>

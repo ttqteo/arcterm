@@ -62,6 +62,8 @@ and a picture given to a line that is not big.
 - The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
   and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
 - Chat takes files dropped anywhere on the conversation, not only on the message box: they attach to the box as before.
+- A Pair list card in Chat names each item with a badge (Ask 27, Open 3, Agreed 4, Reopened 2, New) in place of the
+  bare codes A27, O3, D4.
 
 ### Fixed
 
