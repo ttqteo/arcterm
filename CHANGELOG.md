@@ -85,6 +85,7 @@ and a picture given to a line that is not big.
   searching for it, and a Rescan button looks for folders again without closing the dialog.
 - The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
   and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
+- Chat takes files dropped anywhere on the conversation, not only on the message box: they attach to the box as before.
 
 ### Fixed
 
