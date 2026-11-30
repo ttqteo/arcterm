@@ -15,6 +15,7 @@ const STOP_WORDS: Record<string, string> = {
     "token-cap": "token cap reached",
     "no-new-points": "no new points",
     "judges-gone": "judges gone",
+    paused: "paused by you",
 };
 
 /** Why a pair is where it is: the reason it stopped when it has one (a pair that stopped and was ended after keeps it),

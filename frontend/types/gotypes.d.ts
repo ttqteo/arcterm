@@ -2819,6 +2819,12 @@ declare global {
         resting?: PairResting[];
     };
 
+    // wshrpc.CommandPairPauseData
+    type CommandPairPauseData = {
+        pairid: string;
+        paused?: boolean;
+    };
+
     // wshrpc.CommandPairRunNowData
     type CommandPairRunNowData = {
         pairid: string;
@@ -2835,11 +2841,6 @@ declare global {
         item?: number;
     };
 
-    // wshrpc.CommandPairSkipNextData
-    type CommandPairSkipNextData = {
-        workertab: string;
-    };
-
     // wshrpc.CommandPairStartData
     type CommandPairStartData = {
         workertab: string;
@@ -2850,6 +2851,11 @@ declare global {
         briefed: boolean;
         launched?: boolean;
         from?: string;
+    };
+
+    // wshrpc.CommandPairWorkerMessageData
+    type CommandPairWorkerMessageData = {
+        workertab: string;
     };
 
     // wshrpc.CommandPauseRunData

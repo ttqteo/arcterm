@@ -10,6 +10,8 @@
 // The line is drawn like the choice judge's (chatjudgeline.tsx): a hairline rule, muted 12.5px text, no box, a spinner while
 // the judge reads and the seconds ticking. Under a live round it ends in Open pair (the header's Pair button: the pair's
 // conversation, through togglePairOf); an ended round's whole line is one button that opens the pair's page in Library.
+// Folded (the chevron at the line's start, judgefold.ts), the round draws a card in the line's place: its head, the Decided
+// items it settled and "Show N turns" ([data-chat-pair-fold-card], its button [data-chat-pair-mark-fold=folded]).
 // Motion: the line opens under its message on the spring and fades in (`arrive`: it lands under a message already drawn),
 // and a state change cross-fades its text on the micro ease, the line riding the spring if its height changes (CardSlot).
 // The leaving state is popped out of flow (AnimatePresence popLayout), which only works on a state that hands the `ref` it
@@ -24,14 +26,21 @@ import { pageHidden } from "@/app/element/pagehidden";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
-import { ArrowUpRight, ChevronRight, Loader2 } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, Loader2 } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useState, type Ref } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { CardSlot, FOCUS_RING } from "./chatbrainstormparts";
 import { toggleRoundFold } from "./judgefoldstore";
-import { agentPairIds, markWords, type PairBar, type PairMarkLine } from "./pairmark";
+import {
+    agentPairIds,
+    foldCardWords,
+    markWords,
+    type FoldCardWords,
+    type PairBar,
+    type PairMarkLine,
+} from "./pairmark";
 import { togglePairOf } from "./pairopen";
 import { ensurePair, loadPairHistory, pairHistoryAtom, pairViewAtom, usePairs } from "./pairstore";
 
@@ -123,7 +132,7 @@ export function ChatPairMarkLine({
     bar?: PairBar;
     /** how many rows folding the round would hide (judgefold.ts roundFolds); 0, the line offers no fold */
     foldable?: number;
-    /** the person folded the round: its rows are out of sight, and the line says how many */
+    /** the person folded the round: its rows are out of sight, and its card (FoldedRoundCard) stands in for the line */
     folded?: boolean;
 }) {
     const reduce = useReducedMotion();
@@ -142,8 +151,20 @@ export function ChatPairMarkLine({
         return () => clearInterval(t);
     }, [reading]);
     const shut = folded && foldable > 0;
-    const words = markWords(line, vi, now, shut ? foldable : 0);
+    const words = markWords(line, vi, now);
     const fold = foldable > 0 ? { folded: shut, toggle: () => toggleRoundFold(line.pairId) } : null;
+    // a folded round draws its card: who judges and what the round settled, read from the pair's view
+    const view = useAtomValue(pairViewAtom(line.pairId));
+    const card = shut
+        ? foldCardWords(
+              line,
+              vi,
+              now,
+              foldable,
+              (view?.judges ?? []).map((j) => j.name),
+              view?.decided
+          )
+        : null;
     // the text cross-fades when the round's state changes and when it folds or opens
     const swap = `${line.state}:${shut ? "folded" : "open"}`;
     const closed = { opacity: 0, height: 0, marginTop: -gap };
@@ -177,10 +198,19 @@ export function ChatPairMarkLine({
                     className="text-[12.5px] leading-[1.5] text-muted"
                 >
                     <CardSlot swap={swap}>
-                        {/* the rule: its colour does not move, its size is the slot's spring */}
-                        <div className="border-t border-edge-mid pt-[6px]">
-                            <div className="relative">
-                                <AnimatePresence mode="popLayout" initial={false}>
+                        <div className="relative">
+                            <AnimatePresence mode="popLayout" initial={false}>
+                                {card != null && fold != null ? (
+                                    <FoldedRoundCard
+                                        key={swap}
+                                        line={line}
+                                        words={card}
+                                        unfold={fold.toggle}
+                                        model={model}
+                                        agentId={agentId}
+                                        reduce={!!reduce}
+                                    />
+                                ) : (
                                     <MarkRow
                                         key={swap}
                                         line={line}
@@ -190,8 +220,8 @@ export function ChatPairMarkLine({
                                         agentId={agentId}
                                         reduce={!!reduce}
                                     />
-                                </AnimatePresence>
-                            </div>
+                                )}
+                            </AnimatePresence>
                         </div>
                     </CardSlot>
                 </div>
@@ -228,11 +258,15 @@ function MarkRow({
         </span>
     );
     return (
+        // the rule above the row fades with it: the old and the new state's rule lie on one another while they cross
         <motion.div
             ref={ref}
             {...rowFade(reduce)}
             aria-hidden={present ? undefined : true}
-            className={cn("flex items-start gap-2", !present && "pointer-events-none")}
+            className={cn(
+                "flex items-start gap-2 border-t border-edge-mid pt-[6px]",
+                !present && "pointer-events-none"
+            )}
         >
             {fold != null ? (
                 // folds the round: the rows its bar covers go out of sight (judgefold.ts), the line stays
@@ -313,6 +347,127 @@ function MarkRow({
                     ) : null}
                 </>
             )}
+        </motion.div>
+    );
+}
+
+/** A folded round, in place of its line and its turns: a card that heads the round (who judges, since when, how many turns
+ *  are folded, the counts), lists what it settled (still open first, then the newest agreed: foldCardWords) and ends in
+ *  the button that shows the turns again. Under a live round the head ends in Open pair; an ended round's head has the
+ *  arrow that opens its page in Library. It cross-fades with the line as MarkRow does, so it takes MarkRow's `ref` too. */
+function FoldedRoundCard({
+    line,
+    words,
+    unfold,
+    model,
+    agentId,
+    reduce,
+    ref,
+}: {
+    line: PairMarkLine;
+    words: FoldCardWords;
+    unfold: () => void;
+    model: AgentsViewModel;
+    agentId: string;
+    reduce: boolean;
+    ref?: Ref<HTMLDivElement>;
+}) {
+    const present = useIsPresent();
+    const ended = line.state === "ended";
+    return (
+        <motion.div
+            ref={ref}
+            {...rowFade(reduce)}
+            data-chat-pair-fold-card=""
+            aria-hidden={present ? undefined : true}
+            className={cn(
+                "flex flex-col overflow-hidden rounded-[10px] border border-edge-mid bg-surface",
+                !present && "pointer-events-none"
+            )}
+        >
+            <div className="flex items-start gap-2 px-3 pt-[8px] pb-[6px] text-secondary">
+                {line.state === "reading" ? (
+                    <Loader2
+                        data-chat-pair-mark-spinner=""
+                        size={13}
+                        strokeWidth={1.8}
+                        aria-hidden
+                        className="mt-[3px] flex-none animate-spin motion-reduce:animate-none"
+                    />
+                ) : null}
+                <span data-chat-pair-mark-text="" className="min-w-0 flex-1 tabular-nums [overflow-wrap:anywhere]">
+                    {words.head}
+                </span>
+                {ended ? (
+                    <button
+                        type="button"
+                        data-chat-pair-mark-open="library"
+                        aria-label="Open this judge round in Library"
+                        title="Open this judge round in Library"
+                        onClick={() => fireAndForget(() => openTarget(model, { kind: "pair", pairId: line.pairId }))}
+                        className={cn(
+                            "mt-[2px] flex size-[16px] flex-none cursor-pointer items-center justify-center rounded-[3px] border-0 bg-transparent p-0 text-ink-faint hover:text-primary",
+                            FOCUS_RING,
+                            "focus-visible:ring-inset"
+                        )}
+                    >
+                        <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+                    </button>
+                ) : words.action !== "" ? (
+                    <button
+                        type="button"
+                        data-chat-pair-mark-open="pair"
+                        title="Open the conversation with the judge"
+                        onClick={() => togglePairOf(model, agentId, line.pairId)}
+                        className={cn(
+                            "flex-none cursor-pointer whitespace-nowrap rounded-[3px] border-0 bg-transparent p-0 text-accent hover:text-accenthover",
+                            FOCUS_RING,
+                            "focus-visible:ring-inset"
+                        )}
+                    >
+                        {words.action}
+                    </button>
+                ) : null}
+            </div>
+            {words.items.length > 0 ? (
+                <ul className="m-0 flex list-none flex-col gap-[3px] py-0 pr-3 pb-[8px] pl-[30px] text-muted">
+                    {words.items.map((item, i) => (
+                        <li key={i} data-chat-pair-fold-item={item.kind} className="flex min-w-0 items-start gap-2">
+                            {item.kind === "agreed" ? (
+                                <Check
+                                    size={12}
+                                    strokeWidth={2.2}
+                                    aria-label="agreed"
+                                    className="mt-[3px] flex-none text-success"
+                                />
+                            ) : (
+                                <Circle
+                                    size={10}
+                                    strokeWidth={2.2}
+                                    aria-label="open"
+                                    className="mt-[4px] flex-none text-warning"
+                                />
+                            )}
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{item.text}</span>
+                        </li>
+                    ))}
+                    {words.more !== "" ? <li className="pl-5 text-ink-faint">{words.more}</li> : null}
+                </ul>
+            ) : null}
+            <button
+                type="button"
+                data-chat-pair-mark-fold="folded"
+                aria-expanded={false}
+                onClick={unfold}
+                className={cn(
+                    "flex cursor-pointer items-center gap-[6px] border-0 border-t border-solid border-edge-mid bg-transparent px-3 py-[6px] text-left text-muted hover:bg-surface-hover hover:text-secondary",
+                    FOCUS_RING,
+                    "focus-visible:ring-inset"
+                )}
+            >
+                <ChevronDown size={12} strokeWidth={2} aria-hidden className="flex-none" />
+                <span>{words.show}</span>
+            </button>
         </motion.div>
     );
 }

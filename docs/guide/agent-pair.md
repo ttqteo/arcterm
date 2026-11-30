@@ -114,13 +114,16 @@ trạng thái của bên kia, và nút **Unpair**.
 - Lệnh nặng bị giữ hiện thành một dòng nét đứt trong tin của working agent, kèm **Run now** (xem [Giữ lệnh nặng](#giữ-lệnh-nặng-và-run-now)).
 
 Khi pair đang chuyển tin, **mọi lượt** của working agent đều chuyển sang judge, kể cả lượt bạn bắt đầu ngay trong Chat
-của agent. Muốn một tin không bị chấm thì bấm **⚖ (Skip judge)** cạnh nút gửi trong ô soạn của working agent (chỉ có khi
-pair đang chuyển tin): nút chuyển thành "Skip judge", và câu trả lời của agent cho tin bạn gửi kế tiếp không đến judge.
-Pair vẫn chạy, trong cuộc trò chuyện của pair có dòng "Not judged: you kept the reply from HH:MM from the judge", và câu
-trả lời sau đó lại được chấm như thường. Nút tự tắt khi tin đã gửi; lệnh `!` và `/` không dùng nó. Câu trả lời agent đang
-viết dở lúc tin của bạn tới (ví dụ câu trả lời cho judge) vẫn đến judge. Khi pair đã dừng thì không còn vậy: một lượt mới của working agent mà không trả lời tin nào của pair sẽ kết
-thúc vòng (xem [Một vòng kết thúc thế nào](#một-vòng-kết-thúc-thế-nào)). Muốn làm việc với agent mà không có judge ngay
-giữa chừng thì **Unpair**.
+của agent. Cạnh nút gửi trong ô soạn của working agent có nút **⚖ ⏸ / ▶** cho cả pair:
+
+- Pair đang chuyển tin: nút là ⚖ ⏸ mờ. Bấm thì **judge dừng**: pair thành `stopped` với dòng "Paused: you paused the
+  judge", judge không đọc thêm câu trả lời nào, và lệnh nặng không còn bị giữ. Judge đang đọc dở thì vẫn trả lời vào pair.
+- Pair đang dừng (vì bất cứ lý do gì trừ judges gone): nút thành **▶ Resume judge** trên nền accent nhạt. Bấm thì pair
+  chuyển tin lại ngay, kể cả khi không còn gì trong hàng đợi, và câu trả lời kế tiếp của agent đến judge.
+- Pair đang dừng mà bạn **gửi tin luôn** (không bấm ▶) thì vòng **kết thúc ngay lúc tin tới agent**, không đợi agent trả
+  lời xong (xem [Một vòng kết thúc thế nào](#một-vòng-kết-thúc-thế-nào)). Lệnh `!` và `/` không kết thúc vòng.
+
+Muốn làm việc với agent mà không có judge từ đây về sau thì **Unpair**.
 
 ## Tab Decided
 
@@ -265,8 +268,10 @@ agent, không phải khi bạn bấm gì ở pair.
 
 **Khi pair đang dừng** (no new points, both agree, token cap hay judges gone), xét **lượt mới của working agent**:
 
-- Lượt đó **không trả lời tin nào của pair** (một tin bạn gõ trong Chat hay terminal của agent, `wsh agents send`,
-  Sidecar, đều tính) thì **vòng kết thúc**. Pair thành `ended` và sang Library với dòng "Round ended: you went back to the
+- Một tin bạn gửi từ **Chat của agent** kết thúc vòng ngay lúc nó tới agent, trước cả khi agent trả lời; lượt agent
+  trả lời tin đó vì thế nằm ngoài vòng (thanh của vòng không phủ nó, và gập vòng không giấu nó).
+- Lượt đó **không trả lời tin nào của pair** (một tin bạn gõ trong terminal của agent, `wsh agents send`, Sidecar, đều
+  tính) thì **vòng kết thúc** khi lượt ấy xong. Pair thành `ended` và sang Library với dòng "Round ended: you went back to the
   working agent". Lượt đó không được ghi vào cuộc trò chuyện của pair và không xếp hàng cho judge; judge không được gọi
   nữa. Lệnh nặng đang bị giữ được gỡ như khi Unpair: working agent nhận một dòng nêu tên lệnh và nói nó chạy được ngay.
 - Lượt đó là **câu trả lời cho một tin mà judge đã gửi trước khi pair dừng** (ví dụ phần sửa judge vừa gửi, working agent

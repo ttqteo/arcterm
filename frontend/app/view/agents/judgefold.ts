@@ -5,7 +5,8 @@
 //   - a relayed reply card (chatpairrelay.tsx ReplyCard: the judge's in the working agent's Chat, the working agent's in a
 //     judge's) folds to its head and one line of its text. The newest card of the conversation is open, every older one
 //     folded, until the person opens or folds one;
-//   - a whole judge round folds under its ⚖ line (chatpairmark.tsx): the rows its bar covers go, and the line says how many.
+//   - a whole judge round folds under its ⚖ line (chatpairmark.tsx): the rows its bar covers go, and a card that sums the
+//     round up (who judges, how many turns, what it settled) stands in for the line.
 // These are the pure rules; the person's choices are judgefoldstore.ts's.
 
 import type { ChatItem } from "./chatmodel";

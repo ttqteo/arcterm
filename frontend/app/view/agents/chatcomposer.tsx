@@ -55,6 +55,8 @@ import {
     GitCommitHorizontal,
     Hammer,
     Moon,
+    Pause,
+    Play,
     Scale,
     Search,
     Terminal,
@@ -90,8 +92,7 @@ import {
     useSwitchLineHeld,
 } from "./chatinitiativestore";
 import { insertAt, registerChatBox, registerChatInsert } from "./chatinsert";
-import { offersJudgeSkip } from "./chatjudgeskip";
-import { setJudgeSkip, takeJudgeSkip, useJudgeSkip } from "./chatjudgeskipstore";
+import { judgePauseOf, sendEndsRound } from "./chatjudgepause";
 import { answersInChat, localCommand, type LocalRoute } from "./chatlocal";
 import { clearLocalCards } from "./chatlocalstore";
 import { noteLostBash } from "./chatlostbashstore";
@@ -365,14 +366,28 @@ function ComposerBox({
         });
     // `!` first: Claude Code runs the text as a bash command, so the box says so as its own box does (chatmodel.ts)
     const bash = bashMode(text);
-    // Skip judge: offered while the agent's pair relays; a switch left on when the pair stops turns off
-    const judgeSkipOffered = offersJudgeSkip(usePairOf(agent.id));
-    const judgeSkip = useJudgeSkip(agent.id) && judgeSkipOffered;
-    useEffect(() => {
-        if (!judgeSkipOffered) {
-            setJudgeSkip(agent.id, false);
+    // the judge's ⏸ / ▶: pause the agent's pair while it relays, resume it once stopped (chatjudgepause.ts). The press
+    // waits for the pair's answer and takes no second press meanwhile; the pair's update redraws the button
+    const pairOfAgent = usePairOf(agent.id);
+    const judgePause = judgePauseOf(pairOfAgent);
+    const [judgePauseBusy, setJudgePauseBusy] = useState(false);
+    const toggleJudgePause = () => {
+        if (judgePause == null || judgePauseBusy) {
+            return;
         }
-    }, [judgeSkipOffered, agent.id]);
+        setJudgePauseBusy(true);
+        const pausing = !judgePause.paused;
+        RpcApi.PairPauseCommand(TabRpcClient, { pairid: judgePause.pairId, paused: pausing })
+            .catch((e) =>
+                // a refusal changes nothing on screen, so it says why
+                pushToast({
+                    title: pausing ? "Couldn't pause the judge" : "Couldn't resume the judge",
+                    message: e instanceof Error ? e.message : String(e),
+                    level: "error",
+                })
+            )
+            .finally(() => setJudgePauseBusy(false));
+    };
     const block = useAtomValue(
         agent.blockId ? WOS.getWaveObjectAtom<Block>(WOS.makeORef("block", agent.blockId)) : NO_BLOCK
     );
@@ -633,16 +648,25 @@ function ComposerBox({
         const agentId = agent.id;
         // a send that failed on its way to Claude Code (useAgentSend put the text back and toasted): its Queued bubble
         // goes, and what rode along comes back, unless the text waits in Claude Code's box (only the Enter failed)
-        // Skip judge rides this message when it is on and the message is a plain one: the switch turns off now, and
-        // the pair is told as the message reaches the agent (chatjudgeskipstore.ts)
-        const tellSkip = judgeSkipOffered ? takeJudgeSkip(agentId, sent, bash) : null;
+        // a plain message to the working agent of a stopped pair ends the round as it reaches the agent, not when the
+        // agent's reply comes (chatjudgepause.ts): its turn is then never drawn inside the round
+        let endRound: (() => void) | null = null;
+        if (sendEndsRound(pairOfAgent, sent, bash)) {
+            let told = false;
+            endRound = () => {
+                if (told) {
+                    return;
+                }
+                told = true;
+                RpcApi.PairWorkerMessageCommand(TabRpcClient, { workertab: agentId }).catch((e) =>
+                    console.warn("pair: end the round:", e)
+                );
+            };
+        }
         const onFailed = (f: SendFailure) => {
             dropPending(agentId, sent);
             if (!f.restore) {
                 return;
-            }
-            if (tellSkip != null) {
-                setJudgeSkip(agentId, true);
             }
             if (lines.length > 0) {
                 putBackResultLines(agentId, lines);
@@ -657,7 +681,7 @@ function ComposerBox({
         let pendingId: string | null = null;
         let deliveredEarly = false;
         const onDelivered = () => {
-            tellSkip?.();
+            endRound?.();
             if (pendingId != null) {
                 deliveredPending(agentId, pendingId);
             } else {
@@ -670,12 +694,9 @@ function ComposerBox({
         }
         if (!taken) {
             putBackSleepRuns(agent.id, runs);
-            if (tellSkip != null) {
-                setJudgeSkip(agent.id, true);
-            }
         } else if (asleep) {
             // an agent asleep writes nothing before the message wakes it, so the pair can be told now
-            tellSkip?.();
+            endRound?.();
         }
         if (taken) {
             // a picked board rides this one message only
@@ -1467,44 +1488,46 @@ function ComposerBox({
                                 {/* bash mode, as Claude Desktop marks its shell: a pill naming the shell beside Send. The
                                 `!` before the command stays (Backspace at its start leaves bash mode); the pill's title says
                                 where the command runs and how to take the ghost */}
-                                {/* Skip judge: while the agent's pair relays, a switch that sends the next message with the
-                                judge off (chatjudgeskip.ts). Off it is a quiet ⚖; on it widens to its words, on the accent's
-                                soft tint, until a message takes it */}
+                                {/* the judge's ⏸ / ▶ (chatjudgepause.ts): while the agent's pair relays, a quiet ⚖ with a
+                                pause mark that pauses the judge; once the pair is stopped, "Resume judge" on the accent's soft
+                                tint, since a message sent then ends the round */}
                                 <AnimatePresence initial={false}>
-                                    {judgeSkipOffered && !bash ? (
-                                        <Fold key="judge-skip">
+                                    {judgePause != null && !bash ? (
+                                        <Fold key="judge-pause">
                                             <button
                                                 type="button"
-                                                data-chat-judge-skip={judgeSkip ? "on" : "off"}
-                                                aria-pressed={judgeSkip}
-                                                aria-label="Skip judge for this message"
+                                                data-chat-judge-pause={judgePause.paused ? "paused" : "relaying"}
+                                                aria-label={judgePause.paused ? "Resume the judge" : "Pause the judge"}
+                                                aria-disabled={judgePauseBusy || undefined}
                                                 title={
-                                                    judgeSkip
-                                                        ? "The judge won't read the reply to this message. Press to judge it after all."
-                                                        : "Skip judge: the agent's reply to this message is not sent to the judge"
+                                                    judgePause.paused
+                                                        ? "The judge is paused: a message now ends the round. Press to let the judge read the agent's next reply."
+                                                        : "Pause the judge: it stops reading the agent's replies until you resume it"
                                                 }
-                                                onClick={() => setJudgeSkip(agent.id, !judgeSkip)}
+                                                onClick={toggleJudgePause}
                                                 style={turnTransition}
                                                 className={cn(
-                                                    "flex h-[28px] flex-none cursor-pointer items-center gap-[5px] rounded-full border-0 px-[7px] text-[11.5px] font-medium whitespace-nowrap transition-[background-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
-                                                    judgeSkip
+                                                    "flex h-[28px] flex-none cursor-pointer items-center gap-[5px] rounded-full border-0 px-[7px] text-[11.5px] font-medium whitespace-nowrap transition-[background-color,color,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
+                                                    judgePause.paused
                                                         ? "bg-accent/10 text-accent-soft hover:bg-accent/[0.18]"
-                                                        : "bg-transparent text-muted hover:bg-surface-hover hover:text-secondary"
+                                                        : "bg-transparent text-muted hover:bg-surface-hover hover:text-secondary",
+                                                    judgePauseBusy && "cursor-default opacity-60"
                                                 )}
                                             >
-                                                <span className="relative flex">
-                                                    <Scale size={14} strokeWidth={1.8} aria-hidden />
-                                                    {/* the slash that says the judge is off */}
-                                                    <span
-                                                        aria-hidden
-                                                        style={turnTransition}
-                                                        className={cn(
-                                                            "absolute left-1/2 top-1/2 h-[1.5px] w-[17px] -translate-x-1/2 -translate-y-1/2 -rotate-45 rounded-full bg-current transition-opacity motion-reduce:transition-none",
-                                                            judgeSkip ? "opacity-100" : "opacity-0"
-                                                        )}
-                                                    />
-                                                </span>
-                                                {judgeSkip ? <span>Skip judge</span> : null}
+                                                <Scale size={14} strokeWidth={1.8} aria-hidden />
+                                                {judgePause.paused ? (
+                                                    <Play size={11} strokeWidth={2.2} aria-hidden />
+                                                ) : (
+                                                    <Pause size={11} strokeWidth={2.2} aria-hidden />
+                                                )}
+                                                {/* the words fold in and out with the pause, so the pill widens on the spring */}
+                                                <AnimatePresence initial={false}>
+                                                    {judgePause.paused ? (
+                                                        <Fold key="resume-words">
+                                                            <span>Resume judge</span>
+                                                        </Fold>
+                                                    ) : null}
+                                                </AnimatePresence>
                                             </button>
                                         </Fold>
                                     ) : null}
