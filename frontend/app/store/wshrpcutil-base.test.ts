@@ -174,4 +174,17 @@ describe("WshClient.wshRpcCall without a timeout", () => {
         expect(router.sent[0].timeout).toBeUndefined();
         expect(client.openRpcs.size).toBe(0);
     });
+
+    // nobody pulls the generator again after the answer, so the cleanup cannot wait for its finally:
+    // the cockpit held ~4800 answered calls (and their payloads) after eight hours
+    it("lets go of an answered call: no open rpc entry, no pending timer, no cancel on the wire", async () => {
+        const { WshClient } = await import("./wshclient");
+        const client = new WshClient("tab:me");
+        const call = client.wshRpcCall("x", {}, undefined);
+        client.recvRpcMessage({ resid: router.sent[0].reqid, data: { rows: [1, 2, 3] } });
+        expect(await call).toStrictEqual({ rows: [1, 2, 3] });
+        expect(client.openRpcs.size).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(router.sent.some((m) => m.cancel === true)).toBe(false);
+    });
 });
