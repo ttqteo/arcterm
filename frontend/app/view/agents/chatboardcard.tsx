@@ -3,13 +3,17 @@
 //
 // The card a turn ends in when the agent drew on a board with `wsh board draw` (docs/superpowers/specs/2026-11-19-kael-
 // boards-design.md): the board's name, how many shapes it holds (`drawing…` after them while the drawer answers the
-// agent's last request), and Open, which splits the agent's cell with the board. The board never opens by itself. One card
-// per board per turn (chatboard.ts boardsDrawn); what the card says is chatboard.ts's boardCardView, read from the board
+// agent's last request), Undo (while the board's latest drawn turn can be taken back: it takes that whole turn back, on
+// the open canvas or in the file), and Open, which splits the agent's cell with the board. The board never opens by
+// itself. One card per board per turn (chatboard.ts boardsDrawn); what the card says is chatboard.ts's boardCardView, read from the board
 // stores (view/boards/boardstore.ts). A board the list does not hold draws nothing: there is nothing to open. The chip of
 // a question forwarded from a board is here too: it is the same board, said over your own message.
 
-import { cn } from "@/util/util";
-import { ArrowUpRight, Shapes } from "lucide-react";
+import { microFade } from "@/app/element/motiontokens";
+import { cn, fireAndForget } from "@/util/util";
+import { ArrowUpRight, Shapes, Undo2 } from "lucide-react";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { undoBoardTurn } from "../boards/boardapplier";
 import type { BoardForward } from "../boards/boardforwardmarker";
 import { openBoard } from "../boards/boardsplitstore";
 import { findBoardByName, useBoardList, useBoardTalk } from "../boards/boardstore";
@@ -38,15 +42,40 @@ function BoardCard({ info, agent, model }: { info: BoardInfo; agent: AgentVM; mo
                 {view.drawing ? <StateDot state="working" /> : null}
                 {view.facts}
             </span>
-            <button
-                type="button"
-                data-chat-board-open
-                onClick={() => openBoard(model, agent.id, view.project, view.boardId)}
-                className={cn(SMALL_BTN, FOCUS_RING, "ml-auto font-semibold text-primary")}
-            >
-                Open
-                <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
-            </button>
+            <span className="ml-auto flex flex-none items-center gap-[6px]">
+                {/* the board's latest drawn turn takes back whole; the button leaves once it did, or once the drawer is on
+                    the next one */}
+                <MotionConfig reducedMotion="user">
+                    <AnimatePresence initial={false}>
+                        {view.undoable ? (
+                            <motion.button
+                                key="undo"
+                                type="button"
+                                data-chat-board-undo
+                                variants={microFade}
+                                initial="initial"
+                                animate="animate"
+                                exit="exit"
+                                title="Take back the board's last drawn turn: what it added goes, what it changed or removed returns"
+                                onClick={() => fireAndForget(() => undoBoardTurn(view.project, view.boardId))}
+                                className={cn(SMALL_BTN, FOCUS_RING)}
+                            >
+                                <Undo2 size={12} strokeWidth={2} aria-hidden />
+                                Undo
+                            </motion.button>
+                        ) : null}
+                    </AnimatePresence>
+                </MotionConfig>
+                <button
+                    type="button"
+                    data-chat-board-open
+                    onClick={() => openBoard(model, agent.id, view.project, view.boardId)}
+                    className={cn(SMALL_BTN, FOCUS_RING, "font-semibold text-primary")}
+                >
+                    Open
+                    <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
+                </button>
+            </span>
         </div>
     );
 }

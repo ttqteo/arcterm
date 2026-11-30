@@ -113,6 +113,7 @@ import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
+import boardsModelScenarios from "./scenarios-boards-model.mjs";
 import boardsSplitScenarios from "./scenarios-boards-split.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
 import codeFixesSessionScenarios from "./scenarios-code-fixes-session.mjs";
@@ -77575,6 +77576,7 @@ export const SCENARIOS = [
     ...gitAccountsScenarios(CR_KIT),
     ...chatJudgeScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
+    ...boardsModelScenarios(CR_KIT),
     ...boardsChatScenarios(CR_KIT),
     ...chatBoardRefScenarios(CR_KIT),
     ...boardsLibraryScenarios(CR_KIT),

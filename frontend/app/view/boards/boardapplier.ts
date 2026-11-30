@@ -4,10 +4,12 @@
 // Lands the drawer's answers. The drawer's answer is element skeletons, and only Excalidraw turns those into
 // elements, so wavesrv leaves each answer in the board's inbox and publishes board:update; this lands it, on the open
 // canvas when the board shows (one undo step), else in the file under the rev it read, and acks it with the shape ids
-// it added or changed. An answer that cannot land is acked with the error, which fails its turn: nothing changed.
-// One answer per board is in flight at a time, oldest first.
+// it added or changed and what it did to the scene (the turn's undo, which wavesrv keeps). An answer that cannot land
+// is acked with the error, which fails its turn: nothing changed. One answer per board is in flight at a time, oldest
+// first.
 //
-// It also toasts a drawn turn the agent asked for (`wsh board draw`), unless the Agent surface shows that agent.
+// It also toasts a drawn turn the agent asked for (`wsh board draw`), unless the Agent surface shows that agent, and
+// takes a drawn turn back (undoBoardTurn): on the open canvas as one step, else in the file under the rev it read.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -19,8 +21,16 @@ import type { Atom } from "jotai";
 import type { SurfaceKey } from "../agents/agents";
 import { BoardFileError, parseBoardFile, serializeBoard } from "./boardmodel";
 import { openBoard, type BoardOpenModel } from "./boardsplitstore";
-import { boardListAtom, boardTalkAtom, liveBoardApply, loadBoardConvert, onLiveBoardRegistered } from "./boardstore";
-import { KIND_REQUEST, agentAlive } from "./boardtalkmodel";
+import {
+    boardListAtom,
+    boardTalkAtom,
+    liveBoard,
+    loadBoardConvert,
+    onLiveBoardRegistered,
+    type LiveLanding,
+} from "./boardstore";
+import { KIND_REQUEST, agentAlive, plural } from "./boardtalkmodel";
+import { undoTurn, type TurnUndo } from "./boardundo";
 
 const SAVE_TRIES = 3;
 const ACK_TRIES = 3;
@@ -33,7 +43,7 @@ function errorText(e: unknown): string {
 }
 
 // read, land, save under the rev read; a save that lost to another writer re-reads and lands again
-async function saveToFile(answer: BoardAnswer): Promise<string[]> {
+async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
     const ref = { project: answer.project, boardid: answer.boardid };
     // loaded on the first answer: the shell mounts this at boot, and Excalidraw's runtime is ~2 MB
     const { landAnswer } = await loadBoardConvert();
@@ -42,17 +52,80 @@ async function saveToFile(answer: BoardAnswer): Promise<string[]> {
         if (read?.info?.loaderror) {
             throw new BoardFileError(`the board's file won't open: ${read.info.loaderror}`);
         }
-        const { scene, shapeIds } = landAnswer(parseBoardFile(read.data), answer, Date.now());
+        const { scene, shapeIds, undo } = landAnswer(parseBoardFile(read.data), answer, Date.now());
         const saved = await RpcApi.BoardSaveCommand(TabRpcClient, {
             ...ref,
             data: serializeBoard(scene),
             baserev: read.rev,
         });
         if (!saved?.conflict) {
-            return shapeIds;
+            return { shapeIds, undo };
         }
     }
     throw new Error(`the board changed under ${SAVE_TRIES} saves in a row`);
+}
+
+// read, take the turn back, save under the rev read; a save that lost to another writer re-reads and undoes again. The
+// shapes the turn added are deleted and serializeBoard drops deleted ones, so the file holds what was there before.
+// Returns how many shapes were left as they were, because they were edited since.
+async function undoInFile(project: string, boardId: string, undo: TurnUndo): Promise<number> {
+    const ref = { project, boardid: boardId };
+    for (let i = 0; i < SAVE_TRIES; i++) {
+        const read = await RpcApi.BoardReadCommand(TabRpcClient, ref);
+        if (read?.info?.loaderror) {
+            throw new BoardFileError(`the board's file won't open: ${read.info.loaderror}`);
+        }
+        const scene = parseBoardFile(read.data);
+        const { elements, kept } = undoTurn(scene.elements, undo, Date.now());
+        const saved = await RpcApi.BoardSaveCommand(TabRpcClient, {
+            ...ref,
+            data: serializeBoard({ ...scene, elements }),
+            baserev: read.rev,
+        });
+        if (!saved?.conflict) {
+            return kept;
+        }
+    }
+    throw new Error(`the board changed under ${SAVE_TRIES} saves in a row`);
+}
+
+// the boards an Undo is running on: a second press on one waits for the first, which would take the same turn back twice
+const undoing = new Set<string>();
+
+/** Takes the board's latest drawn turn back, from the snapshot wavesrv kept with its ack (BoardTalk.undo): on the open
+ *  canvas as one step, else in the board's file. Then tells wavesrv, which drops the snapshot and marks the turn undone.
+ *  Says what happened in a toast, and never throws: a failure toasts and leaves the snapshot, so Undo can be pressed again. */
+export async function undoBoardTurn(project: string, boardId: string): Promise<void> {
+    if (undoing.has(boardId)) {
+        return;
+    }
+    undoing.add(boardId);
+    try {
+        // read now, not from the talk the view holds: the snapshot is what a landing last stored
+        const talk = await RpcApi.BoardTalkCommand(TabRpcClient, { project, boardid: boardId });
+        const snapshot = talk?.undo;
+        if (snapshot == null) {
+            throw new Error("this board has no turn to undo");
+        }
+        const undo = JSON.parse(snapshot.data) as TurnUndo;
+        const open = liveBoard(boardId);
+        const kept = open != null ? await open.undo(undo) : await undoInFile(project, boardId, undo);
+        await RpcApi.BoardUndoDoneCommand(TabRpcClient, { project, boardid: boardId, turnid: snapshot.turnid });
+        pushToast({
+            title: kept > 0 ? `Undid the turn; kept ${plural(kept, "shape")} you edited` : "Undid the turn",
+            message:
+                kept > 0
+                    ? "The shapes you edited since stay as they are; the rest of the turn is taken back"
+                    : "What it added is gone, and what it changed or removed is back",
+            level: "info",
+            check: true,
+        });
+    } catch (e) {
+        console.warn("boards: undoing a turn failed", boardId, e);
+        pushToast({ title: "Couldn't undo the turn", message: errorText(e), level: "error" });
+    } finally {
+        undoing.delete(boardId);
+    }
 }
 
 // the board's list entry, cached or read; undefined when the list can't be read
@@ -108,7 +181,8 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
 
     // Answers that are on their board whose ack did not get through. wavesrv holds the board busy until every answer
     // is acked, so the next read of the inbox acks these again without landing them a second time.
-    const landed = new Map<string, string[]>();
+    // with the undo it sent: an answer already on the board has no second landing to compute it from
+    const landed = new Map<string, { shapeIds: string[]; undo: string | undefined }>();
 
     // true once the turn has its outcome told to wavesrv: the answer is on the board, or the turn is failed
     async function land(answer: BoardAnswer): Promise<boolean> {
@@ -123,11 +197,15 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
         };
         const already = landed.get(answer.id);
         if (already != null) {
-            ack.shapeids = already;
+            ack.shapeids = already.shapeIds;
+            ack.undo = already.undo;
         } else {
             try {
-                const live = liveBoardApply(answer.boardid);
-                ack.shapeids = live != null ? await live(answer) : await saveToFile(answer);
+                const live = liveBoard(answer.boardid);
+                const landing = live != null ? await live.apply(answer) : await saveToFile(answer);
+                ack.shapeids = landing.shapeIds;
+                // opaque text to wavesrv, which keeps it for Undo; only this module reads it back
+                ack.undo = JSON.stringify(landing.undo);
             } catch (e) {
                 console.warn("boards: an answer could not land; failing its turn", answer.boardid, answer.id, e);
                 ack.error = errorText(e);
@@ -146,7 +224,7 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
             }
         }
         if (ack.error == null) {
-            landed.set(answer.id, ack.shapeids ?? []);
+            landed.set(answer.id, { shapeIds: ack.shapeids ?? [], undo: ack.undo });
         }
         return false;
     }

@@ -9,6 +9,7 @@
 //   putBoard      one fixture board: its info, its talk (agent and turns) and its drawing, at rev rev-0
 //   putTurns      replace a board's turns (the talk the page reads) and tell the page
 //   putAnswer     leave an answer in a board's inbox, as wavesrv does for a drawer's reply
+//   putUndo       set the snapshot a board's Undo takes its latest drawn turn back from (the ack stub sets it on its own)
 //   feedBoardUpdate  publish a board:update event to the page's handlers
 //   boardCalls    the recorded calls of one command, in order
 //   boardFile     a board's fixture file as the page holds it: its rev and its parsed elements
@@ -17,7 +18,9 @@
 //
 // The stubs behave as wavesrv does where a scenario needs it: BoardAnswerAckCommand marks the turn answered (or failed,
 // with the error) and publishes talk and list updates; BoardAskStopCommand stops the answering turn and
-// BoardAskRetryCommand runs a turn again (the status line's Stop and Retry). BoardSaveCommand is rev-guarded. The
+// BoardAskRetryCommand runs a turn again (the status line's Stop and Retry). BoardSaveCommand is rev-guarded. The ack also
+// keeps the undo it carries on the talk (`talk.undo`, replacing the one before, as Drawer.Answered does), and
+// BoardUndoDoneCommand drops it and stamps the turn `undonets`, refusing a turn that is not the snapshot's. The
 // commands the old ask box and turn rows called (ask, reroute) are not stubbed: nothing in the page calls them any more.
 
 import { agentPage } from "./agent-page-fixtures.mjs";
@@ -33,6 +36,7 @@ export const BOARD_COMMANDS = [
     "BoardAnswerAckCommand",
     "BoardTakeOverCommand",
     "BoardDeleteCommand",
+    "BoardUndoDoneCommand",
 ];
 
 const q = JSON.stringify;
@@ -122,11 +126,29 @@ export const installBoardStubs = (h) =>
             const turn = turnById(d.boardid, d.turnid);
             if (turn != null) {
                 if (d.error) {
+                    // a failed landing changed nothing: the snapshot of the turn before stays valid
                     Object.assign(turn, { state: "failed", reason: d.error, answeredts: Date.now() });
                 } else {
+                    const was = turn.state === "answered";
                     Object.assign(turn, { state: "answered", shapeids: d.shapeids ?? [], added: (d.shapeids ?? []).length, answeredts: Date.now() });
+                    // the first ack of a turn replaces the snapshot (no undo in it clears it); a repeated ack never does
+                    if (!was) {
+                        const talk = fx.talks[d.boardid];
+                        if (d.undo) talk.undo = { turnid: d.turnid, data: d.undo };
+                        else delete talk.undo;
+                    }
                 }
             }
+            await talkChanged(d.boardid, turn);
+        };
+        // the snapshot goes once used, and the turn is stamped undone; a turn that is not the snapshot's is refused
+        RpcApi.BoardUndoDoneCommand = async (_c, d) => {
+            record("BoardUndoDoneCommand", d);
+            const talk = fx.talks[d.boardid];
+            if (talk?.undo?.turnid !== d.turnid) throw new Error("only the latest drawn turn can be undone");
+            delete talk.undo;
+            const turn = turnById(d.boardid, d.turnid);
+            if (turn != null) turn.undonets = Date.now();
             await talkChanged(d.boardid, turn);
         };
         RpcApi.BoardAskStopCommand = async (_c, d) => {
@@ -270,6 +292,16 @@ export const putTurns = (h, boardId, turns) =>
         const b = fx.boards[${q(boardId)}];
         await feed({ project: b.project, boardid: ${q(boardId)}, what: "talk" });
         await feed({ project: b.project, boardid: ${q(boardId)}, what: "list" });
+        return true;`
+    );
+
+// the snapshot Undo takes the board's latest drawn turn back from: `undo` is a TurnUndo (boardundo.ts), kept as text
+export const putUndo = (h, boardId, turnId, undo) =>
+    page(
+        h,
+        `fx.talks[${q(boardId)}].undo = { turnid: ${q(turnId)}, data: JSON.stringify(${q(undo)}) };
+        const b = fx.boards[${q(boardId)}];
+        await feed({ project: b.project, boardid: ${q(boardId)}, what: "talk" });
         return true;`
     );
 

@@ -615,6 +615,209 @@ describe("applyAnswer moves", () => {
     });
 });
 
+describe("applyAnswer: the model frame", () => {
+    function modelBoard(): BoardScene {
+        return emptyScene([
+            rect("a", 0, 0, 200, 80, { frameId: "d1" }),
+            frameEl("d1", -40, -40, 280, 160, 1, "First"),
+            rect("b", 1000, 0, 100, 40, { frameId: "d2" }),
+            base("d2", "frame", 960, -40, 180, 120, { name: "Second", customData: { arcDrawing: 2, main: true } }),
+        ]);
+    }
+
+    it("marks the frame a new drawing lands in when the answer says model, keeping its number", () => {
+        const { scene: next, drawingId } = applyAnswer(
+            emptyScene(),
+            answer({ add: "[]", title: "Harness", model: true }),
+            [rect("n", 0, 0, 100, 40)],
+            NOW
+        );
+        expect(byId(next, drawingId).customData).toEqual({ arcDrawing: 1, main: true });
+    });
+
+    it("marks the frame an edit lands in, and unmarks the one that had the mark", () => {
+        const { scene: next, drawingId } = applyAnswer(
+            modelBoard(),
+            edit({ model: true }),
+            [rect("n", 0, 100, 100, 40)],
+            NOW
+        );
+        expect(drawingId).toBe("d1");
+        expect(byId(next, "d1").customData).toEqual({ arcDrawing: 1, main: true });
+        expect(byId(next, "d2").customData).toEqual({ arcDrawing: 2 });
+        expect(framesOf(next).filter((f) => f.customData?.main === true)).toHaveLength(1);
+    });
+
+    it("marks a new drawing and unmarks the old model: a board has one", () => {
+        const { scene: next, drawingId } = applyAnswer(
+            modelBoard(),
+            answer({ add: "[]", title: "Third", model: true }),
+            [rect("n", 0, 0, 100, 40)],
+            NOW
+        );
+        expect(drawingId).not.toMatch(/^d[12]$/);
+        expect(byId(next, drawingId).customData).toMatchObject({ arcDrawing: 3, main: true });
+        expect(byId(next, "d2").customData).toEqual({ arcDrawing: 2 });
+    });
+
+    it("marks nothing when the answer does not say model, and leaves the mark it finds", () => {
+        const scene = modelBoard();
+        const { scene: next } = applyAnswer(scene, edit({ add: "[]" }), [rect("n", 0, 100, 100, 40)], NOW);
+        expect(byId(next, "d1").customData).toEqual({ arcDrawing: 1 });
+        expect(byId(next, "d2")).toBe(scene.elements[3]);
+        expect(byId(next, "d2").customData).toEqual({ arcDrawing: 2, main: true });
+    });
+
+    it("keeps the mark on the frame it is on when the answer says model again", () => {
+        const { scene: next } = applyAnswer(
+            modelBoard(),
+            answer({ drawingid: "d2", model: true }),
+            [rect("n", 1000, 100, 100, 40)],
+            NOW
+        );
+        expect(byId(next, "d2").customData).toEqual({ arcDrawing: 2, main: true });
+        expect(byId(next, "d1").customData).toEqual({ arcDrawing: 1 });
+    });
+});
+
+describe("applyAnswer: the neighbours of a growing frame", () => {
+    // d1 holds a; d2 starts 360 right of d1's left edge, d3 just past d2, d4 far below
+    function neighbours(): BoardScene {
+        return emptyScene([
+            rect("a", 0, 0, 200, 80, { frameId: "d1" }),
+            frameEl("d1", -40, -40, 280, 160, 1, "Model"),
+            ...labelled("b", 400, 0, "api").map((el) => ({ ...el, frameId: "d2" }) as ExcalidrawElement),
+            frameEl("d2", 360, -40, 280, 160, 2, "API"),
+            rect("c", 700, 0, 100, 40, { frameId: "d3" }),
+            frameEl("d3", 660, -40, 180, 120, 3, "DB"),
+            rect("below", 0, 900, 100, 40, { frameId: "d4" }),
+            frameEl("d4", -40, 860, 180, 120, 4, "Below"),
+        ]);
+    }
+
+    it("moves a drawing the grown frame covers to 120 past it, whole, and the one it then covers after it", () => {
+        const scene = neighbours();
+        // d1 grows to x -40..540; d2 (360..640) is covered, d3 (660..840) is not, until d2 moves to 660..940
+        const { scene: next } = applyAnswer(scene, edit({ add: "[]" }), [rect("wide", 300, 0, 200, 40)], NOW);
+        expect(byId(next, "d1")).toMatchObject({ x: -40, width: 580 });
+        expect(byId(next, "d2")).toMatchObject({ x: 660, y: -40, width: 280, height: 160 });
+        // its shapes and bound text by as much (300), so the drawing looks as it did
+        expect(byId(next, "b")).toMatchObject({ x: 700, y: 0, frameId: "d2" });
+        expect(byId(next, "b-label")).toMatchObject({ x: 760, y: 30, frameId: "d2" });
+        // d3 now overlaps d2 and goes 120 past it: 940 + 120 = 1060, by 400
+        expect(byId(next, "d3")).toMatchObject({ x: 1060 });
+        expect(byId(next, "c")).toMatchObject({ x: 1100 });
+        // a drawing the growth never reached stays the same object
+        expect(byId(next, "d4")).toBe(scene.elements[scene.elements.length - 1]);
+        expect(byId(next, "below")).toBe(scene.elements[scene.elements.length - 2]);
+        // no two drawings overlap in the end
+        const fs = framesOf(next);
+        for (const f of fs) {
+            for (const g of fs) {
+                if (f.id !== g.id) {
+                    const apart =
+                        f.x >= g.x + g.width || g.x >= f.x + f.width || f.y >= g.y + g.height || g.y >= f.y + f.height;
+                    expect(apart).toBe(true);
+                }
+            }
+        }
+    });
+
+    it("bumps what it moves, and leaves the ids the answer reports alone", () => {
+        const {
+            scene: next,
+            shapeIds,
+            drawingId,
+        } = applyAnswer(neighbours(), edit({ add: "[]" }), [rect("wide", 300, 0, 200, 40)], NOW);
+        expect(byId(next, "d2").version).toBe(2);
+        expect(byId(next, "b").version).toBe(2);
+        expect(shapeIds).toEqual(["wide"]);
+        expect(drawingId).toBe("d1");
+    });
+
+    it("moves nothing when the grown frame covers no other drawing, even one closer than 120", () => {
+        const scene = neighbours();
+        // d1 grows to x -40..340; d2 starts at 360: 20 apart, not covered
+        const { scene: next } = applyAnswer(scene, edit({ add: "[]" }), [rect("wide", 200, 0, 100, 40)], NOW);
+        expect(byId(next, "d1")).toMatchObject({ x: -40, width: 380 });
+        for (const id of ["d2", "b", "b-label", "d3", "c", "d4"]) {
+            expect(byId(next, id)).toBe(byId(scene, id));
+        }
+    });
+
+    it("does not move a drawing that a new drawing lands beside, nor one a move answer leaves", () => {
+        const scene = neighbours();
+        const landed = applyAnswer(scene, answer({ add: "[]", title: "New" }), [rect("n", 0, 0, 100, 40)], NOW);
+        for (const id of ["d1", "d2", "d3", "d4"]) {
+            expect(byId(landed.scene, id)).toBe(byId(scene, id));
+        }
+        const move = JSON.stringify([{ drawing: "d4", x: 0, y: 0 }]);
+        const moved = applyAnswer(scene, answer({ move }), [], NOW);
+        expect(byId(moved.scene, "d2")).toBe(byId(scene, "d2"));
+    });
+});
+
+describe("applyAnswer: the turn's undo", () => {
+    function twoDrawings(): BoardScene {
+        return emptyScene([
+            rect("a", 0, 0, 200, 80, { frameId: "d1" }),
+            frameEl("d1", -40, -40, 280, 160, 1, "First"),
+            rect("c", 1000, 0, 100, 40, { frameId: "d2" }),
+            frameEl("d2", 960, -40, 180, 120, 2, "Second"),
+        ]);
+    }
+
+    it("lists an edit's adds with their landed versions and its changes as they were", () => {
+        const scene = twoDrawings();
+        const update = JSON.stringify([{ id: "a", x: 20 }]);
+        const { scene: next, undo } = applyAnswer(scene, edit({ update }), [rect("n", 0, 200, 100, 40)], NOW);
+        expect(undo.added).toEqual([{ id: "n", version: byId(next, "n").version }]);
+        expect(undo.changed.map((c) => c.before.id)).toEqual(["a", "d1"]);
+        expect(undo.changed.map((c) => c.before)).toEqual([scene.elements[0], scene.elements[1]]);
+        expect(undo.changed.map((c) => c.version)).toEqual([byId(next, "a").version, byId(next, "d1").version]);
+    });
+
+    it("lists the neighbours it pushed aside as changed", () => {
+        const scene = twoDrawings();
+        const { undo } = applyAnswer(scene, edit({ add: "[]" }), [rect("wide", 600, 0, 600, 40)], NOW);
+        expect(undo.changed.map((c) => c.before.id).sort()).toEqual(["c", "d1", "d2"]);
+    });
+
+    it("lists a new drawing's frame and shapes as added, and changes nothing else", () => {
+        const scene = twoDrawings();
+        const {
+            scene: next,
+            drawingId,
+            undo,
+        } = applyAnswer(scene, answer({ add: "[]", title: "Third", model: true }), [rect("n", 0, 0, 100, 40)], NOW);
+        expect(undo.added.map((a) => a.id).sort()).toEqual([drawingId, "n"].sort());
+        expect(undo.added.find((a) => a.id === drawingId)?.version).toBe(byId(next, drawingId).version);
+        expect(undo.changed).toEqual([]);
+    });
+
+    it("lists the frame that lost the model mark as changed", () => {
+        const marked = twoDrawings();
+        (marked.elements as ExcalidrawElement[])[3] = {
+            ...marked.elements[3],
+            customData: { arcDrawing: 2, main: true },
+        } as ExcalidrawElement;
+        const { undo } = applyAnswer(marked, edit({ model: true }), [rect("n", 0, 200, 100, 40)], NOW);
+        expect(undo.changed.map((c) => c.before.id)).toContain("d2");
+        expect(undo.changed.find((c) => c.before.id === "d2")?.before.customData).toEqual({
+            arcDrawing: 2,
+            main: true,
+        });
+    });
+
+    it("comes with a move answer too: the drawings it moved, and what they hold", () => {
+        const scene = twoDrawings();
+        const move = JSON.stringify([{ drawing: "d2", x: 0, y: 600 }]);
+        const { undo } = applyAnswer(scene, answer({ move }), [], NOW);
+        expect(undo.added).toEqual([]);
+        expect(undo.changed.map((c) => c.before.id).sort()).toEqual(["c", "d2"]);
+    });
+});
+
 describe("shapeCount", () => {
     it("skips bound text and deleted elements", () => {
         const els = [

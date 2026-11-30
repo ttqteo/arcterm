@@ -7,6 +7,7 @@ const rpc = vi.hoisted(() => ({
     BoardSaveCommand: vi.fn(),
     BoardListCommand: vi.fn(),
     BoardTalkCommand: vi.fn(),
+    BoardUndoDoneCommand: vi.fn(),
 }));
 const pushToast = vi.hoisted(() => vi.fn());
 const openBoard = vi.hoisted(() => vi.fn());
@@ -51,9 +52,10 @@ import { globalStore } from "@/app/store/jotaiStore";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { atom, type PrimitiveAtom } from "jotai";
 import type { SurfaceKey } from "../agents/agents";
-import { startBoardApplier, type BoardApplierModel } from "./boardapplier";
+import { startBoardApplier, undoBoardTurn, type BoardApplierModel } from "./boardapplier";
 import { parseBoardFile, type BoardScene } from "./boardmodel";
-import { boardListAtom, boardTalkAtom, registerLiveBoard } from "./boardstore";
+import { boardListAtom, boardTalkAtom, registerLiveBoard, type LiveBoard } from "./boardstore";
+import type { TurnUndo } from "./boardundo";
 
 const BOARD = "0a1b2c3d";
 const OTHER_BOARD = "9f8e7d6c";
@@ -109,6 +111,9 @@ function emit(data: BoardUpdateData): void {
 
 const tick = () => new Promise((r) => setTimeout(r, 15));
 
+// an open canvas as the registry holds it: an apply, and an undo that keeps nothing unless a test says
+const live = (apply: LiveBoard["apply"], undo: LiveBoard["undo"] = async () => 0): LiveBoard => ({ apply, undo });
+
 let stop: () => void = () => {};
 
 beforeEach(() => {
@@ -119,6 +124,7 @@ beforeEach(() => {
     rpc.BoardReadCommand.mockResolvedValue(readRtn("rev-1"));
     rpc.BoardSaveCommand.mockResolvedValue({ rev: "rev-2" });
     rpc.BoardTalkCommand.mockResolvedValue({ project: "arcterm", boardid: BOARD, turns: [] });
+    rpc.BoardUndoDoneCommand.mockResolvedValue(undefined);
     globalStore.set(boardTalkAtom(BOARD), null);
     globalStore.set(boardListAtom("arcterm"), null);
     globalStore.set(boardListAtom(""), null);
@@ -147,13 +153,19 @@ describe("landing answers", () => {
         expect(frame).toMatchObject({ name: "Request flow", customData: { arcDrawing: 1 } });
         expect(saved.map((el) => el.id)).toEqual(["a-1-r", frame?.id]);
         expect(saved[0].frameId).toBe(frame?.id);
-        expect(rpc.BoardAnswerAckCommand.mock.calls[0][1]).toEqual({
+        const ack = rpc.BoardAnswerAckCommand.mock.calls[0][1];
+        expect(ack).toEqual({
             project: "arcterm",
             boardid: BOARD,
             answerid: "a-1",
             turnid: "t-1",
             shapeids: ["a-1-r"],
+            undo: expect.any(String),
         });
+        // what the landing did, as boardundo.ts's diff: the shape and the frame it came in, both added
+        const undo = JSON.parse(ack.undo) as TurnUndo;
+        expect(undo.added.map((a) => a.id).sort()).toEqual(["a-1-r", frame?.id].sort());
+        expect(undo.changed).toEqual([]);
         expect(pushToast).not.toHaveBeenCalled();
     });
 
@@ -186,9 +198,16 @@ describe("landing answers", () => {
         warn.mockRestore();
     });
 
-    it("hands an open board's answer to its canvas, saves nothing itself, and acks the canvas's shape ids", async () => {
-        const apply = vi.fn(async () => ["s1", "s2"]);
-        const unregister = registerLiveBoard("arcterm", BOARD, apply);
+    it("hands an open board's answer to its canvas, saves nothing itself, and acks the canvas's shape ids and undo", async () => {
+        const undo: TurnUndo = {
+            added: [
+                { id: "s1", version: 1 },
+                { id: "s2", version: 1 },
+            ],
+            changed: [],
+        };
+        const apply = vi.fn(async () => ({ shapeIds: ["s1", "s2"], undo }));
+        const unregister = registerLiveBoard("arcterm", BOARD, live(apply));
         try {
             stop = startBoardApplier(model);
             rpc.BoardAnswerInboxCommand.mockResolvedValue([answer()]);
@@ -198,6 +217,8 @@ describe("landing answers", () => {
             expect(rpc.BoardReadCommand).not.toHaveBeenCalled();
             expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
             expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].shapeids).toEqual(["s1", "s2"]);
+            // sent as the text wavesrv keeps, which the frontend alone reads back
+            expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].undo).toBe(JSON.stringify(undo));
         } finally {
             unregister();
         }
@@ -207,8 +228,8 @@ describe("landing answers", () => {
         stop = startBoardApplier(model);
         await vi.waitFor(() => expect(rpc.BoardListCommand).toHaveBeenCalled());
         rpc.BoardAnswerInboxCommand.mockResolvedValue([answer()]);
-        const apply = vi.fn(async () => ["s1"]);
-        const unregister = registerLiveBoard("arcterm", BOARD, apply);
+        const apply = vi.fn(async () => ({ shapeIds: ["s1"], undo: { added: [], changed: [] } }));
+        const unregister = registerLiveBoard("arcterm", BOARD, live(apply));
         try {
             await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
             expect(rpc.BoardAnswerInboxCommand).toHaveBeenLastCalledWith({}, { project: "arcterm", boardid: BOARD });
@@ -229,6 +250,192 @@ describe("landing answers", () => {
         await tick();
         expect(rpc.BoardSaveCommand).toHaveBeenCalledOnce();
         expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce();
+    });
+});
+
+describe("undoing a turn", () => {
+    const rect = (id: string, version: number, over: object = {}) =>
+        ({
+            id,
+            type: "rectangle",
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 50,
+            isDeleted: false,
+            frameId: null,
+            version,
+            versionNonce: 1,
+            ...over,
+        }) as unknown as ExcalidrawElement;
+
+    // the turn added "new" (landed at version 1) and moved "moved" from x 0 (landed at version 3)
+    const turnUndo = (): TurnUndo => ({
+        added: [{ id: "new", version: 1 }],
+        changed: [{ before: rect("moved", 2), deleted: false, prev: "new", version: 3 }],
+    });
+    const talkWith = (undo: TurnUndo | null, turnid = "t-1"): BoardTalk => ({
+        project: "arcterm",
+        boardid: BOARD,
+        turns: [{ id: turnid, ts: 1, kind: "ask", state: "answered" }],
+        ...(undo != null ? { undo: { turnid, data: JSON.stringify(undo) } } : {}),
+    });
+    const fileOf = (rev: string, elements: ExcalidrawElement[]): BoardReadRtnData => ({
+        ...readRtn(rev),
+        data: JSON.stringify({ arc: { name: "Startup", createdts: 1 }, elements, appState: {}, files: {} }),
+    });
+    const savedElements = (call = 0) => parseBoardFile(rpc.BoardSaveCommand.mock.calls[call][1].data).elements;
+
+    beforeEach(() => {
+        rpc.BoardTalkCommand.mockResolvedValue(talkWith(turnUndo()));
+        rpc.BoardReadCommand.mockResolvedValue(fileOf("rev-1", [rect("new", 1), rect("moved", 3, { x: 500 })]));
+    });
+
+    it("on a closed board reads the file, takes the turn back, saves under the rev it read, then tells wavesrv", async () => {
+        const order: string[] = [];
+        rpc.BoardSaveCommand.mockImplementation(async () => (order.push("save"), { rev: "rev-2" }));
+        rpc.BoardUndoDoneCommand.mockImplementation(async () => void order.push("done"));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardTalkCommand).toHaveBeenCalledWith({}, { project: "arcterm", boardid: BOARD });
+        expect(rpc.BoardSaveCommand.mock.calls[0][1]).toMatchObject({ boardid: BOARD, baserev: "rev-1" });
+        // the add is gone from the file, the moved shape is back where it was
+        expect(savedElements().map((e) => e.id)).toEqual(["moved"]);
+        expect(savedElements()[0]).toMatchObject({ x: 0 });
+        expect(order).toEqual(["save", "done"]);
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledWith(
+            {},
+            { project: "arcterm", boardid: BOARD, turnid: "t-1" }
+        );
+        expect(pushToast).toHaveBeenCalledOnce();
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Undid the turn", level: "info" });
+    });
+
+    it("leaves a shape edited since alone, and says how many it kept", async () => {
+        // "moved" is at version 9: edited by hand after the turn landed it at 3
+        rpc.BoardReadCommand.mockResolvedValue(fileOf("rev-1", [rect("new", 1), rect("moved", 9, { x: 500 })]));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(savedElements().map((e) => e.id)).toEqual(["moved"]);
+        expect(savedElements()[0]).toMatchObject({ x: 500 });
+        expect(pushToast.mock.calls[0][0].title).toBe("Undid the turn; kept 1 shape you edited");
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
+    });
+
+    it("says shapes for more than one kept", async () => {
+        rpc.BoardReadCommand.mockResolvedValue(fileOf("rev-1", [rect("new", 7), rect("moved", 9, { x: 500 })]));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(pushToast.mock.calls[0][0].title).toBe("Undid the turn; kept 2 shapes you edited");
+    });
+
+    it("re-reads and takes the turn back again when the save lost to another writer", async () => {
+        rpc.BoardReadCommand.mockResolvedValueOnce(
+            fileOf("rev-1", [rect("new", 1), rect("moved", 3, { x: 500 })])
+        ).mockResolvedValueOnce(fileOf("rev-9", [rect("new", 1), rect("moved", 3, { x: 500 }), rect("later", 1)]));
+        rpc.BoardSaveCommand.mockResolvedValueOnce({ conflict: true }).mockResolvedValueOnce({ rev: "rev-10" });
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardSaveCommand.mock.calls.map((c) => c[1].baserev)).toEqual(["rev-1", "rev-9"]);
+        // the second save is the turn undone on what the other writer left, whose shape stays
+        expect(savedElements(1).map((e) => e.id)).toEqual(["moved", "later"]);
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
+    });
+
+    it("fails, and leaves the snapshot, after three saves in a row lose to another writer", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc.BoardSaveCommand.mockResolvedValue({ conflict: true });
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardSaveCommand).toHaveBeenCalledTimes(3);
+        expect(rpc.BoardUndoDoneCommand).not.toHaveBeenCalled();
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
+        expect(pushToast.mock.calls[0][0].message).toMatch(/changed under 3 saves/);
+    });
+
+    it("on an open board has the canvas take it back, and saves nothing itself", async () => {
+        const undo = vi.fn(async () => 2);
+        const unregister = registerLiveBoard(
+            "arcterm",
+            BOARD,
+            live(async () => ({ shapeIds: [], undo: turnUndo() }), undo)
+        );
+        try {
+            await undoBoardTurn("arcterm", BOARD);
+            expect(undo).toHaveBeenCalledWith(turnUndo());
+            expect(rpc.BoardReadCommand).not.toHaveBeenCalled();
+            expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
+            expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledWith(
+                {},
+                { project: "arcterm", boardid: BOARD, turnid: "t-1" }
+            );
+            expect(pushToast.mock.calls[0][0].title).toBe("Undid the turn; kept 2 shapes you edited");
+        } finally {
+            unregister();
+        }
+    });
+
+    it("leaves the snapshot and says why when the file won't open, the board can't be read or the canvas fails", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc.BoardReadCommand.mockResolvedValueOnce(readRtn("rev-1", { loaderror: "not valid JSON at line 3" }));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(pushToast.mock.calls[0][0].message).toMatch(/won't open: not valid JSON at line 3/);
+        rpc.BoardReadCommand.mockRejectedValueOnce(new Error("no such board"));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(pushToast.mock.calls[1][0].message).toBe("no such board");
+        const unregister = registerLiveBoard(
+            "arcterm",
+            BOARD,
+            live(
+                async () => ({ shapeIds: [], undo: turnUndo() }),
+                async () => {
+                    throw new Error("the board is not open");
+                }
+            )
+        );
+        try {
+            await undoBoardTurn("arcterm", BOARD);
+        } finally {
+            unregister();
+        }
+        expect(pushToast.mock.calls[2][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
+        expect(pushToast.mock.calls[2][0].message).toBe("the board is not open");
+        expect(rpc.BoardSaveCommand).not.toHaveBeenCalled();
+        expect(rpc.BoardUndoDoneCommand).not.toHaveBeenCalled();
+    });
+
+    it("says so when wavesrv refuses the done, since the board is already as it was", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc.BoardUndoDoneCommand.mockRejectedValue(new Error("only the latest drawn turn can be undone"));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardSaveCommand).toHaveBeenCalledOnce();
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
+        expect(pushToast.mock.calls[0][0].message).toMatch(/only the latest drawn turn/);
+    });
+
+    it("has nothing to take back when the talk holds no snapshot, and touches nothing", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        rpc.BoardTalkCommand.mockResolvedValue(talkWith(null));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardReadCommand).not.toHaveBeenCalled();
+        expect(rpc.BoardUndoDoneCommand).not.toHaveBeenCalled();
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: "Couldn't undo the turn", level: "error" });
+    });
+
+    it("takes one press at a time per board: a second while the first runs does nothing", async () => {
+        let release!: () => void;
+        rpc.BoardReadCommand.mockImplementation(
+            () =>
+                new Promise<BoardReadRtnData>((r) => {
+                    release = () => r(fileOf("rev-1", [rect("new", 1), rect("moved", 3, { x: 500 })]));
+                })
+        );
+        const first = undoBoardTurn("arcterm", BOARD);
+        await vi.waitFor(() => expect(rpc.BoardReadCommand).toHaveBeenCalledOnce());
+        await undoBoardTurn("arcterm", BOARD);
+        release();
+        await first;
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledOnce();
+        expect(pushToast).toHaveBeenCalledOnce();
+        // and once it is over the board takes another
+        rpc.BoardReadCommand.mockResolvedValue(fileOf("rev-2", [rect("moved", 4)]));
+        await undoBoardTurn("arcterm", BOARD);
+        expect(rpc.BoardUndoDoneCommand).toHaveBeenCalledTimes(2);
     });
 });
 
@@ -274,9 +481,13 @@ describe("answers that cannot land", () => {
     });
 
     it("acks with the error when the open canvas can't land it", async () => {
-        const unregister = registerLiveBoard("arcterm", BOARD, async () => {
-            throw new Error("the board is not open");
-        });
+        const unregister = registerLiveBoard(
+            "arcterm",
+            BOARD,
+            live(async () => {
+                throw new Error("the board is not open");
+            })
+        );
         try {
             rpc.BoardAnswerInboxCommand.mockResolvedValue([answer()]);
             stop = startBoardApplier(model);
@@ -333,6 +544,11 @@ describe("answers that cannot land", () => {
             await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledTimes(4));
             expect(rpc.BoardAnswerAckCommand.mock.calls[3][1]).toMatchObject({ answerid: "a-1", shapeids: ["a-1-r"] });
             expect(rpc.BoardAnswerAckCommand.mock.calls[3][1].error).toBeUndefined();
+            // the undo went with the first ack and goes again with the re-ack: wavesrv keeps the first it was given, and
+            // an answer already on the board has no second landing to compute it from
+            const first = rpc.BoardAnswerAckCommand.mock.calls[0][1].undo;
+            expect(typeof first).toBe("string");
+            expect(rpc.BoardAnswerAckCommand.mock.calls[3][1].undo).toBe(first);
             expect(rpc.BoardSaveCommand).toHaveBeenCalledOnce();
         });
     });

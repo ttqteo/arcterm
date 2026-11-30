@@ -3,17 +3,19 @@
 
 // The strip above an open board's canvas, the same in the board cell and in Library → Boards: the board's drawings row on
 // its left (one chip per drawing, a click moves the view there), then Copy view (the canvas as it shows now, at its
-// zoom, on the clipboard), Export (the drawing in view to a PNG or SVG file), and in Edit only Delete (the drawing in
-// view, with an Undo on its toast), then the Edit switch pinned at its right end. The row reads and writes the board's atoms only
-// (boardstore.ts): the canvas publishes the row and eases to a pick. Copy, Export and Delete call the open canvas
-// directly (boardcommands.ts), inside the press, as a clipboard write must start there. A board opens in view mode; Edit
-// is what brings the drawing tools, selection and a selection's ask back.
+// zoom, on the clipboard), Export (the drawing in view to a PNG or SVG file), Model frame (the drawing in view is the
+// board's model, which every turn builds into: a setting of the board, so it shows in View as well as Edit), and in
+// Edit only Delete (the drawing in view, with an Undo on its toast), then the Edit switch pinned at its right end. The
+// row reads and writes the board's atoms only (boardstore.ts): the canvas publishes the row (each drawing's `main` too)
+// and eases to a pick. Copy, Export, Delete and Model frame call the open canvas directly (boardcommands.ts), inside the
+// press, as a clipboard write must start there. A board opens in view mode; Edit is what brings the drawing tools,
+// selection and a selection's ask back.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { cardVariants, indicatorSlide, microFade, popoverReveal } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Camera, Download, PenLine, Trash2 } from "lucide-react";
+import { Camera, Download, Frame, PenLine, Trash2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { boardCommands, type ExportKind } from "./boardcommands";
@@ -166,11 +168,47 @@ function ExportMenu({ boardId, drawingId }: { boardId: string; drawingId: string
     );
 }
 
+// Model frame: the drawing in view is (pressed) or is not the board's model, the one frame every turn assembles into.
+// Pressing it makes this drawing the model and takes the mark off any other, or, on the model itself, takes it off. In a
+// narrow strip the word goes and the icon stays (the name is its label).
+function ModelFrameToggle({ boardId, drawingId, on }: { boardId: string; drawingId: string | null; on: boolean }) {
+    const label = on
+        ? "This drawing is the model: every turn builds into it. Press to stop"
+        : "Make this drawing the model: every turn builds into it, with no limit on its size";
+    return (
+        <button
+            type="button"
+            data-board-model-toggle
+            aria-pressed={on}
+            aria-label="Model frame"
+            title={label}
+            disabled={drawingId == null}
+            // a mouse press leaves focus on the canvas, whose ← → step the parts, as the drawings row's chips do
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => drawingId != null && boardCommands(boardId)?.setModelFrame(drawingId, !on)}
+            className={cn(
+                "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 rounded-[6px] px-[5px] text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50 @[460px]:px-2",
+                on
+                    ? "bg-surface-selected text-primary"
+                    : "text-secondary hover:bg-surface-hover hover:text-primary disabled:hover:bg-transparent disabled:hover:text-secondary"
+            )}
+        >
+            <Frame size={13} strokeWidth={2} aria-hidden />
+            <span className="hidden @[460px]:inline">Model frame</span>
+        </button>
+    );
+}
+
 export function BoardStrip({ boardId }: { boardId: string }) {
     const [editing, setEditing] = useAtom(boardEditingAtom(boardId));
-    const inView = useAtomValue(boardDrawingsAtom(boardId))?.inView ?? null;
+    const row = useAtomValue(boardDrawingsAtom(boardId));
+    const inView = row?.inView ?? null;
+    const modelInView = inView != null && row?.drawings.find((d) => d.id === inView)?.main === true;
     return (
-        <div data-board-strip className="flex h-8 flex-none items-center gap-2 border-b border-edge-mid px-3">
+        <div
+            data-board-strip
+            className="@container flex h-8 flex-none items-center gap-2 border-b border-edge-mid px-3"
+        >
             <div className="min-w-0 flex-1">
                 <DrawingsRow boardId={boardId} />
             </div>
@@ -208,6 +246,7 @@ export function BoardStrip({ boardId }: { boardId: string }) {
                     <Camera size={13} strokeWidth={2} aria-hidden />
                 </StripIcon>
                 <ExportMenu boardId={boardId} drawingId={inView} />
+                <ModelFrameToggle boardId={boardId} drawingId={inView} on={modelInView} />
             </span>
             <button
                 type="button"
