@@ -160,6 +160,23 @@ export function hologramFps(pose: HologramPose, mix: number): number {
     return fading || pose.busy || pose.sphere === 1 ? HOLOGRAM_LIVE_FPS : HOLOGRAM_IDLE_FPS;
 }
 
+// How long the draw loop sleeps before it asks for its next animation frame. Asking for one at every refresh, and
+// skipping the draw in most of them, still made the page produce a frame each time (69 a second measured on a 75 Hz
+// screen, 2026-11-30, on every surface since the hologram is window chrome), and every such frame restyles each CSS
+// animation on screen. So the loop sleeps until a draw is due: while nothing can draw (the window or the canvas is out of
+// sight, or motion is reduced and the still frame is drawn) it looks again every HOLOGRAM_POLL_MS, and between two
+// draws it sleeps the rest of the frame, less HOLOGRAM_VSYNC_SLACK_MS so the animation frame it then asks for is the
+// one the draw is due in, not the one after.
+export const HOLOGRAM_POLL_MS = 100;
+export const HOLOGRAM_VSYNC_SLACK_MS = 8;
+
+export function hologramWaitMs(state: "off" | "still" | "moving", fps: number, sinceDrawMs: number): number {
+    if (state !== "moving") {
+        return HOLOGRAM_POLL_MS;
+    }
+    return Math.max(0, 1000 / fps - sinceDrawMs - HOLOGRAM_VSYNC_SLACK_MS);
+}
+
 // A lost WebGL context (a GPU reset, or Chromium dropping the oldest of too many contexts: every terminal's xterm holds
 // one too) takes the hologram away. Sprout stands in, and the hologram comes back on a fresh canvas after
 // HOLOGRAM_RETRY_MS, as a terminal's WebGL comes back. HOLOGRAM_MAX_FAILS failures inside HOLOGRAM_FAIL_WINDOW_MS stop
