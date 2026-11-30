@@ -37,7 +37,8 @@ func (m *Manager) Hold(workerTab, command string) (reason string, held bool) {
 			p.Passes = slices.Delete(p.Passes, i, i+1)
 			return true
 		}
-		if !p.HoldHeavy || !Owed(p) {
+		// a pair the person paused holds nothing: they took the judge out of the way
+		if !p.HoldHeavy || !Owed(p) || p.StopReason == StopPaused {
 			return false
 		}
 		held, reason = true, fmt.Sprintf(holdReason, command)

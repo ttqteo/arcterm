@@ -1681,6 +1681,12 @@ func PairListCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandPa
 	return resp, err
 }
 
+// command "pairpause", wshserver.PairPauseCommand
+func PairPauseCommand(w *wshutil.WshRpc, data wshrpc.CommandPairPauseData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "pairpause", data, opts)
+	return err
+}
+
 // command "pairresume", wshserver.PairResumeCommand
 func PairResumeCommand(w *wshutil.WshRpc, data wshrpc.CommandPairGetData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "pairresume", data, opts)
@@ -1699,12 +1705,6 @@ func PairSayCommand(w *wshutil.WshRpc, data wshrpc.CommandPairSayData, opts *wsh
 	return err
 }
 
-// command "pairskipnext", wshserver.PairSkipNextCommand
-func PairSkipNextCommand(w *wshutil.WshRpc, data wshrpc.CommandPairSkipNextData, opts *wshrpc.RpcOpts) error {
-	_, err := sendRpcRequestCallHelper[any](w, "pairskipnext", data, opts)
-	return err
-}
-
 // command "pairstart", wshserver.PairStartCommand
 func PairStartCommand(w *wshutil.WshRpc, data wshrpc.CommandPairStartData, opts *wshrpc.RpcOpts) (*wshrpc.PairView, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.PairView](w, "pairstart", data, opts)
@@ -1714,6 +1714,12 @@ func PairStartCommand(w *wshutil.WshRpc, data wshrpc.CommandPairStartData, opts 
 // command "pairunpair", wshserver.PairUnpairCommand
 func PairUnpairCommand(w *wshutil.WshRpc, data wshrpc.CommandPairGetData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "pairunpair", data, opts)
+	return err
+}
+
+// command "pairworkermessage", wshserver.PairWorkerMessageCommand
+func PairWorkerMessageCommand(w *wshutil.WshRpc, data wshrpc.CommandPairWorkerMessageData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "pairworkermessage", data, opts)
 	return err
 }
 

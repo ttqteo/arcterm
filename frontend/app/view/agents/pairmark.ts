@@ -266,19 +266,76 @@ const OPEN_PAIR = "Open pair";
  *  still waiting for the judge's first answer counts the seconds since it began, never below 0; a live one says where it
  *  starts; an ended one gives its times and counts and has no action of its own (the whole line opens the pair in Library).
  *  An ended round whose last message is older than its start (it ended with only the reply it began from) reads from its
- *  start to its start. A folded round (`hidden` rows out of sight, judgefold.ts) says how many after its words. */
-export function markWords(
+ *  start to its start. A folded round draws its card instead (foldCardWords). */
+export function markWords(line: PairMarkLine, vi: boolean, nowMs: number): { text: string; action: string } {
+    return roundWords(line, vi, nowMs);
+}
+
+/** A folded round's card (chatpairmark.tsx FoldedRoundCard): its head, the action at the head's end ("" for an ended
+ *  round, whose head opens its page in Library), the Decided items it lists (still open first, then the newest agreed,
+ *  at most `max`), how many more there are in words ("" for none), and the words of the button that shows the turns. */
+export type FoldCardWords = {
+    head: string;
+    action: string;
+    items: { kind: "open" | "agreed"; text: string }[];
+    more: string;
+    show: string;
+};
+
+/** Pure: the words of a folded round's card, in Vietnamese when `vi`. `hidden` is how many turns the fold hides, `judges`
+ *  the judges' names (none: the head leaves them out), `decided` the round's Decided list. The head says what the line
+ *  says, plus who judges and how many turns are folded: a reading round its seconds, a live one when it began, an ended
+ *  one its span; the counts of agreed and open once the judge has answered. */
+export function foldCardWords(
     line: PairMarkLine,
     vi: boolean,
     nowMs: number,
-    hidden = 0
-): { text: string; action: string } {
-    const words = roundWords(line, vi, nowMs);
-    if (hidden <= 0) {
-        return words;
+    hidden: number,
+    judges: readonly string[],
+    decided: { agreed?: readonly PairItem[] | null; open?: readonly PairItem[] | null } | null | undefined,
+    max = 3
+): FoldCardWords {
+    const turns = vi ? `${hidden} lượt` : `${hidden} ${hidden === 1 ? "turn" : "turns"}`;
+    const names = judges.filter((n) => n !== "").join(", ");
+    const counts = vi ? `${line.agreed} chốt, ${line.open} còn mở` : `${line.agreed} agreed, ${line.open} open`;
+    let parts: string[];
+    switch (line.state) {
+        case "reading": {
+            const secs = Math.max(0, Math.floor((nowMs - line.startTs) / 1000));
+            parts = [vi ? `⚖ Judge đang chấm · ${secs} s` : `⚖ The judge is reading · ${secs} s`, names, turns];
+            break;
+        }
+        case "live":
+            parts = [
+                vi ? "⚖ Vòng judge" : "⚖ Judge round",
+                names,
+                `${vi ? "từ" : "from"} ${clock(line.startTs)}`,
+                turns,
+                counts,
+            ];
+            break;
+        case "ended":
+            parts = [
+                vi ? "⚖ Vòng judge" : "⚖ Judge round",
+                names,
+                `${clock(line.startTs)}–${clock(Math.max(line.endTs, line.startTs))}`,
+                turns,
+                counts,
+            ];
+            break;
     }
-    const folded = vi ? ` · ${hidden} lượt đã gập` : ` · ${hidden} ${hidden === 1 ? "turn" : "turns"} folded`;
-    return { ...words, text: words.text + folded };
+    const all = [
+        ...(decided?.open ?? []).map((item) => ({ kind: "open" as const, text: item.text.trim() })),
+        ...[...(decided?.agreed ?? [])].reverse().map((item) => ({ kind: "agreed" as const, text: item.text.trim() })),
+    ].filter((item) => item.text !== "");
+    const rest = all.length - Math.min(all.length, max);
+    return {
+        head: parts.filter((p) => p !== "").join(" · "),
+        action: line.state === "ended" ? "" : OPEN_PAIR,
+        items: all.slice(0, max),
+        more: rest <= 0 ? "" : vi ? `+${rest} mục nữa` : `+${rest} more`,
+        show: vi ? `Hiện ${turns}` : `Show ${turns}`,
+    };
 }
 
 function roundWords(line: PairMarkLine, vi: boolean, nowMs: number): { text: string; action: string } {

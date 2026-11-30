@@ -61,6 +61,8 @@ export function pauseHead(reason: string, vietnamese: boolean, cap?: string): st
         }
         case "judges-gone":
             return vietnamese ? "Tạm dừng: không còn judge" : "Paused: no judge is left";
+        case "paused":
+            return vietnamese ? "Tạm dừng: bạn đã dừng judge" : "Paused: you paused the judge";
         default:
             return vietnamese ? "Tạm dừng" : "Paused";
     }
