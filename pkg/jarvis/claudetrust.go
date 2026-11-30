@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/util/fileutil"
@@ -124,6 +125,44 @@ func MainCheckout(dir string) string {
 		return dir
 	}
 	return claudeCanonicalRoot(root)
+}
+
+// mainCheckoutTTL is how long MainCheckoutCached keeps an answer: a folder becomes a repository, or a worktree is
+// removed, seldom, and a poll that asks every few seconds learns of it this late at most.
+const mainCheckoutTTL = 30 * time.Second
+
+type mainCheckoutEntry struct {
+	main string
+	at   time.Time
+}
+
+var mainCheckoutCache = struct {
+	sync.Mutex
+	m map[string]mainCheckoutEntry
+}{m: map[string]mainCheckoutEntry{}}
+
+// MainCheckoutCached is MainCheckout for a poll: the roster asks it for every agent at each read, and each call stats
+// every folder up to the repository's root. The answer is kept mainCheckoutTTL. A caller that has just made the
+// folder or the worktree (a run creating its tree) calls MainCheckout.
+func MainCheckoutCached(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	now := time.Now()
+	mainCheckoutCache.Lock()
+	e, ok := mainCheckoutCache.m[dir]
+	mainCheckoutCache.Unlock()
+	if ok && now.Sub(e.at) < mainCheckoutTTL {
+		return e.main
+	}
+	main := MainCheckout(dir)
+	mainCheckoutCache.Lock()
+	if len(mainCheckoutCache.m) >= 512 {
+		clear(mainCheckoutCache.m) // a bound, not an eviction policy: the roster holds a few dozen folders
+	}
+	mainCheckoutCache.m[dir] = mainCheckoutEntry{main: main, at: now}
+	mainCheckoutCache.Unlock()
+	return main
 }
 
 // claudeCanonicalRoot resolves a linked worktree's git root back to its main repository, the way
