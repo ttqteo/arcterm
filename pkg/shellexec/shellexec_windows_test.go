@@ -52,6 +52,34 @@ func TestStartLocalShellProcRunsAnExeWithoutTheShell(t *testing.T) {
 	}
 }
 
+// An npm-installed agent (claude.cmd beside claude.ps1, no .exe) goes through PowerShell, which picks the .ps1 shim
+// ahead of the .cmd. On a machine left at Windows' default execution policy (Restricted) PowerShell refuses to load
+// it and exits 1 within a second, so the agent tab opened and closed again; the launch runs with the policy bypassed
+// for its own process, as an interactive terminal already does.
+func TestStartLocalShellProcRunsAPowerShellShimUnderARestrictedPolicy(t *testing.T) {
+	shimDir := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(shimDir, "arcterm-shim-test-agent.cmd"), []byte("@exit /b 3\r\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ps1 := "Set-Content -LiteralPath '" + marker + "' -Value $args[0]\r\n"
+	if err := os.WriteFile(filepath.Join(shimDir, "arcterm-shim-test-agent.ps1"), []byte(ps1), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// the process-scope policy a default Windows install leaves in force when nothing else sets one
+	t.Setenv("PSExecutionPolicyPreference", "Restricted")
+	cw := startForTest(t, "arcterm-shim-test-agent --resume", []string{"arcterm-shim-test-agent", "--resume"})
+	_ = cw.Cmd.Wait()
+	got, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatalf("the .ps1 shim did not run (exit %d): %v", cw.Cmd.ProcessState.ExitCode(), err)
+	}
+	if strings.TrimSpace(string(got)) != "--resume" {
+		t.Fatalf("shim got args %q, want --resume", got)
+	}
+}
+
 // A program that is not an .exe (not found here, as an alias or a .cmd shim would not be) keeps the shell.
 func TestStartLocalShellProcKeepsTheShellForAProgramItCannotStart(t *testing.T) {
 	cw := startForTest(t, "no-such-program-for-shellexec-test", []string{"no-such-program-for-shellexec-test"})
