@@ -49,6 +49,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A link on a board shows where it goes: hovering a linked shape (or its link icon) outlines the shape it points at,
+  and following it flashes that shape. Back now floats in the board's top-left corner and returns to the exact view you
+  left, the whole board included, where it was missing or went to a whole drawing.
 - arcterm lags less while Claude agents work: an agent's card no longer rebuilds its edited-files count every few
   seconds when the agent has only been talking, reading or running commands since the last count.
 - Chat's tool steps say what a web search looked for and which page a fetch read: a "Searched the web" row now shows
