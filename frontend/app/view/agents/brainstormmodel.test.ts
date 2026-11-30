@@ -1807,7 +1807,7 @@ describe("approveBlocker", () => {
         expect(approveBlocker(reviewBoard())).toBe("Review 8 changes, confirm 1 guess, answer question 16");
         const parts = [part("a", "guess", { was: "w" }), part("b", "open"), part("c", "asked"), part("d", "yours")];
         expect(approveBlocker(file({ parts, check: answered }))).toBe("Review 1 change, 2 decisions still open");
-        expect(approveBlocker(file({ parts: [part("a", "open")], check: answered }))).toBe("1 decision still open");
+        expect(approveBlocker(file({ parts: [part("a", "open")], check: answered }))).toBe("“Title a” still open");
     });
 
     it("blocks a design that is still the agent's guesses", () => {
@@ -2095,6 +2095,16 @@ describe("checkAsk", () => {
 });
 
 describe("checkReview", () => {
+    it("lets an open decision the agent wrote but asks nothing about be confirmed, so Approve is not stuck on it", () => {
+        const answered = { yours: [{ q: "q1", a: "yes" }], calls: [], answered: [] };
+        const parts = [part("a", "yours"), part("builder", "open", { body: "Lock the test set." }), part("e", "open")];
+        const m = checkReview(file({ parts, check: answered }));
+        expect(m.fresh.map((r) => [r.id, r.action])).toEqual([
+            ["e", null],
+            ["builder", "confirm"],
+        ]);
+    });
+
     it("reads the Check-Review board", () => {
         const m = checkReview(reviewBoard());
         expect(m.changed.map((r) => r.id)).toEqual([
