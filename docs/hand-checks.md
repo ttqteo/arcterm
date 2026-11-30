@@ -518,3 +518,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   Claude agent working: waveapp.log's `agentedits:` lines are mostly `cache=hit` or `cache=reuse` (a few ms each), with
   `cache=miss` only after the agent's Edit/Write or a commit; the agent's card still counts a new file within a few
   seconds of its Write, and its Bash count still rises.
+- [ ] (arcterm) **A sent transcript leaves out the request copies and the attachments no reader uses**
+  (`pkg/wshrpc/wshserver/transcript.go` `slimUnreadRecord`). Unit tests and a read of six real sessions only (2000-line
+  tails of 2.5 to 3.4 MB, about 50 ms of slimming each). With a build of it: the `launch load:` line for
+  `getagenttranscript` three minutes in is about half the 42 MB of 2026-11-30 23:05 for as many live agents; Chat still
+  shows a message you typed while the agent worked, the subagent tree still lists running and finished background tasks
+  and subagents, and Fork from here on a reply still cuts at that reply.

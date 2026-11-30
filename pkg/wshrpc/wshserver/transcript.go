@@ -58,10 +58,62 @@ const toolResultMark = `"type":"tool_result"`
 // Claude transcript corpus; a 2000-line tail of one session went out as 46 MB, mostly screenshots. A prompt's pasted
 // image is kept, for Chat draws it under the prompt.
 func outgoingLine(ln string) string {
+	if slim, ok := slimUnreadRecord(ln); ok {
+		return slim
+	}
 	if !strings.Contains(ln, toolResultMark) || !strings.Contains(ln, "base64") {
 		return ln
 	}
 	return string(utilfn.StripBase64Data([]byte(ln)))
+}
+
+// slimFieldMax is the longest top-level value, as JSON, that a slimmed record keeps.
+const slimFieldMax = 256
+
+// slimUnreadRecord shrinks a Claude record no reader of a sent transcript uses to its short top-level fields (type,
+// uuid, parentUuid, timestamp and the like) and, for an attachment, its type. Those are the copies of each API request
+// Claude Code writes (api-request, api-request-blob, api-request-shape) and every attachment but a queued_command (a
+// message or task notification taken in mid-turn, which Chat and the subagent tree read): prompt snapshots, skill and
+// tool listings, instructions. They were about half of a 2000-line tail, 25 to 65% in five sessions on 2026-11-30, and
+// a tail went out as 4.5 to 7.4 MB. The record stays a line of its own, so line numbers and the uuid chain hold.
+func slimUnreadRecord(ln string) (string, bool) {
+	if !strings.Contains(ln, `"type":"api-request`) && !strings.Contains(ln, `"type":"attachment"`) {
+		return "", false
+	}
+	var rec map[string]json.RawMessage
+	if json.Unmarshal([]byte(ln), &rec) != nil {
+		return "", false
+	}
+	var typ string
+	if json.Unmarshal(rec["type"], &typ) != nil {
+		return "", false
+	}
+	var attachment struct {
+		Type string `json:"type"`
+	}
+	switch {
+	case strings.HasPrefix(typ, "api-request"):
+	case typ == "attachment":
+		if json.Unmarshal(rec["attachment"], &attachment) != nil || attachment.Type == "queued_command" {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	slim := make(map[string]any, len(rec))
+	for k, v := range rec {
+		if len(v) <= slimFieldMax {
+			slim[k] = v
+		}
+	}
+	if typ == "attachment" {
+		slim["attachment"] = map[string]string{"type": attachment.Type}
+	}
+	out, err := json.Marshal(slim)
+	if err != nil {
+		return "", false
+	}
+	return string(out), true
 }
 
 // splitTranscriptData splits JSONL data into its non-empty newline-terminated lines and rest, the text after the
