@@ -97,6 +97,28 @@ func (t Table) Tree(root int32) []int32 {
 	return tree
 }
 
+// ProcessTreeTable reads root's tree as ProcessTree does, as a Table of it alone (root is no one's child in it) and
+// each process by pid, for a caller that walks one tree with AgentPid and still reads each process.
+func ProcessTreeTable(root *process.Process) (Table, map[int32]*process.Process) {
+	parent := map[int32]int32{root.Pid: root.Pid}
+	procs := map[int32]*process.Process{root.Pid: root}
+	for queue := []*process.Process{root}; len(queue) > 0; queue = queue[1:] {
+		children, err := queue[0].Children()
+		if err != nil {
+			continue
+		}
+		for _, c := range children {
+			if _, seen := procs[c.Pid]; seen {
+				continue
+			}
+			parent[c.Pid] = queue[0].Pid
+			procs[c.Pid] = c
+			queue = append(queue, c)
+		}
+	}
+	return NewTable(parent), procs
+}
+
 // ProcessTree is root and every descendant, read through gopsutil one process at a time. gopsutil lists only
 // direct children, and a test run is a shell, then go, then the compiled test binary. pkg/orchestrate samples
 // one worker's tree per tick with it, where reading a whole Table would cost more.
