@@ -57,6 +57,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- arcterm's backend starts while the window is being built instead of after it, so the cockpit should appear sooner
+  when arcterm opens.
 - A prototype's A/B/C chip sits just above the part it swaps instead of over its corner, so it no longer hides that
   part's buttons, the letter showing is filled in the accent colour, and ‹ › at its ends step to the previous or
   next variant.
