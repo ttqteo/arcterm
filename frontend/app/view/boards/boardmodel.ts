@@ -5,8 +5,9 @@
 // count shapes. Pure: no React, no RPC, no Excalidraw runtime.
 
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { drawingData, drawingNumber, isFrame } from "./boarddrawings";
+import { drawingData, drawingNumber, isFrame, markModelFrame } from "./boarddrawings";
 import { resolveLinks } from "./boardlinks";
+import { turnUndo, type TurnUndo } from "./boardundo";
 
 const FULL_OPACITY = 100;
 
@@ -157,6 +158,7 @@ export interface AnswerResult {
     shapeIds: string[]; // added + changed: what Show selects and the ack sends
     textIds: string[]; // text whose words or container changed: landAnswer re-measures these
     drawingId: string; // the frame the answer landed in, new or edited
+    undo: TurnUndo; // what the answer did to the scene it landed on: boardundo.ts takes it back
 }
 
 interface AnswerUpdate {
@@ -554,6 +556,7 @@ function parseMoves(move: string | undefined): DrawingMove[] {
 
 // Drawings moved whole: each frame to its new top-left corner, and every shape in it, with its bound text, by as much,
 // so the drawing looks as it did. A drawing you deleted while the drawer answered is skipped. The frames moved.
+// (Also what pushNeighbours moves a drawing with.)
 function moveDrawings(els: ExcalidrawElement[], moves: readonly DrawingMove[], now: number): string[] {
     const moved: string[] = [];
     for (const m of moves) {
@@ -576,6 +579,44 @@ function moveDrawings(els: ExcalidrawElement[], moves: readonly DrawingMove[], n
     return moved;
 }
 
+interface Box {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+// boxes that only touch do not overlap
+function overlaps(a: Box, b: Box): boolean {
+    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+// An edit refits its frame to its children, so an uncapped one can grow the frame over the drawings beside it. Each other
+// drawing the grown frame overlaps goes right, whole, to DRAWING_GAP past it (the gap the drawer's own move keeps); a
+// drawing that move makes overlap goes the same way, left to right, until none does. A drawing moves at most once, and
+// one the growth never reached stays where it is, even closer than the gap. Edits in place; the frames moved.
+function pushNeighbours(els: ExcalidrawElement[], frameId: string, now: number): void {
+    const placed = new Set([frameId]);
+    for (;;) {
+        const frames = els.filter((el) => isFrame(el) && !el.isDeleted);
+        const fixed = frames.filter((f) => placed.has(f.id));
+        const next = frames
+            .filter((f) => !placed.has(f.id) && fixed.some((o) => overlaps(f, o)))
+            .sort((a, b) => a.x - b.x)[0];
+        if (next == null) {
+            return;
+        }
+        // past everything it overlaps, and past what that move brings it to
+        let left = next.x;
+        for (let hit = fixed.find((o) => overlaps({ ...next, x: left }, o)); hit != null; ) {
+            left = hit.x + hit.width + DRAWING_GAP;
+            hit = fixed.find((o) => overlaps({ ...next, x: left }, o));
+        }
+        moveDrawings(els, [{ drawing: next.id, x: left, y: next.y }], now);
+        placed.add(next.id);
+    }
+}
+
 /** Re-wraps and re-measures the named text, and wraps the added captions that run into each other (addedIds). landAnswer
  * hands in Excalidraw's, so this module never loads it. */
 export type MeasureText = (
@@ -589,7 +630,9 @@ const unmeasured: MeasureText = (elements) => [...elements];
 // added (already converted) goes on top; update and remove skip ids the board no longer has, since you may have
 // deleted them while the drawer answered. An answer edits the drawing it names while that frame is still on the
 // board, and otherwise lands as a new drawing, on a board with drawings (wrapEarlier first, for one without). Text is
-// measured before the drawing lands, so its frame fits it as measured.
+// measured before the drawing lands, so its frame fits it as measured. After an edit lands, the drawings its grown frame
+// overlaps are pushed right (pushNeighbours); an answer that says `model` marks the frame it landed in as the board's
+// model, and unmarks any other. `undo` is the diff of the scene before and after, whatever the answer did.
 export function applyAnswer(
     scene: BoardScene,
     answer: BoardAnswer,
@@ -605,7 +648,13 @@ export function applyAnswer(
         if (moved.length === 0) {
             throw new Error("none of the drawings to move is on the board any more");
         }
-        return { scene: { ...scene, elements: els }, shapeIds: moved, textIds: [], drawingId: moved[0] };
+        return {
+            scene: { ...scene, elements: els },
+            shapeIds: moved,
+            textIds: [],
+            drawingId: moved[0],
+            undo: turnUndo(scene.elements, els),
+        };
     }
     const board = wrapEarlier(scene, now);
     const editing = liveFrameId(board.elements, answer.drawingid);
@@ -649,11 +698,18 @@ export function applyAnswer(
         new Set([...addedIds, ...parseUpdates(answer.update).map((u) => u.id)]),
         editing == null ? landed.drawingId : null
     );
+    // only an edit grows a frame, so only an edit pushes
+    const room = [...linked];
+    if (editing != null) {
+        pushNeighbours(room, landed.drawingId, now);
+    }
+    const final = answer.model ? markModelFrame(room, landed.drawingId, now) : room;
     return {
-        scene: { ...board, elements: linked },
+        scene: { ...board, elements: final },
         shapeIds: [...new Set(shapeIds)].filter((id) => liveAt(id) >= 0),
         textIds: changedText,
         drawingId: landed.drawingId,
+        undo: turnUndo(scene.elements, final),
     };
 }
 

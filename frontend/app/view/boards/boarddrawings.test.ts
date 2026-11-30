@@ -10,6 +10,8 @@ import {
     drawingsOf,
     isFollowing,
     isFrame,
+    isModelFrame,
+    markModelFrame,
     rowState,
     stepDrawing,
     type BoardDrawings,
@@ -54,6 +56,7 @@ describe("drawingsOf", () => {
             id: "d1",
             n: 1,
             title: "First",
+            main: false,
             bounds: { minX: 0, minY: 0, maxX: 400, maxY: 250 },
         });
         expect(drawings[1]).toMatchObject({ n: 2, title: "Second" });
@@ -61,6 +64,94 @@ describe("drawingsOf", () => {
         expect(drawings[2]).toMatchObject({ n: 3, title: "Mine" });
         expect(drawings[3]).toMatchObject({ n: 4, title: "" });
         expect(drawingsOf([el("r", "rectangle", 0, 0, 10, 10)])).toEqual([]);
+    });
+
+    it("drawingsOf says which drawing is the model", () => {
+        const els = [
+            frame("d1", 0, 0, 400, 250, 1, "First"),
+            el("d2", "frame", 500, 0, 300, 200, { name: "Second", customData: { arcDrawing: 2, main: true } }),
+            el("hand", "frame", 0, 900, 10, 10, { name: "Mine", customData: { main: true } }),
+        ];
+        expect(drawingsOf(els).map((d) => [d.id, d.main])).toEqual([
+            ["d1", false],
+            ["d2", true],
+            ["hand", true],
+        ]);
+    });
+});
+
+describe("isModelFrame", () => {
+    it("is a frame whose customData says main, and nothing else", () => {
+        const marked = (extra: object) => el("f", "frame", 0, 0, 1, 1, { customData: extra });
+        expect(isModelFrame(marked({ arcDrawing: 1, main: true }))).toBe(true);
+        expect(isModelFrame(marked({ arcDrawing: 1 }))).toBe(false);
+        expect(isModelFrame(marked({ main: false }))).toBe(false);
+        expect(isModelFrame(marked({ main: "yes" }))).toBe(false);
+        expect(isModelFrame(frame("hand", 0, 0, 1, 1, null, "x"))).toBe(false);
+        expect(isModelFrame(el("r", "rectangle", 0, 0, 1, 1, { customData: { main: true } }))).toBe(false);
+    });
+});
+
+describe("markModelFrame", () => {
+    const NOW = 5000;
+    function board(): ExcalidrawElement[] {
+        return [
+            el("a", "rectangle", 0, 0, 10, 10, { frameId: "d1", version: 3 }),
+            el("d1", "frame", 0, 0, 100, 100, {
+                name: "First",
+                version: 2,
+                customData: { arcDrawing: 1, main: true },
+            }),
+            el("d2", "frame", 200, 0, 100, 100, { name: "Second", version: 4, customData: { arcDrawing: 2 } }),
+            el("hand", "frame", 400, 0, 100, 100, { name: "Mine", version: 1 }),
+        ];
+    }
+    const byId = (els: readonly ExcalidrawElement[], id: string): any => els.find((e) => e.id === id);
+
+    it("marks one frame, keeping its drawing number, and unmarks the one that had it", () => {
+        const next = markModelFrame(board(), "d2", NOW);
+        expect(byId(next, "d2").customData).toEqual({ arcDrawing: 2, main: true });
+        expect(byId(next, "d1").customData).toEqual({ arcDrawing: 1 });
+        expect(next.filter(isModelFrame).map((f) => f.id)).toEqual(["d2"]);
+        // each changed frame is bumped, the rest are the same objects
+        expect(byId(next, "d2")).toMatchObject({ version: 5, updated: NOW });
+        expect(byId(next, "d1")).toMatchObject({ version: 3, updated: NOW });
+        const was = board();
+        expect(byId(next, "hand")).toEqual(byId(was, "hand"));
+        expect(byId(next, "a")).toEqual(byId(was, "a"));
+    });
+
+    it("marks a hand-made frame, which has no drawing number", () => {
+        const next = markModelFrame(board(), "hand", NOW);
+        expect(byId(next, "hand").customData).toEqual({ main: true });
+        expect(next.filter(isModelFrame).map((f) => f.id)).toEqual(["hand"]);
+    });
+
+    it("changes nothing, and bumps nothing, when the frame is already the only model", () => {
+        const els = board();
+        const next = markModelFrame(els, "d1", NOW);
+        expect(next).toEqual(els);
+        next.forEach((e, i) => expect(e).toBe(els[i]));
+    });
+
+    it("clears every mark with null, leaving the other customData", () => {
+        const next = markModelFrame(board(), null, NOW);
+        expect(next.filter(isModelFrame)).toEqual([]);
+        expect(byId(next, "d1")).toMatchObject({ customData: { arcDrawing: 1 }, version: 3 });
+        expect(byId(next, "d2").version).toBe(4);
+    });
+
+    it("leaves the marks alone when the id is no live frame, and does not touch its input", () => {
+        const els = board();
+        const gone = [...els, el("dead", "frame", 0, 0, 1, 1, { isDeleted: true })];
+        for (const id of ["missing", "a", "dead"]) {
+            const next = markModelFrame(gone, id, NOW);
+            expect(next.filter(isModelFrame).map((f) => f.id)).toEqual(["d1"]);
+            expect(next).toEqual(gone);
+        }
+        markModelFrame(els, "d2", NOW);
+        expect(isModelFrame(els[1])).toBe(true);
+        expect(isModelFrame(els[2])).toBe(false);
     });
 });
 
@@ -220,6 +311,24 @@ describe("rowState", () => {
     it("rowState keeps the same fresh array contents when prev had none", () => {
         const prev = row({ fresh: [] });
         expect(rowState(prev, [d1, d2], "d2")).toBe(prev);
+    });
+
+    it("rowState carries which drawing is the model, and is new when the mark moves", () => {
+        const prev = row({ fresh: [] });
+        const next = rowState(prev, [d1, { ...d2, main: true }], "d2");
+        expect(next).not.toBe(prev);
+        expect(next.drawings.map((d) => d.main)).toEqual([undefined, true]);
+        expect(rowState(next, [d1, { ...d2, main: true }], "d2")).toBe(next);
+        expect(
+            rowState(
+                next,
+                [
+                    { ...d1, main: true },
+                    { ...d2, main: false },
+                ],
+                "d2"
+            ).drawings.map((d) => d.main)
+        ).toEqual([true, false]);
     });
 });
 

@@ -117,7 +117,8 @@ export async function sceneThumbnail(scene: BoardScene): Promise<string> {
 // the answer on the scene, converted, in a face that can show its text (withReadableFont) and measured: a malformed answer
 // throws, and the applier fails its turn. applyAnswer calls the measuring before the drawing lands, so an edited
 // drawing's frame fits the text as measured, in the face it will show in; the text the font change touched is told
-// back in textIds along with the answer's own changed text.
+// back in textIds along with the answer's own changed text. The result's `undo` (what the landing did to the scene, the
+// font change and the measuring included) comes through as applyAnswer made it.
 export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number): AnswerResult {
     const added = answer.add ? convertSkeleton(answer.add) : [];
     let fontChanged: string[] = [];

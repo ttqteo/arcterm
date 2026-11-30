@@ -5,6 +5,7 @@ import {
     drawingAfterDelete,
     drawingIds,
     exportFileName,
+    modelFrameElements,
     registerBoardCommands,
     setDeleted,
     type BoardCommands,
@@ -98,6 +99,7 @@ describe("registerBoardCommands", () => {
         exportDrawing: async () => null,
         deleteDrawing: () => true,
         deletePart: () => true,
+        setModelFrame: () => true,
     });
 
     it("answers with the newest canvas of the board, and the one before once it goes", () => {
@@ -110,5 +112,48 @@ describe("registerBoardCommands", () => {
         expect(boardCommands("board")).toBe(a);
         offA();
         expect(boardCommands("board")).toBeUndefined();
+    });
+});
+
+describe("modelFrameElements", () => {
+    const frame = (id: string, customData: Record<string, unknown>, extra: object = {}) =>
+        el(id, "frame", { name: id, customData, ...extra });
+    const scene = () => [
+        el("box", "rectangle", { frameId: "f1" }),
+        frame("f1", { arcDrawing: 1 }),
+        frame("f2", { arcDrawing: 2, main: true }),
+        frame("f3", { arcDrawing: 3 }, { isDeleted: true }),
+    ];
+    const mainOf = (els: readonly ExcalidrawElement[]) =>
+        els.filter((e) => e.type === "frame" && !e.isDeleted && e.customData?.main === true).map((e) => e.id);
+
+    it("turns the mark on for the drawing and off on the one that had it: one model frame per board", () => {
+        const els = scene();
+        const out = modelFrameElements(els, "f1", true, 50)!;
+        expect(mainOf(out)).toEqual(["f1"]);
+        // each frame whose mark changed is a new version, and keeps its drawing number
+        expect(out.find((e) => e.id === "f1")).toMatchObject({
+            version: 2,
+            updated: 50,
+            customData: { arcDrawing: 1, main: true },
+        });
+        expect(out.find((e) => e.id === "f2")).toMatchObject({ version: 2, customData: { arcDrawing: 2 } });
+        // a shape is not touched
+        expect(out.find((e) => e.id === "box")).toBe(els[0]);
+    });
+
+    it("turns the mark off for the model frame itself, leaving the board an ordinary one", () => {
+        const out = modelFrameElements(scene(), "f2", false, 50)!;
+        expect(mainOf(out)).toEqual([]);
+        expect(out.find((e) => e.id === "f2")).toMatchObject({ version: 2, customData: { arcDrawing: 2 } });
+    });
+
+    it("changes nothing, and says so with null, when the drawing is no live frame or is already as asked", () => {
+        expect(modelFrameElements(scene(), "box", true, 50)).toBeNull();
+        expect(modelFrameElements(scene(), "f3", true, 50)).toBeNull();
+        expect(modelFrameElements(scene(), "nope", true, 50)).toBeNull();
+        expect(modelFrameElements(scene(), "f2", true, 50)).toBeNull();
+        // off for a drawing that is not the model leaves the model where it is
+        expect(modelFrameElements(scene(), "f1", false, 50)).toBeNull();
     });
 });

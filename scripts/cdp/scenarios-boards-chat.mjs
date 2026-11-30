@@ -1,11 +1,13 @@
 // Scenario `boards-chat`: a board in the agent's Chat (docs/superpowers/specs/2026-11-19-kael-boards-design.md, plan
 // 2026-11-19-kael-boards.md Tasks 6 and 8): the toast when the drawer draws for an agent you are not looking at, the
 // card a turn that ran `wsh board draw` ends in, and the chip a question forwarded from a board wears. Step 7b presses
-// the agent header's Focus board ([data-board-focus]) over the board split the card opened.
+// the agent header's Focus board ([data-board-focus]) over the board split the card opened. Step 6b presses the card's
+// Undo ([data-chat-board-undo]), which takes the board's latest drawn turn back.
 //
 //   board card   [data-chat-board="<board id>"] at the end of its turn's [data-chat-agent] group, with [data-chat-board-name],
 //                [data-chat-board-facts] (`9 shapes`, then ` · drawing…` while the drawer answers the agent's last
-//                request) and [data-chat-board-open]; [data-chat-board-drawing] while it draws
+//                request), [data-chat-board-undo] (while that turn can be taken back) and [data-chat-board-open];
+//                [data-chat-board-drawing] while it draws
 //   forward chip [data-chat-board-chip] right before the [data-chat-you] bubble of a forwarded question
 //
 // Two fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them; the first has a
@@ -28,6 +30,7 @@ import {
     putAnswer,
     putBoard,
     putTurns,
+    putUndo,
     rectElement,
     removeBoardStubs,
 } from "./boards-fixtures.mjs";
@@ -551,6 +554,50 @@ export default function (kit) {
                     name,
                     drawing && during?.facts === "9 shapes · drawing…" && asking && own?.facts === "9 shapes" && settled,
                     { drawing, during: during?.facts, asking, own: own?.facts, settled }
+                );
+            });
+
+            await run("6b. the card's Undo takes back the agent's last drawn turn, and the button goes once it did", async (name) => {
+                const ids = nine.map((e) => e.id);
+                const agent = { tabid: A, title: AGENT_TITLE };
+                const drawn = () => [requestTurn("t-card-1", { state: "answered", answeredts: Date.now() - 5_000, added: 9, shapeids: ids })];
+                // the board as the agent left it, with what its drawn turn's landing kept for Undo: the nine shapes it added.
+                // No canvas is open, so the file is what is undone
+                await putBoard(h, { id: BOARD_ID, name: BOARD_NAME, project: PROJECT, agent, turns: drawn(), elements: nine });
+                await putUndo(h, BOARD_ID, "t-card-1", { added: ids.map((id) => ({ id, version: 1 })), changed: [] });
+                const undoButton = () => AC.agentPage(h, `return ${LAYER}?.querySelector("[data-chat-board] [data-chat-board-undo]") != null;`);
+                const offered = await until(undoButton);
+                await scrollTo("[data-chat-board]");
+                await shot("card-undo");
+                const clicked = await AC.agentPage(
+                    h,
+                    `const b = ${LAYER}?.querySelector("[data-chat-board-undo]");
+                    if (!b) return false;
+                    b.click();
+                    return true;`
+                );
+                const done = await until(async () => (await boardCalls(h, "BoardUndoDoneCommand")).length === 1);
+                const left = async () => ((await boardFile(h, BOARD_ID))?.elements ?? []).filter((e) => !e.isDeleted).length;
+                const emptied = await until(async () => (await left()) === 0);
+                const gone = await until(async () => !(await undoButton()));
+                const facts = await until(async () => (await cards())[0]?.facts === "0 shapes");
+                await shot("card-undone");
+                const calls = await boardCalls(h, "BoardUndoDoneCommand");
+                // the board as the steps after this one find it
+                await putBoard(h, { id: BOARD_ID, name: BOARD_NAME, project: PROJECT, agent, turns: drawn(), elements: nine });
+                await until(async () => (await cards())[0]?.facts === "9 shapes");
+                rec(
+                    name,
+                    offered &&
+                        clicked &&
+                        done &&
+                        calls[0]?.turnid === "t-card-1" &&
+                        calls[0]?.boardid === BOARD_ID &&
+                        // its nine shapes are gone from the file, and the button with the snapshot
+                        emptied &&
+                        gone &&
+                        facts,
+                    { offered, clicked, done, calls, emptied, gone, facts }
                 );
             });
 
