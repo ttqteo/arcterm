@@ -68,6 +68,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   over the frame, its right end at the slot's right less 12px, clear of Copy; the board's label truncates before it;
   nothing of the board is covered; hovering the chip outlines the slot; ‹ › and the letters swap the variant; under All
   (tiles) no chip shows.
+- [ ] (arcterm) **← → step a slot's A/B/C while the pointer is on its chip** (`canvaspane.tsx` claimKeys,
+  protomodel `slotKeyStep`). Unit-tested only. In the board modal from Chat (several tabs) and in the Canvas pane:
+  with the pointer on the chip, → goes A→B→C and ← back, the board swapping each time, and at C (or A) the key does
+  nothing (it does not jump to the next board); move the pointer off the chip and ← → step boards again. After a click
+  inside the board (Try), the keys are the board's.
 - [ ] (arcterm) **Idle cost: the hologram's frame pacing, hidden status dots, Library's clock** (`hologramview.tsx`,
   `pulsedriver.tsx`, `conversationhistory.tsx`). Measured only in headless Chrome on a fixture roster, never in the
   Tauri app. With the hologram form on: Jarvis still sways and breathes smoothly while calm, speeds up while an agent

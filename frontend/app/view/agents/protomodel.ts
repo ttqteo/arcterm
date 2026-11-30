@@ -106,6 +106,25 @@ export function steppedLetter(slot: Pick<ProtoSlot, "letters" | "picked">, delta
     return slot.letters[at + delta] ?? null;
 }
 
+// ← or → while the pointer (or the keyboard's focus) is on a slot's chip: the letter it picks for that slot, "hold" at
+// the first or the last letter (the key is still the chip's, so it does not step the boards behind it), or null when
+// the key is not the chip's: no slot is hot, the report no longer has it, or another key
+export function slotKeyStep(
+    report: ProtoReport | null,
+    hot: string | null,
+    key: string
+): { slotId: string; letter: string } | "hold" | null {
+    if (key !== "ArrowLeft" && key !== "ArrowRight") {
+        return null;
+    }
+    const slot = hot == null ? undefined : report?.slots.find((s) => s.id === hot);
+    if (slot == null) {
+        return null;
+    }
+    const letter = steppedLetter(slot, key === "ArrowLeft" ? -1 : 1);
+    return letter == null ? "hold" : { slotId: slot.id, letter };
+}
+
 // A slot's chip, in its frame's px: its bottom this far over the slot's top, its right edge this far in from the slot's
 export const CHIP_GAP = 4;
 export const CHIP_INSET = 12;

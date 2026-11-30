@@ -211,6 +211,18 @@ function shortcutFocus(): boolean {
     return !isEditableTarget(active) && !ownsKeys(active);
 }
 
+// Regions that take a key ahead of every binding and every other listener while they hold it: a prototype's A/B/C chip
+// takes ← and → while the pointer is on it, where the canvas and the board modal step boards with them. A claim
+// returns true for a key it takes; the key then goes no further. Returns the release.
+const keyClaims = new Set<(e: KeyboardEvent) => boolean>();
+
+export function claimKeys(claim: (e: KeyboardEvent) => boolean): () => void {
+    keyClaims.add(claim);
+    return () => {
+        keyClaims.delete(claim);
+    };
+}
+
 export function initKeybindingDispatcher(model: AgentsViewModel): () => void {
     boundModel = model;
     // the key the last keydown carried, so a keypress knows whether that keydown already had the character
@@ -223,6 +235,13 @@ export function initKeybindingDispatcher(model: AgentsViewModel): () => void {
     };
     const onKeyDown = (e: KeyboardEvent) => {
         lastKeyTs = Date.now();
+        for (const claim of keyClaims) {
+            if (claim(e)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return;
+            }
+        }
         lastKeydownKey = e.key;
         tabbing = e.key === "Tab";
         const waveEvent = keyutil.adaptFromReactOrNativeKeyEvent(e);

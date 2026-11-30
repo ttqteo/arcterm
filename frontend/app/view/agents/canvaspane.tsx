@@ -10,6 +10,7 @@ import { COPY_HOLD_MS } from "@/app/element/copyfeedback";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { getApi } from "@/app/store/global";
+import { claimKeys, isEditableTarget } from "@/app/store/keybindings/dispatcher";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -50,6 +51,7 @@ import {
     picksToResend,
     protoReadout,
     protoReport,
+    slotKeyStep,
     slotPickMessage,
     type ProtoReport,
     type SlotPicks,
@@ -474,6 +476,29 @@ export function BoardFrameView({
     const labelRight = frame.width - COPY_ROOM;
     const chipStop = labelStop(chipReport, scale, labelRight);
     const pickSlot = (id: string, letter: string) => src != null && setSlotPick(boardPicksKey(src), id, letter);
+    const latestChips = useRef({ report: chipReport, pick: pickSlot });
+    latestChips.current = { report: chipReport, pick: pickSlot };
+    // ← and → step the variant of the slot whose chip the pointer or the keyboard is on, ahead of the boards the canvas
+    // and the board modal step with them; off the chip they step boards again. A key pressed in a field is the field's
+    const chipHot = hotSlot != null && chipReport != null;
+    useEffect(() => {
+        if (!chipHot) {
+            return;
+        }
+        return claimKeys((e) => {
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isEditableTarget(document.activeElement)) {
+                return false;
+            }
+            const step = slotKeyStep(latestChips.current.report, hotSlot, e.key);
+            if (step == null) {
+                return false;
+            }
+            if (step !== "hold") {
+                latestChips.current.pick(step.slotId, step.letter);
+            }
+            return true;
+        });
+    }, [chipHot, hotSlot]);
     useEffect(() => () => window.clearTimeout(settleTimer.current), []);
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {

@@ -8,12 +8,12 @@ import { globalStore } from "@/app/store/jotaiStore";
 import type { AgentsViewModel, SurfaceKey } from "@/app/view/agents/agents";
 import { consumersOpenAtom } from "@/app/view/agents/consumersstore";
 import { docReviewAtom } from "@/app/view/agents/docreview";
+import { floatMiniAtom } from "@/app/view/agents/floatstore";
 import type { LauncherKind } from "@/app/view/agents/launcher";
 import { machineServersOpenAtom } from "@/app/view/agents/machineserversstore";
 import { uploadsLightboxOpenAtom } from "@/app/view/agents/uploadslightboxatom";
 import { finalShotsViewerOpenAtom } from "@/app/view/jarvis/finalshotsstore";
 import { tourAtom, tourMenuOpenAtom } from "@/app/view/jarvis/jarvistourstore";
-import { floatMiniAtom } from "@/app/view/agents/floatstore";
 import { petPeekOpenAtom } from "@/app/view/jarvis/petstore";
 import { dagModalStateAtom } from "@/app/view/orchestrate/dagmodalstate";
 import { setPlatform } from "@/util/platformutil";
@@ -28,6 +28,7 @@ import {
     buildListNavBindings,
 } from "./bindings";
 import {
+    claimKeys,
     controlOwnsKey,
     deriveKeyContext,
     focusClaimed,
@@ -89,7 +90,9 @@ describe("isEditableTarget", () => {
 
 describe("ownsKeys", () => {
     const at = (owned: boolean) =>
-        ({ closest: (sel: string) => (owned && sel === "[data-owns-keys]" ? ({} as Element) : null) }) as unknown as Element;
+        ({
+            closest: (sel: string) => (owned && sel === "[data-owns-keys]" ? ({} as Element) : null),
+        }) as unknown as Element;
 
     it("is true inside a region marked data-owns-keys, false elsewhere and for no element", () => {
         expect(ownsKeys(at(true))).toBe(true);
@@ -700,5 +703,82 @@ describe("a control reached with Tab keeps Enter and Space", () => {
             expect(activate).toHaveBeenCalledOnce();
             unbind();
         });
+    });
+});
+
+// a region that takes a key ahead of every binding while the pointer is on it (a prototype's A/B/C chip and ← →)
+describe("claimKeys", () => {
+    function listen(): { keydown: (e: KeyboardEvent) => void; unbind: () => void } {
+        let keydown: ((e: KeyboardEvent) => void) | null = null;
+        vi.stubGlobal("window", {
+            addEventListener: (type: string, fn: (e: KeyboardEvent) => void) => {
+                if (type === "keydown") {
+                    keydown = fn;
+                }
+            },
+            removeEventListener: () => {},
+        });
+        vi.stubGlobal("document", { activeElement: null });
+        const model = {
+            surfaceAtom: atom<SurfaceKey>("agent"),
+            paletteOpenAtom: atom(false),
+            launcherAtom: atom<LauncherKind | null>(null),
+            newInitiativeOpenAtom: atom(false),
+            newProjectOpenAtom: atom(false),
+        } as unknown as AgentsViewModel;
+        const unbind = initKeybindingDispatcher(model);
+        return { keydown: (e) => keydown?.(e), unbind };
+    }
+
+    function key(k: string) {
+        return {
+            key: k,
+            code: k,
+            type: "keydown",
+            altKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            shiftKey: false,
+            repeat: false,
+            location: 0,
+            preventDefault: vi.fn(),
+            stopImmediatePropagation: vi.fn(),
+            stopPropagation: vi.fn(),
+        };
+    }
+
+    it("hands a key to the claim first, and the claim that takes it stops it there", () => {
+        const { keydown, unbind } = listen();
+        const seen: string[] = [];
+        const release = claimKeys((e) => {
+            seen.push(e.key);
+            return e.key === "ArrowRight";
+        });
+        const right = key("ArrowRight");
+        keydown(right as unknown as KeyboardEvent);
+        expect(seen).toEqual(["ArrowRight"]);
+        expect(right.preventDefault).toHaveBeenCalled();
+        expect(right.stopImmediatePropagation).toHaveBeenCalled();
+        release();
+        unbind();
+    });
+
+    it("passes on a key the claim leaves", () => {
+        const { keydown, unbind } = listen();
+        const release = claimKeys(() => false);
+        const x = key("x");
+        keydown(x as unknown as KeyboardEvent);
+        expect(x.stopImmediatePropagation).not.toHaveBeenCalled();
+        release();
+        unbind();
+    });
+
+    it("asks nothing of a claim once it is released", () => {
+        const { keydown, unbind } = listen();
+        const claim = vi.fn(() => true);
+        claimKeys(claim)();
+        keydown(key("ArrowLeft") as unknown as KeyboardEvent);
+        expect(claim).not.toHaveBeenCalled();
+        unbind();
     });
 });
