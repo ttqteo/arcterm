@@ -24,6 +24,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **The running tool's ring steps round** (`chatstepsview.tsx` Spinner: `dashRun` in 3 s, 36 steps).
+  Measured in headless Chrome and, as animation effects off, on the installed app; the new ring was never seen by a
+  person. In Chat while a tool runs: the ring's dashes still read as going round (12 steps a second, a third of the old
+  speed), it stays centred at 125% and 150% display scaling, and it stops with reduced motion. If it reads as stuttering,
+  the choice is its speed and step count, not the smooth run it had.
 - [ ] (arcterm) **Chat keeps the parts of a turn that did not change** (`chatconversation.tsx` DrawnPart), and the
   status pulses and the scroller lookup are cheaper (`pulsedriver.tsx`, `pinnedpromptbar.tsx` scrollParent). Measured in
   headless Chrome on a written live file; `chat-redesign`, `chat-council`, `chat-steps`, `chat-scroll-keep` and
