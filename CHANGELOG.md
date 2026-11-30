@@ -136,7 +136,9 @@ and a picture given to a line that is not big.
 - Reading your past sessions and usage skips the screenshots and pasted images inside transcripts, a fifth of their
   size and over half of the largest: reading the biggest one now allocates 82 MB instead of 192 MB.
 - Chat and the rail read an agent's conversation without the screenshots its tools took, which nothing shows: the last
-  2000 lines of a long session now arrive as 4.5 MB instead of 46 MB. Images you paste into a prompt still show.
+  2000 lines of a long session now arrive as 4.5 MB instead of 46 MB. Images you paste into a prompt still show. They
+  also leave out the copies of each request Claude Code keeps and the context it attaches (prompt snapshots, skill and
+  tool listings), which nothing shows either: those 2000 lines now come to 2.5 to 3.5 MB.
 - The window no longer grows past a gigabyte while agents work: keeping an agent's subagents, background tasks and
   compactions up to date reads only what it wrote since the last look, not its last 2000 lines every few seconds.
 - On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
