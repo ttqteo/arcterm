@@ -24,6 +24,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **The shell no longer renders on the roster; Jarvis publishes its lists only on a change; Library keeps its
+  roster** (`cockpitshell.tsx` ShellSync, `briefsurface.tsx`, `conversationhistory.tsx`). Counted in headless Chrome on a
+  fixture roster only. With real agents working: an ask still resets its answer draft, an agent that finishes off screen
+  still gets its unread badge and a turn-end notification, a Doc review still opens and clears, a sleeping agent still
+  shows its title, and the dock badge still counts. In Jarvis with a run sheet open, j and k still step through the runs
+  and n / N is right after a run ends, and the sheet's chunk line still names the chunk after its stage changes. In
+  Library, a session reads running when its agent starts, asking when it asks, and a run's card follows its lead.
 - [ ] (arcterm) **A prototype's A/B/C chip sits above its slot, the shown letter filled** (`slotchips.tsx`).
   `task verify:ui -- proto-chips` failed twice at its setup step 0 (the launched terminal never reached the
   roster), so step 1b's new position was never read. Open a clickable prototype with a slot in the Canvas: the chip's

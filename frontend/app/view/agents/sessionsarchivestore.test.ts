@@ -19,6 +19,7 @@ import {
     mergedFeed,
     mergeFreshPage,
     overlayLive,
+    sameLibraryRoster,
     paletteSessions,
     resolveSelectedSession,
     sessionHolder,
@@ -58,6 +59,23 @@ const mk = (over: Partial<SessionActivity> = {}): SessionActivity => ({
 
 const mkAgent = (over: Partial<AgentVM> = {}): AgentVM =>
     ({ id: "t1", state: "working", transcriptPath: "/home/me/.claude/projects/p/x.jsonl", ...over }) as AgentVM;
+
+describe("sameLibraryRoster", () => {
+    it("holds across a rebuilt roster whose ages, activity and usage moved", () => {
+        const a = mkAgent({ state: "working", activity: "Read", activeMs: 1000 });
+        const b = { ...a, activity: "Bash", activeMs: 5000, usage: { contextPct: 40 } as AgentVM["usage"] };
+        expect(sameLibraryRoster([a], [b])).toBe(true);
+    });
+
+    it("fails when an agent starts asking, changes session or run, or the roster grows", () => {
+        const a = mkAgent({ state: "working" });
+        expect(sameLibraryRoster([a], [{ ...a, state: "asking" }])).toBe(false);
+        expect(sameLibraryRoster([a], [{ ...a, transcriptPath: "/other.jsonl" }])).toBe(false);
+        expect(sameLibraryRoster([a], [{ ...a, runId: "r9" }])).toBe(false);
+        expect(sameLibraryRoster([a], [{ ...a, atPrompt: true }])).toBe(false);
+        expect(sameLibraryRoster([a], [a, { ...a, id: "t2" }])).toBe(false);
+    });
+});
 
 describe("overlayLive", () => {
     it("flags a session live when its transcript path matches a roster agent, stripping finished", () => {
