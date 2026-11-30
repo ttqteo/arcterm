@@ -24,6 +24,9 @@ What changes from plain brainstorming:
 - Mockups are `arc:design` boards, listed on the part they illustrate, one per option when a
   question's options differ in UI (or one board with a variant slot, when they differ in one region).
   Never start the visual companion's server inside Arc. A live spike is listed on its part too, never only in the terminal.
+- Options that differ in structure, not UI (who calls whom, which model plays which role, a flow, a
+  boundary), are drawn on the topic's board with `wsh board draw` (**Options as drawings**), and so
+  is anything the user asks you to draw.
 - Still end every turn waiting on the question in `question`: the file is what Arc shows, and the
   terminal reply stays one line that does not restate it.
 
@@ -460,6 +463,31 @@ path relative to the canvas folder in `spikes` on the part it illustrates (`"spi
 ["spike/motion.html"]`), and set `canvas`. Arc serves the folder and shows each spike as a link in
 the part that opens it in the browser. A spike is listed on the part it illustrates, never only in
 the terminal: a URL in the terminal is gone once the user reads the pane.
+
+**Options as drawings.** When a question's options differ in structure rather than UI (which model
+plays which role, what feeds what, where a boundary such as train and test falls, the stages of a
+pipeline), the user tells them apart faster from a picture than from three paragraphs. Draw them on
+the board, as `arc:cockpit`'s **Drawing on a board** says, named for the brainstorm's `<topic>`:
+
+- One request draws all the options side by side, one small drawing each, labelled with the letters
+  of `question.options` in their order, the same boxes in every one so only the difference stands
+  out. Brief the drawer with what differs between them, never with the `why` or `read`.
+- Write the question to the file first, then draw: the pane shows the question while the drawer
+  works, and the user may answer before it lands. Run the draw in the foreground (Bash timeout
+  600000 ms). Your one-line reply then links the drawing as `[the options](#shape-<id>)` from the
+  draw's output; `read` and `why` are plain text in the card, so a link there shows raw.
+- On an approach question, draw on `brainstorm: judged`, after the copy, from the judge's options.
+  On a rerun, fix the drawing in place to match the new options.
+- When a decided part changes the design's overall shape (a method, an architecture), the first
+  such part starts the board with `--model`, and each later one is assembled into that model, one
+  part per request, so the board grows with what has been decided.
+- Don't draw options that differ only in a value, a name or a yes/no, or a question with no options.
+- From a pi or other non-Claude agent the board refuses (`boards are for Claude agents`): skip the
+  drawing and carry on.
+
+The user may also ask for a drawing at any time ("vẽ lên board", "draw the three options"). That
+line is not an answer: draw what they asked on the topic's board, leave `question` as it is, and end
+the turn with one line linking the drawing.
 
 **Left to the builder.** The part with id `builder` and title `Left to the builder` is always the
 last part. Write it as a `guess` once nothing is left to ask.

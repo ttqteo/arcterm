@@ -70,6 +70,9 @@ and a picture given to a line that is not big.
 - Chat takes files dropped anywhere on the conversation, not only on the message box: they attach to the box as before.
 - A Pair list card in Chat names each item with a badge (Ask 27, Open 3, Agreed 4, Reopened 2, New) in place of the
   bare codes A27, O3, D4.
+- A brainstorm question whose options differ in structure (which model plays which role, what feeds what) gets its
+  options drawn side by side on the topic's board, linked from the agent's reply; "vẽ lên board" in the answer box
+  draws without answering the question.
 
 ### Fixed
 
