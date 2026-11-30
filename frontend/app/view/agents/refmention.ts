@@ -26,6 +26,8 @@ export interface RefItem {
     ts: number;
     // more text the query finds the row by, not shown: a run's whole goal
     search?: string;
+    // another id a bare query finds the row by: a lead's run row by the lead tab's id, which its row's Copy id gives
+    alias?: string;
 }
 
 // the characters of an id a reference keeps: what `wsh agents list` and `wsh runs list` print, and what wsh read takes
@@ -80,6 +82,7 @@ export function treeRefs(
                 detail: [r.run.status, r.run.mode].filter(Boolean).join(" · "),
                 ts: r.run.createdTs ?? 0,
                 search: goals.get(r.run.runId),
+                alias: r.kind === "lead" ? r.agent.id : undefined,
             });
         }
     }
@@ -344,8 +347,8 @@ const ADDRESS_QUERY = /^(agent|tab|run|council|session|effort|board):([0-9a-f-]*
 /**
  * The rows the `@` query lists, at most REF_MAX_ROWS: with no query none (a bare `@` lists files, as it always has); a
  * query that names a kind lists that kind's items; a query written as `kind:<id>` lists that kind's items whose id
- * starts with it; any other lists the items whose id starts with it, whose label or detail holds every word of it, or
- * whose label holds it once the spaces of both are taken out (`buildl` finds "Build Library"), diacritics aside in
+ * starts with it; any other lists the items whose id or alias (a lead's tab id) starts with it, whose label or detail
+ * holds every word of it, or whose label holds it once the spaces of both are taken out (`buildl` finds "Build Library"), diacritics aside in
  * both (`baó` finds "báo", the tone typed on the other vowel).
  * A query that holds a `/` or a `.` is a path, and lists none. Agents first, then runs, councils, conversations,
  * initiatives and boards, each newest first.
@@ -369,7 +372,7 @@ export function refMatches(query: string, items: readonly RefItem[]): RefItem[] 
         if (kind != null) {
             return it.kind === kind;
         }
-        if (it.id.toLowerCase().startsWith(q)) {
+        if (it.id.toLowerCase().startsWith(q) || (it.alias?.toLowerCase().startsWith(q) ?? false)) {
             return true;
         }
         return holdsWords(`${it.label} ${it.detail} ${it.search ?? ""}`, q) || holdsCompact(it.label, q);
