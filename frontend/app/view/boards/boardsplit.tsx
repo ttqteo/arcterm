@@ -21,7 +21,7 @@ import { moveBoardToChat, retryBoardTurn, stopBoardTurn } from "./boardactions";
 import { BoardCanvas } from "./boardcanvas";
 import { boardCommands } from "./boardcommands";
 import { boardKey } from "./boardentries";
-import { BoardHeader } from "./boardheader";
+import { BoardHeader, PartsStepper } from "./boardheader";
 import { BoardHistory } from "./boardhistory";
 import type { BoardPart } from "./boardparts";
 import { boardMaxAtom, closeBoard, setBoardMax, switchBoard, type BoardSplit } from "./boardsplitstore";
@@ -146,11 +146,20 @@ function OpenCell({
                 parts={parts}
                 part={part}
                 onPart={setPart}
-                onDeletePart={editing ? (p) => boardCommands(boardId)?.deletePart(p) : undefined}
                 dragId={dragId}
             />
-            {/* the strip (the drawings row and Edit) directly above the canvas, the status line under it */}
-            <BoardStrip boardId={boardId} />
+            {/* the strip (the drawings row, the parts stepper and Edit) directly above the canvas, the status line under it */}
+            <BoardStrip
+                boardId={boardId}
+                parts={
+                    <PartsStepper
+                        parts={parts}
+                        part={part}
+                        onPart={setPart}
+                        onDeletePart={editing ? (p) => boardCommands(boardId)?.deletePart(p) : undefined}
+                    />
+                }
+            />
             <div className="relative min-h-0 min-w-0 flex-1">
                 {onAgentSurface ? (
                     <BoardCanvas project={project} boardId={boardId} part={part} onPart={setPart} onParts={setParts} />
