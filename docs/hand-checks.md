@@ -426,3 +426,8 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   with `main`, `setup`, `window`, `page`, `script`, `wavesrv.spawn`, `wavesrv.ready`, `init`, `render`, `frame`, each a
   few ms to a few seconds, in that rough order and none negative. On a Mac the line says `ms from main` instead (no
   creation time read there). A dev window that starts hidden writes `frame` only once it shows.
+- [ ] (arcterm) **A working agent's edits are rebuilt only when its edit calls or HEAD change**
+  (`wshserver_agentedits.go`, `cache=reuse`). Unit tests only, no live run. With a build of `c7e364988` or later and a
+  Claude agent working: waveapp.log's `agentedits:` lines are mostly `cache=hit` or `cache=reuse` (a few ms each), with
+  `cache=miss` only after the agent's Edit/Write or a commit; the agent's card still counts a new file within a few
+  seconds of its Write, and its Bash count still rises.
