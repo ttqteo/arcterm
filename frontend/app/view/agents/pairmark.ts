@@ -266,8 +266,22 @@ const OPEN_PAIR = "Open pair";
  *  still waiting for the judge's first answer counts the seconds since it began, never below 0; a live one says where it
  *  starts; an ended one gives its times and counts and has no action of its own (the whole line opens the pair in Library).
  *  An ended round whose last message is older than its start (it ended with only the reply it began from) reads from its
- *  start to its start. */
-export function markWords(line: PairMarkLine, vi: boolean, nowMs: number): { text: string; action: string } {
+ *  start to its start. A folded round (`hidden` rows out of sight, judgefold.ts) says how many after its words. */
+export function markWords(
+    line: PairMarkLine,
+    vi: boolean,
+    nowMs: number,
+    hidden = 0
+): { text: string; action: string } {
+    const words = roundWords(line, vi, nowMs);
+    if (hidden <= 0) {
+        return words;
+    }
+    const folded = vi ? ` · ${hidden} lượt đã gập` : ` · ${hidden} ${hidden === 1 ? "turn" : "turns"} folded`;
+    return { ...words, text: words.text + folded };
+}
+
+function roundWords(line: PairMarkLine, vi: boolean, nowMs: number): { text: string; action: string } {
     switch (line.state) {
         case "reading": {
             const secs = Math.max(0, Math.floor((nowMs - line.startTs) / 1000));

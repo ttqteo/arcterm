@@ -167,6 +167,8 @@ import { ChatVerdictCard } from "./chatverdictcard";
 import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
 import { firstExistingFile } from "./filetabload";
+import { newestReplyCard, roundFolds } from "./judgefold";
+import { useFoldedRounds } from "./judgefoldstore";
 import { sessionIdFromTranscript } from "./launch";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists } from "./pairblocks";
@@ -1006,6 +1008,8 @@ interface DrawnItem {
     answer: string;
     // what its verdict, handoff, Doc review, run and council cards draw from (ChatConversation's cardsOf)
     cards: string;
+    // a relayed prompt's newest reply card, open by default (judgefold.ts newestReplyCard): its place, -1 for none
+    newest: number;
     element: ReactNode;
 }
 
@@ -1202,6 +1206,19 @@ export function ChatConversation({
     const projects = useAtomValue(projectsAtom);
     const pairViews = useAgentPairViews(agent, projects[agent?.project ?? ""]?.path ?? "");
     const marks = useMemo(() => pairMarks(items, pairViews), [items, pairViews]);
+    // the folds of the judge's part (judgefold.ts): the newest relayed reply card is open by default, every older one
+    // folded; a round the person folded under its ⚖ line hides the rows its bar covers
+    const newestCard = useMemo(() => newestReplyCard(items), [items]);
+    const foldedRounds = useFoldedRounds();
+    const roundFold = useMemo(
+        () =>
+            roundFolds(
+                items.map((item) => item.key),
+                marks,
+                foldedRounds
+            ),
+        [items, marks, foldedRounds]
+    );
     const markVi = useMemo(() => writesVietnamese(recentPrompts(entries)), [entries]);
     // the cards the person opened from messages (Add to initiative…), by the item they were opened after
     const canAddInitiative = !!model && !!agent;
@@ -1425,8 +1442,10 @@ export function ChatConversation({
             asked: false,
         });
     }
-    const visible = shownItems(items, Math.max(win.shown, Math.min(CHAT_RENDER_STEP, items.length)));
-    const hidden = items.length - visible.length;
+    const windowed = shownItems(items, Math.max(win.shown, Math.min(CHAT_RENDER_STEP, items.length)));
+    const hidden = items.length - windowed.length;
+    // a folded judge round's rows are not drawn: what they would pin, list or open goes with them
+    const visible = roundFold.hidden.size === 0 ? windowed : windowed.filter((item) => !roundFold.hidden.has(item.key));
     // The rule over the first unread turn, fixed the first time the conversation holds its items after the agent came on
     // screen with unread turns (not while a kept window still reads what was written meanwhile: those are the newest
     // turns), and gone once it leaves. `key` is the item it stands over, "" when no turn was found to stand over
@@ -2048,6 +2067,7 @@ export function ChatConversation({
                         model={model}
                         agentTabId={agent?.id ?? null}
                         proseClass={PROSE}
+                        newestCard={newestCard?.key === item.key ? newestCard.index : null}
                     />
                 ) : (
                     <SentCard item={item} model={model} />
@@ -2213,6 +2233,7 @@ export function ChatConversation({
         const judge = judgeByItem.get(item.key) ?? "";
         const answer = answerKey(paired, endedOf(paired));
         const cards = cardsOf(item, ctx);
+        const newest = newestCard?.key === item.key ? newestCard.index : -1;
         const kept = drawnItems.current.get(item.key);
         const reuse =
             kept != null &&
@@ -2226,6 +2247,7 @@ export function ChatConversation({
             kept.folds === folds &&
             kept.answer === answer &&
             kept.cards === cards &&
+            kept.newest === newest &&
             sameChatItem(kept.item, item);
         const drawn: DrawnItem = reuse
             ? kept
@@ -2241,6 +2263,7 @@ export function ChatConversation({
                   folds,
                   answer,
                   cards,
+                  newest,
                   element: drawItem(item, last, ctx),
               };
         drawnNow.set(item.key, drawn);
@@ -2299,6 +2322,8 @@ export function ChatConversation({
                           gap={ITEM_GAP}
                           arrive={!still && drawnBefore.has(item.key) && !lastDrawn.current.marks.has(line.pairId)}
                           bar={bar}
+                          foldable={roundFold.foldable.get(line.pairId) ?? 0}
+                          folded={foldedRounds.has(line.pairId)}
                       />
                   ))
                 : []),

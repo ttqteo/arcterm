@@ -69,6 +69,13 @@ cuối Chat khi vòng còn sống:
 - Một câu đã bắt đầu hai vòng thì có cả hai dòng, vòng cũ ở trên. Chỗ hai thanh chồng lên nhau chỉ vẽ thanh của vòng mới.
 - Chat tìm câu của vòng bằng nội dung tin đầu của pair; tin đó không có trong Chat đã tải (câu của một session trước)
   thì vòng không có dấu, và không có lỗi nào.
+- **Gập cả vòng:** mũi tên nhỏ ở đầu dòng ⚖ gập vòng lại: các lượt mà thanh của vòng phủ biến khỏi Chat, chỉ còn câu
+  mà dòng ⚖ nằm dưới (và câu của vòng khác bắt đầu trong đó) cùng mục cuối cùng của Chat (lượt đang chạy, hay câu mới
+  nhất). Dòng ghi thêm "· N turns folded" ("· N lượt đã gập"); bấm mũi tên lần nữa thì mọi lượt hiện lại. Vòng còn sống
+  cũng gập được: lượt mới của nó cũng vào chỗ gập, trừ lượt cuối. Gập được nhớ tới khi tắt app.
+- **Thẻ của judge gập lại:** mỗi câu trả lời của judge chuyển vào Chat là một thẻ có mũi tên ở cuối đầu thẻ. Thẻ mới nhất
+  trong Chat mở sẵn, các thẻ cũ hơn gập lại còn đầu thẻ và một dòng chữ đầu tiên; bấm mũi tên hay dòng đó để mở. Thẻ bạn
+  đã mở hay gập thì giữ nguyên như thế. Trong Chat của judge, thẻ câu trả lời của working agent gập theo cùng cách.
 - Dòng và thanh bằng tiếng Việt khi bạn viết tiếng Việt, ngược lại bằng tiếng Anh. Dòng mở ra bằng chuyển động lò xo
   và chữ đổi trạng thái mờ dần sang chữ mới; thanh đổi màu từ màu nhấn sang xám khi vòng kết thúc. Bật reduced motion
   thì mọi thứ về thẳng trạng thái cuối.
@@ -107,7 +114,11 @@ trạng thái của bên kia, và nút **Unpair**.
 - Lệnh nặng bị giữ hiện thành một dòng nét đứt trong tin của working agent, kèm **Run now** (xem [Giữ lệnh nặng](#giữ-lệnh-nặng-và-run-now)).
 
 Khi pair đang chuyển tin, **mọi lượt** của working agent đều chuyển sang judge, kể cả lượt bạn bắt đầu ngay trong Chat
-của agent. Khi pair đã dừng thì không còn vậy: một lượt mới của working agent mà không trả lời tin nào của pair sẽ kết
+của agent. Muốn một tin không bị chấm thì bấm **⚖ (Skip judge)** cạnh nút gửi trong ô soạn của working agent (chỉ có khi
+pair đang chuyển tin): nút chuyển thành "Skip judge", và câu trả lời của agent cho tin bạn gửi kế tiếp không đến judge.
+Pair vẫn chạy, trong cuộc trò chuyện của pair có dòng "Not judged: you kept the reply from HH:MM from the judge", và câu
+trả lời sau đó lại được chấm như thường. Nút tự tắt khi tin đã gửi; lệnh `!` và `/` không dùng nó. Câu trả lời agent đang
+viết dở lúc tin của bạn tới (ví dụ câu trả lời cho judge) vẫn đến judge. Khi pair đã dừng thì không còn vậy: một lượt mới của working agent mà không trả lời tin nào của pair sẽ kết
 thúc vòng (xem [Một vòng kết thúc thế nào](#một-vòng-kết-thúc-thế-nào)). Muốn làm việc với agent mà không có judge ngay
 giữa chừng thì **Unpair**.
 

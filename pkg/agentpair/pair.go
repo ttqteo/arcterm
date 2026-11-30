@@ -130,4 +130,7 @@ type Pair struct {
 	// the working agent's first relayed prompt says so (OlderReplyNote). It is kept because that prompt is built when the
 	// judge first answers, by when Seen[worker] has moved on and the fact can no longer be read from the pair.
 	Later bool `json:"later,omitempty"`
+	// SkipAfter is when the person last sent the working agent a message with the judge off for it (SkipNext, ms): its
+	// first answer after this is kept from the judges. 0 when no skip waits.
+	SkipAfter int64 `json:"skipafter,omitempty"`
 }

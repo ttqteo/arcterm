@@ -2485,3 +2485,22 @@ func TestSyncedNeverLoaded(t *testing.T) {
 		t.Fatalf("the own folder holds %d entries (error %v), want its one pair file", len(entries), err)
 	}
 }
+
+// the sleep loop leaves the members of a relaying pair awake, and only those: a stopped pair waits on the person
+func TestRelayingIsTheMembersOfARelayingPair(t *testing.T) {
+	r := newRig(t)
+	if r.m.Relaying("w") {
+		t.Fatal("an agent in no pair relays")
+	}
+	r.link.give("w", workerPlan)
+	r.start(wshrpc.CommandPairStartData{})
+	if !r.m.Relaying("w") || !r.m.Relaying("j1") || r.m.Relaying("other") {
+		t.Fatalf("worker %v, judge %v, other %v: want the two members only", r.m.Relaying("w"), r.m.Relaying("j1"), r.m.Relaying("other"))
+	}
+
+	s := newRig(t)
+	s.stoppedFor(StopNoNewPoints, true)
+	if s.m.Relaying("w") || s.m.Relaying("j1") {
+		t.Fatal("a stopped pair's members still count as relaying")
+	}
+}

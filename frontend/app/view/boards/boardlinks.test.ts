@@ -1,8 +1,10 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { describe, expect, it } from "vitest";
 import {
+    type BackSpot,
     linkAt,
     linkDrawing,
+    linkHoverAt,
     linkTarget,
     linkTo,
     MAX_BACK,
@@ -112,19 +114,50 @@ describe("sceneAt", () => {
     });
 });
 
+describe("linkHoverAt", () => {
+    const els = [
+        el({ id: "box", x: 0, y: 0, width: 100, height: 50, link: "?element=f2" }),
+        el({ id: "plain", x: 300, y: 0, width: 100, height: 50 }),
+    ];
+    it("finds a link on a shape's body or on its corner icon, which keeps its screen size at any zoom", () => {
+        expect(linkHoverAt(els, 50, 20, 1)).toBe("f2");
+        // the icon sits just past the top-right corner: 14 screen px, 15 above the top
+        expect(linkHoverAt(els, 108, -8, 1)).toBe("f2");
+        expect(linkHoverAt(els, 100 + 8 / 0.1, -8 / 0.1, 0.1)).toBe("f2");
+    });
+    it("finds nothing beside the icon or on a shape with no link", () => {
+        expect(linkHoverAt(els, 140, -8, 1)).toBeNull();
+        expect(linkHoverAt(els, 350, 20, 1)).toBeNull();
+        expect(linkHoverAt(els, 408, -8, 1)).toBeNull();
+    });
+});
+
 describe("pushBack / popBack", () => {
-    it("remembers the drawing left, once in a row, the newest MAX_BACK", () => {
-        expect(pushBack([], "f1", "f2")).toEqual(["f1"]);
-        expect(pushBack(["f1"], "f1", "f3")).toEqual(["f1"]);
-        expect(pushBack(["f1"], "f2", "f2")).toEqual(["f1"]);
-        expect(pushBack(["f1"], null, "f2")).toEqual(["f1"]);
-        const full = Array.from({ length: MAX_BACK }, (_, i) => `d${i}`);
-        expect(pushBack(full, "new", "x")).toEqual([...full.slice(1), "new"]);
+    const v = (scrollX: number, zoom = 1) => ({ zoom, scrollX, scrollY: 0 });
+    const spot = (drawing: string | null, scrollX: number, zoom = 1): BackSpot => ({ drawing, view: v(scrollX, zoom) });
+
+    it("remembers the view left, even the whole board with no drawing, the newest MAX_BACK", () => {
+        expect(pushBack([], spot("f1", 0), v(500))).toEqual([spot("f1", 0)]);
+        expect(pushBack([], spot(null, 0, 0.1), v(0))).toEqual([spot(null, 0, 0.1)]);
+        // within the drawing in view, the view moved: Back returns to where it was
+        expect(pushBack([], spot("f1", 0, 0.1), v(-40, 0.8))).toEqual([spot("f1", 0, 0.1)]);
+        const full = Array.from({ length: MAX_BACK }, (_, i) => spot(`d${i}`, i * 100));
+        expect(pushBack(full, spot("new", -1), v(9999))).toEqual([...full.slice(1), spot("new", -1)]);
     });
 
-    it("goes back to the newest drawing still on the board", () => {
-        expect(popBack(["f1", "f2"], new Set(["f1", "f2"]))).toEqual({ to: "f2", stack: ["f1"] });
-        expect(popBack(["f1", "gone"], new Set(["f1"]))).toEqual({ to: "f1", stack: [] });
-        expect(popBack(["gone"], new Set())).toEqual({ to: null, stack: [] });
+    it("leaves the stack when the view does not move or the view left is already on top", () => {
+        expect(pushBack([spot("f1", 0)], spot("f2", 300), v(300.2))).toEqual([spot("f1", 0)]);
+        expect(pushBack([spot("f1", 0)], spot("f1", 0.3), v(900))).toEqual([spot("f1", 0)]);
+    });
+
+    it("goes back to the newest spot still on the board, a spot in no drawing always", () => {
+        const live = new Set(["f1", "f2"]);
+        expect(popBack([spot("f1", 0), spot("f2", 1)], live)).toEqual({ to: spot("f2", 1), stack: [spot("f1", 0)] });
+        expect(popBack([spot("f1", 0), spot("gone", 1)], live)).toEqual({ to: spot("f1", 0), stack: [] });
+        expect(popBack([spot("gone", 0), spot(null, 1)], new Set())).toEqual({
+            to: spot(null, 1),
+            stack: [spot("gone", 0)],
+        });
+        expect(popBack([spot("gone", 0)], new Set())).toEqual({ to: null, stack: [] });
     });
 });

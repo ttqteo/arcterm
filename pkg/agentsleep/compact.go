@@ -193,7 +193,7 @@ func Decide(cands []Candidate, now time.Time, s Settings, freeBytes uint64) Plan
 	for _, c := range cands {
 		byTab[c.TabId] = c
 		landed := c.Idle && !c.RunOwned && c.Cache.Compacted
-		if landed && (c.AfterCompact == SleepAfterPerson || c.AfterCompact == SleepAfterLoop && !c.Viewing) {
+		if landed && (c.AfterCompact == SleepAfterPerson || c.AfterCompact == SleepAfterLoop && !c.Viewing && !c.InPair) {
 			p.Sleep = append(p.Sleep, c.TabId)
 			taken[c.TabId] = true
 		}

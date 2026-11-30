@@ -364,6 +364,9 @@ func newSleepLoop(notify func(wshrpc.NotifyCommandData)) *sleepLoop {
 	}
 }
 
+// pairRelaying is whether tab is a member of a pair that relays (agentpair.Manager.Relaying). A var so tests set it.
+var pairRelaying = func(tab string) bool { return getPairManager().Relaying(tab) }
+
 // currentSleepSettings is the person's settings in force (agentsleep.FromConfig). A var so tests set them.
 var currentSleepSettings = func() agentsleep.Settings {
 	s := agentsleep.FromConfig(wconfig.GetWatcher().GetFullConfig().Settings)
@@ -419,6 +422,7 @@ func (l *sleepLoop) tick(ctx context.Context) {
 			Idle:      idle,
 			IdleSince: l.idle.Observe(row.blockId, idle, now),
 			RunOwned:  row.RunId != "" && owners.owned(row.RunId),
+			InPair:    pairRelaying(row.TabId),
 			Viewing:   viewing[row.TabId],
 			HasStream: row.hasStream,
 		}
@@ -440,7 +444,7 @@ func (l *sleepLoop) tick(ctx context.Context) {
 		}
 		c.TranscriptQuiet = !ownCPUSpins[row.Harness] // read with the transcript facts below
 		// the transcript reads are the costly facts; an agent that fails a cheap rule is spared whatever they say
-		sleepFacts := s.Enabled && idle && !c.RunOwned && !c.Viewing && c.CPUIdle
+		sleepFacts := s.Enabled && idle && !c.RunOwned && !c.InPair && !c.Viewing && c.CPUIdle
 		cacheFacts := idle && !c.RunOwned && c.HasStream && row.Harness == "claude" && (s.Compact || pending)
 		if sleepFacts || cacheFacts {
 			l.readTranscriptFacts(ctx, row, &c, sleepFacts, cacheFacts)
