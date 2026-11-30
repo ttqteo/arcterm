@@ -2823,6 +2823,11 @@ declare global {
         item?: number;
     };
 
+    // wshrpc.CommandPairSkipNextData
+    type CommandPairSkipNextData = {
+        workertab: string;
+    };
+
     // wshrpc.CommandPairStartData
     type CommandPairStartData = {
         workertab: string;

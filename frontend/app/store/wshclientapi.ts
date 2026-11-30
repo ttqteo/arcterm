@@ -1698,6 +1698,12 @@ export class RpcApiType {
         return client.wshRpcCall("pairsay", data, opts);
     }
 
+    // command "pairskipnext" [call]
+    PairSkipNextCommand(client: WshClient, data: CommandPairSkipNextData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairskipnext", data, opts);
+        return client.wshRpcCall("pairskipnext", data, opts);
+    }
+
     // command "pairstart" [call]
     PairStartCommand(client: WshClient, data: CommandPairStartData, opts?: RpcOpts): Promise<PairView> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairstart", data, opts);

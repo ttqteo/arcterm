@@ -40,10 +40,13 @@ type Candidate struct {
 	Idle                    bool      // raw status idle (not waiting for a permission, not asking)
 	IdleSince               time.Time // from IdleTracker; zero when not idle
 	RunOwned                bool      // the lead or a worker of a run: the engine owns it
-	SessionKnown            bool      // --resume has a session to reopen
-	Viewing                 bool      // the focused agent, or a pane showing in the Agent grid
-	BackgroundRunning       bool      // a Claude background shell task or Monitor is alive under it
-	SubagentsRunning        bool      // a subagent is alive under it
+	// the working agent or a judge of a pair that relays: the pair hands it the other side's reply at any moment, and a
+	// worker slept while its judge reads woke cold to that reply (2026-11-30)
+	InPair            bool
+	SessionKnown      bool // --resume has a session to reopen
+	Viewing           bool // the focused agent, or a pane showing in the Agent grid
+	BackgroundRunning bool // a Claude background shell task or Monitor is alive under it
+	SubagentsRunning  bool // a subagent is alive under it
 	// CPURing.Idle over CPUWindow. For claude it reads only the commands under the agent, its own process left out:
 	// an idle Claude Code can spin a core on its own, which kept it awake, and growing, for good (2026-11-13)
 	CPUIdle bool
@@ -77,7 +80,7 @@ type Settings struct {
 
 // canSleep is the whole eligibility rule: every condition holds.
 func canSleep(c Candidate) bool {
-	return Harnesses[c.Harness] && c.Idle && !c.IdleSince.IsZero() && !c.RunOwned && c.SessionKnown &&
+	return Harnesses[c.Harness] && c.Idle && !c.IdleSince.IsZero() && !c.RunOwned && !c.InPair && c.SessionKnown &&
 		!c.Viewing && !c.BackgroundRunning && !c.SubagentsRunning && c.CPUIdle && c.TranscriptQuiet
 }
 
