@@ -989,16 +989,37 @@ func TestAnswerOfAnAskKeepsALiveDrawingInViewOnAModelBoard(t *testing.T) {
 		t.Errorf("the prompt must name the drawing in view:\n%s", p)
 	}
 
-	g := newFake(reply(modelEditAnswer))
-	g.files["b1"] = modelSceneFile
-	e := New(g.deps())
-	if _, err := e.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Add the cache.", DrawingId: "f2"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := settled(t, g, e).Turns[0]; got.State != StateFailed || !strings.Contains(got.Reason, "outside the drawing it edits") || g.deliveredCount() != 0 {
-		t.Errorf("an edit of the model's shapes with the detail drawing in view is out of scope: %+v", got)
+	// every other line assembles into the model: an edit naming the model with the drawing key lands there, one naming
+	// none stays the detail's (so the model's shapes are out of its scope), and one naming any other drawing is refused
+	for name, c := range map[string]struct{ answer, drawingId, reason string }{
+		"the model, by its drawing key": {modelEditInViewAnswer, "m1", ""},
+		"the model's shapes, no key":    {modelEditAnswer, "", "outside the drawing it edits"},
+		"another drawing":               {`{"title":"Cache path, more","edit":true,"drawing":"f1","add":[{"type":"text","id":"n","x":0,"y":60,"text":"hot"}]}`, "", "the drawing in view or the model"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newFake(reply(c.answer))
+			g.files["b1"] = modelSceneFile
+			e := New(g.deps())
+			g.landsAnswers(e, board)
+			if _, err := e.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Add the cache.", DrawingId: "f2"}); err != nil {
+				t.Fatal(err)
+			}
+			got := settled(t, g, e).Turns[0]
+			if c.reason == "" {
+				if got.State != StateAnswered || len(g.delivered) != 1 || g.delivered[0].DrawingId != c.drawingId {
+					t.Errorf("want an edit of %q: %+v, delivered %+v", c.drawingId, got, g.delivered)
+				}
+				return
+			}
+			if got.State != StateFailed || !strings.Contains(got.Reason, c.reason) || g.deliveredCount() != 0 {
+				t.Errorf("want it refused with %q: %+v", c.reason, got)
+			}
+		})
 	}
 }
+
+// modelEditAnswer naming the model frame with its drawing key, as an ask made with a detail drawing in view must
+const modelEditInViewAnswer = `{"title":"Method, with a cache","edit":true,"drawing":"m1","add":[{"type":"text","id":"n","x":0,"y":60,"text":"cache"}],"update":[{"id":"a","label":"c"}]}`
 
 // the agent's request on a model board is told the model frame, and its edit may leave the drawing key out; a new drawing
 // is still allowed

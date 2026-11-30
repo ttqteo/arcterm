@@ -124,7 +124,8 @@ func turnPrompt(t turnInput) string {
 
 // drawingLines says which drawing the turn edits. On an ordinary board that is the drawing in view, or none (a new
 // drawing), and the agent's request has none in view. A model board says every turn assembles into its model frame, so
-// the person's ask and the agent's request need name nothing, and only another live drawing in view is named besides.
+// the person's ask and the agent's request need name nothing; another live drawing in view is named besides, and then an
+// edit of the model names it with the drawing key (without one the edit is the detail's: ParseAnswer).
 func drawingLines(b *strings.Builder, t turnInput) {
 	model := t.Scene.Model
 	title, inView := t.Scene.Frames[t.DrawingId]
@@ -133,8 +134,9 @@ func drawingLines(b *strings.Builder, t turnInput) {
 		modelSection(b, t)
 		if !t.Request && inView && t.DrawingId != model {
 			fmt.Fprintf(b, "\n%s%q (id %s), a separate drawing. A follow-up that changes it sets `\"edit\": true` and changes "+
-				"only its shapes (marked `\"frame\":\"%s\"`); any other line assembles into the model.\n",
-				drawingInViewHead, title, t.DrawingId, t.DrawingId)
+				"only its shapes (marked `\"frame\":\"%s\"`); any other line assembles into the model, and its edit sets "+
+				"`\"drawing\": \"%s\"` to name the model.\n",
+				drawingInViewHead, title, t.DrawingId, t.DrawingId, model)
 		}
 	case t.Request:
 		b.WriteString("\n" + requestDrawingLine + "\n")
