@@ -16,6 +16,7 @@ import { useEffect } from "react";
 import { type AgentVM } from "./agentsviewmodel";
 import { taskFoldKey, type TreeFolds } from "./agenttreemodel";
 import { finalStageRunId } from "./finalstage";
+import { keepSameData, sharedAtom } from "./rostershare";
 import {
     endedReviewerOf,
     endedReviewerVM,
@@ -106,7 +107,7 @@ export function toggleTaskExtrasOpen(runId: string, taskId: string): void {
 // lineageAtomFor derives the lineage of the agents in agentsAtom. Reading a run or dag atom loads it on
 // first use, so an agent nests as soon as its run and dag arrive.
 export function lineageAtomFor(agentsAtom: Atom<AgentVM[]>): Atom<Lineage> {
-    return atom((get) =>
+    const now = atom((get) =>
         lineageOf(get(agentsAtom), {
             run: (id) => get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id))),
             // dagoref holds the dag's bare id, whatever its name says
@@ -115,6 +116,9 @@ export function lineageAtomFor(agentsAtom: Atom<AgentVM[]>): Atom<Lineage> {
             digests: get(runDigestsAtom),
         })
     );
+    // it is read again whenever the roster changes, and most changes (an agent's activity line, its token count) leave
+    // it as it was: it then keeps its value, so its readers are not drawn again (rostershare.ts)
+    return sharedAtom(now, keepSameData);
 }
 
 export interface RunInfoRead {

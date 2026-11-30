@@ -19,6 +19,7 @@ import { flattenVisualOrder } from "@/app/view/agents/session-models/sessionview
 import { getCommandRunningAtom, getLastCommandAtom } from "@/app/view/term/lastcommand";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { getAgentAskAtom } from "./agentaskstore";
+import { rosterStatus, sleepingOf } from "./agentsleep";
 import {
     agentVMFromInput,
     askingCount,
@@ -28,12 +29,12 @@ import {
     type AgentEntry,
     type AgentVM,
 } from "./agentsviewmodel";
-import { rosterStatus, sleepingOf } from "./agentsleep";
 import { fetchPreviousInfo } from "./previousinfo";
 import { registeredProjectFor } from "./projectlabel";
 import { projectsAtom } from "./projectsstore";
 import { blockAccountPick, blockLoginEmail } from "./ratelimitstore";
 import { isLayoutLoaded, isRosterSeeded, latchWhenTrue } from "./rosterseed";
+import { sharedAtom, shareRoster } from "./rostershare";
 import { resolveAgentIdentity } from "./transcriptregistry";
 
 interface PreviousInfoEntry {
@@ -110,7 +111,7 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
 // The plain-terminal sessions (background terminals launched via New Agent): rows that own a term
 // block but never emitted an agent status. Rendered by the Agent surface separately from the roster
 // (the details rail's Terminals section + focus pane), so they never pollute agentsAtom / the cockpit grid counts.
-export const liveTerminalsAtom: Atom<AgentVM[]> = atom((get) => {
+const terminalsNowAtom: Atom<AgentVM[]> = atom((get) => {
     const vm = get(sessionSidebarViewModelAtom);
     const projects = get(projectsAtom);
     return deriveTerminalVMs(
@@ -123,6 +124,10 @@ export const liveTerminalsAtom: Atom<AgentVM[]> = atom((get) => {
         (blockId) => get(WOS.getWaveObjectAtom<Block>("block:" + blockId))?.meta?.["tool:id"]
     );
 });
+
+// It reads every row's agent status to tell a terminal from an agent, so it recomputes on each agent's status event: a
+// terminal that did not change keeps its object, and the list its array (rostershare.ts).
+export const liveTerminalsAtom: Atom<AgentVM[]> = sharedAtom(terminalsNowAtom, shareRoster);
 
 // The workspace, its tabs, and their blocks have loaded, and every terminal in the sidebar has either a status
 // or a settled retained read.

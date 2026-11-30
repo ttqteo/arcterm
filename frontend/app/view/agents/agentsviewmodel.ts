@@ -199,6 +199,11 @@ export function sortAgents(agents: AgentVM[]): AgentVM[] {
         if (rank !== 0) {
             return rank;
         }
+        // when each state began, where both say: the two ages were read off the clock at different moments once an
+        // unchanged agent keeps its object (rostershare.ts), so they compare only to the minute
+        if (a.state !== "idle" && a.stateSince != null && b.stateSince != null) {
+            return a.stateSince - b.stateSince;
+        }
         if (a.state === "asking") {
             return (b.blockedMs ?? 0) - (a.blockedMs ?? 0);
         }
