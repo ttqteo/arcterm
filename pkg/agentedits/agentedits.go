@@ -12,6 +12,8 @@ package agentedits
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -189,6 +192,47 @@ func Parse(transcriptPath, fileHistoryDir string) (*Log, error) {
 	}
 	p.resolve()
 	return p.log, nil
+}
+
+// Fingerprint hashes everything Replay and BuildCommits read from the log: the session start, the backup folder,
+// each pre-image record and every edit call in order. Two parses of a transcript that only gained records other than
+// successful edits (text, reads, Bash calls, results) share it, so the caller can keep the B..H it already built.
+// BashCalls is left out: it rides on the answer, not on B or H.
+func (l *Log) Fingerprint() string {
+	h := sha256.New()
+	put := func(s string) {
+		fmt.Fprintf(h, "%d:%s", len(s), s)
+	}
+	put(strconv.FormatInt(l.SessionStart, 10))
+	put(l.backupDir)
+	keys := make([]string, 0, len(l.pre))
+	for k := range l.pre {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		b := l.pre[k]
+		put(k)
+		put(b.path)
+		if b.name == nil {
+			put("\x00none")
+		} else {
+			put(*b.name)
+		}
+		put(strconv.Itoa(b.version))
+	}
+	for _, c := range l.calls {
+		put(c.path)
+		put(strconv.FormatBool(c.write))
+		put(c.content)
+		put(strconv.Itoa(len(c.edits)))
+		for _, e := range c.edits {
+			put(e.OldString)
+			put(e.NewString)
+			put(strconv.FormatBool(e.ReplaceAll))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 type parser struct {
