@@ -73,6 +73,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm no longer rebuilds a working agent’s change list every few seconds: an agent with a file that something
+  else also edited had its whole list rebuilt each time it wrote a line, and a card now reads its count at most every
+  30 seconds while its agent works.
 - The Agent screen no longer redraws its whole sidebar and the agent in view each time any agent reports what it is
   doing: only the row of the agent that changed is drawn again.
 - Chat no longer keeps arcterm busy for as long as a tool runs: the running tool's ring was repainting the page at every

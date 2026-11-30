@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -28,8 +29,9 @@ const (
 )
 
 type agentEditsEntry struct {
-	key       string // agentEditsKey: the transcripts' sizes and mtimes
-	build     string // agentEditsBuild: what B and H were built from
+	key       string   // agentEditsKey: the transcripts' sizes and mtimes
+	build     string   // agentEditsBuild: what B and H were built from
+	outside   []string // the files whose post-image the build read from the working tree, repo-relative
 	editCalls int
 	rtn       wshrpc.CommandGitAgentEditsRtnData
 }
@@ -142,34 +144,60 @@ func readAgentEdits(ctx context.Context, data wshrpc.CommandGitAgentEditsData) (
 	// with its edit calls or with HEAD (which moves the session-start anchor), and a build spawns a dozen git
 	// processes plus a full ls-tree on a case-insensitive checkout, so a grown transcript with the same build inputs
 	// keeps B and H and only takes the new Bash count
-	build := agentEditsBuild(co, l)
-	if ok && e.build != "" && e.build == build {
+	if ok && e.build != "" && e.build == agentEditsBuild(co, l, e.outside) {
 		r := e.rtn
 		r.BashCalls = l.BashCalls
+		e.key, e.editCalls, e.rtn = key, l.EditCalls, r
 		agentEditsCache.Lock()
-		agentEditsCache.m[slot] = agentEditsEntry{key: key, build: build, editCalls: l.EditCalls, rtn: r}
+		agentEditsCache.m[slot] = e
 		agentEditsCache.Unlock()
 		return &r, l.EditCalls, cacheReuse, nil
 	}
+	started := time.Now()
 	rtn, outside, err := buildAgentEdits(ctx, data.Cwd, co, l)
 	if err != nil {
 		return nil, l.EditCalls, cacheMiss, err
 	}
-	if outside {
-		// an Outside file's post-image is the working tree as it was during the build, which moves without the
-		// transcript: such a build is redone whenever the transcript grows, as before
+	build := agentEditsBuild(co, l, outside)
+	if writtenSince(co.Root, outside, started) {
+		// the build may have read this file before the write: its answer is redone at the next growth
 		build = ""
 	}
 	agentEditsCache.Lock()
-	agentEditsCache.m[slot] = agentEditsEntry{key: key, build: build, editCalls: l.EditCalls, rtn: *rtn}
+	agentEditsCache.m[slot] = agentEditsEntry{key: key, build: build, outside: outside, editCalls: l.EditCalls, rtn: *rtn}
 	agentEditsCache.Unlock()
 	return rtn, l.EditCalls, cacheMiss, nil
 }
 
 // agentEditsBuild is what B and H are built from: HEAD (the anchor is the commit before the session start, or HEAD
-// itself) and the log's edit calls and pre-images. The cwd is in the slot already.
-func agentEditsBuild(co agentedits.Checkout, l *agentedits.Log) string {
-	return co.Root + "\x00" + co.Head + "\x00" + l.Fingerprint()
+// itself), the log's edit calls and pre-images, and the size and mtime of each Outside file (its post-image is the
+// working tree's, which moves without the transcript). The cwd is in the slot already.
+func agentEditsBuild(co agentedits.Checkout, l *agentedits.Log, outside []string) string {
+	var b strings.Builder
+	b.WriteString(co.Root + "\x00" + co.Head + "\x00" + l.Fingerprint())
+	for _, rel := range outside {
+		fi, err := os.Stat(filepath.Join(co.Root, filepath.FromSlash(rel)))
+		if err != nil {
+			fmt.Fprintf(&b, "\x00%s|gone", rel)
+			continue
+		}
+		fmt.Fprintf(&b, "\x00%s|%d|%d", rel, fi.Size(), fi.ModTime().UnixNano())
+	}
+	return b.String()
+}
+
+// mtimeSlack covers a filesystem that stamps coarser than the clock reads.
+const mtimeSlack = 2 * time.Second
+
+// writtenSince reports a file modified at or after `since`, less mtimeSlack.
+func writtenSince(root string, rels []string, since time.Time) bool {
+	for _, rel := range rels {
+		fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+		if err == nil && !fi.ModTime().Before(since.Add(-mtimeSlack)) {
+			return true
+		}
+	}
+	return false
 }
 
 // agentEditsKey is the request cwd plus the size and mtime of the transcript and each subagent transcript.
@@ -190,9 +218,9 @@ func agentEditsKey(cwd, transcript string) (string, error) {
 	return b.String(), nil
 }
 
-// buildAgentEdits replays the log and builds B and H. outside reports a file whose post-image was read from the
+// buildAgentEdits replays the log and builds B and H. outside lists the files whose post-image was read from the
 // working tree (an edit that could not apply), net no-ops included: the working tree can move them into the diff.
-func buildAgentEdits(ctx context.Context, cwd string, co agentedits.Checkout, l *agentedits.Log) (rtn *wshrpc.CommandGitAgentEditsRtnData, outside bool, err error) {
+func buildAgentEdits(ctx context.Context, cwd string, co agentedits.Checkout, l *agentedits.Log) (rtn *wshrpc.CommandGitAgentEditsRtnData, outside []string, err error) {
 	// CommitBefore answers "" for no anchor; HEAD then stands in for the session start
 	anchor, _ := gitinfo.CommitBefore(ctx, cwd, l.SessionStart)
 	if anchor == "" {
@@ -200,7 +228,7 @@ func buildAgentEdits(ctx context.Context, cwd string, co agentedits.Checkout, l 
 	}
 	spell, err := agentedits.TreeSpelling(ctx, co.Root, anchor)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	base, closeBase := agentedits.BaseReader(ctx, co.Root, anchor)
 	files, err := agentedits.Replay(l, co.Root, spell, base, agentedits.WorktreeReader(co.Root))
@@ -208,13 +236,13 @@ func buildAgentEdits(ctx context.Context, cwd string, co agentedits.Checkout, l 
 		err = cerr
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	// a net no-op is in no diff of B..H, so it gets no row to flag
 	var changed []agentedits.File
 	for _, f := range files {
 		if f.Flag == agentedits.Outside {
-			outside = true
+			outside = append(outside, f.Path)
 		}
 		if f.PreExists != f.PostExists || string(f.Pre) != string(f.Post) {
 			changed = append(changed, f)
@@ -227,7 +255,7 @@ func buildAgentEdits(ctx context.Context, cwd string, co agentedits.Checkout, l 
 	}
 	b, h, err := agentedits.BuildCommits(ctx, co.Root, anchor, l.SessionStart, changed)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	rtn = &wshrpc.CommandGitAgentEditsRtnData{Base: b, End: h, Files: []wshrpc.GitAgentEditFile{}, BashCalls: l.BashCalls}
 	for _, f := range changed {
