@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Sleeping idle agents reads an npm-installed Codex by its own process: its memory was the small node launcher's, so
+  the low-RAM path underrated what sleeping it would free.
 - A run's open issues stay in its own project: a lead with no initiative to file on now looks only at that project's
   initiatives, so an issue no longer turns up in To review on another project's bugs-and-polish initiative.
 - On Windows, a new or resumed Claude agent installed with npm no longer closes a second after it opens: PowerShell's

@@ -158,8 +158,7 @@ type agentTree struct {
 	agentBytes          uint64
 }
 
-// readAgentTree reads a block's process tree, and whether there is one. The agent is the root, or the root shell's
-// one child where the shell did not exec it (memusage.AgentPid). A var so tests script it.
+// readAgentTree reads a block's process tree, and whether there is one. A var so tests script it.
 var readAgentTree = func(blockId string) (agentTree, bool) {
 	pid := blockcontroller.GetBlockControllerPid(blockId)
 	if pid <= 0 {
@@ -169,28 +168,42 @@ var readAgentTree = func(blockId string) (agentTree, bool) {
 	if err != nil {
 		return agentTree{}, false
 	}
-	agent := root.Pid
-	if isShellProcess(root.Pid) {
-		if kids, err := root.Children(); err == nil && len(kids) == 1 {
-			agent = kids[0].Pid
-		}
-	}
-	var tree agentTree
-	for _, p := range memusage.ProcessTree(root) {
-		times, err := p.Times()
+	table, procs := memusage.ProcessTreeTable(root)
+	cpuMs := func(pid int32) (float64, bool) {
+		times, err := procs[pid].Times()
 		if err != nil {
-			continue
+			return 0, false
 		}
-		ms := (times.User + times.System) * 1000
-		tree.wholeMs += ms
-		if p.Pid != agent {
-			tree.commandsMs += ms
+		return (times.User + times.System) * 1000, true
+	}
+	return agentTreeOf(table, root.Pid, procOf, cpuMs, memusage.Live().Footprint), true
+}
+
+// agentTreeOf measures the tree under root. The agent is the process memusage.AgentPid walks to past its wrappers
+// (a shell that did not exec it, cmd.exe, npx, the node launcher npm-installed codex spawns its native binary from),
+// as the Consumers panel and Stop process find it: stepping past one shell only, npm codex's node launcher counted as
+// the agent, so the native binary's CPU counted as a command's and its RAM read the launcher's. The commands are
+// the agent's descendants; the wrappers above it count only in the whole tree. A process whose CPU time cannot be
+// read counts nowhere.
+func agentTreeOf(t memusage.Table, root int32, proc func(int32) memusage.Proc, cpuMs func(int32) (float64, bool), footprint func(int32) (uint64, bool)) agentTree {
+	agent := memusage.AgentPid(t, root, proc)
+	ms := map[int32]float64{}
+	var tree agentTree
+	for _, p := range t.Tree(root) {
+		if v, ok := cpuMs(p); ok {
+			ms[p] = v
+			tree.wholeMs += v
 		}
 	}
-	if b, ok := memusage.Live().Footprint(agent); ok {
+	for _, p := range t.Tree(agent) {
+		if p != agent {
+			tree.commandsMs += ms[p]
+		}
+	}
+	if b, ok := footprint(agent); ok {
 		tree.agentBytes = b
 	}
-	return tree, true
+	return tree
 }
 
 // transcriptModTime is when a transcript was last written. A var so tests script it.
