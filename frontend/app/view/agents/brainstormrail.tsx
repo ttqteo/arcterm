@@ -882,7 +882,9 @@ function BoardPickBar({ agent, offer, onSent }: { agent: AgentVM; offer: BoardPi
                 </span>
             </button>
             {offer.leaning != null ? (
-                <span className="flex-none text-[12px] text-accent-soft">{offer.leaning}</span>
+                <span className="min-w-0 truncate text-[12px] text-accent-soft" title={offer.leaning}>
+                    {offer.leaning}
+                </span>
             ) : null}
             {error != null ? (
                 <span role="alert" className="min-w-0 truncate text-[12px] text-error" title={error}>

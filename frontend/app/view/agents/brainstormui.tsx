@@ -62,7 +62,7 @@ export const SMALL_DOT = "h-[6px] w-[6px] flex-none rounded-full";
 export const PART_BTN =
     "cursor-pointer rounded-[7px] border border-edge-mid bg-surface-raised px-[10px] py-[4px] text-[12px] font-semibold text-primary hover:border-edge-strong disabled:cursor-default disabled:opacity-50";
 export const CHIP =
-    "cursor-pointer rounded-[6px] border border-edge-mid bg-transparent px-[12px] py-[5px] text-[12px] text-primary hover:bg-surface-hover disabled:cursor-default disabled:opacity-50";
+    "cursor-pointer whitespace-nowrap rounded-[6px] border border-edge-mid bg-transparent px-[12px] py-[5px] text-[12px] text-primary hover:bg-surface-hover disabled:cursor-default disabled:opacity-50";
 export const FIELD =
     "resize-none rounded-[8px] border border-border bg-background px-[12px] py-[9px] text-[13px] leading-[1.5] text-primary outline-none placeholder:text-muted focus:border-warning/60";
 export const LINK = "cursor-pointer text-accent-soft hover:underline";
@@ -145,7 +145,9 @@ export function Toolbar({
     merged?: boolean;
 }) {
     return (
-        <div className="flex flex-none items-center gap-[14px] border-b border-edge-faint bg-surface px-[22px] py-[8px]">
+        // a container, so a narrow pane keeps only the current phase and drops the progress strip: their full width left
+        // the topic nothing and pushed the row past the pane's edge
+        <div className="@container flex flex-none items-center gap-[14px] border-b border-edge-faint bg-surface px-[22px] py-[8px]">
             <span className="min-w-0 truncate text-[12px] font-semibold text-secondary">{topic}</span>
             <div className="flex-1" />
             {f != null ? (
@@ -153,7 +155,7 @@ export function Toolbar({
                     <Phases f={f} merged={merged} />
                     {progress ? (
                         <>
-                            <div className="h-[16px] w-px flex-none bg-border" />
+                            <div className="h-[16px] w-px flex-none bg-border @max-[640px]:hidden" />
                             <Progress f={f} />
                         </>
                     ) : null}
@@ -173,7 +175,7 @@ function Phases({ f, merged }: { f: BrainstormFile; merged: boolean }) {
             {phaseSteps(f, merged).map((s, i) => (
                 <Fragment key={s.phase}>
                     {i > 0 ? (
-                        <li aria-hidden="true" className="flex text-ink-faint">
+                        <li aria-hidden="true" className="flex text-ink-faint @max-[520px]:hidden">
                             <svg
                                 width="10"
                                 height="10"
@@ -189,7 +191,8 @@ function Phases({ f, merged }: { f: BrainstormFile; merged: boolean }) {
                     <li
                         aria-current={s.status === "current" ? "step" : undefined}
                         className={cn(
-                            "flex items-center gap-[6px]",
+                            "flex items-center gap-[6px] whitespace-nowrap",
+                            s.status !== "current" && "@max-[520px]:hidden",
                             s.status === "current" && "font-semibold text-primary",
                             s.status === "done" && "text-ink-mid",
                             s.status === "todo" && "text-muted"
@@ -220,7 +223,7 @@ function Phases({ f, merged }: { f: BrainstormFile; merged: boolean }) {
 function Progress({ f }: { f: BrainstormFile }) {
     const p = progressView(f);
     return (
-        <div data-brainstorm-progress className="flex flex-none items-center gap-[8px]">
+        <div data-brainstorm-progress className="flex flex-none items-center gap-[8px] @max-[640px]:hidden">
             <div className="flex gap-[3px]">
                 {p.segments.map((s) => (
                     <span
@@ -274,7 +277,7 @@ export function MainBody({ children }: { children: ReactNode }) {
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[7%] py-[24px]">
             <div aria-hidden="true" className="flex-[1]" />
-            <div className="flex flex-none flex-col gap-[26px]">{children}</div>
+            <div className="@container flex flex-none flex-col gap-[26px]">{children}</div>
             <div aria-hidden="true" className="flex-[2]" />
         </div>
     );
@@ -354,8 +357,8 @@ export function QuestionAnswers({
     return (
         <div className={cn("flex flex-col", compact ? "gap-[8px]" : "gap-[12px]")}>
             {q.read || reasons ? (
-                <div className="flex items-baseline gap-[12px]">
-                    <span data-brainstorm-read className={cn("min-w-0 flex-1 text-secondary", lineText)}>
+                <div className="flex flex-wrap items-baseline gap-x-[12px] gap-y-[6px]">
+                    <span data-brainstorm-read className={cn("min-w-0 flex-1 basis-[220px] text-secondary", lineText)}>
                         {q.read ? (
                             <>
                                 <span className="font-semibold text-accent-soft">{who} read: </span>
@@ -388,8 +391,11 @@ function JudgeWorkLine({ work, compact, lineText }: { work: JudgeWork; compact: 
     const n = work.dropped.length;
     return (
         <div className={cn("flex flex-col", compact ? "mt-[8px] gap-[6px]" : "mt-[14px] gap-[10px]")}>
-            <div className="flex items-baseline gap-[12px]">
-                <span data-brainstorm-judge-work className={cn("min-w-0 flex-1 text-secondary", lineText)}>
+            <div className="flex flex-wrap items-baseline gap-x-[12px] gap-y-[6px]">
+                <span
+                    data-brainstorm-judge-work
+                    className={cn("min-w-0 flex-1 basis-[220px] text-secondary", lineText)}
+                >
                     <span className="font-semibold text-accent-soft">Judge’s work: </span>
                     {work.line}
                 </span>
@@ -771,7 +777,7 @@ export function AnswerBox({
             >
                 OK
             </button>
-            <span className="flex-none text-[12px] text-muted">press Enter</span>
+            <span className="flex-none text-[12px] text-muted @max-[400px]:hidden">press Enter</span>
         </div>
     );
 }
@@ -850,7 +856,7 @@ export function QuestionMain({
                 {answers}
                 <AnswerBox ans={ans} options={q.options != null} />
                 <div className="flex flex-col gap-[10px]">
-                    <div className="flex items-center gap-[10px]">
+                    <div className="flex flex-wrap items-center gap-[10px]">
                         {chips && !fresh ? (
                             <button
                                 type="button"
@@ -960,10 +966,16 @@ function ApproachRow({
                     className={cn(OPTION_BTN, "gap-[14px] px-[12px] py-[9px]")}
                 >
                     <span className={cn(OPTION_LETTER, "h-[24px] w-[24px] text-[11.5px]")}>{optionLetter(i)}</span>
-                    <span className="w-[190px] flex-none text-[13.5px] font-semibold leading-[1.4] text-primary">
-                        {a.name}
+                    {/* the name over the description under 560px, where a 190px name column left the description
+                        nothing */}
+                    <span className="flex min-w-0 flex-1 gap-[14px] @max-[560px]:flex-col @max-[560px]:gap-[3px]">
+                        <span className="w-[190px] flex-none text-[13.5px] font-semibold leading-[1.4] text-primary @max-[560px]:w-auto">
+                            {a.name}
+                        </span>
+                        <span className="min-w-0 flex-1 text-[12.5px] leading-[1.45] text-ink-mid">
+                            {a.description}
+                        </span>
                     </span>
-                    <span className="min-w-0 flex-1 text-[12.5px] leading-[1.45] text-ink-mid">{a.description}</span>
                 </button>
                 {/* one fixed-width slot on every row, facts or not, so the label swap and a row without facts
                     never change the description's measure */}
@@ -1097,7 +1109,7 @@ export function JudgingMain({
                 </div>
                 <AnswerBox ans={ans} options={true} placeholder="Or answer now in your own words…" />
                 <div className="flex flex-col gap-[10px]">
-                    <div className="flex items-center gap-[10px]">
+                    <div className="flex flex-wrap items-center gap-[10px]">
                         {q.part !== "" && skip ? (
                             <button
                                 type="button"

@@ -524,10 +524,15 @@ export function ReviewHints() {
         <div
             data-brainstorm-review-hints
             aria-label="Keys"
-            className="flex h-7 flex-none items-center gap-4 border-t border-edge-strong bg-modalbg px-4"
+            // the keys wrap onto a second line its height clips, so a narrow pane drops whole hints from the end
+            // rather than squeezing each label to a word a line
+            className="flex h-7 flex-none flex-wrap content-start gap-x-4 overflow-hidden border-t border-edge-strong bg-modalbg px-4"
         >
             {REVIEW_KEYS.map(([glyph, label]) => (
-                <span key={glyph} className="flex items-center gap-1.5 text-[12px] text-secondary">
+                <span
+                    key={glyph}
+                    className="flex h-7 flex-none items-center gap-1.5 whitespace-nowrap text-[12px] text-secondary"
+                >
                     <span className="rounded-[5px] border border-edge-mid px-[6px] py-0.5 font-mono text-[10.5px] text-primary">
                         {glyph}
                     </span>
