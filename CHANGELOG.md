@@ -77,6 +77,9 @@ and a picture given to a line that is not big.
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
   every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
+- In a narrow Chat, an answered brainstorm question's ✓ row (and the other ✓ rows of a brainstorm) no longer runs past
+  the edge: a long question name is cut short with the answer beside it, and "You picked" drops out when there is no
+  room.
 - While you are on another surface, the Agent surface no longer redraws out of sight each time an agent reports in or the
   clock ticks: it catches up the moment you come back to it.
 - Jarvis and Library do about half the work each time an agent reports in: Jarvis redrew itself three times for every

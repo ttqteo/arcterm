@@ -294,14 +294,20 @@ export function ChatBrainstormAnswered({
         <div
             data-chat-bscard-answered
             data-chat-bscard-n={n}
-            className="flex min-w-0 items-center gap-[10px] rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[9px] text-[12.5px]"
+            className="@container flex min-w-0 items-center gap-[10px] rounded-[10px] border border-edge-mid bg-surface px-[14px] py-[9px] text-[12.5px]"
         >
             <Check size={14} strokeWidth={2.2} className="flex-none text-muted" aria-hidden />
-            <span className="flex-none text-muted">{questionHead(n, part)}</span>
+            {/* head and answer both shrink, a long question part the most, so a narrow Chat cuts them and not the row;
+                below 360px the row drops its "You picked" so the answer keeps the room */}
+            <span className="min-w-0 truncate text-muted" title={questionHead(n, part)}>
+                {questionHead(n, part)}
+            </span>
             <span className="min-w-0 truncate font-medium text-primary" title={text}>
                 {text}
             </span>
-            <span className="ml-auto flex-none text-muted">{typed ? "You replied" : "You picked"}</span>
+            <span className="ml-auto hidden flex-none text-muted @[360px]:inline">
+                {typed ? "You replied" : "You picked"}
+            </span>
         </div>
     );
 }
