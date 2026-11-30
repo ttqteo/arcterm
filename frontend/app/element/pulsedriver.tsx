@@ -14,21 +14,17 @@ import { PULSES, pulseStart, pulseValue, type PulseSpec } from "./pulse";
 
 const PULSE_FRAME_MS = 1_000 / 12;
 const DEFAULT_PROP = "opacity";
-const SELECTOR = Object.keys(PULSES)
-    .map((cls) => "." + cls)
-    .join(",");
-
-function specFor(el: Element): PulseSpec | undefined {
-    for (const cls of Object.keys(PULSES)) {
-        if (el.classList.contains(cls)) {
-            return PULSES[cls];
-        }
-    }
-    return undefined;
-}
 
 export function PulseDriver() {
     useEffect(() => {
+        // One live list per pulse class, in PULSES' order (an element with two of the classes pulses as the first, as
+        // it always did). The browser keeps such a list itself and hands it over at no cost; asking for every dot with
+        // one selector list of all the classes walked the whole document at each tick, 12 ms of every second with a
+        // long Chat on screen (2026-11-30).
+        const lists: { spec: PulseSpec; els: HTMLCollectionOf<Element> }[] = Object.keys(PULSES).map((cls) => ({
+            spec: PULSES[cls],
+            els: document.getElementsByClassName(cls),
+        }));
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
         const startedAt = new WeakMap<Element, number>();
         // each element's own jitter sequence (pulse.ts noiseAt), handed out as the driver first sees it
@@ -51,30 +47,32 @@ export function PulseDriver() {
             const now = performance.now();
             const next = new Set<HTMLElement>();
             if (!reduce.matches) {
-                for (const el of document.querySelectorAll<HTMLElement>(SELECTOR)) {
-                    const spec = specFor(el);
-                    // a dot under display:none (the Agent surface off screen, a grid cell that is not shown) is not
-                    // drawn: writing its style 12 times a second was 180 writes a second with 12 agents in the tree
-                    // (2026-11-30). Tailwind's `hidden` is how every such box is hidden here, and reading a class
-                    // asks the browser for no layout. It is released below, and starts over when it shows again.
-                    if (spec == null || el.closest(".hidden") != null) {
-                        continue;
+                for (const { spec, els } of lists) {
+                    for (let i = 0; i < els.length; i++) {
+                        const el = els[i] as HTMLElement;
+                        // a dot under display:none (the Agent surface off screen, a grid cell that is not shown) is not
+                        // drawn: writing its style 12 times a second was 180 writes a second with 12 agents in the tree
+                        // (2026-11-30). Tailwind's `hidden` is how every such box is hidden here, and reading a class
+                        // asks the browser for no layout. It is released below, and starts over when it shows again.
+                        if (next.has(el) || el.closest(".hidden") != null) {
+                            continue;
+                        }
+                        let start = startedAt.get(el);
+                        if (start == null) {
+                            start = pulseStart(now, spec, el.dataset.pulseLag);
+                            startedAt.set(el, start);
+                            seeds.set(el, nextSeed++);
+                        }
+                        const value = pulseValue(spec, now - start, seeds.get(el)).toFixed(3);
+                        // an unchanged write would still invalidate the dot's style
+                        if (shown.get(el) !== value) {
+                            const prop = spec.prop ?? DEFAULT_PROP;
+                            el.style.setProperty(prop, value);
+                            written.set(el, prop);
+                            shown.set(el, value);
+                        }
+                        next.add(el);
                     }
-                    let start = startedAt.get(el);
-                    if (start == null) {
-                        start = pulseStart(now, spec, el.dataset.pulseLag);
-                        startedAt.set(el, start);
-                        seeds.set(el, nextSeed++);
-                    }
-                    const value = pulseValue(spec, now - start, seeds.get(el)).toFixed(3);
-                    // an unchanged write would still invalidate the dot's style
-                    if (shown.get(el) !== value) {
-                        const prop = spec.prop ?? DEFAULT_PROP;
-                        el.style.setProperty(prop, value);
-                        written.set(el, prop);
-                        shown.set(el, value);
-                    }
-                    next.add(el);
                 }
             }
             for (const el of active) {
