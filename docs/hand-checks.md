@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **A web search row in Chat names its query and opens to its results** (`transcriptprojection.ts`
+  `targetFor`, `webresult.ts`, `ToolDetailBody` "web"). The rows, the opened search and fetch and a failed fetch are
+  checked by the `chat-web-results` scenario on a fixture transcript; not tried: a click on a link opens it in the
+  browser and leaves the row open; "Open full view" shows the links and the answer in the modal; a real search with
+  ~10 links and a long answer scrolls inside the panel (320px cap) and opens on the spring like a Read row.
+
 - [ ] (arcterm) **Idle agents still sleep after the sleep loop's agent walk** (`wshserver_agentsleeploop.go`
   `agentTreeOf`, 375d71bc0). Unit tests, and the walk read a live Claude tree right; not watched in the loop. The
   agent is now found past every wrapper (memusage.AgentPid), and the shell above it no longer counts as a command. On a

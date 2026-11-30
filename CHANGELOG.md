@@ -49,6 +49,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Chat's tool steps say what a web search looked for and which page a fetch read: a "Searched the web" row now shows
+  its query and how many links it found, and opens to those links (a click opens one in the browser) and the answer the
+  search wrote; a fetch opens to what it read on the page. Before, these rows showed the verb alone and did not open.
 - A run's open issues stay in its own project: a lead with no initiative to file on now looks only at that project's
   initiatives, so an issue no longer turns up in To review on another project's bugs-and-polish initiative.
 - On Windows, a new or resumed Claude agent installed with npm no longer closes a second after it opens: PowerShell's

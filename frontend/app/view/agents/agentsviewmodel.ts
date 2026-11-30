@@ -5,6 +5,7 @@ import type { BuilderCheckRecord } from "./brainstormmodel";
 import { stripResultLines } from "./chatinitiative";
 import { sessionIdFromTranscript } from "./launch";
 import { projectNameFromTranscriptPath } from "./projectname";
+import type { WebLink } from "./webresult";
 
 export type AgentState = "asking" | "working" | "idle";
 
@@ -41,7 +42,9 @@ export type ActionDetail =
     | { kind: "bash"; command?: string; output: string; exit: number | null; bgToolUseId?: string }
     | { kind: "skill"; name: string; args?: string }
     | { kind: "edit"; files: EditFile[] }
-    | { kind: "ask"; questions: AskQuestionDetail[] };
+    | { kind: "ask"; questions: AskQuestionDetail[] }
+    // a WebSearch's links and the answer it wrote about them, a WebFetch's answer about its page (webresult.ts)
+    | { kind: "web"; links: WebLink[]; text: string };
 
 // a question the agent asked: `picked` holds the chosen option labels, `typed` the text entered under "Other"
 export interface AskQuestionDetail {
@@ -274,6 +277,7 @@ export const DETAIL_INLINE_MAX: Record<ActionDetail["kind"], number> = {
     skill: 6,
     edit: 9,
     ask: 12,
+    web: 12,
 };
 
 // Pure: number of lines a detail would render inline (drives inline-vs-modal routing).
@@ -291,6 +295,8 @@ export function detailLineCount(d: ActionDetail): number {
             return d.files.reduce((n, f) => n + f.lines.length + 1, 0);
         case "ask":
             return d.questions.reduce((n, q) => n + 1 + q.options.length + (q.typed ? 1 : 0), 0);
+        case "web":
+            return d.links.length + (d.text !== "" ? d.text.split("\n").length : 0);
     }
 }
 
