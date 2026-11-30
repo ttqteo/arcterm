@@ -10,13 +10,23 @@
 
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
+/** What a shape that holds a bound text was when the turn left it, to tell a hand edit from the canvas fitting the shape
+ *  to its label again (refitNunitoText raises its height and bumps its version): its `height`, and `same`, every other
+ *  thing a person can change on it. Only a shape that holds a text has one, so a snapshot stays small. Plain JSON. */
+interface Fit {
+    height: number;
+    same: Record<string, unknown>;
+}
+
 /** What an element was when the turn left it: enough to tell later whether it was edited by hand. Text is judged by its
- *  words, not its version: the open canvas measures Nunito text again after a landing, which bumps the version with no
- *  hand edit. */
+ *  words (`originalText`), not its version or its `text`: the open canvas measures Nunito text again after a landing,
+ *  which bumps the version and wraps `text` anew with no hand edit. A shape that holds a text is judged by its version
+ *  unless `fit` says it only grew taller. */
 interface Landed {
     version: number;
     text?: string;
     originalText?: string;
+    fit?: Fit;
 }
 
 /** An element the turn added. `container` is the shape or arrow a bound text belongs to. */
@@ -39,10 +49,62 @@ export interface TurnUndo {
     changed: UndoChanged[];
 }
 
+// what a person can change on a shape other than its height: where it is, its width and angle, its colours, stroke and
+// fill, its link and lock, what is bound to it (a bound text, an arrow) and the group and frame it is in
+const FIT_SAME = [
+    "x",
+    "y",
+    "width",
+    "angle",
+    "strokeColor",
+    "backgroundColor",
+    "fillStyle",
+    "strokeWidth",
+    "strokeStyle",
+    "roughness",
+    "opacity",
+    "roundness",
+    "link",
+    "locked",
+    "boundElements",
+    "groupIds",
+    "frameId",
+] as const;
+
+// the FIT_SAME fields of a shape, a missing one as null so a copy through JSON compares equal
+function sameOf(el: ExcalidrawElement): Record<string, unknown> {
+    const same: Record<string, unknown> = {};
+    for (const key of FIT_SAME) {
+        same[key] = (el as unknown as Record<string, unknown>)[key] ?? null;
+    }
+    return same;
+}
+
+// A shape that holds a bound text, and so may be grown to it. An arrow or a line is not: fitContainers never grows one,
+// so a version that moved on is a hand edit.
+function fitOf(el: ExcalidrawElement): Fit | undefined {
+    if ("points" in el || !(el.boundElements ?? []).some((b) => b.type === "text")) {
+        return undefined;
+    }
+    return { height: el.height, same: JSON.parse(JSON.stringify(sameOf(el))) };
+}
+
+// whether a shape differs from how the turn left it only by being taller: no other thing a person can change moved
+function onlyGrew(el: ExcalidrawElement, fit: Fit): boolean {
+    return el.height >= fit.height && deepEqual(sameOf(el), fit.same);
+}
+
 function landed(el: ExcalidrawElement): Landed {
-    return el.type === "text"
-        ? { version: el.version, text: el.text, originalText: el.originalText }
-        : { version: el.version };
+    if (el.type === "text") {
+        return { version: el.version, text: el.text, originalText: el.originalText };
+    }
+    const fit = fitOf(el);
+    return fit == null ? { version: el.version } : { version: el.version, fit };
+}
+
+// a text's words: as written, not as wrapped to its box (the wrap moves with the canvas's measuring)
+function wordsOf(el: { text?: string; originalText?: string }): string | undefined {
+    return el.originalText ?? el.text;
 }
 
 function containerOf(el: ExcalidrawElement): string | undefined {
@@ -110,8 +172,9 @@ function nonce(): number {
  *  current one and a new nonce, so a canvas and the rev-guarded save take it.
  *
  *  A shape the person edited by hand since the turn landed is left as it is, and counted in `kept`: its version moved on
- *  (a text: its words changed), or it was deleted by hand. A bound text and its container are one shape: either's edit
- *  keeps both, and it is counted once. A shape the turn added and the person deleted is gone already, and not counted. */
+ *  (a text: its words changed; a shape that holds a text: unless it only grew taller, which is the canvas fitting it to
+ *  its label), or it was deleted by hand. A bound text and its container are one shape: either's edit keeps both, and it
+ *  is counted once. A shape the turn added and the person deleted is gone already, and not counted. */
 export function undoTurn(
     elements: readonly ExcalidrawElement[],
     undo: TurnUndo,
@@ -128,6 +191,7 @@ export function undoTurn(
             version: c.version,
             text: c.text,
             originalText: c.originalText,
+            fit: c.fit,
             added: false,
             deleted: c.deleted,
             container: containerOf(c.before),
@@ -145,10 +209,15 @@ export function undoTurn(
         if (e.deleted) {
             return true; // the turn deleted it and it is back: you brought it back
         }
-        if (cur.type === "text" && e.text !== undefined) {
-            return cur.text !== e.text || cur.originalText !== e.originalText;
+        if (cur.type === "text" && wordsOf(e) !== undefined) {
+            return wordsOf(cur) !== wordsOf(e);
         }
-        return cur.version !== e.version;
+        if (cur.version === e.version) {
+            return false;
+        }
+        // a shape the canvas grew to its label again is as the turn left it; a snapshot with no `fit` (an older one, or a
+        // shape that holds no text) has only its version to go by
+        return e.fit == null || !onlyGrew(cur, e.fit);
     };
     const own = new Map([...entries.values()].map((e) => [e.id, editedOwn(e)]));
     const labels = new Map<string, Entry[]>();
