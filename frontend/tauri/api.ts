@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as chrome from "./chrome";
+import type { ShellLaunchMarks } from "./launchmarks";
 
 // mirrors the Rust InitData (serde camelCase): the single boot prefetch that feeds every
 // synchronous getter, so they can satisfy HostApi's sync signatures without awaiting.
@@ -18,6 +19,8 @@ export type InitData = {
     hostName: string;
     // why wavesrv stopped before it reported its ports (empty while it starts or runs); absent in the browser shim
     startupError?: string;
+    // the shell's launch marks (launchmarks.ts); absent in the browser shim
+    launch?: ShellLaunchMarks;
 };
 
 const noop = () => {};

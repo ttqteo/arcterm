@@ -21,6 +21,8 @@ pub struct InitData {
     // set when wavesrv exits before it reports its endpoints: why it did, for the boot error,
     // so get_init returns at once instead of waiting out ENDPOINT_WAIT for ports that never come
     pub startup_error: String,
+    // the shell's launch marks so far, taken as get_init answers (launchmarks.rs)
+    pub launch: crate::launchmarks::LaunchMarks,
 }
 
 // wavesrv's own wording when another wavesrv holds the data dir's wave.lock (cmd/server/main-server.go)
@@ -75,9 +77,11 @@ pub fn wait_for_endpoints(data: &Arc<Mutex<InitData>>, ready: &Condvar, timeout:
 #[tauri::command]
 pub async fn get_init(state: tauri::State<'_, InitState>) -> Result<InitData, String> {
     let (data, ready) = (state.0.clone(), state.1.clone());
-    tauri::async_runtime::spawn_blocking(move || wait_for_endpoints(&data, &ready, ENDPOINT_WAIT))
+    let mut init = tauri::async_runtime::spawn_blocking(move || wait_for_endpoints(&data, &ready, ENDPOINT_WAIT))
         .await
-        .map_err(|e| format!("get_init wait failed: {}", e))
+        .map_err(|e| format!("get_init wait failed: {}", e))?;
+    init.launch = crate::launchmarks::snapshot();
+    Ok(init)
 }
 
 // backs both getApi().sendLog and the harness's hlog. Renamed from harness_log:
