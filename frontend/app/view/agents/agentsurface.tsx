@@ -39,6 +39,7 @@ import { dismissRouteBand } from "@/app/view/jarvis/jarvisroutestore";
 import { getLastCommandAtom, setLastCommand } from "@/app/view/term/lastcommand";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, useSetAtom } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { activeNavOrder } from "./activenav";
@@ -125,6 +126,7 @@ import {
     undock,
 } from "./railstore";
 import { projectFocusTarget } from "./railterminals";
+import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { isEndedWorkerId } from "./runlineage";
 import { shownServices } from "./serviceseen";
 import { reportServicesSeen, serviceByTabAtom, servicesAtom } from "./servicesstore";
@@ -142,9 +144,26 @@ import { useSessionsScan } from "./usesessionsscan";
 import { WorktreeGoneCard } from "./worktreegonecard";
 import { goneTerminalIdsAtom, useWorktreeGoneChecks } from "./worktreegonestore";
 
+// A view of one agent, drawn with the roster's current object for it and again whenever that agent changes: the surface
+// itself holds the roster by its shape (see its first lines).
+function LiveAgent<T extends AgentVM>({
+    model,
+    agent,
+    children,
+}: {
+    model: AgentsViewModel;
+    agent: T;
+    children: (agent: T) => React.ReactNode;
+}) {
+    return <>{children(useLiveAgent(model, agent))}</>;
+}
+
 export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: string }) {
     const focusId = useAtomValue(model.focusIdAtom);
-    const agents = useAtomValue(model.agentsAtom);
+    // the roster as far as it lays the surface out: an event that changes only what a view draws of its agent (its
+    // activity line, its age, its usage: ROW_ONLY in rostershare.ts) leaves this as it was, so the surface is not drawn
+    // again for it. Every view below that is handed an agent takes it through LiveAgent, which reads the current one
+    const agents = useAtomValue(useMemo(() => selectAtom(model.agentsAtom, (list) => list, sameRosterShape), [model]));
     const terminals = useAtomValue(model.terminalsAtom);
     const order = useAtomValue(model.orderAtom);
     const fullscreen = useAtomValue(terminalFullscreenAtom);
@@ -851,27 +870,31 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                             }
                                         }}
                                     >
-                                        <AgentHeader model={model} agent={subject!} />
+                                        <LiveAgent model={model} agent={subject!}>
+                                            {(a) => <AgentHeader model={model} agent={a} />}
+                                        </LiveAgent>
                                     </div>
                                 )}
                                 {/* the agent's own bands belong over its own view, not over its pair's conversation */}
                                 {pairInStack ? null : (
                                     <>
                                         <DivergenceBanner decision={decision} onRejoin={rejoin} />
-                                        <HeldAskBar agent={subject!} />
+                                        <LiveAgent model={model} agent={subject!}>
+                                            {(a) => <HeldAskBar agent={a} />}
+                                        </LiveAgent>
                                         {/* keyed: its list's open state and a failed read belong to one agent. The key
                                             carries a prefix because SleepingCard below is keyed by the agent's id, and
                                             two siblings with one key leave an orphaned band behind when the agent
                                             changes */}
-                                        <JarvisRouteBand
-                                            key={`route-band:${subject!.id}`}
-                                            model={model}
-                                            agent={subject!}
-                                        />
+                                        <LiveAgent key={`route-band:${subject!.id}`} model={model} agent={subject!}>
+                                            {(a) => <JarvisRouteBand model={model} agent={a} />}
+                                        </LiveAgent>
                                         {/* keyed: the card's pending wake and its failure belong to one agent. A Claude
                                             agent asleep draws Chat, whose box says it sleeps: the card is left for a
                                             failed wake */}
-                                        <SleepingCard key={agent.id} agent={agent} failureOnly={chatCapable(agent)} />
+                                        <LiveAgent key={agent.id} model={model} agent={agent}>
+                                            {(a) => <SleepingCard agent={a} failureOnly={chatCapable(a)} />}
+                                        </LiveAgent>
                                     </>
                                 )}
                                 {showCompacted && !pairInStack ? (
@@ -986,17 +1009,22 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     onOpenSplit={() => openDockInSplit(a.id)}
                                                 />
                                             ) : cell != null && multi ? (
-                                                <GridCellBar
-                                                    model={model}
-                                                    agent={a}
-                                                    focused={cell.focused}
-                                                    onRemove={() => onRemoveCell(a.id)}
-                                                    onMoveToPanel={
-                                                        a.kind === "terminal" && agents.some((x) => x.blockId != null)
-                                                            ? () => moveToDock(model, a.id)
-                                                            : undefined
-                                                    }
-                                                />
+                                                <LiveAgent model={model} agent={a}>
+                                                    {(live) => (
+                                                        <GridCellBar
+                                                            model={model}
+                                                            agent={live}
+                                                            focused={cell.focused}
+                                                            onRemove={() => onRemoveCell(a.id)}
+                                                            onMoveToPanel={
+                                                                a.kind === "terminal" &&
+                                                                agents.some((x) => x.blockId != null)
+                                                                    ? () => moveToDock(model, a.id)
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    )}
+                                                </LiveAgent>
                                             ) : null}
                                             {/* one wrapper around every pane, so the folded dock can hide its pane (still
                                                 mounted) without a pane ever changing parent; `contents` is no box at all */}
@@ -1019,14 +1047,24 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                 Terminal, awake, nothing covers it. Another harness asleep gets its
                                                 compact transcript. Never on the docked terminal (no cell). */}
                                             {cell != null && a.sleeping != null && !chatCapable(a) ? (
-                                                <SleepingTranscript agent={a} barred={multi} model={model} />
+                                                <LiveAgent model={model} agent={a}>
+                                                    {(live) => (
+                                                        <SleepingTranscript agent={live} barred={multi} model={model} />
+                                                    )}
+                                                </LiveAgent>
                                             ) : cell != null ? (
-                                                <ChatLayer model={model} agent={a} barred={multi} />
+                                                <LiveAgent model={model} agent={a}>
+                                                    {(live) => <ChatLayer model={model} agent={live} barred={multi} />}
+                                                </LiveAgent>
                                             ) : null}
                                             {/* the board dialog of the agent's brainstorm: over the whole cell, so a board
                                                 opened from the rail's Brainstorm tab or the question card shows the same
                                                 over Chat and over the terminal. A layer after the panes, never around them */}
-                                            {cell != null ? <ChatBoardDialog agent={a} barred={multi} /> : null}
+                                            {cell != null ? (
+                                                <LiveAgent model={model} agent={a}>
+                                                    {(live) => <ChatBoardDialog agent={live} barred={multi} />}
+                                                </LiveAgent>
+                                            ) : null}
                                             {/* a terminal whose folder is gone: the card over its dimmed last screen, the
                                                 pane staying mounted under it; the bar above it (a grid cell's or the
                                                 panel's) stays. Not on the panel's folded strip. */}
@@ -1095,15 +1133,23 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                         {pairInStack ? (
                             <PairPane model={model} />
                         ) : isEndedWorkerId(agent.id) ? (
-                            <EndedTranscript model={model} agent={agent} />
+                            <LiveAgent model={model} agent={agent}>
+                                {(a) => <EndedTranscript model={model} agent={a} />}
+                            </LiveAgent>
                         ) : stage != null && agent.id === stage.agent.id ? (
                             <FinalStagePane model={model} run={stage.run} />
                         ) : reviewMode ? (
-                            <DocReviewPane model={model} agent={agent} />
+                            <LiveAgent model={model} agent={agent}>
+                                {(a) => <DocReviewPane model={model} agent={a} />}
+                            </LiveAgent>
                         ) : brainstormMode ? (
-                            <BrainstormPane model={model} agent={agent} />
+                            <LiveAgent model={model} agent={agent}>
+                                {(a) => <BrainstormPane model={model} agent={a} />}
+                            </LiveAgent>
                         ) : canvasMode ? (
-                            <CanvasPane model={model} agent={agent} />
+                            <LiveAgent model={model} agent={agent}>
+                                {(a) => <CanvasPane model={model} agent={a} />}
+                            </LiveAgent>
                         ) : appMode ? (
                             <AppPane tabId={agent.id} state={app!} active={surface === "agent"} />
                         ) : agent.blockId == null ? (
@@ -1128,7 +1174,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                     conversation keeps the focused agent's rail too, Decided beside the talk (board R1); like the tree,
                     it ignores fullscreen, which is the terminal's. */}
                 {centerMode === "pair"
-                    ? subject!.kind !== "terminal" && <AgentDetailsRail model={model} agent={subject!} />
+                    ? subject!.kind !== "terminal" && (
+                          <LiveAgent model={model} agent={subject!}>
+                              {(a) => <AgentDetailsRail model={model} agent={a} />}
+                          </LiveAgent>
+                      )
                     : null}
                 {!fullscreen && centerMode === "terminal" && subject!.kind !== "terminal" && !dockMax ? (
                     swapped === "brainstorm" ? (
@@ -1136,7 +1186,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             <BrainstormRailSlot agentId={agent.id} />
                         ) : null
                     ) : (
-                        <AgentDetailsRail model={model} agent={subject!} />
+                        <LiveAgent model={model} agent={subject!}>
+                            {(a) => <AgentDetailsRail model={model} agent={a} />}
+                        </LiveAgent>
                     )
                 ) : null}
             </div>
