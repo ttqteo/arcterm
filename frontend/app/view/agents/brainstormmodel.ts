@@ -84,6 +84,9 @@ export type BuilderQuestion = {
     label?: string;
     why?: string;
     a?: string;
+    // "agent" when the user left the question to the agent (Let the agent decide): `a` is the agent's decision, and the
+    // entry stays in the queue, so the count and the rail keep it
+    by?: "agent";
     into?: string[];
     part?: string;
     options?: AnswerOption[];
@@ -290,10 +293,12 @@ function parseCheck(raw: unknown): BuilderCheck | null {
         const into = lines(typeof y.into === "string" ? [y.into] : y.into);
         const options = parseOptions(y.options);
         return {
-            q: str(y.q) ?? "",
+            // an agent that wrote the question as a call's `text` still gets it shown, not an empty title
+            q: str(y.q) || str(y.text) || "",
             ...(str(y.label) ? { label: str(y.label) } : {}),
             ...(str(y.why) != null ? { why: str(y.why) } : {}),
             ...(str(y.a) != null ? { a: str(y.a) } : {}),
+            ...(y.by === "agent" ? { by: "agent" as const } : {}),
             ...(into.length > 0 ? { into } : {}),
             ...(str(y.part) ? { part: str(y.part) } : {}),
             ...(options.length > 0 ? { options } : {}),
@@ -1689,7 +1694,9 @@ function hugMarks(runs: WordOp[]): WordOp[] {
 export type HandoffView = {
     questions: number;
     open: BuilderQuestion | null;
+    // the builder's questions the user answered; those left to the agent are `delegated`, and their decisions are calls
     answered: BuilderQuestion[];
+    delegated: number;
     calls: BuilderCall[];
     callsByPart: Record<string, string[]>;
     touched: BrainstormPart[];
@@ -1701,8 +1708,9 @@ export type HandoffView = {
 
 export function handoffView(f: BrainstormFile): HandoffView {
     const check = f.check ?? { yours: [], calls: [], answered: [] };
+    const calls = checkCalls(f);
     const callsByPart: Record<string, string[]> = {};
-    for (const c of check.calls) {
+    for (const c of calls) {
         if (c.part != null) {
             (callsByPart[c.part] ??= []).push(c.text);
         }
@@ -1714,14 +1722,34 @@ export function handoffView(f: BrainstormFile): HandoffView {
     return {
         questions: check.yours.length + check.calls.length + check.answered.length,
         open,
-        answered: check.yours.filter((y) => y.a != null),
-        calls: check.calls,
+        answered: check.yours.filter((y) => y.a != null && y.by !== "agent"),
+        delegated: check.yours.filter((y) => y.a != null && y.by === "agent").length,
+        calls,
         callsByPart,
         touched: parts.filter(isTouched),
         untouched: parts.filter((p) => !isTouched(p)),
         forYou: check.yours.length,
         already: check.answered.length,
     };
+}
+
+// the builder check's line in the review rail: what the builder asked and who settled it. calls counts every decision
+// the agent made, those the user left to it (delegated) included
+export function answeredLine(
+    questions: number,
+    forYou: number,
+    answered: number,
+    delegated: number,
+    calls: number
+): string {
+    const yours =
+        answered === forYou
+            ? `${forYou} for you, all answered`
+            : delegated > 0
+              ? `${forYou} for you, ${answered} answered, ${delegated} left to the agent`
+              : `${forYou} for you, ${answered} answered`;
+    const decided = calls > 0 ? `; the agent decided ${calls}, shown under their decisions` : "";
+    return `It had ${questions} questions: ${yours}${decided}.`;
 }
 
 export function plural(n: number, one: string, many: string): string {
@@ -1859,11 +1887,20 @@ export function approveBlocker(
 
 // the agent's calls under the part each is about. A call about no part, or one the design does not have, is still
 // shown, among the others
+// the check's calls: the builder's questions the agent decided while sorting them, then those the user left to it, as
+// the decision it made, in queue order
+export function checkCalls(f: BrainstormFile): BuilderCall[] {
+    const delegated = (f.check?.yours ?? [])
+        .filter((y) => y.by === "agent" && y.a != null)
+        .map((y): BuilderCall => ({ text: y.a!, ...(y.part != null ? { part: y.part } : {}) }));
+    return [...(f.check?.calls ?? []), ...delegated];
+}
+
 function groupCalls(f: BrainstormFile): { byPart: Map<string, string[]>; other: string[] } {
     const ids = new Set(f.parts.map((p) => p.id));
     const byPart = new Map<string, string[]>();
     const other: string[] = [];
-    for (const c of f.check?.calls ?? []) {
+    for (const c of checkCalls(f)) {
         if (c.part != null && ids.has(c.part)) {
             byPart.set(c.part, [...(byPart.get(c.part) ?? []), c.text]);
         } else {
@@ -1878,7 +1915,8 @@ export type AskModel = {
     index: number;
     total: number;
     open: BuilderQuestion | null;
-    queue: { label: string; state: "now" | "waiting" | "answered" }[];
+    // decided: the user left it to the agent
+    queue: { label: string; state: "now" | "waiting" | "answered" | "decided" }[];
     callGroups: { part: string | null; title: string; calls: string[] }[];
     calls: number;
     already: string[];
@@ -1901,10 +1939,10 @@ export function checkAsk(f: BrainstormFile): AskModel {
         open,
         queue: check.yours.map((y) => ({
             label: y.label ?? y.q,
-            state: y === open ? "now" : y.a != null ? "answered" : "waiting",
+            state: y === open ? "now" : y.a == null ? "waiting" : y.by === "agent" ? "decided" : "answered",
         })),
         callGroups,
-        calls: check.calls.length,
+        calls: checkCalls(f).length,
         already: check.answered,
         questions: check.yours.length + check.calls.length + check.answered.length,
     };
@@ -2015,8 +2053,9 @@ export function checkReview(f: BrainstormFile): ReviewModel {
         cursorIds: rows.map((r) => r.id),
         pending,
         summary: reviewSummary(changed.length, fresh.length, pending, calls),
+        // a question left to the agent is not an answer of the user's: its decision sits under its part as a call
         answered: (f.check?.yours ?? [])
-            .filter((y) => y.a != null)
+            .filter((y) => y.a != null && y.by !== "agent")
             .map((y) => ({
                 q: y.q,
                 a: y.a!,

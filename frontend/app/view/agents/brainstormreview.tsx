@@ -9,6 +9,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import {
+    answeredLine,
     checkReview,
     handoffView,
     hasMockups,
@@ -466,7 +467,7 @@ export function AnsweredRail({ f, agent }: { f: BrainstormFile; agent?: AgentVM 
             <div className="flex flex-col gap-[8px]">
                 <h2 className="m-0 text-[15px] font-semibold text-primary">A builder read the design</h2>
                 <p data-brainstorm-answered-line className="m-0 text-[13px] leading-[1.5] text-ink-mid">
-                    {answeredLine(hv.questions, hv.forYou, r.answered.length, hv.calls.length)}
+                    {answeredLine(hv.questions, hv.forYou, r.answered.length, hv.delegated, hv.calls.length)}
                 </p>
             </div>
             {r.answered.length > 0 ? (
@@ -510,12 +511,6 @@ export function AnsweredRail({ f, agent }: { f: BrainstormFile; agent?: AgentVM 
             ) : null}
         </aside>
     );
-}
-
-function answeredLine(questions: number, forYou: number, answered: number, calls: number): string {
-    const yours = answered === forYou ? `${forYou} for you, all answered` : `${forYou} for you, ${answered} answered`;
-    const decided = calls > 0 ? `; the agent decided ${calls}, shown under their decisions` : "";
-    return `It had ${questions} questions: ${yours}${decided}.`;
 }
 
 // the review's own keys, in the hints footer's style (hints-footer.tsx), under the main area and the rail

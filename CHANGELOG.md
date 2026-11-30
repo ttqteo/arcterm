@@ -82,6 +82,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The builder check counts on: a question you leave to the agent stays in its queue, so the next one reads "Builder 2
+  of 6", not "1 of 5", and its row says "the agent decided". A question the agent wrote in the wrong field now shows its
+  text, instead of a blank title and a bare dot in the queue.
 - Chat no longer keeps arcterm busy for as long as a tool runs: the running tool's ring was repainting the page at every
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
