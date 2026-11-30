@@ -20,6 +20,8 @@ import { FOCUS_RING } from "./chatbrainstormparts";
 import { StepsPart } from "./chatsteplistview";
 import { CodeBlock } from "./codeblock";
 import { CouncilText } from "./councilchat";
+import { cardOpen, foldedPreview } from "./judgefold";
+import { setCardChoice, useCardChoice } from "./judgefoldstore";
 import { MarkdownMessage } from "./markdownmessage";
 import type { WithheldReply } from "./pairmark";
 import {
@@ -55,12 +57,16 @@ export function PairRelayView({
     model,
     agentTabId,
     proseClass,
+    newestCard = null,
 }: {
     relay: PairRelay;
     itemKey: string;
     model?: AgentsViewModel;
     agentTabId: string | null;
     proseClass: string;
+    // the place of the conversation's newest reply card among this relay's messages (judgefold.ts newestReplyCard), null
+    // when it is in another relay: that card is open by default and every other folded
+    newestCard?: number | null;
 }) {
     const pair = usePairOf(agentTabId)?.pair ?? null;
     // the pairs to name senders from: the live one, then the ended ones, as a relay outlives its pair
@@ -108,6 +114,7 @@ export function PairRelayView({
                         read={relayRead(pair?.id ?? null, relaySenderTab(pair, msg), msg)}
                         model={model}
                         proseClass={proseClass}
+                        foldOpen={n === newestCard}
                     />
                 )
             )}
@@ -167,18 +174,25 @@ function ReplyCard({
     proseClass,
     read = null,
     withheld = false,
+    foldOpen = null,
 }: {
     msg: RelayMessage;
     partKey: string;
     tabId: string | null;
     model?: AgentsViewModel;
     proseClass: string;
+    // the card folds to its head and one line of its text (judgefold.ts): open by default or not; null, it never folds
+    foldOpen?: boolean | null;
     // a judge's reply of a live pair: on screen it counts as read there, and Mark unread counts it new again
     read?: PairRead | null;
     // a reply the pair kept from the working agent: drawn from the pair, it says so and has no relayed text to show
     withheld?: boolean;
 }) {
     const [raw, toggleRaw] = useFold();
+    const choice = useCardChoice(partKey);
+    const foldable = foldOpen != null && msg.text !== "";
+    const open = !foldable || cardOpen(choice, foldOpen);
+    const toggleOpen = () => setCardChoice(partKey, !open);
     const shown = liveSenderName(msg.name, tabId, useRoster(model));
     const headRef = useRef<HTMLDivElement>(null);
     useSeenOnScreen(headRef, read);
@@ -235,40 +249,87 @@ function ReplyCard({
                     {msg.time != null ? (
                         <span className="text-[11.5px] tabular-nums text-muted">{msg.time}</span>
                     ) : null}
+                    {foldable ? (
+                        <button
+                            type="button"
+                            data-chat-relay-fold
+                            aria-expanded={open}
+                            aria-label={open ? "Fold this reply" : "Open this reply"}
+                            title={open ? "Fold this reply" : "Open this reply"}
+                            onClick={toggleOpen}
+                            className={cn(
+                                FOCUS_RING,
+                                "flex size-[20px] flex-none cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-muted hover:bg-surface-hover hover:text-primary"
+                            )}
+                        >
+                            <Chevron open={open} />
+                        </button>
+                    ) : null}
                 </span>
             </div>
-            {msg.quote != null ? <QuoteRow text={msg.quote} /> : null}
-            {msg.text !== "" ? (
-                // the prose part a fence card in it finds its place by (placePairLists keys it the same)
-                <StepsPart partKey={partKey}>
-                    <CouncilText text={msg.text} className={proseClass} refs commands />
-                </StepsPart>
-            ) : null}
-            {withheld ? (
-                <div data-chat-relay-withheld-note className="text-[11.5px] leading-[1.45] text-muted">
-                    The pair paused on this reply, so arcterm kept it from the agent: a new turn would only restart the
-                    exchange.
-                </div>
-            ) : (
-                <div className="flex flex-col">
+            {foldable ? (
+                // folded, one line of the text stands in for it, and a press on it opens the card
+                <Reveal open={!open}>
                     <button
                         type="button"
-                        data-chat-relay-raw-toggle
-                        aria-expanded={raw}
-                        onClick={toggleRaw}
-                        className="flex cursor-pointer items-center gap-[4px] self-start rounded-[4px] border-0 bg-transparent p-0 text-[11.5px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent"
+                        data-chat-relay-preview
+                        onClick={toggleOpen}
+                        className={cn(
+                            FOCUS_RING,
+                            "block w-full min-w-0 cursor-pointer truncate rounded-[4px] border-0 bg-transparent p-0 text-left text-[12.5px] leading-[1.5] text-muted hover:text-secondary"
+                        )}
                     >
-                        <Chevron open={raw} />
-                        <span>Text as relayed</span>
+                        {foldedPreview(msg.text) || "…"}
                     </button>
-                    <Reveal open={raw}>
-                        <div data-chat-relay-raw className="pt-[8px]">
-                            <CodeBlock code={msg.raw} lang="text" />
-                        </div>
-                    </Reveal>
-                </div>
-            )}
+                </Reveal>
+            ) : null}
+            <FoldBody foldable={foldable} open={open}>
+                {msg.quote != null ? <QuoteRow text={msg.quote} /> : null}
+                {msg.text !== "" ? (
+                    // the prose part a fence card in it finds its place by (placePairLists keys it the same)
+                    <StepsPart partKey={partKey}>
+                        <CouncilText text={msg.text} className={proseClass} refs commands />
+                    </StepsPart>
+                ) : null}
+                {withheld ? (
+                    <div data-chat-relay-withheld-note className="text-[11.5px] leading-[1.45] text-muted">
+                        The pair paused on this reply, so arcterm kept it from the agent: a new turn would only restart
+                        the exchange.
+                    </div>
+                ) : (
+                    <div className="flex flex-col">
+                        <button
+                            type="button"
+                            data-chat-relay-raw-toggle
+                            aria-expanded={raw}
+                            onClick={toggleRaw}
+                            className="flex cursor-pointer items-center gap-[4px] self-start rounded-[4px] border-0 bg-transparent p-0 text-[11.5px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                            <Chevron open={raw} />
+                            <span>Text as relayed</span>
+                        </button>
+                        <Reveal open={raw}>
+                            <div data-chat-relay-raw className="pt-[8px]">
+                                <CodeBlock code={msg.raw} lang="text" />
+                            </div>
+                        </Reveal>
+                    </div>
+                )}
+            </FoldBody>
         </section>
+    );
+}
+
+// a card's body: as it is for a card that never folds, else opening and folding on the spring (Reveal), its parts kept
+// apart by the card's own gap
+function FoldBody({ foldable, open, children }: { foldable: boolean; open: boolean; children: ReactNode }) {
+    if (!foldable) {
+        return <>{children}</>;
+    }
+    return (
+        <Reveal open={open} className="flex flex-col gap-[10px]">
+            {children}
+        </Reveal>
     );
 }
 
@@ -390,6 +451,7 @@ export function WithheldReplyCard({
                 proseClass={proseClass}
                 read={read}
                 withheld
+                foldOpen
             />
         </div>
     );
