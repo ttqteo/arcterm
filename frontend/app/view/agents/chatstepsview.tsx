@@ -42,6 +42,11 @@ function Chevron({ open, size }: { open: boolean; size: number }) {
 // stays still and only the dash offset moves (tailwindsetup.css dashRun): spinning the svg itself wobbled off its centre at
 // fractional display scaling. pathLength 60 makes the 2 + 3 dash pattern close exactly, 12 dashes with no short one where
 // the ring's ends meet.
+// The dashes go round in 3 s, in 36 steps: 12 a second. A dash offset cannot be drawn by the compositor, so run smoothly
+// (1 s, linear) it had the page paint at every refresh for as long as a tool ran: this one 14px ring took the page's
+// renderer from 21-25% of a core to 42-53% and the GPU process from 13-15% to 25-27% (headless Chrome, a long Chat with
+// one running tool, 2026-11-30; 26-27% and 16-19% as it is now). The installed app read the same: Chat 47-52% against
+// 20-22% with Windows' animation effects off.
 function Spinner({ size }: { size: number }) {
     return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
@@ -54,7 +59,7 @@ function Spinner({ size }: { size: number }) {
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeDasharray="2 3"
-                className="animate-[dashRun_1s_linear_infinite] motion-reduce:animate-none"
+                className="animate-[dashRun_3s_steps(36)_infinite] motion-reduce:animate-none"
             />
         </svg>
     );

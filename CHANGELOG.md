@@ -73,6 +73,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Chat no longer keeps arcterm busy for as long as a tool runs: the running tool's ring was repainting the page at every
+  screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
   every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
 - While you are on another surface, the Agent surface no longer redraws out of sight each time an agent reports in or the
