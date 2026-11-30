@@ -73,6 +73,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm does less while nothing is pressed: Library no longer redraws its whole conversation list every second, the
+  Jarvis hologram no longer asks for a frame at every screen refresh between its draws, and the status dots of an
+  Agent surface that is not on screen are no longer written 12 times a second.
 - Typing `@` and an orchestrator lead's id (its row's Copy id) in Chat now finds that run, as its run id already did.
 - An agent whose reply a judge is reading, and the judge itself, no longer fall asleep while the round runs: the
   judge's answer reaches an agent that is still awake.

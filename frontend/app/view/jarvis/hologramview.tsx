@@ -15,7 +15,7 @@ import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { motion, type TargetAndTransition, type Transition } from "motion/react";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { easeMix, hologramFps, stepMix, type HologramPose } from "./hologrammodel";
+import { easeMix, hologramFps, hologramWaitMs, stepMix, type HologramPose } from "./hologrammodel";
 import type { HologramScene, HudFrame } from "./hologramscene";
 import { closePeek } from "./peekstore";
 
@@ -92,6 +92,7 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
         let mod: typeof import("./hologramscene") | null = null;
         let scene: HologramScene | null = null;
         let raf = 0;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         let t = 0;
         let lastDraw = -Infinity;
         let mix: number = live.current.pose.sphere;
@@ -101,14 +102,25 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                 live.current.onFail();
             }
         };
+        // the next frame, after a sleep (hologrammodel.ts hologramWaitMs): never one at every refresh
+        const next = (waitMs: number) => {
+            if (waitMs <= 0) {
+                raf = requestAnimationFrame(frame);
+                return;
+            }
+            timer = setTimeout(() => {
+                timer = undefined;
+                raf = requestAnimationFrame(frame);
+            }, waitMs);
+        };
         const frame = (now: number) => {
-            raf = requestAnimationFrame(frame);
             const { pose: p, reduce: still, shown = true } = live.current;
             const canvas = canvasRef.current;
             if (document.hidden || mod == null || canvas == null || !shown) {
                 lastDraw = now;
                 // a still frame is drawn again when it shows again
                 stillKey = "";
+                next(hologramWaitMs("off", 0, 0));
                 return;
             }
             if (scene == null) {
@@ -117,7 +129,6 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                 const colours = mod.readHologramColours((name) => rootStyle.getPropertyValue(name).trim());
                 scene = mod.HologramScene.create(canvas, live.current.sizePx, colours, fail, live.current.assemble);
                 if (scene == null) {
-                    cancelAnimationFrame(raf);
                     fail();
                     return;
                 }
@@ -131,11 +142,14 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                     stillKey = key;
                     scene.draw(STILL_T, hudFrame(p, true), mix);
                 }
+                next(hologramWaitMs("still", 0, 0));
                 return;
             }
             stillKey = "";
             const dt = now - lastDraw;
             if (dt < 1000 / hologramFps(p, mix) - 1) {
+                // woken a refresh early: the next one is the draw's
+                next(0);
                 return;
             }
             lastDraw = now;
@@ -143,6 +157,7 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
             t += step / 1000;
             mix = stepMix(mix, p.sphere, step);
             scene.draw(t, hudFrame(p, false), easeMix(mix));
+            next(hologramWaitMs("moving", hologramFps(p, mix), 0));
         };
         import("./hologramscene")
             .then((loaded) => {
@@ -156,6 +171,7 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
         return () => {
             disposed = true;
             cancelAnimationFrame(raf);
+            clearTimeout(timer);
             scene?.dispose();
         };
     }, []);

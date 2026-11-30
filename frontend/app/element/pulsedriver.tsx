@@ -53,7 +53,11 @@ export function PulseDriver() {
             if (!reduce.matches) {
                 for (const el of document.querySelectorAll<HTMLElement>(SELECTOR)) {
                     const spec = specFor(el);
-                    if (spec == null) {
+                    // a dot under display:none (the Agent surface off screen, a grid cell that is not shown) is not
+                    // drawn: writing its style 12 times a second was 180 writes a second with 12 agents in the tree
+                    // (2026-11-30). Tailwind's `hidden` is how every such box is hidden here, and reading a class
+                    // asks the browser for no layout. It is released below, and starts over when it shows again.
+                    if (spec == null || el.closest(".hidden") != null) {
                         continue;
                     }
                     let start = startedAt.get(el);
