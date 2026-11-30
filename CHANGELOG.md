@@ -48,6 +48,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm's window no longer grows in memory the longer it stays open: it kept every answer it had asked the
+  backend for, about 4,800 of them after eight hours.
 - A question an agent asks now waits for you however long you are away: after 30 minutes its card left arcterm and
   only Claude's own dialog was left, which could send a two-question ask with the second answer missing.
 - An agent can fix the text of a box or a drawing's title on a board with `wsh board set-text`, in a moment and with no

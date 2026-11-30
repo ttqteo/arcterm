@@ -38,6 +38,13 @@ async function* rpcResponseGenerator(
         command: command,
         msgFn: msgFn,
     });
+    const closeRpc = () => {
+        openRpcs.delete(reqid);
+        if (timeoutId != null) {
+            clearTimeout(timeoutId);
+            timeoutId = null;
+        }
+    };
     yield null;
     try {
         while (true) {
@@ -48,6 +55,11 @@ async function* rpcResponseGenerator(
                 }
                 if (!msg.cont && msg.data == null) {
                     return;
+                }
+                // a final answer closes the rpc before it is handed out: wshRpcCall takes one value and never
+                // pulls again, so the finally below would never run and the entry (with its payload) would stay
+                if (!msg.cont) {
+                    closeRpc();
                 }
                 const shouldTerminate = yield msg.data;
                 if (shouldTerminate) {
@@ -61,10 +73,7 @@ async function* rpcResponseGenerator(
             await signalPromise;
         }
     } finally {
-        openRpcs.delete(reqid);
-        if (timeoutId != null) {
-            clearTimeout(timeoutId);
-        }
+        closeRpc();
     }
 }
 
