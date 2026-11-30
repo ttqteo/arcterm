@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./tailwind.css";
 import { bootWaveCore } from "@/app/boot/boot-core";
@@ -12,7 +12,7 @@ import { installChatDrafts } from "@/app/view/agents/chatdraftsstore";
 import { hlog, installTauriApi, type InitData } from "./api";
 import { installChromeListeners } from "./chrome";
 import { resolveBootIds } from "./bootids";
-import { launchLine, pageNow } from "./launchmarks";
+import { launchLine, longTaskLine, pageNow, type LongTask } from "./launchmarks";
 import { installStallWatch } from "./stallwatch";
 import { loadFonts } from "@/util/fontutil";
 
@@ -43,11 +43,28 @@ const pageMarks: [string, number][] = [
     ["script", pageNow()],
 ];
 
-// Once, after the frame that shows the cockpit's first commit is painted: the rAF runs before that frame paints and
-// the task it queues runs after. A window that starts hidden paints nothing, so its mark waits until it shows.
-function FirstFrame({ onFrame }: { onFrame: () => void }) {
+// the main thread's long tasks until the first frame, to tell a heavy first render from a thread busy with something
+// else; WebKit has no longtask entries (null)
+const longTasks: LongTask[] | null = PerformanceObserver.supportedEntryTypes?.includes("longtask") ? [] : null;
+const longTaskObserver =
+    longTasks &&
+    new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) {
+            longTasks.push([performance.timeOrigin + e.startTime, e.duration]);
+        }
+    });
+longTaskObserver?.observe({ type: "longtask", buffered: true });
+
+// Once, after the frame that shows the cockpit's first commit is painted: the layout effect runs as React commits
+// (CockpitRoot, rendered before it, is committed by then), the rAF before that frame paints and the task it queues
+// after. A window that starts hidden paints nothing, so its mark waits until it shows.
+function FirstFrame({ onCommit, onFrame }: { onCommit: () => void; onFrame: (raf: number) => void }) {
+    useLayoutEffect(onCommit, []);
     useEffect(() => {
-        const id = requestAnimationFrame(() => window.setTimeout(onFrame, 0));
+        const id = requestAnimationFrame(() => {
+            const raf = pageNow();
+            window.setTimeout(() => onFrame(raf), 0);
+        });
         return () => cancelAnimationFrame(id);
     }, []);
     return null;
@@ -114,16 +131,21 @@ async function boot() {
         // a reload (Ctrl+R, a full HMR reload) runs this again with the shell's old marks and creation time, which would
         // read as a launch tens of seconds long: only the page's first load writes the line
         const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-        const onFirstFrame = () => {
+        let committed = 0;
+        const onFirstFrame = (raf: number) => {
+            longTaskObserver?.disconnect();
             if (logged || (nav && nav.type !== "navigate")) return;
             logged = true;
-            pageMarks.push(["frame", pageNow()]);
+            const frame = pageNow();
+            pageMarks.push(["commit", committed], ["raf", raf], ["frame", frame]);
             hlog(launchLine(init.launch, pageMarks));
+            const tasks = longTaskLine(init.launch, pageMarks, longTasks, frame);
+            if (tasks) hlog(tasks);
         };
         createRoot(document.getElementById("main")).render(
             <>
                 <CockpitRoot />
-                <FirstFrame onFrame={onFirstFrame} />
+                <FirstFrame onCommit={() => (committed = pageNow())} onFrame={onFirstFrame} />
             </>
         );
         hlog("cockpit rendered");
