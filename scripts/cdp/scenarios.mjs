@@ -46250,7 +46250,8 @@ const agentChat = {
                 { flip1, flip2, walk }
             );
 
-            // 8. in a split of two Claude cells each grid bar has its own switch, and flipping one leaves the other in Chat
+            // 8. in a split of two Claude cells the agent's header is its own cell's bar (agentheader.tsx `cell`) and the other
+            // cell keeps its grid bar with its own switch: flipping that one leaves the header's agent in Chat
             const opened = await AC.agentPage(
                 h,
                 `const G = await mod("app/view/agents/gridstore.ts");
@@ -46260,25 +46261,35 @@ const agentChat = {
             const split = await h.ev(`(() => ({
                 switches: [...document.querySelectorAll("[data-agent-chat-switch]")].map((s) => [s.getAttribute("data-agent-chat-switch"), s.getAttribute("data-chat-mode")]),
                 bars: document.querySelectorAll("[data-agent-cell-bar] [data-agent-chat-switch]").length,
+                headers: [...document.querySelectorAll("[data-agent-grid] [data-agent-header-in-cell]")].map((e) => e.getAttribute("data-agent-header-in-cell")),
+                topHeader: [...document.querySelectorAll("[data-agent-header]")].some((e) => !e.closest("[data-agent-grid]")),
             }))()`);
-            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${B}"] button')].find((b) => b.textContent.trim() === "Terminal")?.click()`);
-            await polishWaitFor(h, `!${acLayer(B)}`, 3000);
+            // the cell with the grid bar, and the one whose header is its bar
+            const X = split.switches[0]?.[0] ?? B;
+            const Y = X === A ? B : A;
+            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${X}"] button')].find((b) => b.textContent.trim() === "Terminal")?.click()`);
+            await polishWaitFor(h, `!${acLayer(X)}`, 3000);
             const flipped = await h.ev(`(() => ({
-                a: document.querySelector('[data-agent-chat-switch="${A}"]')?.getAttribute("data-chat-mode"),
-                b: document.querySelector('[data-agent-chat-switch="${B}"]')?.getAttribute("data-chat-mode"),
-                layerA: !!${acLayer(A)},
-                layerB: !!${acLayer(B)},
+                x: document.querySelector('[data-agent-chat-switch="${X}"]')?.getAttribute("data-chat-mode"),
+                layerX: !!${acLayer(X)},
+                layerY: !!${acLayer(Y)},
             }))()`);
             await h.shot("cdp-shots/agent-chat-8-split.png");
-            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${B}"] button')].find((b) => b.textContent.trim() === "Chat")?.click()`);
-            await polishWaitFor(h, `!!${acLayer(B)}`, 3000);
+            await h.ev(`[...document.querySelectorAll('[data-agent-chat-switch="${X}"] button')].find((b) => b.textContent.trim() === "Chat")?.click()`);
+            await polishWaitFor(h, `!!${acLayer(X)}`, 3000);
             await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
             await showAgent(A);
             rec(
-                "8. in a split of two Claude cells each grid bar has its own switch, and flipping B leaves A in Chat",
-                opened === true && split.bars === 2 && JSON.stringify(split.switches.map((s) => s[0]).sort()) === JSON.stringify([A, B].sort()) &&
-                    split.switches.every((s) => s[1] === "chat") &&
-                    flipped.a === "chat" && flipped.b === "terminal" && flipped.layerA && !flipped.layerB,
+                "8. in a split of two Claude cells one header sits in its own cell, the other cell's bar has its switch, and flipping it leaves the first in Chat",
+                opened === true &&
+                    split.bars === 1 &&
+                    split.switches.length === 1 &&
+                    split.switches[0][1] === "chat" &&
+                    JSON.stringify(split.headers) === JSON.stringify([Y]) &&
+                    split.topHeader === false &&
+                    flipped.x === "terminal" &&
+                    !flipped.layerX &&
+                    flipped.layerY,
                 { opened, split, flipped }
             );
 
