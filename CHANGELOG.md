@@ -82,6 +82,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Quoting a passage in Chat (q, or Reply) leaves the caret in the box under the quote, ready to type, instead of a box
+  that shows the quote but has no caret until you click it.
 - The builder check counts on: a question you leave to the agent stays in its queue, so the next one reads "Builder 2
   of 6", not "1 of 5", and its row says "the agent decided". A question the agent wrote in the wrong field now shows its
   text, instead of a blank title and a bare dot in the queue.

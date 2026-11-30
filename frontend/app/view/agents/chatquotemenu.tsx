@@ -320,8 +320,12 @@ function pickedAt(root: HTMLElement, target: QuoteTarget, x: number, y: number):
 
 function reply(target: QuoteTarget, p: Picked) {
     const next = (target.quote ?? withQuote)(target.read(p.range), p.text);
-    if (target.write(next, p.range)) {
-        window.getSelection()?.removeAllRanges();
+    // the passage's selection goes before the write: Chat's box is a contenteditable whose caret is the page's
+    // selection, so clearing it after the box took the focus would take the caret out of the box with it
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    if (!target.write(next, p.range)) {
+        sel?.addRange(p.range);
     }
 }
 
