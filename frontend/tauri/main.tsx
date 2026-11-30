@@ -12,8 +12,16 @@ import { installChatDrafts } from "@/app/view/agents/chatdraftsstore";
 import { hlog, installTauriApi, type InitData } from "./api";
 import { installChromeListeners } from "./chrome";
 import { resolveBootIds } from "./bootids";
-import { launchLine, longTaskLine, pageNow, type LongTask } from "./launchmarks";
-import { installStallWatch } from "./stallwatch";
+import {
+    launchFrame,
+    launchLine,
+    longFrameLine,
+    longTaskLine,
+    pageNow,
+    type LaunchFrame,
+    type LongTask,
+} from "./launchmarks";
+import { installStallWatch, type LongFrame } from "./stallwatch";
 import { loadFonts } from "@/util/fontutil";
 
 // WebKit (the macOS webview) has no requestIdleCallback; termwrap's terminal-state cache runs on it.
@@ -46,14 +54,38 @@ const pageMarks: [string, number][] = [
 // the main thread's long tasks until the first frame, to tell a heavy first render from a thread busy with something
 // else; WebKit has no longtask entries (null)
 const longTasks: LongTask[] | null = PerformanceObserver.supportedEntryTypes?.includes("longtask") ? [] : null;
-const longTaskObserver =
-    longTasks &&
-    new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) {
-            longTasks.push([performance.timeOrigin + e.startTime, e.duration]);
-        }
-    });
+const addLongTasks = (entries: PerformanceEntryList) => {
+    for (const e of entries) {
+        longTasks?.push([performance.timeOrigin + e.startTime, e.duration]);
+    }
+};
+const longTaskObserver = longTasks && new PerformanceObserver((list) => addLongTasks(list.getEntries()));
 longTaskObserver?.observe({ type: "longtask", buffered: true });
+
+// the long animation frames until the first frame: they also count the style, layout and paint a long task leaves out
+const longFrames: LaunchFrame[] | null = PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")
+    ? []
+    : null;
+const addLongFrames = (entries: PerformanceEntryList) => {
+    for (const e of entries) {
+        longFrames?.push(launchFrame(e as unknown as LongFrame, performance.timeOrigin));
+    }
+};
+const longFrameObserver = longFrames && new PerformanceObserver((list) => addLongFrames(list.getEntries()));
+longFrameObserver?.observe({ type: "long-animation-frame", buffered: true });
+
+// an observer's callback runs a task after the entries are queued: the ones queued just before the first frame are
+// still in its buffer, and takeRecords hands them over before the disconnect drops them
+const stopLaunchObservers = () => {
+    if (longTaskObserver) {
+        addLongTasks(longTaskObserver.takeRecords());
+        longTaskObserver.disconnect();
+    }
+    if (longFrameObserver) {
+        addLongFrames(longFrameObserver.takeRecords());
+        longFrameObserver.disconnect();
+    }
+};
 
 // Once, after the frame that shows the cockpit's first commit is painted: the layout effect runs as React commits
 // (CockpitRoot, rendered before it, is committed by then), the rAF before that frame paints and the task it queues
@@ -133,14 +165,16 @@ async function boot() {
         const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
         let committed = 0;
         const onFirstFrame = (raf: number) => {
-            longTaskObserver?.disconnect();
+            const frame = pageNow();
+            stopLaunchObservers();
             if (logged || (nav && nav.type !== "navigate")) return;
             logged = true;
-            const frame = pageNow();
             pageMarks.push(["commit", committed], ["raf", raf], ["frame", frame]);
             hlog(launchLine(init.launch, pageMarks));
             const tasks = longTaskLine(init.launch, pageMarks, longTasks, frame);
             if (tasks) hlog(tasks);
+            const frames = longFrameLine(init.launch, pageMarks, longFrames, frame);
+            if (frames) hlog(frames);
         };
         createRoot(document.getElementById("main")).render(
             <>

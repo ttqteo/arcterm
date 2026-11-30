@@ -6,6 +6,8 @@
 // could not read that (not Windows) the line counts from its first mark and says so. A bench reads the line's origin
 // beside the time it called spawn: a scan of a new exe can land before the process exists.
 
+import type { LongFrame } from "./stallwatch";
+
 /** The shell's marks as get_init carries them (Rust LaunchMarks, serde camelCase). */
 export type ShellLaunchMarks = {
     /** When the OS created the shell's process, epoch ms; 0 when it was not read. */
@@ -72,4 +74,66 @@ export function longTaskLine(
         .map(([start, d]) => `${(start - origin).toFixed(0)}+${d.toFixed(0)}`);
     const rest = before.length > shown.length ? ` (+${before.length - shown.length} shorter)` : "";
     return `launch long tasks: ${before.length}, ${total.toFixed(0)} ms before frame${shown.length ? ": " + shown.join(" ") : ""}${rest}`;
+}
+
+/**
+ * A long animation frame (50 ms or more) the page saw, in epoch ms: how long it ran, how much of it scripts took, how
+ * much its style, layout and paint took, and its longest script. A long task covers only script; the frame also counts
+ * the rendering after it, which is where a first frame can spend its time with no long task to show for it.
+ */
+export type LaunchFrame = { start: number; duration: number; script: number; layout: number; top?: string };
+
+const TOP_INVOKER_CHARS = 48;
+
+/** Pure: the parts of a Long Animation Frames entry the launch keeps; `timeOrigin` turns its times into epoch ms. */
+export function launchFrame(f: LongFrame, timeOrigin: number): LaunchFrame {
+    const scripts = f.scripts ?? [];
+    const end = f.startTime + f.duration;
+    const top = scripts.reduce<NonNullable<LongFrame["scripts"]>[number] | undefined>(
+        (best, s) => (best == null || s.duration > best.duration ? s : best),
+        undefined
+    );
+    return {
+        start: timeOrigin + f.startTime,
+        duration: f.duration,
+        script: scripts.reduce((sum, s) => sum + s.duration, 0),
+        layout: f.styleAndLayoutStart ? end - f.styleAndLayoutStart : 0,
+        top:
+            top == null
+                ? undefined
+                : `${top.duration.toFixed(0)} ${top.invokerType ?? "?"}:${(top.invoker ?? "?").slice(0, TOP_INVOKER_CHARS)}`,
+    };
+}
+
+const LONG_FRAMES_SHOWN = 6;
+
+/**
+ * Pure: the long animation frames that started before `until`, their count and total, and the longest few in time
+ * order as start+duration from the `launch:` line's origin, each with its script and style+layout ms and its longest
+ * script. Null when the page could not observe long animation frames (WebKit).
+ */
+export function longFrameLine(
+    shell: ShellLaunchMarks | undefined,
+    page: [string, number][],
+    frames: LaunchFrame[] | null,
+    until: number
+): string | null {
+    if (frames == null) {
+        return null;
+    }
+    const o = launchOrigin(shell, sortedMarks(shell, page));
+    const origin = o?.[1] ?? 0;
+    const before = frames.filter((f) => f.start < until);
+    const total = before.reduce((sum, f) => sum + f.duration, 0);
+    const shown = [...before]
+        .sort((a, b) => b.duration - a.duration)
+        .slice(0, LONG_FRAMES_SHOWN)
+        .sort((a, b) => a.start - b.start)
+        .map(
+            (f) =>
+                `${(f.start - origin).toFixed(0)}+${f.duration.toFixed(0)}` +
+                ` (script=${f.script.toFixed(0)} style+layout=${f.layout.toFixed(0)}${f.top ? "; top " + f.top : ""})`
+        );
+    const rest = before.length > shown.length ? ` (+${before.length - shown.length} shorter)` : "";
+    return `launch long frames: ${before.length}, ${total.toFixed(0)} ms before frame${shown.length ? ": " + shown.join(" ") : ""}${rest}`;
 }
