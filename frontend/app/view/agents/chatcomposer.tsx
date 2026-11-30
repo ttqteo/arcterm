@@ -157,7 +157,7 @@ import { usePairOf } from "./pairstore";
 import { permissionBoxKey } from "./permissionmodel";
 import { permissionCardKey, usePermission } from "./permissionstore";
 import { projectsAtom } from "./projectsstore";
-import { usePromptBox } from "./promptbox";
+import { useDropArea, usePromptBox } from "./promptbox";
 import { opensTui } from "./slashcommands";
 
 // one line of the editor (14px at line-height 1.9): the one-row box's text; grows as the text wraps, then scrolls
@@ -427,6 +427,8 @@ function ComposerBox({
             },
         },
     });
+    // files dropped anywhere on the Chat pane attach to the box, not only over the box itself; the box draws the zone
+    useDropArea(() => boxRef.current?.closest<HTMLElement>("[data-agent-chat]") ?? boxRef.current, promptBox.dropProps);
     const { editorRef, told, outsideCaret, setTextAt, slash, mention, attach, dragging } = promptBox;
     // the names the `/` menu knows: the box draws its leading `/name` of one as a command badge
     const commandNames = slash.commands;
@@ -1160,7 +1162,6 @@ function ComposerBox({
                     data-chat-box-state={state}
                     data-chat-box-layout={grown ? "grown" : "row"}
                     data-chat-bash-mode={bash ? "" : undefined}
-                    {...promptBox.dropProps}
                     initial={false}
                     animate={{ height: contentH ?? "auto" }}
                     transition={contentH == null || reduceMotion ? { duration: 0 } : MOTION.spring}
