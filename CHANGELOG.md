@@ -77,6 +77,9 @@ and a picture given to a line that is not big.
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
   every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
+- The folded Agent tree's peek card no longer drops a project you folded: it shows as a line with its count (and an
+  asking dot when one of its agents waits on you), and a click unfolds it. Runs another agent started and a
+  brainstorm's judge sessions are left out of the card, so each agent shows once.
 - In a narrow Chat, an answered brainstorm question's ✓ row (and the other ✓ rows of a brainstorm) no longer runs past
   the edge: a long question name is cut short with the answer beside it, and "You picked" drops out when there is no
   room.
