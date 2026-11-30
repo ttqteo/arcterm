@@ -502,10 +502,15 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   before it** (`frontend/tauri/main.tsx`, `launchmarks.ts`). The split and the long-task line ran live on Windows
   (1.13.0, 20:17, 2026-11-30: raf=2546 frame=3320, 2 long tasks). The long-frame line ran live at 22:09 and 23:05 and
   missed the first frame both times (its entry came after the frame mark), so it now waits up to 2 s for an entry that
-  runs through raf; that wait is unit tests only. Open a Windows build with it: `launch long frames: N, M ms before
-  frame: <start>+<ms> (script=… style+layout=…; top …)` comes a moment after `launch long tasks:`, and one frame starts
-  before raf and ends after it; a line ending "; none ran through raf" means the entry did not come in 2 s. On a Mac: the `launch:`
-  line has `render`, `commit`, `raf`, `frame` in that order, and neither the long-task nor the long-frame line appears.
+  runs through raf; that wait ran live at 00:08, 2026-12-01 (raf→frame 724 ms: seven ~100 ms frames with script=0).
+  Each frame now also shows `tasks=` (before the rendering) and `callbacks=` (rAF, ResizeObserver), and a
+  `launch traffic:` line follows it: per phase (boot, render-commit, commit-raf, raf-frame) the websocket messages, their
+  MB and handler ms, the service answers and the costliest labels. Both are unit tests only. Open a Windows build with
+  it: `launch long frames: N, M ms before frame: <start>+<ms> (script=… tasks=… callbacks=… style+layout=…; top …)`
+  comes a moment after `launch long tasks:`, one frame starts before raf and ends after it, and `launch traffic:` comes
+  right after with four phases; a line ending "; none ran through raf" means the entry did not come in 2 s. On a Mac:
+  the `launch:` line has `render`, `commit`, `raf`, `frame` in that order, neither the long-task nor the long-frame
+  line appears, and `launch traffic:` does.
 - [ ] (arcterm) **wavesrv starts beside the window, and logs its own start step by step** (`src-tauri/src/main.rs`
   `start_backend`, `cmd/server/startupsteps.go`). Windows ran live (1.13.0, 20:17, 2026-11-30): `wavesrv.spawn=205`
   before `window=787` (was 614), and `[wavesrv] startup: 807 ms from main to listening; …` just before `wavesrv ready`.
