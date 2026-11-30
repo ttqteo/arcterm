@@ -4,6 +4,7 @@
 package wshserver
 
 import (
+	"context"
 	"os"
 	"strings"
 	"sync"
@@ -377,4 +378,37 @@ func (w *boardWorld) forwardOf(boardId, turnId string) string {
 		}
 	}
 	return ""
+}
+
+// every agent's status report comes to the forwarder while a forward is pending: one from an agent no forward waits on
+// reads no roster, and the waiting agent's own report still moves its forward
+func TestBoardForwardIgnoresOtherAgentsWithoutReadingTheRoster(t *testing.T) {
+	w := newBoardWorld(t)
+	w.agent().Status.State = baseds.AgentState_Working
+	info := w.makeBoard("Auth flow")
+	turn := w.seedForward(info.ID, &wshrpc.BoardForward{State: boarddrawer.ForwardWaiting})
+	other := agentFacts(uuid.NewString(), "other", uuid.NewString(), "claude", baseds.AgentState_Working)
+	w.facts.Tabs = append(w.facts.Tabs, other)
+	boardForwards.track(pendingForward{w.project, info.ID, turn.ID}, w.tab)
+	boardForwards.loaded = true
+
+	reads := 0
+	load := loadAgentRosterFacts
+	loadAgentRosterFacts = func(ctx context.Context) (*agentRosterFacts, error) {
+		reads++
+		return load(ctx)
+	}
+	t.Cleanup(func() { loadAgentRosterFacts = load })
+
+	for range 3 {
+		noteBoardForwardStatus(&wps.WaveEvent{Event: wps.Event_AgentStatus, Data: baseds.AgentStatusData{ORef: blockORef(other.BlockId), State: baseds.AgentState_Working}})
+		boardForwards.work.Wait()
+	}
+	if reads != 0 {
+		t.Errorf("another agent's reports read the roster %d times", reads)
+	}
+	w.agentReports(baseds.AgentState_Idle)
+	if fw := w.forward(info.ID, turn.ID); fw.State != boarddrawer.ForwardSent || len(w.typedNow()) != 1 {
+		t.Errorf("the waiting agent's own report: forward %+v, typed %+v", fw, w.typedNow())
+	}
 }

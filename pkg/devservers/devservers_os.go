@@ -47,7 +47,18 @@ func List(ctx context.Context, cwd, blockId string, agentPid int32, holders map[
 			}
 		}
 	}
-	procs, err := readProcs(ctx, listeners)
+	// one process snapshot for every parent the walk asks: gopsutil's Ppid takes a snapshot of every process on
+	// Windows for each process it asks about. Without the table each process is asked on its own.
+	table, terr := memusage.ReadTable()
+	parent := func(ctx context.Context, p *process.Process) (int32, error) {
+		if terr == nil {
+			if ppid, ok := table.Parent(p.Pid); ok {
+				return ppid, nil
+			}
+		}
+		return p.PpidWithContext(ctx)
+	}
+	procs, err := readProcs(ctx, listeners, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +113,7 @@ func ListAll(ctx context.Context, holders map[int32]ServerOwner) ([]Server, erro
 
 // readProcs reads every listener's process and its ancestors, up to maxAncestorHops above each. A process is read
 // once however many chains pass through it; one that can't be opened is left out.
-func readProcs(ctx context.Context, listeners []Listener) (map[int32]Proc, error) {
+func readProcs(ctx context.Context, listeners []Listener, parent parentReader) (map[int32]Proc, error) {
 	procs := map[int32]Proc{}
 	unreadable := map[int32]bool{}
 	for _, l := range listeners {
@@ -116,7 +127,7 @@ func readProcs(ctx context.Context, listeners []Listener) (map[int32]Proc, error
 				if unreadable[pid] {
 					break
 				}
-				if p, ok = readProc(ctx, pid); !ok {
+				if p, ok = readProc(ctx, pid, parent); !ok {
 					unreadable[pid] = true
 					break
 				}
@@ -128,8 +139,11 @@ func readProcs(ctx context.Context, listeners []Listener) (map[int32]Proc, error
 	return procs, nil
 }
 
+// parentReader is a process's parent pid.
+type parentReader func(ctx context.Context, p *process.Process) (int32, error)
+
 // readProc reads one process; false when it can't be opened. A field that fails to read stays empty.
-func readProc(ctx context.Context, pid int32) (Proc, bool) {
+func readProc(ctx context.Context, pid int32, parent parentReader) (Proc, bool) {
 	p, err := process.NewProcessWithContext(ctx, pid)
 	if err != nil {
 		return Proc{}, false
@@ -139,7 +153,7 @@ func readProc(ctx context.Context, pid int32) (Proc, bool) {
 	out.Cmdline, _ = p.CmdlineWithContext(ctx)
 	out.Cwd, _ = p.CwdWithContext(ctx)
 	out.CreateMs, _ = p.CreateTimeWithContext(ctx)
-	out.Ppid, _ = p.PpidWithContext(ctx)
+	out.Ppid, _ = parent(ctx, p)
 	return out, true
 }
 
