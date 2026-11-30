@@ -148,6 +148,33 @@ func DBGetAllObjsByTypeShared[T waveobj.WaveObj](ctx context.Context, otype stri
 	return selectShared[T](ctx, fmt.Sprintf("SELECT oid, version FROM %s", tableNameFromOType(otype)))
 }
 
+// DBGetObjsShared is the T rows with these ids, by id, for a caller that only reads (see selectShared). An id with
+// no row is absent from the map. The agent roster reads its sleeping agents' blocks this way: a DBGet for each one
+// decoded every block again at each read.
+func DBGetObjsShared[T waveobj.WaveObj](ctx context.Context, ids []string) (map[string]T, error) {
+	out := make(map[string]T, len(ids))
+	table := tableNameFromOType(getOTypeGen[T]())
+	for start := 0; start < len(ids); start += sharedFetchChunk {
+		chunk := ids[start:min(start+sharedFetchChunk, len(ids))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		objs, err := selectShared[T](ctx, fmt.Sprintf("SELECT oid, version FROM %s WHERE oid IN (%s)", table, marks), args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range objs {
+			// a row deleted between selectShared's two reads leaves a nil in its place
+			if !reflect.ValueOf(obj).IsNil() {
+				out[waveobj.GetOID(obj)] = obj
+			}
+		}
+	}
+	return out, nil
+}
+
 // sharedObjs holds the objects the Shared readers have decoded, each at the version it was read.
 // ponytail: a deleted row's entry stays until wavesrv exits; drop it in DBDelete if deletes ever add up.
 var sharedObjs = struct {

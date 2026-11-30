@@ -547,3 +547,21 @@ func TestMainCheckoutCachedKeepsItsAnswer(t *testing.T) {
 		t.Errorf("uncached sees the new repository: %q", got)
 	}
 }
+
+// An answer past its age is read again by one caller; the cache is marked fresh first, so polls arriving during
+// that read do not each walk the folders.
+func TestMainCheckoutCachedMarksAStaleAnswerFresh(t *testing.T) {
+	dir := t.TempDir()
+	mainCheckoutCache.Lock()
+	mainCheckoutCache.m[dir] = mainCheckoutEntry{main: "old", at: time.Now().Add(-2 * mainCheckoutTTL)}
+	mainCheckoutCache.Unlock()
+	if got := MainCheckoutCached(dir); got != MainCheckout(dir) {
+		t.Fatalf("a stale answer was served: %q", got)
+	}
+	mainCheckoutCache.Lock()
+	e := mainCheckoutCache.m[dir]
+	mainCheckoutCache.Unlock()
+	if time.Since(e.at) > mainCheckoutTTL || e.main == "old" {
+		t.Fatalf("the entry was not refreshed: %+v", e)
+	}
+}

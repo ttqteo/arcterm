@@ -564,3 +564,37 @@ func TestDeleteChannelDeletesItsRows(t *testing.T) {
 		t.Errorf("other channel's dag: %v", err)
 	}
 }
+
+// The roster reads its sleeping agents' blocks by id: a block comes back as the object already held until its
+// meta changes, and an id with no row is left out.
+func TestDBGetObjsSharedKeepsUnchangedBlocks(t *testing.T) {
+	ctx := context.Background()
+	a := &waveobj.Block{OID: uuid.NewString(), Meta: waveobj.MetaMapType{"cmd": "claude"}}
+	b := &waveobj.Block{OID: uuid.NewString(), Meta: waveobj.MetaMapType{"cmd": "pi"}}
+	for _, blk := range []*waveobj.Block{a, b} {
+		if err := DBInsert(ctx, blk); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+	}
+	ids := []string{a.OID, b.OID, uuid.NewString()}
+	first, err := DBGetObjsShared[*waveobj.Block](ctx, ids)
+	if err != nil || len(first) != 2 || first[a.OID].Meta.GetString("cmd", "") != "claude" {
+		t.Fatalf("first read: %+v err=%v", first, err)
+	}
+	if err := DBUpdateFn(ctx, b.OID, func(blk *waveobj.Block) { blk.Meta["cmd"] = "agy" }); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	after, err := DBGetObjsShared[*waveobj.Block](ctx, ids)
+	if err != nil || len(after) != 2 {
+		t.Fatalf("after update: %+v err=%v", after, err)
+	}
+	if after[a.OID] != first[a.OID] {
+		t.Fatalf("the untouched block was decoded again")
+	}
+	if after[b.OID] == first[b.OID] || after[b.OID].Meta.GetString("cmd", "") != "agy" {
+		t.Fatalf("the updated block came back stale: %+v", after[b.OID].Meta)
+	}
+	if none, err := DBGetObjsShared[*waveobj.Block](ctx, nil); err != nil || len(none) != 0 {
+		t.Fatalf("no ids: %+v err=%v", none, err)
+	}
+}

@@ -151,8 +151,13 @@ func MainCheckoutCached(dir string) string {
 	now := time.Now()
 	mainCheckoutCache.Lock()
 	e, ok := mainCheckoutCache.m[dir]
+	fresh := ok && now.Sub(e.at) < mainCheckoutTTL
+	if ok && !fresh {
+		// this caller reads the folder again; the polls arriving meanwhile keep the old answer, not a read each
+		mainCheckoutCache.m[dir] = mainCheckoutEntry{main: e.main, at: now}
+	}
 	mainCheckoutCache.Unlock()
-	if ok && now.Sub(e.at) < mainCheckoutTTL {
+	if fresh {
 		return e.main
 	}
 	main := MainCheckout(dir)
