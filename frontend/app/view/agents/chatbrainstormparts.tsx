@@ -677,11 +677,8 @@ export function DoneRow({
                 data-chat-bscard-head
                 className={cn(
                     "min-w-0 truncate",
-                    dimText
-                        ? "flex-none text-primary"
-                        : text != null
-                          ? "flex-none text-muted"
-                          : "font-medium text-primary"
+                    // a head with an answer beside it shrinks too, so a long part cannot push the row past a narrow Chat
+                    dimText ? "text-primary" : text != null ? "text-muted" : "font-medium text-primary"
                 )}
             >
                 {head}
