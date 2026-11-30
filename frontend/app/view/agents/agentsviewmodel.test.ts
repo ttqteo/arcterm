@@ -92,6 +92,14 @@ describe("sortAgents", () => {
         const out = sortAgents([mk("a", "asking", { blockedMs: 60_000 }), mk("b", "asking", { blockedMs: 240_000 })]);
         expect(out.map((a) => a.id)).toEqual(["b", "a"]);
     });
+    it("orders by when the state began where both say, whatever the ages read", () => {
+        // an agent that kept its object holds an age read earlier than its neighbour's
+        const out = sortAgents([
+            mk("a", "asking", { blockedMs: 30_000, stateSince: 2_000 }),
+            mk("b", "asking", { blockedMs: 10_000, stateSince: 1_000 }),
+        ]);
+        expect(out.map((a) => a.id)).toEqual(["b", "a"]);
+    });
     it("does not mutate the input array", () => {
         const input = [mk("a", "idle"), mk("b", "asking")];
         sortAgents(input);

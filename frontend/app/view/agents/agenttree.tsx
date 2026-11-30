@@ -218,6 +218,7 @@ import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permis
 import { collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import { dockedTerminalAtom } from "./railstore";
+import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
 import { AGENT_TREE_WIDE_PX, agentTreeWidth } from "./rowfields";
 import { rowFieldsAtom } from "./rowfieldsstore";
@@ -1331,7 +1332,7 @@ interface RowPicks {
 
 function ParentRow({
     model,
-    agent,
+    agent: laidOut,
     branch,
     tokens,
     lead,
@@ -1358,6 +1359,7 @@ function ParentRow({
     picks?: RowPicks; // the tree's multi-selection, where this row takes part in it
     inCouncil?: boolean; // it is seated in a council that is running or waiting on you: its state is followed by `in council`
 }) {
+    const agent = useLiveAgent(model, laidOut);
     // the meta the person chose to see on a row (Settings → Appearance → Agent sidebar)
     const fields = useAtomValue(rowFieldsAtom);
     const shownBranch = fields.branch ? notableBranch(branch) : undefined;
@@ -2029,7 +2031,7 @@ function WorkerRow({
     model,
     run,
     task,
-    agent,
+    agent: laidOut,
     gate,
     nested,
     extras,
@@ -2046,6 +2048,7 @@ function WorkerRow({
     navDigit?: number; // its agent's Alt+1..9 digit
     tokens?: number; // its session's token total (livetokensstore); absent until read
 }) {
+    const agent = useLiveAgent(model, laidOut);
     const focusId = useSelectedRowId(model);
     const fields = useAtomValue(rowFieldsAtom);
     // what its processes hold now, as an agent's row reads it; an asleep or reaped worker has none
@@ -2219,7 +2222,7 @@ const CHECK_OUTCOME: Record<BuilderCheckRecord["state"], StageOutcome | undefine
 // `verdict` words the second line when the stage's own words differ from its outcome's, as a builder check's do
 function StageRow({
     model,
-    agent,
+    agent: laidOut,
     stageRole,
     outcome,
     verdict,
@@ -2234,6 +2237,7 @@ function StageRow({
     navDigit?: number; // its Alt+1..9 digit
     lens?: string;
 }) {
+    const agent = useLiveAgent(model, laidOut);
     const focusId = useSelectedRowId(model);
     const now = useAtomValue(model.nowAtom);
     const selected = focusId === agent.id;
@@ -3877,7 +3881,9 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
 // returning within the ~400ms tween shows the whole list shrinking back into place.
 export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewModel }) {
     useAgentRamPoll();
-    const agents = useAtomValue(model.agentsAtom);
+    // the roster as far as it lays the tree out: an event that changes only what a row draws of its agent (ROW_ONLY in
+    // rostershare.ts) leaves this as it was, and that row reads it for itself (useLiveAgent)
+    const agents = useAtomValue(useMemo(() => selectAtom(model.agentsAtom, (list) => list, sameRosterShape), [model]));
     const order = useAtomValue(model.orderAtom);
     const lineage = useAtomValue(model.lineageAtom);
     const folds = useAtomValue(treeFoldsAtom);

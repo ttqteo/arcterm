@@ -49,7 +49,7 @@ export function agentTransitions(
         const push = (kind: RailKind, text: string, ts: number) =>
             events.push({ key: `${a.id}:${kind}:${ts}`, focusId: a.id, who: a.name, kind, text, ts });
         if (a.state === "asking") {
-            push("asked", a.ask?.questions?.[0]?.question ?? "", now - (a.blockedMs ?? 0));
+            push("asked", a.ask?.questions?.[0]?.question ?? "", a.stateSince ?? now - (a.blockedMs ?? 0));
         } else if (was === "asking") {
             push("answered", "", now);
         } else if (a.state === "idle") {
