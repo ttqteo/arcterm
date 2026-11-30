@@ -62,6 +62,8 @@ and a picture given to a line that is not big.
   left once it is up instead of before, so the cockpit should appear sooner when arcterm opens.
 - In a split, each name shows once: the agent's header moves into its own cell as that cell's bar (one line), and a
   board's header is its cell's bar, so the board no longer has a second bar repeating its name and its chat.
+- A board's top is two rows with one job each: the board (its name, history, the chat it reads as an icon, Expand,
+  Close), then the drawing in view (its drawings, its ‹ parts ›, Copy, Export, Model frame and Edit).
 - arcterm's backend starts while the window is being built instead of after it, so the cockpit should appear sooner
   when arcterm opens.
 - A prototype's A/B/C chip sits just above the part it swaps instead of over its corner, so it no longer hides that

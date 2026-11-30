@@ -1358,7 +1358,8 @@ export default function (kit) {
             await run("13. the header's chat picker lists the project's chats and moves the board to the picked one", async (name) => {
                 await openBoardOn(B1);
                 await until(async () => (await shownCells(SPLIT(B1))) === 1);
-                const chatBefore = await text(`${SPLIT(B1)} [data-board-chat]`);
+                // a running chat is the picker's icon alone: its name is in the label
+                const chatBefore = await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
                 const opened = await click(`${SPLIT(B1)} [data-board-chat]`);
                 const listed = await until(async () => (await count(`${SPLIT(B1)} [data-board-chat-item]`)) >= 2);
                 await shot("13-chat-picker");
@@ -1367,7 +1368,8 @@ export default function (kit) {
                 const picked = await click(`${SPLIT(B1)} [data-board-chat-item="${B}"]`);
                 const calls = await boardCalls(h, "BoardTakeOverCommand");
                 const moved = await until(async () => (await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat")`)) === B);
-                const chatAfter = await text(`${SPLIT(B1)} [data-board-chat]`);
+                // a running chat is the picker's icon alone: its name is in the label
+                const chatAfter = await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
                 // the board's cell stays where it was: moving its chat moves no cell
                 const cells = await gridCount();
                 await shot("13-chat-moved");
