@@ -291,6 +291,30 @@ export function storedSessionHolders(
 
 // Overlay the live roster onto the scanned sessions: match on transcript path, strip the synthetic
 // "finished" event for live sessions, and compute needsAttention (live+asking, or ended waiting).
+// What Library's Conversations reads of a live agent: where its session is (overlayLive), whose run it works for
+// (sessionsruns.ts memberLiveSession), whether it asks or waits at its prompt, and the words a roster session is made of
+// (rosterSession). The roster hands out new agent objects at every status or usage event of any agent, with new ages
+// in them, and none of that is drawn here: sameLibraryRoster lets the list keep the roster it has until one of these
+// fields changes, so it does not render again (every card of it) for each such event.
+const LIBRARY_AGENT_FIELDS = [
+    "id",
+    "transcriptPath",
+    "state",
+    "atPrompt",
+    "runId",
+    "agent",
+    "project",
+    "task",
+    "model",
+] as const satisfies readonly (keyof AgentVM)[];
+
+export function sameLibraryRoster(a: AgentVM[], b: AgentVM[]): boolean {
+    return (
+        a === b ||
+        (a.length === b.length && a.every((x, i) => x === b[i] || LIBRARY_AGENT_FIELDS.every((f) => x[f] === b[i][f])))
+    );
+}
+
 export function overlayLive(base: SessionActivity[], roster: AgentVM[], _now: number): LiveSession[] {
     const liveByPath = new Map<string, { id: string; asking: boolean }>();
     for (const a of roster) {
