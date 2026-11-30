@@ -44,17 +44,17 @@ export const PEEK_CACHE_LIMIT = 20;
 
 export const PEEK_EMPTY = "This session has no messages yet.";
 
-// The resume step is Claude Code's alone (only its transcripts are read: D1), and shows once a past session is picked:
-// New session, a project with no sessions yet, Home, a terminal or a tool keep the three columns. `wanted` is false
-// once you go back to the columns (← or the title's agent or project), to change your mind; each opening starts with it
-// true.
-export function resumeStepShows(
-    wanted: boolean,
-    runtime: Runtime | string,
-    third: "resume" | "tools" | null,
-    sessionPicked: boolean
-): boolean {
-    return wanted && sessionPicked && runtime === "claude" && third === "resume";
+// The resume step holds the agent's past sessions, since the dialog has no Session column
+// (docs/superpowers/specs/2026-12-01-new-agent-slim-design.md): it shows while a past session is picked, which Alt+R or
+// the footer's Resume… does with the latest. New session, or going back (← or the title's agent or project), drops the
+// pick and with it the step. Home, a terminal, a tool and a project with no sessions yet have no list to show.
+export function resumeStepShows(third: "resume" | "tools" | null, sessionPicked: boolean): boolean {
+    return sessionPicked && third === "resume";
+}
+
+// Only Claude Code's transcripts are read beside the list (D1); another agent's step is the list alone.
+export function resumePeeks(runtime: Runtime | string): boolean {
+    return runtime === "claude";
 }
 
 // A session that has moved on since its last read reads again (D7).

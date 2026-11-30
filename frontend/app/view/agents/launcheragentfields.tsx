@@ -26,7 +26,7 @@ import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ChevronDown, ChevronRight, Flag, GitBranch, Paperclip, SquareTerminal, TriangleAlert, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { AttachmentTray } from "./attachmenttray";
 import { ChatEditor, type EditorLike } from "./chateditor";
 import { PasteChips } from "./chatpastechips";
@@ -126,8 +126,11 @@ interface AgentFieldsProps {
     filesRoot: string;
     // the picked project's name, which orders the runs, councils and initiatives an `@` can name; empty in Home
     projectName: string;
-    // a letter typed in the Start column moves focus here
+    // a letter typed in the Project chips moves focus here
     taskRef: RefObject<EditorLike | null>;
+    // the agent chips (Claude Code, Pi, Terminal…): along the Task box's foot, or a row of their own for a terminal,
+    // which has no Task box
+    picker?: ReactNode;
 }
 
 export function AgentFields({
@@ -140,6 +143,7 @@ export function AgentFields({
     filesRoot,
     projectName,
     taskRef,
+    picker,
 }: AgentFieldsProps) {
     // a long paste folds out of the text into a chip over the box, as in Chat's (chatpastes.ts): the atom holds the whole
     // draft, the editor its typed text, and the launch writes the pastes out (launchermodal.tsx)
@@ -208,6 +212,11 @@ export function AgentFields({
     const showCommand = !showTask || commandOpen;
     return (
         <>
+            {!showTask && picker != null ? (
+                <div data-launcher-agents className="flex min-w-0 items-center">
+                    {picker}
+                </div>
+            ) : null}
             {showTask ? (
                 // a drag of files over the row makes it the drop zone: its border says so
                 <div
@@ -365,6 +374,11 @@ export function AgentFields({
                             </button>
                         </div>
                     </div>
+                    {picker != null ? (
+                        <div data-launcher-agents className="flex min-w-0 items-center pb-1.5 pr-1 pt-0.5">
+                            {picker}
+                        </div>
+                    ) : null}
                     {enabledFlags.length > 0 ? (
                         <div data-launcher-flag-chips className="flex min-w-0 flex-wrap gap-1 pb-1.5 pr-1 pl-[38px]">
                             {enabledFlags.map((f) => (

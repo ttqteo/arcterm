@@ -288,21 +288,20 @@ export default function (kits) {
                     }
                     return st;
                 };
-                const startRows = async () => {
-                    await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-column="start"]')?.focus()`);
-                    await polishNap(100);
-                    return (await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-start-row]') ?? [])].map((r) => r.getAttribute('data-start-row'))`)) ?? [];
-                };
-                // Picks a Start row by its digit, focus staying on Start; false when the row is not offered
+                // the agent chips under the Task box and the footer's routes, in their Alt-digit order
+                const startRows = async () =>
+                    (await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-start-row]') ?? [])].map((r) => r.getAttribute('data-start-row'))`)) ?? [];
+                // Picks a Start row by a click; false when the row is not offered
                 const pickStart = async (id) => {
-                    const at = (await startRows()).indexOf(id);
-                    if (at < 0) return false;
-                    if (at > 8) {
-                        await h.ev(`${LAUNCHER}?.querySelector('[data-start-row="${id}"]')?.click()`);
-                    } else {
-                        await press(h, String(at + 1), polishNap);
-                    }
+                    if (!(await startRows()).includes(id)) return false;
+                    await h.ev(`${LAUNCHER}?.querySelector('[data-start-row="${id}"]')?.click()`);
                     return waitFor(h, `${LAUNCHER}?.querySelector('[data-start-row="${id}"]')?.getAttribute('aria-checked') === 'true'`, 3000);
+                };
+                // the sessions are the resume step's list: Resume… opens it on the latest session
+                const openStep = async () => {
+                    await waitFor(h, `${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === false`, 8000);
+                    await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
+                    return waitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"] [data-launcher-resume]')`, 3000);
                 };
                 const typeInto = (column, value) =>
                     h.ev(setField(`${LAUNCHER}?.querySelector('[data-launcher-search="${column}"] input')`, value));
@@ -330,17 +329,18 @@ export default function (kits) {
                 await polishNap(300);
                 const total = (await project())?.rows.length ?? 0;
 
-                // 1. the Project column's header carries the magnifier, and no box
+                // 1. the project chips have no header and no box: / opens the search, or the "+N more" chip past nine
                 let p = await project();
                 await h.shot("cdp-shots/session-search-launcher-1-project-header.png");
                 rec(
-                    "1. the Project column header shows the magnifier at its right, and no search box",
-                    p != null && p.magnifier && p.magnifierLabel === "Search" && /^Project/.test(p.header ?? "") && !p.box && total >= 2,
+                    "1. the project chips show no search box until asked",
+                    p != null && !p.box && !p.magnifier && total >= 2,
                     JSON.stringify({ ...p, total })
                 );
 
-                // 2. the magnifier swaps the header for a focused box; typing narrows the projects, the count reads "N of M"
-                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-search-open="project"]')?.click()`);
+                // 2. / in the chips opens a focused box over them; typing narrows the projects, the count reads "N of M"
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-column="project"]')?.focus()`);
+                await press(h, "/", polishNap, { type: true });
                 await waitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-search="project"] input')`, 3000);
                 await polishNap(150);
                 const opened = await project();
@@ -349,12 +349,11 @@ export default function (kits) {
                 p = await project();
                 await h.shot("cdp-shots/session-search-launcher-2-project-search.png");
                 rec(
-                    "2. the magnifier shows a box in place of the header, with focus and a ×; typing narrows the projects and the count reads N of M",
+                    "2. / shows a box over the chips, with focus and a ×; typing narrows the projects and the count reads N of M",
                     opened != null &&
                         opened.box &&
                         opened.boxFocused &&
                         opened.close &&
-                        !opened.magnifier &&
                         p.boxInput === PROJECT_QUERY &&
                         p.rows.length === 1 &&
                         p.rows[0] === PROJECT_A &&
@@ -369,19 +368,19 @@ export default function (kits) {
                 p = await project();
                 await h.shot("cdp-shots/session-search-launcher-3-project-closed.png");
                 rec(
-                    "3. Esc closes the box and brings the header back with the full list; focus is on the column and the dialog stays open",
+                    "3. Esc closes the box and brings the full list back; focus is on the chips and the dialog stays open",
                     p != null &&
                         p.open &&
                         !p.box &&
-                        p.magnifier &&
-                        /^Project/.test(p.header ?? "") &&
                         p.rows.length === total &&
                         p.focus === "project" &&
                         p.picked === PROJECT_A,
                     JSON.stringify(p)
                 );
 
-                // 4. the Session column of a claude agent: / opens its box; the title row shows at once, then the content group
+                // 4. the session list of a claude agent (the resume step's): / opens its box; the title row shows at once,
+                // then the content group
+                await openStep();
                 await waitFor(h, `!!${LAUNCHER}?.querySelector('[data-resume-id="${fixture.recent[0].id}"]')`, 8000);
                 await h.ev(`${LAUNCHER}?.querySelector('[data-resume-new]')?.focus()`);
                 await polishNap(150);
@@ -397,7 +396,7 @@ export default function (kits) {
                 await h.shot("cdp-shots/session-search-launcher-4-session-search.png");
                 const ageOk = (c) => /^(just now|\d+[mhd])$/.test(c.age);
                 rec(
-                    "4. in the Session column / opens the box; the title row shows at once, then Matched by content holds two rows with a marked snippet and an age each, and the hint reads 1 title · 2 content",
+                    "4. in the session list / opens the box; the title row shows at once, then Matched by content holds two rows with a marked snippet and an age each, and the hint reads 1 title · 2 content",
                     before?.list &&
                         before.magnifier &&
                         boxOpen?.box &&
@@ -437,10 +436,7 @@ export default function (kits) {
                     JSON.stringify(picked)
                 );
 
-                // 6. an answer still indexing: the hint ends "indexing…". Back first, to the columns (the step is
-                // dismissed): focus in the box must not take the dialog into the step again
-                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
-                await waitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
+                // 6. an answer still indexing: the hint ends "indexing…", and the step and its pick stay
                 await h.ev(mockState({ incomplete: true }));
                 await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-search="session"] input')?.focus()`);
                 await typeInto("session", `${SESSION_QUERY} window`);
@@ -448,8 +444,8 @@ export default function (kits) {
                 const stillColumns = await session();
                 await h.shot("cdp-shots/session-search-launcher-6-indexing.png");
                 rec(
-                    "6. while the backend is still indexing the hint ends indexing…, and focus in the box leaves the dialog on its columns",
-                    (indexing?.boxHint ?? "").endsWith("· indexing…") && indexing.boxHint.startsWith("1 title") && !stillColumns.step && stillColumns.boxFocused,
+                    "6. while the backend is still indexing the hint ends indexing…, the step staying with focus in the box",
+                    (indexing?.boxHint ?? "").endsWith("· indexing…") && indexing.boxHint.startsWith("1 title") && stillColumns.step && stillColumns.boxFocused,
                     JSON.stringify({ indexing: indexing?.boxHint, step: stillColumns?.step, focused: stillColumns?.boxFocused })
                 );
                 await h.ev(mockState({ incomplete: false }));
@@ -502,24 +498,24 @@ export default function (kits) {
                 if (other == null) {
                     rec("10. an agent with no search shows no magnifier in the Session column", false, `no codex, opencode or agy is offered: ${JSON.stringify(offered)}`);
                 } else {
-                    // closing the box put focus back in the list, which takes a picked session into the resume step, where
-                    // the Start column is not drawn: Back returns to the columns first
+                    // the step draws no agent chips: Back returns to them first
                     if (closed?.step) {
                         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
-                        await waitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-column="start"]')`, 3000);
+                        await waitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-agents]')`, 3000);
                     }
                     await pickStart(other);
+                    await openStep();
                     const noSearch = await sessionWhen((st) => st?.list === true && st.titles.length > 0);
                     await h.shot("cdp-shots/session-search-launcher-10-no-search-agent.png");
                     rec(
-                        `10. with ${other} picked the Session column lists its sessions and shows no magnifier`,
+                        `10. with ${other} picked the session list holds its sessions and shows no magnifier`,
                         noSearch?.list === true && noSearch.titles.length > 0 && !noSearch.magnifier && !noSearch.box,
                         JSON.stringify({ other, list: noSearch?.list, titles: noSearch?.titles.length, magnifier: noSearch?.magnifier, box: noSearch?.box })
                     );
                 }
-                // the dialog is closed from Project, where Escape closes it; Launch and Resume are never pressed
-                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-column="project"]')?.focus()`);
+                // the dialog is closed with Escape; Launch and Resume are never pressed
                 await press(h, "Escape", polishNap);
+                if (await h.ev(`!!${LAUNCHER}`)) await press(h, "Escape", polishNap);
                 return steps;
             },
             async teardown(h, ctx) {

@@ -27148,7 +27148,7 @@ async function newRunWithLightReviewers(h, ctx) {
     }
     if (out.run == null) {
         out.why = await h.ev(flatText(NEW_RUN));
-        await h.ev(`[...(${NEW_RUN}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+        await h.ev(`${NEW_RUN}?.querySelector('button[aria-label="Close"]')?.click()`);
     }
     ctx.createdRunId = out.run?.id;
     ctx.createdLandPath = out.run?.landpath;
@@ -27342,7 +27342,7 @@ const newRunWindow = {
 
         const runsBefore = await channelRunCount(h, ctx.channelId);
         await h.ev(
-            `[...(${NEW_RUN}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`
+            `${NEW_RUN}?.querySelector('button[aria-label="Close"]')?.click()`
         );
         const closed = await polishWaitFor(h, `!${NEW_RUN}`, 3000);
         const runsAfter = await channelRunCount(h, ctx.channelId);
@@ -27365,7 +27365,7 @@ const newRunWindow = {
                 ["launcher-goal", "plan"].includes(seamOpened.focus),
             JSON.stringify(seamOpened)
         );
-        await h.ev(`[...(${NEW_RUN}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+        await h.ev(`${NEW_RUN}?.querySelector('button[aria-label="Close"]')?.click()`);
         await polishWaitFor(h, `!${NEW_RUN}`, 3000);
 
         const created = await newRunWithLightReviewers(h, ctx);
@@ -27460,11 +27460,11 @@ const launcherState = `(async () => {
     // flat comes with PAGE_LIB
     const active = document.activeElement;
     const primary = [...d.querySelectorAll('button')].find((b) => /^(Launch agent|Open terminal|Start run|Starting…)/.test(flat(b)));
-    const startCol = d.querySelector('[data-launcher-column="start"]');
     return {
         title: flat(d.querySelector('h2')),
-        start: startCol?.querySelector('[data-start-row][aria-checked="true"]')?.getAttribute('data-start-row') ?? null,
-        startShown: !!startCol,
+        // the agent chips under the Task box and the footer's Quick run, Orchestrate, Tool and Council
+        start: d.querySelector('[data-start-row][aria-checked="true"]')?.getAttribute('data-start-row') ?? null,
+        startShown: !!d.querySelector('[data-start-row]'),
         startRows: [...d.querySelectorAll('[data-start-row]')].map((r) => r.getAttribute('data-start-row')),
         project: d.querySelector('[data-project-row][aria-checked="true"]')?.getAttribute('data-project-row') ?? null,
         projects: [...d.querySelectorAll('[data-project-row]')].map((r) => r.getAttribute('data-project-row')),
@@ -27564,37 +27564,40 @@ const OPEN_NEW_RUN = modChord("R", "KeyR", true);
 const NEW_BUTTON = `document.querySelector('[data-launcher-open]')`;
 const focusColumn = (name) => `${LAUNCHER}?.querySelector('[data-launcher-column="${name}"]')?.focus()`;
 
-// Focuses the Start column, so a digit lands there. Resolves to whether its rows are drawn and it has focus. The council
-// scenarios get it through their fx.
+// The Start rows are the agent chips under the Task box and the footer's routes (no column of their own since
+// 2026-12-01-new-agent-slim-design.md). Resolves to whether they are drawn. The council scenarios get it through their fx.
 async function openLauncherStart(h) {
-    await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-column="start"]')?.focus()`);
-    return polishWaitFor(
-        h,
-        `!!${LAUNCHER}?.querySelector('[data-start-row]') && document.activeElement?.getAttribute('data-launcher-column') === 'start'`,
-        3000
-    );
+    return polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-start-row]')`, 3000);
 }
 
-// the Start rows' ids in their digit order, read with the column focused (and left focused)
+// the Start rows' ids in their Alt-digit order: the chips come first in the DOM, the footer's routes after. A run, a tool or
+// a council draws no agent chips, only the footer's ← Agent: it is clicked first, so every row is read (and offered).
 async function launcherStartRows(h) {
     await openLauncherStart(h);
+    if (await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-route="agent"]')`)) {
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-route="agent"]')?.click()`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-agents] [data-start-row]')`, 3000);
+    }
     return (await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-start-row]') ?? [])].map((r) => r.getAttribute('data-start-row'))`)) ?? [];
 }
 
-// Picks a Start row by its digit, focus staying on the Start column; false when the row is not offered. The rows are read at each press: the Start list drops a runtime whose CLI is missing once the harness catalog
-// loads, which can land after the first read and renumber them. A row past the ninth has no digit, so it is clicked.
+// Picks a Start row (an agent chip or a footer route) by a click; false when the row is not offered. The rows are read at
+// each pick: the Start list drops a runtime whose CLI is missing once the harness catalog loads.
 async function launcherPickStart(h, id) {
     const at = (await launcherStartRows(h)).indexOf(id);
     if (at < 0) return false;
-    if (at > 8) return launcherClickStart(h, id);
-    await launcherPress(h, String(at + 1));
-    return true;
+    return launcherClickStart(h, id);
 }
 
-// Clicks a Start row; resolves when it is the checked one
+// Clicks a Start row; resolves when it is the checked one and focus is back in the dialog (a pick can unmount what had
+// it, and the dialog moves it to the project chips a frame later)
 async function launcherClickStart(h, id) {
     await h.ev(`${LAUNCHER}?.querySelector('[data-start-row="${id}"]')?.click()`);
-    return polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-start-row="${id}"]')?.getAttribute('aria-checked') === 'true'`, 3000);
+    return polishWaitFor(
+        h,
+        `${LAUNCHER}?.querySelector('[data-start-row="${id}"]')?.getAttribute('aria-checked') === 'true' && !!${LAUNCHER}?.contains(document.activeElement)`,
+        3000
+    );
 }
 
 // the three columns' geometry, rounded to whole pixels
@@ -27612,14 +27615,10 @@ const launcherBandExpr = `(() => {
         third: box(d.querySelector('[data-launcher-column="third"]')),
     };
 })()`;
-// Start is 236px and Project and the third column share the rest (a pixel of rounding either way), all one height
-const threeColumns = (g) =>
-    g?.start?.w === 236 &&
-    g.project != null &&
-    g.third != null &&
-    Math.abs(g.project.w - g.third.w) <= 2 &&
-    Math.abs(g.project.h - g.start.h) <= 1 &&
-    Math.abs(g.third.h - g.start.h) <= 1;
+// No Start column since 2026-12-01-new-agent-slim-design.md: the project chips span the dialog, at most three rows
+// (28px chips, 6px gaps, the group's padding), and a run's or a tool's band sits under them, as wide
+const chipsBand = (g) => g?.start == null && g?.project != null && g.project.h <= 140;
+const pickBand = (g) => chipsBand(g) && g.third != null && Math.abs(g.third.w - g.project.w) <= 2 && g.third.top > g.project.top;
 
 // every row of every column, checked for its drawn key: a font-mono keycap holding a digit, or a tool's letter
 const launcherKeycapExpr = `(() => {
@@ -27673,7 +27672,7 @@ const launcherScenario = {
         let s = await state();
         await h.shot("cdp-shots/launcher-1-agent.png");
         rec(
-            "1. Mod+N opens the dialog titled New agent: the Start column is shown with an agent row picked, focus is in the Task box at the top, and the recent project is selected",
+            "1. Mod+N opens the dialog titled New agent: the agent chips are shown with one picked, focus is in the Task box at the top, and the recent project is selected",
             s != null &&
                 s.title === "New agent" &&
                 s.startShown &&
@@ -27689,12 +27688,12 @@ const launcherScenario = {
         const norm = (p) => (p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
         const projectRows = await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-project-row]') ?? [])].map((r) => ({
             name: r.getAttribute('data-project-row'),
-            text: (r.lastElementChild?.textContent ?? '').replace(/\\s+/g, ' ').trim(),
+            text: (r.children[1]?.textContent ?? '').replace(/\\s+/g, ' ').trim(),
             title: r.getAttribute('title') ?? '',
         }))`);
         const ours = [LAUNCHER_PROJECT, LAUNCHER_PROJECT_B].map((name, i) => ({ dir: ctx.dirs[i], row: projectRows.find((r) => r.name === name) }));
         rec(
-            "1b. Project rows are a key and the name, the path in their title",
+            "1b. Project chips are a key and the name, the path in their title",
             ours.every((o) => o.row != null && o.row.text === o.row.name && norm(o.row.title) === norm(o.dir)),
             JSON.stringify(ours)
         );
@@ -27711,21 +27710,21 @@ const launcherScenario = {
             JSON.stringify({ restored: s.restored, back: back?.focusPrimary, wrapped })
         );
 
-        // Tab from the Task box goes to the Project column, past the Task row's buttons and the Start column (Alt+digit
-        // picks there), and Shift+Tab comes back to the box
+        // Tab from the Task box goes to the project chips, past the Task row's buttons and the agent chips (Alt+digit
+        // picks them), and Shift+Tab comes back to the box
         const focusedName = `(() => { const a = document.activeElement; return a?.getAttribute('data-launcher-column') ?? a?.id ?? a?.getAttribute('title') ?? a?.tagName; })()`;
         await launcherPress(h, "Tab");
         const toProject = await h.ev(focusedName);
         await launcherPress(h, "Tab", { shift: true });
         const backToTask = await h.ev(onTask);
         rec(
-            "2b. Tab from the Task box goes to the Project column, past + Flag, Worktree, Command and Start; Shift+Tab returns to the box",
+            "2b. Tab from the Task box goes to the project chips, past + Flag, Worktree, Command and the agent chips; Shift+Tab returns to the box",
             toProject === "project" && backToTask,
             JSON.stringify({ toProject, backToTask })
         );
 
-        // Alt+digit from the Task box picks a Start row without typing the digit; onto Terminal, which takes no task, the
-        // box is drawn empty with why, and focus goes to the Start column
+        // Alt+digit from the Task box picks an agent chip without typing the digit; onto Terminal, which takes no task,
+        // the box is drawn empty with why, and focus goes to the project chips
         const fromStart = s.start;
         const rowsNow = await h.ev(`[...(${LAUNCHER}?.querySelectorAll('[data-start-row]') ?? [])].map((r) => r.getAttribute('data-start-row'))`);
         const termAt = (rowsNow ?? []).indexOf("terminal");
@@ -27740,77 +27739,52 @@ const launcherScenario = {
                     modifiers: 1, // Alt
                 });
             }
-            await polishWaitFor(h, `document.activeElement?.getAttribute('data-launcher-column') === 'start'`, 3000);
+            await polishWaitFor(h, `document.activeElement?.getAttribute('data-launcher-column') === 'project'`, 3000);
             const altPicked = await state();
             const noTask = await h.ev(`(${LAUNCHER}?.querySelector('[data-launcher-no-task]')?.textContent ?? '').trim()`);
             await h.shot("cdp-shots/launcher-1b-alt-terminal.png");
             rec(
-                "2b. Alt+digit in the Task box picks Terminal: the box at the top says a terminal takes no task, focus on Start",
-                altPicked?.start === "terminal" && altPicked.focus === "start" && altPicked.task === null && /no task/.test(noTask),
+                "2c. Alt+digit in the Task box picks Terminal: the box at the top says a terminal takes no task, focus on the project chips",
+                altPicked?.start === "terminal" && altPicked.focus === "project" && altPicked.task === null && /no task/.test(noTask),
                 JSON.stringify({ ...altPicked, noTask })
             );
             await launcherPickStart(h, fromStart);
         }
 
-        await h.ev(focusColumn("start"));
+        await h.ev(focusColumn("project"));
         await polishNap(200);
         s = await state();
         let band = await h.ev(launcherBandExpr);
         await h.shot("cdp-shots/launcher-1c-columns.png");
         rec(
-            "3. three columns of one height: Start 236px, Project and the third column sharing the rest",
-            threeColumns(band),
+            "3. no Start or Session column: the project chips span the dialog under the Task box, and an agent has no band under them",
+            chipsBand(band) && band.third == null,
             JSON.stringify({ start: s.start, focus: s.focus, ...band })
         );
         const keycaps = await h.ev(launcherKeycapExpr);
         const startKeys = keycaps?.keys.filter(([id]) => s.startRows.includes(id)).map(([, k]) => k) ?? [];
         const projectKeys = keycaps?.keys.filter(([id]) => s.projects.includes(id)).map(([, k]) => k) ?? [];
         rec(
-            "3b. every Start and Project row draws its digit, 1 up, and Home draws 0",
+            "3b. every agent chip and footer route draws its Alt digit, 1 up; every project chip its digit, and No folder 0",
             startKeys.length > 0 &&
-                startKeys.every((k, i) => k === (i < 9 ? String(i + 1) : "")) &&
+                startKeys.every((k, i) => (i < 9 ? k.endsWith(String(i + 1)) : k === "")) &&
                 projectKeys.length > 0 &&
                 projectKeys.every((k, i) => k === (i < 9 ? String(i + 1) : "")) &&
                 (keycaps.keys.find(([id]) => id === "home")?.[1] ?? "0") === "0",
             JSON.stringify(keycaps)
         );
 
-        const from = s.start;
-        await launcherPress(h, "ArrowDown");
-        const down = await state();
-        await launcherPress(h, "ArrowUp");
-        const up = await state();
-        rec(
-            "4. ↑↓ in the Start column move the pick, focus staying there",
-            down?.focus === "start" && down.start !== from && up?.focus === "start" && up.start === from,
-            JSON.stringify({ from, down: [down?.start, down?.focus], up: [up?.start, up?.focus] })
-        );
-
         await launcherPress(h, "ArrowRight");
-        s = await state();
-        rec(
-            "4b. → from Start moves focus to Project, the pick unchanged",
-            s != null && s.start === from && s.focus === "project",
-            JSON.stringify(s)
-        );
-
-        await launcherPress(h, "ArrowDown");
-        const projDown = await state();
-        await launcherPress(h, "ArrowUp");
-        const projUp = await state();
-        rec(
-            "5. in Project, ArrowDown moves the pick to the next project and ArrowUp puts it back",
-            projDown?.project === LAUNCHER_PROJECT_B && projUp?.project === LAUNCHER_PROJECT,
-            JSON.stringify({ down: projDown?.project, up: projUp?.project })
-        );
-
+        const projRight = await state();
         await launcherPress(h, "ArrowLeft");
-        await polishWaitFor(h, `document.activeElement?.getAttribute('data-launcher-column') === 'start'`, 3000);
-        s = await state();
+        const projLeft = await state();
         rec(
-            "5b. ← from Project focuses the Start column",
-            s.focus === "start" && s.startRows.length > 0,
-            JSON.stringify({ focus: s.focus, startRows: s.startRows })
+            "5. in the project chips, → moves the pick to the next project and ← puts it back, focus staying there",
+            projRight?.project === LAUNCHER_PROJECT_B &&
+                projLeft?.project === LAUNCHER_PROJECT &&
+                projRight.focus === "project" &&
+                projLeft.focus === "project",
+            JSON.stringify({ right: [projRight?.project, projRight?.focus], left: [projLeft?.project, projLeft?.focus] })
         );
 
         const terminalPicked = await launcherPickStart(h, "terminal");
@@ -27821,10 +27795,10 @@ const launcherScenario = {
         })`);
         await h.shot("cdp-shots/launcher-2-terminal.png");
         rec(
-            "6. a digit in Start picks Terminal, focus staying on Start: Open terminal, no task field, and the command shows open with no Command › toggle",
+            "6. a click on the Terminal chip picks it, focus on the project chips: Open terminal, no task field, and the command shows open with no Command › toggle",
             terminalPicked &&
                 s.start === "terminal" &&
-                s.focus === "start" &&
+                s.focus === "project" &&
                 s.primary?.text.startsWith("Open terminal") &&
                 s.task === null &&
                 terminalCmd.strip &&
@@ -27837,11 +27811,11 @@ const launcherScenario = {
         s = await state();
         band = await h.ev(launcherBandExpr);
         rec(
-            "7. a click on the Quick run row picks it: the title turns New run, the three columns keep their shape, and with no goal Start run waits on Write the goal",
+            "7. a click on the footer's Quick run picks it: the title turns New run, its fields sit in a band under the project chips, and with no goal Start run waits on Write the goal",
             quickClicked &&
                 s.start === "quick" &&
                 s.title === "New run" &&
-                threeColumns(band) &&
+                pickBand(band) &&
                 s.primary?.disabled === true &&
                 s.footer === "Write the goal",
             JSON.stringify({ ...s, ...band })
@@ -27870,11 +27844,11 @@ const launcherScenario = {
         await polishNap(200);
         s = await state();
         band = await h.ev(launcherBandExpr);
-        const councilNote = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-column="third"] [data-launcher-council-note]')`);
+        const councilNote = await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-council-note]')`);
         await h.shot("cdp-shots/launcher-3b-council.png");
         rec(
-            "10. the Council pick puts its note in the third column, the three columns keeping their shape",
-            councilClicked && s.start === "council" && councilNote && threeColumns(band),
+            "10. the Council pick puts its note under the project chips, with no band",
+            councilClicked && s.start === "council" && councilNote && chipsBand(band) && band.third == null,
             JSON.stringify({ start: s.start, councilNote, ...band })
         );
 
@@ -27885,10 +27859,10 @@ const launcherScenario = {
         const startFrom = await h.ev(`!!${LAUNCHER}?.querySelector('[role="group"][aria-label="Start from"]')`);
         await h.shot("cdp-shots/launcher-4-orchestrate.png");
         rec(
-            "11. Orchestrate's digit picks it, keeps the goal, and shows Start from, Workers at once and the three models in the third column",
+            "11. Orchestrate picks it, keeps the goal, and shows Start from, Workers at once and the three models in the band under the chips",
             orchestratePicked &&
                 s.start === "orchestrator" &&
-                threeColumns(band) &&
+                pickBand(band) &&
                 startFrom &&
                 s.goal === "verify launcher: do nothing" &&
                 s.footer.startsWith("Orchestrator × ") &&
@@ -27915,7 +27889,7 @@ const launcherScenario = {
         s = await state();
         await h.shot("cdp-shots/launcher-6-filter.png");
         rec(
-            "14. typing in the Project column filters it to the matching project",
+            "14. typing in the project chips filters them to the matching project",
             s.focus === "project" &&
                 s.filter?.startsWith("r-b") &&
                 s.projects.includes(LAUNCHER_PROJECT_B) &&
@@ -27956,7 +27930,7 @@ const launcherScenario = {
         s = await state();
         await h.shot("cdp-shots/launcher-6b-project-letter.png");
         rec(
-            "16b. on an agent row, a letter typed in the Project column goes into the Task box, which takes focus, and filters nothing",
+            "16b. on an agent, a letter typed in the project chips goes into the Task box, which takes focus, and filters nothing",
             s.focus === "launcher-task" && s.task === `${taskBefore}x` && s.filter === null && s.project === LAUNCHER_PROJECT_B,
             JSON.stringify({ taskBefore, ...s })
         );
@@ -28092,10 +28066,10 @@ const launcherScenario = {
             JSON.stringify(s)
         );
 
-        await openLauncherStart(h);
+        await h.ev(focusColumn("project"));
         await launcherPress(h, "Escape");
         const escClosed = await polishWaitFor(h, `!${LAUNCHER}`, 3000);
-        rec("20. Escape in the Start column closes the dialog", escClosed, `closed=${escClosed}`);
+        rec("20. Escape in the project chips closes the dialog", escClosed, `closed=${escClosed}`);
 
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
@@ -28139,9 +28113,9 @@ const launcherScenario = {
             JSON.stringify({ seam, chip, ...s })
         );
 
-        await h.ev(`[...(${LAUNCHER}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+        await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         const cancelled = await polishWaitFor(h, `!${LAUNCHER}`, 3000);
-        rec("24. Cancel closes the dialog", cancelled, `closed=${cancelled}`);
+        rec("24. the × closes the dialog (there is no Cancel button)", cancelled, `closed=${cancelled}`);
 
         // the task kept since step 17 still shows the note; Clear takes it away
         await h.ev(OPEN_NEW_AGENT);
@@ -28156,7 +28130,7 @@ const launcherScenario = {
         if (s == null) return steps;
 
         // a real launch: a task and the worktree switch go into the draft on an agent row, then Terminal's Enter (from
-        // Start, where its digit leaves focus) starts a terminal (no agent) that takes the centre and the keyboard, and
+        // the project chips, where its pick leaves focus) starts a terminal (no agent) that takes the centre and the keyboard, and
         // the launch must empty both
         const launchRows = await launcherStartRows(h);
         const agentPick = launchRows.includes("claude") ? "claude" : launchRows[0];
@@ -28219,7 +28193,7 @@ const launcherScenario = {
 
         // the app bar's one New button has no door of its own: it reopens on the last pick, here Quick run
         await launcherPickStart(h, "quick");
-        await h.ev(`[...(${LAUNCHER}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+        await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         await polishWaitFor(h, `!${LAUNCHER}`, 3000);
         const appBar = await h.ev(`({
             newButton: (${NEW_BUTTON}?.textContent ?? '').replace(/\\s+/g, ' ').trim(),
@@ -28373,12 +28347,17 @@ const launcherResumeState = `(() => {
     const primary = [...d.querySelectorAll('button')].find((b) =>
         /^(Launch agent|Resume agent|Open terminal|Start run|Starting…)/.test(flat(b))
     );
-    const startCol = d.querySelector('[data-launcher-column="start"]');
+    const resumeOpen = d.querySelector('[data-launcher-resume-open]');
     return {
         startRows: [...d.querySelectorAll('[data-start-row]')].map((r) => r.getAttribute('data-start-row')),
-        start: startCol?.querySelector('[data-start-row][aria-checked="true"]')?.getAttribute('data-start-row') ?? null,
+        start: d.querySelector('[data-start-row][aria-checked="true"]')?.getAttribute('data-start-row') ?? null,
+        // the footer's Resume…: null when not drawn (a run, a tool, a council), else whether it is live
+        resumeOpen: resumeOpen ? !resumeOpen.disabled : null,
         focus: active?.getAttribute('data-launcher-column') ?? (active?.id || (active?.hasAttribute?.('data-jarvis-plan-path') ? 'plan' : null)),
-        project: d.querySelector('[data-project-row][aria-checked="true"]')?.getAttribute('data-project-row') ?? null,
+        // the resume step draws no project chips: the title's crumb names the project
+        project:
+            d.querySelector('[data-project-row][aria-checked="true"]')?.getAttribute('data-project-row') ??
+            (flat(d.querySelector('[data-launcher-crumb="project"]')) || null),
         list: !!list,
         newPicked: list?.querySelector('[data-resume-new]')?.getAttribute('aria-checked') === 'true',
         picked: list?.querySelector('[data-resume-id][aria-checked="true"]')?.getAttribute('data-resume-id') ?? null,
@@ -28574,30 +28553,36 @@ const launcherResume = {
             rec("0. the dialog opens with Claude offered", false, JSON.stringify({ opened, offered }));
             return steps;
         }
-        // the dialog may open on another agent: Claude's digit picks it, focus staying on Start
+        // the dialog may open on another agent: Claude's chip picks it
         await launcherPickStart(h, "claude");
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-resume]')`, 8000);
+        // Resume… comes alive once the project's sessions are read
+        await polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === false`, SCAN_WAIT_MS);
         await polishNap(300);
-        let s = await stateWhen((st) => st?.rows?.some((r) => r.id === ctx.sessionId));
+        let s = await state();
         await h.shot("cdp-shots/launcher-resume-1-list.png");
         rec(
-            "1. New agent opens with focus in the Task box (on Start for a terminal); with Claude picked the verify project lists the verify session, New session picked",
-            (opened.start === "terminal" ? opened.focus === "start" : opened.focus === "launcher-task") &&
+            "1. New agent opens with focus in the Task box (on the project chips for a terminal); with Claude picked there is no session list, only Resume… in the footer, live",
+            (opened.start === "terminal" ? opened.focus === "project" : opened.focus === "launcher-task") &&
                 s.start === "claude" &&
-                s.focus === "start" &&
                 s.project === LAUNCHER_RESUME_PROJECT &&
-                s.list &&
-                s.newPicked &&
-                s.rows.some((r) => r.id === ctx.sessionId && r.text.includes(LAUNCHER_RESUME_TASK)),
+                !s.list &&
+                !s.step &&
+                s.resumeOpen === true &&
+                s.primary?.text.startsWith("Launch agent"),
             JSON.stringify({ opened: [opened.start, opened.focus], ...s })
         );
         const newFooter = s.footer;
 
+        // Resume… opens the step on the latest session, the verify one: the only session of this project
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+        s = await stateWhen((st) => st?.rows?.some((r) => r.id === ctx.sessionId));
         const sessionRows = await h.ev(launcherSessionRowsExpr);
         const ours = sessionRows?.find((r) => r.id === ctx.sessionId) ?? null;
         rec(
-            "1b. a session row is one line: its keycap, title and age, no token count",
-            ours != null &&
+            "1b. Resume… opens the step with the latest session picked; a session row is one line: its keycap, title and age, no token count",
+            s.picked === ctx.sessionId &&
+                ours != null &&
                 ours.spans === 3 &&
                 ours.keycap &&
                 ours.title === LAUNCHER_RESUME_TASK &&
@@ -28606,14 +28591,9 @@ const launcherResume = {
                 ours.ageInside &&
                 ours.h <= 40 &&
                 !ours.tok,
-            JSON.stringify({ ours })
+            JSON.stringify({ picked: s.picked, ours })
         );
 
-        // the dialog's height with the columns, which the step must keep
-        const columnsHeight = await h.ev(`Math.round(${LAUNCHER}?.getBoundingClientRect().height ?? 0)`);
-        await h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${ctx.sessionId}"]')?.click()`);
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
-        const stepHeight = await h.ev(`Math.round(${LAUNCHER}?.getBoundingClientRect().height ?? 0)`);
         // the peek reads the session's last messages: its text holds the task the transcript's one prompt carries
         await polishWaitFor(h, `(${LAUNCHER}?.querySelector('[data-launcher-peek]')?.textContent ?? '').includes(${JSON.stringify(LAUNCHER_RESUME_TASK)})`, 8000);
         s = await state();
@@ -28628,15 +28608,12 @@ const launcherResume = {
             return { third: box(d?.querySelector('[data-launcher-step="resume"] [data-launcher-column="third"]')), peek: box(d?.querySelector('[data-launcher-step="resume"] [data-launcher-peek]')) };
         })()`);
         await h.shot("cdp-shots/launcher-resume-2-picked.png");
-        // the step is the sessions at 272px and the read beside them, as tall as one another; the Start and Project columns
-        // are not drawn, and the title's two chips name them. The dialog keeps the height it had with the columns
+        // the step is the sessions at 272px and the read beside them, as tall as one another; the agent chips and the
+        // projects are not drawn, and the title's two chips name them
         rec(
-            "1c. a session picked: the columns give way to the resume step at the same dialog height: the sessions at 272px and the session's Quick look beside them, the title's chips naming the agent and project",
-            columnsHeight > 0 &&
-                Math.abs(stepHeight - columnsHeight) <= 1 &&
-                s.picked === ctx.sessionId &&
+            "1c. the resume step: the sessions at 272px and the session's Quick look beside them, the project chips gone, the title's chips naming the agent and project",
+            s.picked === ctx.sessionId &&
                 s.step &&
-                band.start == null &&
                 band.project == null &&
                 stepBand.third?.w === 272 &&
                 stepBand.peek != null &&
@@ -28647,17 +28624,17 @@ const launcherResume = {
                 s.crumbs.length === 2 &&
                 s.crumbs[1] === LAUNCHER_RESUME_PROJECT &&
                 s.back,
-            JSON.stringify({ columnsHeight, stepHeight, picked: s.picked, step: s.step, peek: s.peek, crumbs: s.crumbs, back: s.back, band, stepBand })
+            JSON.stringify({ picked: s.picked, step: s.step, peek: s.peek, crumbs: s.crumbs, back: s.back, band, stepBand })
         );
         const reads = await transcriptCount(h);
         await removeTranscriptCounter(h);
         rec(
-            "1d. picking a session row reads no transcript: no transcript RPC from opening the dialog to the pick",
+            "1d. opening the dialog and the step reads no transcript: no transcript RPC from the open to the pick",
             ctx.counter === "ok" && reads != null && reads.reads.length === 0,
             JSON.stringify({ counter: ctx.counter, ...reads })
         );
         rec(
-            "1e. the agent footer reads Claude: <account> only, for a new session and for a picked one",
+            "1e. the agent footer names no account, project or session: the account is in the title row",
             agentFooterShort(newFooter) && agentFooterShort(s.footer),
             JSON.stringify({ newFooter, picked: s.footer })
         );
@@ -28676,56 +28653,58 @@ const launcherResume = {
             JSON.stringify(s)
         );
 
-        // Back (the footer's, for the pointer) shows the three columns again to change your mind, the session still picked
-        // and its Transcript button back in the footer, where the step read it beside the list
+        // Back drops the pick with the step: a launch from the chips never resumes a session out of sight
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
         await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]') && !!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
         await polishNap(300);
         s = await state();
         await h.shot("cdp-shots/launcher-resume-3-back.png");
         rec(
-            "3a. Back shows the columns again: Claude and the first project checked, the session still picked, Transcript offered and no Back",
-            !s.step && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === ctx.sessionId &&
-                s.transcriptButton && !s.back && s.primary?.text.startsWith("Resume agent"),
+            "3a. Back shows the chips again: Claude and the first project checked, the session dropped, Launch agent, no Back, focus on the chips",
+            !s.step && s.start === "claude" && s.project === LAUNCHER_RESUME_PROJECT && s.picked === null &&
+                !s.back && s.focus === "project" && s.primary?.text.startsWith("Launch agent"),
             JSON.stringify(s)
         );
 
-        await h.ev(focusColumn("project"));
-        await launcherPress(h, "ArrowDown");
+        await launcherPress(h, "ArrowRight");
         await polishNap(300);
-        s = await state();
+        s = await stateWhen((st) => st?.project === LAUNCHER_RESUME_PROJECT_B && st.resumeOpen === false);
         rec(
-            "3. picking the second project drops the Resume section and the button reads Launch agent",
-            s.project === LAUNCHER_RESUME_PROJECT_B && !s.list && !s.step && s.primary?.text.startsWith("Launch agent"),
+            "3. picking the second project, which has no session, turns Resume… off and the button reads Launch agent",
+            s.project === LAUNCHER_RESUME_PROJECT_B && s.resumeOpen === false && !s.step && s.primary?.text.startsWith("Launch agent"),
             JSON.stringify(s)
         );
 
-        await launcherPress(h, "ArrowUp");
+        await launcherPress(h, "ArrowLeft");
         await polishNap(300);
         // the round trip scans the project's sessions again
-        s = await stateWhen((st) => st?.list && st.newPicked && st.rows?.some((r) => r.id === ctx.sessionId));
+        s = await stateWhen((st) => st?.project === LAUNCHER_RESUME_PROJECT && st.resumeOpen === true);
         rec(
-            "4a. back on the first project the list is back with New session picked: the pick did not survive the round trip",
-            s.project === LAUNCHER_RESUME_PROJECT &&
-                s.list &&
-                s.newPicked &&
-                s.picked === null &&
+            "4a. back on the first project Resume… is live again and nothing is picked: the pick did not survive the round trip",
+            s.project === LAUNCHER_RESUME_PROJECT && s.resumeOpen === true && s.picked === null && !s.step &&
                 s.primary?.text.startsWith("Launch agent"),
             JSON.stringify(s)
         );
-        await h.ev(`${LAUNCHER}?.querySelector('[data-resume-new]')?.focus()`);
-        await launcherPress(h, "ArrowDown");
+        // Alt+R from the chips opens the step; ↑ onto New session in the list closes it, focus back on the chips
+        for (const type of ["rawKeyDown", "keyUp"]) {
+            await h.cdp("Input.dispatchKeyEvent", { type, key: "r", code: "KeyR", windowsVirtualKeyCode: 82, modifiers: 1 });
+        }
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+        await polishNap(300);
         const down = await state();
         await launcherPress(h, "ArrowUp");
+        await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`, 3000);
+        await polishNap(300);
         const up = await state();
         rec(
-            "4b. ArrowDown in the list moves the pick (and focus) to the session, ArrowUp back to New session",
-            down.picked === ctx.sessionId &&
+            "4b. Alt+R opens the step on the session, focus on its row; ArrowUp to New session closes the step, focus on the project chips",
+            down.step &&
+                down.picked === ctx.sessionId &&
                 down.focusRow === ctx.sessionId &&
                 down.primary?.text.startsWith("Resume agent") &&
-                up.newPicked &&
+                !up.step &&
                 up.picked === null &&
-                up.focusRow === "new" &&
+                up.focus === "project" &&
                 up.primary?.text.startsWith("Launch agent"),
             JSON.stringify({ down, up })
         );
@@ -28759,19 +28738,19 @@ const launcherResume = {
         await launcherPickStart(h, "terminal");
         await polishNap(300);
         s = await state();
-        rec("5a. picking Terminal removes the Resume list", s.start === "terminal" && !s.list, JSON.stringify(s));
+        rec("5a. picking Terminal turns Resume… off", s.start === "terminal" && s.resumeOpen === false, JSON.stringify(s));
         await launcherPickStart(h, "claude");
         await polishNap(300);
-        s = await stateWhen((st) => st?.start === "claude" && st.list && st.newPicked);
+        s = await stateWhen((st) => st?.start === "claude" && st.resumeOpen === true);
         rec(
-            "5b. picking Claude again brings the list back on New session",
-            s.start === "claude" && s.list && s.newPicked,
+            "5b. picking Claude again brings Resume… back, nothing picked",
+            s.start === "claude" && s.resumeOpen === true && s.picked === null && !s.step,
             JSON.stringify(s)
         );
-        // the digit left focus on Project, where Escape closes the dialog; Launch and Resume are never pressed
+        // the pick left focus on the project chips, where Escape closes the dialog; Launch and Resume are never pressed
         await launcherPress(h, "Escape");
         const closed = await polishWaitFor(h, `!${LAUNCHER}`, 3000);
-        rec("5c. Escape from Project closes the dialog", closed, `closed=${closed}`);
+        rec("5c. Escape from the project chips closes the dialog", closed, `closed=${closed}`);
 
         // 6. Open asleep (from Quick look's header): a new agent on the roster, asleep, its conversation and the
         // box under it in its cell, and no process started (the server lists it as sleeping, which it does only for a
@@ -28788,7 +28767,9 @@ const launcherResume = {
         if ((await state())?.start !== "claude") {
             await launcherPickStart(h, "claude");
         }
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-resume-id="${ctx.sessionId}"]')`, SCAN_WAIT_MS);
+        await polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === false`, SCAN_WAIT_MS);
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-resume-id="${ctx.sessionId}"]')`, 5000);
         await h.ev(`${LAUNCHER}?.querySelector('[data-resume-id="${ctx.sessionId}"]')?.click()`);
         await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"] [data-launcher-peek]')`, 20000);
         await polishNap(300);
@@ -29703,7 +29684,11 @@ const launcherOlderState = `(() => {
     return {
         list: !!list,
         ids: [...(list?.querySelectorAll('[data-resume-id]') ?? [])].map((r) => r.getAttribute('data-resume-id')),
-        hint: label?.children[1] ? flat(label.children[1]) : null,
+        // the label row sits in the list's header wrapper
+        hint: (() => {
+            const el = label?.children[1] ?? label?.firstElementChild?.children[1];
+            return el ? flat(el) : null;
+        })(),
         loading: loading ? flat(loading) : null,
         loadingLast: !!loading && scroller?.lastElementChild === loading,
         scrollTop: scroller?.scrollTop ?? null,
@@ -29789,13 +29774,21 @@ const launcherResumeOlder = {
                 return steps;
             }
             await launcherPickStart(h, "claude");
-            await polishWaitFor(h, `${rowCount} > 0`, 8000);
+            // the sessions are the resume step's list: Resume… opens it once the first page is read
+            const openStep = async () => {
+                await polishWaitFor(h, `${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === false`, 8000);
+                await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.click()`);
+                return polishWaitFor(h, `${rowCount} > 0`, 8000);
+            };
+            await openStep();
+            // the list's hint names its keys while it has focus: the Task box takes it, so the hint reads the count
+            await h.ev(`document.getElementById('launcher-task')?.focus()`);
             await polishNap(300);
             let s = await state();
             rs = await resumeState();
             await h.shot("cdp-shots/launcher-resume-older-1-first-page.png");
             rec(
-                "1. the first project on Claude lists 30 session rows, and the Session column's hint reads 30+ · newest first",
+                "1. Resume… on the first project lists 30 session rows, and the list's hint reads 30+ · newest first",
                 rs.project === LAUNCHER_OLDER_PROJECT && s.ids.length === 30 && s.hint === "30+ · newest first",
                 JSON.stringify({ project: rs.project, rows: s.ids.length, hint: s.hint })
             );
@@ -29846,12 +29839,14 @@ const launcherResumeOlder = {
                 JSON.stringify({ sawLoading, rows: s.ids.length, last: s.ids.at(-1), loading: s.loading, hint: s.hint })
             );
 
-            // 3. a project with no sessions: the column is the note, and nothing is asked for
+            // 3. a project with no sessions: Back to the chips, the next project, Resume… off, and nothing is asked for
+            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-back]')?.click()`);
+            await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-column="project"]')`, 3000);
             await h.ev(focusColumn("project"));
-            await launcherPress(h, "ArrowDown");
+            await launcherPress(h, "ArrowRight");
             await polishWaitFor(
                 h,
-                `!${LAUNCHER}?.querySelector('[data-launcher-resume]') && (${LAUNCHER}?.querySelector('[data-launcher-session-note]')?.textContent ?? '').startsWith('No session')`,
+                `!${LAUNCHER}?.querySelector('[data-launcher-resume]') && ${LAUNCHER}?.querySelector('[data-launcher-resume-open]')?.disabled === true`,
                 5000
             );
             const callsBefore = await cursorCalls(h, "getrecentsessions");
@@ -29861,19 +29856,19 @@ const launcherResumeOlder = {
             rs = await resumeState();
             await h.shot("cdp-shots/launcher-resume-older-3-empty.png");
             rec(
-                "3. picking the second project shows no Resume section and no Loading older sessions…, only the no-session note, and no paged getrecentsessions call follows",
+                "3. picking the second project shows no session list and no Loading older sessions…, Resume… is off, and no paged getrecentsessions call follows",
                 rs.project === LAUNCHER_OLDER_PROJECT_B &&
                     !s.list &&
                     s.loading === null &&
-                    s.note === "No session of this agent here yet: it starts a new one." &&
+                    rs.resumeOpen === false &&
                     callsBefore >= 0 &&
                     callsAfter === callsBefore,
                 JSON.stringify({ project: rs.project, list: s.list, loading: s.loading, note: s.note, callsBefore, callsAfter })
             );
 
             // 4. back: page 1 again, each session once
-            await launcherPress(h, "ArrowUp");
-            await polishWaitFor(h, `${rowCount} > 0`, 8000);
+            await launcherPress(h, "ArrowLeft");
+            await openStep();
             await polishNap(500);
             s = await state();
             rec(
@@ -29882,9 +29877,10 @@ const launcherResumeOlder = {
                 JSON.stringify({ rows: s.ids.length, distinct: new Set(s.ids).size })
             );
 
-            // 5. the keys reach the end too: the 30th row in view loads the next page
-            await h.ev(`${LAUNCHER}?.querySelector('[data-resume-new]')?.focus()`);
-            for (let i = 0; i < 30; i++) {
+            // 5. the keys reach the end too: the 30th row in view loads the next page. The step opens on the first session,
+            // so 29 steps down reach the 30th
+            await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-resume] [role="radio"][tabindex="0"]')?.focus()`);
+            for (let i = 0; i < 29; i++) {
                 await launcherPress(h, "ArrowDown");
             }
             const thirtieth = s.ids[29];
@@ -29900,17 +29896,19 @@ const launcherResumeOlder = {
             })()`);
             await h.shot("cdp-shots/launcher-resume-older-5-keys.png");
             rec(
-                "5. from New session, ArrowDown 30 times moves the pick to the 30th row, scrolls it into view and loads the next page: 41 rows",
+                "5. from the first session, ArrowDown 29 times moves the pick to the 30th row, scrolls it into view and loads the next page: 41 rows",
                 s.picked === thirtieth && inView === true && s.ids.length === 41,
                 JSON.stringify({ picked: s.picked, thirtieth, inView, rows: s.ids.length })
             );
 
-            // 6. the Session column has no filter: a letter typed on its row is the task's
-            await h.ev(focusColumn("project"));
+            // 6. the session list has no filter: a letter typed on its row is the task's
             await launcherPress(h, "Escape");
             const closed = await polishWaitFor(h, `!${LAUNCHER}`, 3000);
             await h.ev(OPEN_NEW_AGENT);
             await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
+            if (!(await h.ev(`!!${LAUNCHER}?.querySelector('[data-launcher-step="resume"]')`))) {
+                await openStep();
+            }
             await polishWaitFor(h, `${rowCount} > 0`, 8000);
             await polishNap(300);
             const taskBefore = (await h.ev(TASK_TEXT)) ?? "";
@@ -29923,7 +29921,7 @@ const launcherResumeOlder = {
             const typed = { task: await h.ev(TASK_TEXT), focus: await h.ev(`document.activeElement?.id || null`) };
             await h.shot("cdp-shots/launcher-resume-older-6-typed.png");
             rec(
-                "6. closed and reopened, older typed on the New session row goes into the Task box, which takes focus; the Session column keeps every row",
+                "6. closed and reopened, older typed on the New session row goes into the Task box, which takes focus; the list keeps every row",
                 closed &&
                     typed.focus === "launcher-task" &&
                     typed.task === `${taskBefore}older` &&
@@ -31348,7 +31346,7 @@ const autonomousRuns = {
             JSON.stringify({ quickPicked, gone, footer: quickFooter })
         );
         // the Cancel button's text carries its esc hint
-        await h.ev(`[...(${NEW_RUN}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+        await h.ev(`${NEW_RUN}?.querySelector('button[aria-label="Close"]')?.click()`);
         await polishWaitFor(h, `!${NEW_RUN}`, 3000);
 
         // --- run-sheet (RunSheet board)
@@ -32733,7 +32731,7 @@ const codexWorkerRoute = {
             );
             await agyClosePicker(h);
             await h.ev(
-                `[...(${NEW_RUN}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`
+                `${NEW_RUN}?.querySelector('button[aria-label="Close"]')?.click()`
             );
             await polishWaitFor(h, `!${NEW_RUN}`, 3000);
         }
@@ -59290,7 +59288,7 @@ const agyHarness = {
                 modalOpen && runtimeNames.some((n) => n.includes("Antigravity")) && modal.command === "agy" && modal.checked === "agy",
                 JSON.stringify({ runtimeNames, ...modal })
             );
-            await h.ev(`[...(${LAUNCHER}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+            await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
             await polishWaitFor(h, `!${LAUNCHER}`, 3000);
 
             // 2. the injected row on the rail: glyph, title, state color, asking. Since f5de00a66 (2026-10-12) the glyph carries
@@ -59438,7 +59436,7 @@ const agyHarness = {
                 JSON.stringify({ lead: lead.chips, reviewers: reviewers.chips, workers: workers.chips })
             );
             await agyClosePicker(h);
-            await h.ev(`[...(${NEW_RUN}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim().startsWith('Cancel'))?.click()`);
+            await h.ev(`${NEW_RUN}?.querySelector('button[aria-label="Close"]')?.click()`);
             await polishWaitFor(h, `!${NEW_RUN}`, 3000);
 
             // 7. the usage surface's daily chart draws an agy series
@@ -66370,8 +66368,8 @@ const toolsLauncher = {
             JSON.stringify({ up, startRows: rows, digit, title: state.title })
         );
         rec(
-            "1b. the Tool list sits in the third column, the three columns keeping their shape",
-            tool && listIn && threeColumns(band),
+            "1b. the Tool list sits in the band under the project chips",
+            tool && listIn && pickBand(band),
             JSON.stringify({ listIn, ...band })
         );
 
