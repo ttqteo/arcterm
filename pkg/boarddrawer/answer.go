@@ -90,9 +90,10 @@ type bindingId struct {
 // ParseAnswer checks the drawer's reply against the scene it was shown and drawing, the frame id of the drawing in
 // view (none when it is not a live frame). pick is the agent's request, which has no drawing in view: its edit names
 // the drawing it changes with the answer's drawing key, any drawing on the board; on a model board the key may be left
-// out, for the model frame. Code, not the drawer, decides whether an answer is usable: one that would not apply, reaches
-// outside its drawing, or touches a shape the person locked, fails the turn with the reason. Keys the drawer is not told
-// about (a words reply, elsewhere, a person's ask's drawing key) are ignored.
+// out, for the model frame. A person's ask on a model board with a detail drawing in view may name the model with the
+// key; any other key there is refused. Code, not the drawer, decides whether an answer is usable: one that would not
+// apply, reaches outside its drawing, or touches a shape the person locked, fails the turn with the reason. Keys the
+// drawer is not told about (a words reply, elsewhere, a person's ask's drawing key off a model board) are ignored.
 func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, error) {
 	body := strings.TrimSpace(reply)
 	if body == "" {
@@ -156,6 +157,14 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	// an edit that removes frames deletes those drawings, every shape in them with them, and changes nothing else
 	if frames := framesIn(raw.Remove, scene); a.Edit && len(frames) > 0 {
 		return deleteDrawings(a, raw.Remove, frames, scene)
+	}
+	// On a model board a person's ask made with a detail drawing in view edits that detail, or the model when its drawing
+	// key names it (any other line assembles into the model); no other drawing.
+	if key := strings.TrimSpace(raw.Drawing); !pick && scene.Model != "" && a.Edit && a.HasDrawing() && key != "" && key != drawing {
+		if key != scene.Model {
+			return Answer{}, unusable("it edits %q, but an ask on a model board edits the drawing in view or the model", key)
+		}
+		drawing = key
 	}
 	if pick && a.Edit && a.HasDrawing() {
 		// the model frame stands in for a drawing key left out, so the agent's turn on a model board need not name it
