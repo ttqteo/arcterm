@@ -24,6 +24,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **An agent that did not change keeps its row** (`rostershare.ts`; the tree and the Agent surface read
+  the roster by its shape, each row and pane reads its own agent). Counted in headless Chrome on the fixture roster only.
+  On the Agent screen with several agents working: each row's activity line, age and token count keep moving; the
+  header, the rail and Chat of the agent in view follow it (state, model, usage); an agent that starts asking, goes
+  idle, sleeps, is renamed or closed changes its row at once; a split shows the right agent in each cell.
 - [ ] (arcterm) **The running tool's ring steps round** (`chatstepsview.tsx` Spinner: `dashRun` in 3 s, 36 steps).
   Measured in headless Chrome and, as animation effects off, on the installed app; the new ring was never seen by a
   person. In Chat while a tool runs: the ring's dashes still read as going round (12 steps a second, a third of the old

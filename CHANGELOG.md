@@ -73,6 +73,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The Agent screen no longer redraws its whole sidebar and the agent in view each time any agent reports what it is
+  doing: only the row of the agent that changed is drawn again.
 - Chat no longer keeps arcterm busy for as long as a tool runs: the running tool's ring was repainting the page at every
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at

@@ -4,11 +4,14 @@
 import type { BlockNodeModel } from "@/app/block/blocktypes";
 import { globalStore } from "@/app/store/jotaiStore";
 import type { TabModel } from "@/app/store/tab-model";
+import { landOn } from "@/app/view/jarvis/returnsurface";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
+import { activeNavOrder } from "./activenav";
 import { sentAskIdsAtom } from "./agentaskstore";
 import { showTerminal } from "./agentcenter";
 import { getStartErrorAtom } from "./agentcontrollerstore";
+import { AGENT_DIGITS } from "./agentsidebarmodel";
 import {
     groupAgents,
     mergePendingLaunches,
@@ -25,8 +28,8 @@ import { CockpitSurface } from "./cockpitsurface";
 import { devRosterAtom, loadDevMockRoster } from "./devmock";
 import { diffScopeAtom } from "./diffscopeatom";
 import type { LauncherKind } from "./launcher";
-import type { SessionStatusFilter } from "./sessionsarchivestore";
 import { liveAgentsAtom, liveTerminalsAtom } from "./liveagents";
+import { sharedAtom, shareRoster } from "./rostershare";
 import type { Lineage } from "./runlineage";
 import {
     endedWorkerAtomFor,
@@ -35,11 +38,9 @@ import {
     type EndedWorker,
     type FocusedFinalStage,
 } from "./runlineagestore";
-import { activeNavOrder } from "./activenav";
-import { AGENT_DIGITS } from "./agentsidebarmodel";
-import { usageBucketsAtom, usageHeldWindowAtom } from "./usagestore";
+import type { SessionStatusFilter } from "./sessionsarchivestore";
 import { aggregateBuckets, windowStartDay, type HarnessFilter } from "./usagestats";
-import { landOn } from "@/app/view/jarvis/returnsurface";
+import { usageBucketsAtom, usageHeldWindowAtom } from "./usagestore";
 
 export type SurfaceKey =
     | "cockpit"
@@ -177,7 +178,7 @@ export class AgentsViewModel implements ViewModel {
         const pendingAtom = this.pendingLaunchesAtom;
         // Booting launches overlay the roster until the reporter registers them (supersede by tabId), and an
         // agent whose brainstorm file holds an open question reads as asking.
-        this.agentsAtom = atom((get) => {
+        const rosterAtom = atom((get) => {
             const now = Date.now();
             const brainstorms = get(brainstormsAtom);
             // a controller that refused to start reads idle with the reason, before any overlay can fold it to working
@@ -189,6 +190,9 @@ export class AgentsViewModel implements ViewModel {
                 )
             );
         });
+        // every status, usage and ask event of any agent recomputes the roster and builds each agent anew: an agent that
+        // did not change keeps its object, so a reader sees only what moved (rostershare.ts)
+        this.agentsAtom = sharedAtom(rosterAtom, shareRoster);
         this.lineageAtom = lineageAtomFor(this.agentsAtom);
         this.endedWorkerAtom = endedWorkerAtomFor(this.focusIdAtom, this.lineageAtom);
         this.finalStageAtom = finalStageAtomFor(this.focusIdAtom, this.lineageAtom);
@@ -244,7 +248,10 @@ export class AgentsViewModel implements ViewModel {
         const agent = globalStore.get(this.agentsAtom).find((a) => a.id === agentId);
         const multi = agent?.ask?.questions?.[qi]?.multiSelect ?? false;
         const prev = globalStore.get(this.answerSelAtom);
-        globalStore.set(this.answerSelAtom, { ...prev, [agentId]: toggleSelection(prev[agentId] ?? {}, qi, oi, multi) });
+        globalStore.set(this.answerSelAtom, {
+            ...prev,
+            [agentId]: toggleSelection(prev[agentId] ?? {}, qi, oi, multi),
+        });
         this.setAnswerText(agentId, qi, ""); // selecting an option clears this question's free text (exclusive)
     }
 
