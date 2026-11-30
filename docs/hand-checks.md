@@ -24,6 +24,16 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **Board model mode: the Model frame toggle's press** (`boardstrip.tsx` ModelFrameToggle). The scenario
+  reads the end state (`board-model-frame` step 1), not the motion. Open a board with two drawings: Model frame sits
+  beside Export in View as well as Edit, and presses on the drawing in view: it turns to the selected ground at once
+  (a class swap, like Edit), the word shows in a wide cell and goes to the icon alone in a narrow one (under ~460px),
+  the other drawing reads un-pressed when you move to it, and two quick presses end where a slow one does.
+- [ ] (arcterm) **Board Undo: the button appearing and going** (`boardhistory.tsx`, `chatboardcard.tsx`). Same: the
+  scenarios read the end state (`board-model-frame` step 3, `boards-chat` 6b), not the motion. After a drawn turn lands,
+  Undo fades in on its History row (newest row only) and on the board's Chat card beside Open; press it and it fades out
+  as the row reads "undone"; while the drawer is on the next turn it is not there; Undo twice fast takes the turn back
+  once, with one toast.
 - [ ] (arcterm) Chat takes a drop anywhere on the pane (`useDropArea` in `promptbox.ts`, branch `feat/chat-drop-area`;
   the scenario fires script-built drags). Drag a file from Explorer over the conversation, well above the box: the box
   shows Drop files to attach as soon as the drag enters the pane, drop it there and its chip lands in the box; drag out of

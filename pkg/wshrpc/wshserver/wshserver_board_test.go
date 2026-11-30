@@ -18,6 +18,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/boarddrawer"
 	"github.com/wavetermdev/waveterm/pkg/boardstore"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
@@ -477,6 +478,119 @@ func TestBoardAckWithErrorFailsTheTurn(t *testing.T) {
 			// the ack twice changes nothing
 			w.ack(answer, "Excalidraw would not load the shapes")
 		})
+	}
+}
+
+// ackWithUndo is the applier's ack of a taken answer that carries the landing's undo snapshot.
+func (w *boardWorld) ackWithUndo(taken wshrpc.BoardAnswer, undo string) {
+	w.t.Helper()
+	err := w.ws.BoardAnswerAckCommand(w.ctx, wshrpc.CommandBoardAnswerAckData{
+		Project: w.project, BoardId: taken.BoardId, AnswerId: taken.ID, TurnId: taken.TurnId, ShapeIds: []string{"s1"}, Undo: undo,
+	})
+	if err != nil {
+		w.t.Fatalf("ack: %v", err)
+	}
+}
+
+// drawTurn asks one line and lands its drawing with undo, returning the turn once answered and the board free.
+func (w *boardWorld) drawTurn(boardId, question, undo string) wshrpc.BoardTurn {
+	w.t.Helper()
+	if err := w.ask(boardId, question); err != nil {
+		w.t.Fatal(err)
+	}
+	taken := w.waitAnswer()
+	w.ackWithUndo(taken, undo)
+	turn := w.waitTurn(boardId, taken.TurnId, boarddrawer.StateAnswered)
+	waitFor(w.t, func() bool { return !boardDrawer.Busy(boarddrawer.Board{Project: w.project, BoardId: boardId}) }, "the board to be free")
+	return turn
+}
+
+// the ack's undo is kept on the talk with the turn it belongs to; the next drawn turn's ack replaces it, and an ack with
+// none drops it
+func TestBoardAnswerAckStoresTheUndo(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+
+	first := w.drawTurn(info.ID, "draw the login", `{"added":[{"id":"s1","version":2}]}`)
+	talk, err := w.ws.BoardTalkCommand(w.ctx, w.ref(info.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if talk.Undo == nil || talk.Undo.TurnId != first.ID || talk.Undo.Data != `{"added":[{"id":"s1","version":2}]}` {
+		t.Fatalf("the talk's undo after the first turn: %+v", talk.Undo)
+	}
+
+	second := w.drawTurn(info.ID, "and the logout", `{"added":[{"id":"s2","version":2}]}`)
+	if got := w.talk(info.ID).Undo; got == nil || got.TurnId != second.ID || got.Data != `{"added":[{"id":"s2","version":2}]}` {
+		t.Errorf("the later turn's undo must replace the first's: %+v", got)
+	}
+
+	w.drawTurn(info.ID, "and the token", "")
+	if got := w.talk(info.ID).Undo; got != nil {
+		t.Errorf("an ack with no undo must drop the snapshot: %+v", got)
+	}
+}
+
+// UndoDone clears the snapshot, stamps the turn UndoneTs and publishes it; only the snapshot's own turn can be undone
+func TestBoardUndoDoneClearsTheSnapshotAndStampsTheTurn(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	first := w.drawTurn(info.ID, "draw the login", `{"added":[{"id":"s1","version":2}]}`)
+	second := w.drawTurn(info.ID, "and the logout", `{"added":[{"id":"s2","version":2}]}`)
+
+	// the first turn is no longer the latest drawn one
+	err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, first.ID))
+	if err == nil || !strings.Contains(err.Error(), "latest drawn turn") {
+		t.Fatalf("undoing a turn that is not the snapshot's: %v, want a refusal that says only the latest drawn turn can be undone", err)
+	}
+	if got := w.talk(info.ID); got.Undo == nil || got.Undo.TurnId != second.ID {
+		t.Errorf("a refused undo must keep the snapshot: %+v", got.Undo)
+	}
+	if err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, "nope")); err == nil {
+		t.Error("an unknown turn was undone")
+	}
+
+	cc := &wsCaptureClient{}
+	prevClient := wps.Broker.GetClient()
+	wps.Broker.SetClient(cc)
+	wps.Broker.Subscribe("board-undo-events", wps.SubscriptionRequest{Event: wps.Event_BoardUpdate, AllScopes: true})
+	t.Cleanup(func() {
+		wps.Broker.Unsubscribe("board-undo-events", wps.Event_BoardUpdate)
+		wps.Broker.SetClient(prevClient)
+	})
+	if err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, second.ID)); err != nil {
+		t.Fatal(err)
+	}
+	cc.mu.Lock()
+	published := false
+	for _, e := range cc.events {
+		if u, ok := e.Data.(wshrpc.BoardUpdateData); ok && e.Event == wps.Event_BoardUpdate && u.What == boarddrawer.UpdateTalk && u.BoardId == info.ID && u.TurnId == second.ID {
+			published = true
+		}
+	}
+	cc.mu.Unlock()
+	if !published {
+		t.Error("the undone turn must be published, so History and the Chat card learn of it")
+	}
+	talk := w.talk(info.ID)
+	if talk.Undo != nil {
+		t.Errorf("a used snapshot must be dropped: %+v", talk.Undo)
+	}
+	for _, turn := range talk.Turns {
+		switch turn.ID {
+		case second.ID:
+			if turn.UndoneTs == 0 {
+				t.Errorf("the undone turn carries no UndoneTs: %+v", turn)
+			}
+		case first.ID:
+			if turn.UndoneTs != 0 {
+				t.Errorf("a turn that was not undone has UndoneTs: %+v", turn)
+			}
+		}
+	}
+	// the snapshot is gone, so the same turn cannot be undone twice
+	if err := w.ws.BoardUndoDoneCommand(w.ctx, w.turnRef(info.ID, second.ID)); err == nil {
+		t.Error("a turn was undone twice")
 	}
 }
 

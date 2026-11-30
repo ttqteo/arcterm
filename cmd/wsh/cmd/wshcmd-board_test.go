@@ -23,12 +23,12 @@ func TestBoardDrawNeedsABoardAndSomethingToSay(t *testing.T) {
 		return &wshrpc.BoardAgentDrawRtnData{}, nil
 	}
 	for _, board := range []string{"", "   "} {
-		if _, _, _, err := boardDrawStart(boardTestBlock, board, "the briefing", "the steps", send); err == nil {
+		if _, _, _, err := boardDrawStart(boardTestBlock, board, "the briefing", "the steps", false, send); err == nil {
 			t.Errorf("board %q: no error", board)
 		}
 	}
 	for _, blank := range []string{"", "  "} {
-		_, _, _, err := boardDrawStart(boardTestBlock, "Auth flow", blank, blank, send)
+		_, _, _, err := boardDrawStart(boardTestBlock, "Auth flow", blank, blank, false, send)
 		if err == nil || !strings.Contains(err.Error(), "--ask") || !strings.Contains(err.Error(), "--context") {
 			t.Errorf("blank %q: err = %v", blank, err)
 		}
@@ -56,11 +56,52 @@ func TestBoardDrawSendsTheTrimmedRequest(t *testing.T) {
 			got = append(got, d)
 			return &wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered"}, nil
 		}
-		if _, _, _, err := boardDrawStart(boardTestBlock, c.board, c.brief, c.ask, send); err != nil {
+		if _, _, _, err := boardDrawStart(boardTestBlock, c.board, c.brief, c.ask, false, send); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if len(got) != 1 || got[0] != c.want {
 			t.Errorf("%s: sent %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// --model reaches the request's RPC data, and an ordinary draw leaves it off
+func TestBoardDrawModelFlagIsSent(t *testing.T) {
+	for _, model := range []bool{true, false} {
+		var got []wshrpc.CommandBoardAgentDrawData
+		send := func(d wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error) {
+			got = append(got, d)
+			return &wshrpc.BoardAgentDrawRtnData{BoardName: "Auth flow", State: "answered"}, nil
+		}
+		if _, _, _, err := boardDrawStart(boardTestBlock, "Auth flow", " the briefing ", "", model, send); err != nil {
+			t.Fatal(err)
+		}
+		want := wshrpc.CommandBoardAgentDrawData{BlockId: boardTestBlock, Board: "Auth flow", Context: "the briefing", Model: model}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("model=%v: sent %+v, want %+v", model, got, want)
+		}
+	}
+}
+
+// the flag is parsed on the command and the long help says what it does
+func TestBoardDrawModelFlagIsParsedAndDocumented(t *testing.T) {
+	flag := boardDrawCmd.Flags().Lookup("model")
+	if flag == nil {
+		t.Fatal("wsh board draw has no --model")
+	}
+	t.Cleanup(func() { flag.Value.Set("false"); flag.Changed = false })
+	if flag.DefValue != "false" {
+		t.Errorf("--model defaults to %q, want false", flag.DefValue)
+	}
+	if err := boardDrawCmd.Flags().Set("model", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := boardDrawCmd.Flags().GetBool("model"); err != nil || !on {
+		t.Errorf("--model parsed as (%v, %v), want true", on, err)
+	}
+	for _, want := range []string{"--model", "model frame", "without naming it"} {
+		if !strings.Contains(boardDrawLong, want) {
+			t.Errorf("the long help does not say %q", want)
 		}
 	}
 }
@@ -114,7 +155,7 @@ func TestBoardDrawPrintsTheLine(t *testing.T) {
 			rtn := c.rtn
 			return &rtn, nil
 		}
-		line, _, failed, err := boardDrawStart(boardTestBlock, " auth flow ", "the briefing", "", send)
+		line, _, failed, err := boardDrawStart(boardTestBlock, " auth flow ", "the briefing", "", false, send)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -196,7 +237,7 @@ func TestBoardDrawCmdContextAndContextFileRefused(t *testing.T) {
 func TestBoardDrawRpcErrorIsReturned(t *testing.T) {
 	boom := errors.New("boards are for Claude agents")
 	send := func(wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error) { return nil, boom }
-	line, _, failed, err := boardDrawStart(boardTestBlock, "Auth flow", "the briefing", "", send)
+	line, _, failed, err := boardDrawStart(boardTestBlock, "Auth flow", "the briefing", "", false, send)
 	if !errors.Is(err, boom) || line != "" || failed {
 		t.Errorf("got (%q, failed=%v, %v), want the rpc error alone", line, failed, err)
 	}

@@ -69,6 +69,11 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
   the flow), not the explanation itself.
 - A request becomes one new, short drawing: one idea, a handful of boxes, a few words each. For more, send another
   request, and it becomes another drawing beside the first, never a denser one.
+- When the person wants one model assembled (a system, an architecture, a thesis method) rather than split into
+  drawings, pass `--model` on the first request: `wsh board draw --board <name> --context "<briefing>" --model`. That
+  drawing becomes the board's model frame. Later requests on that board assemble into it as edits without naming it or
+  passing `--model` again, and a model board has no size cap, so build the model one part per request. Ask for a
+  separate drawing only for what belongs beside the model (the detail of one box, say).
 - To fix a drawing already on the board, ask for the fix and name the drawing by its title: `--ask "in Part 1, drop
   the two long arrows and write 'continued in Part 2' under the last box"`. The drawer edits that drawing in place.
   `--ask "delete the drawing Part 2, fixed"` removes a whole drawing, its frame and title with it; one request can

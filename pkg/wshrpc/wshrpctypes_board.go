@@ -19,6 +19,7 @@ type BoardCommands interface {
 	BoardRerouteCommand(ctx context.Context, data CommandBoardTurnData) error
 	BoardAnswerInboxCommand(ctx context.Context, data CommandBoardRefData) ([]BoardAnswer, error)
 	BoardAnswerAckCommand(ctx context.Context, data CommandBoardAnswerAckData) error
+	BoardUndoDoneCommand(ctx context.Context, data CommandBoardTurnData) error
 	BoardAgentDrawCommand(ctx context.Context, data CommandBoardAgentDrawData) (*BoardAgentDrawRtnData, error)
 	BoardTakeOverCommand(ctx context.Context, data CommandBoardTakeOverData) (*BoardInfo, error)
 	BoardDeleteCommand(ctx context.Context, data CommandBoardRefData) error
@@ -93,6 +94,9 @@ type CommandBoardAnswerAckData struct {
 	TurnId   string   `json:"turnid"`
 	ShapeIds []string `json:"shapeids,omitempty"`
 	Error    string   `json:"error,omitempty"` // the landing failed: the turn fails and nothing changed
+	// Undo is the landing's undo snapshot: JSON text only the frontend reads, kept on the talk for the board's latest
+	// drawn turn. Empty: the turn has nothing to undo, and the snapshot of the turn before is dropped.
+	Undo string `json:"undo,omitempty"`
 }
 
 // CommandBoardTakeOverData ties a board to a chat: TabId, a live Claude agent of the board's project, takes the board
@@ -104,12 +108,14 @@ type CommandBoardTakeOverData struct {
 }
 
 // CommandBoardAgentDrawData is `wsh board draw`: the agent's block, the board's name, its one-line request and, when the
-// board is new, the briefing that tells the drawer what it is about.
+// board is new, the briefing that tells the drawer what it is about. Model (--model) makes this request's drawing the
+// board's model frame when the board has none.
 type CommandBoardAgentDrawData struct {
 	BlockId string `json:"blockid"`
 	Board   string `json:"board"`
 	Ask     string `json:"ask,omitempty"`
 	Context string `json:"context,omitempty"`
+	Model   bool   `json:"model,omitempty"`
 }
 
 // BoardAgentDrawRtnData is what happened to the agent's request. State is the turn's end state: answered | failed |
@@ -171,6 +177,15 @@ type BoardTalk struct {
 	ContextTokens int         `json:"contexttokens,omitempty"`
 	Agent         *BoardAgent `json:"agent,omitempty"`
 	Turns         []BoardTurn `json:"turns"`
+	// Undo takes back the board's latest drawn turn: replaced by each drawn turn's ack, dropped once used.
+	Undo *BoardUndo `json:"undo,omitempty"`
+}
+
+// BoardUndo is the undo snapshot of one drawn turn. Data is JSON text that only the frontend reads (what the landing
+// added, and a copy of what it changed or removed, as it was); Go keeps it opaque.
+type BoardUndo struct {
+	TurnId string `json:"turnid"`
+	Data   string `json:"data"`
 }
 
 // BoardTurn is one line and what became of it. Kind: ask (yours: drawn or forwarded) | request (the agent's
@@ -195,6 +210,8 @@ type BoardTurn struct {
 	Reason      string        `json:"reason,omitempty"`
 	From        string        `json:"from,omitempty"` // the turn a send-the-other-way redoes
 	Forward     *BoardForward `json:"forward,omitempty"`
+	Model       bool          `json:"model,omitempty"`    // a request made with --model: its drawing becomes the board's model frame
+	UndoneTs    int64         `json:"undonets,omitempty"` // when the person took this turn's drawing back
 }
 
 // BoardAnswer is one drawer answer waiting in a board's answers inbox until the frontend applies it.
@@ -212,5 +229,8 @@ type BoardAnswer struct {
 	// Title is a new drawing's frame name; DrawingId is the frame an edit changes, empty for a new drawing.
 	Title     string `json:"title,omitempty"`
 	DrawingId string `json:"drawingid,omitempty"`
-	Ts        int64  `json:"ts"`
+	// Model marks the frame this answer lands in (new or edited) as the board's model frame: set when the turn asked for
+	// it and the board has none.
+	Model bool  `json:"model,omitempty"`
+	Ts    int64 `json:"ts"`
 }

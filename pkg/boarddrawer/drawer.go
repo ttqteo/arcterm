@@ -139,7 +139,8 @@ func (d *Drawer) Busy(b Board) bool {
 
 // Ask adds in to the board's talk and runs it. in names its Kind (ask or request) and carries what the caller means to
 // say: Question, On, SelectedIds, DrawingId (the drawing in view when the line was asked), Context (a request's
-// briefing) and From (the turn a send-the-other-way redoes). Every other field is the drawer's to set. While a turn runs, an ask is refused with BusyReason, and a request waits behind
+// briefing), From (the turn a send-the-other-way redoes) and Model (a request made with --model). Every other field is
+// the drawer's to set. While a turn runs, an ask is refused with BusyReason, and a request waits behind
 // it instead. An ask with From set is the person's line sent to be drawn: it may not be flagged as a question.
 func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	if in.Kind != KindAsk && in.Kind != KindRequest {
@@ -147,7 +148,8 @@ func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	}
 	t := wshrpc.BoardTurn{
 		ID: d.d.NewId(), Ts: d.d.Now(), Kind: in.Kind, Question: in.Question, On: in.On,
-		SelectedIds: slices.Clone(in.SelectedIds), DrawingId: in.DrawingId, Context: in.Context, From: in.From, State: StateAnswering,
+		SelectedIds: slices.Clone(in.SelectedIds), DrawingId: in.DrawingId, Context: in.Context, From: in.From, Model: in.Model,
+		State: StateAnswering,
 	}
 	t.StartedTs = t.Ts
 	d.mu.Lock()
@@ -241,8 +243,10 @@ func (d *Drawer) startOwn(b Board, fn func(*wshrpc.BoardTalk) (*wshrpc.BoardTurn
 
 // Answered is the ack: the frontend applied the turn's drawing to the board and names the shapes it added or changed.
 // The turn is answered, and the board takes its next turn. An ack that comes twice changes nothing. A turn failed by a
-// restart takes it too: the drawing landed anyway.
-func (d *Drawer) Answered(b Board, turnId string, shapeIds []string) error {
+// restart takes it too: the drawing landed anyway. undo is the landing's undo snapshot (JSON text, opaque here): the
+// same talk write that answers the turn keeps it as the board's one snapshot, in place of the turn before's, or drops
+// the snapshot when undo is empty, since only the latest drawn turn can be undone.
+func (d *Drawer) Answered(b Board, turnId string, shapeIds []string, undo string) error {
 	var turn wshrpc.BoardTurn
 	changed := false
 	now := d.d.Now()
@@ -258,6 +262,11 @@ func (d *Drawer) Answered(b Board, turnId string, shapeIds []string) error {
 			return fmt.Errorf("this turn is %s, not waiting for its drawing to land", t.State)
 		}
 		t.State, t.Reason, t.ShapeIds, t.AnsweredTs = StateAnswered, "", slices.Clone(shapeIds), now
+		if undo == "" {
+			talk.Undo = nil
+		} else {
+			talk.Undo = &wshrpc.BoardUndo{TurnId: turnId, Data: undo}
+		}
 		turn, changed = *t, true
 		return nil
 	})
@@ -487,6 +496,11 @@ func (d *Drawer) answer(ctx context.Context, b Board, talk wshrpc.BoardTalk, tur
 	if err != nil {
 		return Answer{}, errors.New(wontOpenHead + err.Error())
 	}
+	// on a model board, a person's ask with no live drawing in view edits the model frame: the prompt and the checks both
+	// see it as the drawing in view. The turn saved on the talk keeps what was really in view, for Retry.
+	if _, live := scene.Frames[turn.DrawingId]; turn.Kind != KindRequest && scene.Model != "" && !live {
+		turn.DrawingId = scene.Model
+	}
 	agent := d.readAgent(ctx, b, talk.Agent)
 	ti := turnInput{
 		Scene: scene, SelectedIds: turn.SelectedIds, DrawingId: turn.DrawingId, On: turn.On, Question: turn.Question,
@@ -556,12 +570,18 @@ func (d *Drawer) answer(ctx context.Context, b Board, talk wshrpc.BoardTalk, tur
 
 // checkAnswer is a reply read as the turn's answer: parsed against the scene, and routed (a turn that must be drawn
 // may not come back as a question). Every error it returns is the reply's fault, so the drawer may be asked again.
+// A turn made with --model on a board with no model frame yet asks the board to mark the frame its drawing lands in.
 func checkAnswer(reply string, scene Scene, turn wshrpc.BoardTurn) (Answer, error) {
 	answer, err := ParseAnswer(reply, scene, turn.DrawingId, turn.Kind == KindRequest)
 	if err != nil {
 		return Answer{}, err
 	}
-	return routeAnswer(answer, mustDraw(turn))
+	answer, err = routeAnswer(answer, mustDraw(turn))
+	if err != nil {
+		return Answer{}, err
+	}
+	answer.Model = turn.Model && scene.Model == "" && answer.Move == "" && answer.Added+answer.Changed > 0
+	return answer, nil
 }
 
 // boardBriefing is what the board's first request told the drawer it is about, "" when the agent gave no context.
@@ -602,6 +622,7 @@ func (d *Drawer) deliver(ctx context.Context, b Board, turn wshrpc.BoardTurn, a 
 	// only an edit joins the frame it names (the one in view, or the one the agent's request picked): a new drawing
 	// gets a frame of its own. A move names the first drawing it moves, for the board to show.
 	delivered.DrawingId = a.DrawingId
+	delivered.Model = a.Model
 	if err = d.d.Deliver(delivered); err != nil {
 		return fmt.Errorf("the drawer's answer could not be delivered: %w", err)
 	}

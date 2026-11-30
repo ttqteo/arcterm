@@ -163,8 +163,38 @@ describe("boardCardView", () => {
             project: "arcterm",
             facts: "9 shapes",
             drawing: false,
+            undoable: false,
         });
         expect(boardCardView(info({ shapes: 1 }), null, NOW)?.facts).toBe("1 shape");
+    });
+
+    it("offers Undo only while the board's latest drawn turn can be taken back", () => {
+        const undo = (turnid: string): BoardUndo => ({ turnid, data: "{}" });
+        // the snapshot is the latest drawn turn's: answered and not undone
+        expect(boardCardView(info(), { ...talk(turn({ id: "r2" })), undo: undo("r2") }, NOW)?.undoable).toBe(true);
+        // no snapshot (undone, never drawn, or a landing that sent none), and no talk read yet
+        expect(boardCardView(info(), talk(turn()), NOW)?.undoable).toBe(false);
+        expect(boardCardView(info(), null, NOW)?.undoable).toBe(false);
+        // the turn was undone: its snapshot is gone, and a stale one for it would not offer a second undo
+        expect(
+            boardCardView(info(), { ...talk(turn({ id: "r2", undonets: 5 })), undo: undo("r2") }, NOW)?.undoable
+        ).toBe(false);
+        // a snapshot for a turn that is not the board's latest drawn one is not a turn the card can take back
+        expect(
+            boardCardView(info(), { ...talk(turn({ id: "r1" }), turn({ id: "r2" })), undo: undo("r0") }, NOW)?.undoable
+        ).toBe(false);
+    });
+
+    it("takes Undo away while the drawer is on the agent's next request, so a landing and an Undo never cross", () => {
+        const view = boardCardView(
+            info(),
+            {
+                ...talk(turn({ id: "r1" }), turn({ id: "r2", state: "answering" })),
+                undo: { turnid: "r1", data: "{}" },
+            },
+            NOW
+        );
+        expect(view).toMatchObject({ drawing: true, undoable: false });
     });
 
     it("reads drawing… while the board's last request is waiting or answering", () => {

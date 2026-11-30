@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What a board's talk says, for the board cell, Library → Boards and Chat's board card: a turn's shown state, the one
-// turn the status line under the canvas shows, and the header's facts. Pure: no React, no RPC.
+// turn the status line under the canvas shows, the header's facts, and the one turn Undo can take back. Pure: no
+// React, no RPC.
 
 // Past this long answering, a turn reads "Still answering" and offers Stop.
 export const SLOW_MS = 45_000;
@@ -87,6 +88,19 @@ export function statusTurn(
     return pick == null ? null : { turn: pick, view: turnView(pick, now) };
 }
 
+/** The turn Undo takes back: the one the talk's undo snapshot is of (the board's latest drawn turn), once it is answered
+ *  and not undone, or null. Null too while another turn is waiting or answering: its landing replaces the snapshot, so an
+ *  Undo pressed meanwhile would be refused after it had already changed the board. */
+export function undoableTurn(talk: BoardTalk | null | undefined): string | null {
+    const turns = talk?.turns ?? [];
+    const turnid = talk?.undo?.turnid;
+    if (turnid == null || turns.some((t) => t.state === STATE_WAITING || t.state === STATE_ANSWERING)) {
+        return null;
+    }
+    const turn = turns.find((t) => t.id === turnid);
+    return turn != null && turn.state === STATE_ANSWERED && !turn.undonets ? turnid : null;
+}
+
 // One turn as a row of the History menu in a board's header.
 export interface HistoryRow {
     id: string;
@@ -98,6 +112,8 @@ export interface HistoryRow {
     stateText: string;
     detail: string; // a drawn turn's counts ("+14 shapes · 2 changed"), a failed one's reason
     drawingId: string | null; // the drawing a press on the row eases to, null when none on the board is its
+    undoable: boolean; // the row Undo takes back: the board's latest drawn turn (undoableTurn)
+    undone: boolean; // the turn was taken back
 }
 
 const HISTORY_STATE: Record<TurnShown, string> = {
@@ -148,6 +164,7 @@ export function historyRows(
     drawings: readonly { id: string; title: string }[],
     now: number
 ): HistoryRow[] {
+    const undoable = undoableTurn(talk);
     return [...(talk?.turns ?? [])].reverse().map((turn) => {
         const view = turnView(turn, now);
         const drawn = view.state === "drawn";
@@ -161,6 +178,8 @@ export function historyRows(
             stateText: HISTORY_STATE[view.state],
             detail: drawn ? counts(turn) : view.state === "failed" ? (turn.reason ?? "") : "",
             drawingId: drawn ? turnDrawing(turn, drawings) : null,
+            undoable: undoable === turn.id,
+            undone: !!turn.undonets,
         };
     });
 }

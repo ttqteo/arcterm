@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Boards' state, kept at module level because every surface but Agent unmounts on a switch: each project's board
-// list (project "" = every project), each board's talk and viewport, and the open canvases that take the drawer's
-// answers live. A board:update event reloads whatever has been read. Three more per-board atoms are in memory only and
+// list (project "" = every project), each board's talk (with the snapshot Undo takes its latest drawn turn back from)
+// and viewport, and the open canvases that take the drawer's answers live and take a turn back. A board:update event
+// reloads whatever has been read. Three more per-board atoms are in memory only and
 // shared by every view of the board (the cell, Library): boardEditingAtom, the Edit switch (a board opens in view mode);
 // boardDrawingsAtom, the drawings row and the drawing in view that the open canvas publishes; boardPickAtom, a pick in
 // that row that the canvas eases to.
@@ -17,6 +18,7 @@ import { atomFamily, atomWithStorage } from "jotai/utils";
 import { useEffect } from "react";
 import type { BoardDrawings } from "./boarddrawings";
 import { popBack, pushBack, type BackSpot } from "./boardlinks";
+import type { TurnUndo } from "./boardundo";
 
 export interface BoardViewport {
     scrollX: number;
@@ -128,6 +130,7 @@ export async function loadBoardTalk(project: string, boardId: string): Promise<B
         contexttokens: rtn?.contexttokens,
         agent: rtn?.agent,
         turns: rtn?.turns ?? [],
+        undo: rtn?.undo,
     };
     if (latest()) {
         globalStore.set(boardTalkAtom(boardId), talk);
@@ -237,21 +240,37 @@ export function loadBoardConvert(): Promise<typeof import("./boardconvert")> {
 
 // --- the open canvas
 
-// lands an answer on the open canvas and returns the shape ids it added or changed
-export type LiveBoardApply = (answer: BoardAnswer) => Promise<string[]>;
+// What landing an answer on the open canvas gives back: the shape ids it added or changed, and what it did to the scene
+// (boardundo.ts), which the ack hands wavesrv to keep for Undo
+export interface LiveLanding {
+    shapeIds: string[];
+    undo: TurnUndo;
+}
+
+// lands an answer on the open canvas
+export type LiveBoardApply = (answer: BoardAnswer) => Promise<LiveLanding>;
+
+// One open canvas: it lands the drawer's answers and takes a turn back, both on its own scene, so a hand edit is never
+// overwritten by a stale-rev save.
+export interface LiveBoard {
+    apply: LiveBoardApply;
+    // takes a turn back as one Excalidraw step, then saves; the count of shapes left as they were because they were
+    // edited since (boardundo.ts undoTurn)
+    undo: (undo: TurnUndo) => Promise<number>;
+}
 
 // a stack per board: one board can be mounted twice (the split and Library), the newest applies answers, and when it
 // goes the one before takes them again
-const liveBoards = new Map<string, LiveBoardApply[]>();
+const liveBoards = new Map<string, LiveBoard[]>();
 const registeredListeners = new Set<(project: string, boardId: string) => void>();
 
 // the open canvas takes answers itself (updateScene), so a hand edit is never overwritten by a stale-rev save.
 // listeners hear every open, so a board's waiting answers land when it opens (a first open, a re-open, a Retry).
-export function registerLiveBoard(project: string, boardId: string, apply: LiveBoardApply): () => void {
-    liveBoards.set(boardId, [...(liveBoards.get(boardId) ?? []), apply]);
+export function registerLiveBoard(project: string, boardId: string, live: LiveBoard): () => void {
+    liveBoards.set(boardId, [...(liveBoards.get(boardId) ?? []), live]);
     registeredListeners.forEach((fn) => fn(project, boardId));
     return () => {
-        const rest = (liveBoards.get(boardId) ?? []).filter((fn) => fn !== apply);
+        const rest = (liveBoards.get(boardId) ?? []).filter((l) => l !== live);
         if (rest.length > 0) {
             liveBoards.set(boardId, rest);
         } else {
@@ -260,7 +279,8 @@ export function registerLiveBoard(project: string, boardId: string, apply: LiveB
     };
 }
 
-export function liveBoardApply(boardId: string): LiveBoardApply | undefined {
+// the board's newest open canvas, or undefined when it is not open
+export function liveBoard(boardId: string): LiveBoard | undefined {
     return liveBoards.get(boardId)?.at(-1);
 }
 

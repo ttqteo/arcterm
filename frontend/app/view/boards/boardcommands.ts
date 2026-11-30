@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What the strip asks of the open canvas beyond a pick or a Tidy: copy the view as a picture, export the drawing in view,
-// delete a drawing. The strip calls these from the click itself (a clipboard write must start inside the press), so the
-// open canvas registers them here rather than answering an atom. One board can be open twice (the split and Library):
-// the newest canvas answers, and when it goes the one before does again. The scene edits are pure and tested.
+// delete a drawing, turn the model frame mark on a drawing. The strip calls these from the click itself (a clipboard
+// write must start inside the press), so the open canvas registers them here rather than answering an atom. One board
+// can be open twice (the split and Library): the newest canvas answers, and when it goes the one before does again. The
+// scene edits are pure and tested.
 
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { Drawing } from "./boarddrawings";
+import { isFrame, isModelFrame, markModelFrame, type Drawing } from "./boarddrawings";
 import { bump } from "./boardmodel";
 import type { BoardPart } from "./boardparts";
 
@@ -22,6 +23,9 @@ export interface BoardCommands {
     deleteDrawing(drawingId: string): boolean;
     // the part's shapes (a part drawn by mistake), the view back on the whole drawing; false when none is left
     deletePart(part: BoardPart): boolean;
+    // the drawing is the board's model frame (on), or the board has none (off), as one undo step, saved; false when
+    // the drawing is no longer on the board or already is as asked
+    setModelFrame(drawingId: string, on: boolean): boolean;
 }
 
 const commands = new Map<string, BoardCommands[]>();
@@ -77,6 +81,22 @@ export function setDeleted(
             ? bump(el, { isDeleted: deleted, versionNonce: Math.floor(Math.random() * 2 ** 31) }, now)
             : el
     );
+}
+
+// The elements with the model mark turned on for the drawing (and off on any other: a board has one model frame) or off
+// for it; null when nothing would change: the drawing is no live frame, it already is as asked, or it is not the model
+// and the ask was to turn it off.
+export function modelFrameElements(
+    elements: readonly ExcalidrawElement[],
+    drawingId: string,
+    on: boolean,
+    now: number
+): ExcalidrawElement[] | null {
+    const frame = elements.find((el) => el.id === drawingId && isFrame(el) && !el.isDeleted);
+    if (frame == null || isModelFrame(frame) === on) {
+        return null;
+    }
+    return markModelFrame(elements, on ? drawingId : null, now);
 }
 
 // where the view goes once a drawing is gone: the one before it, else the one after; null when it was the only one

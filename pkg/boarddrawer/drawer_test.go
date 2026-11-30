@@ -60,6 +60,10 @@ func cloneTalk(t wshrpc.BoardTalk) wshrpc.BoardTalk {
 		a := *t.Agent
 		t.Agent = &a
 	}
+	if t.Undo != nil {
+		u := *t.Undo
+		t.Undo = &u
+	}
 	return t
 }
 
@@ -157,7 +161,7 @@ func (f *fake) deps() Deps {
 func (f *fake) landsAnswers(d *Drawer, b Board) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ack = func(a wshrpc.BoardAnswer) { _ = d.Answered(b, a.TurnId, []string{"n1", "n2"}) }
+	f.ack = func(a wshrpc.BoardAnswer) { _ = d.Answered(b, a.TurnId, []string{"n1", "n2"}, "") }
 }
 
 func (f *fake) talk(boardId string) wshrpc.BoardTalk {
@@ -232,7 +236,7 @@ func settled(t *testing.T, f *fake, d *Drawer) wshrpc.BoardTalk {
 func land(t *testing.T, f *fake, d *Drawer, b Board, turnId string, shapeIds ...string) {
 	t.Helper()
 	waitFor(t, "the answer of "+turnId+" to be published", func() bool { return f.hasPublished(UpdateAnswer, turnId) })
-	if err := d.Answered(b, turnId, shapeIds); err != nil {
+	if err := d.Answered(b, turnId, shapeIds, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -678,7 +682,7 @@ func TestBusyRefusesAsk(t *testing.T) {
 	if _, err := d.Ask(board, asks("third")); err == nil || err.Error() != BusyReason {
 		t.Errorf("ask while the answer is landing: want %q, got %v", BusyReason, err)
 	}
-	if err := d.Answered(board, first.ID, []string{"n1"}); err != nil {
+	if err := d.Answered(board, first.ID, []string{"n1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	settled(t, f, d)
@@ -716,7 +720,7 @@ func TestRequestQueuesBehindTurn(t *testing.T) {
 	if got := f.talk("b1").Turns[1].State; got != StateWaiting {
 		t.Errorf("the request stays waiting while the first answer is landing, got %q", got)
 	}
-	if err := d.Answered(board, first.ID, []string{"n1"}); err != nil {
+	if err := d.Answered(board, first.ID, []string{"n1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	land(t, f, d, board, queued.ID, "n2")
@@ -936,6 +940,132 @@ func TestRequestDrawsNewOrEditsTheDrawingItNames(t *testing.T) {
 	}
 	if got := settled(t, f, d).Turns[0]; got.Removed != 2 || len(f.delivered) != 1 || strings.Join(f.delivered[0].Remove, ",") != "cache,f1" {
 		t.Errorf("a delete removes the drawing whole: %+v, delivered %+v", got, f.delivered)
+	}
+}
+
+const modelEditAnswer = `{"title":"Method, with a cache","edit":true,"add":[{"type":"text","id":"n","x":0,"y":60,"text":"cache"}],"update":[{"id":"a","label":"c"}]}`
+
+// On a model board a person's ask with no live drawing in view edits the model frame: the prompt names it and the answer
+// is delivered as an edit of it. The turn keeps what was in view, for Retry.
+func TestAnswerOfAnAskWithNoDrawingInViewEditsTheModelFrame(t *testing.T) {
+	for _, inView := range []string{"", "gonef", "a"} { // nothing, a drawing deleted since, a shape
+		t.Run("in view "+inView, func(t *testing.T) {
+			f := newFake(reply(modelEditAnswer))
+			f.files["b1"] = modelSceneFile
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			if _, err := d.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Add the cache.", DrawingId: inView}); err != nil {
+				t.Fatal(err)
+			}
+			got := settled(t, f, d).Turns[0]
+			if got.State != StateAnswered || got.DrawingId != inView || got.Title != "Method, with a cache" {
+				t.Errorf("turn: %+v", got)
+			}
+			if len(f.delivered) != 1 || f.delivered[0].DrawingId != "m1" || f.delivered[0].Add == "" || f.delivered[0].Update == "" {
+				t.Errorf("an edit of the model frame must be delivered: %+v", f.delivered)
+			}
+			if calls := f.callList(); len(calls) != 1 || !strings.Contains(calls[0].Prompt, modelBoardHead+`"Method" (id m1)`) ||
+				strings.Contains(calls[0].Prompt, noDrawingLine) {
+				t.Errorf("the prompt must name the model frame and not say nothing is in view: %+v", calls)
+			}
+		})
+	}
+}
+
+// the drawing in view, when it is a live frame, still wins on a model board: a detail drawing keeps its follow-ups, and an
+// edit of the model's shapes from there is out of scope
+func TestAnswerOfAnAskKeepsALiveDrawingInViewOnAModelBoard(t *testing.T) {
+	f := newFake(reply(`{"title":"Detail, plainer","edit":true,"update":[{"id":"d","x":520}]}`))
+	f.files["b1"] = modelSceneFile
+	d := New(f.deps())
+	f.landsAnswers(d, board)
+	if _, err := d.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Simpler.", DrawingId: "f2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(t, f, d).Turns[0]; got.State != StateAnswered || len(f.delivered) != 1 || f.delivered[0].DrawingId != "f2" {
+		t.Errorf("an edit of the detail drawing in view: %+v, delivered %+v", got, f.delivered)
+	}
+	if p := f.callList()[0].Prompt; !strings.Contains(p, drawingInViewHead+`"Detail" (id f2)`) {
+		t.Errorf("the prompt must name the drawing in view:\n%s", p)
+	}
+
+	g := newFake(reply(modelEditAnswer))
+	g.files["b1"] = modelSceneFile
+	e := New(g.deps())
+	if _, err := e.Ask(board, wshrpc.BoardTurn{Kind: KindAsk, Question: "Add the cache.", DrawingId: "f2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := settled(t, g, e).Turns[0]; got.State != StateFailed || !strings.Contains(got.Reason, "outside the drawing it edits") || g.deliveredCount() != 0 {
+		t.Errorf("an edit of the model's shapes with the detail drawing in view is out of scope: %+v", got)
+	}
+}
+
+// the agent's request on a model board is told the model frame, and its edit may leave the drawing key out; a new drawing
+// is still allowed
+func TestAnswerOfARequestEditsTheModelFrameWithoutNamingIt(t *testing.T) {
+	for name, c := range map[string]struct{ answer, drawingId string }{
+		"an edit with no drawing key": {modelEditAnswer, "m1"},
+		"an edit of the detail":       {`{"title":"Detail, plainer","edit":true,"drawing":"f2","update":[{"id":"d","x":520}]}`, "f2"},
+		"a new drawing":               {drawAnswer, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(reply(c.answer))
+			f.files["b1"] = modelSceneFile
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			if _, err := d.Ask(board, requests("Add the cache.", "facts")); err != nil {
+				t.Fatal(err)
+			}
+			got := settled(t, f, d).Turns[0]
+			if got.State != StateAnswered || len(f.delivered) != 1 || f.delivered[0].DrawingId != c.drawingId {
+				t.Errorf("want drawing %q: %+v, delivered %+v", c.drawingId, got, f.delivered)
+			}
+			if p := f.callList()[0].Prompt; !strings.Contains(p, modelBoardHead+`"Method" (id m1)`) || strings.Contains(p, requestDrawingLine) {
+				t.Errorf("a request on a model board is told the model frame, not requestDrawingLine:\n%s", p)
+			}
+		})
+	}
+}
+
+// --model marks the frame an answer lands in only on a board with no model frame yet, and only when the answer draws:
+// a move or a delete has no frame to mark
+func TestAnswerMarksTheModelFrameOnlyOnABoardWithNone(t *testing.T) {
+	const (
+		editF1 = `{"title":"Cache path, more","edit":true,"drawing":"f1","add":[{"type":"text","id":"n","x":0,"y":60,"text":"hot"}]}`
+		moveF1 = `{"title":"in a column","move":[{"drawing":"f1","x":0,"y":0},{"drawing":"f2","x":0,"y":400}]}`
+		dropF1 = `{"title":"Cache path, gone","edit":true,"drawing":"f1","remove":["f1"]}`
+	)
+	cases := []struct {
+		name, file, answer string
+		model, want        bool
+	}{
+		{"a new drawing", framedSceneFile, drawAnswer, true, true},
+		{"on an empty board", emptyBoard, drawAnswer, true, true},
+		{"an edit of a drawing", framedSceneFile, editF1, true, true},
+		{"no --model", framedSceneFile, drawAnswer, false, false},
+		{"a model frame already there", modelSceneFile, drawAnswer, true, false},
+		{"a model frame already there, an edit", modelSceneFile, modelEditAnswer, true, false},
+		{"a move", framedSceneFile, moveF1, true, false},
+		{"a delete", framedSceneFile, dropF1, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(reply(c.answer))
+			f.files["b1"] = c.file
+			d := New(f.deps())
+			f.landsAnswers(d, board)
+			in := requests("Draw the store.", "facts")
+			in.Model = c.model
+			if _, err := d.Ask(board, in); err != nil {
+				t.Fatal(err)
+			}
+			if got := settled(t, f, d).Turns[0]; got.State != StateAnswered || len(f.delivered) != 1 {
+				t.Fatalf("the turn must be delivered: %+v, delivered %+v", got, f.delivered)
+			}
+			if got := f.delivered[0].Model; got != c.want {
+				t.Errorf("BoardAnswer.Model: got %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 
@@ -1214,7 +1344,7 @@ func TestAnsweredLandsTheTurn(t *testing.T) {
 	if got := f.talk("b1").Turns[0]; got.State != StateAnswering || got.Title != "wavesrv, opened up" || got.Added != 2 || got.Changed != 0 {
 		t.Errorf("a delivered turn stays answering, with its counts, until it lands: %+v", got)
 	}
-	if err := d.Answered(board, turn.ID, []string{"n1", "n2", "box"}); err != nil {
+	if err := d.Answered(board, turn.ID, []string{"n1", "n2", "box"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	got := f.talk("b1").Turns[0]
@@ -1228,15 +1358,96 @@ func TestAnsweredLandsTheTurn(t *testing.T) {
 		t.Errorf("the landed turn must be published: %+v", f.published())
 	}
 	// an ack that arrives twice changes nothing
-	if err := d.Answered(board, turn.ID, []string{"other"}); err != nil {
+	if err := d.Answered(board, turn.ID, []string{"other"}, ""); err != nil {
 		t.Errorf("a repeated ack is harmless: %v", err)
 	}
 	if got := f.talk("b1").Turns[0]; !slices.Equal(got.ShapeIds, []string{"n1", "n2", "box"}) {
 		t.Errorf("a repeated ack must not rewrite the shapes: %v", got.ShapeIds)
 	}
-	if err := d.Answered(board, "nope", nil); err == nil {
+	if err := d.Answered(board, "nope", nil, ""); err == nil {
 		t.Errorf("an ack for an unknown turn must fail")
 	}
+}
+
+// the ack's undo is stored on the talk in the write that answers the turn; a later drawn turn's ack replaces it, one with
+// no undo drops it, and a repeated ack leaves it as it was
+func TestAnsweredStoresTheLatestTurnsUndo(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	d := New(f.deps())
+	ackWith := func(q, undo string) string {
+		t.Helper()
+		turn, err := d.Ask(board, asks(q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the answer", func() bool { return f.hasPublished(UpdateAnswer, turn.ID) })
+		if err := d.Answered(board, turn.ID, []string{"n1"}, undo); err != nil {
+			t.Fatal(err)
+		}
+		settled(t, f, d)
+		return turn.ID
+	}
+
+	first := ackWith("one", `{"added":["n1"]}`)
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != first || got.Data != `{"added":["n1"]}` {
+		t.Fatalf("the first ack's undo: %+v", got)
+	}
+	// a repeated ack changes nothing, the undo included
+	if err := d.Answered(board, first, []string{"n1"}, `{"added":["other"]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != first || got.Data != `{"added":["n1"]}` {
+		t.Errorf("a repeated ack rewrote the undo: %+v", got)
+	}
+
+	second := ackWith("two", `{"added":["n2"]}`)
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != second || got.Data != `{"added":["n2"]}` {
+		t.Errorf("the latest drawn turn's undo must replace the one before: %+v", got)
+	}
+
+	ackWith("three", "")
+	if got := f.talk("b1").Undo; got != nil {
+		t.Errorf("an ack with no undo must clear the snapshot: %+v", got)
+	}
+}
+
+// --model rides on the turn: Ask stores it, and Retry (which rewrites the same turn) keeps it
+func TestAskKeepsTheModelFlag(t *testing.T) {
+	release := make(chan struct{})
+	f := newFake(gated(release, drawAnswer))
+	d := New(f.deps())
+	in := requests("Draw the store.", "briefing")
+	in.Model = true
+	turn, err := d.Ask(board, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !turn.Model {
+		t.Errorf("the turn Ask returns lost the model flag: %+v", turn)
+	}
+	if got := f.talk("b1").Turns[0]; !got.Model {
+		t.Errorf("the stored turn lost the model flag: %+v", got)
+	}
+	waitFor(t, "the run", func() bool { return len(f.callList()) == 1 })
+	if err := d.Stop(board); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, d)
+	if err := d.Retry(board, turn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.talk("b1").Turns[0]; !got.Model {
+		t.Errorf("Retry dropped the model flag: %+v", got)
+	}
+	f.landsAnswers(d, board) // before the run is let go, or its answer is delivered with nobody to ack it
+	close(release)
+	settled(t, f, d)
+
+	// an ordinary turn is not a model turn
+	if plain, err := d.Ask(board, asks("and the logout")); err != nil || plain.Model {
+		t.Errorf("an ordinary ask: %+v %v", plain, err)
+	}
+	settled(t, f, d)
 }
 
 func TestAnsweredRefusesATurnNotLanding(t *testing.T) {
@@ -1247,7 +1458,7 @@ func TestAnsweredRefusesATurnNotLanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	settled(t, f, d)
-	if err := d.Answered(board, turn.ID, []string{"n1"}); err == nil {
+	if err := d.Answered(board, turn.ID, []string{"n1"}, ""); err == nil {
 		t.Errorf("a forwarded turn has no drawing to ack")
 	}
 	if got := f.talk("b1").Turns[0]; got.State != StateForwarded || got.ShapeIds != nil {
@@ -1368,14 +1579,14 @@ func TestRestartLateAckAnswers(t *testing.T) {
 	if talk, err := d.Talk(board); err != nil || talk.Turns[0].State != StateFailed || talk.Turns[0].Reason != RestartedReason {
 		t.Fatalf("the stale turn is failed first: %+v %v", talk.Turns, err)
 	}
-	if err := d.Answered(board, "t0", []string{"n1"}); err != nil {
+	if err := d.Answered(board, "t0", []string{"n1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	got := f.talk("b1").Turns[0]
 	if got.State != StateAnswered || got.Reason != "" || got.Title != "wavesrv, opened up" || !slices.Equal(got.ShapeIds, []string{"n1"}) {
 		t.Errorf("a late ack of a landed drawing answers the turn: %+v", got)
 	}
-	if err := d.Answered(board, "t1", []string{"n1"}); err == nil {
+	if err := d.Answered(board, "t1", []string{"n1"}, ""); err == nil {
 		t.Errorf("a turn that failed for another reason did not land a drawing")
 	}
 }
@@ -1405,7 +1616,7 @@ func TestWaitReturnsAtEndStates(t *testing.T) {
 			t.Fatalf("wait returned before the drawing landed: %+v", got)
 		case <-time.After(30 * time.Millisecond):
 		}
-		if err := d.Answered(board, turn.ID, []string{"n1"}); err != nil {
+		if err := d.Answered(board, turn.ID, []string{"n1"}, ""); err != nil {
 			t.Fatal(err)
 		}
 		got := <-done

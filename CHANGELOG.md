@@ -50,6 +50,10 @@ and a picture given to a line that is not big.
   Its report lists what stopped, every checkout left with uncommitted files and anything it could not stop, and a
   Clean Slate row in Needs you keeps Resume, which brings it all back in the order it stopped. `wsh cleanslate
   stop|show|resume` does the same from a terminal. <!-- big --> <!-- shot: 1.14.0-clean-slate.webp -->
+- Boards can assemble one model in one frame: `wsh board draw --model` (or the Model frame button in the board's strip)
+  makes a drawing the model, and every later turn builds into it with no cap on its size; a growing model pushes the
+  drawings beside it aside. Any drawn turn can be undone whole from History or its Chat card, leaving shapes you edited
+  since as they are.
 
 ### Fixed
 
