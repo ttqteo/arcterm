@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **The Agent surface holds its roster and clocks while off screen** (`offscreenmodel.ts`, `cockpitshell.tsx`).
+  Counted in headless Chrome on a fixture roster only. With real agents: stay on Cockpit or Jarvis while an agent works,
+  then go to Agent: its tree row, header, ages and Chat are current at once, not as they were when you left. Close the
+  focused agent from the Cockpit, then open Diff: it follows a live agent, not the closed one. Start an agent from the
+  Cockpit's launcher and stay there: Ctrl+Tab and Alt+1..9 still reach it. In Float and folded into Sprout the terminal
+  and its header still update.
 - [ ] (arcterm) **The shell no longer renders on the roster; Jarvis publishes its lists only on a change; Library keeps its
   roster** (`cockpitshell.tsx` ShellSync, `briefsurface.tsx`, `conversationhistory.tsx`). Counted in headless Chrome on a
   fixture roster only. With real agents working: an ask still resets its answer draft, an agent that finishes off screen
