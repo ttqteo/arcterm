@@ -16,6 +16,27 @@ export interface TermHandle {
     // false until the terminal has loaded its first data (its rows are not the program's screen yet); a handle that
     // leaves it out is always ready
     ready?: () => boolean;
+    // the terminal's size and where its buffer stands, for a log line about what `lines` read (screendialog.ts)
+    shape?: () => TermShape;
+}
+
+export interface TermShape {
+    rows: number;
+    cols: number;
+    // the alternate screen is up (a full-screen TUI)
+    alt: boolean;
+    // the active buffer's line count, its top-of-screen line and the line the viewport shows first
+    length: number;
+    baseY: number;
+    viewportY: number;
+    hidden: boolean;
+    // the PTY bytes this terminal has written into xterm
+    bytes: number;
+}
+
+/** The shape of every terminal mounted on the block, oldest first (lines and pastes go to the last); [] with none. */
+export function readTermShapes(blockId: string): (TermShape | null)[] {
+    return (handles.get(blockId) ?? []).map((h) => h.shape?.() ?? null);
 }
 
 // by block, the terminals mounted on it, newest last: a remount registers before the old one unregisters, and two cells
