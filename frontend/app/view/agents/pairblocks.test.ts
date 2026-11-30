@@ -6,6 +6,7 @@ import type { ChatItem } from "./chatmodel";
 import { stepsPartKey } from "./chatsteplist";
 import {
     isAnchorList,
+    itemBadge,
     judgeCounts,
     judgeRowsOf,
     newlyAgreed,
@@ -22,6 +23,19 @@ import {
 import { relayPartKey } from "./pairrelay";
 
 const pairBlock = (...lines: string[]) => ["```arc-pair", ...lines, "```"].join("\n");
+
+describe("itemBadge", () => {
+    it("names each kind in words with its number", () => {
+        expect(itemBadge("A27", "asks")).toEqual({ text: "Ask 27", tone: "ask" });
+        expect(itemBadge("O3", "open")).toEqual({ text: "Open 3", tone: "open" });
+        expect(itemBadge("D4", "agreed")).toEqual({ text: "Agreed 4", tone: "agreed" });
+    });
+
+    it("calls a D item in the open section reopened, and a judge's new point New", () => {
+        expect(itemBadge("D4", "open")).toEqual({ text: "Reopened 4", tone: "judge" });
+        expect(itemBadge("", "open")).toEqual({ text: "New", tone: "judge" });
+    });
+});
 
 const agent = (n: number, ...texts: string[]): ChatItem => ({
     kind: "agent",

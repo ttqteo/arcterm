@@ -247,11 +247,11 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await shot(h, "3-older-open");
                     rec(
-                        `${name}: the earlier list draws as one folded row ("Pair list", "1 agreed · 2 open · 1 waits on you", "a newer list replaced it"), and a press opens its lines (D1, O2, O3, A4)`,
+                        `${name}: the earlier list draws as one folded row ("Pair list", "1 agreed · 2 open · 1 waits on you", "a newer list replaced it"), and a press opens its lines (badged Agreed 1, Open 2, Open 3, Ask 4)`,
                         s.olderCount === 1 && before.older?.open === false &&
                             before.older.text.includes("1 agreed · 2 open · 1 waits on you") &&
                             before.older.text.includes("a newer list replaced it") && ok &&
-                            ["D1", "O2", "O3", "A4"].every((l) => s.older.text.includes(l)),
+                            ["Agreed 1", "Open 2", "Open 3", "Ask 4"].every((l) => s.older.text.includes(l)),
                         { before: before.older, after: s.older }
                     );
                 });
