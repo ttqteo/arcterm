@@ -44,7 +44,7 @@ describe("cdp-shot.mjs failure handling", () => {
         expect(r.stderr).not.toMatch(STACK_NOISE);
     });
 
-    it("exits nonzero with an actionable message when no page target is present", async () => {
+    it("exits nonzero with an actionable message when the port has no local page", async () => {
         const { server, port } = await listen((req, res) => {
             res.setHeader("content-type", "application/json");
             res.end(req.url === "/json/list" ? "[]" : "");
@@ -53,7 +53,7 @@ describe("cdp-shot.mjs failure handling", () => {
             const r = await runShot(port);
             expect(r.killed).toBe(false);
             expect(r.code).not.toBe(0);
-            expect(r.stderr).toMatch(/no page target/i);
+            expect(r.stderr).toMatch(/no arcterm page/i);
             expect(r.stderr).not.toMatch(STACK_NOISE);
         } finally {
             await new Promise((r) => server.close(r));

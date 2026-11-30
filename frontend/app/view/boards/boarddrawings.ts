@@ -9,6 +9,8 @@ import type { ExcalidrawElement, ExcalidrawFrameElement } from "@excalidraw/exca
 import type { Viewport } from "./boardparts";
 
 const DRAWING_KEY = "arcDrawing";
+// the mark of a board's model frame, beside the drawing number; at most one frame per board carries it
+const MODEL_KEY = "main";
 // a drawing fits whole with a tenth of the view left around it
 const FIT = 0.9;
 
@@ -16,6 +18,8 @@ export interface Drawing {
     id: string;
     n: number;
     title: string;
+    // the board's model frame; optional so a literal built by hand still types, drawingsOf always sets it
+    main?: boolean;
     bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -31,7 +35,7 @@ export interface ViewRect {
 // what the open canvas of a board publishes for the drawings row: the drawings in order, the one in view, and the ones
 // that landed while the view was on an earlier drawing and are not in view yet
 export interface BoardDrawings {
-    drawings: { id: string; n: number; title: string }[];
+    drawings: { id: string; n: number; title: string; main?: boolean }[];
     inView: string | null;
     fresh: string[];
 }
@@ -50,8 +54,39 @@ export function drawingData(n: number): Record<string, unknown> {
     return { [DRAWING_KEY]: n };
 }
 
+/** Whether a frame is the board's model: its customData says `main: true`. */
+export function isModelFrame(el: ExcalidrawElement): boolean {
+    return isFrame(el) && el.customData?.[MODEL_KEY] === true;
+}
+
 function liveFrames(elements: readonly ExcalidrawElement[]): ExcalidrawFrameElement[] {
     return elements.filter((el): el is ExcalidrawFrameElement => isFrame(el) && !el.isDeleted);
+}
+
+/** Pure: the elements with the model mark on the drawing's frame and on no other (a board has one model frame),
+ *  keeping the rest of each frame's customData, such as its drawing number. Every frame whose mark changes gets a new
+ *  version, so a canvas that reconciles by version takes it; a frame that already is right is left as it is. `null`
+ *  clears every mark. A drawing that is no live frame changes nothing. */
+export function markModelFrame(
+    elements: readonly ExcalidrawElement[],
+    drawingId: string | null,
+    now: number
+): ExcalidrawElement[] {
+    if (drawingId != null && !liveFrames(elements).some((f) => f.id === drawingId)) {
+        return [...elements];
+    }
+    return elements.map((el) => {
+        if (!isFrame(el) || el.isDeleted) {
+            return el;
+        }
+        const want = el.id === drawingId;
+        if (isModelFrame(el) === want) {
+            return el;
+        }
+        const { [MODEL_KEY]: _, ...rest } = el.customData ?? {};
+        const customData = want ? { ...rest, [MODEL_KEY]: true } : rest;
+        return { ...el, customData, version: el.version + 1, updated: now } as ExcalidrawElement;
+    });
 }
 
 function toDrawing(f: ExcalidrawFrameElement, n: number): Drawing {
@@ -59,6 +94,7 @@ function toDrawing(f: ExcalidrawFrameElement, n: number): Drawing {
         id: f.id,
         n,
         title: f.name ?? "",
+        main: isModelFrame(f),
         bounds: { minX: f.x, minY: f.y, maxX: f.x + f.width, maxY: f.y + f.height },
     };
 }
@@ -135,11 +171,17 @@ export function rowState(
         prev.fresh.length === fresh.length &&
         prev.fresh.every((id, i) => id === fresh[i]) &&
         prev.drawings.length === drawings.length &&
-        prev.drawings.every((d, i) => d.id === drawings[i].id && d.n === drawings[i].n && d.title === drawings[i].title)
+        prev.drawings.every(
+            (d, i) =>
+                d.id === drawings[i].id &&
+                d.n === drawings[i].n &&
+                d.title === drawings[i].title &&
+                d.main === drawings[i].main
+        )
     ) {
         return prev;
     }
-    return { drawings: drawings.map(({ id, n, title }) => ({ id, n, title })), inView, fresh };
+    return { drawings: drawings.map(({ id, n, title, main }) => ({ id, n, title, main })), inView, fresh };
 }
 
 // What a landed answer does to the view. A drawing not there before is new: fit it while following, else mark it fresh

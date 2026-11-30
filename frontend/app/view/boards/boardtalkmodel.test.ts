@@ -9,6 +9,7 @@ import {
     talkTime,
     turnText,
     turnView,
+    undoableTurn,
     type TurnShown,
 } from "./boardtalkmodel";
 
@@ -238,5 +239,73 @@ describe("historyRows: the History menu", () => {
 
     it("is empty with no talk", () => {
         expect(historyRows(null, drawings, NOW)).toEqual([]);
+    });
+
+    it("marks the one row Undo takes back, and a row whose turn was undone", () => {
+        const withUndo = (turns: BoardTurn[], turnid: string): BoardTalk => ({
+            ...talk(turns),
+            undo: { turnid, data: "{}" },
+        });
+        const rows = historyRows(
+            withUndo(
+                [
+                    turn({ id: "old", title: "Results", added: 3, undonets: NOW - 120_000 }),
+                    turn({ id: "late", title: "wavesrv startup", added: 9 }),
+                ],
+                "late"
+            ),
+            drawings,
+            NOW
+        );
+        expect(rows.map((r) => [r.id, r.undoable, r.undone])).toEqual([
+            ["late", true, false],
+            ["old", false, true],
+        ]);
+    });
+
+    it("offers Undo on no row while a turn is still on its way, and none for a turn that is not the snapshot's", () => {
+        const turns = [turn({ id: "a", added: 2 }), turn({ id: "b", state: "answering" })];
+        const running = historyRows({ ...talk(turns), undo: { turnid: "a", data: "{}" } }, drawings, NOW);
+        expect(running.map((r) => r.undoable)).toEqual([false, false]);
+        const other = historyRows(
+            { ...talk([turn({ id: "a" })]), undo: { turnid: "gone", data: "{}" } },
+            drawings,
+            NOW
+        );
+        expect(other.map((r) => r.undoable)).toEqual([false]);
+    });
+});
+
+describe("undoableTurn: the turn Undo takes back", () => {
+    const withUndo = (turns: BoardTurn[], turnid = "t1"): BoardTalk => ({
+        ...talk(turns),
+        undo: { turnid, data: "{}" },
+    });
+
+    it("is the snapshot's turn once it is answered", () => {
+        expect(undoableTurn(withUndo([turn({ id: "t1" })]))).toBe("t1");
+        expect(undoableTurn(withUndo([turn({ id: "t0" }), turn({ id: "t1" })], "t1"))).toBe("t1");
+    });
+
+    it("is none without a snapshot, for a talk not read yet, or for a turn the talk does not hold", () => {
+        expect(undoableTurn(talk([turn()]))).toBeNull();
+        expect(undoableTurn(null)).toBeNull();
+        expect(undoableTurn(undefined)).toBeNull();
+        expect(undoableTurn(withUndo([turn({ id: "t1" })], "t9"))).toBeNull();
+    });
+
+    it("is none for a turn that is not answered, or one already undone", () => {
+        for (const state of ["waiting", "answering", "failed", "stopped", "forwarded"]) {
+            expect(undoableTurn(withUndo([turn({ id: "t1", state })]))).toBeNull();
+        }
+        expect(undoableTurn(withUndo([turn({ id: "t1", undonets: NOW })]))).toBeNull();
+    });
+
+    it("is none while another turn is waiting or answering, so Undo never races a landing", () => {
+        const t = withUndo([turn({ id: "t1" }), turn({ id: "t2", state: "waiting" })]);
+        expect(undoableTurn(t)).toBeNull();
+        expect(undoableTurn(withUndo([turn({ id: "t1" }), turn({ id: "t2", state: "answering" })]))).toBeNull();
+        // a turn that failed or stopped after it holds nothing back
+        expect(undoableTurn(withUndo([turn({ id: "t1" }), turn({ id: "t2", state: "failed" })]))).toBe("t1");
     });
 });

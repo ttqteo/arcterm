@@ -333,6 +333,12 @@ func BoardTalkCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardRefData, opts *
 	return resp, err
 }
 
+// command "boardundodone", wshserver.BoardUndoDoneCommand
+func BoardUndoDoneCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTurnData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "boardundodone", data, opts)
+	return err
+}
+
 // command "brainstormcheck", wshserver.BrainstormCheckCommand
 func BrainstormCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandBrainstormCheckData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "brainstormcheck", data, opts)

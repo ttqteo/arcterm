@@ -4,15 +4,16 @@
 // The open board: plain Excalidraw over the board file, in view mode (drags pan, nothing is drawn) unless the board's
 // Edit switch is on (boardEditingAtom). It loads the file, autosaves your edits under the rev it read, and takes the
 // drawer's answers live (registerLiveBoard), so an answer landing while you edit goes through updateScene instead of
-// overwriting the file under you, and one Ctrl+Z takes the whole turn back. Excalidraw's runtime is ~2 MB, so it loads
+// overwriting the file under you, and one Ctrl+Z takes the whole turn back (so does History's or the Chat card's Undo,
+// which the same registration answers, boardundo.ts). Excalidraw's runtime is ~2 MB, so it loads
 // (React.lazy) only when a canvas first shows. It fills its nearest positioned ancestor.
 // A sun/moon in its top-right corner turns every board light or dark (boardThemeAtom).
 //
 // A board is a row of drawings, each an Excalidraw frame (boarddrawings.ts). The canvas publishes the row, the drawing in
 // view and the selection's drawing (boardDrawingsAtom), eases to a drawing the row picks (boardPickAtom), and follows
 // the newest drawing: a new one landing while it is the one in view is fitted, else marked new in the row. A board
-// drawn before drawings is wrapped in one "Earlier drawings" frame as it opens. The strip's Copy view, Export and
-// Delete call this canvas directly (boardcommands.ts).
+// drawn before drawings is wrapped in one "Earlier drawings" frame as it opens. The strip's Copy view, Export, Delete
+// and Model frame call this canvas directly (boardcommands.ts).
 //
 // A shape linked to another (boardlinks.ts) lights its target while the pointer is on it or on its link icon; a press
 // eases to the target's drawing and flashes the target, and Back (or Backspace) eases back to the view it left.
@@ -48,6 +49,7 @@ import {
     drawingAfterDelete,
     drawingIds,
     exportFileName,
+    modelFrameElements,
     registerBoardCommands,
     setDeleted,
     type ExportKind,
@@ -105,6 +107,7 @@ import {
     rememberBack,
     type BoardViewport,
 } from "./boardstore";
+import { undoTurn } from "./boardundo";
 
 const AUTOSAVE_MS = 500;
 const SAVE_TRIES = 3;
@@ -682,37 +685,53 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         readyRef.current = readyNow;
         // registered before the read, so no answer can reach the file between this read and the first save. The
         // whole answer is one updateScene, so one undo takes it back.
-        const unregister = registerLiveBoard(project, boardId, async (answer) => {
-            await readyNow.promise;
-            const api = apiRef.current;
-            if (api == null || excalidraw == null) {
-                throw new Error("the board is not open");
-            }
-            const { landAnswer } = await loadBoardConvert();
-            const before = current();
-            // as the person left the view: landing a drawing changes which one is newest
-            const beforeIds = drawingsOf(before.elements).map((d) => d.id);
-            const following = followingRef.current;
-            const inView = inViewRef.current;
-            const { scene, shapeIds } = landAnswer(before, answer, Date.now());
-            api.updateScene({
-                elements: scene.elements,
-                captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY,
-            });
-            // the view only moves (NEVER captured), so the landing stays one undo step
-            const after = drawingsOf(scene.elements);
-            const landed = afterLanding(beforeIds, following, inView, after, answer.drawingid);
-            if (landed.fit != null) {
-                const target = after.find((d) => d.id === landed.fit);
-                fitDrawing(target, false);
-            }
-            if (landed.fresh != null) {
-                markFresh(landed.fresh);
-            }
-            updateParts();
-            await save();
-            refitText(false).catch((e) => console.warn("boards: refitting the text failed", boardId, e));
-            return shapeIds;
+        const unregister = registerLiveBoard(project, boardId, {
+            apply: async (answer) => {
+                await readyNow.promise;
+                const api = apiRef.current;
+                if (api == null || excalidraw == null) {
+                    throw new Error("the board is not open");
+                }
+                const { landAnswer } = await loadBoardConvert();
+                const before = current();
+                // as the person left the view: landing a drawing changes which one is newest
+                const beforeIds = drawingsOf(before.elements).map((d) => d.id);
+                const following = followingRef.current;
+                const inView = inViewRef.current;
+                const { scene, shapeIds, undo } = landAnswer(before, answer, Date.now());
+                api.updateScene({
+                    elements: scene.elements,
+                    captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY,
+                });
+                // the view only moves (NEVER captured), so the landing stays one undo step
+                const after = drawingsOf(scene.elements);
+                const landed = afterLanding(beforeIds, following, inView, after, answer.drawingid);
+                if (landed.fit != null) {
+                    const target = after.find((d) => d.id === landed.fit);
+                    fitDrawing(target, false);
+                }
+                if (landed.fresh != null) {
+                    markFresh(landed.fresh);
+                }
+                updateParts();
+                await save();
+                refitText(false).catch((e) => console.warn("boards: refitting the text failed", boardId, e));
+                return { shapeIds, undo };
+            },
+            // a drawn turn taken back (History's and the Chat card's Undo): one Excalidraw step, saved. A shape edited
+            // since stays as it is, and the count of those comes back for the toast.
+            undo: async (turn) => {
+                await readyNow.promise;
+                const api = apiRef.current;
+                if (api == null || excalidraw == null) {
+                    throw new Error("the board is not open");
+                }
+                const { elements, kept } = undoTurn(current().elements, turn, Date.now());
+                api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });
+                updateParts();
+                await save();
+                return kept;
+            },
         });
         (async () => {
             try {
@@ -980,6 +999,22 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         return deleteWithUndo(ids, { title: "Part deleted", message: p.label }, placeWhole, placeWhole);
     }
 
+    // Model frame on the strip: the drawing the board's model, or the board with none, as one undo step, saved
+    function setModelFrame(drawingId: string, on: boolean): boolean {
+        const api = apiRef.current;
+        const mod = excalidraw;
+        if (api == null || mod == null) {
+            return false;
+        }
+        const next = modelFrameElements(api.getSceneElementsIncludingDeleted(), drawingId, on, Date.now());
+        if (next == null) {
+            return false;
+        }
+        api.updateScene({ elements: next, captureUpdate: mod.CaptureUpdateAction.IMMEDIATELY });
+        save().catch((e) => console.warn("boards: saving the model frame failed", boardId, e));
+        return true;
+    }
+
     // Export on the strip: the drawing in view, cut to its frame, in the board's theme on its ground (PNG at twice its
     // size, SVG with its fonts inlined), to a file the person picks
     async function exportDrawing(drawingId: string, kind: ExportKind): Promise<string | null> {
@@ -1041,6 +1076,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             exportDrawing,
             deleteDrawing,
             deletePart,
+            setModelFrame,
         });
     }, [ready, boardId, theme]);
 

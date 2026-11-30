@@ -96,6 +96,69 @@ func TestSceneSummaryFrames(t *testing.T) {
 	}
 }
 
+// modelSceneFile is a model board: m1 carries customData main and is the model, with a box, a shape the person locked
+// (keep) and a loose shape that is not locked; f2 is a detail drawing beside it.
+const modelSceneFile = `{"type":"excalidraw","elements":[
+{"id":"a","type":"rectangle","x":0,"y":0,"width":100,"height":50,"frameId":"m1","backgroundColor":"transparent","boundElements":[{"id":"alabel","type":"text"}]},
+{"id":"alabel","type":"text","x":10,"y":10,"width":40,"height":20,"text":"A","containerId":"a","frameId":"m1"},
+{"id":"keep","type":"ellipse","x":200,"y":0,"width":100,"height":50,"frameId":"m1","locked":true,"backgroundColor":"transparent"},
+{"id":"m1","type":"frame","x":-20,"y":-20,"width":340,"height":90,"name":"Method","customData":{"n":1,"main":true},"backgroundColor":"transparent"},
+{"id":"d","type":"rectangle","x":500,"y":0,"width":100,"height":50,"frameId":"f2","backgroundColor":"transparent"},
+{"id":"f2","type":"frame","x":480,"y":-20,"width":140,"height":90,"name":"Detail","customData":{"n":2},"backgroundColor":"transparent"},
+{"id":"loose","type":"text","x":0,"y":300,"width":40,"height":20,"text":"mine","locked":false,"backgroundColor":"transparent"}
+]}`
+
+// the frame marked main is the model frame and its line says so; a locked shape's line says so, and Locked holds its id
+func TestSceneSummaryModelFrameAndLockedShapes(t *testing.T) {
+	scene := mustScene(t, modelSceneFile, nil)
+	want := []string{
+		`{"id":"a","type":"rectangle","x":0,"y":0,"w":100,"h":50,"label":"A","frame":"m1"}`,
+		`{"id":"keep","type":"ellipse","x":200,"y":0,"w":100,"h":50,"frame":"m1","locked":true}`,
+		`{"id":"m1","type":"frame","x":-20,"y":-20,"w":340,"h":90,"label":"Method","model":true}`,
+		`{"id":"d","type":"rectangle","x":500,"y":0,"w":100,"h":50,"frame":"f2"}`,
+		`{"id":"f2","type":"frame","x":480,"y":-20,"w":140,"h":90,"label":"Detail"}`,
+		`{"id":"loose","type":"text","x":0,"y":300,"w":40,"h":20,"text":"mine"}`,
+	}
+	if got := strings.Split(scene.Text, "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("lines:\n got %s\nwant %s", scene.Text, strings.Join(want, "\n"))
+	}
+	if scene.Model != "m1" {
+		t.Errorf("model: got %q, want m1", scene.Model)
+	}
+	if len(scene.Locked) != 1 || !scene.Locked["keep"] || scene.Locked["loose"] {
+		t.Errorf("locked: %v (only keep is locked)", scene.Locked)
+	}
+
+	// a board with no marked frame has no model, and no locked shape no Locked entry
+	plain := mustScene(t, framedSceneFile, nil)
+	if plain.Model != "" || len(plain.Locked) != 0 || strings.Contains(plain.Text, `"model"`) || strings.Contains(plain.Text, `"locked"`) {
+		t.Errorf("an ordinary board shows no model and no locked shape: %+v", plain)
+	}
+}
+
+// at most one frame is the model: a hand edit that left two marked leaves the first in element order; a deleted frame
+// is no model; a customData that is not an object is no mark and no error
+func TestSceneSummaryModelFrameIsOneLiveFrame(t *testing.T) {
+	two := strings.Replace(modelSceneFile, `"customData":{"n":2}`, `"customData":{"main":true}`, 1)
+	scene := mustScene(t, two, nil)
+	if scene.Model != "m1" || strings.Count(scene.Text, `"model":true`) != 1 || strings.Contains(strings.Split(scene.Text, "\n")[4], "model") {
+		t.Errorf("two marked frames: the first is the model, and only its line says so (%q):\n%s", scene.Model, scene.Text)
+	}
+
+	gone := strings.Replace(modelSceneFile, `"name":"Method",`, `"name":"Method","isDeleted":true,`, 1)
+	if s := mustScene(t, gone, nil); s.Model != "" || strings.Contains(s.Text, `"model"`) {
+		t.Errorf("a deleted frame is no model: %+v", s)
+	}
+
+	for _, custom := range []string{`"oops"`, `null`, `[1]`, `{"main":"yes"}`, `{"main":1}`} {
+		odd := strings.Replace(modelSceneFile, `{"n":1,"main":true}`, custom, 1)
+		s, err := SceneSummary([]byte(odd), nil)
+		if err != nil || s.Model != "" || len(s.Frames) != 2 {
+			t.Errorf("customData %s: want no model and no error, got %q %v", custom, s.Model, err)
+		}
+	}
+}
+
 func TestSceneSummaryEmptyAndBroken(t *testing.T) {
 	scene, err := SceneSummary([]byte(`{"type":"excalidraw","elements":[]}`), nil)
 	if err != nil || scene.Text != "" || scene.Shapes != 0 {

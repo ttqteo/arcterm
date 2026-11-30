@@ -15,12 +15,13 @@ import {
     boardTalkAtom,
     boardsOfAgent,
     findBoardByName,
-    liveBoardApply,
+    liveBoard,
     loadBoardList,
     loadBoardTalk,
     onBoardUpdate,
     onLiveBoardRegistered,
     registerLiveBoard,
+    type LiveBoard,
 } from "./boardstore";
 
 function board(id: string, over: Partial<BoardInfo> = {}): BoardInfo {
@@ -97,6 +98,15 @@ describe("loadBoardTalk", () => {
         first(talk("b7"));
         await older;
         expect(globalStore.get(boardTalkAtom("b7"))?.turns.map((t) => t.id)).toEqual(["t2"]);
+    });
+
+    it("keeps the snapshot Undo takes a turn back from, and nothing when the talk has none", async () => {
+        const undo: BoardUndo = { turnid: "t1", data: '{"added":[],"changed":[]}' };
+        rpc.BoardTalkCommand.mockResolvedValueOnce({ ...talk("b10", [turn("t1")]), undo });
+        await loadBoardTalk("arcterm", "b10");
+        expect(globalStore.get(boardTalkAtom("b10"))?.undo).toEqual(undo);
+        await loadBoardTalk("arcterm", "b10");
+        expect(globalStore.get(boardTalkAtom("b10"))?.undo).toBeUndefined();
     });
 
     it("reads a talk with no turns as empty", async () => {
@@ -185,26 +195,29 @@ describe("findBoardByName", () => {
 });
 
 describe("the open canvas registry", () => {
-    it("hands answers to the newest canvas, and back to the one before it when that closes", () => {
-        const first = vi.fn(async () => ["a"]);
-        const second = vi.fn(async () => ["b"]);
+    const canvas = (): LiveBoard => ({ apply: vi.fn(), undo: vi.fn() });
+
+    it("hands answers and undos to the newest canvas, and back to the one before it when that closes", () => {
+        const first = canvas();
+        const second = canvas();
         const dropFirst = registerLiveBoard("arcterm", "b-live", first);
         const dropSecond = registerLiveBoard("arcterm", "b-live", second);
-        expect(liveBoardApply("b-live")).toBe(second);
+        // one object per canvas: its apply and its undo are the same canvas's
+        expect(liveBoard("b-live")).toBe(second);
         dropSecond();
-        expect(liveBoardApply("b-live")).toBe(first);
+        expect(liveBoard("b-live")).toBe(first);
         dropFirst();
-        expect(liveBoardApply("b-live")).toBeUndefined();
+        expect(liveBoard("b-live")).toBeUndefined();
     });
 
     it("tells listeners which board opened, until they stop listening", () => {
         const heard = vi.fn();
         const stop = onLiveBoardRegistered(heard);
-        const drop = registerLiveBoard("arcterm", "b-heard", vi.fn());
+        const drop = registerLiveBoard("arcterm", "b-heard", canvas());
         expect(heard).toHaveBeenCalledWith("arcterm", "b-heard");
         stop();
         drop();
-        const dropAgain = registerLiveBoard("arcterm", "b-heard", vi.fn());
+        const dropAgain = registerLiveBoard("arcterm", "b-heard", canvas());
         expect(heard).toHaveBeenCalledOnce();
         dropAgain();
     });

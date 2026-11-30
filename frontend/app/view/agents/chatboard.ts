@@ -7,7 +7,7 @@
 // own (view/boards/boardstore.ts), and the chip's marker is boardforwardmarker.ts's.
 
 import { parseBoardForward, type BoardForward } from "../boards/boardforwardmarker";
-import { KIND_REQUEST, turnView } from "../boards/boardtalkmodel";
+import { KIND_REQUEST, turnView, undoableTurn } from "../boards/boardtalkmodel";
 import type { AgentActionEntry } from "./agentsviewmodel";
 import type { AgentPart } from "./chatmodel";
 
@@ -158,13 +158,15 @@ export function boardsDrawn(parts: readonly AgentPart[]): string[] {
 }
 
 /** What the card says of a board. `facts` is the shape count, then `drawing…` while the drawer works on the agent's last
- *  request (only `drawing…` for a board nothing is on yet). */
+ *  request (only `drawing…` for a board nothing is on yet). `undoable`: the board's latest drawn turn can be taken back
+ *  (boardtalkmodel.ts undoableTurn), which the card's Undo does. */
 export interface BoardCardView {
     name: string;
     boardId: string;
     project: string;
     facts: string;
     drawing: boolean;
+    undoable: boolean;
 }
 
 // whether the board's last request is still the drawer's: waiting its turn, answering, or answering past the slow mark
@@ -195,7 +197,14 @@ export function boardCardView(
         ...(shapes > 0 || !drawing ? [`${shapes} shape${shapes === 1 ? "" : "s"}`] : []),
         ...(drawing ? ["drawing…"] : []),
     ];
-    return { name: info.name, boardId: info.id, project: info.project, facts: facts.join(" · "), drawing };
+    return {
+        name: info.name,
+        boardId: info.id,
+        project: info.project,
+        facts: facts.join(" · "),
+        drawing,
+        undoable: undoableTurn(talk) != null,
+    };
 }
 
 // ---- the chip ----

@@ -74,7 +74,7 @@ func (ws *WshServer) BoardAgentDrawCommand(ctx context.Context, data wshrpc.Comm
 		publishBoardList(row.Project, info.ID)
 	}
 	b := boarddrawer.Board{Project: row.Project, BoardId: info.ID, Name: info.Name, ProjectPath: row.ProjectPath}
-	turn, err := boardDrawer.Ask(b, wshrpc.BoardTurn{Kind: boarddrawer.KindRequest, Question: ask, Context: brief})
+	turn, err := boardDrawer.Ask(b, wshrpc.BoardTurn{Kind: boarddrawer.KindRequest, Question: ask, Context: brief, Model: data.Model})
 	if err != nil {
 		return nil, err
 	}
