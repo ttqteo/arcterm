@@ -58,6 +58,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A Pair list item's badge reads as its number, `Reopened #7` or `Agreed #4`, so it no longer looks like a count.
 - The composer's judge button is one ⚖, bright while the judge reads the agent's replies and grey once it is paused,
   instead of ⚖ ⏸ and a ▶ Resume judge pill.
 - arcterm's backend starts while the window is being built instead of after it, and settles the runs the last session
