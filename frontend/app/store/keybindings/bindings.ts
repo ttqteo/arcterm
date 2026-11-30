@@ -1379,6 +1379,19 @@ export function buildUsageBindings(handlers: {
 // arrows, d, f, r, c) stand down there. Conversation History, the Canvas gallery and the sessions are on Library, a surface
 // of its own: its keys never meet the agent's.
 const centerAtRest = () => globalStore.get(centerModeAtom) === "terminal";
+// A held agent covers the terminal (heldpane.tsx). The terminal's own textarea, hidden under the pane, still counts as a
+// free place for its keys: an Enter there would go to an agent nobody sees. Any other field keeps Enter; a focused button
+// keeps Enter as its own press but lets Mod+Enter through.
+const HELD_START = '[data-held-act="start"]';
+const heldShown = (ctx: KeyContext) =>
+    ctx.surface === "agent" && !ctx.modalOpen && globalStore.get(centerModeAtom) === "held";
+function heldKeyFree(ctx: KeyContext, mod: boolean): boolean {
+    const el = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
+    if (ctx.editable) {
+        return el?.classList?.contains("xterm-helper-textarea") ?? false;
+    }
+    return mod || el?.tagName !== "BUTTON";
+}
 const agentNav = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "agent" && centerAtRest();
 // The arrows step agents only with focus in the Agent tree: elsewhere on the surface (Chat's conversation, a card in
 // it) they are the page's own, to scroll or to move in what holds focus, and stepping agents there switched away
@@ -1817,6 +1830,26 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
                 globalStore.get(focusSubagentAtom) == null &&
                 !councilHoldsEscape(),
             run: () => leaveCenter(),
+        },
+        // A held agent's Start now, wherever the focus sits on the surface: closing the New dialog hands the focus back
+        // to where it was (the terminal under the pane, the tree), so a pane-only key never saw the press. Enter leaves a
+        // focused button or field its own; Mod+Enter, the launch key of New, presses Start now from those too.
+        {
+            id: "agent:held-start",
+            keys: "Enter",
+            group: "Agent",
+            label: "Start the held agent now",
+            paletteHidden: true,
+            when: (ctx) => heldShown(ctx) && ctx.leader == null && heldKeyFree(ctx, false),
+            run: () => clickThrough(HELD_START),
+        },
+        {
+            id: "agent:held-start-mod",
+            keys: "Mod:Enter",
+            group: "Agent",
+            label: "Start the held agent now",
+            when: (ctx) => heldShown(ctx) && heldKeyFree(ctx, true),
+            run: () => clickThrough(HELD_START),
         },
         // Library → Canvases. Moving over cards and paging through boards are postures, not actions to search for. The
         // group is Library's, though these are built with the Agent surface's keys: they are live on Library only.

@@ -147,7 +147,18 @@ function handleWaveEvent(event: WaveEvent) {
     }
 }
 
+/** How many event types have subscribers, how many handlers they hold in all, and how many file subjects are open: a
+ *  subscription never unsubscribed shows as a count that keeps growing in the periodic census (launchcensus.ts). */
+function eventSubjectCounts(): { events: number; handlers: number; files: number } {
+    let handlers = 0;
+    for (const subs of waveEventSubjects.values()) {
+        handlers += subs.length;
+    }
+    return { events: waveEventSubjects.size, handlers, files: fileSubjects.size };
+}
+
 export {
+    eventSubjectCounts,
     getFileSubject,
     handleWaveEvent,
     setWpsRpcClient,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { agentRamBytes, bgTaskRamBytes, needsConsumersPoll, runRamBytes } from "./agentram";
+import { agentOwnRamBytes, agentRamBytes, bgTaskRamBytes, needsConsumersPoll, runRamBytes } from "./agentram";
 
 const MB = 1024 * 1024;
 
@@ -128,5 +128,39 @@ describe("bgTaskRamBytes", () => {
         expect(bgTaskRamBytes(undefined, { command: "cargo build" }, s)).toBeNull();
         expect(bgTaskRamBytes("blk", { command: "cargo build" }, snap(false))).toBeNull();
         expect(bgTaskRamBytes("blk", { command: "cargo build" }, null)).toBeNull();
+    });
+});
+
+describe("agentOwnRamBytes", () => {
+    const s = snap(true, [
+        {
+            ...group("job:1:1", "blk", 2900 * MB),
+            tasks: [
+                { command: "task dev:browser", createts: 1_000, cpu: 0, mem: 2400 * MB },
+                { command: "npm run build", createts: 2_000, cpu: 0, mem: 300 * MB },
+            ],
+        },
+    ]);
+
+    it("leaves out the shell tasks listed as rows under the agent, which show their own", () => {
+        expect(agentOwnRamBytes("blk", [{ command: "task dev:browser", startMs: 1_000 }], s, null)).toBe(500 * MB);
+    });
+
+    it("keeps a command no row lists (a foreground one), and the whole job with no rows", () => {
+        expect(agentOwnRamBytes("blk", [], s, null)).toBe(2900 * MB);
+        expect(agentOwnRamBytes("blk", [{ command: "cargo test" }], s, null)).toBe(2900 * MB);
+    });
+
+    it("never goes under zero, and is null with no reading for the agent", () => {
+        const odd = snap(true, [
+            { ...group("g", "blk", 100 * MB), tasks: [{ command: "x", createts: 0, cpu: 0, mem: 200 * MB }] },
+        ]);
+        expect(agentOwnRamBytes("blk", [{ command: "x" }], odd, null)).toBe(0);
+        expect(agentOwnRamBytes("other", [{ command: "x" }], s, null)).toBeNull();
+    });
+
+    it("reads the Consumers figure whole where the snapshot does not run, having no task figures", () => {
+        const c = consumers([{ blockid: "blk", rambytes: 700 * MB }]);
+        expect(agentOwnRamBytes("blk", [{ command: "task dev:browser" }], snap(false), c)).toBe(700 * MB);
     });
 });

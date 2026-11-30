@@ -53,12 +53,37 @@ and a picture given to a line that is not big.
   only Claude's own dialog was left, which could send a two-question ask with the second answer missing.
 - An agent can fix the text of a box or a drawing's title on a board with `wsh board set-text`, in a moment and with no
   drawer turn, by the ids `wsh board shapes` lists.
+- A command block in Chat has a second button beside Run that runs it in a new terminal docked under the agent, for a
+  server or watcher that would otherwise hold the agent's `!` until you stop it.
+- The search palette answers a sum: type `216+50` and its first row shows `= 266`, which Enter copies. It takes
+  `+ - * / ^`, `x` or `×` for times, a trailing `%`, brackets, `.` as the decimal point and `,` between thousands.
+
+### Changed
+
+- New project shows the newest project folders on disk before you type, so a repo you just made is there without
+  searching for it, and a Rescan button looks for folders again without closing the dialog.
+- The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
+  and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
 
 ### Fixed
 
+- A held agent's Start now answers `Enter` and `Cmd`+`Enter`: before, the keys did nothing unless the pane itself held
+  the focus, and `Cmd`+`Enter` never.
+- A visual in Chat no longer shows a white bar down its right edge.
+- arcterm's window takes less memory from launch: it no longer reads every project's runs whole to find the few an
+  agent started, reads a project's councils once however many views ask, keeps an agent's recent conversation for
+  its subagents and background tasks only while it is active, and sends a storage scan's progress as one report, not
+  six.
+- The Claude account under the Chat box sits right beside the model again, instead of floating in the middle of the
+  line.
+- An agent's row in the Agent sidebar no longer counts the RAM of the background tasks listed under it, which show
+  their own (hover it for the total), and a run lead's row leaves out its workers listed under it the same way; with
+  those rows folded, it shows the total again.
 - In a narrow Chat, such as with a board open beside it, the judge's marks and a brainstorm card's decided list put a
   label over its text instead of beside it, and a card's counts drop to a second line, so text no longer runs one word
   a line.
+- In a narrow Chat, the model, its effort, the permission mode and the context % under the box move to a second line
+  instead of running past the Chat's edge, where the context % was cut off or not shown at all.
 - On a machine short of memory, such as an 8 GB Mac, starting arcterm no longer pushes about 1 GB into swap:
   reading your past sessions and usage now runs as many files at once as the free memory holds, not eight.
 - Showing the last lines of an agent's conversation (Chat, the sidebar's titles, a subagent's output) no longer holds
@@ -67,6 +92,8 @@ and a picture given to a line that is not big.
   size and over half of the largest: reading the biggest one now allocates 82 MB instead of 192 MB.
 - Chat and the rail read an agent's conversation without the screenshots its tools took, which nothing shows: the last
   2000 lines of a long session now arrive as 4.5 MB instead of 46 MB. Images you paste into a prompt still show.
+- The window no longer grows past a gigabyte while agents work: keeping an agent's subagents, background tasks and
+  compactions up to date reads only what it wrote since the last look, not its last 2000 lines every few seconds.
 - On a Mac, `Cmd`+`Enter` saves a note in the note editor, as its footer now shows; before, only `Control`+`Enter`
   did, and `Cmd`+`Enter` did nothing.
 - On a Mac, a running background command in the sidebar and the rail's Background tasks card shows its RAM, as it

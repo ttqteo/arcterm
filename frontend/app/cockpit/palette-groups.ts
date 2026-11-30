@@ -33,7 +33,8 @@ export type GroupKind =
     | "as-goal" // the one quiet row that expands into the launch rows
     | "widen" // "Search everything for …" in an empty narrowed scope
     | "line" // ":152" on Code: that line of the open file
-    | "symbol"; // "@name" on Code: a declaration in the open file
+    | "symbol" // "@name" on Code: a declaration in the open file
+    | "calc"; // "216+50" in All: its answer, which Enter copies
 
 export interface GroupableItem {
     key: string;
@@ -128,13 +129,14 @@ export interface AllGroupsInput<T extends GroupableItem> {
     projectLabel: string; // "#waveterm"
     needs: T[]; // everything waiting on the user, in Needs you order; the empty screen leads with a few
     start: T[]; // New run… and its siblings, always offered on the empty screen
+    calc?: T[]; // the query's answer when it is arithmetic (palette-calc.ts); it leads, above everything
 }
 
 // the empty screen previews Needs you; the scope lists the rest
 export const NEEDS_IN_ALL = 3;
 
 export function assembleAllGroups<T extends GroupableItem>(input: AllGroupsInput<T>): PaletteGroup<T>[] {
-    const { query, ranked, recent, goto, launch, asGoalItem, asGoal, projectLabel, needs, start } = input;
+    const { query, ranked, recent, goto, launch, asGoalItem, asGoal, projectLabel, needs, start, calc = [] } = input;
     if (query.trim() === "") {
         // a row shown under Recent is not repeated under Start or Go to
         const recentKeys = new Set(recent.map((it) => it.key));
@@ -155,6 +157,8 @@ export function assembleAllGroups<T extends GroupableItem>(input: AllGroupsInput
         ];
         return groups.filter((g) => g.items.length > 0);
     }
+    // a sum typed is a sum wanted, so its answer leads and Enter copies it; the rest keeps its order below
+    const calcBlock: PaletteGroup<T>[] = calc.length > 0 ? [{ key: "calc", label: "Calculate", items: calc }] : [];
     const names = ranked.filter((it) => meetsNameFloor(query, it.search));
     // The kind holding the best match leads, since Enter runs the first row. ranked is best-first.
     const nameGroups = groupByKind(names, ALL_KIND_ORDER, names[0]?.kind);
@@ -162,9 +166,9 @@ export function assembleAllGroups<T extends GroupableItem>(input: AllGroupsInput
         launch.length > 0 ? [{ key: "launch", label: `Start in ${projectLabel}`, rich: true, items: launch }] : [];
     if (names.length > 0 && !asGoal) {
         const orGoal = asGoalItem != null ? [{ key: "as-goal", label: "Or as a goal", items: [asGoalItem] }] : [];
-        return [...nameGroups, ...orGoal];
+        return [...calcBlock, ...nameGroups, ...orGoal];
     }
-    return [...startBlock, ...nameGroups];
+    return [...calcBlock, ...startBlock, ...nameGroups];
 }
 
 // A narrowed scope: every match, grouped by kind. Nothing to show says so, and with text typed it

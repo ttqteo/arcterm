@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
     filterProjects,
     moveCursor,
+    NEW_ON_DISK,
     onDiskProjects,
     projectPathKey,
     searchPath,
@@ -31,8 +32,10 @@ describe("onDiskProjects", () => {
         d("lingua", "/ws/dev/lingua"),
     ];
 
-    it("shows nothing until the person types", () => {
-        expect(onDiskProjects(found, [], [], " ")).toEqual([]);
+    it("shows the newest few not yet listed before the person types", () => {
+        const many = Array.from({ length: NEW_ON_DISK + 2 }, (_, i) => d(`r${i}`, `/ws/dev/r${i}`));
+        const got = onDiskProjects(many, [p("r0", "/ws/dev/r0")], [], " ");
+        expect(got.map((x) => x.name)).toEqual(many.slice(1, NEW_ON_DISK + 1).map((x) => x.name));
     });
 
     it("matches the name or the path, leaving out what Claude Code lists and what is registered", () => {

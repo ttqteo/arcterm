@@ -281,6 +281,9 @@ function ChatVisual({ path, agentId }: { path: string; agentId: string }) {
                     // the page runs its own scripts at wavesrv's origin, never the app's, and reaches nothing but its own
                     // folder (htmlserve's CSP), the same frame the File tab draws
                     sandbox="allow-scripts allow-same-origin"
+                    // a page a few px taller than the height it reports would otherwise get a scrollbar, which WebKit
+                    // drew as a white strip down the frame's right edge
+                    scrolling="no"
                     style={{ height, width: frameWidth ?? "100%" }}
                     className="block border-0"
                 />

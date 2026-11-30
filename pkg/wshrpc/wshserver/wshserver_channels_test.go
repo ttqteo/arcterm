@@ -6,6 +6,7 @@ package wshserver
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
@@ -241,5 +242,28 @@ func TestPostChannelMessageCommandStoresItsData(t *testing.T) {
 		ChannelId: ch.OID, Kind: "jarvis-answered", Author: "jarvis", Text: "Answered", Data: "{not json",
 	}); err == nil {
 		t.Fatal("data that is not JSON must be refused")
+	}
+}
+
+// a list can ask for the runs a session started only, and for goals cut short; the stored runs stay as they were
+func TestListedRunsOriginOnlyAndGoalMax(t *testing.T) {
+	long := strings.Repeat("é", 10)
+	runs := []*waveobj.Run{
+		{ID: "a", Goal: long, OriginTabId: "tab-1"},
+		{ID: "b", Goal: "short"},
+		nil,
+	}
+	if got := listedRuns(runs, false, 0); len(got) != 3 {
+		t.Fatalf("no options keeps every run, got %d", len(got))
+	}
+	got := listedRuns(runs, true, 4)
+	if len(got) != 1 || got[0].ID != "a" || got[0].Goal != "éééé" {
+		t.Fatalf("origin only, goals cut to 4: %+v", got)
+	}
+	if runs[0].Goal != long {
+		t.Fatal("cutting a goal changed the stored run")
+	}
+	if got := listedRuns(runs, false, 100); len(got) != 2 || got[0] != runs[0] {
+		t.Fatalf("a goal shorter than the cut is the same run: %+v", got)
 	}
 }

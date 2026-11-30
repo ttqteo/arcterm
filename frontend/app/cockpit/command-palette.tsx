@@ -97,6 +97,7 @@ import {
 import { openNeedsTarget } from "./openneeds";
 import { runPaletteAction } from "./palette-action";
 import { actionListGroups, bareLabel, resolveActionRow, verbGroupLabel, verbLeads } from "./palette-actionrows";
+import { evalCalc } from "./palette-calc";
 import {
     brainstormLaunchOpts,
     buildBrainstormItems,
@@ -1040,6 +1041,36 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
         }));
     }, [targetChannel, launchGoal, unmatchedProject, agents, model, projects]);
 
+    // --- Calculate --------------------------------------------------------------------------------
+    // arithmetic typed in All ("216+50") answers itself; Enter copies the answer, as a note row copies
+    const calcItems = useMemo<PaletteItem[]>(() => {
+        const r = nav.scope === "all" ? evalCalc(nav.query) : null;
+        if (r == null) {
+            return [];
+        }
+        return [
+            {
+                key: "calc",
+                kind: "calc" as const,
+                search: "",
+                title: `= ${r.display}`,
+                meta: nav.query.trim(),
+                verb: "Copy",
+                echo: `Copies ${r.text}`,
+                run: () => {
+                    setPaletteError(undefined);
+                    void runPaletteAction(() => navigator.clipboard.writeText(r.text)).then((result) => {
+                        if ("error" in result) {
+                            setPaletteError(`Copy failed: ${errorText(result.error)}`);
+                            return;
+                        }
+                        close();
+                    });
+                },
+            },
+        ];
+    }, [nav.scope, nav.query]);
+
     // --- Actions ----------------------------------------------------------------------------------
     const targetByKey = useMemo(() => {
         const m = new Map<string, ActionTarget>();
@@ -1259,6 +1290,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             projectLabel: launchLabel,
             needs: needsItems.inAll,
             start: startItems,
+            calc: calcItems,
         });
     } else if (nav.scope === "needs") {
         // server order within each group, filtered rather than re-ranked: what waited longest stays first

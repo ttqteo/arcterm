@@ -18,6 +18,7 @@ import { normProjectPath } from "./channelderive";
 import { channelsAtom, loadChannels } from "./channelsstore";
 import { useCouncils } from "./councilstore";
 import { HISTORY_WINDOW_MS } from "./projectoverviewmodel";
+import { RUN_GOAL_MAX } from "./runoriginstore";
 import { appendPage, mergeFreshPage, overlayLive, sessionsArchiveAtom, type LiveSession } from "./sessionsarchivestore";
 
 export type RunsState = { runs: Run[] | null; error: string | null };
@@ -67,7 +68,12 @@ export async function loadProjectRuns(path: string): Promise<void> {
             .filter((c) => c.projectpath && samePath(c.projectpath, path))
             .map((c) => c.oid);
         const lists = await Promise.all(
-            ids.map((id) => RpcApi.GetChannelRunsCommand(TabRpcClient, { channelid: id }).then((r) => r.runs ?? []))
+            // the `@` list and the chat's ref badges name a run by its goal's first line: no goal comes whole
+            ids.map((id) =>
+                RpcApi.GetChannelRunsCommand(TabRpcClient, { channelid: id, goalmax: RUN_GOAL_MAX }).then(
+                    (r) => r.runs ?? []
+                )
+            )
         );
         globalStore.set(at, { runs: lists.flat(), error: null });
     } catch (e) {

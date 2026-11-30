@@ -100,7 +100,7 @@ import {
 } from "./agentcenter";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { placementStyle } from "./agentgrid";
-import { agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
+import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
 import {
@@ -1362,12 +1362,6 @@ function ParentRow({
     const fields = useAtomValue(rowFieldsAtom);
     const shownBranch = fields.branch ? notableBranch(branch) : undefined;
     const shownModel = fields.model ? agent.model : undefined;
-    // what its processes hold now (agentram.ts); an asleep agent has none, whatever a reading still names
-    const ownRam = useAtomValue(agentRamAtom(agent.sleeping != null ? undefined : agent.blockId));
-    // a lead's row stands for its run, so it shows what the whole run holds: the lead, its workers, reviewers and
-    // stage sessions together, as the Resource Manager's run group adds them up
-    const runRam = useRunRam(model, lead?.run.runId);
-    const ram = lead != null ? runRam : ownRam;
     const focusId = useSelectedRowId(model);
     const now = useAtomValue(model.nowAtom);
     const oref = `block:${agent.blockId}`;
@@ -1422,6 +1416,19 @@ function ParentRow({
     // from TASK_FOLD_AT of them on, they fold behind a chip on its meta line until the person opens them
     const tasksOpen = useAtomValue(treeFoldsAtom).tasksOpen?.get(agent.id);
     const tasksOpenNow = tasksShown(taskRows.length, tasksOpen);
+    // what its processes hold now (agentram.ts); an asleep agent has none, whatever a reading still names. A row under
+    // it that shows its own figure is left out of its own, so nothing is counted twice: a running shell task listed
+    // under it, and on a lead's row the run's workers while the run is open. Folded, those rows are gone, so it shows
+    // the total: the whole job with its tasks, or what the whole run holds
+    const blockId = agent.sleeping != null ? undefined : agent.blockId;
+    const wholeRam = useAtomValue(agentRamAtom(blockId));
+    const listedTasks = tasksOpenNow
+        ? taskRows.filter((r) => r.task.monitor !== true && r.task.status === "running").map((r) => r.task)
+        : [];
+    const ownRam = useAtomValue(agentOwnRamAtom(blockId, listedTasks));
+    const runTotal = lead != null && !lead.open;
+    const runRam = useRunRam(model, runTotal ? lead.run.runId : undefined);
+    const ram = runTotal ? runRam : ownRam;
     const done = !agent.sleeping && doneSuggestion(agent, unreadCount, lineageRuns, background.length, queue);
     // where the runs and queued plans it started stand: one chip at the head of its meta line
     const originRuns = useOriginRuns(agent, lineageRuns);
@@ -1542,10 +1549,11 @@ function ParentRow({
             })}
             ram={{
                 attrs: { "data-agent-ram": agent.id },
-                title:
-                    lead != null
-                        ? `RAM the run's agents and the commands they run hold now (the lead alone: ${ownRam?.label ?? "not read"})`
-                        : "RAM the agent and the commands it runs hold now",
+                title: runTotal
+                    ? `RAM the run's agents and the commands they run hold now (the lead alone: ${ownRam?.label ?? "not read"})`
+                    : listedTasks.length > 0 && wholeRam != null && wholeRam.label !== ownRam?.label
+                      ? `RAM the agent and the commands it runs hold now, less the background tasks listed under it (all together: ${wholeRam.label})`
+                      : "RAM the agent and the commands it runs hold now",
             }}
         />
     );

@@ -454,6 +454,66 @@ export default function (kit) {
                     JSON.stringify(tree)
                 );
 
+                // 1b. RAM: a reading names the agent's job (2.9 GB) and its shell task in it (2.4 GB). With the tasks listed,
+                // the task's row shows its 2.4 GB and the agent's row the rest (512 MB), so nothing is counted twice; folded
+                // behind the chip, the agent's row shows the whole 2.9 GB (agentram.ts agentOwnRamBytes). The task is matched
+                // by its command (bgTaskRamBytes), so its createts only has to be the one there is
+                const GIB = 1024 * 1024 * 1024;
+                await h.ev(
+                    `window.__resmonFixture.set(${JSON.stringify({
+                        supported: true,
+                        ready: true,
+                        ts: Date.now(),
+                        cpu: 5,
+                        mem: 8 * GIB,
+                        totalmem: 16 * GIB,
+                        busycpu: false,
+                        busymem: false,
+                        groups: [
+                            {
+                                key: "g-mt",
+                                ownerkind: "block",
+                                ownerid: ctx.terminals[0].blockId,
+                                label: "agent",
+                                killable: true,
+                                cpu: 1,
+                                mem: Math.round(2.9 * GIB),
+                                rows: [],
+                                tasks: [{ command: SHELL.command, createts: Date.now() - SHELL.startedAgo, cpu: 0, mem: Math.round(2.4 * GIB) }],
+                            },
+                        ],
+                    })})`
+                );
+                const ram = await h.ev(`(async () => {
+                    ${LIB}
+                    const cell = () => document.querySelector('[data-agent-ram="${AGENT}"]');
+                    const read = () => ({
+                        agent: cell()?.textContent.trim() ?? null,
+                        title: cell()?.title ?? null,
+                        task: text(tid(row(${JSON.stringify(SHELL.id)}), "background-task-row-ram")),
+                    });
+                    await until(() => read().agent === "512 MB", 5000);
+                    const listed = read();
+                    const chip = (label) => document.querySelector('[data-agent-row="${AGENT}"] button[aria-label="' + label + '"]');
+                    chip("Hide background tasks")?.click();
+                    await until(() => read().agent === "2.9 GB", 5000);
+                    const folded = read();
+                    chip("Show background tasks")?.click();
+                    await until(() => row(${JSON.stringify(SHELL.id)}) != null && read().agent === "512 MB", 5000);
+                    await nap(300);
+                    return { listed, folded, back: read() };
+                })()`);
+                await h.ev(`window.__resmonFixture.clear()`);
+                rec(
+                    "1b. RAM: with its tasks listed the agent's row shows its own 512 MB (the whole 2.9 GB in its tooltip) and the shell task's row its 2.4 GB; with them folded the agent's row shows 2.9 GB; listed again, 512 MB",
+                    ram?.listed?.agent === "512 MB" &&
+                        /all together: 2\.9 GB/.test(ram.listed.title ?? "") &&
+                        /2\.4 GB/.test(ram.listed.task ?? "") &&
+                        ram?.folded?.agent === "2.9 GB" &&
+                        ram?.back?.agent === "512 MB",
+                    JSON.stringify(ram)
+                );
+
                 // 2. Events: the Monitor's header, command line, tabs, one row per event, and a footer with what it reported and when it expires
                 const events = await openPeek(h, EVENTS.id, `p.getAttribute("data-task-kind") === "monitor" && p.querySelectorAll('[data-testid="background-task-peek-event"]').length > 0`);
                 const rowState = await rowOpen(h, EVENTS.id);

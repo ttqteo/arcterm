@@ -83,6 +83,9 @@ async function boot() {
 
         installVaultSyncTriggers();
         installStallWatch(hlog);
+        // what the webview holds three minutes in, beside wavesrv's launch-load summary (launchcensus.ts); loaded after
+        // boot, so the stores it reads are not pulled into the boot's import order
+        void import("@/app/cockpit/launchcensus").then((m) => m.installLaunchCensus(hlog), (e) => hlog(`[census] not loaded: ${String(e)}`));
         // the drafts being written to agents, kept across a close or reload: back in place before the first render
         installChatDrafts();
         // a hidden window (display asleep while agents run) animates nothing, and showing it again ends what was mid-way

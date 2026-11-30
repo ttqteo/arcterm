@@ -15,11 +15,18 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { bgTaskStopNote } from "./agentrailsections";
+import { lastActivityByIdAtom } from "./livetranscriptatoms";
 import { outputTail } from "./monitortasks";
+import { keepParentTail, parentTailAfter, parentTailAsk, type ParentTail } from "./parenttail";
 import { extractCompactions, type RailCompaction } from "./railcompaction";
 import { withDismissed, type SubagentVM } from "./session-models/sessionviewmodel";
 import { correlateSubagents } from "./subagentcorrelate";
-import { extractBackgroundTasks, extractSubagentSpawns, type BackgroundTask } from "./transcriptprojection";
+import {
+    extractBackgroundTasks,
+    extractSubagentSpawns,
+    runningBackgroundTasks,
+    type BackgroundTask,
+} from "./transcriptprojection";
 
 export interface FocusSubagent {
     parentId: string;
@@ -110,6 +117,37 @@ export const PARENT_TAIL_LINES = 2000;
 const DEBOUNCE_MS = 4000; // same cadence as cardgitstore
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const loadSeq = new Map<string, number>();
+// each parent's transcript window: the first refresh reads the tail, later ones only what was written after it
+const parentTails = new Map<string, ParentTail>();
+
+/** How many parents hold a transcript window here, and the lines they hold (the launch census, launchcensus.ts). */
+export function parentTailCounts(): { parents: number; lines: number } {
+    let lines = 0;
+    for (const t of parentTails.values()) {
+        lines += t.win.lines.length;
+    }
+    return { parents: parentTails.size, lines };
+}
+
+// the parent's window of its last PARENT_TAIL_LINES lines, and its tasks dir, grown from the held window when there is
+// one; the caller keeps it only while its load is still the current one, so a dropped parent holds nothing
+async function readParentTail(
+    id: string,
+    path: string
+): Promise<{ tail: ParentTail; lines: string[]; tasksdir?: string }> {
+    let held = parentTails.get(id);
+    // an append that cannot join the window reads the tail again: at most two reads
+    for (;;) {
+        const asked = parentTailAsk(path, held, PARENT_TAIL_LINES);
+        const answer = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, asked);
+        const win = parentTailAfter(held, asked, answer, PARENT_TAIL_LINES);
+        if (win === "reread") {
+            held = undefined;
+            continue;
+        }
+        return { tail: { path, win }, lines: win.lines, tasksdir: answer.tasksdir };
+    }
+}
 
 function setIn<T>(a: PrimitiveAtom<Record<string, T[]>>, id: string, list: T[] | null): void {
     const cur = globalStore.get(a);
@@ -130,6 +168,7 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
     const seq = (loadSeq.get(id) ?? 0) + 1;
     loadSeq.set(id, seq);
     if (!transcriptPath) {
+        parentTails.delete(id);
         setIn(subagentsByIdAtom, id, null);
         setIn(backgroundTasksByIdAtom, id, null);
         setIn(compactionsByIdAtom, id, null);
@@ -139,29 +178,27 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
         const [subs, tr] = await Promise.all([
             RpcApi.GetSubagentsCommand(TabRpcClient, { path: transcriptPath }),
             // tasksdir: where a running Monitor writes its output, which its start result does not say
-            RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
-                path: transcriptPath,
-                maxlines: PARENT_TAIL_LINES,
-                tasksdir: true,
-            }),
+            readParentTail(id, transcriptPath),
         ]);
         if (loadSeq.get(id) !== seq) {
             return;
         }
         // now on every read, so a Monitor past its timeout reads stopped at the next poll
-        setIn(
-            backgroundTasksByIdAtom,
-            id,
-            extractBackgroundTasks(tr.lines ?? [], { now: Date.now(), tasksDir: tr.tasksdir })
-        );
+        const tasks = extractBackgroundTasks(tr.lines ?? [], { now: Date.now(), tasksDir: tr.tasksdir });
+        setIn(backgroundTasksByIdAtom, id, tasks);
         setIn(compactionsByIdAtom, id, extractCompactions(tr.lines ?? []));
         const files = subs.subagents ?? [];
-        if (files.length === 0) {
-            setIn(subagentsByIdAtom, id, null);
-            return;
+        const children = files.length === 0 ? [] : correlateSubagents(extractSubagentSpawns(tr.lines ?? []), files);
+        setIn(subagentsByIdAtom, id, children.length === 0 ? null : children);
+        // the window stays only for an agent that will be read again soon; a quiet one reads its tail afresh
+        const busy = runningBackgroundTasks(tasks).length > 0 || children.some((s) => s.state === "working");
+        if (keepParentTail(globalStore.get(lastActivityByIdAtom)[id], Date.now(), busy)) {
+            parentTails.set(id, tr.tail);
+        } else {
+            parentTails.delete(id);
         }
-        setIn(subagentsByIdAtom, id, correlateSubagents(extractSubagentSpawns(tr.lines ?? []), files));
     } catch {
+        parentTails.delete(id); // a failed read starts again from the tail
         if (loadSeq.get(id) === seq) {
             setIn(subagentsByIdAtom, id, null);
             setIn(backgroundTasksByIdAtom, id, null);
@@ -194,6 +231,7 @@ export function dropSubagents(id: string): void {
         timers.delete(id);
     }
     loadSeq.set(id, (loadSeq.get(id) ?? 0) + 1);
+    parentTails.delete(id);
     setIn(subagentsByIdAtom, id, null);
     setIn(backgroundTasksByIdAtom, id, null);
     setIn(compactionsByIdAtom, id, null);

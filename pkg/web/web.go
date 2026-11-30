@@ -24,6 +24,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/canvasserve"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/htmlserve"
+	"github.com/wavetermdev/waveterm/pkg/loadledger"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/remote/fileshare/wshfs"
 	"github.com/wavetermdev/waveterm/pkg/schema"
@@ -127,6 +128,7 @@ func handleService(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, fmt.Sprintf("error serializing response: %v", err), http.StatusInternalServerError)
 	}
+	loadledger.Add("service", "", webCall.Service+"."+webCall.Method, len(jsonRtn))
 	w.Header().Set(ContentTypeHeaderKey, ContentTypeJson)
 	w.Header().Set(ContentLengthHeaderKey, fmt.Sprintf("%d", len(jsonRtn)))
 	w.WriteHeader(http.StatusOK)
@@ -436,7 +438,7 @@ func RunWebServer(listener net.Listener) {
 	gr.PathPrefix(htmlserve.PathPrefix).Handler(htmlserve.Handler())
 	gr.PathPrefix(schemaPrefix).Handler(http.StripPrefix(schemaPrefix, schema.GetSchemaHandler()))
 
-	handler := http.Handler(gr)
+	handler := loadledger.HTTP(gr)
 	if wavebase.IsDevMode() {
 		originalHandler := handler
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The New project picker's list: the projects Claude Code has sessions in (wavesrv's ScanClaudeProjects),
-// less the ones already registered, filtered by what the user types, and once they type, the project folders
-// found on disk near those (FindProjectFolders). Pure, so newprojectmodal.tsx only renders it.
+// less the ones already registered, filtered by what the user types, then the project folders found on disk near
+// those (FindProjectFolders): the newest few, or once they type, every match. Pure, so newprojectmodal.tsx only renders it.
 
 // a path as the registry compares it: separators, a trailing slash and a drive letter's case do not make
 // two folders
@@ -52,9 +52,12 @@ export function filterProjects(list: readonly ClaudeProjectData[], query: string
     return search(list, query, home);
 }
 
-// The search's second section: project folders found on disk near the known ones, for a folder Claude Code never ran
-// in. Only once the person types, so the list they open to stays the Claude Code one, and never a folder that list or
-// the registry already has.
+// how many of the newest folders on disk the picker shows before the person types
+export const NEW_ON_DISK = 5;
+
+// The picker's second section: project folders found on disk near the known ones, for a folder Claude Code never ran
+// in, never one that list or the registry already has. Before the person types it is the newest few (a repo made
+// yesterday sits on top), once they type every folder that matches.
 export function onDiskProjects(
     found: readonly ProjectFolderData[],
     claude: readonly { path: string }[],
@@ -62,15 +65,12 @@ export function onDiskProjects(
     query: string,
     home = ""
 ): ProjectFolderData[] {
-    if (query.trim() === "") {
-        return [];
-    }
     const taken = new Set([...claude, ...registered].map((r) => projectPathKey(r.path)));
-    return search(
-        found.filter((f) => !taken.has(projectPathKey(f.path))),
-        query,
-        home
-    );
+    const free = found.filter((f) => !taken.has(projectPathKey(f.path)));
+    if (query.trim() === "") {
+        return free.slice(0, NEW_ON_DISK);
+    }
+    return search(free, query, home);
 }
 
 // Registering a name that already exists moves that project to the new path (CreateProjectCommand treats it

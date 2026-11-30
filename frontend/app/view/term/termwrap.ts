@@ -137,6 +137,17 @@ export function redrawTerminal(blockId: string): boolean {
     return true;
 }
 
+// What each mounted terminal holds, for the launch census (launchcensus.ts): its size, the lines in its buffer
+// (scrollback included) and how it draws.
+export function mountedTerminals(): { blockId: string; cols: number; lines: number; renderer: "webgl" | "dom" }[] {
+    return [...liveTermWraps.entries()].map(([blockId, wrap]) => ({
+        blockId,
+        cols: wrap.terminal.cols,
+        lines: wrap.terminal.buffer.normal.length,
+        renderer: wrap.getTermRenderer(),
+    }));
+}
+
 // The block whose mounted terminal holds the keyboard focus, so a key pressed in a terminal (the panel's, beside the
 // agent's) acts on that one. Undefined when focus is outside every terminal.
 export function focusedTerminalBlockId(): string | undefined {
