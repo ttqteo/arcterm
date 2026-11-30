@@ -55,7 +55,7 @@ import {
     type SlotPicks,
 } from "./protomodel";
 import { setSlotPick, slotPicksAtom } from "./protostore";
-import { SlotChips } from "./slotchips";
+import { labelStop, SlotChips } from "./slotchips";
 import { SWAP_BAR, SWAP_BTN, SWAP_LABEL, SWAP_PRIMARY_BTN, SwapTabs } from "./swapbar";
 
 // room above a board's frame for its label; the scroll pane's top padding
@@ -468,6 +468,12 @@ export function BoardFrameView({
     const latestPicks = useRef(picks);
     latestPicks.current = picks;
     const postPicks = (map: SlotPicks) => iframeRef.current?.contentWindow?.postMessage(slotPickMessage(map), "*");
+    // the slot whose chip the pointer or the keyboard is on, outlined inside the frame wherever its chip is drawn
+    const [hotSlot, setHotSlot] = useState<string | null>(null);
+    const chipReport = !tile && src != null && report != null && report.slots.length > 0 ? report : null;
+    const labelRight = frame.width - COPY_ROOM;
+    const chipStop = labelStop(chipReport, scale, labelRight);
+    const pickSlot = (id: string, letter: string) => src != null && setSlotPick(boardPicksKey(src), id, letter);
     useEffect(() => () => window.clearTimeout(settleTimer.current), []);
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
@@ -522,7 +528,7 @@ export function BoardFrameView({
                 style={{
                     left: frame.left,
                     top: frame.top - LABEL_OFFSET,
-                    maxWidth: src != null ? Math.max(0, frame.width - COPY_ROOM) : frame.width,
+                    maxWidth: src != null ? Math.max(0, Math.min(labelRight, chipStop ?? labelRight)) : frame.width,
                 }}
             >
                 <span className="flex-none font-semibold">{label}</span>
@@ -577,14 +583,32 @@ export function BoardFrameView({
                 {children}
                 {/* after the children, and above them (z-20): a chip stays clickable under the mark layer and the close
                     cover, and a press on one starts no mark */}
-                {!tile && src != null && report != null && report.slots.length > 0 ? (
+                {chipReport != null ? (
                     <SlotChips
-                        report={report}
+                        report={chipReport}
                         scale={scale}
-                        onPick={(id, letter) => setSlotPick(boardPicksKey(src), id, letter)}
+                        labelRight={labelRight}
+                        layer="frame"
+                        hot={hotSlot}
+                        onHot={setHotSlot}
+                        onPick={pickSlot}
                     />
                 ) : null}
             </div>
+            {/* a slot at the page's top has its chip in the label row, outside the frame: inside it covered the slot's
+                top-right corner, where a pane keeps its actions */}
+            {chipReport != null ? (
+                <SlotChips
+                    report={chipReport}
+                    scale={scale}
+                    labelRight={labelRight}
+                    layer="label"
+                    origin={{ left: frame.left, top: frame.top }}
+                    hot={hotSlot}
+                    onHot={setHotSlot}
+                    onPick={pickSlot}
+                />
+            ) : null}
         </>
     );
 }

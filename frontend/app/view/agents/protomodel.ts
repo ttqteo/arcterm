@@ -106,6 +106,39 @@ export function steppedLetter(slot: Pick<ProtoSlot, "letters" | "picked">, delta
     return slot.letters[at + delta] ?? null;
 }
 
+// A slot's chip, in its frame's px: its bottom this far over the slot's top, its right edge this far in from the slot's
+export const CHIP_GAP = 4;
+export const CHIP_INSET = 12;
+// the chip's height (a 1px border, 2px padding, a 12px letter at 1.4 with 2px padding), to tell whether it fits above
+export const CHIP_H = 27;
+// the least room left over the chip above a slot, inside the frame
+const CHIP_MIN_TOP = 2;
+// the chip's width past its letters: border and padding (6), two steps (19 each), a 2px gap after each child but the last
+const CHIP_FRAME_W = 6 + 2 * 19 + 2;
+// a letter's button and the gap after it
+const CHIP_LETTER_W = 26 + 2;
+
+export type ChipSpot = { place: "above"; right: number; bottom: number } | { place: "label"; right: number };
+
+// Where a slot's chip goes in its frame. Above the slot when the chip fits there inside the frame; else (a slot at the
+// page's top) in the label row over the frame, where it hides none of the board: drawn inside the frame it sat on the
+// slot's top-right corner, where a pane keeps its actions. In the label row its right edge is no further right than
+// `labelRight`, the room the Copy button keeps.
+export function chipSpot(rect: ProtoSlot["rect"], scale: number, labelRight: number): ChipSpot {
+    const right = Math.round((rect.x + rect.w) * scale) - CHIP_INSET;
+    const bottom = Math.round(rect.y * scale) - CHIP_GAP;
+    if (bottom >= CHIP_H + CHIP_MIN_TOP) {
+        return { place: "above", right, bottom };
+    }
+    return { place: "label", right: Math.min(right, labelRight) };
+}
+
+// Where a label-row chip starts, from its right edge and its letter count, so the board's label stops short of it. An
+// estimate a little wide of the drawn chip: the label it cuts only truncates a few px early
+export function chipLeft(right: number, letters: number): number {
+    return right - CHIP_FRAME_W - letters * CHIP_LETTER_W;
+}
+
 // True when a stored pick that a reported slot could show is not what that slot shows (the board reloaded and lost
 // it), so the frame sends the picks again. A pick the slot lacks is not one: the board keeps its default for it
 export function picksToResend(report: ProtoReport | null, picks: SlotPicks): boolean {
