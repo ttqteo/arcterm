@@ -25,8 +25,19 @@ export function diffStatsFromChanges(changes: GitChanges): DiffStats {
 
 // debounce after transcript activity — git runs while an agent works, idles when quiet
 const DEBOUNCE_MS = 4000;
+// and no sooner than this after the card's last read: an agent that edits as it works changes what the backend builds
+// its diff from at each edit, and one build took 5 to 13 s of git processes on a 40-file session (2026-12-01), asked
+// for about every 10 s. The count on a working agent's card can be this far behind; the read after its last activity
+// still comes.
+const MIN_GAP_MS = 30_000;
+
+/** Pure: how long a refresh asked for at `now` waits, given when the card's last read started. */
+export function cardGitDelay(now: number, lastReadAt: number | undefined): number {
+    return Math.max(DEBOUNCE_MS, lastReadAt == null ? 0 : lastReadAt + MIN_GAP_MS - now);
+}
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const lastReadAt = new Map<string, number>();
 // monotonically-increasing load token per id: a newer load supersedes an in-flight older one
 const loadSeq = new Map<string, number>();
 
@@ -55,6 +66,7 @@ export async function refreshCardGit(
 ): Promise<void> {
     const seq = (loadSeq.get(id) ?? 0) + 1;
     loadSeq.set(id, seq);
+    lastReadAt.set(id, Date.now());
     const [cwd, startTs] = await Promise.all([resolveCwd(transcriptPath, blockId), ensureSessionStart(transcriptPath)]);
     if (loadSeq.get(id) !== seq) {
         return;
@@ -103,10 +115,13 @@ export function scheduleCardGit(
     }
     timers.set(
         id,
-        setTimeout(() => {
-            timers.delete(id);
-            void refreshCardGit(id, transcriptPath, blockId, runtime);
-        }, DEBOUNCE_MS)
+        setTimeout(
+            () => {
+                timers.delete(id);
+                void refreshCardGit(id, transcriptPath, blockId, runtime);
+            },
+            cardGitDelay(Date.now(), lastReadAt.get(id))
+        )
     );
 }
 
@@ -119,5 +134,6 @@ export function dropCardGit(id: string): void {
         timers.delete(id);
     }
     loadSeq.set(id, (loadSeq.get(id) ?? 0) + 1);
+    lastReadAt.delete(id);
     setStats(id, null);
 }
