@@ -164,7 +164,10 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
     const loadingMore = useAtomValue(sessionsLoadingMoreAtom);
     const onSurface = useAtomValue(model.surfaceAtom) === "library";
     const roster = useAtomValue(model.agentsAtom);
-    const now = useAtomValue(model.nowAtom);
+    // the coarse clock (15 s), not the one that ticks each second: every age and elapsed time here is worded to the
+    // minute, and on the second's clock the whole list (each card a layout-animated motion element) rendered again
+    // every second for as long as Library was open
+    const now = useAtomValue(model.structuralNowAtom);
     const [sel, setSel] = useAtom(model.sessionsSelAtom);
     const [member, setMember] = useAtom(model.sessionsMemberAtom);
     const [filter, setFilter] = useAtom(model.sessionsStatusFilterAtom);

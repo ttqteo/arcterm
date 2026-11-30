@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **Idle cost: the hologram's frame pacing, hidden status dots, Library's clock** (`hologramview.tsx`,
+  `pulsedriver.tsx`, `conversationhistory.tsx`). Measured only in headless Chrome on a fixture roster, never in the
+  Tauri app. With the hologram form on: Jarvis still sways and breathes smoothly while calm, speeds up while an agent
+  works or asks, and is drawn at once when the window comes back from minimised (it may hold its last frame for up to
+  0.1 s). Go to Agent from another surface: every working and asking dot is pulsing again within a moment, none stuck
+  dim. In Library → Conversations, a session that just ended reads "just now" and then its minutes, at most 15 s late.
 - [ ] (arcterm) **Board model mode: the Model frame toggle's press** (`boardstrip.tsx` ModelFrameToggle). The scenario
   reads the end state (`board-model-frame` step 1), not the motion. Open a board with two drawings: Model frame sits
   beside Export in View as well as Edit, and presses on the drawing in view: it turns to the selected ground at once
