@@ -24,6 +24,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) `@` + a lead's tab id finds its run (`refmention.ts` treeRefs/refMatches, branch `fix/ref-lead-tabid`).
+  Right-click an orchestrator lead row → Copy id, then in another agent's Chat type `@` and paste: the picker lists that
+  run (◆, its title), and Enter writes `run:<run id>` as a run badge.
 - [ ] (arcterm) Skip judge with a real pair (`feat(pair)` f5bd86297; the folds and the switch itself pass the
   `chat-judge-reply` and `chat-pair-relay` scenarios on fixtures, which send nothing). Pair an agent, turn on ⚖ Skip
   judge beside Send and send a message: the switch turns off, the agent's reply is not relayed to the judge, the pair
