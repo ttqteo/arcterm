@@ -15,7 +15,7 @@ import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { copyBoardShot, tauriCopyShotIO } from "./canvascopy";
@@ -47,11 +47,12 @@ import { maybeCaptureThumb, tauriThumbIO, THUMB_SETTLE_MS } from "./canvasthumb"
 import { openLauncher } from "./launcherstore";
 import {
     boardPicksKey,
+    chipKey,
     markContext,
     picksToResend,
+    protoKey,
     protoReadout,
     protoReport,
-    slotKeyStep,
     slotPickMessage,
     type ProtoReport,
     type SlotPicks,
@@ -470,35 +471,69 @@ export function BoardFrameView({
     const latestPicks = useRef(picks);
     latestPicks.current = picks;
     const postPicks = (map: SlotPicks) => iframeRef.current?.contentWindow?.postMessage(slotPickMessage(map), "*");
-    // the slot whose chip the pointer or the keyboard is on, outlined inside the frame wherever its chip is drawn
+    // the slot whose chip the pointer or the keyboard is on, outlined dashed inside the frame wherever its chip is drawn
     const [hotSlot, setHotSlot] = useState<string | null>(null);
+    // the slot the keys drive, outlined solid and its chip ringed: Tab (or Shift+Tab) moves it from slot to slot, a click
+    // on a chip makes that slot it, and Escape or a press outside the board and its chips ends it (protomodel.ts chipKey)
+    const [activeSlot, setActiveSlot] = useState<string | null>(null);
     const chipReport = !tile && src != null && report != null && report.slots.length > 0 ? report : null;
+    const active = chipReport?.slots.some((s) => s.id === activeSlot) ? activeSlot : null;
+    const chipsId = useId();
     const labelRight = frame.width - COPY_ROOM;
     const chipStop = labelStop(chipReport, scale, labelRight);
     const pickSlot = (id: string, letter: string) => src != null && setSlotPick(boardPicksKey(src), id, letter);
-    const latestChips = useRef({ report: chipReport, pick: pickSlot });
-    latestChips.current = { report: chipReport, pick: pickSlot };
-    // ← and → step the variant of the slot whose chip the pointer or the keyboard is on, ahead of the boards the canvas
-    // and the board modal step with them; off the chip they step boards again. A key pressed in a field is the field's
-    const chipHot = hotSlot != null && chipReport != null;
+    const pickOnChip = (id: string, letter: string) => {
+        setActiveSlot(id);
+        pickSlot(id, letter);
+    };
+    const latestChips = useRef({ report: chipReport, active, hot: hotSlot, pick: pickSlot });
+    latestChips.current = { report: chipReport, active, hot: hotSlot, pick: pickSlot };
+    // a key for the chips, from arcterm's window or from inside the board; true when the chips took it
+    const runChipKey = (key: string, shift: boolean, fromBoard: boolean): boolean => {
+        const c = latestChips.current;
+        const step = chipKey(c.report, c.active, c.hot, key, shift, fromBoard);
+        if (step == null) {
+            return false;
+        }
+        setActiveSlot(step.active);
+        if (step.pick != null) {
+            c.pick(step.pick.slotId, step.pick.letter);
+        }
+        return true;
+    };
+    const latestRunChipKey = useRef(runChipKey);
+    latestRunChipKey.current = runChipKey;
+    // While a slot is active or the pointer is on a chip, Tab, ← → and Escape are the chips', ahead of the boards the
+    // canvas and the board modal step with ← →; with neither the keys are the surface's again. A key pressed in a field
+    // is the field's. Keys pressed inside the board come by message (below), as the frame keeps them from this window
+    const chipsHaveKeys = chipReport != null && (hotSlot != null || active != null);
     useEffect(() => {
-        if (!chipHot) {
+        if (!chipsHaveKeys) {
             return;
         }
         return claimKeys((e) => {
-            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isEditableTarget(document.activeElement)) {
+            if (e.altKey || e.ctrlKey || e.metaKey || isEditableTarget(document.activeElement)) {
                 return false;
             }
-            const step = slotKeyStep(latestChips.current.report, hotSlot, e.key);
-            if (step == null) {
-                return false;
-            }
-            if (step !== "hold") {
-                latestChips.current.pick(step.slotId, step.letter);
-            }
-            return true;
+            return latestRunChipKey.current(e.key, e.shiftKey, false);
         });
-    }, [chipHot, hotSlot]);
+    }, [chipsHaveKeys]);
+    // a press anywhere but the board and its chips ends the active slot. A press inside the board reaches the board's
+    // own page, not this window, so it keeps it
+    useEffect(() => {
+        if (active == null) {
+            return;
+        }
+        const onDown = (e: PointerEvent) => {
+            const t = e.target as Element | null;
+            if (frameRef.current?.contains(t) || t?.closest?.(`[data-slot-owner="${chipsId}"]`) != null) {
+                return;
+            }
+            setActiveSlot(null);
+        };
+        window.addEventListener("pointerdown", onDown, true);
+        return () => window.removeEventListener("pointerdown", onDown, true);
+    }, [active, chipsId]);
     useEffect(() => () => window.clearTimeout(settleTimer.current), []);
     useEffect(() => {
         const onMessage = (e: MessageEvent) => {
@@ -514,6 +549,10 @@ export function BoardFrameView({
             if (r != null) {
                 setProto({ key: latestPageKey.current, report: r });
                 latestProto.current?.(r);
+            }
+            const k = protoKey(e.data);
+            if (k != null) {
+                latestRunChipKey.current(k.key, k.shift, true);
             }
         };
         window.addEventListener("message", onMessage);
@@ -614,9 +653,11 @@ export function BoardFrameView({
                         scale={scale}
                         labelRight={labelRight}
                         layer="frame"
+                        owner={chipsId}
                         hot={hotSlot}
+                        active={active}
                         onHot={setHotSlot}
-                        onPick={pickSlot}
+                        onPick={pickOnChip}
                     />
                 ) : null}
             </div>
@@ -629,9 +670,11 @@ export function BoardFrameView({
                     labelRight={labelRight}
                     layer="label"
                     origin={{ left: frame.left, top: frame.top }}
+                    owner={chipsId}
                     hot={hotSlot}
+                    active={active}
                     onHot={setHotSlot}
-                    onPick={pickSlot}
+                    onPick={pickOnChip}
                 />
             ) : null}
         </>

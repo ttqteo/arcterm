@@ -222,7 +222,7 @@ func TestBoardScriptCannotEndItsOwnTag(t *testing.T) {
 const boardScriptHarness = `
 const vm = require("vm");
 const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const posted = [], rafQueue = [], roQueue = [], headKids = [], moCalls = [], handlers = {};
+const posted = [], rafQueue = [], roQueue = [], headKids = [], moCalls = [], handlers = {}, keys = [];
 let moCb = null, current = -1;
 
 function fakeEl(attrs, kids, box, rect) {
@@ -248,6 +248,7 @@ const slots = (input.slots || []).map(function (s) {
 const parent = { postMessage: function (m) { posted.push({ step: current, msg: JSON.parse(JSON.stringify(m)) }); } };
 const document = {
   documentElement: { scrollHeight: input.height || 0 },
+  activeElement: null,
   body: { scrollHeight: 0 },
   head: { appendChild: function (n) { headKids.push(n); } },
   createElement: function (tag) {
@@ -303,6 +304,18 @@ const css = [styleText()];
   if (step.msg) {
     (handlers.message || []).forEach(function (f) { f({ source: step.from === "other" ? {} : parent, data: step.msg }); });
   }
+  if (step.key) {
+    const k = step.key, target = { tagName: k.tag || "DIV", isContentEditable: !!k.editable };
+    document.activeElement = target;
+    const e = {
+      key: k.key, shiftKey: !!k.shift, altKey: !!k.alt, ctrlKey: !!k.ctrl, metaKey: !!k.meta, target: target,
+      prevented: false, stopped: false,
+      preventDefault: function () { this.prevented = true; },
+      stopPropagation: function () { this.stopped = true; },
+    };
+    (handlers.keydown || []).forEach(function (f) { f(e); });
+    keys.push({ step: i, prevented: e.prevented, stopped: e.stopped });
+  }
   flush();
   css.push(styleText());
 });
@@ -312,6 +325,7 @@ process.stdout.write(JSON.stringify({
   styles: headKids.filter(function (k) { return k.tag === "style"; }).length,
   headKids: headKids.length,
   mo: moCalls,
+  keys: keys,
 }));
 `
 
@@ -339,6 +353,15 @@ type bsStep struct {
 	Msg   map[string]any  `json:"msg,omitempty"`
 	From  string          `json:"from,omitempty"`  // "other" posts from a window that is not the parent
 	Boxes map[string]bool `json:"boxes,omitempty"` // slot index -> whether it has a box, before the message
+	Key   *bsKey          `json:"key,omitempty"`   // a keydown in the page, after the message
+}
+
+type bsKey struct {
+	Key      string `json:"key"`
+	Shift    bool   `json:"shift,omitempty"`
+	Ctrl     bool   `json:"ctrl,omitempty"`
+	Tag      string `json:"tag,omitempty"`      // the focused element's tag, DIV when empty
+	Editable bool   `json:"editable,omitempty"` // contenteditable
 }
 
 type bsIn struct {
@@ -363,10 +386,17 @@ type bsOut struct {
 		Target string          `json:"target"`
 		Opts   map[string]bool `json:"opts"`
 	} `json:"mo"`
+	Keys []struct {
+		Step      int  `json:"step"`
+		Prevented bool `json:"prevented"`
+		Stopped   bool `json:"stopped"`
+	} `json:"keys"`
 }
 
 type bsReported struct {
 	Type   string  `json:"type"`
+	Key    string  `json:"key"`
+	Shift  bool    `json:"shift"`
 	Screen *string `json:"screen"`
 	Slots  []struct {
 		ID      string   `json:"id"`
@@ -523,6 +553,54 @@ func TestBoardScriptShowsTheFirstVariantBeforeAnyPick(t *testing.T) {
 	}
 	if out.Styles != 1 {
 		t.Errorf("%d <style> elements in head, want 1", out.Styles)
+	}
+}
+
+// Tab, Shift+Tab, ← and → pressed in a board with a slot go to arcterm, which keeps the slot the keys drive: once a click
+// put the focus in the board's frame, arcterm's window gets no key of its own
+func TestBoardScriptSendsTheSlotKeysToArcterm(t *testing.T) {
+	out := runBoardScript(t, bsIn{
+		Slots: []bsSlot{{ID: "list", Variants: []string{"A", "B"}, Box: true}},
+		Steps: []bsStep{
+			{Key: &bsKey{Key: "ArrowRight"}},
+			{Key: &bsKey{Key: "Tab", Shift: true}},
+			{Key: &bsKey{Key: "ArrowLeft"}},
+		},
+	})
+	want := []struct {
+		key   string
+		shift bool
+	}{{"ArrowRight", false}, {"Tab", true}, {"ArrowLeft", false}}
+	for i, w := range want {
+		got := out.posted(t, i, "arc-canvas-key")
+		if len(got) != 1 || got[0].Key != w.key || got[0].Shift != w.shift {
+			t.Errorf("step %d: posted %+v, want one key %s shift=%v", i, got, w.key, w.shift)
+		}
+		if len(out.Keys) <= i || !out.Keys[i].Prevented || !out.Keys[i].Stopped {
+			t.Errorf("step %d: the page still had the key (%+v): it would scroll or move its own focus", i, out.Keys)
+		}
+	}
+}
+
+func TestBoardScriptLeavesOtherKeysToThePage(t *testing.T) {
+	slots := []bsSlot{{ID: "list", Variants: []string{"A", "B"}, Box: true}}
+	cases := map[string]bsIn{
+		"in an input":              {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "ArrowRight", Tag: "INPUT"}}}},
+		"in a textarea":            {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "Tab", Tag: "textarea"}}}},
+		"in a contenteditable":     {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "ArrowLeft", Editable: true}}}},
+		"with Ctrl":                {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "ArrowRight", Ctrl: true}}}},
+		"Shift with an arrow":      {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "ArrowRight", Shift: true}}}},
+		"another key":              {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "ArrowDown"}}}},
+		"on a board with no slots": {Steps: []bsStep{{Key: &bsKey{Key: "Tab"}}}},
+	}
+	for name, in := range cases {
+		out := runBoardScript(t, in)
+		if got := out.posted(t, 0, "arc-canvas-key"); len(got) != 0 {
+			t.Errorf("%s: posted %+v, want no key", name, got)
+		}
+		if len(out.Keys) != 1 || out.Keys[0].Prevented || out.Keys[0].Stopped {
+			t.Errorf("%s: the key was taken from the page (%+v)", name, out.Keys)
+		}
 	}
 }
 
