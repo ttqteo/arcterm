@@ -217,6 +217,58 @@ function plainText(text) {
   return parseAnsiLines(text.split("\n")).map((runs) => runs.map((r) => r.text).join("")).join("\n");
 }
 
+// frontend/app/view/agents/webresult.ts
+var QUERY_LINE = /^Web search results for query:/;
+var LINKS_LINE = /^Links:\s*(\[.*\])\s*$/;
+var REMINDER_LINE = /^REMINDER:/;
+function linkHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+function linksOf(json) {
+  let raw;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.flatMap(
+    (l) => typeof l?.url === "string" && l.url.trim() !== "" ? [{ url: l.url, title: typeof l.title === "string" && l.title.trim() !== "" ? l.title : linkHost(l.url) }] : []
+  );
+}
+function parseWebSearch(body) {
+  const links = [];
+  const rest = [];
+  for (const line of body.split("\n")) {
+    const m = LINKS_LINE.exec(line.trim());
+    if (m != null) {
+      for (const l of linksOf(m[1])) {
+        if (!links.some((k) => k.url === l.url)) {
+          links.push(l);
+        }
+      }
+      continue;
+    }
+    if (QUERY_LINE.test(line) || REMINDER_LINE.test(line)) {
+      continue;
+    }
+    rest.push(line);
+  }
+  return { links, text: tidy(rest.join("\n")) };
+}
+function parseWebFetch(body) {
+  return { links: [], text: tidy(body) };
+}
+function tidy(text) {
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 // frontend/app/view/agents/transcriptprojection.ts
 var READ_MODAL_MAX_LINES = 400;
 function isNarration(rec, block) {
@@ -293,6 +345,12 @@ function targetFor(input) {
   }
   if (typeof input.skill === "string") {
     return input.skill;
+  }
+  if (typeof input.query === "string") {
+    return input.query;
+  }
+  if (typeof input.url === "string") {
+    return input.url;
   }
   if (typeof input.questions?.[0]?.question === "string") {
     return input.questions[0].question;
@@ -682,6 +740,14 @@ function projectTranscript(lines) {
           const { snippet, truncated } = sliceRead(body, READ_MODAL_MAX_LINES);
           action.detail = { kind: "read", snippet, truncated };
           action.summary = `${body.split("\n").length} lines`;
+        } else if ((tool === "WebSearch" || tool === "WebFetch") && body && block.is_error !== true) {
+          const web = tool === "WebSearch" ? parseWebSearch(body) : parseWebFetch(body);
+          if (web.links.length > 0 || web.text !== "") {
+            action.detail = { kind: "web", ...web };
+          }
+          if (web.links.length > 0) {
+            action.summary = `${web.links.length} link${web.links.length === 1 ? "" : "s"}`;
+          }
         } else if (shell && body) {
           if (typeof rec.toolUseResult?.backgroundTaskId === "string") {
             action._bgId = block.tool_use_id;
