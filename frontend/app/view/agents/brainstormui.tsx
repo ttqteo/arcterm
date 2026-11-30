@@ -955,7 +955,9 @@ function ApproachRow({
                 "flex flex-col border-edge-mid bg-surface has-[[data-brainstorm-approach]:enabled:hover]:border-edge-strong"
             )}
         >
-            <div className="flex items-center">
+            {/* under 400px the facts button goes under the text, in the text's column: beside it, its fixed slot left the
+                name and description a word or two a line */}
+            <div className="flex items-center @max-[400px]:grid @max-[400px]:grid-cols-[auto_minmax(0,1fr)]">
                 <TickBox i={i} picks={picks} ans={ans} compact />
                 <button
                     type="button"
@@ -979,7 +981,12 @@ function ApproachRow({
                 </button>
                 {/* one fixed-width slot on every row, facts or not, so the label swap and a row without facts
                     never change the description's measure */}
-                <div className={cn(FACTS_SLOT, "flex-none")}>
+                <div
+                    className={cn(
+                        FACTS_SLOT,
+                        "flex-none @max-[400px]:col-start-2 @max-[400px]:empty:hidden @max-[400px]:mb-[9px] @max-[400px]:ml-[50px] @max-[400px]:mt-[-3px] @max-[400px]:w-fit"
+                    )}
+                >
                     {n > 0 ? (
                         <button
                             type="button"
@@ -1070,8 +1077,8 @@ export function JudgingMain({
                     {f.working}
                 </div>
                 <div className="flex flex-col gap-[8px]">
-                    <div className="flex items-center gap-[8px]">
-                        <div className="flex min-w-0 flex-col gap-[2px]">
+                    <div className="flex flex-wrap items-center gap-x-[8px] gap-y-[8px]">
+                        <div className="flex min-w-0 flex-1 basis-[240px] flex-col gap-[2px]">
                             <h2 data-brainstorm-judge-list className={SECTION_HEAD}>
                                 Answer now, or wait for the judge
                             </h2>
