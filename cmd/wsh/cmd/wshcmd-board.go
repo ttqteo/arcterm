@@ -34,6 +34,10 @@ what you pass short.
                   --context. Use it for a briefing of several lines or with quotes from PowerShell, which splits such an
                   argument to a native command.
   --ask           the one line the drawer answers on the board ("add the retry path"). Alone, once the board exists.
+  --model         makes this request's drawing the board's model frame, when the board has none: one frame that holds a
+                  whole model (a system, an architecture, a method), assembled turn by turn. Pass it on the first request
+                  of such a board; later requests assemble into the model frame without naming it, and a drawing on a
+                  model board has no size cap. With a model frame already there, --model changes nothing.
 
 A request is a new drawing, unless it asks to fix, change or delete a drawing already on the board: say which one by its
 title ("in Part 1, drop the two long arrows", "delete the drawing Part 2, fixed"), and the drawer edits or deletes that
@@ -65,7 +69,7 @@ var boardCmd = &cobra.Command{
 }
 
 var boardDrawCmd = &cobra.Command{
-	Use:   "draw --board <name> [--context \"<briefing>\" | --context-file <path>] [--ask \"<question>\"]",
+	Use:   "draw --board <name> [--context \"<briefing>\" | --context-file <path>] [--ask \"<question>\"] [--model]",
 	Short: "ask the drawer of the named board in your project to draw; --context briefs it and makes the board when none has that name",
 	Long:  boardDrawLong,
 	Args:  cobra.NoArgs,
@@ -103,6 +107,7 @@ func init() {
 	boardDrawCmd.Flags().String("context", "", "the briefing: what the person asked, the facts and the files involved; needed when the board is new")
 	boardDrawCmd.Flags().String("context-file", "", `the briefing read from this file ("-" for stdin), in place of --context`)
 	boardDrawCmd.Flags().String("ask", "", "the one line the drawer answers on the board; alone, once the board exists")
+	boardDrawCmd.Flags().Bool("model", false, "make this request's drawing the board's model frame, when the board has none; later requests assemble into it")
 	boardDrawCmd.MarkFlagRequired("board")
 	boardCmd.AddCommand(boardDrawCmd)
 	rootCmd.AddCommand(boardCmd)
@@ -112,6 +117,7 @@ func boardDrawRun(cmd *cobra.Command, args []string) error {
 	board, _ := cmd.Flags().GetString("board")
 	brief, _ := cmd.Flags().GetString("context")
 	ask, _ := cmd.Flags().GetString("ask")
+	model, _ := cmd.Flags().GetBool("model")
 	oref, err := resolveBlockArg()
 	if err != nil {
 		return err
@@ -128,7 +134,7 @@ func boardDrawRun(cmd *cobra.Command, args []string) error {
 	send := func(data wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error) {
 		return wshclient.BoardAgentDrawCommand(RpcClient, data, &wshrpc.RpcOpts{Timeout: boardDrawTimeoutMs})
 	}
-	line, rtn, failed, err := boardDrawStart(oref.OID, board, brief, ask, send)
+	line, rtn, failed, err := boardDrawStart(oref.OID, board, brief, ask, model, send)
 	if err != nil {
 		return err
 	}
@@ -217,8 +223,8 @@ func checkBoardDrawText(brief, ask string) error {
 
 // boardDrawStart sends the request to the board's drawer and returns the line to print and whether it is a failure
 // (exit 1). An error is the request not reaching an answer: bad input, or an rpc error such as "boards are for Claude
-// agents".
-func boardDrawStart(blockId, board, brief, ask string, send func(wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error)) (line string, rtn *wshrpc.BoardAgentDrawRtnData, failed bool, err error) {
+// agents". model is --model.
+func boardDrawStart(blockId, board, brief, ask string, model bool, send func(wshrpc.CommandBoardAgentDrawData) (*wshrpc.BoardAgentDrawRtnData, error)) (line string, rtn *wshrpc.BoardAgentDrawRtnData, failed bool, err error) {
 	board = strings.TrimSpace(board)
 	if board == "" {
 		return "", nil, false, errors.New("pass the board's name with --board")
@@ -226,7 +232,7 @@ func boardDrawStart(blockId, board, brief, ask string, send func(wshrpc.CommandB
 	if err := checkBoardDrawText(brief, ask); err != nil {
 		return "", nil, false, err
 	}
-	rtn, err = send(wshrpc.CommandBoardAgentDrawData{BlockId: blockId, Board: board, Context: strings.TrimSpace(brief), Ask: strings.TrimSpace(ask)})
+	rtn, err = send(wshrpc.CommandBoardAgentDrawData{BlockId: blockId, Board: board, Context: strings.TrimSpace(brief), Ask: strings.TrimSpace(ask), Model: model})
 	if err != nil {
 		return "", nil, false, err
 	}

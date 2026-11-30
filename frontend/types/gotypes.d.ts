@@ -379,6 +379,7 @@ declare global {
         move?: string;
         title?: string;
         drawingid?: string;
+        model?: boolean;
         ts: number;
     };
 
@@ -440,6 +441,7 @@ declare global {
         contexttokens?: number;
         agent?: BoardAgent;
         turns: BoardTurn[];
+        undo?: BoardUndo;
     };
 
     // wshrpc.BoardTurn
@@ -463,6 +465,14 @@ declare global {
         reason?: string;
         from?: string;
         forward?: BoardForward;
+        model?: boolean;
+        undonets?: number;
+    };
+
+    // wshrpc.BoardUndo
+    type BoardUndo = {
+        turnid: string;
+        data: string;
     };
 
     // wshrpc.BoardUpdateData
@@ -1052,6 +1062,7 @@ declare global {
         board: string;
         ask?: string;
         context?: string;
+        model?: boolean;
     };
 
     // wshrpc.CommandBoardAnswerAckData
@@ -1062,6 +1073,7 @@ declare global {
         turnid: string;
         shapeids?: string[];
         error?: string;
+        undo?: string;
     };
 
     // wshrpc.CommandBoardAskData

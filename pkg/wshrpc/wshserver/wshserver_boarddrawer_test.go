@@ -113,6 +113,39 @@ func TestBoardAgentDrawCreatesAndTiesTheBoard(t *testing.T) {
 	}
 }
 
+// --model is data on the request turn, so Retry keeps it; the answer's own Model mark is the drawer's to set, not this wire's
+func TestBoardAgentDrawModelFlagReachesTheTurn(t *testing.T) {
+	w := newBoardWorld(t)
+	out := make(chan drawResult, 1)
+	go func() {
+		rtn, err := w.ws.BoardAgentDrawCommand(w.ctx, wshrpc.CommandBoardAgentDrawData{
+			BlockId: w.block, Board: "Auth flow", Context: "how login works", Ask: "draw the login", Model: true,
+		})
+		out <- drawResult{rtn, err}
+	}()
+	taken := w.land("")
+	r := w.drawDone(out)
+	if r.err != nil || r.rtn.State != "answered" {
+		t.Fatalf("a --model request: %+v %v", r.rtn, r.err)
+	}
+	if taken.Model {
+		t.Errorf("the answer must not carry the model mark yet: %+v", taken)
+	}
+	if turn := w.talk(r.rtn.BoardId).Turns[0]; turn.Kind != boarddrawer.KindRequest || !turn.Model {
+		t.Errorf("the request turn lost --model: %+v", turn)
+	}
+
+	// a request without the flag is an ordinary one
+	res := w.draw(w.block, "Auth flow", "", "add the logout")
+	w.land("")
+	if r = w.drawDone(res); r.err != nil {
+		t.Fatal(r.err)
+	}
+	if turns := w.talk(r.rtn.BoardId).Turns; len(turns) != 2 || turns[1].Model {
+		t.Errorf("an ordinary request is marked as a model one: %+v", turns)
+	}
+}
+
 func TestBoardAgentDrawNewBoardNeedsContext(t *testing.T) {
 	w := newBoardWorld(t)
 	_, err := w.ws.BoardAgentDrawCommand(w.ctx, wshrpc.CommandBoardAgentDrawData{BlockId: w.block, Board: "Auth flow", Ask: "draw the login"})

@@ -60,6 +60,10 @@ func cloneTalk(t wshrpc.BoardTalk) wshrpc.BoardTalk {
 		a := *t.Agent
 		t.Agent = &a
 	}
+	if t.Undo != nil {
+		u := *t.Undo
+		t.Undo = &u
+	}
 	return t
 }
 
@@ -157,7 +161,7 @@ func (f *fake) deps() Deps {
 func (f *fake) landsAnswers(d *Drawer, b Board) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ack = func(a wshrpc.BoardAnswer) { _ = d.Answered(b, a.TurnId, []string{"n1", "n2"}) }
+	f.ack = func(a wshrpc.BoardAnswer) { _ = d.Answered(b, a.TurnId, []string{"n1", "n2"}, "") }
 }
 
 func (f *fake) talk(boardId string) wshrpc.BoardTalk {
@@ -232,7 +236,7 @@ func settled(t *testing.T, f *fake, d *Drawer) wshrpc.BoardTalk {
 func land(t *testing.T, f *fake, d *Drawer, b Board, turnId string, shapeIds ...string) {
 	t.Helper()
 	waitFor(t, "the answer of "+turnId+" to be published", func() bool { return f.hasPublished(UpdateAnswer, turnId) })
-	if err := d.Answered(b, turnId, shapeIds); err != nil {
+	if err := d.Answered(b, turnId, shapeIds, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -678,7 +682,7 @@ func TestBusyRefusesAsk(t *testing.T) {
 	if _, err := d.Ask(board, asks("third")); err == nil || err.Error() != BusyReason {
 		t.Errorf("ask while the answer is landing: want %q, got %v", BusyReason, err)
 	}
-	if err := d.Answered(board, first.ID, []string{"n1"}); err != nil {
+	if err := d.Answered(board, first.ID, []string{"n1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	settled(t, f, d)
@@ -716,7 +720,7 @@ func TestRequestQueuesBehindTurn(t *testing.T) {
 	if got := f.talk("b1").Turns[1].State; got != StateWaiting {
 		t.Errorf("the request stays waiting while the first answer is landing, got %q", got)
 	}
-	if err := d.Answered(board, first.ID, []string{"n1"}); err != nil {
+	if err := d.Answered(board, first.ID, []string{"n1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	land(t, f, d, board, queued.ID, "n2")
@@ -1214,7 +1218,7 @@ func TestAnsweredLandsTheTurn(t *testing.T) {
 	if got := f.talk("b1").Turns[0]; got.State != StateAnswering || got.Title != "wavesrv, opened up" || got.Added != 2 || got.Changed != 0 {
 		t.Errorf("a delivered turn stays answering, with its counts, until it lands: %+v", got)
 	}
-	if err := d.Answered(board, turn.ID, []string{"n1", "n2", "box"}); err != nil {
+	if err := d.Answered(board, turn.ID, []string{"n1", "n2", "box"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	got := f.talk("b1").Turns[0]
@@ -1228,15 +1232,96 @@ func TestAnsweredLandsTheTurn(t *testing.T) {
 		t.Errorf("the landed turn must be published: %+v", f.published())
 	}
 	// an ack that arrives twice changes nothing
-	if err := d.Answered(board, turn.ID, []string{"other"}); err != nil {
+	if err := d.Answered(board, turn.ID, []string{"other"}, ""); err != nil {
 		t.Errorf("a repeated ack is harmless: %v", err)
 	}
 	if got := f.talk("b1").Turns[0]; !slices.Equal(got.ShapeIds, []string{"n1", "n2", "box"}) {
 		t.Errorf("a repeated ack must not rewrite the shapes: %v", got.ShapeIds)
 	}
-	if err := d.Answered(board, "nope", nil); err == nil {
+	if err := d.Answered(board, "nope", nil, ""); err == nil {
 		t.Errorf("an ack for an unknown turn must fail")
 	}
+}
+
+// the ack's undo is stored on the talk in the write that answers the turn; a later drawn turn's ack replaces it, one with
+// no undo drops it, and a repeated ack leaves it as it was
+func TestAnsweredStoresTheLatestTurnsUndo(t *testing.T) {
+	f := newFake(reply(drawAnswer))
+	d := New(f.deps())
+	ackWith := func(q, undo string) string {
+		t.Helper()
+		turn, err := d.Ask(board, asks(q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the answer", func() bool { return f.hasPublished(UpdateAnswer, turn.ID) })
+		if err := d.Answered(board, turn.ID, []string{"n1"}, undo); err != nil {
+			t.Fatal(err)
+		}
+		settled(t, f, d)
+		return turn.ID
+	}
+
+	first := ackWith("one", `{"added":["n1"]}`)
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != first || got.Data != `{"added":["n1"]}` {
+		t.Fatalf("the first ack's undo: %+v", got)
+	}
+	// a repeated ack changes nothing, the undo included
+	if err := d.Answered(board, first, []string{"n1"}, `{"added":["other"]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != first || got.Data != `{"added":["n1"]}` {
+		t.Errorf("a repeated ack rewrote the undo: %+v", got)
+	}
+
+	second := ackWith("two", `{"added":["n2"]}`)
+	if got := f.talk("b1").Undo; got == nil || got.TurnId != second || got.Data != `{"added":["n2"]}` {
+		t.Errorf("the latest drawn turn's undo must replace the one before: %+v", got)
+	}
+
+	ackWith("three", "")
+	if got := f.talk("b1").Undo; got != nil {
+		t.Errorf("an ack with no undo must clear the snapshot: %+v", got)
+	}
+}
+
+// --model rides on the turn: Ask stores it, and Retry (which rewrites the same turn) keeps it
+func TestAskKeepsTheModelFlag(t *testing.T) {
+	release := make(chan struct{})
+	f := newFake(gated(release, drawAnswer))
+	d := New(f.deps())
+	in := requests("Draw the store.", "briefing")
+	in.Model = true
+	turn, err := d.Ask(board, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !turn.Model {
+		t.Errorf("the turn Ask returns lost the model flag: %+v", turn)
+	}
+	if got := f.talk("b1").Turns[0]; !got.Model {
+		t.Errorf("the stored turn lost the model flag: %+v", got)
+	}
+	waitFor(t, "the run", func() bool { return len(f.callList()) == 1 })
+	if err := d.Stop(board); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, d)
+	if err := d.Retry(board, turn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.talk("b1").Turns[0]; !got.Model {
+		t.Errorf("Retry dropped the model flag: %+v", got)
+	}
+	f.landsAnswers(d, board) // before the run is let go, or its answer is delivered with nobody to ack it
+	close(release)
+	settled(t, f, d)
+
+	// an ordinary turn is not a model turn
+	if plain, err := d.Ask(board, asks("and the logout")); err != nil || plain.Model {
+		t.Errorf("an ordinary ask: %+v %v", plain, err)
+	}
+	settled(t, f, d)
 }
 
 func TestAnsweredRefusesATurnNotLanding(t *testing.T) {
@@ -1247,7 +1332,7 @@ func TestAnsweredRefusesATurnNotLanding(t *testing.T) {
 		t.Fatal(err)
 	}
 	settled(t, f, d)
-	if err := d.Answered(board, turn.ID, []string{"n1"}); err == nil {
+	if err := d.Answered(board, turn.ID, []string{"n1"}, ""); err == nil {
 		t.Errorf("a forwarded turn has no drawing to ack")
 	}
 	if got := f.talk("b1").Turns[0]; got.State != StateForwarded || got.ShapeIds != nil {
@@ -1368,14 +1453,14 @@ func TestRestartLateAckAnswers(t *testing.T) {
 	if talk, err := d.Talk(board); err != nil || talk.Turns[0].State != StateFailed || talk.Turns[0].Reason != RestartedReason {
 		t.Fatalf("the stale turn is failed first: %+v %v", talk.Turns, err)
 	}
-	if err := d.Answered(board, "t0", []string{"n1"}); err != nil {
+	if err := d.Answered(board, "t0", []string{"n1"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	got := f.talk("b1").Turns[0]
 	if got.State != StateAnswered || got.Reason != "" || got.Title != "wavesrv, opened up" || !slices.Equal(got.ShapeIds, []string{"n1"}) {
 		t.Errorf("a late ack of a landed drawing answers the turn: %+v", got)
 	}
-	if err := d.Answered(board, "t1", []string{"n1"}); err == nil {
+	if err := d.Answered(board, "t1", []string{"n1"}, ""); err == nil {
 		t.Errorf("a turn that failed for another reason did not land a drawing")
 	}
 }
@@ -1405,7 +1490,7 @@ func TestWaitReturnsAtEndStates(t *testing.T) {
 			t.Fatalf("wait returned before the drawing landed: %+v", got)
 		case <-time.After(30 * time.Millisecond):
 		}
-		if err := d.Answered(board, turn.ID, []string{"n1"}); err != nil {
+		if err := d.Answered(board, turn.ID, []string{"n1"}, ""); err != nil {
 			t.Fatal(err)
 		}
 		got := <-done

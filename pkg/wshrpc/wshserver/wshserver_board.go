@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ var _ wshrpc.BoardCommands = (*WshServer)(nil)
 
 const (
 	errAgentEnded       = "the agent ended, so you can't ask here"
+	errUndoLatestOnly   = "only the latest drawn turn can be undone"
 	boardAnsweringState = "answering" // BoardInfo.State while the drawer runs a turn on the board
 )
 
@@ -389,5 +391,38 @@ func (ws *WshServer) BoardAnswerAckCommand(ctx context.Context, data wshrpc.Comm
 	if data.Error != "" {
 		return boardDrawer.LandFailed(b, data.TurnId, data.Error)
 	}
-	return boardDrawer.Answered(b, data.TurnId, data.ShapeIds)
+	return boardDrawer.Answered(b, data.TurnId, data.ShapeIds, data.Undo)
+}
+
+// BoardUndoDoneCommand is the frontend's word that it took a drawn turn's drawing back off the board, from its undo
+// snapshot: the snapshot is dropped, the turn is stamped UndoneTs and published, so History and the Chat card stop
+// offering it. Only the turn the snapshot belongs to, the board's latest drawn one, can be undone.
+func (ws *WshServer) BoardUndoDoneCommand(ctx context.Context, data wshrpc.CommandBoardTurnData) error {
+	b, _, err := boardOf(data.Project, data.BoardId)
+	if err != nil {
+		return err
+	}
+	if data.TurnId == "" {
+		return errors.New("turnid is required")
+	}
+	var turn wshrpc.BoardTurn
+	now := time.Now().UnixMilli()
+	_, err = boardstore.UpdateTalk(boardstore.ProjectDir(b.Project), b.BoardId, func(talk *wshrpc.BoardTalk) error {
+		i := slices.IndexFunc(talk.Turns, func(t wshrpc.BoardTurn) bool { return t.ID == data.TurnId })
+		switch {
+		case i < 0:
+			return errNoSuchTurn
+		case talk.Undo == nil || talk.Undo.TurnId != data.TurnId:
+			return errors.New(errUndoLatestOnly)
+		}
+		talk.Undo = nil
+		talk.Turns[i].UndoneTs = now
+		turn = talk.Turns[i]
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	publishBoardTurn(b, turn)
+	return nil
 }
