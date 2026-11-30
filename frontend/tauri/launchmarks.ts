@@ -108,15 +108,26 @@ export function launchFrame(f: LongFrame, timeOrigin: number): LaunchFrame {
 const LONG_FRAMES_SHOWN = 6;
 
 /**
+ * Pure: whether one of the frames ran through `at` (epoch ms). The first frame's rAF runs inside that frame, and
+ * Chromium hands over its entry some time after the task that follows it: the launch waits for this before it writes
+ * the long frames line.
+ */
+export function framesCover(frames: LaunchFrame[] | null, at: number): boolean {
+    return frames?.some((f) => f.start <= at && at <= f.start + f.duration) ?? false;
+}
+
+/**
  * Pure: the long animation frames that started before `until`, their count and total, and the longest few in time
  * order as start+duration from the `launch:` line's origin, each with its script and style+layout ms and its longest
- * script. Null when the page could not observe long animation frames (WebKit).
+ * script. With `raf`, a line none of whose frames ran through it says so: the first frame was short, or its entry did
+ * not come in time. Null when the page could not observe long animation frames (WebKit).
  */
 export function longFrameLine(
     shell: ShellLaunchMarks | undefined,
     page: [string, number][],
     frames: LaunchFrame[] | null,
-    until: number
+    until: number,
+    raf?: number
 ): string | null {
     if (frames == null) {
         return null;
@@ -135,5 +146,6 @@ export function longFrameLine(
                 ` (script=${f.script.toFixed(0)} style+layout=${f.layout.toFixed(0)}${f.top ? "; top " + f.top : ""})`
         );
     const rest = before.length > shown.length ? ` (+${before.length - shown.length} shorter)` : "";
-    return `launch long frames: ${before.length}, ${total.toFixed(0)} ms before frame${shown.length ? ": " + shown.join(" ") : ""}${rest}`;
+    const uncovered = raf != null && !framesCover(before, raf) ? "; none ran through raf" : "";
+    return `launch long frames: ${before.length}, ${total.toFixed(0)} ms before frame${shown.length ? ": " + shown.join(" ") : ""}${rest}${uncovered}`;
 }
