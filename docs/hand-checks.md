@@ -62,6 +62,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   shown letter is an accent-filled square, the others readable grey; a slot at the page's very top keeps its chip
   inside the frame, over the slot's top. ‹ and › at the chip's ends step the variant one letter (A→B→C), the board
   swapping as a letter's click does; ‹ is dim on the first letter and › on the last, and neither does anything there.
+- [ ] (arcterm) **A slot at the board's top has its A/B/C chip in the label row** (`slotchips.tsx`, protomodel
+  `chipSpot`). No CDP fixture has a slot at the page's top (proto-chips' slot is at y 120). Open a board whose slot
+  starts a few px from the top (`.superpowers/design/split-header-dedupe` BoardHeader): the chip sits on the label row
+  over the frame, its right end at the slot's right less 12px, clear of Copy; the board's label truncates before it;
+  nothing of the board is covered; hovering the chip outlines the slot; ‹ › and the letters swap the variant; under All
+  (tiles) no chip shows.
 - [ ] (arcterm) **Idle cost: the hologram's frame pacing, hidden status dots, Library's clock** (`hologramview.tsx`,
   `pulsedriver.tsx`, `conversationhistory.tsx`). Measured only in headless Chrome on a fixture roster, never in the
   Tauri app. With the hologram form on: Jarvis still sways and breathes smoothly while calm, speeds up while an agent

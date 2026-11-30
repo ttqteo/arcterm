@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import {
     boardPicksKey,
     CAPTURE_ATTR,
+    CHIP_H,
+    chipLeft,
+    chipSpot,
     contextKey,
     contextPhrase,
     HIDE_WHILE_CAPTURING,
@@ -138,6 +141,40 @@ describe("shownLetter", () => {
 
     it("is empty for a slot with no letters", () => {
         expect(shownLetter(slot({ letters: [], picked: "A" }))).toBe("");
+    });
+});
+
+describe("chipSpot", () => {
+    it("puts the chip above a slot with room for it, its right edge in from the slot's", () => {
+        // y 40 at scale 1: 36 px over the slot, room for the chip's height and its gap
+        expect(chipSpot({ x: 10, y: 40, w: 300, h: 120 }, 1, 1000)).toEqual({ place: "above", right: 298, bottom: 36 });
+    });
+
+    it("scales the slot's page px to the frame's", () => {
+        expect(chipSpot({ x: 10, y: 40, w: 300, h: 120 }, 2, 1000)).toEqual({ place: "above", right: 608, bottom: 76 });
+    });
+
+    it("moves the chip to the label row for a slot at the page's top, so it covers none of the board", () => {
+        expect(chipSpot({ x: 8, y: 8, w: 600, h: 500 }, 1.1, 1000)).toEqual({
+            place: "label",
+            right: Math.round((8 + 600) * 1.1) - 12,
+        });
+    });
+
+    it("keeps a label-row chip clear of the Copy button's room", () => {
+        expect(chipSpot({ x: 0, y: 0, w: 1280, h: 500 }, 1, 1196)).toEqual({ place: "label", right: 1196 });
+    });
+
+    it("needs the chip's whole height above the slot, else it goes to the label row", () => {
+        expect(chipSpot({ x: 0, y: CHIP_H + 5, w: 100, h: 50 }, 1, 1000).place).toBe("label");
+        expect(chipSpot({ x: 0, y: CHIP_H + 6, w: 100, h: 50 }, 1, 1000).place).toBe("above");
+    });
+});
+
+describe("chipLeft", () => {
+    it("is where a label-row chip starts, its letters and two steps to the left of its right edge", () => {
+        expect(chipLeft(500, 3)).toBeLessThan(500 - 3 * 24);
+        expect(chipLeft(500, 4)).toBeLessThan(chipLeft(500, 3));
     });
 });
 
