@@ -111,8 +111,11 @@ async function boot() {
         installHiddenMotion();
         pageMarks.push(["render", pageNow()]);
         let logged = false;
+        // a reload (Ctrl+R, a full HMR reload) runs this again with the shell's old marks and creation time, which would
+        // read as a launch tens of seconds long: only the page's first load writes the line
+        const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
         const onFirstFrame = () => {
-            if (logged) return;
+            if (logged || (nav && nav.type !== "navigate")) return;
             logged = true;
             pageMarks.push(["frame", pageNow()]);
             hlog(launchLine(init.launch, pageMarks));
