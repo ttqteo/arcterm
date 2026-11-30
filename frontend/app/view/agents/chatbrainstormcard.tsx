@@ -86,7 +86,19 @@ function SendTicked({
 
 // a board of the asked part, as a chip that opens it large over Chat (the band's board dialog). It stays on once the
 // question is answered or the agent exited: looking at a board sends nothing
-function BoardChip({ agent, name, label, title }: { agent: AgentVM; name: string; label: string; title?: string }) {
+function BoardChip({
+    agent,
+    name,
+    label,
+    title,
+    iconOnlyNarrow,
+}: {
+    agent: AgentVM;
+    name: string;
+    label: string;
+    title?: string;
+    iconOnlyNarrow?: boolean;
+}) {
     return (
         <button
             type="button"
@@ -96,7 +108,8 @@ function BoardChip({ agent, name, label, title }: { agent: AgentVM; name: string
             className={cn(SMALL_BTN, FOCUS_RING, "text-accent-soft")}
         >
             <PanelsTopLeft size={13} strokeWidth={2} aria-hidden />
-            {label}
+            {/* an option row's chip keeps only its icon under 440px, so the option's text keeps the room */}
+            <span className={iconOnlyNarrow ? "hidden @[440px]:inline" : undefined}>{label}</span>
         </button>
     );
 }
@@ -165,6 +178,7 @@ function QuestionBox({ agent, q, onPick }: { agent: AgentVM; q: QuestionCard; on
                                           name={q.optionBoards![i]}
                                           label="Board"
                                           title={`Look at option ${optionLetter(i)}'s board`}
+                                          iconOnlyNarrow
                                       />
                                   </span>
                               )
@@ -212,7 +226,7 @@ function QuestionBox({ agent, q, onPick }: { agent: AgentVM; q: QuestionCard; on
                                     data-chat-bscard-boards
                                     onClick={() => openBrainstorm(agent)}
                                     className={cn(
-                                        "flex cursor-pointer items-center gap-[6px] rounded-[4px] border-0 bg-transparent p-0 text-accent-soft hover:underline",
+                                        "flex flex-none cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[4px] border-0 bg-transparent p-0 text-accent-soft hover:underline",
                                         FOCUS_RING
                                     )}
                                 >
@@ -220,11 +234,14 @@ function QuestionBox({ agent, q, onPick }: { agent: AgentVM; q: QuestionCard; on
                                     {compareLine(q.boards)}
                                 </button>
                             ) : null}
-                            {q.reasons ? <span>Pros and cons are there too</span> : null}
+                            {q.reasons ? (
+                                <span className="flex-none whitespace-nowrap">Pros and cons are there too</span>
+                            ) : null}
+                            {/* the end line takes what is left, and goes to a line of its own under 160px of it */}
                             {answered ? (
                                 <span
                                     data-chat-bscard-sent
-                                    className="ml-auto min-w-0 truncate text-right"
+                                    className="ml-auto min-w-0 flex-1 basis-[160px] truncate text-right"
                                     title={q.sent != null ? answeredText(q.sent) : undefined}
                                 >
                                     {q.sent != null
@@ -232,7 +249,9 @@ function QuestionBox({ agent, q, onPick }: { agent: AgentVM; q: QuestionCard; on
                                         : "The agent is writing the next step"}
                                 </span>
                             ) : q.state !== "static" ? (
-                                <span className="ml-auto text-right">Type below to answer in your own words</span>
+                                <span className="ml-auto min-w-0 flex-1 basis-[160px] truncate text-right">
+                                    Type below to answer in your own words
+                                </span>
                             ) : null}
                         </>
                     }

@@ -292,7 +292,9 @@ export function Fold({
     const shown = open && items.length > 0;
     return (
         <div className="@container flex min-w-0 flex-col">
-            <div className="flex items-center gap-[12px] text-[12px] text-muted">
+            {/* wraps, so a narrow Chat drops the hint or the sent line under the toggle rather than squeezing a
+                sibling to a word a line */}
+            <div className="flex flex-wrap items-center gap-x-[12px] gap-y-[6px] text-[12px] text-muted">
                 {items.length > 0 ? (
                     <button
                         type="button"
@@ -603,9 +605,16 @@ export function OptionRows({
                                 {o.detail ? (
                                     <span className="text-[12.5px] leading-[1.45] text-ink-mid">{o.detail}</span>
                                 ) : null}
+                                {/* under 440px the pick label goes under the text: beside it, with a row's Board chip,
+                                    it left the label and detail a word or two a line */}
+                                {picked ? (
+                                    <span className="text-[12px] font-semibold text-accent-soft @[440px]:hidden">
+                                        {pickLabel}
+                                    </span>
+                                ) : null}
                             </span>
                             {picked ? (
-                                <span className="flex-none text-[12px] font-semibold text-accent-soft">
+                                <span className="hidden flex-none text-[12px] font-semibold text-accent-soft @[440px]:inline">
                                     {pickLabel}
                                 </span>
                             ) : null}

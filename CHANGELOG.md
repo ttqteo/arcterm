@@ -80,6 +80,10 @@ and a picture given to a line that is not big.
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
   every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
+- Brainstorm fits a narrow Chat or pane: a question card's footer no longer squeezes "Pros and cons are there too" to
+  a word a line, the agent's pick and an option's Board chip make room for the option's text, the toolbar keeps only
+  the current phase, approaches put their name over the description, and buttons drop to a line of their own instead
+  of crushing the text beside them.
 - The folded Agent tree's peek card no longer drops a project you folded: it shows as a line with its count (and an
   asking dot when one of its agents waits on you), and a click unfolds it. Runs another agent started and a
   brainstorm's judge sessions are left out of the card, so each agent shows once.

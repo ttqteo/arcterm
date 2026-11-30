@@ -237,7 +237,7 @@ function BuilderAsk({
                 <QuestionAnswers key={ask.index} q={asked} ans={ans} compact={false} />
                 <AnswerBox ans={ans} options={open.options != null} />
                 <div className="flex flex-col gap-[10px]">
-                    <div className="flex items-center gap-[10px]">
+                    <div className="flex flex-wrap items-center gap-[10px]">
                         <button
                             type="button"
                             data-brainstorm-builder-decide
@@ -347,8 +347,8 @@ function AskRail({ f, goTo }: { f: BrainstormFile; goTo: (id: string) => void })
 
 function RailHead({ title, caption }: { title: string; caption?: string }) {
     return (
-        <div className="flex items-baseline gap-[8px] pb-[6px]">
-            <h3 className={SECTION_HEAD}>{title}</h3>
+        <div className="flex flex-wrap items-baseline gap-x-[8px] pb-[6px]">
+            <h3 className={cn(SECTION_HEAD, "flex-none")}>{title}</h3>
             {caption ? <span className="text-[12px] text-muted">{caption}</span> : null}
         </div>
     );
