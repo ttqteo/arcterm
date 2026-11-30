@@ -5,7 +5,9 @@
 // (cmd/server snapshotSkips) and starts a process only inside the copy's scratch dir (pkg/blockcontroller).
 // It takes the main dev app's ports (CDP 9222, Vite 5174), so it refuses while that app runs. Ctrl-C stops it.
 //
-//   node scripts/cdp/snapshot-dev.mjs [--dry-run]        (or: task dev:snapshot [-- --dry-run])
+//   node scripts/cdp/snapshot-dev.mjs [--dry-run] [--cdp-port <n>]        (or: task dev:snapshot [-- --dry-run])
+//
+// --cdp-port moves the WebView2's CDP off 9222, for when something else (a Playwright Chromium) holds it.
 //
 // --dry-run prints what a start would copy, the ports it checks and whether it would refuse, and copies and starts
 // nothing; it exits 0 once it has printed. Only Windows is supported: elsewhere the script says so and exits
@@ -70,6 +72,8 @@ export function devEnv(layout) {
         // a claude started from this shell inherits CLAUDE_CODE_CHILD_SESSION and would write no transcript, and the
         // cockpit hides an agent with no transcript entries
         CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: "1",
+        // src-tauri main.rs sets 9222 only when this is unset
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEV_PORTS[0][1]}`,
     };
 }
 
@@ -179,8 +183,15 @@ export async function copyStore(layout) {
 
 async function main() {
     const args = process.argv.slice(2);
+    const portAt = args.indexOf("--cdp-port");
+    if (portAt >= 0) {
+        const port = Number(args[portAt + 1]);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`--cdp-port takes a port number, not ${args[portAt + 1]}`);
+        DEV_PORTS[0][1] = port;
+        args.splice(portAt, 2);
+    }
     const unknown = args.find((a) => a !== "--dry-run");
-    if (unknown) fail(`unknown argument ${unknown}; the only option is --dry-run`);
+    if (unknown) fail(`unknown argument ${unknown}; the options are --dry-run and --cdp-port <n>`);
     if (process.platform !== "win32" || !process.env.LOCALAPPDATA) {
         console.error(`snapshot-dev: only Windows is supported (the packaged store is %LOCALAPPDATA%\\dev.arc.app), not ${process.platform}; nothing was done`);
         process.exit(EXIT_UNVERIFIED);
