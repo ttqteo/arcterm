@@ -7,7 +7,8 @@
 // reports where each slot is (protomodel.ts ProtoReport); a click on a letter only says which one was picked, and the
 // letter that stays pressed is the one the board reports showing next (shownLetter), never the click. ‹ and › at the
 // chip's ends pick the letter before or after the one shown (steppedLetter), and stand dim at the first and the last;
-// ← and → do the same while the pointer or the keyboard is on the chip (BoardFrameView, protomodel.ts slotKeyStep).
+// ← and → do the same for the active slot, which Tab moves from slot to slot: its region is outlined solid and its chip
+// ringed, and the other chips step back to a plain border (BoardFrameView, protomodel.ts chipKey).
 // Drawn by a BoardFrameView, in the board's page px times the frame's scale.
 
 import { cn } from "@/util/util";
@@ -41,7 +42,7 @@ function StepLetter({
             type="button"
             data-slot-step={prev ? "prev" : "next"}
             aria-label={label}
-            title={`${to == null ? label : `${label}: ${to}`} (${prev ? "←" : "→"} on the chip)`}
+            title={`${to == null ? label : `${label}: ${to}`} (${prev ? "←" : "→"}; Tab picks the slot)`}
             disabled={to == null}
             onClick={() => to != null && onPick(slot.id, to)}
             className="flex cursor-pointer items-center rounded-[4px] border-0 bg-transparent px-[3px] text-secondary outline-none hover:bg-surface-hover hover:text-primary focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent"
@@ -55,18 +56,20 @@ function StepLetter({
     );
 }
 
-// One layer of a frame's chips. "frame" is drawn inside the board's frame: the outline of the slot whose chip the pointer
-// or the keyboard is on, and the chips that sit above their slot (chipSpot). "label" is drawn beside the frame, in its
+// One layer of a frame's chips. "frame" is drawn inside the board's frame: the outline of the active slot (solid) and of
+// the slot whose chip the pointer or the keyboard is on (dashed), and the chips that sit above their slot (chipSpot). "label" is drawn beside the frame, in its
 // parent's px with the frame's corner at (left, top): the chips of slots at the page's top, centred on the label row
-// over the frame, where they cover none of the board and are never in its picture. The two layers share `hot`, so a
-// label-row chip still outlines its slot.
+// over the frame, where they cover none of the board and are never in its picture. The two layers share `hot` and
+// `active`, so a label-row chip still outlines its slot.
 export function SlotChips({
     report,
     scale,
     labelRight,
     layer,
     origin,
+    owner,
     hot,
+    active,
     onHot,
     onPick,
 }: {
@@ -78,7 +81,11 @@ export function SlotChips({
     layer: "frame" | "label";
     // the frame's corner in the label layer's px
     origin?: { left: number; top: number };
+    // the frame's id, on every chip, so the frame tells a press on its own chips from one elsewhere
+    owner: string;
     hot: string | null;
+    // the slot the keys drive
+    active: string | null;
     onHot: (update: (cur: string | null) => string | null) => void;
     onPick: (slotId: string, letter: string) => void;
 }) {
@@ -91,13 +98,16 @@ export function SlotChips({
                 const shown = shownLetter(slot);
                 const spot = chipSpot(slot.rect, scale, labelRight);
                 const drawn = layer === "frame" ? spot.place === "above" : spot.place === "label";
+                const on = active === slot.id;
                 return (
                     <Fragment key={slot.id}>
-                        {layer === "frame" && hot === slot.id ? (
+                        {layer === "frame" && (on || hot === slot.id) ? (
                             <div
                                 data-slot-outline={slot.id}
+                                data-slot-active={on ? "" : undefined}
                                 className={cn(
-                                    "pointer-events-none absolute z-20 rounded-[8px] border-[1.5px] border-dashed border-accent",
+                                    "pointer-events-none absolute z-20 rounded-[8px] border-accent",
+                                    on ? "border-2" : "border-[1.5px] border-dashed",
                                     HIDE_WHILE_CAPTURING
                                 )}
                                 style={{ left: x * scale, top: y * scale, width: w * scale, height: h * scale }}
@@ -110,6 +120,8 @@ export function SlotChips({
                                 data-slot-chip={slot.id}
                                 data-slot-shown={shown}
                                 data-slot-place={spot.place}
+                                data-slot-owner={owner}
+                                data-slot-active={on ? "" : undefined}
                                 // a press on a chip is never the start of a mark, and does not move focus off the surface's keys
                                 onPointerDown={(e) => e.stopPropagation()}
                                 onMouseDown={(e) => {
@@ -122,8 +134,14 @@ export function SlotChips({
                                 onFocus={() => onHot(() => slot.id)}
                                 onBlur={() => onHot((cur) => (cur === slot.id ? null : cur))}
                                 className={cn(
-                                    "absolute z-20 flex -translate-x-full cursor-default select-none gap-[2px] rounded-[6px] border border-accent bg-surface-raised p-[2px] shadow-popover-sm",
+                                    "absolute z-20 flex -translate-x-full cursor-default select-none gap-[2px] rounded-[6px] border bg-surface-raised p-[2px] shadow-popover-sm",
                                     spot.place === "above" ? "-translate-y-full" : "-translate-y-1/2",
+                                    // the active slot's chip is ringed; while one is active the others step back
+                                    on
+                                        ? "border-accent ring-2 ring-accent"
+                                        : active != null
+                                          ? "border-edge-mid"
+                                          : "border-accent",
                                     HIDE_WHILE_CAPTURING
                                 )}
                                 style={

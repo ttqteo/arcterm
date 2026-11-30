@@ -68,11 +68,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   over the frame, its right end at the slot's right less 12px, clear of Copy; the board's label truncates before it;
   nothing of the board is covered; hovering the chip outlines the slot; ‹ › and the letters swap the variant; under All
   (tiles) no chip shows.
-- [ ] (arcterm) **← → step a slot's A/B/C while the pointer is on its chip** (`canvaspane.tsx` claimKeys,
-  protomodel `slotKeyStep`). Unit-tested only. In the board modal from Chat (several tabs) and in the Canvas pane:
-  with the pointer on the chip, → goes A→B→C and ← back, the board swapping each time, and at C (or A) the key does
-  nothing (it does not jump to the next board); move the pointer off the chip and ← → step boards again. After a click
-  inside the board (Try), the keys are the board's.
+- [ ] (arcterm) **Tab picks a slot, ← → step its A/B/C** (`canvaspane.tsx` chipKey claim and `arc-canvas-key`,
+  `boardscript.js`). Unit-tested, and the `proto-chips` scenario step 4d (never run yet). On a board with two or more
+  slots, in the board modal from Chat (several tabs) and in the Canvas pane: click a chip → its slot is outlined solid,
+  its chip ringed, the other chips plain; Tab / Shift+Tab move the outline round the slots; → ← step that slot, holding
+  at the first and the last letter (no jump to the next board). Click inside the board on a plain spot (not a field):
+  the keys still drive the slots; in a field of the board they type there. Escape (outside the board) or a click on the
+  surface ends it, and ← → step boards again. On a Mac also in the WKWebView build.
 - [ ] (arcterm) **Idle cost: the hologram's frame pacing, hidden status dots, Library's clock** (`hologramview.tsx`,
   `pulsedriver.tsx`, `conversationhistory.tsx`). Measured only in headless Chrome on a fixture roster, never in the
   Tauri app. With the hologram form on: Jarvis still sways and breathes smoothly while calm, speeds up while an agent

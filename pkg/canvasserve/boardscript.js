@@ -4,6 +4,9 @@
 //   arc-canvas-height  {h}                the page's height, so arcterm draws the board as tall as its page
 //   arc-canvas-proto   {screen, slots}     the screen showing and each variant slot, so arcterm draws its A/B/C chips
 //   arc-canvas-slot-pick (parent -> board) {picks: {id: letter}}, so arcterm swaps a slot's variant in place
+//   arc-canvas-key     {key, shift}        Tab, Shift+Tab, ← or → pressed in the board outside a field while it has a
+//                                          slot: the keys that move between slots and step their variants, which the
+//                                          frame would keep from arcterm's window once a click put the focus in here
 //
 // A screen is an element with data-dc-screen="<name>"; the one showing is the first in document order that has a box.
 // A slot is a box element with data-dc-slot="<id>" (and optionally data-dc-slot-label); its direct children with
@@ -22,6 +25,7 @@
     var HEIGHT_MSG = "arc-canvas-height";
     var PROTO_MSG = "arc-canvas-proto";
     var PICK_MSG = "arc-canvas-slot-pick";
+    var KEY_MSG = "arc-canvas-key";
 
     var picks = Object.create(null); // slot id -> letter, as last applied
     var lastHeight = 0;
@@ -29,6 +33,7 @@
     var raf = 0;
     var ro = null; // watches the page's own size and each reported slot's
     var slotEls = []; // the slot elements the report being built names
+    var slotCount = 0; // how many slots the last report named
     var observed = []; // the slot elements ro watches
 
     // ---- picks: one <style> in <head>
@@ -157,6 +162,29 @@
         });
     }
 
+    // ---- keys: the slots' keys go to arcterm, ahead of the page's own listeners (capture), and only on a page with a
+    // slot, so a static board keeps its keys
+
+    function editable(el) {
+        if (!el || typeof el.tagName !== "string") return false;
+        var tag = el.tagName.toUpperCase();
+        return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
+    }
+
+    addEventListener(
+        "keydown",
+        function (e) {
+            var k = e.key;
+            if (k !== "Tab" && k !== "ArrowLeft" && k !== "ArrowRight") return;
+            if (e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && k !== "Tab")) return;
+            if (!slotCount || editable(e.target) || editable(document.activeElement)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            p.postMessage({ type: KEY_MSG, key: k, shift: !!e.shiftKey }, "*");
+        },
+        true
+    );
+
     // ---- reports: one rAF per burst of changes, each sent only when it differs from the last one sent
 
     function reportHeight() {
@@ -170,6 +198,7 @@
     function reportProto() {
         slotEls = [];
         var msg = { type: PROTO_MSG, screen: readScreen(), slots: readSlots() };
+        slotCount = msg.slots.length;
         watchSlots();
         var json = JSON.stringify(msg);
         if (json === lastProto) return;
