@@ -102,11 +102,24 @@ function reportBandBottom(scroller: HTMLElement, band: object, bottom: number | 
     }
 }
 
+// the scroller found for an element, while it is still that element's ancestor: Chat asks on every render (its layout
+// effects keep the reader's place), and each ask read a computed style per ancestor, which while a reply streams was
+// 8.6 ms of every second (2026-11-30). Which ancestor scrolls is structure here, not something a class turns on later.
+const scrollers = new WeakMap<HTMLElement, HTMLElement>();
+
 /** The nearest ancestor of el that scrolls vertically, or null. */
 export function scrollParent(el: HTMLElement | null): HTMLElement | null {
-    for (let p = el?.parentElement; p != null; p = p.parentElement) {
+    if (el == null) {
+        return null;
+    }
+    const known = scrollers.get(el);
+    if (known != null && known.isConnected && known.contains(el)) {
+        return known;
+    }
+    for (let p = el.parentElement; p != null; p = p.parentElement) {
         const oy = getComputedStyle(p).overflowY;
         if (oy === "auto" || oy === "scroll") {
+            scrollers.set(el, p);
             return p;
         }
     }

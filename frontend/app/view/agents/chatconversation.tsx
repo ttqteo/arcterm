@@ -120,7 +120,7 @@ import { forkFromChat } from "./chatforkaction";
 import { ChatHandoffCard, ChatHandoffDone } from "./chathandoffcard";
 import { ChatInitiativeHost, InitiativeMessageCards } from "./chatinitiativecard";
 import { openMessageCard, useMessageCards } from "./chatinitiativestore";
-import { sameChatItem } from "./chatitemeq";
+import { sameChatItem, samePart } from "./chatitemeq";
 import { judgeKeysByItem } from "./chatjudge";
 import { ChatJudgeLine } from "./chatjudgeline";
 import { judgeReplyParts } from "./chatjudgereply";
@@ -1013,6 +1013,17 @@ interface DrawnItem {
     element: ReactNode;
 }
 
+// One part of an agent's item as last drawn, and what it was drawn from (ChatConversation's drawnParts): the part, how many
+// parts its item had (the last part of a live turn draws as growing), and the item's own keep as one string (`from`).
+// An item that changed keeps the elements of the parts that did not: a reply being written changes its item's last part
+// several times a second, and drawing the item anew drew every tool line of the turn with it (2026-11-30).
+interface DrawnPart {
+    part: AgentPart;
+    len: number;
+    from: string;
+    element: ReactNode;
+}
+
 // the folds opened inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's), as one string
 function openedFor(opened: ReadonlySet<string>, itemKey: string): string {
     const prefix = `${itemKey}#`;
@@ -1352,12 +1363,23 @@ export function ChatConversation({
     );
     // the prose that sums a council's report up, by part key (`<item key>#<part index>`), live reply included, and the
     // item where each council's report reached the agent, where its ended card stays
-    const reports = useMemo(
+    // Read from the transcript's own items first: a report reaches the agent in a tool call or a notification, which
+    // only the transcript holds, so with none there the reply being written can sum nothing up, and the read is not
+    // made again at each of its changes (it runs a regex over every tool line: 5.8 ms of every second while a reply
+    // streamed into a long conversation, 2026-11-30).
+    const storedReports = useMemo(
         () =>
             model == null
                 ? { summaries: new Map<string, string>(), reachedAt: new Map<string, string>() }
+                : councilReports(stored),
+        [stored, model]
+    );
+    const reports = useMemo(
+        () =>
+            model == null || storedReports.reachedAt.size === 0 || items === stored
+                ? storedReports
                 : councilReports(items),
-        [items, model]
+        [items, stored, storedReports, model]
     );
     const summaryOf = reports.summaries;
     const councilIds = useMemo(
@@ -2025,7 +2047,7 @@ export function ChatConversation({
         }
     };
 
-    const drawItem = (item: ChatItem, last: boolean, ctx: ItemCtx): ReactNode => {
+    const drawItem = (item: ChatItem, last: boolean, ctx: ItemCtx, from: string): ReactNode => {
         switch (item.kind) {
             case "you": {
                 // a message that is a line Arc sent to the brainstorm: its ✓ row in place of its bubble (a question's, a
@@ -2083,25 +2105,41 @@ export function ChatConversation({
                 const boardsOf =
                     agent != null && model != null && agent.project ? { agent, model, project: agent.project } : null;
                 const boardNames = boardsOf != null ? boardsDrawn(item.parts) : [];
+                const keptParts = drawnParts.current.get(item.key);
+                const partsNow = new Map<string, DrawnPart>();
+                drawnPartsNow.set(item.key, partsNow);
                 return (
                     <div data-chat-agent className="flex min-w-0 flex-col gap-2">
                         {/* a part landing in a row that was already there opens on the spring; one of a row that arrives
                             now, or of a row drawn at once, is part of it */}
                         {item.parts.map((part, p) => {
+                            const key = `${item.key}#${p}`;
+                            // a part drawn from the same things as last time keeps its element (DrawnPart): React skips
+                            // it, so a part that changed, the reply being written above all, is the only one drawn
+                            const keptPart = keptParts?.get(key);
+                            if (
+                                keptPart != null &&
+                                keptPart.from === from &&
+                                keptPart.len === item.parts.length &&
+                                samePart(keptPart.part, part)
+                            ) {
+                                partsNow.set(key, keptPart);
+                                return keptPart.element;
+                            }
                             // a part that draws nothing (a handoff or a Doc review the dock holds, a run another call named,
                             // a council whose card is at the end) gets no wrapper, so it leaves no empty slot in the
                             // item's gap
                             const node = drawPart(item, part, p, last, ctx);
-                            if (node == null) {
-                                return null;
-                            }
-                            const key = `${item.key}#${p}`;
                             const arrive = !still && drawnBefore.has(item.key) && !lastDrawn.current.parts.has(key);
-                            return (
-                                <Arriving key={key} gap={PART_GAP} arrive={arrive} className="min-w-0">
-                                    {node}
-                                </Arriving>
-                            );
+                            // Arriving reads `arrive` only as it mounts, so a kept element's stale one changes nothing
+                            const element =
+                                node == null ? null : (
+                                    <Arriving key={key} gap={PART_GAP} arrive={arrive} className="min-w-0">
+                                        {node}
+                                    </Arriving>
+                                );
+                            partsNow.set(key, { part, len: item.parts.length, from, element });
+                            return element;
                         })}
                         {/* a card for each board the turn drew on, live or not: the drawer works while the call runs, and
                             the card says so. They open on the spring when the turn they close arrives */}
@@ -2176,6 +2214,9 @@ export function ChatConversation({
     const drawnIndex = new Map(drawnVisible.map((it, n) => [it.key, n]));
     const drawnItems = useRef(new Map<string, DrawnItem>());
     const drawnNow = new Map<string, DrawnItem>();
+    // the parts of each agent's item as last drawn, by item then part key (DrawnPart)
+    const drawnParts = useRef(new Map<string, Map<string, DrawnPart>>());
+    const drawnPartsNow = new Map<string, Map<string, DrawnPart>>();
     const drawnKeys = new Set<string>();
     // The ended cards that stay where they ended, after the item they follow: a run no call names after its run-ended
     // message (which draws nothing itself), a council after the item its report reached the agent in, or its call
@@ -2235,6 +2276,20 @@ export function ChatConversation({
         const cards = cardsOf(item, ctx);
         const newest = newestCard?.key === item.key ? newestCard.index : -1;
         const kept = drawnItems.current.get(item.key);
+        // everything an item's element is kept by but the item itself, as one string: what a part's element is kept by
+        const from = [
+            last,
+            !!active,
+            toolsLive,
+            onOpenTerminal != null,
+            canFork,
+            canAddInitiative,
+            judge,
+            folds,
+            answer,
+            cards,
+            newest,
+        ].join("\u0001");
         const reuse =
             kept != null &&
             kept.last === last &&
@@ -2264,9 +2319,16 @@ export function ChatConversation({
                   answer,
                   cards,
                   newest,
-                  element: drawItem(item, last, ctx),
+                  element: drawItem(item, last, ctx, from),
               };
         drawnNow.set(item.key, drawn);
+        // an item whose element was kept drew no part this time: its parts stay as they were
+        if (reuse) {
+            const partsKept = drawnParts.current.get(item.key);
+            if (partsKept != null) {
+                drawnPartsNow.set(item.key, partsKept);
+            }
+        }
         drawnKeys.add(item.key);
         // the judge round whose bar this row carries, and the lines of the rounds that began at this item: the bar is the
         // row's own class and markers (never part of the kept element), so a round ending only recolours it
@@ -2350,22 +2412,27 @@ export function ChatConversation({
         ];
     });
     drawnItems.current = drawnNow;
+    drawnParts.current = drawnPartsNow;
     // the anchors of cards whose item is not drawn (another transcript epoch, or a window that dropped it): at the end
     const endAnchors = [...cardAnchors].filter((anchor) => !drawnKeys.has(anchor));
 
     // Mark unread from here (MarkUnreadButton): only in a live agent's Chat, which has an unread count to raise
     const unreadAgentId = unread?.agentId ?? null;
+    // the items through a ref: the callback is a context's value, and one that changed with the items made every
+    // message's button draw again at each change of a reply being written
+    const itemsNow = useRef(items);
+    itemsNow.current = items;
     const markUnread = useCallback(
         (itemKey: string) => {
             if (unreadAgentId == null) {
                 return;
             }
-            const n = turnsFromItem(items, chatTurns(items), itemKey);
+            const n = turnsFromItem(itemsNow.current, chatTurns(itemsNow.current), itemKey);
             if (n != null) {
                 markTurnsUnread(unreadAgentId, n);
             }
         },
-        [unreadAgentId, items]
+        [unreadAgentId]
     );
     const body = (
         <div
