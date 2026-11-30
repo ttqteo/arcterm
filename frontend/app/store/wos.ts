@@ -138,20 +138,42 @@ function callBackendService(service: string, method: string, args: any[], noUICo
             return resp.json();
         })
         .then((respData: WebReturnType) => {
-            if (respData == null) {
-                return null;
+            const probe = serviceProbe;
+            const start = probe ? performance.now() : 0;
+            try {
+                if (respData == null) {
+                    return null;
+                }
+                if (respData.updates != null) {
+                    updateWaveObjects(respData.updates);
+                }
+                if (respData.error != null) {
+                    throw new Error(`call ${methodName} error: ${respData.error}`);
+                }
+                const durationStr = Date.now() - startTs + "ms";
+                debugLogBackendCall(methodName, durationStr, args);
+                return respData.data;
+            } finally {
+                if (probe) {
+                    try {
+                        probe(methodName, start, performance.now() - start);
+                    } catch {
+                        // a probe never breaks a call
+                    }
+                }
             }
-            if (respData.updates != null) {
-                updateWaveObjects(respData.updates);
-            }
-            if (respData.error != null) {
-                throw new Error(`call ${methodName} error: ${respData.error}`);
-            }
-            const durationStr = Date.now() - startTs + "ms";
-            debugLogBackendCall(methodName, durationStr, args);
-            return respData.data;
         });
     return prtn;
+}
+
+/** Told of each service answer handled: its method, when its handling began and how long it ran (ms). */
+type ServiceProbe = (method: string, start: number, ms: number) => void;
+
+let serviceProbe: ServiceProbe | null = null;
+
+/** The launch's traffic count (frontend/tauri/launchtraffic.ts) sets this until the first frame, then clears it. */
+function setServiceProbe(probe: ServiceProbe | null) {
+    serviceProbe = probe;
 }
 
 const waveObjectValueCache = new Map<string, WaveObjectValue<any>>();
@@ -448,6 +470,7 @@ export {
     reloadCachedWaveObjects,
     reloadWaveObject,
     setObjectValue,
+    setServiceProbe,
     splitORef,
     updateWaveObject,
     updateWaveObjects,

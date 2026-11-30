@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { linkSilent, WSControl } from "./ws";
+import { linkSilent, setWSRecvProbe, WSControl } from "./ws";
 
 describe("linkSilent", () => {
     it("calls a link dead after 45 s of silence on on-time ticks", () => {
@@ -66,6 +66,25 @@ describe("WSControl message queue", () => {
         expect(() => ws.onmessage({ data: "{not json" } as any)).not.toThrow();
         ws.onmessage({ data: JSON.stringify({ type: "ping" }) } as any);
         expect(JSON.parse(send.mock.calls[0][0])).toEqual({ type: "pong", stime: expect.any(Number) });
+    });
+
+    it("tells the probe of each rpc message handled, not of pings or bad frames, and survives a throwing probe", () => {
+        const ws = makeWS();
+        const seen: [any, number][] = [];
+        setWSRecvProbe((msg, chars) => seen.push([msg, chars]));
+        try {
+            const frame = JSON.stringify({ eventtype: "rpc", data: { resid: "r1" } });
+            ws.onmessage({ data: frame } as any);
+            ws.onmessage({ data: JSON.stringify({ type: "ping" }) } as any);
+            ws.onmessage({ data: "{not json" } as any);
+            expect(seen).toEqual([[{ resid: "r1" }, frame.length]]);
+            setWSRecvProbe(() => {
+                throw new Error("probe");
+            });
+            expect(() => ws.onmessage({ data: frame } as any)).not.toThrow();
+        } finally {
+            setWSRecvProbe(null);
+        }
     });
 
     it("drops an open link that has been silent past the limit and reconnects", () => {

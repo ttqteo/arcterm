@@ -81,7 +81,17 @@ export function longTaskLine(
  * much its style, layout and paint took, and its longest script. A long task covers only script; the frame also counts
  * the rendering after it, which is where a first frame can spend its time with no long task to show for it.
  */
-export type LaunchFrame = { start: number; duration: number; script: number; layout: number; top?: string };
+export type LaunchFrame = {
+    start: number;
+    duration: number;
+    script: number;
+    layout: number;
+    top?: string;
+    /** ms of tasks before the rendering began; scripts under 5 ms are in here but not in `script` */
+    tasks?: number;
+    /** ms of the rendering's callbacks (rAF, ResizeObserver) before its style and layout */
+    callbacks?: number;
+};
 
 const TOP_INVOKER_CHARS = 48;
 
@@ -93,7 +103,7 @@ export function launchFrame(f: LongFrame, timeOrigin: number): LaunchFrame {
         (best, s) => (best == null || s.duration > best.duration ? s : best),
         undefined
     );
-    return {
+    const frame: LaunchFrame = {
         start: timeOrigin + f.startTime,
         duration: f.duration,
         script: scripts.reduce((sum, s) => sum + s.duration, 0),
@@ -103,6 +113,19 @@ export function launchFrame(f: LongFrame, timeOrigin: number): LaunchFrame {
                 ? undefined
                 : `${top.duration.toFixed(0)} ${top.invokerType ?? "?"}:${(top.invoker ?? "?").slice(0, TOP_INVOKER_CHARS)}`,
     };
+    if (f.renderStart) {
+        frame.tasks = f.renderStart - f.startTime;
+        frame.callbacks = f.styleAndLayoutStart ? f.styleAndLayoutStart - f.renderStart : end - f.renderStart;
+    }
+    return frame;
+}
+
+function frameSplit(f: LaunchFrame): string {
+    const parts = [`script=${f.script.toFixed(0)}`];
+    if (f.tasks != null) parts.push(`tasks=${f.tasks.toFixed(0)}`);
+    if (f.callbacks != null) parts.push(`callbacks=${f.callbacks.toFixed(0)}`);
+    parts.push(`style+layout=${f.layout.toFixed(0)}`);
+    return parts.join(" ") + (f.top ? "; top " + f.top : "");
 }
 
 const LONG_FRAMES_SHOWN = 6;
@@ -140,11 +163,7 @@ export function longFrameLine(
         .sort((a, b) => b.duration - a.duration)
         .slice(0, LONG_FRAMES_SHOWN)
         .sort((a, b) => a.start - b.start)
-        .map(
-            (f) =>
-                `${(f.start - origin).toFixed(0)}+${f.duration.toFixed(0)}` +
-                ` (script=${f.script.toFixed(0)} style+layout=${f.layout.toFixed(0)}${f.top ? "; top " + f.top : ""})`
-        );
+        .map((f) => `${(f.start - origin).toFixed(0)}+${f.duration.toFixed(0)} (${frameSplit(f)})`);
     const rest = before.length > shown.length ? ` (+${before.length - shown.length} shorter)` : "";
     const uncovered = raf != null && !framesCover(before, raf) ? "; none ran through raf" : "";
     return `launch long frames: ${before.length}, ${total.toFixed(0)} ms before frame${shown.length ? ": " + shown.join(" ") : ""}${rest}${uncovered}`;
