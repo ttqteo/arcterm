@@ -17,8 +17,9 @@ type PairCommands interface {
 	PairSayCommand(ctx context.Context, data CommandPairSayData) error                                    // the person's message or answer chip
 	PairRunNowCommand(ctx context.Context, data CommandPairRunNowData) error                              // let a held command through
 	PairUnpairCommand(ctx context.Context, data CommandPairGetData) error
-	PairResumeCommand(ctx context.Context, data CommandPairGetData) error        // put a stopped pair back to relaying and deliver what is queued
-	PairSkipNextCommand(ctx context.Context, data CommandPairSkipNextData) error // keep the working agent's next reply from the judges
+	PairResumeCommand(ctx context.Context, data CommandPairGetData) error                  // put a stopped pair back to relaying and deliver what is queued
+	PairPauseCommand(ctx context.Context, data CommandPairPauseData) error                 // the composer's ⏸ / ▶: pause a relaying pair, or resume a stopped one
+	PairWorkerMessageCommand(ctx context.Context, data CommandPairWorkerMessageData) error // the person messaged the working agent from its Chat: a stopped round ends
 	// the working agent's tab is closing: end its pair, and name the judges arcterm launched for it, to close with it
 	PairCloseWorkerCommand(ctx context.Context, data CommandPairCloseWorkerData) (*CommandPairCloseWorkerRtnData, error)
 }
@@ -192,10 +193,16 @@ type CommandPairSayData struct {
 	Item    int    `json:"item,omitempty"`
 }
 
-// CommandPairSkipNextData names the working agent whose next reply the judges do not get: the person sent it a message
-// from its own Chat with the judge off for that message.
-type CommandPairSkipNextData struct {
+// CommandPairWorkerMessageData names the working agent the person sent a message from its own Chat: on a stopped pair
+// the round ends at once (agentpair.Manager.WorkerMessage).
+type CommandPairWorkerMessageData struct {
 	WorkerTab string `json:"workertab"`
+}
+
+// CommandPairPauseData is the working agent's composer ⏸ (Paused true) and ▶ (false) on its pair.
+type CommandPairPauseData struct {
+	PairId string `json:"pairid"`
+	Paused bool   `json:"paused,omitempty"`
 }
 
 type CommandPairRunNowData struct {

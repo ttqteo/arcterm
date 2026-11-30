@@ -57,6 +57,7 @@ const STOP_WORDS: Record<string, [string, string]> = {
     settled: ["paused: both agree", "dừng: hai bên thống nhất"],
     "token-cap": ["paused: token cap", "dừng: chạm trần token"],
     "judges-gone": ["paused: no judge left", "dừng: không còn judge"],
+    paused: ["paused by you", "bạn đã dừng"],
 };
 
 /** The line's words for a pair (its PairInfo or PairView) and its judges' states, in the order that does not matter. */

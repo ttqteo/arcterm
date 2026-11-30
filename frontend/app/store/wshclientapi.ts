@@ -1686,6 +1686,12 @@ export class RpcApiType {
         return client.wshRpcCall("pairlist", null, opts);
     }
 
+    // command "pairpause" [call]
+    PairPauseCommand(client: WshClient, data: CommandPairPauseData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairpause", data, opts);
+        return client.wshRpcCall("pairpause", data, opts);
+    }
+
     // command "pairresume" [call]
     PairResumeCommand(client: WshClient, data: CommandPairGetData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairresume", data, opts);
@@ -1704,12 +1710,6 @@ export class RpcApiType {
         return client.wshRpcCall("pairsay", data, opts);
     }
 
-    // command "pairskipnext" [call]
-    PairSkipNextCommand(client: WshClient, data: CommandPairSkipNextData, opts?: RpcOpts): Promise<void> {
-        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairskipnext", data, opts);
-        return client.wshRpcCall("pairskipnext", data, opts);
-    }
-
     // command "pairstart" [call]
     PairStartCommand(client: WshClient, data: CommandPairStartData, opts?: RpcOpts): Promise<PairView> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairstart", data, opts);
@@ -1720,6 +1720,12 @@ export class RpcApiType {
     PairUnpairCommand(client: WshClient, data: CommandPairGetData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairunpair", data, opts);
         return client.wshRpcCall("pairunpair", data, opts);
+    }
+
+    // command "pairworkermessage" [call]
+    PairWorkerMessageCommand(client: WshClient, data: CommandPairWorkerMessageData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairworkermessage", data, opts);
+        return client.wshRpcCall("pairworkermessage", data, opts);
     }
 
     // command "path" [call]
