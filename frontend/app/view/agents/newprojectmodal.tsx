@@ -1,12 +1,15 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// New project: pick one of the projects Claude Code already has sessions in, or once you type, a project folder
-// found on disk near them, or, as the fallback, name a folder by hand (path field + the native picker). The list
-// comes from wavesrv's ScanClaudeProjects each time the modal opens and the disk search (FindProjectFolders) runs
-// on the first typed character; the rules for what they show are in newprojectmodel.ts.
+// New project: pick one of the projects Claude Code already has sessions in, or a project folder found on disk near
+// them (the newest few, or every match once you type), or, as the fallback, name a folder by hand (path field + the
+// native picker). The list comes from wavesrv's ScanClaudeProjects each time the modal opens or Rescan is pressed,
+// and the disk search (FindProjectFolders) runs once it answers; the rules for what they show are in
+// newprojectmodel.ts.
 
 import { FileIcon } from "@/app/element/fileicon";
+import { springFoldHeight } from "@/app/element/motiontokens";
+import { PaneReveal } from "@/app/element/panereveal";
 import { DialogButton } from "@/app/modals/dialogbutton";
 import { ModalShell } from "@/app/modals/modalshell";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -15,7 +18,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowLeft, FolderOpen } from "lucide-react";
+import { ArrowLeft, FolderOpen, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import { formatAgo } from "./agentsviewmodel";
@@ -37,7 +40,7 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
     const [scanned, setScanned] = useState<ClaudeProjectData[] | null>(null);
     // the scan failed (an older backend without the command), which an empty list must not pass for
     const [scanFailed, setScanFailed] = useState(false);
-    // the disk search, asked once per opening on the first typed character: null until it answers
+    // the disk search, asked once per scan when the Claude Code one answers: null until it answers
     const [onDisk, setOnDisk] = useState<ProjectFolderData[] | null>(null);
     const diskAsked = useRef(false);
     // the home folder, so the search reads paths from "~" ("" until the server says, or when it cannot)
@@ -49,6 +52,11 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
     const [name, setName] = useState("");
     const [path, setPath] = useState("");
     const [error, setError] = useState<string | null>(null);
+    // bumped by Rescan: runs both scans again without closing the modal, the lists staying as they are until the new
+    // answers land, so nothing blinks to Scanning… and back
+    const [scanTick, setScanTick] = useState(0);
+    // a scan (the opening one or a Rescan) has not answered both halves yet
+    const [scanBusy, setScanBusy] = useState(false);
     const rowRefs = useRef(new Map<string, HTMLDivElement>());
 
     useEffect(() => {
@@ -57,12 +65,15 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         }
         let live = true;
         openGen.current++;
-        setScanned(null);
-        setScanFailed(false);
-        setOnDisk(null);
+        setScanBusy(true);
         diskAsked.current = false;
         RpcApi.ScanClaudeProjectsCommand(TabRpcClient)
-            .then((rtn) => live && setScanned(rtn.projects ?? []))
+            .then((rtn) => {
+                if (live) {
+                    setScanFailed(false);
+                    setScanned(rtn.projects ?? []);
+                }
+            })
             .catch(() => {
                 if (live) {
                     setScanned([]);
@@ -73,25 +84,36 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
         return () => {
             live = false;
         };
-    }, [open]);
+    }, [open, scanTick]);
 
     const typed = query.trim() !== "";
     useEffect(() => {
-        if (!open || !typed || scanned == null || diskAsked.current) {
+        if (!open || scanned == null || diskAsked.current) {
             return;
         }
         diskAsked.current = true;
         const gen = openGen.current;
         const near = [...scanned.map((p) => p.path), ...rows.map((r) => r.path)];
+        const land = (folders: ProjectFolderData[]) => {
+            if (gen === openGen.current) {
+                setOnDisk(folders);
+                setScanBusy(false);
+            }
+        };
         RpcApi.FindProjectFoldersCommand(TabRpcClient, { near })
-            .then((rtn) => gen === openGen.current && setOnDisk(rtn.folders ?? []))
-            .catch(() => gen === openGen.current && setOnDisk([]));
-    }, [open, typed, scanned, rows]);
+            .then((rtn) => land(rtn.folders ?? []))
+            .catch(() => land([]));
+    }, [open, scanned, rows]);
 
     const candidates = filterProjects(unregisteredProjects(scanned ?? [], rows), query, home);
     const diskRows = onDiskProjects(onDisk ?? [], scanned ?? [], rows, query, home);
     // one cursor runs down both sections: the Claude Code rows, then the disk ones
     const options: { name: string; path: string }[] = [...candidates, ...diskRows];
+    // before a query the disk section shows only once it has something, so an empty one never flashes up
+    const showDisk = typed || diskRows.length > 0;
+    // the Claude Code list keeps the height it has beside the disk section from the start, which nearly always comes,
+    // and takes the taller one only once the disk search has answered with nothing
+    const listMax = !typed && onDisk != null && diskRows.length === 0 ? "max-h-[300px]" : "max-h-[180px]";
     const picked = mode === "scan" ? options[cursor] : undefined;
     const pickedName = picked
         ? uniqueProjectName(
@@ -99,6 +121,13 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
               rows.map((r) => r.name)
           )
         : "";
+
+    // a Rescan can shorten the list under the cursor: keep it on a row
+    useEffect(() => {
+        if (cursor > 0 && cursor >= options.length) {
+            setCursor(Math.max(0, options.length - 1));
+        }
+    }, [cursor, options.length]);
 
     useEffect(() => {
         if (picked) {
@@ -108,6 +137,9 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
 
     const close = () => {
         globalStore.set(model.newProjectOpenAtom, false);
+        setScanned(null);
+        setScanFailed(false);
+        setOnDisk(null);
         setMode("scan");
         setQuery("");
         setCursor(0);
@@ -171,10 +203,17 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
             {open ? (
                 <>
                     <div className="flex items-center gap-[11px] border-b border-border px-[18px] py-[15px]">
-                        <span className="flex-1 text-[15px] font-semibold text-primary">New project</span>
-                        <span className="rounded-[5px] border border-edge-mid px-[7px] py-0.5 font-mono text-[10.5px] text-muted">
+                        <h2 className="m-0 flex-1 text-[15px] font-semibold text-primary">New project</h2>
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label="Close"
+                            title="Close (Esc)"
+                            onClick={close}
+                            className="cursor-pointer rounded-[5px] border border-edge-mid px-[7px] py-0.5 font-mono text-[10.5px] text-muted hover:border-edge-strong hover:text-primary"
+                        >
                             esc
-                        </span>
+                        </button>
                     </div>
                     {mode === "scan" ? (
                         <div className="flex flex-col gap-3 px-[18px] py-4">
@@ -199,17 +238,30 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                 className={cn(FIELD, "text-[13.5px]")}
                             />
                             <div>
-                                <div className={LABEL}>From Claude Code</div>
+                                <div className={cn(LABEL, "flex items-center")}>
+                                    <span className="flex-1">From Claude Code</span>
+                                    <button
+                                        type="button"
+                                        data-new-project-rescan
+                                        disabled={scanBusy}
+                                        onClick={() => setScanTick((t) => t + 1)}
+                                        title="Look for project folders again"
+                                        className="flex cursor-pointer items-center gap-1 text-[11px] font-medium normal-case tracking-normal text-muted hover:text-primary disabled:cursor-default disabled:hover:text-muted"
+                                    >
+                                        <RotateCw size={11} aria-hidden />
+                                        {scanBusy ? "Scanning…" : "Rescan"}
+                                    </button>
+                                </div>
                                 <div
                                     role="listbox"
                                     aria-label="Folders Claude Code has sessions in"
-                                    className={cn(
-                                        "overflow-y-auto rounded border border-edge-mid",
-                                        typed ? "max-h-[180px]" : "max-h-[300px]"
-                                    )}
+                                    className={cn("overflow-y-auto rounded border border-edge-mid", listMax)}
                                 >
                                     {scanned == null ? (
-                                        <div className="px-[13px] py-3 text-[12.5px] text-muted">Scanning…</div>
+                                        // holds the list's usual height, so the dialog does not jump when the rows land
+                                        <div className="h-[178px] px-[13px] py-3 text-[12.5px] text-muted">
+                                            Scanning…
+                                        </div>
                                     ) : candidates.length === 0 ? (
                                         <div className="px-[13px] py-3 text-[12.5px] text-muted">
                                             {scanFailed
@@ -234,39 +286,39 @@ export function NewProjectModal({ model }: { model: AgentsViewModel }) {
                                     )}
                                 </div>
                             </div>
-                            {typed ? (
-                                <div>
-                                    <div className={LABEL}>Found on disk</div>
-                                    <div
-                                        role="listbox"
-                                        aria-label="Project folders found on disk"
-                                        className="max-h-[180px] overflow-y-auto rounded border border-edge-mid"
-                                    >
-                                        {onDisk == null ? (
-                                            <div className="px-[13px] py-3 text-[12.5px] text-muted">
-                                                Searching folders near your projects…
-                                            </div>
-                                        ) : diskRows.length === 0 ? (
-                                            <div className="px-[13px] py-3 text-[12.5px] text-muted">
-                                                No other project folder matches.
-                                            </div>
-                                        ) : (
-                                            diskRows.map((f, j) => (
-                                                <FolderRow
-                                                    key={f.path}
-                                                    name={f.name}
-                                                    path={f.path}
-                                                    meta={`${f.kind} · ${formatAgo(Date.now() - f.modts)}`}
-                                                    selected={candidates.length + j === cursor}
-                                                    rowRefs={rowRefs.current}
-                                                    onPick={() => setCursor(candidates.length + j)}
-                                                    onOpen={() => void create()}
-                                                />
-                                            ))
-                                        )}
-                                    </div>
+                            {/* lands a beat after the modal opens, so it grows in on the spring rather than pushing the
+                                footer down in one frame */}
+                            <PaneReveal open={showDisk} variants={springFoldHeight}>
+                                <div className={LABEL}>{typed ? "Found on disk" : "New on disk"}</div>
+                                <div
+                                    role="listbox"
+                                    aria-label="Project folders found on disk"
+                                    className="max-h-[180px] overflow-y-auto rounded border border-edge-mid"
+                                >
+                                    {onDisk == null ? (
+                                        <div className="px-[13px] py-3 text-[12.5px] text-muted">
+                                            Searching folders near your projects…
+                                        </div>
+                                    ) : diskRows.length === 0 ? (
+                                        <div className="px-[13px] py-3 text-[12.5px] text-muted">
+                                            No other project folder matches.
+                                        </div>
+                                    ) : (
+                                        diskRows.map((f, j) => (
+                                            <FolderRow
+                                                key={f.path}
+                                                name={f.name}
+                                                path={f.path}
+                                                meta={`${f.kind} · ${formatAgo(Date.now() - f.modts)}`}
+                                                selected={candidates.length + j === cursor}
+                                                rowRefs={rowRefs.current}
+                                                onPick={() => setCursor(candidates.length + j)}
+                                                onOpen={() => void create()}
+                                            />
+                                        ))
+                                    )}
                                 </div>
-                            ) : null}
+                            </PaneReveal>
                             {picked && pickedName !== picked.name ? (
                                 <div className="text-[12px] text-muted">
                                     A project named {picked.name} exists, so this one registers as{" "}

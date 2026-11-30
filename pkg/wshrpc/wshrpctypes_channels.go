@@ -38,6 +38,12 @@ type CommandGetChannelsRtnData struct {
 
 type CommandGetChannelRunsData struct {
 	ChannelId string `json:"channelid"`
+	// OriginOnly keeps only the runs a session started with `wsh runs start` (OriginTabId set): the run-origin index
+	// reads every channel at launch and keeps no other
+	OriginOnly bool `json:"originonly,omitempty"`
+	// GoalMax cuts each run's goal to this many runes, 0 keeping it whole: a list that names a run by its goal's first
+	// line needs no plan of 240 KB pasted into one
+	GoalMax int `json:"goalmax,omitempty"`
 }
 
 type CommandGetChannelRunsRtnData struct {

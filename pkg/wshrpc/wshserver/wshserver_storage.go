@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
@@ -74,8 +75,50 @@ func webviewCacheDirsFor(goos string, dev bool, home, dataDir string) []string {
 	return storage.WebviewCacheDirs(goos, home, dataDir)
 }
 
-func publishStorageScan(r storage.StorageReport) {
+// storageScanCoalesce is how long the storage:scan events of one scan are gathered into one. A scan publishes the whole
+// report each time a category lands (six at launch within seconds, 0.9 MB each, items and all, since the nudge and the
+// tray read the items), so the last report of a burst is the one worth sending.
+const storageScanCoalesce = 1500 * time.Millisecond
+
+var storageScanPub = newCoalescer(storageScanCoalesce, func(r storage.StorageReport) {
 	wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_StorageScan, Data: r})
+})
+
+func publishStorageScan(r storage.StorageReport) {
+	storageScanPub.send(r)
+}
+
+// coalescer sends the newest of the values given it within `wait` of the first, once: a burst becomes its last value.
+type coalescer[T any] struct {
+	mu      sync.Mutex
+	wait    time.Duration
+	out     func(T)
+	pending *T
+	armed   bool
+}
+
+func newCoalescer[T any](wait time.Duration, out func(T)) *coalescer[T] {
+	return &coalescer[T]{wait: wait, out: out}
+}
+
+func (c *coalescer[T]) send(v T) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pending = &v
+	if c.armed {
+		return
+	}
+	c.armed = true
+	time.AfterFunc(c.wait, func() {
+		c.mu.Lock()
+		v := c.pending
+		c.pending = nil
+		c.armed = false
+		c.mu.Unlock()
+		if v != nil {
+			c.out(*v)
+		}
+	})
 }
 
 func storageAutoCleanOn() bool {

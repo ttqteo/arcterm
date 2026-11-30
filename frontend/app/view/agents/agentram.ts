@@ -52,6 +52,26 @@ export function bgTaskRamBytes(
     return hit != null && hit.mem >= 0 ? hit.mem : null;
 }
 
+/** The bytes an agent's row shows: what its processes hold (agentRamBytes) less the shell tasks listed as rows of
+ * their own under it, which each show theirs (bgTaskRamBytes), so the row and those rows never count a task twice. A
+ * command no row lists (a foreground one) stays in. Where no snapshot names tasks it is the whole reading. */
+export function agentOwnRamBytes(
+    blockId: string | undefined,
+    shownTasks: { taskId?: string; command?: string; startMs?: number }[],
+    snap: ResMonSnapshotData | null,
+    consumers: CommandGetConsumersRtnData | null
+): number | null {
+    const all = agentRamBytes(blockId, snap, consumers);
+    if (all == null) {
+        return null;
+    }
+    let own = all;
+    for (const t of shownTasks) {
+        own -= bgTaskRamBytes(blockId, t, snap) ?? 0;
+    }
+    return Math.max(0, own);
+}
+
 /** The bytes a run's tabs hold together (its lead, workers, reviewers and stage sessions): the sum of the figures the
  * readings name, or null when they name none of them. A tab no reading names adds nothing. */
 export function runRamBytes(

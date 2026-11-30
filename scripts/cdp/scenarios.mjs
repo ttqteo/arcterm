@@ -149,6 +149,7 @@ import runNestingScenarios from "./scenarios-run-nesting.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
 import overlaysFrostScenarios from "./scenarios-overlays-frost.mjs";
 import paletteBrainstormResumeScenarios from "./scenarios-palette-brainstorm-resume.mjs";
+import paletteCalcScenarios from "./scenarios-palette-calc.mjs";
 import railBrainstormInitiativeScenarios from "./scenarios-rail-brainstorm-initiative.mjs";
 import railCouncilScenarios from "./scenarios-rail-council.mjs";
 import railTranscriptScenarios from "./scenarios-rail-transcript.mjs";
@@ -177,6 +178,8 @@ const ON_MAC = process.platform === "darwin";
 // a KeyboardEvent's init flags, and the same text for a page expression
 const MOD_KEY = ON_MAC ? { metaKey: true } : { ctrlKey: true };
 const MOD_KEY_JS = ON_MAC ? "metaKey: true" : "ctrlKey: true";
+// folds the window into Sprout the way a person does now the app bar has no fold button: ⌘M / Ctrl+M (window:fold)
+const FOLD_CHORD_JS = `document.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", ${MOD_KEY_JS}, bubbles: true, cancelable: true }))`;
 // Input.dispatchKeyEvent's modifiers bitmask: Alt=1, Ctrl=2, Meta=4, Shift=8
 const MOD_BIT = ON_MAC ? 4 : 2;
 // the peek gesture is Command on a Mac, where Control+click is the right click (ctrlheld.ts), and Control elsewhere
@@ -9626,8 +9629,7 @@ const jarvisPet = {
         // side-on: his cells differ from their own mirror (a front-on one would not)
         const sideOn = (cells) => petDiff(cells, petMirror(cells)) >= 6;
 
-        // 15. Spider-Man: picked with a real click, drawn in his own tokens (never the accent), standing on the ledge, and the
-        // app bar's fold button wears him too
+        // 15. Spider-Man: picked with a real click, drawn in his own tokens (never the accent), standing on the ledge
         await h.goto("settings");
         const opened15 = await spOpen(h, "jarvis");
         const picked15 =
@@ -9644,17 +9646,9 @@ const jarvisPet = {
         );
         const tokens15 = (spidey15?.pet?.tokens ?? []).map((t) => String(t).replace(/\s+/g, "")).sort();
         const fills15 = [...(spidey15?.fills ?? [])].sort();
-        const fold15 = await h.ev(`(() => {
-            const b = document.querySelector("[data-app-sprout]");
-            const fill = ${PET_FILL};
-            return b == null
-                ? null
-                : { label: b.getAttribute("aria-label"), fills: [...new Set([...b.querySelectorAll("svg rect")].map(fill))] };
-        })()`);
         await petShot(h, "jarvis-pet-15-spidey");
-        const foldCrop15 = await petCropOf(h, "jarvis-pet-15-fold-button", "[data-app-sprout]");
         rec(
-            "15. picking Spider-Man in Settings draws the creature in his own tokens (suit red and blue, never the accent), each a var(--color-…) and equal to the fills drawn, standing on the ledge; the app bar's fold button wears him too",
+            "15. picking Spider-Man in Settings draws the creature in his own tokens (suit red and blue, never the accent), each a var(--color-…) and equal to the fills drawn, standing on the ledge",
             picked15 === true &&
                 spidey15?.pet?.character === "spidey" &&
                 tokens15.includes(RED) &&
@@ -9662,11 +9656,7 @@ const jarvisPet = {
                 !tokens15.includes("var(--color-accent)") &&
                 tokens15.every((t) => PET_TOKEN.test(t)) &&
                 JSON.stringify(tokens15) === JSON.stringify(fills15) &&
-                petOnLedge(spidey15) &&
-                fold15?.label === "Fold into Spider-Man" &&
-                fold15.fills.includes(RED) &&
-                fold15.fills.includes(BLUE) &&
-                foldCrop15 === true,
+                petOnLedge(spidey15),
             {
                 opened: opened15,
                 picked: picked15,
@@ -9675,7 +9665,6 @@ const jarvisPet = {
                 fills: fills15,
                 bottom: spidey15?.sprite?.bottom,
                 ledgeTop: spidey15?.ledgeTop,
-                foldButton: fold15,
             }
         );
 
@@ -10138,7 +10127,7 @@ const jarvisPet = {
             const timer = setInterval(take, 20);
             take();
         })`);
-        await h.ev(`document.querySelector("[data-app-sprout]")?.click()`);
+        await h.ev(FOLD_CHORD_JS);
         const folded22 = await floatMiniWait(h, `!!document.querySelector("[data-sprout-mini]")`);
         await polishNap(900);
         const roofShown22 = await floatMiniWait(h, `!!document.querySelector("[data-spidey-roof]")`);
@@ -13510,7 +13499,7 @@ async function xmasPickCharacter(h, name) {
 // Spider-Man, his rooftop), checks the snow stopped, shoots, and restores with a double-click as jarvis-pet step 22 does
 async function xmasFold(h, name, spidey) {
     await h.goto("agent");
-    await h.ev(`document.querySelector("[data-app-sprout]")?.click()`);
+    await h.ev(FOLD_CHORD_JS);
     const folded = await floatMiniWait(h, `!!document.querySelector("[data-sprout-mini]")`);
     const read = () =>
         h.ev(`(() => {
@@ -13897,11 +13886,8 @@ const christmasTheme = {
             { opened8c, dialog8c, snow8c }
         );
 
-        // 8d. the rest of the decor beyond the Office: the fold button's pet and What's new's pet wear the hat, the
+        // 8d. the rest of the decor beyond the Office: What's new's pet wears the hat, the
         // Christmas theme chip wears one, and the lights hang along the Christmas effects row
-        const hatted = (sel) =>
-            `(() => { const s = document.querySelector(${JSON.stringify(sel)}); return s == null ? null : s.innerHTML.includes("--color-xmas-crimson"); })()`;
-        const fold8d = await h.ev(hatted("[data-app-sprout] svg"));
         await h.ev(`document.querySelector("[data-app-version]")?.click()`);
         await polishWaitFor(h, `!!document.querySelector("[data-whats-new] [data-release]")`, 8000);
         await xmasNap(400);
@@ -13928,9 +13914,9 @@ const christmasTheme = {
         })()`);
         await h.shot("cdp-shots/christmas-theme-8d-settings.png");
         rec(
-            "8d. the app bar's fold button pet and What's new's pet wear the Santa hat, the Christmas theme chip wears one, and the lights hang along the Christmas effects row",
-            fold8d === true && whatsNew8d === true && settings8d.chipHat && settings8d.rowLights > 0,
-            { fold8d, whatsNew8d, settings8d }
+            "8d. What's new's pet wears the Santa hat, the Christmas theme chip wears one, and the lights hang along the Christmas effects row",
+            whatsNew8d === true && settings8d.chipHat && settings8d.rowLights > 0,
+            { whatsNew8d, settings8d }
         );
 
         // 8e. the pine in the bottom right corner of the asker's Agent details rail, Overview tab: whole, right-aligned
@@ -17496,6 +17482,66 @@ const agentTreeRail = {
             "9. the lead's working subagent is listed under it with one guide line",
             nested != null && nested.sub && nested.subGuides === 1,
             JSON.stringify(nested)
+        );
+
+        // The lead's RAM cell (agenttree.tsx ParentRow): the lead alone while its run is open, since each worker row
+        // shows its own under it; the whole run's once Hide workers folds the run, with the lead's own in the tooltip.
+        // This fixture's dispatched worker is not in the fixture roster (read once at boot, before it existed), so the
+        // run's figure here is the lead's block alone: the sum itself is runRamBytes' unit test; this step checks which
+        // figure the cell stands for, by its tooltip, and that the fold switches it both ways
+        const GIB = 1024 * 1024 * 1024;
+        await h.ev(
+            `window.__resmonFixture.set(${JSON.stringify({
+                supported: true,
+                ready: true,
+                ts: Date.now(),
+                cpu: 5,
+                mem: 8 * GIB,
+                totalmem: 16 * GIB,
+                busycpu: false,
+                busymem: false,
+                groups: [
+                    {
+                        key: "g-lead",
+                        ownerkind: "block",
+                        ownerid: "fx-blk-lead",
+                        label: "lead",
+                        killable: true,
+                        cpu: 1,
+                        mem: Math.round(1.3 * GIB),
+                        rows: [],
+                    },
+                ],
+            })})`
+        );
+        const leadRam = await h.ev(`(async () => {
+            const tree = ${TREE};
+            const cell = () => tree?.querySelector('[data-agent-ram="${TREE_RAIL_LEAD_ID}"]');
+            const row = () => cell()?.closest(".relative");
+            const wait = async (ok) => {
+                for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
+                return ok();
+            };
+            const read = () => ({ text: cell()?.textContent.trim() ?? null, title: cell()?.title ?? "" });
+            const runWide = () => /run's agents/.test(read().title);
+            await wait(() => read().text === "1.3 GB");
+            const open = read();
+            row()?.querySelector('button[aria-label="Hide workers"]')?.click();
+            await wait(runWide);
+            const folded = read();
+            row()?.querySelector('button[aria-label="Show workers"]')?.click();
+            await wait(() => !runWide());
+            return { open, folded, reopened: read() };
+        })()`);
+        await h.ev(`window.__resmonFixture.clear()`);
+        rec(
+            "9b. the lead's RAM cell stands for the lead alone while its workers show under it, for the whole run (the lead's own in its tooltip) once they are hidden, and for the lead alone again when they show",
+            leadRam?.open?.text === "1.3 GB" &&
+                !/run's agents/.test(leadRam.open.title) &&
+                /run's agents.*the lead alone: 1\.3 GB/.test(leadRam?.folded?.title ?? "") &&
+                leadRam?.reopened?.text === "1.3 GB" &&
+                !/run's agents/.test(leadRam.reopened.title),
+            JSON.stringify(leadRam)
         );
 
         const sections = await h.ev(`(() => {
@@ -61593,7 +61639,7 @@ const jarvisModes = {
         steps.push({ step: "1. a click on the walking Sprout opens the chat in Full", ok: fullChat, detail: "" });
 
         // 2. one click folds Full into Sprout
-        await h.ev(`document.querySelector("[data-app-sprout]")?.click()`);
+        await h.ev(FOLD_CHORD_JS);
         const folded = await wait(`!!document.querySelector("[data-sprout-mini]")`);
         await h.ev("new Promise((r) => setTimeout(r, 900))");
         const rest = await size();
@@ -73084,12 +73130,16 @@ const newProjectModal = {
             b?.click();
             return b != null;
         })()`);
+        // the scan answers: Create project follows the picked row, enabled with one and disabled with none
         const empty = await lookEval(h, `
-            await until(() => /New project/.test(flat(dialog())) && dialog()?.querySelector("input") != null, 3000);
-            await nap(400);
+            await until(() => /New project/.test(flat(dialog())) && dialog()?.querySelector("[data-new-project-search]") != null, 3000);
+            await until(() => button(dialog(), /^Rescan/) != null, 5000);
             const create = button(dialog(), /^Create project/);
+            const rows = dialog()?.querySelectorAll("[data-new-project-option]").length ?? 0;
             return {
                 open: dialog() != null,
+                rows,
+                picked: dialog()?.querySelector('[data-new-project-option][aria-selected="true"]')?.getAttribute("data-new-project-option") ?? null,
                 createDisabled: create?.disabled ?? null,
                 cancel: button(dialog(), /^Cancel/) != null,
                 createText: flat(create),
@@ -73099,9 +73149,29 @@ const newProjectModal = {
         `);
         await h.shot(lookShot("new-project-modal"));
         steps.push({
-            step: "palette New project opens the modal with Create project disabled until both fields are filled",
-            ok: opened && picked && empty.open && empty.createDisabled === true && empty.cancel,
+            step: "palette New project opens the modal on the scanned folders, the first one picked and Create project enabled for it",
+            ok:
+                opened &&
+                picked &&
+                empty.open &&
+                empty.cancel &&
+                (empty.rows > 0 ? empty.picked != null && empty.createDisabled === false : empty.createDisabled === true),
             detail: JSON.stringify({ opened, picked, ...empty }),
+        });
+        // Rescan runs both scans again in place: it reads Scanning… while they run and Rescan once they answer
+        const rescan = await lookEval(h, `
+            const btn = () => dialog()?.querySelector("[data-new-project-rescan]");
+            await until(() => btn() != null && !btn().disabled, 5000);
+            btn()?.click();
+            await nap(30);
+            const during = flat(btn());
+            await until(() => btn() != null && !btn().disabled, 5000);
+            return { during, after: flat(btn()), open: dialog() != null };
+        `);
+        steps.push({
+            step: "Rescan scans again without closing the modal",
+            ok: rescan.open && rescan.after === "Rescan",
+            detail: JSON.stringify(rescan),
         });
         // the submit hint is this platform's chord: no ⌘ glyph off macOS
         const macHint = /⌘/.test(empty.createText ?? "");
@@ -73109,6 +73179,17 @@ const newProjectModal = {
             step: "the title is a heading, the close button is labelled, and the submit hint names this platform's key",
             ok: empty.heading === "New project" && empty.closeLabelled && macHint === (process.platform === "darwin"),
             detail: JSON.stringify({ heading: empty.heading, closeLabelled: empty.closeLabelled, createText: empty.createText }),
+        });
+        // Choose a folder: by hand, Create project waits for both a name and a path
+        const manual = await lookEval(h, `
+            dialog()?.querySelector('[data-new-project-mode="manual"]')?.click();
+            await until(() => dialog()?.querySelector('input[placeholder="my-service"]') != null, 2000);
+            return { fields: dialog()?.querySelector('input[placeholder="my-service"]') != null, createDisabled: button(dialog(), /^Create project/)?.disabled ?? null };
+        `);
+        steps.push({
+            step: "Choose a folder switches to the name and path fields with Create project disabled until both are filled",
+            ok: manual.fields && manual.createDisabled === true,
+            detail: JSON.stringify(manual),
         });
         await h.ev(setInputExpr(`document.querySelector('[role="dialog"] input[placeholder="my-service"]')`, "billing-api"));
         await h.ev(setInputExpr(`document.querySelector('[role="dialog"] input[placeholder="~/code/my-service"]')`, "~/code/billing-api"));
@@ -77413,6 +77494,7 @@ export const SCENARIOS = [
     ...protoPaneScenarios(CANVAS_KIT),
     ...protoRailScenarios({ ...BS_KIT, ...CANVAS_KIT }),
     ...paletteBrainstormResumeScenarios(BS_KIT),
+    ...paletteCalcScenarios({ openPalette, polishWaitFor, polishNap, skipStep }),
     ...briefActScenarios(JARVIS_KIT),
     ...agentHeaderScenarios(RT_KIT),
     ...pairConversationScenarios(RT_KIT),

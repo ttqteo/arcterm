@@ -1054,6 +1054,23 @@ function ComposerBox({
         ro.observe(el);
         return () => ro.disconnect();
     }, []);
+    // The line under the box springs to its height the same way: in a narrow Chat a part that comes or widens (the
+    // effort, the mode chip, a board beside it) can wrap the model's group to a second line
+    const underRef = useRef<HTMLDivElement>(null);
+    const [underH, setUnderH] = useState<number | null>(null);
+    const [underMoving, setUnderMoving] = useState(false);
+    useLayoutEffect(() => {
+        const el = underRef.current;
+        if (el == null) {
+            return;
+        }
+        const ro = new ResizeObserver((entries) => {
+            const h = entries[entries.length - 1]?.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+            setUnderH((cur) => (cur != null && Math.abs(cur - h) < 0.01 ? cur : h));
+        });
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
     // One row or grown (chatboxstate.ts boxLayout). `wrapped` latches once the editor measures past one line and lets go
     // when the text is empty, so a line that fits only at the grown width does not flip the box back and forth.
     const wellRef = useRef<HTMLDivElement>(null);
@@ -1547,41 +1564,56 @@ function ComposerBox({
                     </div>
                 </motion.div>
                 {/* Under the box, right-aligned plain text: the model and effort, the permission mode, the context ring
-                    (chatfooter.tsx), each opening its menu; the asleep words at the line's left */}
-                <div data-chat-under="" className="flex min-h-[22px] min-w-0 items-center gap-3.5 pl-2.5 pr-2 pt-1.5">
-                    <AnimatePresence initial={false}>
-                        {/* one part from the Sleep to the wake, so going to sleep and asleep swap words in place */}
-                        {asleep || dozing ? (
-                            <Fold key="asleep">
-                                <div
-                                    data-chat-asleep={asleep ? "" : undefined}
-                                    data-chat-falling-asleep={dozing && !asleep ? fallingAsleep : undefined}
-                                    role="status"
-                                    className="flex h-[22px] items-center gap-1.5 whitespace-nowrap text-[12px] text-muted"
-                                >
-                                    <Moon
-                                        size={13}
-                                        strokeWidth={1.8}
-                                        aria-hidden
-                                        className={cn(!asleep && "pulse-dot")}
-                                    />
-                                    {asleep ? sleepingLine("Asleep", agent.sleeping!) : fallAsleepLabel(fallingAsleep!)}
-                                </div>
-                            </Fold>
-                        ) : null}
-                    </AnimatePresence>
-                    <AnimatePresence initial={false}>
-                        {chatBoard != null ? (
-                            // in a narrow line its name is cut, down to its icons, once the footer's account is gone
-                            <Fold key="board" className="min-w-[56px] flex-[0_1_auto]">
-                                <ChatBoardChip agentId={agent.id} chat={chatBoard} />
-                            </Fold>
-                        ) : null}
-                    </AnimatePresence>
-                    {/* the free width, pushing the footer's parts right; its margin takes back the gap before it */}
-                    <span aria-hidden className="-ml-3.5 min-w-0 flex-1" />
-                    <ChatFooter agent={agent} entries={entries} />
-                </div>
+                    (chatfooter.tsx), each opening its menu; the asleep words at the line's left. In a narrow Chat the
+                    model's group wraps to a second line rather than run past the edge, the line's height springing open
+                    as the box's does (clipped only while it moves, so a chip's menu shows once it has settled) */}
+                <motion.div
+                    initial={false}
+                    animate={{ height: underH ?? "auto" }}
+                    transition={underH == null || reduceMotion ? { duration: 0 } : MOTION.spring}
+                    onAnimationStart={() => setUnderMoving(true)}
+                    onAnimationComplete={() => setUnderMoving(false)}
+                    className={cn("min-w-0", underMoving && "overflow-hidden")}
+                >
+                    <div
+                        ref={underRef}
+                        data-chat-under=""
+                        className="flex min-h-[22px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1 pl-2.5 pr-2 pt-1.5"
+                    >
+                        <AnimatePresence initial={false}>
+                            {/* one part from the Sleep to the wake, so going to sleep and asleep swap words in place */}
+                            {asleep || dozing ? (
+                                <Fold key="asleep">
+                                    <div
+                                        data-chat-asleep={asleep ? "" : undefined}
+                                        data-chat-falling-asleep={dozing && !asleep ? fallingAsleep : undefined}
+                                        role="status"
+                                        className="flex h-[22px] items-center gap-1.5 whitespace-nowrap text-[12px] text-muted"
+                                    >
+                                        <Moon
+                                            size={13}
+                                            strokeWidth={1.8}
+                                            aria-hidden
+                                            className={cn(!asleep && "pulse-dot")}
+                                        />
+                                        {asleep
+                                            ? sleepingLine("Asleep", agent.sleeping!)
+                                            : fallAsleepLabel(fallingAsleep!)}
+                                    </div>
+                                </Fold>
+                            ) : null}
+                        </AnimatePresence>
+                        <AnimatePresence initial={false}>
+                            {chatBoard != null ? (
+                                // the footer's group wraps under it first; only a line narrower than the chip cuts its name
+                                <Fold key="board" className="min-w-[56px] flex-[0_1_auto]">
+                                    <ChatBoardChip agentId={agent.id} chat={chatBoard} />
+                                </Fold>
+                            ) : null}
+                        </AnimatePresence>
+                        <ChatFooter agent={agent} entries={entries} />
+                    </div>
+                </motion.div>
             </MotionConfig>
         </div>
     );

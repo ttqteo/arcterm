@@ -748,14 +748,21 @@ export function ChatFooter({ agent, entries }: { agent: AgentVM; entries?: Agent
     const account = useAccountBadge(agent.id);
     const accountPart = usePartMotion(foldX);
     return (
-        // no box of its own: its parts sit in the line under the box (chatcomposer.tsx), right of a spacer, beside the
-        // asleep words and the board chip. In a narrow line the account is cut first, then the board's name; the model,
-        // mode and context never shrink. A box of its own could only squeeze them, and spilt them over the board chip.
+        // no box of its own: its parts sit in the wrapping line under the box (chatcomposer.tsx), beside the asleep words
+        // and the board chip. The model, mode and context are one group that never shrinks: when it does not fit beside
+        // the board chip it takes a second line, at the right, rather than run past the Chat's edge.
         <div data-chat-footer className="contents">
-            {/* it folds as the other parts do, but shrinks first: in a narrow box the account is the one cut */}
+            {/* it takes the line's free width, its words at the right beside the model; with a basis of 0 it never
+            pushes the group to a second line, and is cut to nothing first when the line is full. The cap is on the
+            words, not on this box: a capped box left the rest of the free width between it and the group, so the
+            account floated mid-line instead of beside the model */}
             <AnimatePresence initial={false}>
                 {account ? (
-                    <motion.span key="account" {...accountPart} className="flex min-w-0 shrink-[1000] overflow-hidden">
+                    <motion.span
+                        key="account"
+                        {...accountPart}
+                        className="flex min-w-0 flex-[1_1000_0%] justify-end overflow-hidden"
+                    >
                         <span
                             data-chat-account
                             title={account.title}
@@ -766,36 +773,43 @@ export function ChatFooter({ agent, entries }: { agent: AgentVM; entries?: Agent
                     </motion.span>
                 ) : null}
             </AnimatePresence>
-            {/* the model chip and the label trade places in one grid cell, so the crossfade stays in place */}
-            <div className="grid flex-none items-center">
+            {/* ml-auto keeps it at the right on whichever line it lands; in a line narrower than the group, its own
+            parts wrap */}
+            <div
+                data-chat-footer-group=""
+                className="ml-auto flex max-w-full flex-none flex-wrap items-center justify-end gap-x-3.5 gap-y-1"
+            >
+                {/* the model chip and the label trade places in one grid cell, so the crossfade stays in place */}
+                <div className="grid flex-none items-center">
+                    <AnimatePresence initial={false}>
+                        {asleep ? (
+                            hasModel ? (
+                                <motion.span
+                                    key="label"
+                                    {...swap}
+                                    data-chat-model-label
+                                    title="The model it ran on"
+                                    className="col-start-1 row-start-1 flex h-[22px] max-w-[200px] items-center px-1 text-[12.5px] text-muted"
+                                >
+                                    <span className="truncate">{agent.model}</span>
+                                </motion.span>
+                            ) : null
+                        ) : (
+                            <motion.div key="chip" {...swap} className="col-start-1 row-start-1">
+                                <ModelChip agent={agent} effort={effort} onPickEffort={pickEffort} />
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </div>
                 <AnimatePresence initial={false}>
-                    {asleep ? (
-                        hasModel ? (
-                            <motion.span
-                                key="label"
-                                {...swap}
-                                data-chat-model-label
-                                title="The model it ran on"
-                                className="col-start-1 row-start-1 flex h-[22px] max-w-[200px] items-center px-1 text-[12.5px] text-muted"
-                            >
-                                <span className="truncate">{agent.model}</span>
-                            </motion.span>
-                        ) : null
-                    ) : (
-                        <motion.div key="chip" {...swap} className="col-start-1 row-start-1">
-                            <ModelChip agent={agent} effort={effort} onPickEffort={pickEffort} />
-                        </motion.div>
-                    )}
+                    {!asleep && mode != null ? (
+                        <Fold key="mode">
+                            <ModeChip mode={mode} onPick={pickMode} />
+                        </Fold>
+                    ) : null}
                 </AnimatePresence>
+                {pct != null ? <ContextRing pct={pct} max={agent.usage?.contextmax} dim={asleep} /> : null}
             </div>
-            <AnimatePresence initial={false}>
-                {!asleep && mode != null ? (
-                    <Fold key="mode">
-                        <ModeChip mode={mode} onPick={pickMode} />
-                    </Fold>
-                ) : null}
-            </AnimatePresence>
-            {pct != null ? <ContextRing pct={pct} max={agent.usage?.contextmax} dim={asleep} /> : null}
         </div>
     );
 }

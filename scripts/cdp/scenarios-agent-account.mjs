@@ -118,14 +118,16 @@ export default function (kit) {
                 let got = await read(h, A);
                 await h.shot("cdp-shots/agent-account-1-two.png");
                 rec(
-                    `1. two accounts: A's footer "${LOGIN}" titled "Claude account: ${LOGIN}", left of the model chip; no row names an account`,
+                    `1. two accounts: A's footer "${LOGIN}" titled "Claude account: ${LOGIN}", just left of the model chip (not adrift mid-line); no row names an account`,
                     up &&
                         got.rowA == null &&
                         got.rowB == null &&
                         got.word?.text === LOGIN &&
                         got.word?.title === `Claude account: ${LOGIN}` &&
                         got.chip != null &&
-                        got.word.box.right <= got.chip.left,
+                        got.word.box.right <= got.chip.left &&
+                        // beside it, a gap's width away: a capped box once left the line's free width between them
+                        got.chip.left - got.word.box.right <= 24,
                     got
                 );
 
