@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm lags less while Claude agents work: an agent's card no longer rebuilds its edited-files count every few
+  seconds when the agent has only been talking, reading or running commands since the last count.
 - Chat's tool steps say what a web search looked for and which page a fetch read: a "Searched the web" row now shows
   its query and how many links it found, and opens to those links (a click opens one in the browser) and the answer the
   search wrote; a fetch opens to what it read on the page. Before, these rows showed the verb alone and did not open.

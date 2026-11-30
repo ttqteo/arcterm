@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,6 +69,8 @@ func editsTranscript(t *testing.T) string {
 	return p
 }
 
+var transcriptSeq atomic.Int64
+
 type transcriptCall struct {
 	name  string
 	input map[string]any
@@ -93,7 +96,8 @@ func transcriptLines(t *testing.T, cwd string, calls []transcriptCall, extra ...
 	}
 	for i, c := range calls {
 		ts = ts.Add(time.Second)
-		id := fmt.Sprintf("tu%d", i)
+		// unique across calls: a transcript appended to twice must not repeat a tool_use id, which Parse takes once
+		id := fmt.Sprintf("tu%d-%d", transcriptSeq.Add(1), i)
 		put(map[string]any{"type": "assistant", "timestamp": ts.Format(time.RFC3339Nano), "cwd": cwd,
 			"message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "id": id, "name": c.name, "input": c.input}}}})
 		put(map[string]any{"type": "user", "timestamp": ts.Format(time.RFC3339Nano), "cwd": cwd,
@@ -207,8 +211,23 @@ func TestGitAgentEditsSubfolderCwdGetsCwdRelativePaths(t *testing.T) {
 	}
 }
 
-var editsLogLine = regexp.MustCompile(`^agentedits: transcript="[^"]*" calls=(\d+) files=(\d+) cache=(hit|miss) ms=\d+( err=".*")?$`)
+var editsLogLine = regexp.MustCompile(`^agentedits: transcript="[^"]*" calls=(\d+) files=(\d+) cache=(hit|reuse|miss) ms=\d+( err=".*")?$`)
 
+// editsCaches is the cache= field of each agentedits line logged for one transcript.
+func editsCaches(t *testing.T, buf *bytes.Buffer, transcript string) []string {
+	t.Helper()
+	var caches []string
+	for _, ln := range editsLogLines(buf, transcript) {
+		m := editsLogLine.FindStringSubmatch(ln)
+		if m == nil {
+			t.Fatalf("log line %q does not match the format", ln)
+		}
+		caches = append(caches, m[3])
+	}
+	return caches
+}
+
+// A transcript that grew without a new edit call (text, a read, a system record) keeps the B..H it had.
 func TestGitAgentEditsCachesUntilATranscriptGrows(t *testing.T) {
 	buf := captureLog(t)
 	repo := editsRepo(t, map[string]string{"a.txt": "a\n"})
@@ -242,8 +261,67 @@ func TestGitAgentEditsCachesUntilATranscriptGrows(t *testing.T) {
 		}
 		caches = append(caches, m[3])
 	}
-	if want := []string{"miss", "hit", "miss", "hit", "miss"}; !reflect.DeepEqual(caches, want) {
+	if want := []string{"miss", "hit", "reuse", "hit", "reuse"}; !reflect.DeepEqual(caches, want) {
 		t.Errorf("cache per call = %v, want %v", caches, want)
+	}
+}
+
+// What changes B or H builds again: a new edit call, HEAD moving. A Bash call keeps B..H and updates the count.
+func TestGitAgentEditsRebuildsOnlyWhenTheBuildInputsChange(t *testing.T) {
+	buf := captureLog(t)
+	repo := editsRepo(t, map[string]string{"a.txt": "a\n"})
+	transcript := editsTranscript(t)
+	appendTranscript(t, transcript, transcriptLines(t, repo, []transcriptCall{
+		{"Write", map[string]any{"file_path": filepath.Join(repo, "b.txt"), "content": "b\n"}},
+	}))
+	first := agentEdits(t, repo, transcript)
+
+	appendTranscript(t, transcript, transcriptLines(t, repo, []transcriptCall{{"Bash", map[string]any{"command": "ls"}}}))
+	bash := agentEdits(t, repo, transcript)
+	if bash.Base != first.Base || bash.End != first.End {
+		t.Errorf("after a Bash call = %s..%s, want the kept %s..%s", bash.Base, bash.End, first.Base, first.End)
+	}
+	if bash.BashCalls != 1 {
+		t.Errorf("bashcalls after a Bash call = %d, want 1", bash.BashCalls)
+	}
+
+	appendTranscript(t, transcript, transcriptLines(t, repo, []transcriptCall{
+		{"Write", map[string]any{"file_path": filepath.Join(repo, "c.txt"), "content": "c\n"}},
+	}))
+	edit := agentEdits(t, repo, transcript)
+	if len(edit.Files) != 2 {
+		t.Errorf("after a second Write the list has %d files, want 2", len(edit.Files))
+	}
+
+	editsGit(t, repo, "commit", "-q", "--allow-empty", "-m", "moves HEAD")
+	appendTranscript(t, transcript, []byte(`{"type":"system"}`+"\n"))
+	agentEdits(t, repo, transcript)
+
+	if want := []string{"miss", "reuse", "miss", "miss"}; !reflect.DeepEqual(editsCaches(t, buf, transcript), want) {
+		t.Errorf("cache per call (first, Bash, Write, HEAD moved) = %v, want %v", editsCaches(t, buf, transcript), want)
+	}
+}
+
+// An edit that could not apply takes its post-image from the working tree, which moves without the transcript:
+// such a build is redone whenever the transcript grows.
+func TestGitAgentEditsRebuildsAnOutsideFileOnGrowth(t *testing.T) {
+	buf := captureLog(t)
+	repo := editsRepo(t, map[string]string{"a.txt": "one\n"})
+	transcript := editsTranscript(t)
+	appendTranscript(t, transcript, transcriptLines(t, repo, []transcriptCall{
+		{"Edit", map[string]any{"file_path": filepath.Join(repo, "a.txt"), "old_string": "missing", "new_string": "x"}},
+	}))
+	agentEdits(t, repo, transcript)
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appendTranscript(t, transcript, []byte(`{"type":"system"}`+"\n"))
+	rtn := agentEdits(t, repo, transcript)
+	if got := editsGit(t, repo, "show", rtn.End+":a.txt"); got != "two" {
+		t.Errorf("H:a.txt = %q, want the working tree's new content", got)
+	}
+	if want := []string{"miss", "miss"}; !reflect.DeepEqual(editsCaches(t, buf, transcript), want) {
+		t.Errorf("cache per call = %v, want %v", editsCaches(t, buf, transcript), want)
 	}
 }
 
