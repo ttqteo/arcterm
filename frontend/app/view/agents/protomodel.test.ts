@@ -16,6 +16,7 @@ import {
     shownLetter,
     SLOT_PICK_MSG,
     slotPickMessage,
+    steppedLetter,
     type ProtoReport,
     type ProtoSlot,
 } from "./protomodel";
@@ -137,6 +138,27 @@ describe("shownLetter", () => {
 
     it("is empty for a slot with no letters", () => {
         expect(shownLetter(slot({ letters: [], picked: "A" }))).toBe("");
+    });
+});
+
+describe("steppedLetter", () => {
+    it("is the next or the previous letter from the one shown", () => {
+        expect(steppedLetter(slot({ picked: "B" }), 1)).toBe("C");
+        expect(steppedLetter(slot({ picked: "B" }), -1)).toBe("A");
+    });
+
+    it("is null past the first and the last letter", () => {
+        expect(steppedLetter(slot({ picked: "A" }), -1)).toBeNull();
+        expect(steppedLetter(slot({ picked: "C" }), 1)).toBeNull();
+    });
+
+    it("steps from the letter shown when the reported pick is not one of the letters", () => {
+        expect(steppedLetter(slot({ picked: "Z" }), 1)).toBe("B");
+        expect(steppedLetter(slot({ picked: "Z" }), -1)).toBeNull();
+    });
+
+    it("is null for a slot with no letters", () => {
+        expect(steppedLetter(slot({ letters: [], picked: "" }), 1)).toBeNull();
     });
 });
 
