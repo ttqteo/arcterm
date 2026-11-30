@@ -12,7 +12,7 @@ import { addWSReconnectHandler, removeWSReconnectHandler } from "@/app/store/ws"
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
-import { liveExpiresAt, liveFresh, parseLiveReply, type LiveReply } from "./chatlive";
+import { liveDrawWait, liveExpiresAt, liveFresh, parseLiveReply, type LiveReply } from "./chatlive";
 
 // livetranscript.ts STREAM_TIMEOUT_MS: the stream stays open while the pane is on screen, however quiet
 const STREAM_TIMEOUT_MS = 31536000000;
@@ -33,18 +33,33 @@ interface Stream {
     path: string;
     stop: () => void;
     timer: number | undefined;
+    // a reply waiting its turn to be drawn (chatlive.ts liveDrawWait), and when the one on screen was
+    pending: number | undefined;
+    drawnAt: number;
 }
 const streams = new Map<string, Stream>();
 
 // shows the reply while it is fresh, and clears it once it is not
 function show(id: string, s: Stream, reply: LiveReply | null): void {
+    window.clearTimeout(s.pending);
+    s.pending = undefined;
+    const now = Date.now();
+    if (reply != null && liveFresh(reply, now)) {
+        // drawn at most every LIVE_DRAW_MS: a later change replaces this one while it waits, and the reply on screen
+        // keeps its own timer meanwhile
+        const wait = liveDrawWait(reply, globalStore.get(liveReplyAtom(id)), s.drawnAt, now);
+        if (wait > 0) {
+            s.pending = window.setTimeout(() => show(id, s, reply), wait);
+            return;
+        }
+    }
     window.clearTimeout(s.timer);
     s.timer = undefined;
-    const now = Date.now();
     if (reply == null || !liveFresh(reply, now)) {
         globalStore.set(liveReplyAtom(id), null);
         return;
     }
+    s.drawnAt = now;
     globalStore.set(liveReplyAtom(id), reply);
     s.timer = window.setTimeout(() => show(id, s, null), Math.max(0, liveExpiresAt(reply) - now));
 }
@@ -60,6 +75,8 @@ export function startLiveReplyStream(id: string, path: string): void {
     const s: Stream = {
         path,
         timer: undefined,
+        pending: undefined,
+        drawnAt: 0,
         stop: () => {
             cancelled = true;
             void gen.return?.(undefined);
@@ -90,6 +107,7 @@ export function stopLiveReplyStream(id: string): void {
     if (s != null) {
         s.stop();
         window.clearTimeout(s.timer);
+        window.clearTimeout(s.pending);
         streams.delete(id);
     }
     // the atom stays (one per pane a session was seen in): a pane still subscribed to it then reads null, not a stale one
@@ -104,6 +122,7 @@ function restartLiveReplyStreams(): void {
     for (const { id, s } of active) {
         s.stop();
         window.clearTimeout(s.timer);
+        window.clearTimeout(s.pending);
         streams.delete(id);
     }
     for (const { id, path } of active) {

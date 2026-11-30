@@ -81,6 +81,22 @@ export function liveFresh(reply: LiveReply, now: number): boolean {
     return now - reply.at < (reply.done ? LIVE_LINGER_MS : LIVE_STALE_MS);
 }
 
+// How often a reply being written is drawn again. The arc mod rewrites the live file about every 100 ms while Claude
+// streams, and every change drew the conversation's whole last group again, the turn's tool lines and all: on a long
+// session that was 48 to 52% of the main thread while a reply streamed, against 16% with nothing streaming, and 31% with
+// this limit (headless Chrome, dev build, the file written 9 times a second, 2026-11-30; 250 ms read no better). Words
+// that arrive 6 or 7 times a second read as streaming just the same.
+export const LIVE_DRAW_MS = 150;
+
+/** Pure: how long a reply that arrived at `now` waits before it is drawn (0: draw it now), given the reply on screen
+ *  and when it was drawn. One that ended, and the first of a turn or of a step, is drawn at once. */
+export function liveDrawWait(reply: LiveReply, shown: LiveReply | null, drawnAt: number, now: number): number {
+    if (reply.done || shown == null || shown.turn !== reply.turn || shown.step !== reply.step) {
+        return 0;
+    }
+    return Math.max(0, drawnAt + LIVE_DRAW_MS - now);
+}
+
 /** Pure: when a reply stops being fresh (liveFresh), for the store's timer. */
 export function liveExpiresAt(reply: LiveReply): number {
     return reply.at + (reply.done ? LIVE_LINGER_MS : LIVE_STALE_MS);
