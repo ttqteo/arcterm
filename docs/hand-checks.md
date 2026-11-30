@@ -34,6 +34,10 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   Undo fades in on its History row (newest row only) and on the board's Chat card beside Open; press it and it fades out
   as the row reads "undone"; while the drawer is on the next turn it is not there; Undo twice fast takes the turn back
   once, with one toast.
+- [ ] (arcterm) Chat takes a drop anywhere on the pane (`useDropArea` in `promptbox.ts`, branch `feat/chat-drop-area`;
+  the scenario fires script-built drags). Drag a file from Explorer over the conversation, well above the box: the box
+  shows Drop files to attach as soon as the drag enters the pane, drop it there and its chip lands in the box; drag out of
+  the pane and the box returns, with no zone left behind. Drag a path from the rail's file tree over the conversation too.
 - [ ] (arcterm) `@` + a lead's tab id finds its run (`refmention.ts` treeRefs/refMatches, branch `fix/ref-lead-tabid`).
   Right-click an orchestrator lead row → Copy id, then in another agent's Chat type `@` and paste: the picker lists that
   run (◆, its title), and Enter writes `run:<run id>` as a run badge.

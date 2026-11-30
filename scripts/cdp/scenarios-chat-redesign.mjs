@@ -431,6 +431,29 @@ export default function (kit) {
                 rec(`${name}: dragenter and dragover with a file put the box in state drop (a zone saying so); dragleave puts it back to idle`, over && back, { via, during, back });
             });
 
+            // 3b. the drop area is the whole Chat pane: files dragged over the conversation, away from the box, make the
+            // box the drop zone too
+            await run("3b. pane drop", async (name) => {
+                await setRoster({});
+                await toState("idle");
+                const fire = (type) =>
+                    h.ev(`(() => {
+                        const el = ${layerOf(A)}?.querySelector("[data-chat-scroller]");
+                        if (!el) return false;
+                        window.__crDrag ??= (() => { const dt = new DataTransfer(); dt.items.add(new File(["drop body"], "drop-note.txt", { type: "text/plain" })); return dt; })();
+                        el.dispatchEvent(new DragEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, dataTransfer: window.__crDrag }));
+                        return true;
+                    })()`);
+                const fired = await fire("dragenter");
+                await fire("dragover");
+                const over = await toState("drop", 2000);
+                await shot(h, "3b-pane-drop");
+                await fire("dragleave");
+                const back = await toState("idle", SHORT_MS);
+                await h.ev(`delete window.__crDrag`);
+                rec(`${name}: dragenter and dragover with a file on [data-chat-scroller] put the box in state drop; dragleave puts it back to idle`, fired && over && back, { fired, over, back });
+            });
+
             // 4. `/` opens the frosted panel above the box
             await run("4. slash panel open", async (name) => {
                 await typeInBox(h, A, "/");
