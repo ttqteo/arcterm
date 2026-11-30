@@ -55,6 +55,14 @@ and a picture given to a line that is not big.
   drawings beside it aside. Any drawn turn can be undone whole from History or its Chat card, leaving shapes you edited
   since as they are.
 
+### Changed
+
+- New project shows the newest project folders on disk before you type, so a repo you just made is there without
+  searching for it, and a Rescan button looks for folders again without closing the dialog.
+- The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
+  and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
+- Chat takes files dropped anywhere on the conversation, not only on the message box: they attach to the box as before.
+
 ### Fixed
 
 - Typing `@` and an orchestrator lead's id (its row's Copy id) in Chat now finds that run, as its run id already did.
@@ -82,17 +90,6 @@ and a picture given to a line that is not big.
   server or watcher that would otherwise hold the agent's `!` until you stop it.
 - The search palette answers a sum: type `216+50` and its first row shows `= 266`, which Enter copies. It takes
   `+ - * / ^`, `x` or `×` for times, a trailing `%`, brackets, `.` as the decimal point and `,` between thousands.
-
-### Changed
-
-- New project shows the newest project folders on disk before you type, so a repo you just made is there without
-  searching for it, and a Rescan button looks for folders again without closing the dialog.
-- The top bar's button beside New opens Sidecar now, from any view. Folding into Sprout or Jarvis stays on ⌘M / Ctrl+M
-  and the window's − (yellow light on a Mac), and its options are in Settings → Jarvis → Folding.
-- Chat takes files dropped anywhere on the conversation, not only on the message box: they attach to the box as before.
-
-### Fixed
-
 - A held agent's Start now answers `Enter` and `Cmd`+`Enter`: before, the keys did nothing unless the pane itself held
   the focus, and `Cmd`+`Enter` never.
 - A visual in Chat no longer shows a white bar down its right edge.
