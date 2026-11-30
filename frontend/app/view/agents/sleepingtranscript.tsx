@@ -27,7 +27,7 @@ import { TranscriptSkeleton } from "./transcriptskeleton";
 
 const NO_ENTRIES: AgentEntry[] = [];
 
-// `barred`: the cell has a grid bar on top (h-[26px], gridcellbar.tsx), which stays visible above the transcript. `model`
+// `barred`: the cell has a grid bar on top (--cell-bar-h, set by agentsurface.tsx's grid), which stays visible above the transcript. `model`
 // answers the kept question; without it the question is answered where the agent is listed (the rows, Needs you)
 export function SleepingTranscript({
     agent,
@@ -51,7 +51,7 @@ export function SleepingTranscript({
             data-sleeping-transcript={agent.id}
             className={cn(
                 "absolute inset-x-0 bottom-0 z-20 flex flex-col bg-background",
-                barred ? "top-[26px]" : "top-0"
+                barred ? "top-[var(--cell-bar-h,26px)]" : "top-0"
             )}
         >
             <div className="relative min-h-0 flex-1">

@@ -897,7 +897,7 @@ export default function (kit) {
                 // collapsed first, so the cell Chat gets back is what is measured
                 await click(`${SPLIT(B1)} [data-board-expand]`);
                 await until(() => h.ev(`document.querySelector(${q(SPLIT(B1))})?.dataset.boardMax !== "true"`));
-                const clicked = await click(`[data-board-cell-remove="${CELL_ID(B1)}"]`);
+                const clicked = await click(`${SPLIT(B1)} [data-board-close]`);
                 const closed = await until(async () => (await count("[data-board-cell]")) === 0 && (await state()).split == null && (await gridCount()) === "1");
                 // measure once the pane is back to its box
                 await until(async () => JSON.stringify(await termBox()) === JSON.stringify(termBefore));
@@ -1348,7 +1348,7 @@ export default function (kit) {
                 await canvasReady(B2);
                 await polishNap(300);
                 await shot("12-two-boards");
-                const closed = await click(`[data-board-cell-remove="${CELL_ID(B2)}"]`);
+                const closed = await click(`${SPLIT(B2)} [data-board-close]`);
                 const one = await until(async () => (await gridCount()) === "2" && (await count(SPLIT(B2))) === 0 && (await shownCells(SPLIT(B1))) === 1);
                 const st = await state();
                 rec(name, both && closed && one && st.split?.boardId === B1, { both, closed, one, split: st.split });

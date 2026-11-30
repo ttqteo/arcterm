@@ -749,7 +749,7 @@ function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: R
     );
 }
 
-// `barred`: the cell has a grid bar on top (h-[26px], gridcellbar.tsx), which stays visible above the chat.
+// `barred`: the cell has a grid bar on top (--cell-bar-h tall, agentsurface.tsx), which stays visible above the chat.
 // What an `agent:`, `run:` or `council:` reference resolves against (chatrefbadge.tsx) wraps the whole pane, so the
 // conversation, the pending bubbles and the box's pills all draw their badges from it. The project is the registered
 // project's path, which is what runs and councils are kept under: never the agent's cwd, a worktree for a run's worker.
@@ -1287,7 +1287,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
             inert={!present}
             className={cn(
                 "absolute bottom-0 left-0 right-0 z-20 flex flex-col bg-background",
-                barred ? "top-[26px]" : "top-0"
+                barred ? "top-[var(--cell-bar-h,26px)]" : "top-0"
             )}
         >
             {/* @container: the corner controls stack or sit side by side by this pane's width (FocusReadToggle) */}

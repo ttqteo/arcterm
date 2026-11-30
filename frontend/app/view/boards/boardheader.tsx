@@ -15,6 +15,7 @@ import {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    GripVertical,
     Maximize2,
     MessageSquare,
     Minimize2,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { beginAgentDrag, endAgentDrag } from "../agents/agentdragstore";
 import { stepPart, type BoardPart } from "./boardparts";
 import { boardFacts } from "./boardtalkmodel";
 
@@ -45,6 +47,9 @@ export interface BoardHeaderProps {
     // while a part is read in Edit: takes its shapes off the board (a part drawn by mistake); the toast holds an Undo.
     // Left out in view mode, where the header only reads.
     onDeletePart?: (part: BoardPart) => void;
+    // the board's cell id in the Agent surface's grid: the header is then the cell's bar too, the handle that drags the
+    // cell onto another (the drop zones answer as they do for a row from the tree). Left out for a board shown alone.
+    dragId?: string;
 }
 
 function HeaderButton({
@@ -257,6 +262,7 @@ export function BoardHeader({
     part = null,
     onPart,
     onDeletePart,
+    dragId,
 }: BoardHeaderProps) {
     const expandLabel = expanded ? "Collapse" : "Expand";
     const reading = part != null && onPart != null ? parts[part] : undefined;
@@ -267,8 +273,20 @@ export function BoardHeader({
     return (
         <div
             data-board-header
-            className="flex h-9 flex-none items-center gap-2 border-b border-edge-mid px-3 text-[12px] text-muted"
+            data-board-cell-bar={dragId}
+            draggable={dragId != null}
+            onDragStart={dragId != null ? (e) => beginAgentDrag(e, dragId) : undefined}
+            onDragEnd={dragId != null ? endAgentDrag : undefined}
+            className={cn(
+                "flex h-9 flex-none select-none items-center gap-2 border-b border-edge-mid text-[12px] text-muted",
+                dragId != null ? "cursor-grab pl-[8px] pr-[6px] active:cursor-grabbing" : "px-3"
+            )}
         >
+            {dragId != null ? (
+                <span title="Drag to rearrange" className="flex flex-none">
+                    <GripVertical size={12} aria-hidden className="text-ink-faint" />
+                </span>
+            ) : null}
             <Shapes size={14} strokeWidth={2} aria-hidden className="flex-none" />
             <BoardSwitcher board={board} boards={boards} onSwitch={onSwitch} />
             {reading != null ? (

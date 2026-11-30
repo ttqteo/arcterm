@@ -60,6 +60,10 @@ and a picture given to a line that is not big.
 
 - arcterm's backend starts while the window is being built instead of after it, and settles the runs the last session
   left once it is up instead of before, so the cockpit should appear sooner when arcterm opens.
+- In a split, each name shows once: the agent's header moves into its own cell as that cell's bar (one line), and a
+  board's header is its cell's bar, so the board no longer has a second bar repeating its name and its chat.
+- arcterm's backend starts while the window is being built instead of after it, so the cockpit should appear sooner
+  when arcterm opens.
 - A prototype's A/B/C chip sits just above the part it swaps instead of over its corner, so it no longer hides that
   part's buttons, the letter showing is filled in the accent colour, and ‹ › at its ends step to the previous or
   next variant.

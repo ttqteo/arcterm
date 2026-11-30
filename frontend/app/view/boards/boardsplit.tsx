@@ -41,13 +41,17 @@ export function BoardCell({
     board,
     alone,
     onClose,
+    dragId,
 }: {
     model: AgentsViewModel;
     board: BoardSplit;
     alone?: boolean;
     onClose?: () => void;
+    dragId?: string; // its cell id in the grid: the header is the cell's drag handle (boardheader.tsx)
 }) {
-    return <OpenCell key={boardKey(board)} model={model} split={board} alone={alone} onClose={onClose} />;
+    return (
+        <OpenCell key={boardKey(board)} model={model} split={board} alone={alone} onClose={onClose} dragId={dragId} />
+    );
 }
 
 function OpenCell({
@@ -55,11 +59,13 @@ function OpenCell({
     split,
     alone = false,
     onClose,
+    dragId,
 }: {
     model: AgentsViewModel;
     split: BoardSplit;
     alone?: boolean;
     onClose?: () => void;
+    dragId?: string;
 }) {
     const { project, boardId } = split;
     const key = boardKey(split);
@@ -141,6 +147,7 @@ function OpenCell({
                 part={part}
                 onPart={setPart}
                 onDeletePart={editing ? (p) => boardCommands(boardId)?.deletePart(p) : undefined}
+                dragId={dragId}
             />
             {/* the strip (the drawings row and Edit) directly above the canvas, the status line under it */}
             <BoardStrip boardId={boardId} />
