@@ -456,7 +456,7 @@ fn sample(app: &AppHandle) {
 }
 
 fn read(app: &AppHandle) -> Remembered {
-    let Ok(dir) = app.path().app_config_dir() else {
+    let Some(dir) = crate::bench::config_dir(app) else {
         return Remembered::default();
     };
     match std::fs::read_to_string(dir.join(FILE)) {
@@ -483,7 +483,7 @@ pub fn save(app: &AppHandle) {
         }
         k.state
     };
-    let Ok(dir) = app.path().app_config_dir() else {
+    let Some(dir) = crate::bench::config_dir(app) else {
         return;
     };
     let write = std::fs::create_dir_all(&dir).and_then(|_| {
