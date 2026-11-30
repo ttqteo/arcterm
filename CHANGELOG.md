@@ -73,6 +73,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Jarvis and Library do about half the work each time an agent reports in: Jarvis redrew itself three times for every
+  such report, and both were redrawn whether or not anything they show had changed.
 - arcterm does less while nothing is pressed: Library no longer redraws its whole conversation list every second, the
   Jarvis hologram no longer asks for a frame at every screen refresh between its draws, and the status dots of an
   Agent surface that is not on screen are no longer written 12 times a second.

@@ -21,6 +21,7 @@ import { useSurfaceListNav, type ListNavController } from "@/app/store/keybindin
 import { REGION_LABEL } from "@/app/view/jarvis/briefstyle";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { Activity, Check, Scale, Search, Workflow } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -61,6 +62,7 @@ import {
     mergedFeed,
     overlayLive,
     resolveSelectedSession,
+    sameLibraryRoster,
     sessionsArchiveAtom,
     sessionsCursorAtom,
     sessionsErrorAtom,
@@ -163,7 +165,10 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
     const cursor = useAtomValue(sessionsCursorAtom);
     const loadingMore = useAtomValue(sessionsLoadingMoreAtom);
     const onSurface = useAtomValue(model.surfaceAtom) === "library";
-    const roster = useAtomValue(model.agentsAtom);
+    // the roster as far as this list reads it (sessionsarchivestore.ts sameLibraryRoster): an agent's status or usage
+    // event that changes none of that does not render the list again
+    const rosterAtom = useMemo(() => selectAtom(model.agentsAtom, (agents) => agents, sameLibraryRoster), [model]);
+    const roster = useAtomValue(rosterAtom);
     // the coarse clock (15 s), not the one that ticks each second: every age and elapsed time here is worded to the
     // minute, and on the second's clock the whole list (each card a layout-animated motion element) rendered again
     // every second for as long as Library was open

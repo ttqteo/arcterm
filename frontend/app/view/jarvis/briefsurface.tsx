@@ -135,6 +135,7 @@ import { briefNavIds, cardAt, listRowAt, navInitiative, resolveBriefCursor } fro
 import { isArchivedStatus } from "./briefpalette";
 import { BriefPeek } from "./briefpeekview";
 import { BriefProfileModal } from "./briefprofileview";
+import { effortIndexKey, sameStrings } from "./briefpublish";
 import { openQueueSheet } from "./briefqueuestore";
 import { briefRestorePlan } from "./briefrestore";
 import {
@@ -1489,17 +1490,23 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
 
     // the run sheet mounts outside the Brief's snapshot, so the Brief publishes what its ↳ chunk line and
     // its n / N position read
+    // Published only when what it holds changed (briefpublish.ts): this surface reads the index back, and the cards are
+    // rebuilt at every roster change, so a rebuilt index that says the same rendered the whole surface again.
+    const indexedCards = useMemo(() => [...efforts, ...archivedCards], [efforts, archivedCards]);
+    const indexKey = useMemo(() => effortIndexKey(indexedCards), [indexedCards]);
+    const indexedCardsRef = useRef(indexedCards);
+    indexedCardsRef.current = indexedCards;
     useEffect(() => {
         globalStore.set(
             briefEffortIndexAtom,
             new Map(
-                [...efforts, ...archivedCards].map((e) => [
+                indexedCardsRef.current.map((e) => [
                     e.oref.replace(/^effort:/, ""),
                     { oref: e.oref, title: e.title, chunkStages: e.chunkStages },
                 ])
             )
         );
-    }, [efforts, archivedCards]);
+    }, [indexKey]);
     // the initiative sheet's Previous / Next step through the page's order: the cards, then the list
     const pageOrder = useMemo(() => [...cards, ...listAll].map((c) => c.oref), [cards, listAll]);
     const pageOrderKey = pageOrder.join(",");
@@ -1739,13 +1746,16 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         ) : null;
 
     // the run sheet's n / N and its Previous / Next: Shipped from a shipped run, else Activity's live then Earlier runs
+    // Published only when the list changed (briefpublish.ts): this surface reads it back, and the lines are rebuilt at
+    // every roster change.
     useEffect(() => {
-        globalStore.set(
-            briefRunListAtom,
+        const next =
             stageRun != null && stageRun.status === "done"
                 ? shipped.rows.map((r) => r.oref.replace(/^run:/, ""))
-                : activityRunLines.flatMap((l) => (l.runOid ? [l.runOid] : []))
-        );
+                : activityRunLines.flatMap((l) => (l.runOid ? [l.runOid] : []));
+        if (!sameStrings(globalStore.get(briefRunListAtom), next)) {
+            globalStore.set(briefRunListAtom, next);
+        }
     }, [stageRun, shipped, activityRunLines]);
 
     // Waiting's in-place button: Approve and Retry act on the exact phase or task the server named, and
