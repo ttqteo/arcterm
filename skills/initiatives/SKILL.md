@@ -50,7 +50,7 @@ An effort too foggy to name its phases gets a tracker of decisions first, not bu
 
 | Command | What it does |
 |---|---|
-| `wsh effort list [--project P] [--archived] [--topics]` | efforts: oid, title, status, done/total, next chunk (the active one, else the first in the order of work); archived hidden unless `--archived`; `--topics` keeps only the efforts others are linked under |
+| `wsh effort list [--project P \| --here] [--archived] [--topics]` | efforts: oid, title, status, done/total, next chunk (the active one, else the first in the order of work); archived hidden unless `--archived`; `--here` keeps the project holding the current directory; `--topics` keeps only the efforts others are linked under |
 | `wsh effort show <effort>` | full detail: chunks in plan order with statuses, owners, due days, priorities, note trails, and for each open chunk the commit it was written at and the commits since; an `Order of work:` line under the title numbers the open chunks in the order they open, and `← next` marks the first; a chunk saved for later reads `· later`, is left out of the done/total and of the order of work, and is never next |
 | `wsh effort rename <effort> <title>` | retitle |
 | `wsh effort project <effort> <project\|"">` | set/clear project |

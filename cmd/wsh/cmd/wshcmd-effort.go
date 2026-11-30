@@ -102,14 +102,44 @@ func effortCreateProject(cmd *cobra.Command) (string, error) {
 	return p.name, nil
 }
 
+// effortListProject is the project `effort list` filters by: --project, or with --here the project holding the
+// current directory, the one `effort create` gives a new effort. A run's lead filing open issues lists with --here, so
+// it picks among its own project's efforts: from the full list one SIEM-portal lead filed a SIEM-portal issue on
+// arcterm's "Misc: bugs and polish", the only name that read as a catch-all.
+func effortListProject(cmd *cobra.Command) (string, error) {
+	project := mustFlagString(cmd, "project")
+	if here, _ := cmd.Flags().GetBool("here"); !here {
+		return project, nil
+	}
+	if project != "" {
+		return "", fmt.Errorf("--here and --project both name a project; pass one")
+	}
+	chans, err := runsChannels()
+	if err != nil {
+		return "", err
+	}
+	p, dir, err := runsProjectAt(chans, "")
+	if err != nil {
+		return "", err
+	}
+	if p == nil {
+		return "", fmt.Errorf("%s is in no arcterm project, so --here names none; list without it", dir)
+	}
+	return p.name, nil
+}
+
 var effortListCmd = &cobra.Command{
 	Use:     "list [--archived]",
 	Short:   "list efforts (oid, title, status, done/total, active chunk); archived are hidden unless asked for",
 	PreRunE: preRunSetupRpcClient,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		archived, _ := cmd.Flags().GetBool("archived")
+		project, err := effortListProject(cmd)
+		if err != nil {
+			return err
+		}
 		rtn, err := wshclient.EffortListCommand(RpcClient, wshrpc.CommandEffortListData{
-			Project:         mustFlagString(cmd, "project"),
+			Project:         project,
 			IncludeArchived: archived,
 		}, nil)
 		if err != nil {
@@ -942,6 +972,7 @@ func init() {
 	effortCreateCmd.Flags().Bool("proposed", false, "propose the seeded chunks; they count once accepted")
 	effortCreateCmd.Flags().Bool("json", false, "JSON output")
 	effortListCmd.Flags().String("project", "", "filter by project")
+	effortListCmd.Flags().Bool("here", false, "filter by the project holding the current directory (a worktree counts as its main checkout)")
 	effortListCmd.Flags().Bool("archived", false, "include archived efforts")
 	effortListCmd.Flags().Bool("topics", false, "only the efforts others are linked under (the parents a new effort can join)")
 	effortListCmd.Flags().Bool("json", false, "JSON output")

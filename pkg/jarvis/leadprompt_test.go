@@ -261,8 +261,11 @@ func TestOrchestrationRulesCompleteOnTheirOwn(t *testing.T) {
 		"wsh jarvis dag status",
 		"wsh effort chunk add <effort>",
 		"wsh effort create",
-		"wsh effort list --topics",
+		"wsh effort list --here --topics",
 		"--parent <topic oid>",
+		// a SIEM-portal lead read the unfiltered list and filed its issue on arcterm's "Misc: bugs and polish"
+		"wsh effort list --here`",
+		"never on another project's",
 		// open issues go on standing efforts, deduped, not on a new effort per run
 		"never on one made for this run",
 		"wsh effort show <effort>",
