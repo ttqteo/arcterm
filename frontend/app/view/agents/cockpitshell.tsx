@@ -154,7 +154,12 @@ function AgentStreams({ model }: { model: AgentsViewModel }) {
     return null;
 }
 
-export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: string }) {
+// Everything the shell keeps in step with the roster, whatever surface shows. A component of its own that draws nothing,
+// not hooks of CockpitShell: these read the roster, and a shell that reads it renders again at every status or usage
+// event of any agent, and with it the whole surface on screen and the Agent surface under it, whether or not they read
+// the roster themselves (measured 2026-11-30: Library rendered its list at each such event for this reason alone). It
+// is the shell's last child, so its effects still run after every surface's, as the shell's own did.
+function ShellSync({ model }: { model: AgentsViewModel }) {
     usePrunePendingLaunches(model);
     useResetAnswerDraftsOnAskChange(model);
     // a Doc review's state follows its ask from here, so one answered or cleared on any surface clears it
@@ -180,6 +185,10 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
     // a Sleep under way ends when the roster reads the agent asleep, whatever surface shows then
     useFallAsleepSync(useAtomValue(model.agentsAtom));
     useDockBadge(model);
+    return null;
+}
+
+export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: string }) {
     const surface = useAtomValue(model.surfaceAtom);
     const floating = useAtomValue(floatModeAtom);
     return (
@@ -240,6 +249,8 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
             <TrayBridge model={model} />
             {/* the Sidecar window's feed and acts: it emits only while a Sidecar page is live */}
             <SidecarBridge model={model} />
+            {/* last, so its effects run after every surface's (see ShellSync) */}
+            <ShellSync model={model} />
         </div>
     );
 }
