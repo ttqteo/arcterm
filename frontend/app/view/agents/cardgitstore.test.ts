@@ -15,7 +15,7 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("./agentcwdresolve", () => ({ resolveCwd: () => Promise.resolve("/repo") }));
 vi.mock("./agentsessionstore", () => ({ ensureSessionStart: () => Promise.resolve(777) }));
 
-import { diffStatsByIdAtom, refreshCardGit, scheduleCardGit } from "./cardgitstore";
+import { cardGitDelay, diffStatsByIdAtom, refreshCardGit, scheduleCardGit } from "./cardgitstore";
 import type { GitChanges } from "./gitstatus";
 
 describe("diffStatsFromChanges", () => {
@@ -142,5 +142,30 @@ describe("refreshCardGit: whose changes the card counts", () => {
         await vi.advanceTimersByTimeAsync(4000);
         expect(gitAgentEdits).not.toHaveBeenCalled();
         expect(gitChanges).toHaveBeenCalledTimes(1);
+    });
+
+    it("a working agent's card reads git again no sooner than 30 s after its last read", async () => {
+        vi.useFakeTimers();
+        gitChanges.mockResolvedValue(checkout);
+        await refreshCardGit("c7", "t.jsonl", undefined, "pi");
+        expect(gitChanges).toHaveBeenCalledTimes(1);
+        // activity 5 s later: the quiet gap alone (4 s) would read at 9 s
+        await vi.advanceTimersByTimeAsync(5000);
+        scheduleCardGit("c7", "t.jsonl", undefined, "pi");
+        await vi.advanceTimersByTimeAsync(24_000);
+        expect(gitChanges).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(gitChanges).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("cardGitDelay", () => {
+    it("is the quiet gap for a card never read or read long ago", () => {
+        expect(cardGitDelay(100_000, undefined)).toBe(4000);
+        expect(cardGitDelay(100_000, 60_000)).toBe(4000);
+    });
+
+    it("waits out the rest of the 30 s since the last read", () => {
+        expect(cardGitDelay(100_000, 95_000)).toBe(25_000);
     });
 });
