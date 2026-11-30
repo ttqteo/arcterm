@@ -74,7 +74,7 @@ and a picture given to a line that is not big.
 ### Fixed
 
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
-  every change, which redrew the whole last turn each time.
+  every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
 - While you are on another surface, the Agent surface no longer redraws out of sight each time an agent reports in or the
   clock ticks: it catches up the moment you come back to it.
 - Jarvis and Library do about half the work each time an agent reports in: Jarvis redrew itself three times for every
