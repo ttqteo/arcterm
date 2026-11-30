@@ -884,6 +884,9 @@ func (m *Manager) takeAnswer(ctx context.Context, id, tab string, turnEnd bool) 
 		if strings.TrimSpace(text) == "" || ts <= p.Seen[tab] {
 			return turnEnd && tab == p.Worker.Tab && markNoReply(p)
 		}
+		if m.takeSkipped(p, tab, ts) {
+			return true
+		}
 		from := FromJudge
 		switch {
 		case tab == p.Worker.Tab:

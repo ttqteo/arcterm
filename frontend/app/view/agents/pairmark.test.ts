@@ -416,6 +416,16 @@ describe("markWords", () => {
         expect(markWords(reading, false, at(13, 41, 5)).text).toBe("The judge is reading this reply · 65 s");
     });
 
+    it("says how many turns a folded round hides", () => {
+        expect(markWords(line({}), false, at(13, 45), 3).text).toBe("⚖ The judge round starts here · 3 turns folded");
+        expect(markWords(line({}), false, at(13, 45), 1).text).toBe("⚖ The judge round starts here · 1 turn folded");
+        expect(markWords(line({}), true, at(13, 45), 2)).toEqual({
+            text: "⚖ Vòng judge bắt đầu ở đây · 2 lượt đã gập",
+            action: "Open pair",
+        });
+        expect(markWords(line({}), false, at(13, 45), 0).text).toBe("⚖ The judge round starts here");
+    });
+
     it("counts the seconds from the round's start, never below 0", () => {
         // a clock a little behind the server's
         expect(markWords(line({ state: "reading" }), false, at(13, 39, 58)).text).toBe(
