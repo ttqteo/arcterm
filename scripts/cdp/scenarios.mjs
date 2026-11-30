@@ -50542,10 +50542,26 @@ const chatQuote = {
             }
             const text3b = await boxText();
             const gone3b = await polishWaitFor(h, `!${small}`, 3000);
+            // the box has the focus with its caret in it (its caret is the page's selection: clearing the passage's
+            // selection after the box took the focus once took the caret too)
+            const caret3b = await h.ev(`(() => {
+                const box = document.querySelector('[data-agent-chat="${A}"] [data-chat-input]');
+                const sel = window.getSelection();
+                return {
+                    focused: box != null && document.activeElement === box,
+                    inBox: box != null && sel.rangeCount > 0 && sel.isCollapsed && box.contains(sel.anchorNode),
+                };
+            })()`);
             rec(
-                "3b. the button shows a q hint, and q quotes the selection like the button",
-                sel3b && up3b && hint3b === "q" && gone3b && text3b === `${text3}> ${CQ_QUESTIONS[1]}\n\n`,
-                { sel3b, up3b, hint3b, gone3b, text3b }
+                "3b. the button shows a q hint, and q quotes the selection like the button, the caret in the box",
+                sel3b &&
+                    up3b &&
+                    hint3b === "q" &&
+                    gone3b &&
+                    text3b === `${text3}> ${CQ_QUESTIONS[1]}\n\n` &&
+                    caret3b?.focused === true &&
+                    caret3b?.inBox === true,
+                { sel3b, up3b, hint3b, gone3b, text3b, caret3b }
             );
 
             // 4. a reply of two paragraphs keeps one bare `>` between them
