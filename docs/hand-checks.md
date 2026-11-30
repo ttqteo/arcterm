@@ -24,6 +24,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **A streaming reply is drawn at most every 150 ms** (`chatlive.ts` LIVE_DRAW_MS, `chatlivestore.ts`).
+  Measured in headless Chrome with a written live file, never with a real agent. In Chat, while Claude writes a long
+  reply: the words still arrive steadily (no visible stutter), the first words of a reply and of each step show at once,
+  the reply does not stay half-written when it ends (its last words land at once), and it is replaced by the
+  transcript's copy without a flash or a doubled paragraph.
 - [ ] (arcterm) **The Agent surface holds its roster and clocks while off screen** (`offscreenmodel.ts`, `cockpitshell.tsx`).
   Counted in headless Chrome on a fixture roster only. With real agents: stay on Cockpit or Jarvis while an agent works,
   then go to Agent: its tree row, header, ages and Chat are current at once, not as they were when you left. Close the

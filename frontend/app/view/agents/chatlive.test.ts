@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+    LIVE_DRAW_MS,
     LIVE_LINGER_MS,
     LIVE_STALE_MS,
     WORKING_HOLD_MS,
     awaitsOwnMessage,
+    liveDrawWait,
     liveExpiresAt,
     liveFresh,
     liveTexts,
@@ -68,6 +70,22 @@ describe("parseLiveReply", () => {
         expect(parseLiveReply('{"blocks":[')).toBeNull();
         expect(parseLiveReply('{"at":1}')).toBeNull();
         expect(parseLiveReply("[]")).toBeNull();
+    });
+});
+
+describe("liveDrawWait", () => {
+    it("draws the first reply, a new turn, a new step and an ended reply at once", () => {
+        expect(liveDrawWait(reply(), null, 0, 5000)).toBe(0);
+        expect(liveDrawWait(reply({ turn: "t2" }), reply({ turn: "t1" }), 4990, 5000)).toBe(0);
+        expect(liveDrawWait(reply({ step: 2 }), reply({ step: 1 }), 4990, 5000)).toBe(0);
+        expect(liveDrawWait(reply({ done: true }), reply(), 4990, 5000)).toBe(0);
+    });
+
+    it("holds a change of the reply on screen until LIVE_DRAW_MS after that one was drawn", () => {
+        expect(liveDrawWait(reply(), reply(), 5000, 5000)).toBe(LIVE_DRAW_MS);
+        expect(liveDrawWait(reply(), reply(), 5000, 5040)).toBe(LIVE_DRAW_MS - 40);
+        expect(liveDrawWait(reply(), reply(), 5000, 5000 + LIVE_DRAW_MS)).toBe(0);
+        expect(liveDrawWait(reply(), reply(), 5000, 9000)).toBe(0);
     });
 });
 
@@ -212,7 +230,11 @@ describe("withLiveReply", () => {
         const reply = ["The plan review is back.", "", block, "", "I will start Task 1."].join("\n");
         const pieces = splitReviewBlocks(reply);
         const asParts = (keep: typeof pieces): AgentPart[] =>
-            keep.map((p) => (p.kind === "prose" ? { kind: "prose", text: p.text } : { kind: "verdict", key: "verdict:1", verdict: p.verdict }));
+            keep.map((p) =>
+                p.kind === "prose"
+                    ? { kind: "prose", text: p.text }
+                    : { kind: "verdict", key: "verdict:1", verdict: p.verdict }
+            );
 
         it("is held once its prose pieces and its verdict are stored", () => {
             expect(pieces.map((p) => p.kind)).toEqual(["prose", "verdict", "prose"]);
