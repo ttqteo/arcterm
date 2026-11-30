@@ -193,6 +193,52 @@ fn spawn_wavesrv(
     Ok(child)
 }
 
+// The backend's start, on its own thread while setup builds the window: the login-shell PATH (a Mac's probe can take
+// seconds, which must not hold the window back), the agent-hooks install, then wavesrv. A spawn that fails reaches the
+// page through get_init's startup_error ("backend unavailable") instead of aborting setup.
+fn start_backend(
+    handle: &tauri::AppHandle,
+    auth_key: String,
+    app_path: PathBuf,
+    data_base: PathBuf,
+    path_probe: shellenv::PathProbe,
+    is_dev: bool,
+) {
+    let child_path = path_probe.finish();
+    if cfg!(target_os = "macos") {
+        applog::log_line(&match &child_path {
+            Some(p) => format!("[tauri] PATH from the login shell: {p}"),
+            None => "[tauri] login-shell PATH unavailable; children inherit ours".to_string(),
+        });
+    }
+    if bench::home().is_some() {
+        applog::log_line("[tauri] a bench launch; skipping the agent-hooks install");
+    } else if is_dev && std::env::var_os(paths::DEV_NO_GLOBAL_INSTALL_ENV).is_some() {
+        applog::log_line("[tauri] ARC_DEV_NO_GLOBAL_INSTALL is set; skipping the agent-hooks install");
+    } else {
+        install_agent_hooks(&app_path, child_path.as_deref());
+    }
+    let state = handle.state::<InitState>();
+    let child = match spawn_wavesrv(auth_key, app_path, data_base, child_path.as_deref(), state.clone()) {
+        Ok(child) => child,
+        Err(e) => {
+            applog::log_line(&format!("[tauri] {}", e));
+            state.0.lock().unwrap().startup_error = e;
+            state.1.notify_all();
+            return;
+        }
+    };
+    // Safety net for the Ctrl+C path RunEvent::Exit can't catch: bind wavesrv's lifetime to
+    // ours via a kill-on-close job. Held in state so the handle (and thus the job) survives.
+    #[cfg(windows)]
+    if let Some(job) = assign_kill_on_close_job(&child) {
+        // but not while it holds a Docker Desktop an agent started: that must outlive the app
+        keptapps::watch(job.0);
+        handle.manage(job);
+    }
+    handle.state::<WavesrvChild>().0.lock().unwrap().replace(child);
+}
+
 // Put a freshly-spawned child in a KILL_ON_JOB_CLOSE job so it dies with wave-tauri no matter how
 // wave-tauri exits (graceful quit, crash, or a hard Ctrl+C that skips RunEvent::Exit). Returns the
 // job handle for the caller to keep alive; None if any step fails (non-fatal — RunEvent::Exit still
@@ -580,6 +626,28 @@ fn main() {
         })
         .setup(move |app| {
             launchmarks::mark("setup");
+            let is_dev = cfg!(debug_assertions);
+            let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            // resource_dir() only matters when packaged; avoid calling it in dev.
+            let resource_dir = if is_dev { PathBuf::new() } else { app.path().resource_dir()? };
+            let app_path = paths::resolve_app_path(is_dev, manifest_dir, &resource_dir);
+            let data_base = match bench::home() {
+                Some(home) => bench::data_base(home),
+                None => paths::dev_data_base(
+                    paths::data_base_for(&app.path().app_local_data_dir()?, is_dev),
+                    is_dev,
+                    std::env::var_os(paths::DEV_DATA_DIR_ENV),
+                ),
+            };
+            applog::init(&paths::data_home_dirs(&data_base).0);
+            // wavesrv starts beside the window, not after it: building the webview takes about half a second and
+            // the page then waits on wavesrv's ports, which nothing in wavesrv's own start needs the window for
+            // (a launch on 2026-11-30: window at 584 ms, wavesrv spawned at 614 and ready at 1751, the page at 1345)
+            {
+                let handle = app.handle().clone();
+                let auth_key = auth_key.clone();
+                std::thread::spawn(move || start_backend(&handle, auth_key, app_path, data_base, path_probe, is_dev));
+            }
             // The window is tauri.conf.json's, built here ("create": false) to hear a page's new windows: a link with
             // target=_blank or a window.open, from a pinned app's page or the cockpit, goes to the default browser.
             // Nothing else opens a second webview, so none is ever created for it.
@@ -621,20 +689,6 @@ fn main() {
                 d.user_name = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
                 d.host_name = host_name();
             }
-            let is_dev = cfg!(debug_assertions);
-            let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-            // resource_dir() only matters when packaged; avoid calling it in dev.
-            let resource_dir = if is_dev { PathBuf::new() } else { app.path().resource_dir()? };
-            let app_path = paths::resolve_app_path(is_dev, manifest_dir, &resource_dir);
-            let data_base = match bench::home() {
-                Some(home) => bench::data_base(home),
-                None => paths::dev_data_base(
-                    paths::data_base_for(&app.path().app_local_data_dir()?, is_dev),
-                    is_dev,
-                    std::env::var_os(paths::DEV_DATA_DIR_ENV),
-                ),
-            };
-            applog::init(&paths::data_home_dirs(&data_base).0);
             if let Some(home) = bench::home() {
                 applog::log_line(&format!(
                     "[tauri] {} is set: a bench launch under {:?}, no single-instance lock, no global hooks",
@@ -663,46 +717,10 @@ fn main() {
                     applog::log_line(&format!("[tauri] setting the dev window title failed: {}", e));
                 }
             }
-            let child_path = path_probe.finish();
-            if cfg!(target_os = "macos") {
-                applog::log_line(&match &child_path {
-                    Some(p) => format!("[tauri] PATH from the login shell: {p}"),
-                    None => "[tauri] login-shell PATH unavailable; children inherit ours".to_string(),
-                });
-            }
             #[cfg(all(debug_assertions, windows))]
             if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                 show_behind_foreground(&win);
             }
-            if bench::home().is_some() {
-                applog::log_line("[tauri] a bench launch; skipping the agent-hooks install");
-            } else if is_dev && std::env::var_os(paths::DEV_NO_GLOBAL_INSTALL_ENV).is_some() {
-                applog::log_line(
-                    "[tauri] ARC_DEV_NO_GLOBAL_INSTALL is set; skipping the agent-hooks install",
-                );
-            } else {
-                install_agent_hooks(&app_path, child_path.as_deref());
-            }
-            let child = spawn_wavesrv(
-                auth_key.clone(),
-                app_path,
-                data_base,
-                child_path.as_deref(),
-                app.state::<InitState>(),
-            )
-            .map_err(|e| {
-                applog::log_line(&format!("[tauri] {}", e));
-                e
-            })?;
-            // Safety net for the Ctrl+C path RunEvent::Exit can't catch: bind wavesrv's lifetime to
-            // ours via a kill-on-close job. Held in state so the handle (and thus the job) survives.
-            #[cfg(windows)]
-            if let Some(job) = assign_kill_on_close_job(&child) {
-                // but not while it holds a Docker Desktop an agent started: that must outlive the app
-                keptapps::watch(job.0);
-                app.manage(job);
-            }
-            app.state::<WavesrvChild>().0.lock().unwrap().replace(child);
             // Linux gets no tray: the commands stay registered, and with no icon they do nothing
             #[cfg(any(target_os = "macos", windows))]
             if let Err(e) = tray::setup(app.handle()) {
