@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On Windows, a new or resumed Claude agent installed with npm no longer closes a second after it opens: PowerShell's
+  default script policy refused Claude's launcher, so the agent quit before showing anything.
 - arcterm's window no longer grows in memory the longer it stays open: it kept every answer it had asked the
   backend for, about 4,800 of them after eight hours.
 - A question an agent asks now waits for you however long you are away: after 30 minutes its card left arcterm and

@@ -204,6 +204,12 @@ func StartLocalShellProc(logCtx context.Context, termSize waveobj.TermSize, cmdS
 		ecmd.Env = os.Environ()
 	} else {
 		isShell = false
+		if shellType == shellutil.ShellType_pwsh {
+			// PowerShell picks an npm shim's .ps1 over its .cmd (`claude` -> claude.ps1), and Windows' default policy
+			// (Restricted) refuses to load it: the agent exits 1 at once. Bypass for this process only, as the
+			// interactive shell above does.
+			shellOpts = append(shellOpts, "-ExecutionPolicy", "Bypass")
+		}
 		shellOpts = append(shellOpts, "-c", cmdStr)
 		ecmd = exec.Command(shellPath, shellOpts...)
 		ecmd.Env = os.Environ()
