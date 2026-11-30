@@ -6,6 +6,7 @@ package wshserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,11 +91,20 @@ func newBoardWorld(t *testing.T) *boardWorld {
 	}
 	w.typed = scriptAgents(t, w.facts)
 
-	oldDrawer, oldForwards, oldRun, oldWait := boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait
+	oldDrawer, oldForwards, oldRun, oldWait, oldTabOf := boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait, findTabForBlock
 	boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait = newBoardDrawer(), &boardForwarder{}, w.model.run, 10*time.Second
+	// the world's one block sits in its one tab; any other block is not in the store
+	findTabForBlock = func(_ context.Context, blockId string) (string, error) {
+		for _, tf := range w.facts.Tabs {
+			if tf.BlockId == blockId {
+				return tf.Tab.OID, nil
+			}
+		}
+		return "", errors.New("no such block")
+	}
 	t.Cleanup(func() {
 		boardForwards.work.Wait()
-		boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait = oldDrawer, oldForwards, oldRun, oldWait
+		boardDrawer, boardForwards, boarddrawer.RunModel, boardDrawWait, findTabForBlock = oldDrawer, oldForwards, oldRun, oldWait, oldTabOf
 	})
 	return w
 }

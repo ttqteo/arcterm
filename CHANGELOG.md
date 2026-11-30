@@ -83,7 +83,10 @@ and a picture given to a line that is not big.
   and following it flashes that shape. Back now floats in the board's top-left corner and returns to the exact view you
   left, the whole board included, where it was missing or went to a whole drawing.
 - arcterm lags less while Claude agents work: an agent's card no longer rebuilds its edited-files count every few
-  seconds when the agent has only been talking, reading or running commands since the last count.
+  seconds when the agent has only been talking, reading or running commands since the last count. The backend also
+  does less per agent update: a board question waiting on one agent no longer rereads every agent at each other
+  agent's update, the agent rail's server list reads the running processes once per look (about 20 times faster on
+  Windows), and each agent's project folder is looked up once every 30 s instead of at every read.
 - Chat's tool steps say what a web search looked for and which page a fetch read: a "Searched the web" row now shows
   its query and how many links it found, and opens to those links (a click opens one in the browser) and the answer the
   search wrote; a fetch opens to what it read on the page. Before, these rows showed the verb alone and did not open.

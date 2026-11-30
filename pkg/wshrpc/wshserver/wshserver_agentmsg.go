@@ -166,7 +166,7 @@ func readAgentRosterFacts(ctx context.Context) (*agentRosterFacts, error) {
 				applySleepMeta(&tf, block.Meta)
 			}
 		}
-		tf.ProjectPath = jarvis.MainCheckout(tf.Status.Cwd)
+		tf.ProjectPath = jarvis.MainCheckoutCached(tf.Status.Cwd)
 		facts.Tabs = append(facts.Tabs, tf)
 	}
 	return facts, nil

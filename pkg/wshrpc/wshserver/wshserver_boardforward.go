@@ -21,6 +21,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
 const reasonAgentGone = "%s is no longer a live agent"
@@ -242,7 +243,7 @@ func (f *boardForwarder) update(b boarddrawer.Board, turnId, from string, fn fun
 // at its turn end a sent one takes the reply its transcript holds.
 func (f *boardForwarder) agentStatus(ctx context.Context, oref waveobj.ORef) {
 	f.ensureLoaded()
-	if !f.mayHavePending() {
+	if !f.mayHavePending() || !f.waitsOnORef(ctx, oref) {
 		return
 	}
 	_, rows, err := boardRoster(ctx)
@@ -257,6 +258,26 @@ func (f *boardForwarder) agentStatus(ctx context.Context, oref waveobj.ORef) {
 	for _, p := range f.pendingOn(row.TabId) {
 		f.advance(ctx, rows, row, p)
 	}
+}
+
+// findTabForBlock is the tab a block sits in. A var so a test can answer without a store.
+var findTabForBlock = wstore.DBFindTabForBlockId
+
+// waitsOnORef is whether a pending forward waits on the agent behind oref. It runs before the roster read: every
+// agent:status event of every agent comes here while any forward is pending, and the roster read costs a scan of all
+// the agents, while a block's tab is one row. A block whose tab cannot be found is let through to the roster read.
+func (f *boardForwarder) waitsOnORef(ctx context.Context, oref waveobj.ORef) bool {
+	tabId := oref.OID
+	if oref.OType == waveobj.OType_Block {
+		tab, err := findTabForBlock(ctx, oref.OID)
+		if err != nil || tab == "" {
+			return true
+		}
+		tabId = tab
+	} else if oref.OType != waveobj.OType_Tab {
+		return true
+	}
+	return len(f.pendingOn(tabId)) > 0
 }
 
 // findBoardStatusRow is the roster row an agent:status report is about.
