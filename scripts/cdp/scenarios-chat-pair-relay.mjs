@@ -144,6 +144,9 @@ const seen = (id) => `(() => {
         })(),
         items: [...el.querySelectorAll("li")].map(flat),
         rawOpen: el.querySelector("[data-chat-relay-raw]") != null,
+        // a card that folds (judgefold.ts): open or folded, and the one line a folded card shows; null for one that never folds
+        fold: el.querySelector("[data-chat-relay-fold]")?.getAttribute("aria-expanded") ?? null,
+        preview: flat(el.querySelector("[data-chat-relay-preview]")),
         raw: flat(el.querySelector("[data-chat-relay-raw]")),
     });
     const relay = (el) => {
@@ -255,6 +258,26 @@ export default function (kit) {
                     h.ev(`(() => { const el = ${layerOf(id)}?.querySelector(${JSON.stringify(sel)}); el?.click(); return !!el; })()`);
                 const msgOf = (r, from, at = 0) => r?.msgs.filter((m) => m.from === from)[at];
                 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+                await run("1a. worker: the older judge card is folded", async (name) => {
+                    await until(w, `s.relays.length >= 2`);
+                    await scrollTo(w, '[data-chat-relay="relay"] [data-chat-relay-msg="judge"]');
+                    await polishNap(400);
+                    const before = await h.ev(seen(w));
+                    await shot(h, "1a-older-folded");
+                    const older = msgOf(before.relays[0], "judge");
+                    const newer = msgOf(before.relays[1], "judge");
+                    // its chevron opens it
+                    await click(w, '[data-chat-relay="relay"] [data-chat-relay-msg="judge"] [data-chat-relay-fold]');
+                    const opened = await until(w, `s.relays[0]?.msgs.some((m) => m.from === "judge" && m.fold === "true" && m.quote !== "")`);
+                    rec(
+                        `${name}: the first relay's judge card is folded to its head and one line of its text (no quote, no fence card), the second relay's judge card (the newest) is open, and the folded card's chevron opens it`,
+                        older != null && older.fold === "false" && older.preview !== "" && older.quote === "" && !older.marks &&
+                            newer != null && newer.fold === "true" && newer.preview === "" &&
+                            opened,
+                        { older: older && { fold: older.fold, preview: older.preview, quote: older.quote }, newer: newer && { fold: newer.fold }, opened }
+                    );
+                });
 
                 await run("1. worker: judge's reply", async (name) => {
                     await until(w, `s.relays.length >= 2`);
@@ -492,6 +515,9 @@ export default function (kit) {
                     }
                 };
                 await step("clear the pair", () => seedPair(h, null));
+                await step("forget the folds", () =>
+                    AC.agentPage(h, `const F = await mod("app/view/agents/judgefoldstore.ts"); F.clearJudgeFolds(); return true;`)
+                );
                 await step("restore the pair commands", () => restorePairRpc(h));
                 await step("restore the roster", () => AC.restoreRoster(h));
                 await step("drop the focus", () => AC.agentPage(h, `globalStore.set(agentsModel().focusIdAtom, undefined); return true;`));

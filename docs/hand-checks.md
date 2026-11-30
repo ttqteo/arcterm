@@ -24,6 +24,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) Skip judge with a real pair (`feat(pair)` f5bd86297; the folds and the switch itself pass the
+  `chat-judge-reply` and `chat-pair-relay` scenarios on fixtures, which send nothing). Pair an agent, turn on ⚖ Skip
+  judge beside Send and send a message: the switch turns off, the agent's reply is not relayed to the judge, the pair
+  conversation shows "Not judged: you kept the reply from HH:MM from the judge", and the next reply is judged again.
+- [ ] (arcterm) A worker idle while its judge reads, or the judge, is never slept by the sleep loop while the pair
+  relays (`fix(sleep)` on `feat/judge-fold`): pair an agent, let the judge work past "Sleep idle agents after", and
+  the worker stays awake.
 - [ ] (arcterm) **A web search row in Chat names its query and opens to its results** (`transcriptprojection.ts`
   `targetFor`, `webresult.ts`, `ToolDetailBody` "web"). The rows, the opened search and fetch and a failed fetch are
   checked by the `chat-web-results` scenario on a fixture transcript; not tried: a click on a link opens it in the

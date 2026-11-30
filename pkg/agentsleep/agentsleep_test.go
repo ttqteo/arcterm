@@ -101,6 +101,7 @@ func TestPickNeverSleepsAgentsThatDoNotQualify(t *testing.T) {
 		{"not idle", func(c *Candidate) { c.Idle = false }},
 		{"no idle time yet", func(c *Candidate) { c.IdleSince = time.Time{} }},
 		{"run-owned", func(c *Candidate) { c.RunOwned = true }},
+		{"in a relaying pair", func(c *Candidate) { c.InPair = true }},
 		{"no session to resume", func(c *Candidate) { c.SessionKnown = false }},
 		{"being looked at", func(c *Candidate) { c.Viewing = true }},
 		{"background task running", func(c *Candidate) { c.BackgroundRunning = true }},

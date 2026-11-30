@@ -1693,6 +1693,12 @@ func PairSayCommand(w *wshutil.WshRpc, data wshrpc.CommandPairSayData, opts *wsh
 	return err
 }
 
+// command "pairskipnext", wshserver.PairSkipNextCommand
+func PairSkipNextCommand(w *wshutil.WshRpc, data wshrpc.CommandPairSkipNextData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "pairskipnext", data, opts)
+	return err
+}
+
 // command "pairstart", wshserver.PairStartCommand
 func PairStartCommand(w *wshutil.WshRpc, data wshrpc.CommandPairStartData, opts *wshrpc.RpcOpts) (*wshrpc.PairView, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.PairView](w, "pairstart", data, opts)
