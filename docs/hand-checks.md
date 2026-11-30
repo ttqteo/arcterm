@@ -407,3 +407,8 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   only. On a build with this `wsh`, Fork a Claude agent from Chat (or a session from the palette) and send nothing:
   the new row reads "Fork: <title>", loses "resuming…" within a few seconds of the TUI loading, and shows in
   `wsh agents list`. Fork that fork: its name is still one "Fork: ".
+- [ ] (arcterm) **A launch writes one `launch:` line to waveapp.log** (`launchmarks.rs`, `frontend/tauri/launchmarks.ts`).
+  Unit tests only, no live run. Open a build with this change: waveapp.log has `[fe-log] launch: ms from created (…)`
+  with `main`, `setup`, `window`, `page`, `script`, `wavesrv.spawn`, `wavesrv.ready`, `init`, `render`, `frame`, each a
+  few ms to a few seconds, in that rough order and none negative. On a Mac the line says `ms from main` instead (no
+  creation time read there). A dev window that starts hidden writes `frame` only once it shows.
