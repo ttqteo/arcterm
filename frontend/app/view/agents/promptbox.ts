@@ -10,7 +10,7 @@
 // replies and send; the launcher's flags, branch and launch. Each box draws the lists, the tray and its drop zone itself.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { useEffect, useRef, useState, type DragEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { EditorLike, KeyLike } from "./chateditor";
 import type { UseComposerAttachments } from "./composerattachments";
 import { useFileMention, type FileMentionState } from "./filemention";
@@ -25,6 +25,9 @@ export const dragNamesPaths = (dt: DataTransfer | null) => {
     const types = Array.from(dt?.types ?? []);
     return isPathsDrag(types) || types.includes("text/uri-list");
 };
+
+// what the drop handlers read of a drag event: React's on the box, the DOM's on a wider area (useDropArea)
+export type DragLike = { dataTransfer: DataTransfer | null; preventDefault(): void; stopPropagation(): void };
 
 let picking = false; // the native dialog takes a moment to appear; a second click must not open another
 
@@ -97,11 +100,12 @@ export interface PromptBox {
     attach: () => void;
     // a drag of files is over the box: it is the drop zone
     dragging: boolean;
+    // spread on the box, or listened on a wider area with useDropArea
     dropProps: {
-        onDragEnter: (e: DragEvent<HTMLElement>) => void;
-        onDragOver: (e: DragEvent<HTMLElement>) => void;
+        onDragEnter: (e: DragLike) => void;
+        onDragOver: (e: DragLike) => void;
         onDragLeave: () => void;
-        onDrop: (e: DragEvent<HTMLElement>) => void;
+        onDrop: (e: DragLike) => void;
     };
     onPasteFiles: (e: ClipboardEvent) => boolean;
 }
@@ -202,7 +206,7 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
         // the webview's own drag-drop is off, so a file dropped unhandled would navigate it to the file: any drag that
         // holds files is taken here
         onDragOver: (e) => {
-            if (offersFiles(e.dataTransfer)) {
+            if (e.dataTransfer != null && offersFiles(e.dataTransfer)) {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = "copy";
                 dragDepth.current = Math.max(dragDepth.current, 1);
@@ -219,6 +223,9 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
         onDrop: (e) => {
             endDrag();
             const dt = e.dataTransfer;
+            if (dt == null) {
+                return;
+            }
             if (dragHasFiles(dt)) {
                 e.preventDefault();
                 att.addFiles(Array.from(dt.files));
@@ -254,4 +261,32 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
         dropProps,
         onPasteFiles,
     };
+}
+
+// The drop zone reaches past the box: a drag of files anywhere over `area()` (Chat's whole pane, not just its message box)
+// is taken by the box's handlers, and the box still draws the zone. The area is looked up once, when the box mounts; the
+// handlers are read live, so they always see the box's current attachments.
+export function useDropArea(area: () => HTMLElement | null, props: PromptBox["dropProps"]) {
+    const live = useRef(props);
+    live.current = props;
+    useEffect(() => {
+        const el = area();
+        if (el == null) {
+            return;
+        }
+        const on: [string, (e: Event) => void][] = [
+            ["dragenter", (e) => live.current.onDragEnter(e as globalThis.DragEvent)],
+            ["dragover", (e) => live.current.onDragOver(e as globalThis.DragEvent)],
+            ["dragleave", () => live.current.onDragLeave()],
+            ["drop", (e) => live.current.onDrop(e as globalThis.DragEvent)],
+        ];
+        for (const [type, fn] of on) {
+            el.addEventListener(type, fn);
+        }
+        return () => {
+            for (const [type, fn] of on) {
+                el.removeEventListener(type, fn);
+            }
+        };
+    }, []);
 }
