@@ -13,6 +13,7 @@ task dev:snapshot -- --dry-run
 
 Each start makes a fresh copy under `%LOCALAPPDATA%\arc-snap` and runs `task dev` on it, on the main dev
 app's ports (CDP `:9222`, Vite `:5174`); it refuses while another dev app holds them. Ctrl-C stops it.
+`-- --cdp-port <n>` moves the WebView2's CDP elsewhere when something else holds `:9222` (a Playwright Chromium).
 `--dry-run` prints what a start would copy, the ports it checks and whether it would refuse, and copies nothing.
 Only Windows is supported: elsewhere the script says so and exits 3.
 
