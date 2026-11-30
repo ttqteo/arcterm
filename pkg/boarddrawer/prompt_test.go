@@ -183,6 +183,13 @@ func TestPromptModelBoard(t *testing.T) {
 	if strings.Contains(detail, noDrawingLine) || strings.Contains(detail, "a new question gets a new drawing") {
 		t.Errorf("a detail drawing in view on a model board must not send a new question to a new drawing:\n%s", detail)
 	}
+	// with the detail in view, an edit of the model names it with the drawing key (the edit is the detail's without one)
+	if !strings.Contains(detail, "`\"drawing\": \"m1\"`") {
+		t.Errorf("a detail drawing in view: the turn must say an edit of the model sets its drawing key:\n%s", detail)
+	}
+	if model := turnPrompt(turnInput{Scene: scene, DrawingId: "m1", Question: "Add the cache."}); strings.Contains(model, "`\"drawing\": \"m1\"`") {
+		t.Errorf("with the model itself in view the turn needs no drawing key:\n%s", model)
+	}
 
 	// the agent's request names the model frame instead of requestDrawingLine, and may leave the drawing key out
 	req := turnPrompt(turnInput{Scene: scene, Request: true, Question: "Add the cache.", AgentTitle: agentName})
