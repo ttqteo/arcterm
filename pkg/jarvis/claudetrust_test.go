@@ -515,3 +515,35 @@ func TestMainCheckoutOfAWorktreeReachedThroughASymlink(t *testing.T) {
 		t.Errorf("MainCheckout through the link = %q, want %q", got, repo)
 	}
 }
+
+// the roster's cached lookup answers as MainCheckout does, and keeps that answer: a folder that becomes a repository
+// is read as one only once the answer expires
+func TestMainCheckoutCachedKeepsItsAnswer(t *testing.T) {
+	dir := t.TempDir()
+	if got := MainCheckoutCached(dir); got != MainCheckout(dir) {
+		t.Fatalf("cached %q, uncached %q", got, MainCheckout(dir))
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(filepath.Join(sub, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := MainCheckoutCached(sub); got != sub {
+		t.Fatalf("a repository's own folder: %q", got)
+	}
+	inner := filepath.Join(sub, "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := MainCheckoutCached(inner); got != sub {
+		t.Fatalf("a subfolder: %q, want %q", got, sub)
+	}
+	if err := os.MkdirAll(filepath.Join(inner, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := MainCheckoutCached(inner); got != sub {
+		t.Errorf("within the TTL the kept answer stands: %q", got)
+	}
+	if got := MainCheckout(inner); got != inner {
+		t.Errorf("uncached sees the new repository: %q", got)
+	}
+}
