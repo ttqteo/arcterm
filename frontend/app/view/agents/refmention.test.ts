@@ -152,6 +152,26 @@ describe("treeRefs", () => {
         expect(refMatches("specified plan", refs).map((r) => r.id)).toEqual(["run-a"]);
     });
 
+    it("finds a lead's run row by the lead tab's id (the row's Copy id) too, and writes the run", () => {
+        const rows = [
+            {
+                kind: "lead",
+                agent: agent("61ff8d44-aaaa", "lead tab"),
+                project: "arcterm",
+                run: runInfo("9c0e1234-run", "Build Board"),
+                open: true,
+                live: 1,
+            },
+            { kind: "parent", agent: agent("61ffzzzz-1", "Docs v5"), project: "arcterm" },
+        ] as unknown as AgentTreeRow[];
+        const refs = treeRefs(rows, "");
+        expect(refMatches("61ff8d44", refs).map((r) => [r.kind, r.id])).toEqual([["run", "9c0e1234-run"]]);
+        expect(refMatches("9c0e", refs).map((r) => r.id)).toEqual(["9c0e1234-run"]);
+        expect(refToken(refMatches("61ff8d", refs)[0])).toBe("run:9c0e1234");
+        // `agent:` names the agents the picker lists; a lead is listed as its run
+        expect(refMatches("agent:61ff8d", refs)).toEqual([]);
+    });
+
     it("leaves out the chat's own row and plain terminals", () => {
         const refs = agentRefs(
             [
