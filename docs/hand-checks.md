@@ -452,11 +452,18 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   only. On a build with this `wsh`, Fork a Claude agent from Chat (or a session from the palette) and send nothing:
   the new row reads "Fork: <title>", loses "resuming…" within a few seconds of the TUI loading, and shows in
   `wsh agents list`. Fork that fork: its name is still one "Fork: ".
-- [ ] (arcterm) **A launch writes one `launch:` line to waveapp.log** (`launchmarks.rs`, `frontend/tauri/launchmarks.ts`).
-  Unit tests only, no live run. Open a build with this change: waveapp.log has `[fe-log] launch: ms from created (…)`
-  with `main`, `setup`, `window`, `page`, `script`, `wavesrv.spawn`, `wavesrv.ready`, `init`, `render`, `frame`, each a
-  few ms to a few seconds, in that rough order and none negative. On a Mac the line says `ms from main` instead (no
-  creation time read there). A dev window that starts hidden writes `frame` only once it shows.
+- [ ] (arcterm) **A launch's first frame is split into commit, raf and frame, with the long tasks before it**
+  (`frontend/tauri/main.tsx`, `launchmarks.ts`). The `launch:` line itself ran live on the 1.13.0 build (17:15,
+  2026-11-30); the split is unit tests only. Open a build with this change: the `launch:` line has `render`, `commit`,
+  `raf`, `frame` in that order, none negative, and the next line reads `launch long tasks: N, M ms before frame: …` with
+  starts in ms on the same origin. On a Mac there is no long-task line (WebKit has no longtask entries).
+- [ ] (arcterm) **wavesrv starts beside the window, and logs its own start step by step** (`src-tauri/src/main.rs`
+  `start_backend`, `cmd/server/startupsteps.go`). `cargo check` and Go unit tests only, no live run. Open a build with
+  this change: in the `launch:` line `wavesrv.spawn` comes before `window` (about 100 ms, was 614 on 2026-11-30), and
+  waveapp.log has `[wavesrv] startup: N ms from main to listening; <step>=<ms> …` just before `wavesrv ready`. On a Mac
+  the window still shows at once with a slow login shell (the PATH probe now waits on the backend's thread). A dev run
+  whose `dist/bin` has no wavesrv: the page shows `BOOT ERROR: backend unavailable: failed to spawn wavesrv`
+  instead of the app failing to open.
 - [ ] (arcterm) **A working agent's edits are rebuilt only when its edit calls or HEAD change**
   (`wshserver_agentedits.go`, `cache=reuse`). Unit tests only, no live run. With a build of `c7e364988` or later and a
   Claude agent working: waveapp.log's `agentedits:` lines are mostly `cache=hit` or `cache=reuse` (a few ms each), with

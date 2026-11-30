@@ -464,6 +464,7 @@ func maybeStartPprofServer() {
 }
 
 func main() {
+	boot := newStartupSteps(time.Now)
 	log.SetFlags(0) // disable timestamp since the tauri host's applog already timestamps each stderr line
 	log.SetPrefix("[wavesrv] ")
 	wavebase.WaveVersion = WaveVersion
@@ -529,6 +530,7 @@ func main() {
 		log.Printf("error initializing wstore: %v\n", err)
 		return
 	}
+	boot.mark("db")
 	// before anything writes a run: every run status and land change re-reads the run queue. A poke before the queue's
 	// loop starts waits in its channel.
 	wstore.RunChangedHook = wshserver.PokeRunQueue
@@ -552,6 +554,7 @@ func main() {
 	} else if n > 0 {
 		log.Printf("migrated %d efforts from the db to the vault\n", n)
 	}
+	boot.mark("migrate")
 	go func() {
 		defer func() {
 			panichandler.PanicHandler("InitCustomShellStartupFiles", recover())
@@ -569,33 +572,42 @@ func main() {
 	if firstLaunch {
 		log.Printf("first launch detected")
 	}
+	boot.mark("initdata")
 	err = clearTempFiles()
 	if err != nil {
 		log.Printf("error clearing temp files: %v\n", err)
 		return
 	}
+	boot.mark("cleartemp")
 	err = wcore.InitMainServer()
 	if err != nil {
 		log.Printf("error initializing mainserver: %v\n", err)
 		return
 	}
+	boot.mark("mainserver")
 
 	err = shellutil.FixupWaveZshHistory()
 	if err != nil {
 		log.Printf("error fixing up wave zsh history: %v\n", err)
 	}
+	boot.mark("zshhistory")
 	startJobPeaks() // before the queue: a first request already reads the store
 	startJobQueue()
+	boot.mark("jobqueue")
 	startTelebot()
+	boot.mark("telebot")
 	createMainWshClient()
+	boot.mark("wshclient")
 	if !snapshotSkips("retryCleanupDebtAtStartup") {
 		retryCleanupDebtAtStartup()
 	}
+	boot.mark("cleanupdebt")
 	sigutil.InstallShutdownSignalHandlers(doShutdown)
 	sigutil.InstallSIGUSR1Handler()
 	if err := jarvis.MigrateTierPins(context.Background()); err != nil {
 		log.Printf("error migrating route tier pins: %v\n", err)
 	}
+	boot.mark("tierpins")
 	// a headless claude run (council, background AI) in a project tied to a Claude account runs on it
 	consult.ExtraEnvFor = func(bin, cwd string) []string {
 		return claudeaccount.HeadlessEnv(bin, cwd, wconfig.GetWatcher().GetFullConfig().Projects, wavebase.GetHomeDir())
@@ -615,9 +627,11 @@ func main() {
 		log.Printf("error starting config watcher: %v\n", err)
 		return
 	}
+	boot.mark("configwatcher")
 	if !snapshotSkips("runTelebot") { // the copied settings may hold a paired chat and its token
 		runTelebot()
 	}
+	boot.mark("telebot.run")
 	remotemode.AgentsHook = wshserver.RemoteAgents // wshserver imports remotemode, so remotemode reads the roster and transcripts through these; before Restore
 	remotemode.TranscriptHook = wshserver.RemoteTranscript
 	remotemode.TranscriptPageHook = wshserver.RemoteTranscriptPage
@@ -635,10 +649,13 @@ func main() {
 	if !snapshotSkips("wavevault.StartSyncLoop") { // opening the copied vault (no .git) would git init it and sync it with the remote the copied settings name
 		wavevault.StartSyncLoop(context.Background(), publishNotice)
 	}
+	boot.mark("vaultsync")
 	if !snapshotSkips("harnessupdate.StartLoop") { // asks the npm registry for each installed harness's latest version
 		harnessupdate.StartLoop(context.Background(), harnessUpdateCheckEnabled, publishNotice)
 	}
+	boot.mark("harnessupdate")
 	maybeStartPprofServer()
+	boot.mark("pprof")
 	go stdinReadWatch()
 	go tempAttachmentCleanupLoop()
 	go func() {
@@ -651,36 +668,45 @@ func main() {
 	if !snapshotSkips("sessiontrash.StartPurgeLoop") { // the trash is the user's own, under their home
 		sessiontrash.StartPurgeLoop(context.Background())
 	}
+	boot.mark("sessiontrash")
 	// the sessions engine runs, temp folders and headless passes leave in ~/.claude/projects move to
 	// ~/.arc/archive/claude-sessions, where Claude Desktop does not list them: now, then hourly
 	if !snapshotSkips("sessionarchive.StartSweepLoop") { // it moves files in the user's own ~/.claude
 		sessionarchive.StartSweepLoop(context.Background(), wshserver.SessionArchiveRules())
 	}
+	boot.mark("sessionarchive")
 	// Session ideas: every 5 minutes, once the person has pressed Scan my sessions, scan the sessions 7 days from
 	// deletion at once and those 10 days from it in a leftover 5h window
 	if !snapshotSkips("wshserver.StartSessionIdeasLoop") { // it reads the real ~/.claude and calls a model per session
 		wshserver.StartSessionIdeasLoop(context.Background())
 	}
+	boot.mark("sessionideas")
 	// the daily token tally behind a project's Activity card: a scan after a short delay, then every 30 minutes
 	projectactivity.StartLoop(context.Background())
+	boot.mark("projectactivity")
 	// open initiative chunks whose named files changed or went away since they were written: a scan two minutes
 	// after start, then every 15 minutes (it also stamps a base on chunks that predate one)
 	wshserver.StartEffortStaleLoop(context.Background())
+	boot.mark("effortstale")
 	// Settings → Storage: a scan after a short delay, then the daily auto-clean when storage:autoclean is on
 	if !snapshotSkips("wshserver.StartStorage") { // its auto-clean removes worktrees, old sessions and package caches on the real machine
 		wshserver.StartStorage(context.Background())
 	}
+	boot.mark("storage")
 	// DUM-E: in the last hour of a 5h window with quota left, sonnet works the chunks owned by dum-e; dume:enabled is off by default
 	if !snapshotSkips("wshserver.StartDumeLoop") { // it starts runs in real checkouts
 		wshserver.StartDumeLoop(context.Background())
 	}
+	boot.mark("dume")
 	// a week after an engine session (task, review, stage) ends, its stored prompt keeps only its first line: 5 min
 	// after start, then daily
 	runprune.StartLoop(context.Background())
+	boot.mark("runprune")
 	// the machine slept: the pet says so when agents were working through it
 	sleepwatch.StartLoop(context.Background(), func(d baseds.SleptData) {
 		wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_Slept, Data: d})
 	})
+	boot.mark("sleepwatch")
 	orchestrate.SealRunEvidenceHook = wshserver.SealDoneRunEvidenceAsync // a run the engine closed itself gets the same evidence snapshot `wsh jarvis complete` produces; before StartWatchdog, whose first tick is immediate and can be the tick that closes one
 	orchestrate.LaunchLeadHook = wshserver.LaunchPlanLead                // a run submitted with no lead gets one at its first judgment event; before StartWatchdog, whose first tick can deliver one
 	orchestrate.RecoverAskHook = wshserver.RecoverWorkerAsk              // a worker's question its timed-out hook never registered is registered from its transcript; before StartWatchdog, whose first tick can find one
@@ -689,27 +715,36 @@ func main() {
 	if !snapshotSkips("orchestrate.MarkInterruptedRuns") {
 		orchestrate.MarkInterruptedRuns(context.Background()) // no worker survives a restart; the previous wavesrv's non-dag runs would otherwise read executing forever
 	}
+	boot.mark("interruptedruns")
 	if !snapshotSkips("orchestrate.ResumeInterruptedLeads") {
 		orchestrate.ResumeInterruptedLeads(context.Background()) // nor does a dag run's lead, and unlike its workers nothing else restarts it
 	}
+	boot.mark("resumeleads")
 	if !snapshotSkips("runpause.ResumeAtBoot") {
 		runpause.ResumeAtBoot(context.Background()) // a paused run resumes unless memory is already tight, then it stays paused for the regulator; before StartWatchdog, whose first tick is immediate
 	}
+	boot.mark("runpause")
 	if !snapshotSkips("wshserver.ResumeBrainstormSessions") {
 		wshserver.ResumeBrainstormSessions(context.Background()) // a brainstorm's builder check or judge was watched by a goroutine the restart ended
 	}
+	boot.mark("brainstorm")
 	if !snapshotSkips("orchestrate.StartWatchdog") {
 		orchestrate.StartWatchdog(context.Background()) // dag advance + stall detection tick
 	}
+	boot.mark("watchdog")
 	if !snapshotSkips("runregulator.Start") {
 		runregulator.Start(context.Background()) // RAM regulator: pauses a run when memory stays tight, resumes it when memory is free again; after the watchdog
 	}
+	boot.mark("regulator")
 	agentask.AnswerHook = wshserver.RecordAskAnswered // one ask lifecycle row per delivered answer, whichever surface delivered it
 	blocklogger.InitBlockLogger()
 	blockcontroller.InitBlockController()
+	boot.mark("blockcontroller")
 	// each agent's CDP scenario results (the rail's Verify tile): sweeps old files, publishes verify:changed, forgets a closed block's
 	wshserver.StartVerify()
+	boot.mark("verify")
 	blockcontroller.RestoreLiveAgents(context.Background()) // an update or a crash kills every agent, and nothing else restarts one; a snapshot store's relaunch is refused by ResyncController outside its scratch dir
+	boot.mark("restoreagents")
 	if !snapshotSkips("services.Init") {
 		go services.Init(context.Background()) // pinned apps' servers: Boot sweeps leftovers and staggers the starts, so it must not hold up WAVESRV-ESTART
 	}
@@ -717,22 +752,29 @@ func main() {
 	if !snapshotSkips("wshserver.StartAgentSleepLoop") {
 		wshserver.StartAgentSleepLoop(context.Background(), func(n wshrpc.NotifyCommandData) { publishNotice(n.Title, n.Message, n.Level) })
 	}
+	boot.mark("agentsleep")
 	// the Mac stays out of idle sleep while agents, runs or heavy jobs work (power:keepawake)
 	wshserver.StartKeepAwake(context.Background())
+	boot.mark("keepawake")
 	startStableWshWatch()
+	boot.mark("stablewsh")
 	// the tray icon's red dot when memory pressure turns critical (spec 2026-10-15-tray-popover-design.md)
 	wshserver.StartMachineWatch(context.Background())
+	boot.mark("machinewatch")
 	if !snapshotSkips("jarvisvolunteer.StartLooseEndSweep") {
 		jarvisvolunteer.StartLooseEndSweep(context.Background())
 	}
+	boot.mark("looseends")
 	if !snapshotSkips("memhygiene.StartSweep") {
 		memhygiene.StartSweep(context.Background())
 	}
+	boot.mark("memhygiene")
 	err = wcore.InitBadgeStore()
 	if err != nil {
 		log.Printf("error initializing badge store: %v\n", err)
 		return
 	}
+	boot.mark("badges")
 	go func() {
 		defer func() {
 			panichandler.PanicHandler("GetSystemSummary", recover())
@@ -756,6 +798,8 @@ func main() {
 		log.Printf("error creating unix listener: %v\n", err)
 		return
 	}
+	boot.mark("listen")
+	log.Print(boot.line())
 	go func() {
 		if BuildTime == "" {
 			BuildTime = "0"
