@@ -1492,6 +1492,47 @@ func TestTranscriptSliceStreamedMatchesWholeFile(t *testing.T) {
 	}
 }
 
+// the request copies and every attachment but a queued command go out as their short top-level fields, one line each
+func TestOutgoingLineSlimsRecordsNoReaderUses(t *testing.T) {
+	big := strings.Repeat("x", 4000)
+	for _, tc := range []struct{ name, in, want string }{
+		{
+			"request copy",
+			`{"type":"api-request-blob","uuid":"u1","parentUuid":"u0","message":{"content":"` + big + `"}}`,
+			`{"parentUuid":"u0","type":"api-request-blob","uuid":"u1"}`,
+		},
+		{
+			"request shape",
+			`{"type":"api-request-shape","timestamp":"2026-11-30T10:00:00Z","shape":"` + big + `"}`,
+			`{"timestamp":"2026-11-30T10:00:00Z","type":"api-request-shape"}`,
+		},
+		{
+			"prompt snapshot",
+			`{"type":"attachment","uuid":"u2","attachment":{"type":"prompt_snapshot","text":"` + big + `"}}`,
+			`{"attachment":{"type":"prompt_snapshot"},"type":"attachment","uuid":"u2"}`,
+		},
+		{
+			"small attachment keeps only its type",
+			`{"type":"attachment","uuid":"u3","attachment":{"type":"date","date":"2026-11-30"}}`,
+			`{"attachment":{"type":"date"},"type":"attachment","uuid":"u3"}`,
+		},
+	} {
+		if got := outgoingLine(tc.in); got != tc.want {
+			t.Errorf("%s: %s", tc.name, got)
+		}
+	}
+	for _, keep := range []string{
+		`{"type":"attachment","uuid":"u4","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"` + big + `"}}`,
+		`{"type":"user","message":{"content":"the text \"type\":\"api-request-blob\" said in a prompt"}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"\"type\":\"attachment\""}]}}`,
+		`not json "type":"attachment"`,
+	} {
+		if got := outgoingLine(keep); got != keep {
+			t.Errorf("changed a line it should keep: %s", got)
+		}
+	}
+}
+
 // every read a transcript goes out through drops a tool result's screenshot and keeps a prompt's pasted image, which
 // Chat draws
 func TestTranscriptReadsDropToolResultImages(t *testing.T) {
