@@ -165,6 +165,25 @@ func StripSessionArgs(harness string, args []string) []string {
 	return kept
 }
 
+// WithModelArg is claude's args with `--model model` in place of any model they already name (`--model x`,
+// `--model=x`), last; never nil. A sleep pins a session Claude's safeguards moved to Opus 4.8 to that model, so its
+// wake does not resume it on the one that was flagged.
+func WithModelArg(args []string, model string) []string {
+	kept := make([]string, 0, len(args)+2)
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--model":
+			if hasFlagValue(args, i) {
+				i++ // its value too
+			}
+		case strings.HasPrefix(a, "--model="):
+		default:
+			kept = append(kept, a)
+		}
+	}
+	return append(kept, "--model", model)
+}
+
 // hasFlagValue reports whether the flag at args[i] has its value after it. A bare `claude --resume` opens claude's own
 // picker, and what follows it is the next flag, not a session.
 func hasFlagValue(args []string, i int) bool {

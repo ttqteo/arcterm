@@ -49,6 +49,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A new judge runs on the Opus its worker runs on: a worker Claude's safeguards moved to Opus 4.8 no longer gets a
+  judge on Opus 5.5 that the same safeguards pause at its first prompt. An agent that fell back to Opus 4.8 also wakes
+  from sleep on 4.8, not on the model that was flagged.
 - A run's open issues stay in its own project: a lead with no initiative to file on now looks only at that project's
   initiatives, so an issue no longer turns up in To review on another project's bugs-and-polish initiative.
 - On Windows, a new or resumed Claude agent installed with npm no longer closes a second after it opens: PowerShell's
