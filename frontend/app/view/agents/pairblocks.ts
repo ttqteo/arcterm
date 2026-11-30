@@ -134,14 +134,14 @@ export function itemLabel(kind: PairKind, num: number): string {
     return `${LETTER_OF[kind]}${num}`;
 }
 
-/** A row's badge: a word for what the item is and its number (`Ask 27`, `Open 3`, `Agreed 4`); `tone` picks its colors. */
+/** A row's badge: a word for what the item is and its number (`Ask #27`, `Open #3`, `Agreed #4`); `tone` picks its colors. */
 export interface ItemBadge {
     text: string;
     tone: "ask" | "open" | "agreed" | "judge";
 }
 
 /** Pure: the badge of a row labelled `label` (itemLabel, "" for a judge's new point) drawn in `section`. A D item in the
- *  open section is one a judge reopened: `Reopened 4`; a judge's new point is `New`. */
+ *  open section is one a judge reopened: `Reopened #4`; a judge's new point is `New`. */
 export function itemBadge(label: string, section: PairKind): ItemBadge {
     const m = /^([DOA])(\d+)$/.exec(label);
     if (m == null) {
@@ -149,10 +149,10 @@ export function itemBadge(label: string, section: PairKind): ItemBadge {
     }
     const kind = KIND_OF[m[1]];
     if (kind === "agreed" && section === "open") {
-        return { text: `Reopened ${m[2]}`, tone: "judge" };
+        return { text: `Reopened #${m[2]}`, tone: "judge" };
     }
     const word = { asks: "Ask", open: "Open", agreed: "Agreed" }[kind];
-    return { text: `${word} ${m[2]}`, tone: kind === "asks" ? "ask" : kind };
+    return { text: `${word} #${m[2]}`, tone: kind === "asks" ? "ask" : kind };
 }
 
 /** Pure: a list as one string, the same for two fences that list the same items. */
