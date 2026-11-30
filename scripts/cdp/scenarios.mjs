@@ -99,6 +99,7 @@ import bugReportBoxScenarios from "./scenarios-bug-report-box.mjs";
 import bugReportJarvisScenarios from "./scenarios-bug-report-jarvis.mjs";
 import briefActScenarios from "./scenarios-brief-act.mjs";
 import chatBrainstormReviewScenarios from "./scenarios-chat-brainstorm-review.mjs";
+import brainstormNarrowScenarios from "./scenarios-brainstorm-narrow.mjs";
 import chatRedesignScenarios from "./scenarios-chat-redesign.mjs";
 import chatCodeBoxScenarios from "./scenarios-chat-code-box.mjs";
 import saveLaterScenarios from "./scenarios-save-later.mjs";
@@ -77570,6 +77571,7 @@ export const SCENARIOS = [
     ...chatCodeBoxScenarios(CR_KIT),
     ...railBrainstormInitiativeScenarios(CR_KIT),
     ...chatBrainstormReviewScenarios(CBR_KIT),
+    ...brainstormNarrowScenarios(CBR_KIT),
     ...chatVerdictHandoffScenarios(CBR_KIT),
     ...chatCouncilScenarios(CR_KIT),
     ...chatSuggestCardScenarios(CR_KIT),
