@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod applog;
+mod bench;
 mod canvas;
 mod clipboard;
 mod estart;
@@ -117,6 +118,11 @@ fn spawn_wavesrv(
     // a dev app tells wavesrv so, for the RPCs that only a dev app accepts (the scenario fixtures); never a packaged build
     if cfg!(debug_assertions) {
         cmd.env(paths::DEV_APP_ENV, "1");
+    }
+    // a bench launch's wavesrv leaves the person's global state alone too: the ~/.arc/bin/wsh copy, the harnesses'
+    // steering and skills, the vault (pkg/wavebase NoGlobalInstall)
+    if bench::home().is_some() {
+        cmd.env(paths::DEV_NO_GLOBAL_INSTALL_ENV, "1");
     }
     // wavesrv is a console-subsystem exe. A GUI (no-console) parent spawning it without this
     // flag makes Windows pop a separate console window for it — and closing that window sends
@@ -466,6 +472,7 @@ fn no_spelling_underlines() {
 
 fn main() {
     launchmarks::mark("main");
+    bench::init();
     applog::install_panic_hook();
     macwindow::log_objc_exceptions();
     #[cfg(target_os = "macos")]
@@ -474,7 +481,16 @@ fn main() {
     let path_probe = shellenv::PathProbe::start();
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
-    let cache_note = clear_webview_cache_at_launch(&context.config().identifier);
+    // a bench launch leaves the person's webview cache alone, whatever Settings → Storage marked
+    let cache_note = if bench::home().is_some() {
+        None
+    } else {
+        clear_webview_cache_at_launch(&context.config().identifier)
+    };
+    // before the dev block below, which then keeps it: WebView2 reads it when the first webview is created
+    if let Some(home) = bench::home() {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", bench::webview_dir(home));
+    }
     // WebView2 reads these env vars before the webview is created, so they must be set here in
     // main (before the Tauri builder), not in the setup hook. Dev-only: compiled out of packaged.
     #[cfg(debug_assertions)]
@@ -512,8 +528,13 @@ fn main() {
     // a second app whose wavesrv could not take wave.lock and exited, leaving a "did not report its ports" window, a
     // second Sidecar and a second tray icon (2026-11-18). Packaged only: a dev build shares the identifier, and a dev app
     // runs beside the installed one (and a worktree's beside that).
+    // A bench launch (bench.rs) skips it, or it would hand off to the person's arcterm and exit.
     #[cfg(all(windows, not(debug_assertions)))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window_again(app)));
+    let builder = if bench::home().is_none() {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window_again(app)))
+    } else {
+        builder
+    };
     let builder = builder
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init());
@@ -605,12 +626,22 @@ fn main() {
             // resource_dir() only matters when packaged; avoid calling it in dev.
             let resource_dir = if is_dev { PathBuf::new() } else { app.path().resource_dir()? };
             let app_path = paths::resolve_app_path(is_dev, manifest_dir, &resource_dir);
-            let data_base = paths::dev_data_base(
-                paths::data_base_for(&app.path().app_local_data_dir()?, is_dev),
-                is_dev,
-                std::env::var_os(paths::DEV_DATA_DIR_ENV),
-            );
+            let data_base = match bench::home() {
+                Some(home) => bench::data_base(home),
+                None => paths::dev_data_base(
+                    paths::data_base_for(&app.path().app_local_data_dir()?, is_dev),
+                    is_dev,
+                    std::env::var_os(paths::DEV_DATA_DIR_ENV),
+                ),
+            };
             applog::init(&paths::data_home_dirs(&data_base).0);
+            if let Some(home) = bench::home() {
+                applog::log_line(&format!(
+                    "[tauri] {} is set: a bench launch under {:?}, no single-instance lock, no global hooks",
+                    bench::BENCH_HOME_ENV,
+                    home
+                ));
+            }
             if let Some(note) = &cache_note {
                 applog::log_line(note);
             }
@@ -643,7 +674,9 @@ fn main() {
             if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                 show_behind_foreground(&win);
             }
-            if is_dev && std::env::var_os(paths::DEV_NO_GLOBAL_INSTALL_ENV).is_some() {
+            if bench::home().is_some() {
+                applog::log_line("[tauri] a bench launch; skipping the agent-hooks install");
+            } else if is_dev && std::env::var_os(paths::DEV_NO_GLOBAL_INSTALL_ENV).is_some() {
                 applog::log_line(
                     "[tauri] ARC_DEV_NO_GLOBAL_INSTALL is set; skipping the agent-hooks install",
                 );

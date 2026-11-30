@@ -190,7 +190,7 @@ pub fn restore_and_track<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 fn read<R: Runtime>(app: &AppHandle<R>) -> Option<Frame> {
-    let path = app.path().app_config_dir().ok()?.join(FILE);
+    let path = crate::bench::config_dir(app)?.join(FILE);
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -200,7 +200,7 @@ pub fn save<R: Runtime>(app: &AppHandle<R>) {
     let Some(f) = *LAST.lock().unwrap() else {
         return;
     };
-    let Ok(dir) = app.path().app_config_dir() else {
+    let Some(dir) = crate::bench::config_dir(app) else {
         return;
     };
     let write = std::fs::create_dir_all(&dir).and_then(|_| {
