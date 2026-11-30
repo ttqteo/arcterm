@@ -89,6 +89,8 @@ and a picture given to a line that is not big.
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
   every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
+- A board opened again returns to the pan and zoom you left it at, instead of fitting its newest drawing again; it
+  fits only a drawing that landed while it was closed.
 - ← and → step a prototype's A/B/C while the pointer is on its chip, instead of switching to the next board; off the
   chip they step boards as before.
 - A prototype part at the very top of its board has its A/B/C chip in the board's label row instead of over the part's
