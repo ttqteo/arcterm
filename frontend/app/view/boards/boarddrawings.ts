@@ -156,6 +156,25 @@ export function isFollowing(drawings: readonly Drawing[], inView: string | null)
     return drawings.length === 0 || inView === drawings[drawings.length - 1].id;
 }
 
+// Whether a board opens fitted to its newest drawing rather than at the view it was left in (`left`, null for a board
+// never opened here). Fitted only when there is a drawing and either nothing was left here, or it was left following
+// the newest drawing and a newer one landed since. Left on the newest with none newer (a board of one drawing always
+// is), it returns to the pan and zoom it was left at. A view kept before `newest` was saved with it counts as one a
+// drawing landed after.
+export function opensFitted(
+    drawings: readonly Drawing[],
+    left: { following?: boolean; newest?: string | null } | null
+): boolean {
+    const newest = drawings.at(-1);
+    if (newest == null) {
+        return false;
+    }
+    if (left == null) {
+        return true;
+    }
+    return left.following === true && left.newest !== newest.id;
+}
+
 // The row the canvas publishes next. `fresh` loses the drawing now in view and the ones that are gone. Returns prev
 // itself when nothing the row shows changed, so the canvas sets the atom only on a change.
 export function rowState(
