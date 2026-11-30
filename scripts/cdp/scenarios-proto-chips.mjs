@@ -20,8 +20,8 @@ const PROJECT = "verify-proto-chips";
 // the board's page size and the slot's box in it (proto-fixtures.mjs: the same on both screens)
 const PAGE_W = 960;
 const SLOT = { x: 80, y: 120, w: 400, h: 280 };
-// the chip sits this far above the slot's top edge and in from its right edge (slotchips.tsx)
-const CHIP_RISE = 12;
+// the chip's bottom sits this far above the slot's top edge, its right this far in from the slot's right edge (slotchips.tsx)
+const CHIP_GAP = 4;
 const CHIP_INSET = 12;
 // page points the pixel reads and the clicks use: inside the slot at its bottom right, clear of the chip and of the
 // variants' own drawing; just under the slot, where a variant that was not hidden would overflow; and the switch button
@@ -210,7 +210,7 @@ export default function (kit) {
                 const chip1 = s1?.chips[0];
                 const px1 = up ? await shows(h, PANE, PROTO_MAIN) : null;
                 await h.shot("cdp-shots/proto-chips-1.png");
-                const want = s1?.iframe == null ? null : { right: s1.iframe.left + (SLOT.x + SLOT.w) * s1.scale - CHIP_INSET, top: s1.iframe.top + SLOT.y * s1.scale - CHIP_RISE };
+                const want = s1?.iframe == null ? null : { right: s1.iframe.left + (SLOT.x + SLOT.w) * s1.scale - CHIP_INSET, bottom: s1.iframe.top + SLOT.y * s1.scale - CHIP_GAP };
                 rec(
                     `1. in the agent's canvas pane the chip shows on the slot ("${PROTO_SLOT.label}") with A pressed, and A is what the board shows`,
                     up &&
@@ -225,8 +225,8 @@ export default function (kit) {
                     { up, proto: s1?.proto, screen: s1?.screen, letters: lettersOf(chip1), pressed: pressedOf(chip1), px: px1 }
                 );
                 rec(
-                    "1b. the chip sits on the slot's top-right edge, half above it, in from the corner",
-                    want != null && chip1 != null && near(chip1.box.right, want.right) && near(chip1.box.top, want.top),
+                    "1b. the chip sits just above the slot's top-right corner, clear of the slot, in from the corner",
+                    want != null && chip1 != null && near(chip1.box.right, want.right) && near(chip1.box.bottom, want.bottom),
                     { chip: chip1?.box, want }
                 );
 

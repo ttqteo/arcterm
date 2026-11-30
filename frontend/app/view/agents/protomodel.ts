@@ -97,6 +97,15 @@ export function shownLetter(slot: Pick<ProtoSlot, "letters" | "picked">): string
     return slot.letters.includes(slot.picked) ? slot.picked : (slot.letters[0] ?? "");
 }
 
+// The letter the chip's ‹ or › picks: the one before or after the letter shown, or null past the first or the last
+export function steppedLetter(slot: Pick<ProtoSlot, "letters" | "picked">, delta: -1 | 1): string | null {
+    const at = slot.letters.indexOf(shownLetter(slot));
+    if (at < 0) {
+        return null;
+    }
+    return slot.letters[at + delta] ?? null;
+}
+
 // True when a stored pick that a reported slot could show is not what that slot shows (the board reloaded and lost
 // it), so the frame sends the picks again. A pick the slot lacks is not one: the board keeps its default for it
 export function picksToResend(report: ProtoReport | null, picks: SlotPicks): boolean {

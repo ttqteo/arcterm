@@ -24,6 +24,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
+- [ ] (arcterm) **A prototype's A/B/C chip sits above its slot, the shown letter filled** (`slotchips.tsx`).
+  `task verify:ui -- proto-chips` failed twice at its setup step 0 (the launched terminal never reached the
+  roster), so step 1b's new position was never read. Open a clickable prototype with a slot in the Canvas: the chip's
+  bottom is just over the slot's top-right corner and covers nothing inside the slot (a card's buttons there show); the
+  shown letter is an accent-filled square, the others readable grey; a slot at the page's very top keeps its chip
+  inside the frame, over the slot's top. ‹ and › at the chip's ends step the variant one letter (A→B→C), the board
+  swapping as a letter's click does; ‹ is dim on the first letter and › on the last, and neither does anything there.
 - [ ] (arcterm) **Board model mode: the Model frame toggle's press** (`boardstrip.tsx` ModelFrameToggle). The scenario
   reads the end state (`board-model-frame` step 1), not the motion. Open a board with two drawings: Model frame sits
   beside Export in View as well as Edit, and presses on the drawing in view: it turns to the selected ground at once
