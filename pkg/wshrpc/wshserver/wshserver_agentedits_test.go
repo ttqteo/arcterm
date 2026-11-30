@@ -303,23 +303,58 @@ func TestGitAgentEditsRebuildsOnlyWhenTheBuildInputsChange(t *testing.T) {
 }
 
 // An edit that could not apply takes its post-image from the working tree, which moves without the transcript:
-// such a build is redone whenever the transcript grows.
-func TestGitAgentEditsRebuildsAnOutsideFileOnGrowth(t *testing.T) {
+// such a build is redone when that file changed on disk, and kept while it did not (a session with one such file
+// built B and H again on every growth of its transcript, 6 to 13 s each on 2026-12-01).
+func TestGitAgentEditsRebuildsAnOutsideFileWhenItChanges(t *testing.T) {
 	buf := captureLog(t)
 	repo := editsRepo(t, map[string]string{"a.txt": "one\n"})
 	transcript := editsTranscript(t)
 	appendTranscript(t, transcript, transcriptLines(t, repo, []transcriptCall{
 		{"Edit", map[string]any{"file_path": filepath.Join(repo, "a.txt"), "old_string": "missing", "new_string": "x"}},
 	}))
+	file := filepath.Join(repo, "a.txt")
+	// a file written while a build ran is not trusted to be the one the build read: age it past that window
+	settle := func() {
+		old := time.Now().Add(-time.Minute)
+		if err := os.Chtimes(file, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle()
 	agentEdits(t, repo, transcript)
-	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("two\n"), 0o644); err != nil {
+
+	appendTranscript(t, transcript, []byte(`{"type":"system"}`+"\n"))
+	agentEdits(t, repo, transcript)
+
+	if err := os.WriteFile(file, []byte("two!\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	settle()
 	appendTranscript(t, transcript, []byte(`{"type":"system"}`+"\n"))
 	rtn := agentEdits(t, repo, transcript)
-	if got := editsGit(t, repo, "show", rtn.End+":a.txt"); got != "two" {
+	if got := editsGit(t, repo, "show", rtn.End+":a.txt"); got != "two!" {
 		t.Errorf("H:a.txt = %q, want the working tree's new content", got)
 	}
+	if want := []string{"miss", "reuse", "miss"}; !reflect.DeepEqual(editsCaches(t, buf, transcript), want) {
+		t.Errorf("cache per call (first, grown, file changed) = %v, want %v", editsCaches(t, buf, transcript), want)
+	}
+}
+
+// A file written during the build may be newer than what the build read: that answer is not kept across a growth.
+func TestGitAgentEditsDoesNotKeepAnOutsideFileWrittenDuringTheBuild(t *testing.T) {
+	buf := captureLog(t)
+	repo := editsRepo(t, map[string]string{"a.txt": "one\n"})
+	transcript := editsTranscript(t)
+	appendTranscript(t, transcript, transcriptLines(t, repo, []transcriptCall{
+		{"Edit", map[string]any{"file_path": filepath.Join(repo, "a.txt"), "old_string": "missing", "new_string": "x"}},
+	}))
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(filepath.Join(repo, "a.txt"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	agentEdits(t, repo, transcript)
+	appendTranscript(t, transcript, []byte(`{"type":"system"}`+"\n"))
+	agentEdits(t, repo, transcript)
 	if want := []string{"miss", "miss"}; !reflect.DeepEqual(editsCaches(t, buf, transcript), want) {
 		t.Errorf("cache per call = %v, want %v", editsCaches(t, buf, transcript), want)
 	}

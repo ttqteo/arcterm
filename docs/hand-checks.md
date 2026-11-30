@@ -529,3 +529,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   `getagenttranscript` three minutes in is about half the 42 MB of 2026-11-30 23:05 for as many live agents; Chat still
   shows a message you typed while the agent worked, the subagent tree still lists running and finished background tasks
   and subagents, and Fork from here on a reply still cuts at that reply.
+- [ ] (arcterm) **An agent’s change list is built again only when its inputs change**
+  (`pkg/wshrpc/wshserver/wshserver_agentedits.go`, `frontend/app/view/agents/cardgitstore.ts`). Unit tests only. With a
+  build of it and an agent whose list flags a file as edited outside: `agentedits:` lines in `waveapp.log` for that
+  transcript read `cache=reuse` while it only talks, and `cache=miss` after that file is saved again; a working agent’s
+  card count follows a new Write within about 30 s, also when the agent stops right after it; `wavesrv` stays under the 55 to
+  90% of a core measured on `f39c11dee` (2026-12-01) with as many agents working.
