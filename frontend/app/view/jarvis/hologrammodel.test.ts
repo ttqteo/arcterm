@@ -8,15 +8,18 @@ import {
     assembleReveal,
     DEFAULT_PET_FORM,
     easeMix,
+    HOLOGRAM_BOTTOM_PX,
     HOLOGRAM_FAIL_WINDOW_MS,
     HOLOGRAM_IDLE_FPS,
     HOLOGRAM_LIVE_FPS,
-    HOLOGRAM_BOTTOM_PX,
+    HOLOGRAM_POLL_MS,
     HOLOGRAM_SIZE_PX,
+    HOLOGRAM_VSYNC_SLACK_MS,
     hologramFps,
     hologramPose,
     hologramRetry,
     hologramSize,
+    hologramWaitMs,
     morphPose,
     petForm,
     stepMix,
@@ -128,6 +131,21 @@ describe("hologramFps", () => {
         expect(hologramFps(pose, 0.4)).toBe(HOLOGRAM_LIVE_FPS);
         expect(hologramFps(hologramPose({ ...calm, working: 1 }), 0)).toBe(HOLOGRAM_LIVE_FPS);
         expect(hologramFps(hologramPose({ ...calm, asking: 1 }), 1)).toBe(HOLOGRAM_LIVE_FPS);
+    });
+});
+
+describe("hologramWaitMs", () => {
+    it("sleeps the rest of a frame between two draws, less the slack for the refresh it wakes into", () => {
+        expect(hologramWaitMs("moving", 20, 0)).toBe(50 - HOLOGRAM_VSYNC_SLACK_MS);
+        expect(hologramWaitMs("moving", 20, 30)).toBe(20 - HOLOGRAM_VSYNC_SLACK_MS);
+        // a draw already due asks for the next frame at once
+        expect(hologramWaitMs("moving", 20, 50)).toBe(0);
+        expect(hologramWaitMs("moving", 20, 400)).toBe(0);
+    });
+
+    it("looks again at the poll while nothing can draw", () => {
+        expect(hologramWaitMs("off", 0, 0)).toBe(HOLOGRAM_POLL_MS);
+        expect(hologramWaitMs("still", 0, 0)).toBe(HOLOGRAM_POLL_MS);
     });
 });
 
