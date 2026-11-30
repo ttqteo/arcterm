@@ -121,8 +121,10 @@ type brainstormSource struct {
 	} `json:"history"`
 	Check *struct {
 		Yours []struct {
-			Q string `json:"q"`
-			A string `json:"a"`
+			Q    string `json:"q"`
+			Text string `json:"text"`
+			A    string `json:"a"`
+			By   string `json:"by"`
 		} `json:"yours"`
 	} `json:"check"`
 }
@@ -155,9 +157,15 @@ func ReadJudgeInput(raw []byte) (JudgeInput, error) {
 	}
 	if src.Check != nil {
 		for _, y := range src.Check.Yours {
-			if strings.TrimSpace(y.A) != "" {
-				in.Answers = append(in.Answers, QA{Q: y.Q, A: y.A})
+			// a question the user left to the agent (by "agent") holds the agent's decision, not the user's answer
+			if strings.TrimSpace(y.A) == "" || y.By == "agent" {
+				continue
 			}
+			q := y.Q
+			if q == "" {
+				q = y.Text
+			}
+			in.Answers = append(in.Answers, QA{Q: q, A: y.A})
 		}
 	}
 	for _, p := range src.Parts {

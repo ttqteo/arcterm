@@ -169,7 +169,7 @@ Every other action is a `brainstorm:` line:
 | `brainstorm: check` | Write the spec, run `wsh brainstorm check <path>`, end the turn. Builder check, below. |
 | `brainstorm: builder questions <path>` | Sort the reviewer's questions into `check`. Builder check, below. |
 | `brainstorm: builder answer: <text>` | Builder check, below. |
-| `brainstorm: builder decide` | Move the first `check.yours` entry with no `a` into `check.calls` as `{ "text": <your decision>, "part": <its part> }`, fold it into that part and the spec (marked "Agent's call"), write the file. |
+| `brainstorm: builder decide` | On the first `check.yours` entry with no `a`, set `a` to your decision, `"by": "agent"` and `into`; keep it in `yours`, add nothing to `calls`; fold it into that part and the spec (marked "Agent's call"), write the file. |
 | `brainstorm: keep talking` | Set `done: false` and `check: null`, and ask your next question. |
 | `brainstorm: approved` | Stop. Arc opens the run launcher with the spec attached. Do not start a run yourself. |
 | `brainstorm: queued <id>` | The run is queued: record nothing; `brainstorm: run <id>` follows when it starts. |
@@ -538,6 +538,8 @@ important is left, write `check` with `"yours": []`. Then fill `check`:
 ```
 
 - `yours`: the questions only the user can answer, each `{ "q", "label", "why", "part", "options", "a", "into" }`.
+  The question goes in `q` (not `text`, which is a call's field) and the short line in `label`: Arc draws
+  them as the question's title and its row in the queue.
   `why` is why it matters; `part` is the part the question is for; `label` is a short line for the
   queue, under 80 characters; `options` are written exactly as a talk question's (`label`, `detail`,
   `pros`, `cons`, one `pick`), and left out when the answer is open. `a` and `into` stay out until the
@@ -561,9 +563,10 @@ instead of answering, it is not an answer: leave `a` unset, put your reply at th
 entry's `why`, and rework its `options` as **When the line is not an answer** says.
 
 On `brainstorm: builder decide`: the user leaves the first `check.yours` entry with no `a` to you.
-Move it out of `yours` into `calls` as `{ "text": <your decision>, "part": <its part> }`, fold it into
-that part and into the spec marked "Agent's call", and write the file. Arc keeps no state for it: the
-entry is gone from `yours`.
+Keep it in `yours`: set its `a` to your decision (a sentence, as a call's `text` reads), `"by": "agent"`
+and `into`, fold it into that part and into the spec marked "Agent's call", and write the file. Do not
+move it to `calls` or drop it: Arc counts it in the queue ("Builder 4 of 6"), marks it "the agent
+decided" there, and shows your decision with the calls.
 
 **An answer settles builder questions too.** When any answer, a talk question's or a builder
 question's, settles a `check.yours` entry, set that entry's `a` (what was decided, in a few words) and

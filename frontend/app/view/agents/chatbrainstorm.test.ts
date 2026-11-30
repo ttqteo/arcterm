@@ -1080,6 +1080,14 @@ describe("brainstormCard: the builder check", () => {
         expect(q).toEqual({ n: 1, total: 1, part: "", question: "Who pages?", why: null, options: [], pick: null });
     });
 
+    it("counts a builder question left to the agent: the next is 2 of 2, and its decision is a call", () => {
+        const left = { ...BUILDER_CHECK.yours[0], a: "Platform owns them", by: "agent" as const };
+        const check = { ...BUILDER_CHECK, yours: [left, BUILDER_CHECK.yours[1]] };
+        const c = pick(brainstormCard(inp({ file: settled({ check }) })), "check");
+        expect(c.question).toMatchObject({ n: 2, total: 2, question: "Which queue?" });
+        expect(c.calls).toEqual(["Retries: 3, backed off", "Platform owns them"]);
+    });
+
     it("lists the agent's calls and what the spec already answered", () => {
         const c = pick(brainstormCard(inp({ file: settled({ check: BUILDER_CHECK }) })), "check");
         expect(c.calls).toEqual(["Retries: 3, backed off"]);
