@@ -24,11 +24,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-11-30
 
-- [ ] (arcterm) **The sleep loop reads an npm-installed Codex by its own process** (`wshserver_agentsleeploop.go`
-  `agentTreeOf`, 375d71bc0). Unit tests, and the walk read a live Claude tree right; no npm Codex ran here. On a build
-  with this wavesrv, start a Codex agent installed with npm and leave it idle past the sleep delay with RAM low: the
-  waveapp.log sleep line names it with the native codex binary's RAM (hundreds of MB), not the node launcher's
-  (~60 MB), and a Codex turn running a command still keeps it awake.
+- [ ] (arcterm) **Idle agents still sleep after the sleep loop's agent walk** (`wshserver_agentsleeploop.go`
+  `agentTreeOf`, 375d71bc0). Unit tests, and the walk read a live Claude tree right; not watched in the loop. The
+  agent is now found past every wrapper (memusage.AgentPid), and the shell above it no longer counts as a command. On a
+  build with this wavesrv: an idle Claude agent with sleep on still sleeps after the delay, and one whose `npm test`
+  (or another long command) is running stays awake until it ends.
 
 ## 2026-11-29
 
