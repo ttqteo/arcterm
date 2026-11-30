@@ -73,6 +73,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- While you are on another surface, the Agent surface no longer redraws out of sight each time an agent reports in or the
+  clock ticks: it catches up the moment you come back to it.
 - Jarvis and Library do about half the work each time an agent reports in: Jarvis redrew itself three times for every
   such report, and both were redrawn whether or not anything they show had changed.
 - arcterm does less while nothing is pressed: Library no longer redraws its whole conversation list every second, the

@@ -71,6 +71,12 @@ whose memory has a change to review.
   (`terminaldock.ts`) is never a cell. Re-parenting a pane or rendering the stack conditionally remounts the xterm and
   replays the TUI. Panes refit through `term.tsx`'s ResizeObserver, so keep the tracks `minmax(0, 1fr)`, the cells
   `min-w-0 min-h-0`, and nothing animating a cell's size.
+- **Inside the Agent surface, `model` is a copy that holds the roster and the clocks while the surface is off screen**
+  (`offscreenmodel.ts` `agentSurfaceModel`, made in `cockpitshell.tsx`): `agentsAtom`, `terminalsAtom`, the lineage and
+  `nowAtom` / `structuralNowAtom` move on there only when the roster changes shape (an agent or terminal that came, left,
+  changed state, project, run or session, or fell asleep), and are live again in the render that shows the surface. So
+  nothing under `AgentSurface` may be the one place that reacts to an agent's activity, usage or age while another
+  surface shows: that belongs in the shell (`ShellSync`), which reads the cockpit's own model.
 - **`focusIdAtom` stays the one "selected agent", and it holds a terminal's id too.** `AgentSurface` reconciles the
   saved grid against it, so every route that selects an agent or a terminal (the tree, `j`/`k`, Ctrl+Tab, the palette,
   the picker) obeys one rule: a cell of the split takes focus, any other shows alone and leaves the split as it was (a
