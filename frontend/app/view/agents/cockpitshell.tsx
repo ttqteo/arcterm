@@ -11,7 +11,7 @@ import { JarvisSurface } from "@/app/view/jarvis/jarvissurface";
 import { LibrarySurface } from "@/app/view/library/librarysurface";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue, type PrimitiveAtom } from "jotai";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { retainAgentMemories } from "./agentmemory";
 import type { AgentsViewModel } from "./agents";
 import { useViewingSync } from "./agentsleep";
@@ -35,6 +35,7 @@ import { HeldAskDialog } from "./heldaskdialog";
 import { setupRosterSeededLatch } from "./liveagents";
 import { NavRail } from "./navrail";
 import { NotifySync } from "./notifysync";
+import { agentSurfaceModel } from "./offscreenmodel";
 import { SettingsSurface } from "./settingssurface";
 import { SetupSurface } from "./setupsurface";
 import { useSleeperTitles } from "./sleepertitles";
@@ -191,6 +192,9 @@ function ShellSync({ model }: { model: AgentsViewModel }) {
 export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: string }) {
     const surface = useAtomValue(model.surfaceAtom);
     const floating = useAtomValue(floatModeAtom);
+    // the Agent surface reads the roster and the clocks through a copy of the model that holds them while it is off screen
+    // (offscreenmodel.ts): mounted under display:none, it otherwise rendered at every agent's every event
+    const agentModel = useMemo(() => agentSurfaceModel(model), [model]);
     return (
         <div className="flex h-full w-full">
             <AgentStreams model={model} />
@@ -200,7 +204,7 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
                     (destroy+remount re-fits xterm at a stale size and mangles the TUI). Hidden via
                     display:none when off-surface; the termwrap resize guard skips the 0-size fit. */}
                 <div className={cn("absolute inset-0", surface === "agent" ? "" : "hidden")}>
-                    <AgentSurface model={model} tabId={tabId} />
+                    <AgentSurface model={agentModel} tabId={tabId} />
                 </div>
                 {surface !== "agent" ? (
                     <div className="absolute inset-0">
