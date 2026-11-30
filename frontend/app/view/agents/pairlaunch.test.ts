@@ -15,12 +15,17 @@ const mocks = vi.hoisted(() => ({
     toast: vi.fn(),
     showPair: vi.fn(),
     resolveCwd: vi.fn(),
+    transcript: vi.fn(),
 }));
 
 vi.mock("@/app/cockpit/cockpit-actions", () => ({ launchAgent: mocks.launchAgent }));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: mocks.toast }));
 vi.mock("@/app/store/wshclientapi", () => ({
-    RpcApi: { PairBriefCommand: mocks.brief, PairStartCommand: mocks.start },
+    RpcApi: {
+        PairBriefCommand: mocks.brief,
+        PairStartCommand: mocks.start,
+        GetAgentTranscriptCommand: mocks.transcript,
+    },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("@/app/store/global-atoms", async () => {
@@ -44,7 +49,9 @@ import {
     judgeFolder,
     judgeLabel,
     judgeLaunchOpts,
+    judgeModel,
     judgeResumeOpts,
+    latestModelOf,
     openNewJudge,
     pairStartData,
     pickJudge,
@@ -91,6 +98,27 @@ const pairInfo = (worker: string, judges: string[]): PairInfo => ({
     messagecount: 0,
     lastts: 0,
     updatedts: 0,
+});
+
+describe("judgeModel and latestModelOf", () => {
+    it("follows the worker's Opus, and takes the alias for any other model or none", () => {
+        expect(judgeModel("claude-opus-4-8")).toBe("claude-opus-4-8");
+        expect(judgeModel(" claude-opus-5-5[1m] ")).toBe("claude-opus-5-5[1m]");
+        expect(judgeModel("claude-sonnet-5-5")).toBe("opus");
+        expect(judgeModel("")).toBe("opus");
+        expect(judgeModel(undefined)).toBe("opus");
+    });
+
+    it("reads the latest assistant turn's model, past synthetic turns, other records and a line cut short", () => {
+        const lines = [
+            JSON.stringify({ type: "assistant", message: { model: "claude-opus-4-8" } }),
+            JSON.stringify({ type: "assistant", message: { model: "<synthetic>" } }),
+            JSON.stringify({ type: "user", message: { content: "assistant" } }),
+            '{"type":"assistant","message":{"mo',
+        ];
+        expect(latestModelOf(lines)).toBe("claude-opus-4-8");
+        expect(latestModelOf([])).toBeUndefined();
+    });
 });
 
 describe("judgeResumeOpts", () => {
@@ -363,6 +391,7 @@ describe("openNewJudge", () => {
         mocks.order.length = 0;
         globalStore.set(railCwdsAtom, { [WORKER]: "C:/wt/oracle" });
         mocks.resolveCwd.mockReset().mockResolvedValue(null);
+        mocks.transcript.mockReset().mockResolvedValue({ lines: [] });
         mocks.brief.mockReset().mockImplementation(async () => {
             mocks.order.push("brief");
             return { text: "You judge the work of agent 61483cd6." };
@@ -415,6 +444,23 @@ describe("openNewJudge", () => {
         expect(focused(model)).toBe(WORKER);
         expect(mocks.showPair).toHaveBeenCalledWith(PAIR_ID);
         expect(mocks.toast).not.toHaveBeenCalled();
+    });
+
+    it("runs the judge on the Opus the worker fell back to, read off the worker's transcript", async () => {
+        mocks.transcript.mockResolvedValue({
+            lines: [
+                JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-5" } }),
+                JSON.stringify({ type: "system", subtype: "model_refusal_fallback" }),
+                JSON.stringify({ type: "assistant", message: { model: "claude-opus-4-8" } }),
+            ],
+        });
+        const model = fakeModel();
+        const done = openNewJudge(model, WORKER_VM, "mit-thesis");
+        await vi.waitFor(() => expect(mocks.launchAgent).toHaveBeenCalled());
+        reportIn(model);
+        await done;
+        expect(mocks.transcript).toHaveBeenCalledWith({}, { path: "C:/t/w.jsonl", maxlines: 200 });
+        expect(mocks.launchAgent.mock.calls[0][1].extraArgs).toStrictEqual(["--model", "claude-opus-4-8"]);
     });
 
     it("starts from the chosen reply: its uuid goes on the brief and on the pair, and the latest sends none", async () => {

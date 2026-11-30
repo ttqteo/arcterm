@@ -707,7 +707,27 @@ type transcriptMessage struct {
 // subagentTail returns the user/assistant messages among the last terminalTailLines records of a subagent's
 // transcript; records of any other type, such as hook attachments, are skipped. An unreadable file has none.
 func subagentTail(path string) []transcriptMessage {
-	tail, err := readTranscriptTail(path, terminalTailLines)
+	return transcriptTailMessages(path, terminalTailLines)
+}
+
+// fallbackTailLines is how many records from a transcript's end safeguardFallbackModel reads for the latest model
+const fallbackTailLines = 200
+
+// safeguardFallbackModel is the model a Claude session runs on since Claude's safeguards flagged it, "" when they never
+// did (no model_refusal_fallback record) or no assistant turn in the tail names one. Read whole: the record stays where
+// the flag came, however far back.
+func safeguardFallbackModel(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(data, []byte(`"subtype":"model_refusal_fallback"`)) {
+		return ""
+	}
+	return latestModel(transcriptTailMessages(path, fallbackTailLines))
+}
+
+// transcriptTailMessages returns the user/assistant messages among the last n records of a transcript; an
+// unreadable file has none.
+func transcriptTailMessages(path string, n int) []transcriptMessage {
+	tail, err := readTranscriptTail(path, n)
 	if err != nil {
 		return nil
 	}

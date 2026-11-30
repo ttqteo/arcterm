@@ -38,11 +38,60 @@ export function judgeLabel(workerName: string): string {
     return `Judge: ${workerName}`;
 }
 
-/** The launch of a new judge: claude on opus, in the worker's own folder (no branch of its own: it reads the same code),
- *  with the brief as its task. The launch keeps its default focus, which is what starts the process: a tab's terminal
- *  starts it when it mounts in the focus pane. */
+/** The model a judge runs on: the worker's own Opus when the worker runs one (its raw id, e.g. claude-opus-4-8), else the
+ *  opus alias. A worker Claude's safeguards flagged carries on on Opus 4.8; a judge on the alias read the same work on
+ *  Opus 5.5 and was flagged on its first prompt (mit-thesis, 2026-11-30), so it follows the worker down. */
+export function judgeModel(workerModelId: string | undefined): string {
+    const id = workerModelId?.trim() ?? "";
+    return /^claude-opus-\S+$/i.test(id) ? id : "opus";
+}
+
+// how many records from the end of the worker's transcript the judge's launch reads for the model it runs on
+const MODEL_TAIL_LINES = 200;
+
+/** Pure: the model of the latest assistant turn in some transcript records, as Claude Code wrote it; undefined with none.
+ *  The "<synthetic>" turns (an interrupt, an API error, the safeguards' stop) name no model and are passed over. The
+ *  roster's status model is no stand-in: it comes from the hooks, and the safeguards' switch to Opus 4.8 reports none. */
+export function latestModelOf(lines: readonly string[]): string | undefined {
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].includes('"assistant"')) {
+            continue;
+        }
+        try {
+            const rec = JSON.parse(lines[i]);
+            const model = rec?.type === "assistant" ? rec.message?.model : undefined;
+            if (typeof model === "string" && model !== "" && model !== "<synthetic>") {
+                return model;
+            }
+        } catch {
+            // a record cut short by a write in progress: the one before it answers
+        }
+    }
+    return undefined;
+}
+
+// the model the worker's session last ran on, read off its transcript's tail; undefined when it cannot be read
+async function workerModelOf(worker: AgentVM): Promise<string | undefined> {
+    if (!worker.transcriptPath) {
+        return undefined;
+    }
+    try {
+        const tail = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
+            path: worker.transcriptPath,
+            maxlines: MODEL_TAIL_LINES,
+        });
+        return latestModelOf(tail?.lines ?? []);
+    } catch {
+        return undefined;
+    }
+}
+
+/** The launch of a new judge: claude on opus (judgeModel), in the worker's own folder (no branch of its own: it reads the
+ *  same code), with the brief as its task. The launch keeps its default focus, which is what starts the process: a tab's
+ *  terminal starts it when it mounts in the focus pane. */
 export function judgeLaunchOpts(a: {
     workerName: string;
+    workerModel?: string;
     project: string;
     folder: string;
     brief: string;
@@ -50,7 +99,7 @@ export function judgeLaunchOpts(a: {
     return {
         runtime: "claude",
         startupCommand: runtimeStartupCommand("claude"),
-        extraArgs: ["--model", "opus"],
+        extraArgs: ["--model", judgeModel(a.workerModel)],
         task: a.brief,
         projectPath: a.folder,
         projectName: a.project,
@@ -59,17 +108,18 @@ export function judgeLaunchOpts(a: {
 }
 
 /** The launch of a judge whose tab closed with its worker, for that worker resumed in a new tab: claude resuming the judge's
- *  own session on opus, in the worker's folder (where the judge first opened, so claude finds the session), with no task:
- *  the pair's brief, sent when it pairs, is its next prompt, as when a resting judge is woken. */
+ *  own session on opus (judgeModel), in the worker's folder (where the judge first opened, so claude finds the session),
+ *  with no task: the pair's brief, sent when it pairs, is its next prompt, as when a resting judge is woken. */
 export function judgeResumeOpts(a: {
     workerName: string;
+    workerModel?: string;
     project: string;
     folder: string;
     session: string;
 }): LaunchAgentOpts {
     return {
         runtime: "claude",
-        startupCommand: `${runtimeStartupCommand("claude")} --resume ${a.session} --model opus`,
+        startupCommand: `${runtimeStartupCommand("claude")} --resume ${a.session} --model ${judgeModel(a.workerModel)}`,
         task: "",
         projectPath: a.folder,
         projectName: a.project,
@@ -258,7 +308,13 @@ export function openNewJudge(
             workertab: worker.id,
             ...(from !== "" ? { from } : {}),
         });
-        return judgeLaunchOpts({ workerName: worker.name, project, folder, brief: brief.text });
+        return judgeLaunchOpts({
+            workerName: worker.name,
+            workerModel: await workerModelOf(worker),
+            project,
+            folder,
+            brief: brief.text,
+        });
     });
 }
 
@@ -273,7 +329,13 @@ export function resumeJudge(
     from: string = ""
 ): Promise<void> {
     return launchAndPair(model, worker, project, from, false, async (folder) =>
-        judgeResumeOpts({ workerName: worker.name, project, folder, session: judge.session ?? "" })
+        judgeResumeOpts({
+            workerName: worker.name,
+            workerModel: await workerModelOf(worker),
+            project,
+            folder,
+            session: judge.session ?? "",
+        })
     );
 }
 
