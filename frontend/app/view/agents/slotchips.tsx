@@ -6,7 +6,8 @@
 // instance in Figma; a slot at the page's top has its chip in the label row over the frame instead (chipSpot). The board
 // reports where each slot is (protomodel.ts ProtoReport); a click on a letter only says which one was picked, and the
 // letter that stays pressed is the one the board reports showing next (shownLetter), never the click. ‹ and › at the
-// chip's ends pick the letter before or after the one shown (steppedLetter), and stand dim at the first and the last.
+// chip's ends pick the letter before or after the one shown (steppedLetter), and stand dim at the first and the last;
+// ← and → do the same while the pointer or the keyboard is on the chip (BoardFrameView, protomodel.ts slotKeyStep).
 // Drawn by a BoardFrameView, in the board's page px times the frame's scale.
 
 import { cn } from "@/util/util";
@@ -40,7 +41,7 @@ function StepLetter({
             type="button"
             data-slot-step={prev ? "prev" : "next"}
             aria-label={label}
-            title={to == null ? label : `${label}: ${to}`}
+            title={`${to == null ? label : `${label}: ${to}`} (${prev ? "←" : "→"} on the chip)`}
             disabled={to == null}
             onClick={() => to != null && onPick(slot.id, to)}
             className="flex cursor-pointer items-center rounded-[4px] border-0 bg-transparent px-[3px] text-secondary outline-none hover:bg-surface-hover hover:text-primary focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent"

@@ -18,6 +18,7 @@ import {
     protoReport,
     shownLetter,
     SLOT_PICK_MSG,
+    slotKeyStep,
     slotPickMessage,
     steppedLetter,
     type ProtoReport,
@@ -175,6 +176,31 @@ describe("chipLeft", () => {
     it("is where a label-row chip starts, its letters and two steps to the left of its right edge", () => {
         expect(chipLeft(500, 3)).toBeLessThan(500 - 3 * 24);
         expect(chipLeft(500, 4)).toBeLessThan(chipLeft(500, 3));
+    });
+});
+
+describe("slotKeyStep", () => {
+    const r = report({
+        slots: [slot({ picked: "B" }), slot({ id: "nav", label: "nav", letters: ["A", "B"], picked: "A" })],
+    });
+
+    it("steps the hot slot's variant with → and ←", () => {
+        expect(slotKeyStep(r, "list", "ArrowRight")).toEqual({ slotId: "list", letter: "C" });
+        expect(slotKeyStep(r, "list", "ArrowLeft")).toEqual({ slotId: "list", letter: "A" });
+        expect(slotKeyStep(r, "nav", "ArrowRight")).toEqual({ slotId: "nav", letter: "B" });
+    });
+
+    it("holds the key at the first or the last letter, so it does not step the boards instead", () => {
+        expect(slotKeyStep(r, "nav", "ArrowLeft")).toBe("hold");
+        expect(slotKeyStep(report({ slots: [slot({ picked: "C" })] }), "list", "ArrowRight")).toBe("hold");
+    });
+
+    it("leaves the key with no hot slot, a slot the report lacks, or another key", () => {
+        expect(slotKeyStep(r, null, "ArrowRight")).toBeNull();
+        expect(slotKeyStep(r, "gone", "ArrowRight")).toBeNull();
+        expect(slotKeyStep(null, "list", "ArrowRight")).toBeNull();
+        expect(slotKeyStep(r, "list", "ArrowUp")).toBeNull();
+        expect(slotKeyStep(r, "list", "Enter")).toBeNull();
     });
 });
 
