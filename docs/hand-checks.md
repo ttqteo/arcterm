@@ -495,10 +495,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   `wsh agents list`. Fork that fork: its name is still one "Fork: ".
 - [ ] (arcterm) **A launch's first frame is split into commit, raf and frame, with the long tasks and long frames
   before it** (`frontend/tauri/main.tsx`, `launchmarks.ts`). The split and the long-task line ran live on Windows
-  (1.13.0, 20:17, 2026-11-30: raf=2546 frame=3320, 2 long tasks). The long-frame line and the `takeRecords` drain are
-  unit tests only. Open a Windows build with this change: after `launch long tasks:` comes `launch long frames: N, M ms
-  before frame: <start>+<ms> (script=… style+layout=…; top …)`, with a frame that covers the raf→frame gap; if none
-  does, its entry is not queued yet when the frame mark runs, and the gap stays unexplained. On a Mac: the `launch:`
+  (1.13.0, 20:17, 2026-11-30: raf=2546 frame=3320, 2 long tasks). The long-frame line ran live at 22:09 and 23:05 and
+  missed the first frame both times (its entry came after the frame mark), so it now waits up to 2 s for an entry that
+  runs through raf; that wait is unit tests only. Open a Windows build with it: `launch long frames: N, M ms before
+  frame: <start>+<ms> (script=… style+layout=…; top …)` comes a moment after `launch long tasks:`, and one frame starts
+  before raf and ends after it; a line ending "; none ran through raf" means the entry did not come in 2 s. On a Mac: the `launch:`
   line has `render`, `commit`, `raf`, `frame` in that order, and neither the long-task nor the long-frame line appears.
 - [ ] (arcterm) **wavesrv starts beside the window, and logs its own start step by step** (`src-tauri/src/main.rs`
   `start_backend`, `cmd/server/startupsteps.go`). Windows ran live (1.13.0, 20:17, 2026-11-30): `wavesrv.spawn=205`

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { launchFrame, launchLine, longFrameLine, longTaskLine } from "./launchmarks";
+import { framesCover, launchFrame, launchLine, longFrameLine, longTaskLine } from "./launchmarks";
 
 describe("launchFrame", () => {
     it("keeps the frame's epoch start, its script and style+layout ms, and its longest script", () => {
@@ -53,9 +53,32 @@ describe("longFrameLine", () => {
         );
     });
 
+    it("says when none of the frames ran through the first frame's rAF", () => {
+        const frames = [{ start: 2000, duration: 460, script: 451, layout: 5 }];
+        expect(longFrameLine(shell, [], frames, 4000, 3500)).toBe(
+            "launch long frames: 1, 460 ms before frame: 1000+460 (script=451 style+layout=5); none ran through raf"
+        );
+        expect(longFrameLine(shell, [], frames, 4000, 2300)).toBe(
+            "launch long frames: 1, 460 ms before frame: 1000+460 (script=451 style+layout=5)"
+        );
+    });
+
     it("is null when long frames could not be observed", () => {
         expect(longFrameLine(shell, [], null, 4000)).toBeNull();
         expect(longFrameLine(shell, [], [], 4000)).toBe("launch long frames: 0, 0 ms before frame");
+    });
+});
+
+describe("framesCover", () => {
+    const frames = [{ start: 2000, duration: 500, script: 0, layout: 0 }];
+
+    it("is true only for a time inside one of the frames, ends included", () => {
+        expect(framesCover(frames, 2000)).toBe(true);
+        expect(framesCover(frames, 2500)).toBe(true);
+        expect(framesCover(frames, 1999)).toBe(false);
+        expect(framesCover(frames, 2501)).toBe(false);
+        expect(framesCover([], 2000)).toBe(false);
+        expect(framesCover(null, 2000)).toBe(false);
     });
 });
 
