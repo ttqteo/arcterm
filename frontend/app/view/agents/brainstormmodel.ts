@@ -1873,14 +1873,19 @@ export function approveBlocker(
     const count = (view: PartView) => decisions.filter((p) => partView(f, p) === view).length;
     const changed = count("changed");
     const guesses = count("guess");
-    const open = decisions.filter(
-        (p) => (p.state === "asked" || p.state === "open") && p.id !== f.question?.part
-    ).length;
+    const open = decisions.filter((p) => (p.state === "asked" || p.state === "open") && p.id !== f.question?.part);
+    // one open decision is named, since a bare count leaves the user hunting for it
+    const openLine =
+        open.length === 1
+            ? `“${open[0].title}” still open`
+            : open.length > 1
+              ? `${plural(open.length, "decision", "decisions")} still open`
+              : null;
     const items = [
         changed > 0 ? `review ${plural(changed, "change", "changes")}` : null,
         guesses > 0 ? `confirm ${plural(guesses, "guess", "guesses")}` : null,
         asked,
-        open > 0 ? `${plural(open, "decision", "decisions")} still open` : null,
+        openLine,
     ].filter((s): s is string => s != null);
     return items.length > 0 ? capitalize(items.join(", ")) : null;
 }
@@ -1979,7 +1984,11 @@ export type ReviewModel = {
 function reviewRow(f: BrainstormFile, p: BrainstormPart, calls: string[]): ReviewRow {
     const view = partView(f, p);
     const asks = p.state === "asked" && f.question?.part === p.id;
-    const action = view === "changed" ? "keep-restore" : view === "guess" ? "confirm" : asks ? "answer" : null;
+    // an open decision the agent wrote out but asks nothing about (the builder part left open) is confirmed like a
+    // guess: with no action its row would hold Approve off with nothing to press
+    const unasked = (p.state === "open" || p.state === "asked") && !asks && p.body.trim() !== "";
+    const action =
+        view === "changed" ? "keep-restore" : view === "guess" || unasked ? "confirm" : asks ? "answer" : null;
     const said = partAnswer(f, p);
     return {
         id: p.id,

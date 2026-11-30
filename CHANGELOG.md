@@ -85,6 +85,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A builder check no longer gets stuck on "1 decision still open": the line names the decision, and an open one the
+  agent wrote out (such as "Left to the builder") gets That's right and Edit in the review and the Chat card, so
+  Approve can open.
 - Quoting a passage in Chat (q, or Reply) leaves the caret in the box under the quote, ready to type, instead of a box
   that shows the quote but has no caret until you click it.
 - The builder check counts on: a question you leave to the agent stays in its queue, so the next one reads "Builder 2
