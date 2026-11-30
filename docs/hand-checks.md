@@ -488,6 +488,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   Still to check: on a Mac the window still shows at once with a slow login shell (the PATH probe now waits on the
   backend's thread). A dev run whose `dist/bin` has no wavesrv: the page shows `BOOT ERROR: backend unavailable: failed
   to spawn wavesrv` instead of the app failing to open.
+- [ ] (arcterm) **wavesrv settles the last session's runs after it is listening, not before** (`cmd/server/main-server.go`
+  `recoverRunsAtBoot`). Go unit tests and vet only, no live run. Open a build with this change: the `startup:` line no
+  longer names cleanupdebt, interruptedruns, resumeleads, runpause or brainstorm, is well under the 807 ms of
+  2026-11-30, and a `run recovery: N ms, beside the startup; …` line follows it; in the `launch:` line `wavesrv.ready`
+  comes before `script`. Quit arcterm while a quick run is executing and open it again: within a second or two the run
+  reads interrupted and resumes as before, a paused run resumes, and a queued run still starts from the queue.
 - [ ] (arcterm) **A working agent's edits are rebuilt only when its edit calls or HEAD change**
   (`wshserver_agentedits.go`, `cache=reuse`). Unit tests only, no live run. With a build of `c7e364988` or later and a
   Claude agent working: waveapp.log's `agentedits:` lines are mostly `cache=hit` or `cache=reuse` (a few ms each), with

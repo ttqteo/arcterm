@@ -310,6 +310,55 @@ func retryCleanupDebtAtStartup() {
 	}
 }
 
+// recoverRunsAtBoot settles what the last server left of the runs, in the order each step needs, then starts the
+// watchdog and the RAM regulator, and once the listeners are up (listening closes) the run queue. It runs beside the
+// rest of the startup, not before WAVESRV-ESTART: its steps scan the store, 600 ms of the 807 to listening on
+// 2026-11-30, and the cockpit's first frame waits on that line. Meanwhile a run the last server left executing can
+// read executing for a moment; each step publishes the runs it changes, so the cockpit catches up.
+func recoverRunsAtBoot(listening <-chan struct{}) {
+	defer func() {
+		panichandler.PanicHandler("recoverRunsAtBoot", recover())
+	}()
+	ctx := context.Background()
+	steps := newStartupSteps(time.Now)
+	if !snapshotSkips("retryCleanupDebtAtStartup") {
+		retryCleanupDebtAtStartup()
+	}
+	steps.mark("cleanupdebt")
+	// a snapshot store's runs are the packaged app's: a resume would start workers and leads in real checkouts, and the
+	// watchdog and regulator would advance, merge and pause them
+	if !snapshotSkips("orchestrate.MarkInterruptedRuns") {
+		orchestrate.MarkInterruptedRuns(ctx) // no worker survives a restart; the previous wavesrv's non-dag runs would otherwise read executing forever
+	}
+	steps.mark("interruptedruns")
+	if !snapshotSkips("orchestrate.ResumeInterruptedLeads") {
+		orchestrate.ResumeInterruptedLeads(ctx) // nor does a dag run's lead, and unlike its workers nothing else restarts it
+	}
+	steps.mark("resumeleads")
+	if !snapshotSkips("runpause.ResumeAtBoot") {
+		runpause.ResumeAtBoot(ctx) // a paused run resumes unless memory is already tight, then it stays paused for the regulator; before StartWatchdog, whose first tick is immediate
+	}
+	steps.mark("runpause")
+	if !snapshotSkips("wshserver.ResumeBrainstormSessions") {
+		wshserver.ResumeBrainstormSessions(ctx) // a brainstorm's builder check or judge was watched by a goroutine the restart ended
+	}
+	steps.mark("brainstorm")
+	if !snapshotSkips("orchestrate.StartWatchdog") {
+		orchestrate.StartWatchdog(ctx) // dag advance + stall detection tick
+	}
+	if !snapshotSkips("runregulator.Start") {
+		runregulator.Start(ctx) // RAM regulator: pauses a run when memory stays tight, resumes it when memory is free again; after the watchdog
+	}
+	steps.mark("watchdog")
+	log.Print(steps.format("run recovery: %d ms, beside the startup"))
+	<-listening
+	// last: its first evaluation can start a run, which spawns workers that dial back into the listeners, and reads
+	// settings, so it waits for the config watcher, the block controller and the recovery above too
+	if !snapshotSkips("wshserver.StartRunQueue") {
+		wshserver.StartRunQueue(ctx)
+	}
+}
+
 // publishNotice raises a backend notice (vault sync, a harness update) through the same event NotifyCommand publishes.
 func publishNotice(title, message, level string) {
 	wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_Notify, Data: wshrpc.NotifyCommandData{Title: title, Message: message, Level: level}})
@@ -598,10 +647,6 @@ func main() {
 	boot.mark("telebot")
 	createMainWshClient()
 	boot.mark("wshclient")
-	if !snapshotSkips("retryCleanupDebtAtStartup") {
-		retryCleanupDebtAtStartup()
-	}
-	boot.mark("cleanupdebt")
 	sigutil.InstallShutdownSignalHandlers(doShutdown)
 	sigutil.InstallSIGUSR1Handler()
 	if err := jarvis.MigrateTierPins(context.Background()); err != nil {
@@ -710,32 +755,9 @@ func main() {
 	orchestrate.SealRunEvidenceHook = wshserver.SealDoneRunEvidenceAsync // a run the engine closed itself gets the same evidence snapshot `wsh jarvis complete` produces; before StartWatchdog, whose first tick is immediate and can be the tick that closes one
 	orchestrate.LaunchLeadHook = wshserver.LaunchPlanLead                // a run submitted with no lead gets one at its first judgment event; before StartWatchdog, whose first tick can deliver one
 	orchestrate.RecoverAskHook = wshserver.RecoverWorkerAsk              // a worker's question its timed-out hook never registered is registered from its transcript; before StartWatchdog, whose first tick can find one
-	// a snapshot store's runs are the packaged app's: a resume would start workers and leads in real checkouts, and the
-	// watchdog and regulator would advance, merge and pause them
-	if !snapshotSkips("orchestrate.MarkInterruptedRuns") {
-		orchestrate.MarkInterruptedRuns(context.Background()) // no worker survives a restart; the previous wavesrv's non-dag runs would otherwise read executing forever
-	}
-	boot.mark("interruptedruns")
-	if !snapshotSkips("orchestrate.ResumeInterruptedLeads") {
-		orchestrate.ResumeInterruptedLeads(context.Background()) // nor does a dag run's lead, and unlike its workers nothing else restarts it
-	}
-	boot.mark("resumeleads")
-	if !snapshotSkips("runpause.ResumeAtBoot") {
-		runpause.ResumeAtBoot(context.Background()) // a paused run resumes unless memory is already tight, then it stays paused for the regulator; before StartWatchdog, whose first tick is immediate
-	}
-	boot.mark("runpause")
-	if !snapshotSkips("wshserver.ResumeBrainstormSessions") {
-		wshserver.ResumeBrainstormSessions(context.Background()) // a brainstorm's builder check or judge was watched by a goroutine the restart ended
-	}
-	boot.mark("brainstorm")
-	if !snapshotSkips("orchestrate.StartWatchdog") {
-		orchestrate.StartWatchdog(context.Background()) // dag advance + stall detection tick
-	}
-	boot.mark("watchdog")
-	if !snapshotSkips("runregulator.Start") {
-		runregulator.Start(context.Background()) // RAM regulator: pauses a run when memory stays tight, resumes it when memory is free again; after the watchdog
-	}
-	boot.mark("regulator")
+	// the runs the last server left, then the watchdog, the regulator and the run queue: beside the rest of the startup
+	listening := make(chan struct{})
+	go recoverRunsAtBoot(listening)
 	agentask.AnswerHook = wshserver.RecordAskAnswered // one ask lifecycle row per delivered answer, whichever surface delivered it
 	blocklogger.InitBlockLogger()
 	blockcontroller.InitBlockController()
@@ -808,6 +830,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "WAVESRV-ESTART ws:%s web:%s version:%s buildtime:%s\n", wsListener.Addr(), webListener.Addr(), WaveVersion, BuildTime)
 	}()
 	go wshutil.RunWshRpcOverListener(unixListener, nil)
+	close(listening)
 	// a council left running when wavesrv last quit has nothing running it, so it is marked stopped; one that already has
 	// a run behind it is left alone, so the listeners above being up is no problem
 	if !snapshotSkips("wshserver.StartCouncilRunner") {
@@ -817,11 +840,6 @@ func main() {
 	// hook read the pair files on first use, so a pair that went quiet while wavesrv was down is picked up here
 	if !snapshotSkips("wshserver.StartPairManager") {
 		wshserver.StartPairManager()
-	}
-	// last: its first evaluation can start a run, which spawns workers that dial back into the listeners above, and
-	// reads settings, so it waits for the config watcher, the engine and the block controller too
-	if !snapshotSkips("wshserver.StartRunQueue") {
-		wshserver.StartRunQueue(context.Background())
 	}
 	web.RunWebServer(webListener) // blocking
 	runtime.KeepAlive(waveLock)
