@@ -102,6 +102,20 @@ Before batches, a quarter of the package (~320 s) per process tripped it on a lo
   `scripts/cockpit-fixtures/`) to `public/cockpit-fixtures/active.json`; reload the app to load it. `--clear` returns to
   live data; no argument lists scenarios.
 
+## Launch bench (Windows)
+
+`node scripts/launchbench.mjs` times how a packaged build opens the first time after an update against a second launch
+of the same exes. It needs a release build in `src-tauri/target/release` (`task tauri:build:post-bump` in a worktree
+builds one without touching `releases/`). Each cold sample replaces `wave-tauri.exe` and `bin/wavesrv.x64.exe` with a
+fresh unbuffered copy (`robocopy /J`), the warm one launches them again; it prints the cold and warm medians of
+spawn→created and of every `launch:` mark, and writes the samples to `results-*.json` in the bench folder.
+
+- The app runs with `ARC_BENCH_HOME` (`src-tauri/src/bench.rs`): its store, WebView2 folder and frame files stay under
+  the bench folder (default `%TEMP%\arc-launchbench`), it skips the single-instance lock and the global hooks, so the
+  person's arcterm stays open. Each launch opens a window for a few seconds.
+- `--new-hash` appends one byte to each cold copy, for a scanner that caches verdicts by hash. `--samples N` sets the
+  pairs (default 5).
+
 ## Stopping the dev app on Windows
 
 The dev app and the user's packaged arcterm share the image names `wave-tauri.exe` and `wavesrv.x64.exe`, so
