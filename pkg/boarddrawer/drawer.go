@@ -139,7 +139,8 @@ func (d *Drawer) Busy(b Board) bool {
 
 // Ask adds in to the board's talk and runs it. in names its Kind (ask or request) and carries what the caller means to
 // say: Question, On, SelectedIds, DrawingId (the drawing in view when the line was asked), Context (a request's
-// briefing) and From (the turn a send-the-other-way redoes). Every other field is the drawer's to set. While a turn runs, an ask is refused with BusyReason, and a request waits behind
+// briefing), From (the turn a send-the-other-way redoes) and Model (a request made with --model). Every other field is
+// the drawer's to set. While a turn runs, an ask is refused with BusyReason, and a request waits behind
 // it instead. An ask with From set is the person's line sent to be drawn: it may not be flagged as a question.
 func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	if in.Kind != KindAsk && in.Kind != KindRequest {
@@ -147,7 +148,8 @@ func (d *Drawer) Ask(b Board, in wshrpc.BoardTurn) (wshrpc.BoardTurn, error) {
 	}
 	t := wshrpc.BoardTurn{
 		ID: d.d.NewId(), Ts: d.d.Now(), Kind: in.Kind, Question: in.Question, On: in.On,
-		SelectedIds: slices.Clone(in.SelectedIds), DrawingId: in.DrawingId, Context: in.Context, From: in.From, State: StateAnswering,
+		SelectedIds: slices.Clone(in.SelectedIds), DrawingId: in.DrawingId, Context: in.Context, From: in.From, Model: in.Model,
+		State: StateAnswering,
 	}
 	t.StartedTs = t.Ts
 	d.mu.Lock()
@@ -241,8 +243,10 @@ func (d *Drawer) startOwn(b Board, fn func(*wshrpc.BoardTalk) (*wshrpc.BoardTurn
 
 // Answered is the ack: the frontend applied the turn's drawing to the board and names the shapes it added or changed.
 // The turn is answered, and the board takes its next turn. An ack that comes twice changes nothing. A turn failed by a
-// restart takes it too: the drawing landed anyway.
-func (d *Drawer) Answered(b Board, turnId string, shapeIds []string) error {
+// restart takes it too: the drawing landed anyway. undo is the landing's undo snapshot (JSON text, opaque here): the
+// same talk write that answers the turn keeps it as the board's one snapshot, in place of the turn before's, or drops
+// the snapshot when undo is empty, since only the latest drawn turn can be undone.
+func (d *Drawer) Answered(b Board, turnId string, shapeIds []string, undo string) error {
 	var turn wshrpc.BoardTurn
 	changed := false
 	now := d.d.Now()
@@ -258,6 +262,11 @@ func (d *Drawer) Answered(b Board, turnId string, shapeIds []string) error {
 			return fmt.Errorf("this turn is %s, not waiting for its drawing to land", t.State)
 		}
 		t.State, t.Reason, t.ShapeIds, t.AnsweredTs = StateAnswered, "", slices.Clone(shapeIds), now
+		if undo == "" {
+			talk.Undo = nil
+		} else {
+			talk.Undo = &wshrpc.BoardUndo{TurnId: turnId, Data: undo}
+		}
 		turn, changed = *t, true
 		return nil
 	})
