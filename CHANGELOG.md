@@ -53,6 +53,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Typing `@` and an orchestrator lead's id (its row's Copy id) in Chat now finds that run, as its run id already did.
 - An agent whose reply a judge is reading, and the judge itself, no longer fall asleep while the round runs: the
   judge's answer reaches an agent that is still awake.
 - arcterm lags less while Claude agents work: an agent's card no longer rebuilds its edited-files count every few
