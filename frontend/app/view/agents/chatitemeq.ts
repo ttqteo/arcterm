@@ -54,6 +54,8 @@ function sameDetail(a: ActionDetail | undefined, b: ActionDetail | undefined): b
             return a.name === (b as typeof a).name && a.args === (b as typeof a).args;
         case "edit":
             return sameFiles(a.files, (b as typeof a).files);
+        case "web":
+            return a.links.length === (b as typeof a).links.length && a.text.length === (b as typeof a).text.length;
         case "ask": {
             const other = b as typeof a;
             return (

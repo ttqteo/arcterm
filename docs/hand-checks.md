@@ -34,6 +34,22 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   Undo fades in on its History row (newest row only) and on the board's Chat card beside Open; press it and it fades out
   as the row reads "undone"; while the drawer is on the next turn it is not there; Undo twice fast takes the turn back
   once, with one toast.
+- [ ] (arcterm) `@` + a lead's tab id finds its run (`refmention.ts` treeRefs/refMatches, branch `fix/ref-lead-tabid`).
+  Right-click an orchestrator lead row → Copy id, then in another agent's Chat type `@` and paste: the picker lists that
+  run (◆, its title), and Enter writes `run:<run id>` as a run badge.
+- [ ] (arcterm) Skip judge with a real pair (`feat(pair)` f5bd86297; the folds and the switch itself pass the
+  `chat-judge-reply` and `chat-pair-relay` scenarios on fixtures, which send nothing). Pair an agent, turn on ⚖ Skip
+  judge beside Send and send a message: the switch turns off, the agent's reply is not relayed to the judge, the pair
+  conversation shows "Not judged: you kept the reply from HH:MM from the judge", and the next reply is judged again.
+- [ ] (arcterm) A worker idle while its judge reads, or the judge, is never slept by the sleep loop while the pair
+  relays (`fix(sleep)` on `feat/judge-fold`): pair an agent, let the judge work past "Sleep idle agents after", and
+  the worker stays awake.
+- [ ] (arcterm) **A web search row in Chat names its query and opens to its results** (`transcriptprojection.ts`
+  `targetFor`, `webresult.ts`, `ToolDetailBody` "web"). The rows, the opened search and fetch and a failed fetch are
+  checked by the `chat-web-results` scenario on a fixture transcript; not tried: a click on a link opens it in the
+  browser and leaves the row open; "Open full view" shows the links and the answer in the modal; a real search with
+  ~10 links and a long answer scrolls inside the panel (320px cap) and opens on the spring like a Read row.
+
 - [ ] (arcterm) **Idle agents still sleep after the sleep loop's agent walk** (`wshserver_agentsleeploop.go`
   `agentTreeOf`, 375d71bc0). Unit tests, and the walk read a live Claude tree right; not watched in the loop. The
   agent is now found past every wrapper (memusage.AgentPid), and the shell above it no longer counts as a command. On a
@@ -430,3 +446,8 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   with `main`, `setup`, `window`, `page`, `script`, `wavesrv.spawn`, `wavesrv.ready`, `init`, `render`, `frame`, each a
   few ms to a few seconds, in that rough order and none negative. On a Mac the line says `ms from main` instead (no
   creation time read there). A dev window that starts hidden writes `frame` only once it shows.
+- [ ] (arcterm) **A working agent's edits are rebuilt only when its edit calls or HEAD change**
+  (`wshserver_agentedits.go`, `cache=reuse`). Unit tests only, no live run. With a build of `c7e364988` or later and a
+  Claude agent working: waveapp.log's `agentedits:` lines are mostly `cache=hit` or `cache=reuse` (a few ms each), with
+  `cache=miss` only after the agent's Edit/Write or a commit; the agent's card still counts a new file within a few
+  seconds of its Write, and its Bash count still rises.

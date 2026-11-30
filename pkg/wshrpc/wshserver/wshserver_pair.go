@@ -135,6 +135,10 @@ func (ws *WshServer) PairResumeCommand(ctx context.Context, data wshrpc.CommandP
 	return getPairManager().Resume(ctx, data.PairId)
 }
 
+func (ws *WshServer) PairSkipNextCommand(ctx context.Context, data wshrpc.CommandPairSkipNextData) error {
+	return getPairManager().SkipNext(ctx, data.WorkerTab)
+}
+
 // pairWork is the turn ends being handled, so a test can wait for them.
 var pairWork sync.WaitGroup
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ContextMenuModel } from "@/app/store/contextmenu";
+import { openLink } from "@/app/store/global";
 import { modalsModel } from "@/app/store/modalmodel";
 import { FAINT_TEXT } from "@/app/view/jarvis/briefstyle";
 import { cn } from "@/util/util";
@@ -38,6 +39,7 @@ import { CommandOutput, ShellCommand } from "./commandtext";
 import { userNeedsClamp } from "./compacttimeline";
 import { splitAttachedImages } from "./launcherimages";
 import { MarkdownMessage } from "./markdownmessage";
+import { linkHost } from "./webresult";
 import { PathLink } from "./pathlinkcontext";
 import { PinnedPromptBar, usePinnedPrompt } from "./pinnedpromptbar";
 import { highlightLine } from "./highlight";
@@ -300,6 +302,40 @@ export function ToolDetailBody({ detail, variant }: { detail: ActionDetail; vari
                         {q.typed ? <AskOptionLine label={q.typed} picked note="typed" /> : null}
                     </div>
                 ))}
+            </div>
+        );
+    }
+    if (detail.kind === "web") {
+        return (
+            <div data-tool-web className={cn("flex flex-col gap-2", pad)}>
+                {detail.links.length > 0 ? (
+                    <div className="flex flex-col">
+                        {detail.links.map((l, i) => (
+                            <button
+                                key={i}
+                                type="button"
+                                data-tool-web-link
+                                title={l.url}
+                                onClick={() => openLink(l.url)}
+                                className="group flex min-w-0 cursor-pointer items-baseline gap-2 rounded-[4px] py-[2px] text-left text-[12px] leading-[1.6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                                <span className="min-w-0 truncate text-primary group-hover:text-accent group-hover:underline">
+                                    {l.title}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-muted">{linkHost(l.url)}</span>
+                            </button>
+                        ))}
+                    </div>
+                ) : null}
+                {detail.text !== "" ? (
+                    <MarkdownMessage
+                        text={detail.text}
+                        className={cn(
+                            "text-[12px] leading-[1.6] text-ink-mid",
+                            detail.links.length > 0 && "border-t border-edge-faint pt-2"
+                        )}
+                    />
+                ) : null}
             </div>
         );
     }

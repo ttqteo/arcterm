@@ -17,7 +17,7 @@ import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import { useEffect } from "react";
 import type { BoardDrawings } from "./boarddrawings";
-import { popBack, pushBack } from "./boardlinks";
+import { popBack, pushBack, type BackSpot } from "./boardlinks";
 import type { TurnUndo } from "./boardundo";
 
 export interface BoardViewport {
@@ -49,31 +49,31 @@ export const boardDrawingsAtom = atomFamily(
     (_boardId: string) => atom<BoardDrawings | null>(null) as PrimitiveAtom<BoardDrawings | null>
 );
 // A pick in the drawings row, which the canvas eases to; a new value (a new ts) applies again, so picking the drawing
-// already picked fits it again after the view moved off.
+// already picked fits it again after the view moved off. A pick with a `view` (Back) eases to that view as it was.
 export interface BoardPick {
-    drawingId: string;
+    drawingId: string | null;
     ts: number;
+    view?: BackSpot["view"];
 }
 export const boardPickAtom = atomFamily(
     (_boardId: string) => atom<BoardPick | null>(null) as PrimitiveAtom<BoardPick | null>
 );
-// The drawings a followed link left, newest last (boardlinks.ts pushBack/popBack): what Back returns to. In memory,
-// per board, shared by every view of it.
-export const boardBackAtom = atomFamily((_boardId: string) => atom<string[]>([]) as PrimitiveAtom<string[]>);
+// The views a followed link (or a board pointer's click) left, newest last (boardlinks.ts pushBack/popBack): what Back
+// returns to. In memory, per board, shared by every view of it.
+export const boardBackAtom = atomFamily((_boardId: string) => atom<BackSpot[]>([]) as PrimitiveAtom<BackSpot[]>);
 
-// Follows a link from the drawing in view to the drawing its target is in, remembering the one left for Back
-export function followLink(boardId: string, from: string | null, to: string): void {
+// Remembers the view left for Back, as a link or pointer moves the view from `from` to `to`
+export function rememberBack(boardId: string, from: BackSpot, to: BackSpot["view"]): void {
     globalStore.set(boardBackAtom(boardId), (stack) => pushBack(stack, from, to));
-    globalStore.set(boardPickAtom(boardId), { drawingId: to, ts: Date.now() });
 }
 
-// Back: to the drawing the last followed link left, while it is still on the board
+// Back: to the view the last followed link left, while its drawing is still on the board
 export function goBack(boardId: string): void {
     const live = new Set((globalStore.get(boardDrawingsAtom(boardId))?.drawings ?? []).map((d) => d.id));
     const { to, stack } = popBack(globalStore.get(boardBackAtom(boardId)), live);
     globalStore.set(boardBackAtom(boardId), stack);
     if (to != null) {
-        globalStore.set(boardPickAtom(boardId), { drawingId: to, ts: Date.now() });
+        globalStore.set(boardPickAtom(boardId), { drawingId: to.drawing, view: to.view, ts: Date.now() });
     }
 }
 

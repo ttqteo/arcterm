@@ -17,7 +17,8 @@ type PairCommands interface {
 	PairSayCommand(ctx context.Context, data CommandPairSayData) error                                    // the person's message or answer chip
 	PairRunNowCommand(ctx context.Context, data CommandPairRunNowData) error                              // let a held command through
 	PairUnpairCommand(ctx context.Context, data CommandPairGetData) error
-	PairResumeCommand(ctx context.Context, data CommandPairGetData) error // put a stopped pair back to relaying and deliver what is queued
+	PairResumeCommand(ctx context.Context, data CommandPairGetData) error        // put a stopped pair back to relaying and deliver what is queued
+	PairSkipNextCommand(ctx context.Context, data CommandPairSkipNextData) error // keep the working agent's next reply from the judges
 	// the working agent's tab is closing: end its pair, and name the judges arcterm launched for it, to close with it
 	PairCloseWorkerCommand(ctx context.Context, data CommandPairCloseWorkerData) (*CommandPairCloseWorkerRtnData, error)
 }
@@ -189,6 +190,12 @@ type CommandPairSayData struct {
 	To      string `json:"to"`
 	ReplyTo string `json:"replyto"`
 	Item    int    `json:"item,omitempty"`
+}
+
+// CommandPairSkipNextData names the working agent whose next reply the judges do not get: the person sent it a message
+// from its own Chat with the judge off for that message.
+type CommandPairSkipNextData struct {
+	WorkerTab string `json:"workertab"`
 }
 
 type CommandPairRunNowData struct {

@@ -9,6 +9,7 @@ import type { AgentEntry, CardTask, ReportedFinding, SubagentCall } from "./agen
 import { plainText } from "./ansitext";
 import { lastStepsOf } from "./chatsteplist";
 import { answerAsk, askQuestions, buildEditDiff, parseGrep, sliceRead, toolResultText } from "./tooldetail";
+import { parseWebFetch, parseWebSearch } from "./webresult";
 
 const READ_MODAL_MAX_LINES = 400; // bound stored Read body (modal view); inline uses the per-kind budget
 
@@ -129,6 +130,13 @@ function targetFor(input: any): string {
     }
     if (typeof input.skill === "string") {
         return input.skill;
+    }
+    // WebSearch and ToolSearch name what they looked for, WebFetch the page it read
+    if (typeof input.query === "string") {
+        return input.query;
+    }
+    if (typeof input.url === "string") {
+        return input.url;
     }
     if (typeof input.questions?.[0]?.question === "string") {
         return input.questions[0].question;
@@ -661,6 +669,15 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
                     const { snippet, truncated } = sliceRead(body, READ_MODAL_MAX_LINES);
                     action.detail = { kind: "read", snippet, truncated };
                     action.summary = `${body.split("\n").length} lines`;
+                } else if ((tool === "WebSearch" || tool === "WebFetch") && body && block.is_error !== true) {
+                    const web = tool === "WebSearch" ? parseWebSearch(body) : parseWebFetch(body);
+                    // a result with neither links nor words has nothing to open to
+                    if (web.links.length > 0 || web.text !== "") {
+                        action.detail = { kind: "web", ...web };
+                    }
+                    if (web.links.length > 0) {
+                        action.summary = `${web.links.length} link${web.links.length === 1 ? "" : "s"}`;
+                    }
                 } else if (shell && body) {
                     // a foreground command Claude Code moved to the background at its timeout comes back through a
                     // <task-notification> like one started with run_in_background: its record names the task

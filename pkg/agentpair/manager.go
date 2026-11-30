@@ -259,6 +259,15 @@ func (m *Manager) Paired(tab string) bool {
 	return p != nil
 }
 
+// Relaying reports whether the tab is the working agent or a live judge of a pair that relays (not stopped, not ended):
+// the pair may hand it the other side's reply at any moment, so the sleep loop leaves it awake.
+func (m *Manager) Relaying(tab string) bool {
+	m.lock()
+	defer m.mu.Unlock()
+	p, _ := m.pairOf(tab)
+	return p != nil && p.State == StateRelaying
+}
+
 // chosenReply is the reply a pair starts from: the working agent's latest, or the older one a transcript record uuid names.
 type chosenReply struct {
 	text     string
@@ -874,6 +883,9 @@ func (m *Manager) takeAnswer(ctx context.Context, id, tab string, turnEnd bool) 
 	m.change(id, func(p *Pair) bool {
 		if strings.TrimSpace(text) == "" || ts <= p.Seen[tab] {
 			return turnEnd && tab == p.Worker.Tab && markNoReply(p)
+		}
+		if m.takeSkipped(p, tab, ts) {
+			return true
 		}
 		from := FromJudge
 		switch {

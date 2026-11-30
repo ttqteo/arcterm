@@ -445,6 +445,70 @@ export default function (kit) {
                     );
                 });
 
+                await run("round-fold", async () => {
+                    // the live round from live-bar folds under its line: the chevron at the line's start hides the rows its bar
+                    // covers, except the third reply the line sits under and the conversation's last item, and the line says how
+                    // many it folded; a second press shows them again
+                    await scrollTo(h, MARK("round-a"));
+                    await polishNap(300);
+                    const before = await read(h);
+                    const covered = before.rows.filter((r) => r.bar === "round-a").length;
+                    const tapped = await tap(h, `${MARK("round-a")} [data-chat-pair-mark-fold]`);
+                    await polishWaitFor(h, `!!${LAYER}?.querySelector('${MARK("round-a")}[data-folded]')`, WAIT_MS);
+                    await waitSettled(h, "round-a", "live");
+                    await scrollTo(h, MARK("round-a"));
+                    await polishNap(400);
+                    const m = await read(h);
+                    const line = lineOf(m, "round-a");
+                    const hiddenN = covered - 2;
+                    await shot(h, "round-fold");
+                    const reopened = await tap(h, `${MARK("round-a")} [data-chat-pair-mark-fold]`);
+                    await polishWaitFor(h, `!${LAYER}?.querySelector('${MARK("round-a")}[data-folded]')`, WAIT_MS);
+                    await waitSettled(h, "round-a", "live");
+                    const after = await read(h);
+                    rec(
+                        "round-fold: the chevron on the live round's line folds the round: of the rows its bar covers only the third reply (the line's) and the last item stay, the line reads \"⚖ The judge round starts here · N turns folded\" with N the rows gone, and a second press shows every row again",
+                        tapped === true &&
+                            covered > 2 &&
+                            m.rows.length === before.rows.length - hiddenN &&
+                            m.rows.filter((r) => r.bar === "round-a").length === 2 &&
+                            line?.text === `⚖ The judge round starts here · ${hiddenN} turns folded` &&
+                            line.under === FROM &&
+                            reopened === true &&
+                            after.rows.length === before.rows.length &&
+                            lineOf(after, "round-a")?.text === "⚖ The judge round starts here",
+                        { covered, rows: [before.rows.length, m.rows.length, after.rows.length], line: line?.text, under: line?.under, tapped, reopened }
+                    );
+                });
+
+                await run("skip-judge", async () => {
+                    // while the round relays, the working agent's composer offers Skip judge: a quiet ⚖ that, pressed, widens to
+                    // "Skip judge" and is pressed; a second press turns it off. Once the round has ended the switch is gone
+                    const SKIP = "[data-chat-judge-skip]";
+                    const state = () => h.ev(`(() => { const b = document.querySelector(${q(SKIP)}); return b == null ? null : { on: b.getAttribute("data-chat-judge-skip"), pressed: b.getAttribute("aria-pressed"), text: (b.textContent ?? "").trim() }; })()`);
+                    const shown = await polishWaitFor(h, `!!document.querySelector(${q(SKIP)})`, WAIT_MS);
+                    const off = await state();
+                    await tap(h, SKIP);
+                    await polishWaitFor(h, `document.querySelector(${q(SKIP)})?.getAttribute("data-chat-judge-skip") === "on"`, WAIT_MS);
+                    await polishNap(300);
+                    const on = await state();
+                    await shot(h, "skip-judge-on");
+                    await tap(h, SKIP);
+                    await polishWaitFor(h, `document.querySelector(${q(SKIP)})?.getAttribute("data-chat-judge-skip") === "off"`, WAIT_MS);
+                    const offAgain = await state();
+                    await seedPair(h, [roundView(now(), { id: "round-a", from: FROM - 1, last: FROM, ended: true, startedAgo: 25 * MIN, agreed: 3, open: 0 })]);
+                    const gone = await polishWaitFor(h, `!document.querySelector(${q(SKIP)})`, WAIT_MS);
+                    rec(
+                        "skip-judge: while the round relays the composer shows the Skip judge switch, off and quiet; a press turns it on (pressed, reading \"Skip judge\"), another turns it off, and once the round has ended the switch is gone",
+                        shown === true &&
+                            off?.on === "off" && off.pressed === "false" && off.text === "" &&
+                            on?.on === "on" && on.pressed === "true" && on.text === "Skip judge" &&
+                            offAgain?.on === "off" &&
+                            gone === true,
+                        { shown, off, on, offAgain, gone }
+                    );
+                });
+
                 await run("ended-mark", async () => {
                     // the round ended after the worker's fourth reply: a grey bar from the third reply to the fourth (the ask of
                     // the fourth between them), none on the turns after; the line is one button that reads the round's times and
@@ -638,6 +702,9 @@ export default function (kit) {
                     }
                 };
                 await attempt("stop sampling frames", () => stopFrames(h));
+                await attempt("forget the folds", () =>
+                    agentPage(h, `const F = await mod("app/view/agents/judgefoldstore.ts"); F.clearJudgeFolds(); return true;`)
+                );
                 await attempt("reduced motion back", () => h.cdp("Emulation.setEmulatedMedia", { media: "", features: [{ name: "prefers-reduced-motion", value: "" }] }));
                 await attempt("leave the pair centre mode", () => leaveCenter(h));
                 await attempt("stop recording the centre modes", () => unwatchCenter(h));

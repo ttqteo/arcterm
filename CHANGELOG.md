@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Skip judge: while a judge round runs, the ⚖ beside Send keeps the agent's reply to your next message from the judge;
+  the round goes on and judges the reply after it.
+- Fold the judge in Chat: the chevron on a round's ⚖ line folds the turns of that round, and older judge reply cards
+  fold to one line (the newest stays open).
 - Start a new agent from the phone page: pick a project, type a goal, pick a model, and chat with it there. The phone
   chat no longer jumps while an agent streams, loads older messages as you scroll up, and answers a Token burn card in
   place. <!-- big --> <!-- shot: 1.14.0-phone-new-agent.webp -->
@@ -53,6 +57,17 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Typing `@` and an orchestrator lead's id (its row's Copy id) in Chat now finds that run, as its run id already did.
+- An agent whose reply a judge is reading, and the judge itself, no longer fall asleep while the round runs: the
+  judge's answer reaches an agent that is still awake.
+- A link on a board shows where it goes: hovering a linked shape (or its link icon) outlines the shape it points at,
+  and following it flashes that shape. Back now floats in the board's top-left corner and returns to the exact view you
+  left, the whole board included, where it was missing or went to a whole drawing.
+- arcterm lags less while Claude agents work: an agent's card no longer rebuilds its edited-files count every few
+  seconds when the agent has only been talking, reading or running commands since the last count.
+- Chat's tool steps say what a web search looked for and which page a fetch read: a "Searched the web" row now shows
+  its query and how many links it found, and opens to those links (a click opens one in the browser) and the answer the
+  search wrote; a fetch opens to what it read on the page. Before, these rows showed the verb alone and did not open.
 - A run's open issues stay in its own project: a lead with no initiative to file on now looks only at that project's
   initiatives, so an issue no longer turns up in To review on another project's bugs-and-polish initiative.
 - On Windows, a new or resumed Claude agent installed with npm no longer closes a second after it opens: PowerShell's

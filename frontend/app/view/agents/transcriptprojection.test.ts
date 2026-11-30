@@ -959,6 +959,61 @@ describe("projectTranscript detail", () => {
         expect((out[0] as any).detail).toEqual({ kind: "skill", name: "brainstorming", args: "design the cache" });
     });
 
+    it("names a web search and a tool search by their query, a fetch by its URL", () => {
+        const out = projectTranscript([
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w1", name: "WebSearch", input: { query: "agent cockpit naming 2026" } }] } }),
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w2", name: "ToolSearch", input: { query: "select:WebSearch", max_results: 5 } }] } }),
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w3", name: "WebFetch", input: { url: "https://example.com/a", prompt: "sum it up" } }] } }),
+        ]);
+        expect(out[0]).toMatchObject({ kind: "action", verb: "websearch", target: "agent cockpit naming 2026" });
+        expect(out[1]).toMatchObject({ kind: "action", verb: "toolsearch", target: "select:WebSearch" });
+        expect(out[2]).toMatchObject({ kind: "action", verb: "webfetch", target: "https://example.com/a" });
+    });
+
+    it("keeps a web search's links and answer, and a fetch's answer, as a web detail", () => {
+        const search = [
+            'Web search results for query: "q"',
+            "",
+            `Links: ${JSON.stringify([{ title: "A", url: "https://a.dev" }, { title: "B", url: "https://b.dev" }])}`,
+            "",
+            "The answer.",
+            "",
+            "REMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.",
+        ].join("\n");
+        const out = projectTranscript([
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w1", name: "WebSearch", input: { query: "q" } }] } }),
+            L({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "w1", is_error: false, content: search }] } }),
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w2", name: "WebFetch", input: { url: "https://a.dev", prompt: "p" } }] } }),
+            L({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "w2", is_error: false, content: "**Title:** A" }] } }),
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w3", name: "WebFetch", input: { url: "https://x.dev", prompt: "p" } }] } }),
+            L({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "w3", is_error: true, content: "Request failed with status code 404" }] } }),
+        ]);
+        expect(out[0]).toMatchObject({ summary: "2 links", outcome: "ok" });
+        expect((out[0] as any).detail).toEqual({
+            kind: "web",
+            links: [
+                { title: "A", url: "https://a.dev" },
+                { title: "B", url: "https://b.dev" },
+            ],
+            text: "The answer.",
+        });
+        expect((out[1] as any).detail).toEqual({ kind: "web", links: [], text: "**Title:** A" });
+        // a failed fetch says its error on the row, and opens to nothing
+        expect(out[2]).toMatchObject({ outcome: "fail", note: "Request failed with status code 404" });
+        expect((out[2] as any).detail).toBeUndefined();
+    });
+
+    it("leaves a web search that found nothing to say without a detail, so its row does not open", () => {
+        const empty = 'Web search results for query: "q"\n\nREMINDER: You MUST include the sources above.';
+        const out = projectTranscript([
+            L({ type: "assistant", message: { content: [{ type: "tool_use", id: "w1", name: "WebSearch", input: { query: "q" } }] } }),
+            L({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "w1", is_error: false, content: empty }] } }),
+        ]);
+        expect(out[0]).toMatchObject({ target: "q", outcome: "ok" });
+        expect((out[0] as any).detail).toBeUndefined();
+        expect((out[0] as any).summary).toBeUndefined();
+    });
+
     it("omits the args detail field when a Skill call has no args", () => {
         const out = projectTranscript([
             L({ type: "assistant", message: { content: [{ type: "tool_use", id: "s2", name: "Skill", input: { skill: "commit" } }] } }),
