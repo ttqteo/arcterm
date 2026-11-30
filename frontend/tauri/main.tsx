@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./tailwind.css";
 import { bootWaveCore } from "@/app/boot/boot-core";
@@ -11,6 +12,7 @@ import { installChatDrafts } from "@/app/view/agents/chatdraftsstore";
 import { hlog, installTauriApi, type InitData } from "./api";
 import { installChromeListeners } from "./chrome";
 import { resolveBootIds } from "./bootids";
+import { launchLine, pageNow } from "./launchmarks";
 import { installStallWatch } from "./stallwatch";
 import { loadFonts } from "@/util/fontutil";
 
@@ -35,6 +37,22 @@ window.addEventListener("error", (e) => {
 });
 window.addEventListener("unhandledrejection", (e) => hlog("UNHANDLED REJECTION: " + (e.reason?.stack ?? String(e.reason))));
 
+// the page's launch marks, epoch ms: when the webview began loading the page, then when this module ran
+const pageMarks: [string, number][] = [
+    ["page", performance.timeOrigin],
+    ["script", pageNow()],
+];
+
+// Once, after the frame that shows the cockpit's first commit is painted: the rAF runs before that frame paints and
+// the task it queues runs after. A window that starts hidden paints nothing, so its mark waits until it shows.
+function FirstFrame({ onFrame }: { onFrame: () => void }) {
+    useEffect(() => {
+        const id = requestAnimationFrame(() => window.setTimeout(onFrame, 0));
+        return () => cancelAnimationFrame(id);
+    }, []);
+    return null;
+}
+
 // the boot's phase for a CDP check (bootmark.ts)
 const markBoot = (phase: "started" | "rendered" | "failed", error?: string) => {
     if (window.__arcBoot) {
@@ -47,6 +65,7 @@ async function boot() {
     markBoot("started");
     try {
         const init = await invoke<InitData>("get_init");
+        pageMarks.push(["init", pageNow()]);
         installTauriApi(init);
         installChromeListeners();
         loadFonts(); // register the bundled fonts (fonts swap in on load)
@@ -90,7 +109,23 @@ async function boot() {
         installChatDrafts();
         // a hidden window (display asleep while agents run) animates nothing, and showing it again ends what was mid-way
         installHiddenMotion();
-        createRoot(document.getElementById("main")).render(<CockpitRoot />);
+        pageMarks.push(["render", pageNow()]);
+        let logged = false;
+        // a reload (Ctrl+R, a full HMR reload) runs this again with the shell's old marks and creation time, which would
+        // read as a launch tens of seconds long: only the page's first load writes the line
+        const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+        const onFirstFrame = () => {
+            if (logged || (nav && nav.type !== "navigate")) return;
+            logged = true;
+            pageMarks.push(["frame", pageNow()]);
+            hlog(launchLine(init.launch, pageMarks));
+        };
+        createRoot(document.getElementById("main")).render(
+            <>
+                <CockpitRoot />
+                <FirstFrame onFrame={onFirstFrame} />
+            </>
+        );
         hlog("cockpit rendered");
         markBoot("rendered");
     } catch (e: any) {

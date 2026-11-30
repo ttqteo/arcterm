@@ -9,6 +9,7 @@ mod framestorage;
 mod init;
 #[cfg(windows)]
 mod keptapps;
+mod launchmarks;
 mod macwindow;
 mod commands;
 mod notify;
@@ -126,6 +127,8 @@ fn spawn_wavesrv(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    // wavesrv's own start, a scan of a new wavesrv exe included, is the gap from this mark to wavesrv.ready
+    launchmarks::mark("wavesrv.spawn");
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to spawn wavesrv at {:?}: {}", exe, e))?;
@@ -149,6 +152,7 @@ fn spawn_wavesrv(
                 last_lines.push_back(line.clone());
             }
             if let Some(info) = estart::parse_estart(&line) {
+                launchmarks::mark("wavesrv.ready");
                 reported = true;
                 last_lines.clear();
                 let mut d = state_data.lock().unwrap();
@@ -461,6 +465,7 @@ fn no_spelling_underlines() {
 }
 
 fn main() {
+    launchmarks::mark("main");
     applog::install_panic_hook();
     macwindow::log_objc_exceptions();
     #[cfg(target_os = "macos")]
@@ -553,6 +558,7 @@ fn main() {
             }
         })
         .setup(move |app| {
+            launchmarks::mark("setup");
             // The window is tauri.conf.json's, built here ("create": false) to hear a page's new windows: a link with
             // target=_blank or a window.open, from a pinned app's page or the cockpit, goes to the default browser.
             // Nothing else opens a second webview, so none is ever created for it.
@@ -563,6 +569,7 @@ fn main() {
                         tauri::webview::NewWindowResponse::Deny
                     })
                     .build()?;
+                launchmarks::mark("window");
             }
             #[cfg(windows)]
             if let Some(hwnd) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
