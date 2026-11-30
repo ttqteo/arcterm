@@ -1981,6 +1981,90 @@ export default function (kit) {
                 );
             });
 
+            await run("18k. from a zoomed-out view, a hover on a linked shape outlines its target; a press eases to the target's drawing and flashes it, Back floats up in the canvas's top-left corner, and Back eases back to that view as it was", async (name) => {
+                await openBoardOn(B4);
+                const ready = await canvasReady(B4);
+                // a box in the first drawing linked to a box in the last, as the drawer links them
+                const ends = await canvasPage(`
+                    const all = app().scene.getNonDeletedElements();
+                    const fs = frames();
+                    const boxIn = (f) => all.find((e) => e.frameId === f?.id && e.type === "rectangle");
+                    const a = boxIn(fs[0]);
+                    const b = boxIn(fs.at(-1));
+                    if (a == null || b == null) return null;
+                    app().updateScene({ elements: app().scene.getElementsIncludingDeleted().map((e) => (e.id === a.id ? { ...e, link: "?element=" + encodeURIComponent(b.id), version: e.version + 1, versionNonce: e.versionNonce + 1 } : e)) });
+                    // a view of the person's own, zoomed out around the first drawing (the whole board, wider than the
+                    // cell at the least zoom since 18j's column, would leave the box off the canvas)
+                    app().scrollToContent(all.filter((e) => e.id === fs[0].id || e.frameId === fs[0].id), { fitToViewport: true, viewportZoomFactor: 0.4, animate: false });
+                    return { a: a.id, b: b.id, last: fs.at(-1).id };`);
+                await polishNap(600);
+                const whole = await canvasPage(`return view();`);
+                const noBackBefore = (await count(`${SPLIT(B4)} [data-board-back]`)) === 0;
+                const glowSel = `${SPLIT(B4)} [data-board-pointer-glow="${ends?.b}"]`;
+                const at = await canvasPage(`return centreOf(${q(ends?.a ?? "")});`);
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at?.x ?? 0, y: at?.y ?? 0 });
+                const glowed = await until(async () => (await count(glowSel)) === 1);
+                await shot("18k-hover-glow");
+                // off the shape, onto empty canvas below everything: the outline goes
+                const canvas = await box(`${SPLIT(B4)} ${CANVAS(B4)}`);
+                await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: (canvas?.l ?? 0) + 8, y: (canvas?.b ?? 0) - 8 });
+                const unglowed = await until(async () => (await count(glowSel)) === 0);
+                await clickAt(at ?? { x: 0, y: 0 });
+                const flashed = await until(async () => (await count(`${SPLIT(B4)} [data-board-pointer-flash="${ends?.b}"]`)) === 1, 1500);
+                const onLast = await until(async () => (await rowNow()).find((c) => c.id === ends?.last)?.current === true);
+                await polishNap(900);
+                const fitLast = await canvasPage(`return onCanvas(${q(ends?.last ?? "")});`);
+                const backShown = (await count(`${SPLIT(B4)} [data-board-back]`)) === 1;
+                // Back floats in the canvas's top-left corner, 12px in, the sun/moon keeping the right
+                const backBox = await box(`${SPLIT(B4)} ${CANVAS(B4)} [data-board-back]`);
+                const cv = await box(`${SPLIT(B4)} ${CANVAS(B4)}`);
+                const backCorner = backBox != null && cv != null && Math.abs(backBox.l - cv.l - 12) <= 1 && Math.abs(backBox.t - cv.t - 12) <= 1 && backBox.h === 32;
+                await shot("18k-followed");
+                await click(`${SPLIT(B4)} [data-board-back]`);
+                const near = (v) => v != null && whole != null && Math.abs(v.zoom - whole.zoom) < 1e-3 && Math.abs(v.scrollX - whole.scrollX) * v.zoom < 1.5 && Math.abs(v.scrollY - whole.scrollY) * v.zoom < 1.5;
+                const returned = await until(async () => near(await canvasPage(`return view();`)));
+                const backGone = await until(async () => (await count(`${SPLIT(B4)} [data-board-back]`)) === 0);
+                const viewBack = await canvasPage(`return view();`);
+                await shot("18k-back-whole");
+                // cut short: Back 120ms into the ease out ends where a slow Back does, the flash done and nothing left lit
+                await polishNap(400);
+                await clickAt(at ?? { x: 0, y: 0 });
+                await new Promise((r) => setTimeout(r, 120));
+                const midBack = await click(`${SPLIT(B4)} [data-board-back]`);
+                const cutReturned = await until(async () => near(await canvasPage(`return view();`)));
+                await polishNap(2000);
+                const cutEnd = {
+                    view: await canvasPage(`return view();`),
+                    back: await count(`${SPLIT(B4)} [data-board-back]`),
+                    flash: await count(`${SPLIT(B4)} [data-board-pointer-flash]`),
+                    glow: await count(`${SPLIT(B4)} [data-board-pointer-glow]`),
+                };
+                await shot("18k-cut-short");
+                await closeBoardOn();
+                rec(
+                    name,
+                    ready &&
+                        ends != null &&
+                        noBackBefore &&
+                        glowed &&
+                        unglowed &&
+                        flashed &&
+                        onLast &&
+                        fitted(fitLast) &&
+                        centred(fitLast) &&
+                        backShown &&
+                        backCorner &&
+                        returned &&
+                        backGone &&
+                        midBack &&
+                        cutReturned &&
+                        near(cutEnd.view) &&
+                        cutEnd.back === 0 &&
+                        cutEnd.flash === 0,
+                    { ends, whole, at, glowed, unglowed, flashed, onLast, fitLast, backShown, backBox, cv, backCorner, returned, backGone, viewBack, midBack, cutReturned, cutEnd }
+                );
+            });
+
             // --- 11. what an open board costs the page ---
             await run("11. the page's JS heap with and without an open board", async (name) => {
                 await polishNap(500);

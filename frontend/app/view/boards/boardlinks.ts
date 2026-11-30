@@ -3,8 +3,9 @@
 
 // Links between a board's shapes and drawings. A shape's link is Excalidraw's element link, "?element=<id>"; the drawer
 // writes the bare id, or "@new" for the drawing its answer adds, and resolveLinks turns those into links once the answer
-// has landed. A press on a linked shape (in view mode) or on its link icon goes to the drawing the target is in, and the
-// drawing left goes on the board's Back stack. Pure: no React, no Excalidraw runtime.
+// has landed. A press on a linked shape (in view mode) or on its link icon goes to the drawing the target is in and
+// flashes the target, and the view left goes on the board's Back stack; a hover lights the target. Pure: no React, no
+// Excalidraw runtime.
 
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
@@ -97,21 +98,71 @@ export function sceneAt(
     };
 }
 
-// The Back stack after following a link from the drawing `from`: it goes on top (once in a row), the oldest dropped past
-// MAX_BACK. Following from no drawing, or within the drawing in view, leaves it as it was.
-export function pushBack(stack: readonly string[], from: string | null, to: string): string[] {
-    if (from == null || from === to || stack[stack.length - 1] === from) {
+// The Excalidraw link icon's box at a linked shape's top-right corner, padded by the press threshold, in scene units
+// (its getLinkHandleFromCoords and isPointHittingLinkIcon: 14 screen px, its size kept at every zoom).
+function linkIconHit(el: ExcalidrawElement, x: number, y: number, zoom: number): boolean {
+    const size = 14 / zoom;
+    const pad = 4 / zoom;
+    const left = el.x + el.width + 1 / zoom;
+    const top = el.y - 15 / zoom;
+    return x >= left - pad && x <= left + size + pad && y >= top - pad && y <= top + size + pad;
+}
+
+// The target of the link under scene point (x, y): a linked shape's body (linkAt) or its corner link icon at `zoom`
+export function linkHoverAt(elements: readonly ExcalidrawElement[], x: number, y: number, zoom: number): string | null {
+    const onBody = linkAt(elements, x, y);
+    if (onBody != null) {
+        return onBody;
+    }
+    for (let i = elements.length - 1; i >= 0; i--) {
+        const el = elements[i];
+        if (el.isDeleted) {
+            continue;
+        }
+        const target = linkTarget(el.link);
+        if (target != null && linkIconHit(el, x, y, zoom)) {
+            return target;
+        }
+    }
+    return null;
+}
+
+// A place Back returns to: the view as it was when a link was followed from it, and the drawing that was in view (or
+// none, as on an empty stretch of the board)
+export interface BackSpot {
+    drawing: string | null;
+    view: { zoom: number; scrollX: number; scrollY: number };
+}
+
+// two views that show the same place, to the pixel
+export function sameView(a: BackSpot["view"], b: BackSpot["view"]): boolean {
+    return (
+        Math.abs(a.zoom - b.zoom) < 1e-3 &&
+        Math.abs((a.scrollX - b.scrollX) * a.zoom) < 1 &&
+        Math.abs((a.scrollY - b.scrollY) * a.zoom) < 1
+    );
+}
+
+// The Back stack after following a link from `from` to the view `to`: `from` goes on top, the oldest dropped past
+// MAX_BACK. A follow that does not move the view, or from the view already on top, leaves it as it was.
+export function pushBack(stack: readonly BackSpot[], from: BackSpot, to: BackSpot["view"]): BackSpot[] {
+    const top = stack[stack.length - 1];
+    if (sameView(from.view, to) || (top != null && sameView(top.view, from.view))) {
         return [...stack];
     }
     return [...stack, from].slice(-MAX_BACK);
 }
 
-// Back: the drawing to return to, the newest still on the board, and the stack without it and without gone ones
-export function popBack(stack: readonly string[], live: ReadonlySet<string>): { to: string | null; stack: string[] } {
+// Back: the place to return to, the newest whose drawing is still on the board (a spot in no drawing always is), and
+// the stack without it and without gone ones
+export function popBack(
+    stack: readonly BackSpot[],
+    live: ReadonlySet<string>
+): { to: BackSpot | null; stack: BackSpot[] } {
     const rest = [...stack];
     while (rest.length > 0) {
         const to = rest.pop()!;
-        if (live.has(to)) {
+        if (to.drawing == null || live.has(to.drawing)) {
             return { to, stack: rest };
         }
     }

@@ -14,6 +14,9 @@
 // drawn before drawings is wrapped in one "Earlier drawings" frame as it opens. The strip's Copy view, Export and
 // Delete call this canvas directly (boardcommands.ts).
 //
+// A shape linked to another (boardlinks.ts) lights its target while the pointer is on it or on its link icon; a press
+// eases to the target's drawing and flashes the target, and Back (or Backspace) eases back to the view it left.
+//
 // A dense drawing fitted to the canvas shows its text at 6 or 7px, so it reads one part at a time (boardparts.ts): while
 // the text is too small to read, the part under the pointer shows a Read label, and a click on it (or → and ←, or the
 // header's stepper) eases the view to that part at a size its text reads at; Esc goes back to the whole drawing. A zoom
@@ -60,7 +63,8 @@ import {
     stepDrawing,
     type Drawing,
 } from "./boarddrawings";
-import { linkAt, linkDrawing, linkTarget, pushBack, sceneAt } from "./boardlinks";
+import { BoardBack } from "./boardhistory";
+import { linkAt, linkDrawing, linkHoverAt, linkTarget, sceneAt, type BackSpot } from "./boardlinks";
 import { parseBoardFile, serializeBoard, withReadableFont, wrapEarlier, type BoardScene } from "./boardmodel";
 import {
     boardParts,
@@ -78,7 +82,14 @@ import {
 } from "./boardparts";
 import { PointerGlow } from "./boardpointerglow";
 import { pointerShapes, pointPlan, rectsBounds, shapeRects } from "./boardpointers";
-import { boardFlashAtom, boardPointAtom, boardPointerShapesAtom, type BoardPoint } from "./boardpointerstore";
+import {
+    boardFlashAtom,
+    boardPointAtom,
+    boardPointerShapesAtom,
+    glowBoard,
+    unglowBoard,
+    type BoardPoint,
+} from "./boardpointerstore";
 import { copyBoardView } from "./boardshot";
 import {
     boardBackAtom,
@@ -87,11 +98,11 @@ import {
     boardPickAtom,
     boardThemeAtom,
     boardViewportAtom,
-    followLink,
     goBack,
     loadBoardConvert,
     pointExcalidrawAtLocalFonts,
     registerLiveBoard,
+    rememberBack,
     type BoardViewport,
 } from "./boardstore";
 
@@ -252,6 +263,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
     // the zoom a part was opened at, and whether the view is easing there: a zoom of the person's own leaves the part
     const partZoomRef = useRef<number | null>(null);
     const easingRef = useRef<number | null>(null);
+    // where the ease under way is going
+    const easeToRef = useRef<Viewport | null>(null);
     // the part was left by a move of the view's own (a zoom of the person's, a fit to a drawing): the view stays where
     // that took it, no easing back to the whole drawing
     const leftByZoomRef = useRef(false);
@@ -375,6 +388,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             applyView(to, false);
             return;
         }
+        easeToRef.current = to;
         const start = performance.now();
         const ms = MOTION.durMacro * 1000;
         const step = (now: number) => {
@@ -579,12 +593,66 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         setPart(next);
     }
 
-    // A link on the board goes to the drawing its target is in (boardlinks.ts), the drawing in view kept for Back
+    // the view as it is now, as Back keeps it: mid-ease, where the ease is going (a second press cut short leaves no
+    // in-between view on the Back stack)
+    function viewNow(): BackSpot["view"] | null {
+        if (easingRef.current != null && easeToRef.current != null) {
+            return easeToRef.current;
+        }
+        const st = apiRef.current?.getAppState();
+        return st == null ? null : { zoom: st.zoom.value, scrollX: st.scrollX, scrollY: st.scrollY };
+    }
+
+    // A link on the board (boardlinks.ts) eases to the drawing its target is in and flashes the target there; the view
+    // left (the whole board included) is kept for Back
     function follow(target: string): void {
         const api = apiRef.current;
-        const to = api == null ? null : linkDrawing(api.getSceneElements(), target);
-        if (to != null) {
-            followLink(boardId, row?.inView ?? null, to);
+        if (api == null) {
+            return;
+        }
+        const elements = api.getSceneElements();
+        const to = linkDrawing(elements, target);
+        const d = to == null ? undefined : drawingsOf(elements).find((x) => x.id === to);
+        const st = api.getAppState();
+        const from = viewNow();
+        if (d == null || from == null || st.width === 0 || st.height === 0) {
+            return;
+        }
+        const view = drawingViewport(d, st.width, st.height);
+        rememberBack(boardId, { drawing: inViewRef.current, view: from }, view);
+        unglowLink();
+        closePart();
+        easeTo(view);
+        globalStore.set(boardFlashAtom(boardId), { ids: [target], ts: Date.now() });
+    }
+
+    // A hover on a linked shape or its link icon outlines the shape the link goes to, where it is in view; let go as the
+    // pointer leaves it, or the canvas
+    const hoverLinkRef = useRef<string | null>(null);
+    function unglowLink(): void {
+        const was = hoverLinkRef.current;
+        if (was != null) {
+            hoverLinkRef.current = null;
+            unglowBoard(boardId, [was]);
+        }
+    }
+    // a canvas closed under the pointer leaves no outline behind
+    useEffect(() => unglowLink, []);
+    function onPointerMove(e: ReactPointerEvent<HTMLDivElement>): void {
+        const api = apiRef.current;
+        if (api == null || e.buttons !== 0 || easingRef.current != null) {
+            return;
+        }
+        const st = api.getAppState();
+        const at = sceneAt(e.clientX, e.clientY, st);
+        const target = linkHoverAt(api.getSceneElements(), at.x, at.y, st.zoom.value);
+        if (target === hoverLinkRef.current) {
+            return;
+        }
+        unglowLink();
+        if (target != null) {
+            hoverLinkRef.current = target;
+            glowBoard(boardId, [target]);
         }
     }
 
@@ -769,13 +837,19 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         });
     }, [editing]);
 
-    // a pick in the drawings row: the view eases to that drawing, whole (a part that was open closes)
+    // a pick in the drawings row: the view eases to that drawing, whole (a part that was open closes); Back's pick eases
+    // to the view it kept, as it was
     useEffect(() => {
         const api = apiRef.current;
         if (!ready || api == null || pick == null || pick === seenPickRef.current) {
             return;
         }
         seenPickRef.current = pick;
+        if (pick.view != null) {
+            closePart();
+            easeTo(pick.view);
+            return;
+        }
         const target = drawingsOf(api.getSceneElements()).find((d) => d.id === pick.drawingId);
         fitDrawing(target, false);
     }, [ready, pick]);
@@ -809,11 +883,15 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         if (plan == null || bounds == null || st.width === 0 || st.height === 0) {
             return;
         }
+        const to = drawingViewport({ id: "", n: 0, title: "", bounds }, st.width, st.height);
         if (plan.drawing != null && plan.drawing !== inViewRef.current) {
-            globalStore.set(boardBackAtom(boardId), (stack) => pushBack(stack, inViewRef.current, plan.drawing!));
+            const from = viewNow();
+            if (from != null) {
+                rememberBack(boardId, { drawing: inViewRef.current, view: from }, to);
+            }
         }
         closePart();
-        easeTo(drawingViewport({ id: "", n: 0, title: "", bounds }, st.width, st.height));
+        easeTo(to);
         globalStore.set(boardFlashAtom(boardId), { ids: plan.ids, ts: p.ts });
     }
 
@@ -1061,6 +1139,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             onKeyDownCapture={onKeyDownCapture}
             onPointerDownCapture={onPointerDownCapture}
             onPointerUpCapture={onPointerUpCapture}
+            onPointerMove={onPointerMove}
+            onPointerLeave={unglowLink}
         >
             <Suspense fallback={null}>
                 <LazyExcalidraw
@@ -1117,6 +1197,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             >
                 {theme === "dark" ? <Sun size={14} strokeWidth={2} /> : <Moon size={14} strokeWidth={2} />}
             </button>
+            <BoardBack boardId={boardId} />
             {ready && part == null && !selecting ? <PartHover parts={parts} views={views} onPick={setPart} /> : null}
             {ready ? (
                 <PointerGlow
