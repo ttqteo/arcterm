@@ -113,7 +113,7 @@ func TestBoardAgentDrawCreatesAndTiesTheBoard(t *testing.T) {
 	}
 }
 
-// --model is data on the request turn, so Retry keeps it; the answer's own Model mark is the drawer's to set, not this wire's
+// --model is data on the request turn, so Retry keeps it, and on a board with no model frame the answer carries the mark
 func TestBoardAgentDrawModelFlagReachesTheTurn(t *testing.T) {
 	w := newBoardWorld(t)
 	out := make(chan drawResult, 1)
@@ -128,8 +128,8 @@ func TestBoardAgentDrawModelFlagReachesTheTurn(t *testing.T) {
 	if r.err != nil || r.rtn.State != "answered" {
 		t.Fatalf("a --model request: %+v %v", r.rtn, r.err)
 	}
-	if taken.Model {
-		t.Errorf("the answer must not carry the model mark yet: %+v", taken)
+	if !taken.Model {
+		t.Errorf("a --model answer on a board with no model frame must carry the model mark: %+v", taken)
 	}
 	if turn := w.talk(r.rtn.BoardId).Turns[0]; turn.Kind != boarddrawer.KindRequest || !turn.Model {
 		t.Errorf("the request turn lost --model: %+v", turn)
@@ -137,7 +137,9 @@ func TestBoardAgentDrawModelFlagReachesTheTurn(t *testing.T) {
 
 	// a request without the flag is an ordinary one
 	res := w.draw(w.block, "Auth flow", "", "add the logout")
-	w.land("")
+	if taken = w.land(""); taken.Model {
+		t.Errorf("an ordinary request's answer carries the model mark: %+v", taken)
+	}
 	if r = w.drawDone(res); r.err != nil {
 		t.Fatal(r.err)
 	}
