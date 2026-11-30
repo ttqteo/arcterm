@@ -6,7 +6,7 @@
 // drawn turn eases the canvas to its drawing, as its chip in the drawings row does, and closes the list; a row's tooltip
 // holds the whole request. It only reads: Stop and Retry are the status line's (boardstatus.tsx).
 
-import { microFade, popoverReveal } from "@/app/element/motiontokens";
+import { popoverReveal, springPop } from "@/app/element/motiontokens";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -16,8 +16,8 @@ import { useMenu } from "./boardheader";
 import { boardBackAtom, boardDrawingsAtom, boardPickAtom, goBack } from "./boardstore";
 import { historyRows, type TurnShown } from "./boardtalkmodel";
 
-// Back in a board's header: there while a followed link left a drawing to return to (boardBackAtom); a press, or
-// Backspace on the canvas, eases back to it
+// Back, floating in the canvas's top-left corner (the sun/moon has the right): there while a followed link left a view
+// to return to (boardBackAtom); a press, or Backspace on the canvas, eases back to it. It pops from its corner.
 export function BoardBack({ boardId }: { boardId: string }) {
     const stack = useAtomValue(boardBackAtom(boardId));
     return (
@@ -28,15 +28,16 @@ export function BoardBack({ boardId }: { boardId: string }) {
                         key="back"
                         type="button"
                         data-board-back
-                        variants={microFade}
+                        variants={springPop}
                         initial="initial"
                         animate="animate"
                         exit="exit"
-                        title="Back to the drawing the link left (Backspace)"
+                        style={{ transformOrigin: "top left" }}
+                        title="Back to the view the link left (Backspace)"
                         onClick={() => goBack(boardId)}
-                        className="flex h-[22px] flex-none cursor-pointer items-center gap-0.5 rounded-[6px] px-1.5 text-muted hover:bg-surface-hover hover:text-primary"
+                        className="absolute left-3 top-3 z-10 flex h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-edge-mid bg-surface-raised pl-2 pr-2.5 text-[12px] text-secondary shadow-popover-line hover:bg-surface-hover hover:text-primary"
                     >
-                        <ChevronLeft size={13} strokeWidth={2} aria-hidden />
+                        <ChevronLeft size={14} strokeWidth={2} aria-hidden />
                         Back
                     </motion.button>
                 ) : null}
