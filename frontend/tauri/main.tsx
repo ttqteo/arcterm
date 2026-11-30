@@ -13,6 +13,7 @@ import { hlog, installTauriApi, type InitData } from "./api";
 import { installChromeListeners } from "./chrome";
 import { resolveBootIds } from "./bootids";
 import {
+    framesCover,
     launchFrame,
     launchLine,
     longFrameLine,
@@ -66,25 +67,57 @@ longTaskObserver?.observe({ type: "longtask", buffered: true });
 const longFrames: LaunchFrame[] | null = PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")
     ? []
     : null;
+// called after each batch of long frames that comes in, while the launch waits for the first frame's entry
+let onLongFrames: (() => void) | null = null;
 const addLongFrames = (entries: PerformanceEntryList) => {
     for (const e of entries) {
         longFrames?.push(launchFrame(e as unknown as LongFrame, performance.timeOrigin));
     }
+    onLongFrames?.();
 };
 const longFrameObserver = longFrames && new PerformanceObserver((list) => addLongFrames(list.getEntries()));
 longFrameObserver?.observe({ type: "long-animation-frame", buffered: true });
 
+// the most the long frames line waits for the first frame's entry: a first frame under 50 ms never has one
+const FIRST_FRAME_ENTRY_WAIT_MS = 2000;
+
 // an observer's callback runs a task after the entries are queued: the ones queued just before the first frame are
 // still in its buffer, and takeRecords hands them over before the disconnect drops them
-const stopLaunchObservers = () => {
+const stopLongTasks = () => {
     if (longTaskObserver) {
         addLongTasks(longTaskObserver.takeRecords());
         longTaskObserver.disconnect();
     }
+};
+const stopLongFrames = () => {
+    onLongFrames = null;
     if (longFrameObserver) {
         addLongFrames(longFrameObserver.takeRecords());
         longFrameObserver.disconnect();
     }
+};
+
+// Calls `done` once one of the long frames ran through `raf`, or after FIRST_FRAME_ENTRY_WAIT_MS. Chromium hands over
+// the first frame's entry some time after the task that marks the frame (two launches on 2026-11-30 logged a 457 and a
+// 572 ms long task in that frame and no frame entry for it), so the line written at the frame would leave it out.
+const whenFirstFrameEntry = (raf: number, done: () => void) => {
+    if (longFrameObserver) addLongFrames(longFrameObserver.takeRecords());
+    if (longFrames == null || framesCover(longFrames, raf)) {
+        done();
+        return;
+    }
+    let called = false;
+    const once = () => {
+        if (called) return;
+        called = true;
+        window.clearTimeout(timer);
+        onLongFrames = null;
+        done();
+    };
+    const timer = window.setTimeout(once, FIRST_FRAME_ENTRY_WAIT_MS);
+    onLongFrames = () => {
+        if (framesCover(longFrames, raf)) once();
+    };
 };
 
 // Once, after the frame that shows the cockpit's first commit is painted: the layout effect runs as React commits
@@ -166,15 +199,21 @@ async function boot() {
         let committed = 0;
         const onFirstFrame = (raf: number) => {
             const frame = pageNow();
-            stopLaunchObservers();
-            if (logged || (nav && nav.type !== "navigate")) return;
+            stopLongTasks();
+            if (logged || (nav && nav.type !== "navigate")) {
+                stopLongFrames();
+                return;
+            }
             logged = true;
             pageMarks.push(["commit", committed], ["raf", raf], ["frame", frame]);
             hlog(launchLine(init.launch, pageMarks));
             const tasks = longTaskLine(init.launch, pageMarks, longTasks, frame);
             if (tasks) hlog(tasks);
-            const frames = longFrameLine(init.launch, pageMarks, longFrames, frame);
-            if (frames) hlog(frames);
+            whenFirstFrameEntry(raf, () => {
+                stopLongFrames();
+                const frames = longFrameLine(init.launch, pageMarks, longFrames, frame, raf);
+                if (frames) hlog(frames);
+            });
         };
         createRoot(document.getElementById("main")).render(
             <>
