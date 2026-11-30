@@ -96,11 +96,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) `@` + a lead's tab id finds its run (`refmention.ts` treeRefs/refMatches, branch `fix/ref-lead-tabid`).
   Right-click an orchestrator lead row → Copy id, then in another agent's Chat type `@` and paste: the picker lists that
   run (◆, its title), and Enter writes `run:<run id>` as a run badge.
-- [ ] (arcterm) The composer's ⚖ ⏸ / ▶ with a real pair (`feat/judge-round-fold`; the scenarios run on fixtures,
-  which press nothing that reaches a pair). Pair an agent; while it relays press ⚖ ⏸: the pair shows "Paused: you
-  paused the judge" and the button turns to ▶ Resume judge. Send a message: the round ends as it reaches the agent (the
-  bar turns grey above the new turn before the agent replies). Pair again, let it stop, press ▶ and send: the reply is
-  relayed to the judge.
+- [ ] (arcterm) The composer's ⚖ switch with a real pair (`feat/judge-round-fold`; the scenarios run on fixtures,
+  which press nothing that reaches a pair). Pair an agent; while it relays the ⚖ is bright: press it and the pair shows
+  "Paused: you paused the judge" and the ⚖ turns grey. Send a message: the round ends as it reaches the agent (the
+  bar turns grey above the new turn before the agent replies). Pair again, let it stop, press the grey ⚖ (it turns
+  bright) and send: the reply is relayed to the judge.
 - [ ] (arcterm) The folded judge round's card with a real round (`feat/judge-round-fold`): fold a round with Decided
   items; the card names the judge, the folded turns and the counts, lists open items before agreed ones, and "Show N
   turns" opens the round again with the card cross-fading back to the line.
