@@ -864,6 +864,12 @@ export class RpcApiType {
         return client.wshRpcCall("detachdossieredge", data, opts);
     }
 
+    // command "dismissdetached" [call]
+    DismissDetachedCommand(client: WshClient, data: CommandDismissDetachedData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "dismissdetached", data, opts);
+        return client.wshRpcCall("dismissdetached", data, opts);
+    }
+
     // command "doccompile" [call]
     DocCompileCommand(client: WshClient, data: CommandDocCompileData, opts?: RpcOpts): Promise<CommandDocCompileRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "doccompile", data, opts);
@@ -1594,6 +1600,12 @@ export class RpcApiType {
     ListClaudeCommandsCommand(client: WshClient, data: CommandListClaudeCommandsData, opts?: RpcOpts): Promise<ClaudeCommandInfo[]> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "listclaudecommands", data, opts);
         return client.wshRpcCall("listclaudecommands", data, opts);
+    }
+
+    // command "listdetached" [call]
+    ListDetachedCommand(client: WshClient, opts?: RpcOpts): Promise<CommandListDetachedRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "listdetached", null, opts);
+        return client.wshRpcCall("listdetached", null, opts);
     }
 
     // command "listdetachededges" [call]
