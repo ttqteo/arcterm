@@ -8,12 +8,20 @@
 //   animation, which would hold the page at display rate (pulse.ts).
 // - Hologram: Jarvis's HUD a size up from its corner, built layer by layer (the core, then the rings from the inside out),
 //   then swaying with pulses running in along its struts until the roster is read. While it shows, the corner hologram stands down
-//   (hologramLoadersShownAtom). Float's small window keeps Sprout for the loader, and so does a GL failure.
+//   (hologramLoadersShownAtom). Float's small window keeps Sprout for the loader, and so does a GL failure. A worker
+//   draws it where the webview can hand a canvas to one, so it keeps moving while the page is busy loading
+//   (hologramloaderloop.ts); elsewhere the page draws it, as the corner's.
 // With reduced motion either stands still. While Jarvis is hidden (pethide.ts) neither shows, only the line, so a hidden
 // Jarvis makes no WebGL context even at launch.
 
 import { globalStore } from "@/app/store/jotaiStore";
-import { petForm, type HologramPose } from "@/app/view/jarvis/hologrammodel";
+import {
+    HOLOGRAM_COLOUR_TOKENS,
+    LOADING_POSE,
+    type LoaderWorkerReply,
+    type LoaderWorkerRequest,
+} from "@/app/view/jarvis/hologramloaderloop";
+import { petForm } from "@/app/view/jarvis/hologrammodel";
 import { useHologramCanvas } from "@/app/view/jarvis/hologramview";
 import { petCharacter } from "@/app/view/jarvis/petcharacter";
 import { jarvisHiddenAtom } from "@/app/view/jarvis/pethidestore";
@@ -22,7 +30,7 @@ import { hologramLoadersShownAtom, petCharacterAtom, petFormAtom } from "@/app/v
 import { SproutSvg } from "@/app/view/jarvis/sproutsvg";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useChristmasDecor } from "./christmasstore";
 import { floatModeAtom } from "./floatstore";
 import { RUN_FRAME_MS, runFrame } from "./startuprun";
@@ -33,8 +41,6 @@ const PET_PX = PET_GRID * CELL_PX;
 const TRACK_PX = 440;
 // a size up from the corner's largest (132 px), for the same reason
 const HOLOGRAM_PX = 176;
-// the HUD at work, pulses running in along its struts: arcterm is busy, and nothing waits on you yet
-const LOADING_POSE: HologramPose = { sphere: 0, busy: true, activity: 0.6, speaking: false, quiet: false };
 
 function useReducedMotion(): boolean {
     const [reduce, setReduce] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -104,11 +110,80 @@ function useShown(ref: RefObject<HTMLElement | null>): boolean {
     return shown;
 }
 
-function AssemblingHologram({ onFail }: { onFail: () => void }) {
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const reduce = useReducedMotion();
-    const shown = useShown(canvasRef);
-    useHologramCanvas(canvasRef, { sizePx: HOLOGRAM_PX, pose: LOADING_POSE, reduce, onFail, shown, assemble: true });
+// The page is in sight: a worker has no document to ask.
+function usePageVisible(): boolean {
+    const [visible, setVisible] = useState(() => !document.hidden);
+    useEffect(() => {
+        const onChange = () => setVisible(!document.hidden);
+        document.addEventListener("visibilitychange", onChange);
+        return () => document.removeEventListener("visibilitychange", onChange);
+    }, []);
+    return visible;
+}
+
+/** Whether this webview can hand a canvas to a worker that draws WebGL on it. */
+function canDrawInWorker(): boolean {
+    return (
+        typeof Worker !== "undefined" &&
+        typeof OffscreenCanvas !== "undefined" &&
+        typeof HTMLCanvasElement !== "undefined" &&
+        typeof HTMLCanvasElement.prototype.transferControlToOffscreen === "function"
+    );
+}
+
+// The worker and its canvas live as long as the canvas element: a canvas hands its drawing over once, so the worker is
+// started from the ref, not from an effect a re-run would start twice.
+function useLoaderWorker(shown: boolean, reduce: boolean, onFail: () => void) {
+    const worker = useRef<Worker | null>(null);
+    const live = useRef({ shown, reduce, onFail });
+    live.current = { shown, reduce, onFail };
+    const setCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
+        if (canvas == null) {
+            worker.current?.postMessage({ type: "dispose" } satisfies LoaderWorkerRequest);
+            worker.current = null;
+            return;
+        }
+        try {
+            const w = new Worker(new URL("../jarvis/hologramloader.worker.ts", import.meta.url), { type: "module" });
+            w.onmessage = (ev: MessageEvent<LoaderWorkerReply>) => {
+                if (ev.data.type === "fail" && worker.current === w) {
+                    live.current.onFail();
+                }
+            };
+            w.onerror = () => {
+                if (worker.current === w) {
+                    live.current.onFail();
+                }
+            };
+            const offscreen = canvas.transferControlToOffscreen();
+            const rootStyle = getComputedStyle(document.documentElement);
+            const colours: Record<string, string> = {};
+            for (const name of HOLOGRAM_COLOUR_TOKENS) {
+                colours[name] = rootStyle.getPropertyValue(name).trim();
+            }
+            const init: LoaderWorkerRequest = {
+                type: "init",
+                canvas: offscreen,
+                sizePx: HOLOGRAM_PX,
+                dpr: window.devicePixelRatio || 1,
+                colours,
+                shown: live.current.shown,
+                reduce: live.current.reduce,
+            };
+            w.postMessage(init, [offscreen]);
+            worker.current = w;
+        } catch {
+            // no worker, or the canvas could not be handed over: Sprout stands in, as for a GL failure
+            live.current.onFail();
+        }
+    }, []);
+    useEffect(() => {
+        worker.current?.postMessage({ type: "state", shown, reduce } satisfies LoaderWorkerRequest);
+    }, [shown, reduce]);
+    return setCanvas;
+}
+
+function useLoaderShownCount(shown: boolean) {
     // counted only while on screen, so a loader under a hidden surface leaves the corner hologram alone
     useEffect(() => {
         if (!shown) {
@@ -117,6 +192,40 @@ function AssemblingHologram({ onFail }: { onFail: () => void }) {
         globalStore.set(hologramLoadersShownAtom, (n) => n + 1);
         return () => globalStore.set(hologramLoadersShownAtom, (n) => Math.max(0, n - 1));
     }, [shown]);
+}
+
+// Drawn by a worker: it keeps its pace while the page reads the roster and renders the cockpit behind it.
+function WorkerHologram({ onFail }: { onFail: () => void }) {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const reduce = useReducedMotion();
+    const shown = useShown(canvasRef);
+    const pageVisible = usePageVisible();
+    const setWorkerCanvas = useLoaderWorker(shown && pageVisible, reduce, onFail);
+    useLoaderShownCount(shown);
+    const setCanvas = useCallback(
+        (el: HTMLCanvasElement | null) => {
+            canvasRef.current = el;
+            setWorkerCanvas(el);
+        },
+        [setWorkerCanvas]
+    );
+    return (
+        <canvas
+            ref={setCanvas}
+            aria-hidden="true"
+            data-startup-hologram="worker"
+            className="block"
+            style={{ width: HOLOGRAM_PX, height: HOLOGRAM_PX }}
+        />
+    );
+}
+
+function AssemblingHologram({ onFail }: { onFail: () => void }) {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const reduce = useReducedMotion();
+    const shown = useShown(canvasRef);
+    useHologramCanvas(canvasRef, { sizePx: HOLOGRAM_PX, pose: LOADING_POSE, reduce, onFail, shown, assemble: true });
+    useLoaderShownCount(shown);
     return (
         <canvas
             ref={canvasRef}
@@ -134,7 +243,8 @@ function LoaderFigure() {
     const [failed, setFailed] = useState(false);
     useEffect(() => setFailed(false), [form]);
     if (form === "hologram" && !floating && !failed) {
-        return <AssemblingHologram onFail={() => setFailed(true)} />;
+        const Hologram = canDrawInWorker() ? WorkerHologram : AssemblingHologram;
+        return <Hologram onFail={() => setFailed(true)} />;
     }
     return <RunningPet />;
 }

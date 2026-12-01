@@ -500,7 +500,7 @@ function fade(form: Form, weight: number): void {
 
 export class HologramScene {
     private constructor(
-        private canvas: HTMLCanvasElement,
+        private canvas: HTMLCanvasElement | OffscreenCanvas,
         private renderer: WebGLRenderer,
         private composer: EffectComposer,
         private scene: Scene,
@@ -511,13 +511,15 @@ export class HologramScene {
     ) {}
 
     /** null when the GL context cannot be had: the caller shows Sprout instead of a blank corner. `assemble` builds the
-     * HUD layer by layer from the scene's first frame (the startup loader) instead of showing it whole. */
+     * HUD layer by layer from the scene's first frame (the startup loader) instead of showing it whole. `devicePixelRatio`
+     * is the page's, for a caller with no window to read it from (hologramloader.worker.ts, on an OffscreenCanvas). */
     static create(
-        canvas: HTMLCanvasElement,
+        canvas: HTMLCanvasElement | OffscreenCanvas,
         sizePx: number,
         colours: HologramColours,
         onLost: () => void,
-        assemble = false
+        assemble = false,
+        devicePixelRatio: number = globalThis.devicePixelRatio
     ): HologramScene | null {
         let renderer: WebGLRenderer;
         try {
@@ -532,7 +534,7 @@ export class HologramScene {
         } catch {
             return null;
         }
-        const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+        const dpr = Math.min(devicePixelRatio || 1, MAX_DPR);
         renderer.setPixelRatio(dpr);
         renderer.setSize(sizePx, sizePx, false);
         const scene = new Scene();
