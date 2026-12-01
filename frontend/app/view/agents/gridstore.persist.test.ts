@@ -83,3 +83,57 @@ describe("agentGridAtom storage", () => {
         expect(await gridAtStartup(saved)).toEqual({ ids: ["a", "b"], focused: "a" });
     });
 });
+
+// A board is no cell of a grid any more: a split saved with one opens as the board alone, its other cells the board's
+// bubbles. The migration runs when gridstore.ts loads, on the app's one store, so each case imports a fresh graph with its
+// own globalStore and reads through that.
+const BUBBLES_KEY = "board.bubbles";
+
+async function startupWith(stored: string, bubbles?: string) {
+    lsMock.clear();
+    lsMock.store.set(KEY, stored);
+    if (bubbles != null) {
+        lsMock.store.set(BUBBLES_KEY, bubbles);
+    }
+    vi.resetModules();
+    const { globalStore } = await import("@/app/store/jotaiStore");
+    const { projectGridsAtom } = await import("./gridstore");
+    const { boardBubblesAtom } = await import("../boards/boardbubblesstore");
+    return { grids: globalStore.get(projectGridsAtom), bubbles: globalStore.get(boardBubblesAtom) };
+}
+
+describe("a saved split with a board cell", () => {
+    beforeEach(() => lsMock.clear());
+
+    it("opens as its focused tab alone, the other cells the board's bubbles in grid order", async () => {
+        const stored = '{"project":"p","grids":{"p":{"ids":["a","board:p/x","c"],"focused":"c"}}}';
+        const { grids, bubbles } = await startupWith(stored);
+        expect(grids).toEqual({ project: "p", grids: { p: { ids: ["c"], focused: "c" } } });
+        expect(bubbles).toEqual({ "p/x": ["a", "c"] });
+    });
+
+    it("writes both back, so the next launch has nothing left to migrate", async () => {
+        const stored = '{"project":"p","grids":{"p":{"ids":["a","board:p/x"],"focused":"a"}}}';
+        await startupWith(stored);
+        expect(JSON.parse(lsMock.store.get(KEY)!)).toEqual({
+            project: "p",
+            grids: { p: { ids: ["a"], focused: "a" } },
+        });
+        expect(JSON.parse(lsMock.store.get(BUBBLES_KEY)!)).toEqual({ "p/x": ["a"] });
+    });
+
+    it("adds to the bubbles the board already had", async () => {
+        const stored = '{"project":"p","grids":{"p":{"ids":["a","board:p/x"],"focused":"a"}}}';
+        const { bubbles } = await startupWith(stored, '{"p/x":["old"],"p/y":["z"]}');
+        expect(bubbles).toEqual({ "p/x": ["old", "a"], "p/y": ["z"] });
+    });
+
+    it("leaves a grid with no board cell, and the stored bubbles, as they were and writes nothing", async () => {
+        const stored = '{"project":"p","grids":{"p":{"ids":["a","b"],"focused":"b"}}}';
+        const { grids, bubbles } = await startupWith(stored, '{"p/y":["z"]}');
+        expect(grids).toEqual({ project: "p", grids: { p: { ids: ["a", "b"], focused: "b" } } });
+        expect(bubbles).toEqual({ "p/y": ["z"] });
+        expect(lsMock.store.get(KEY)).toBe(stored);
+        expect(lsMock.store.get(BUBBLES_KEY)).toBe('{"p/y":["z"]}');
+    });
+});

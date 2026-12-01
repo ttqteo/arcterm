@@ -17,7 +17,6 @@ import { globalStore } from "@/app/store/global";
 import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { showBoardAlone } from "../agents/agentcenter";
 import { resolveCwd } from "../agents/agentcwdresolve";
 import type { AgentsViewModel } from "../agents/agents";
 import { setAgentView } from "../agents/agentview";
@@ -32,7 +31,7 @@ import { currentSize, restoreFromSprout } from "../agents/floatstore";
 import { selectMemoryProject } from "../agents/memorystore";
 import { setupTabAtom } from "../agents/setupstore";
 import { afterOpen } from "../agents/windowsize";
-import { unhide } from "../boards/boardsplitstore";
+import { openBoard } from "../boards/boardsplitstore";
 import { loadBoardList } from "../boards/boardstore";
 import { agentAlive } from "../boards/boardtalkmodel";
 import { openCouncil, openPair, showLibraryBoard } from "../library/librarystore";
@@ -367,11 +366,11 @@ function selectSessionIdeas(model: AgentsViewModel): OpenResult {
     return OK;
 }
 
-// A board opens where its agent is: alone over the Agent surface's centre while the agent's tab is in the roster (asleep
-// counts), as a click on its tree row shows it, the split kept aside as it was; else, with the agent gone, in Library's
-// Boards tab, which keeps it readable and its canvas editable. Only Open in split, a drop or the Chat card (openBoard) put
-// it in a split. The project's list proves the board exists and names its agent; it is read fresh, since a board drawn a
-// moment ago may not be in a list read earlier.
+// A board opens where its agent is: on the Agent surface's stage while the agent's tab is in the roster (asleep counts),
+// as a click on its tree row opens it (openBoard, with the tie the list names: that chat becomes a bubble of the board);
+// else, with the agent gone, in Library's Boards tab, which keeps it readable and its canvas editable. The project's list
+// proves the board exists and names its agent; it is read fresh, since a board drawn a moment ago may not be in a list read
+// earlier.
 type BoardLanding = { agentId: string } | null;
 
 async function loadBoard(
@@ -393,9 +392,9 @@ async function loadBoard(
 
 function selectBoard(model: AgentsViewModel, target: BoardTarget, landing: BoardLanding): OpenResult {
     if (landing != null) {
-        const ref = { project: target.project, boardId: target.boardId };
-        unhide(ref);
-        showBoardAlone(ref, model);
+        openBoard(model, landing.agentId, target.project, target.boardId);
+        // with no bubble live and nothing in focus openBoard moves nothing, and the stage is on the Agent surface
+        landOn(model.surfaceAtom, "agent");
     } else {
         showLibraryBoard(model, target.project, target.boardId);
     }

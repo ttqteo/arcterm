@@ -287,7 +287,8 @@ export function startBoardApplier(model: BoardApplierModel): () => void {
         // a toast still names something when the list can't be read
         const name = board?.name || `board ${data.boardid}`;
         const tabId = board?.agenttabid;
-        // Open splits the agent's cell, so it is offered only while the agent's tab is there
+        // Open puts the board on the stage with the agent's chat (its tie) as a bubble, so it is offered only while the
+        // agent's tab is there
         const action =
             board != null && tabId != null && agentAlive(tabId, globalStore.get(model.agentsAtom))
                 ? { label: "Open", run: () => openBoard(model, tabId, board.project, board.id) }

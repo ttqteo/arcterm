@@ -35,7 +35,8 @@ vi.mock("@/app/store/wos", async () => {
 });
 vi.mock("../agents/agentcwdresolve", () => ({ resolveCwd: (...a: unknown[]) => resolveCwd(...a) }));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: (...a: unknown[]) => pushToast(...a) }));
-// openBoard drives the cell (focus, chat mode, the grid): the router never calls it, a board it opens shows alone
+// openBoard drives the stage (the tie's bubble, the focus, chat mode): the router calls it with the board's tie, and a spy
+// stands in for what it does
 vi.mock("../boards/boardsplitstore", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../boards/boardsplitstore")>()),
     openBoard: (...a: unknown[]) => openBoardSpy(...a),
@@ -44,7 +45,7 @@ vi.mock("../boards/boardsplitstore", async (importOriginal) => ({
 import { globalStore } from "@/app/store/jotaiStore";
 import { setPlatform } from "@/util/platformutil";
 import { atom } from "jotai";
-import { boardAloneAtom, centerModeAtom, pairSelAtom } from "../agents/agentcenter";
+import { centerModeAtom, pairSelAtom } from "../agents/agentcenter";
 import type { AgentsViewModel, SurfaceKey } from "../agents/agents";
 import type { AgentVM } from "../agents/agentsviewmodel";
 import { attachBrainstorm, detachBrainstorm, getBrainstorm } from "../agents/brainstormstore";
@@ -678,16 +679,13 @@ describe("board landings", () => {
         globalStore.set(libraryTabAtom, "conversations");
     });
 
-    it("shows a board alone over the Agent centre while its agent is in the roster, the split left as it was", async () => {
+    it("opens a board on the Agent surface's stage through openBoard, its agent (the tie) attached, while that agent is in the roster", async () => {
         const model = makeModel(["t1"]);
-        globalStore.set(centerModeAtom, "terminal");
-        globalStore.set(boardAloneAtom, null);
         rpc.BoardListCommand.mockResolvedValue({ boards: [board()] });
         expect(await openAddress(model, "board:arcterm/b1")).toEqual({ ok: true });
         expect(rpc.BoardListCommand).toHaveBeenCalledWith(expect.anything(), { project: "arcterm" });
-        expect(openBoardSpy).not.toHaveBeenCalled();
-        expect(globalStore.get(centerModeAtom)).toBe("board");
-        expect(globalStore.get(boardAloneAtom)).toEqual({ project: "arcterm", boardId: "b1" });
+        expect(openBoardSpy).toHaveBeenCalledOnce();
+        expect(openBoardSpy).toHaveBeenCalledWith(model, "t1", "arcterm", "b1");
         expect(globalStore.get(model.surfaceAtom)).toBe("agent");
         // Library stays as it was
         expect(globalStore.get(libraryBoardSelAtom)).toBeNull();
@@ -705,9 +703,8 @@ describe("board landings", () => {
         } as AgentVM;
         const model = { ...makeModel(), agentsAtom: atom([asleep]) } as unknown as AgentsViewModel;
         rpc.BoardListCommand.mockResolvedValue({ boards: [board()] });
-        globalStore.set(boardAloneAtom, null);
         expect(await openTarget(model, { kind: "board", project: "arcterm", boardId: "b1" })).toEqual({ ok: true });
-        expect(globalStore.get(boardAloneAtom)).toEqual({ project: "arcterm", boardId: "b1" });
+        expect(openBoardSpy).toHaveBeenCalledWith(model, "t1", "arcterm", "b1");
     });
 
     it("opens a board whose agent ended in Library's Boards tab", async () => {

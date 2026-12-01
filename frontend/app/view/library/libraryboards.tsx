@@ -3,25 +3,26 @@
 
 // Library → Boards: every board agents drew, reopened. A list of the app bar's project (every project when none is picked),
 // newest first, a thumbnail on each row, with the open board beside it.
-//   a live agent's board   its row shows the board alone over the Agent surface's centre, through the router
-//                          (openref.ts), as its tree row does; the split stays as it was, and Library too
+//   a live agent's board   its row shows the board on the Agent surface's stage, through the router (openref.ts), as its
+//                          tree row does: alone, its agent a bubble in its corner; Library stays as it was
 //   an ended agent's board its canvas (hand edits still save), the status line under it (boardstatus.tsx), and Open
 //                          conversation, which reads the agent's session.
 //                          Open beside Chat… hands it to a live Claude agent of its project, which takes it over
-//                          (BoardTakeOverCommand), and opens it beside that agent's Chat
-// Open in split, on a row's hover and in the open board's header, puts any board in a cell on the Agent surface: beside
-// its agent while it runs, else beside the agent in focus, where its header's chat picker hands it to a chat to ask.
+//                          (BoardTakeOverCommand), and opens it on the stage with that agent as its bubble
+// Open, on a row's hover and in the open board's header, puts any board on the Agent surface's stage (boardsplitstore.ts
+// openBoard): with its agent as a bubble while it runs, else over the agent in focus, where its header's chat picker hands
+// it to a chat to ask.
 // Delete board, on a row's hover and in the open board's header, moves it to ~/.arc/trash (boarddelete.ts).
-// Only one canvas per board: the split beside Chat drops its own while another surface shows, so this one never doubles up
-// with it. Above the canvas sits the board's strip (the drawings row and the Edit switch, the same as in the split), and
-// an empty board says so. The model is libraryboardsmodel.ts; the board's own parts are boards/.
+// Only one canvas per board: the stage drops its own while another surface shows, so this one never doubles up with it.
+// Above the canvas sits the board's strip (the drawings row and the Edit switch, the same as on the stage), and an empty
+// board says so. The model is libraryboardsmodel.ts; the board's own parts are boards/.
 
 import { layerFade } from "@/app/element/motiontokens";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronDown, Columns2, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronDown, PenTool, RefreshCw, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentsViewModel } from "../agents/agents";
@@ -42,8 +43,6 @@ import {
     boardsScope,
     boardsSelectionIn,
     noTakeoverText,
-    splitAnchor,
-    splitTitle,
     takeoverAgents,
     type BoardRow,
 } from "./libraryboardsmodel";
@@ -125,53 +124,44 @@ function Thumb({ row }: { row: BoardRow }) {
 
 // --- the list
 
-// Open in split: the board as a cell beside an agent on the Agent surface (libraryboardsmodel.ts splitAnchor), a row of its
-// own in the Agent tree while it stays open. A row's copy is an icon on hover or focus; the open board's is a word in its
-// header. Disabled with no agent to sit beside.
-function OpenInSplitButton({
-    model,
-    row,
-    variant,
-}: {
-    model: AgentsViewModel;
-    row: BoardRow;
-    variant: "icon" | "text";
-}) {
+// Open: the board on the Agent surface's stage (openBoard), its agent (the tie) a bubble while it runs, and a row of its own
+// in the Agent tree while it stays open. A row's copy is an icon on hover or focus; the open board's is a word in its
+// header. Disabled with no live agent to hold the stage.
+function OpenButton({ model, row, variant }: { model: AgentsViewModel; row: BoardRow; variant: "icon" | "text" }) {
     const roster = useAtomValue(model.agentsAtom);
-    const focusId = useAtomValue(model.focusIdAtom);
-    const anchor = splitAnchor(row, focusId, roster);
-    const title = splitTitle(row, anchor);
-    const open = () => {
-        if (anchor != null) {
-            openBoard(model, anchor, row.project, row.id);
-        }
-    };
+    const canOpen = roster.some((a) => a.blockId != null);
+    const title = !canOpen
+        ? "Start an agent first: the board opens on the Agent surface"
+        : row.alive
+          ? "Open on the Agent surface, with its agent as a bubble"
+          : "Open on the Agent surface (pick a chat in the board's header to ask)";
+    const open = () => openBoard(model, row.agentTabId !== "" ? row.agentTabId : undefined, row.project, row.id);
     if (variant === "icon") {
         return (
             <button
                 type="button"
-                data-library-board-split={row.id}
+                data-library-board-stage={row.id}
                 onClick={open}
-                disabled={anchor == null}
+                disabled={!canOpen}
                 title={title}
-                aria-label={`Open ${row.name} in split`}
+                aria-label={`Open ${row.name}`}
                 className="flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-[7px] border border-edge-strong bg-surface-raised text-muted hover:border-ink-faint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50 disabled:hover:border-edge-strong disabled:hover:text-muted"
             >
-                <Columns2 size={13} aria-hidden />
+                <PenTool size={13} aria-hidden />
             </button>
         );
     }
     return (
         <button
             type="button"
-            data-library-board-open-split
+            data-library-board-open-stage
             onClick={open}
-            disabled={anchor == null}
+            disabled={!canOpen}
             title={title}
             className="flex flex-none cursor-pointer items-center gap-1 text-[12px] text-accent hover:text-accenthover disabled:cursor-default disabled:text-muted"
         >
-            <Columns2 size={12} strokeWidth={2} aria-hidden />
-            Open in split
+            <PenTool size={12} strokeWidth={2} aria-hidden />
+            Open
         </button>
     );
 }
@@ -249,7 +239,7 @@ function BoardListRow({
                 </span>
             </button>
             <div className="absolute right-3 top-2.5 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                <OpenInSplitButton model={model} row={row} variant="icon" />
+                <OpenButton model={model} row={row} variant="icon" />
                 <DeleteBoardButton model={model} row={row} />
             </div>
         </div>
@@ -292,7 +282,7 @@ function BoardDetail({ model, row }: { model: AgentsViewModel; row: BoardRow }) 
                 </span>
                 <div className="flex-1" />
                 <BoardHistory boardId={row.id} talk={talk} />
-                <OpenInSplitButton model={model} row={row} variant="text" />
+                <OpenButton model={model} row={row} variant="text" />
                 {sessionId ? (
                     <button
                         type="button"
@@ -366,7 +356,7 @@ function BoardDetail({ model, row }: { model: AgentsViewModel; row: BoardRow }) 
                                         boardid: row.id,
                                         tabid: tabId,
                                     });
-                                    // beside the Chat of the agent just picked, as the button says
+                                    // on the stage with the agent just picked as its bubble, as the button says
                                     openBoard(model, tabId, row.project, row.id);
                                 })
                             }

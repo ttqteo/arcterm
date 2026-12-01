@@ -73,26 +73,15 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boardKey, openBoardsAtom } from "../boards/boardentries";
-import {
-    boardMaxAtom,
-    boardOpenAtom,
-    closeBoard,
-    hiddenBoardsAtom,
-    openBoard,
-    removeBoardFromList,
-    setBoardMax,
-    unhide,
-} from "../boards/boardsplitstore";
+import { stageShownAtom } from "../boards/boardbubblesstore";
+import { openBoardsAtom } from "../boards/boardentries";
+import { boardOpenAtom, closeBoard, hiddenBoardsAtom, openBoard, removeBoardFromList } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import {
-    boardAloneAtom,
     centerModeAtom,
     heldSelAtom,
-    leaveCenter,
     overviewProjectAtom,
-    showBoardAlone,
     showCouncil,
     showCouncilSetupWithAgents,
     showProjectOverview,
@@ -119,10 +108,8 @@ import {
     projectTree,
     terminalRowState,
     terminalShows,
-    treeBoardCellId,
     treeBoards,
     treeNavIds,
-    type BoardSplitCell,
     type CouncilRowSeat,
     type CouncilRowVM,
     type ProjectTreeRow,
@@ -3062,8 +3049,6 @@ function SplitRow({
     tools: ToolStatus[];
 }) {
     const rows = Math.max(...row.cells.map((c) => c.place.row + c.place.rowSpan - 1));
-    // the agent a board cell's click focuses when this split is off screen, which brings the split up
-    const firstAgent = row.cells.find((c) => !isBoardSplitCell(c))?.id ?? null;
     return (
         <div
             data-split-row={row.project}
@@ -3074,15 +3059,14 @@ function SplitRow({
             )}
             style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: `repeat(${rows}, auto)` }}
         >
-            {row.cells.map((c) => (
-                <div key={c.id} style={placementStyle(c.place)} className="min-w-0 bg-surface">
-                    {isBoardSplitCell(c) ? (
-                        <BoardSplitCellView model={model} cell={c} splitShown={row.shown} agentId={firstAgent} />
-                    ) : (
+            {/* a board is no cell of a split any more (the grid holds tabs only), so a cell here is always a tab's */}
+            {row.cells.map((c) =>
+                isBoardSplitCell(c) ? null : (
+                    <div key={c.id} style={placementStyle(c.place)} className="min-w-0 bg-surface">
                         <SplitCell model={model} cell={c} navDigit={digits.get(c.id)} tools={tools} />
-                    )}
-                </div>
-            ))}
+                    </div>
+                )
+            )}
         </div>
     );
 }
@@ -3653,86 +3637,37 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
     );
 }
 
-// What a board's row and its split cell do. A click shows the board alone over the centre, as a click on an agent shows
-// it alone; one whose cell is in the split on screen shows that split. Its menu: Open in split (a cell right of the agent
-// in focus), Remove from split while a split holds it, Close board while it is open. It drags onto the grid from either
-// place: an edge places it, the centre of a Claude agent's cell has it read that chat (griddropoverlay.tsx).
-function useBoardActions(model: AgentsViewModel, b: TreeBoard, cellShown: boolean) {
+// What a board's row does. A click opens the board on the stage (openBoard): it shows alone, the chat it reads (its tie,
+// from the loaded board list) among its bubbles. Its menu: Open, Close board while it is open, Remove from list. A board
+// is no cell of a split and no drag source: an agent is dragged onto it, never the other way.
+function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const ref = { project: b.boardProject, boardId: b.boardId };
     const key = `${b.boardProject}/${b.boardId}`;
     const isOpen = useAtomValue(boardOpenAtom(key));
-    const center = useAtomValue(centerModeAtom);
-    const alone = useAtomValue(boardAloneAtom);
-    const shownAlone = center === "board" && alone?.project === ref.project && alone.boardId === ref.boardId;
-    const cellId = treeBoardCellId(b);
-    const show = () => {
-        if (cellShown) {
-            showTerminal();
-            return;
-        }
-        unhide(ref);
-        showBoardAlone(ref);
-    };
-    const openInSplit = () => {
-        const beside = globalStore.get(model.focusIdAtom);
-        if (beside != null) {
-            openBoard(model, beside, ref.project, ref.boardId);
-        }
-    };
+    const onStage = useAtomValue(stageShownAtom(model)) === key;
+    const show = () => openBoard(model, b.chatId !== "" ? b.chatId : undefined, ref.project, ref.boardId);
     const onContextMenu = (e: React.MouseEvent) => {
         const items: ContextMenuItem[] = [{ label: "Open", icon: <PenTool size={15} />, click: show }];
-        if (isInSplit(model, cellId)) {
-            items.push(...splitCellMenuItems(model, cellId));
-        } else {
-            items.push({ label: "Open in split", icon: <Columns2 size={15} />, click: openInSplit });
-        }
         items.push({ type: "separator" });
-        if (isOpen || shownAlone) {
-            items.push({
-                label: "Close board",
-                icon: <X size={15} />,
-                click: () => {
-                    if (shownAlone) {
-                        leaveCenter();
-                    }
-                    closeBoard(model, ref);
-                },
-            });
+        if (isOpen) {
+            items.push({ label: "Close board", icon: <X size={15} />, click: () => closeBoard(model, ref) });
         }
         // the row goes too, until the board is drawn on again; the board itself stays, in Library → Boards
         items.push({
             label: "Remove from list",
             icon: <EyeOff size={15} />,
-            click: () => {
-                if (shownAlone) {
-                    leaveCenter();
-                }
-                removeBoardFromList(model, ref, b.activets);
-            },
+            click: () => removeBoardFromList(model, ref, b.activets),
         });
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
-    const drag: React.HTMLAttributes<HTMLDivElement> = {
-        draggable: true,
-        onDragStart: (e) => beginAgentDrag(e, cellId),
-        onDragEnd: endAgentDrag,
-    };
-    return { show, onContextMenu, drag, selected: cellShown || shownAlone };
+    return { show, onContextMenu, selected: onStage };
 }
 
 // A board, a peer of the folder's agents (agentsidebarmodel.ts's "board" row): the board's name and the chat it reads.
-// A click opens it as a cell of the split; it reads as open while that cell is on screen. No focus target: j/k and
-// Ctrl+Tab step over it. An open board drags onto the grid.
-function BoardRow({
-    model,
-    row,
-    cellShown,
-}: {
-    model: AgentsViewModel;
-    row: Extract<ProjectTreeRow, { kind: "board" }>;
-    cellShown: boolean; // the board's cell is a cell of the grid on screen
-}) {
-    const { show, onContextMenu, drag, selected: open } = useBoardActions(model, row, cellShown);
+// A click opens it on the stage; it reads as open while it is the board in front. No focus target: j/k and Ctrl+Tab step
+// over it.
+function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<ProjectTreeRow, { kind: "board" }> }) {
+    const { show, onContextMenu, selected: open } = useBoardActions(model, row);
     return (
         <div
             data-tree-board={row.boardId}
@@ -3742,7 +3677,6 @@ function BoardRow({
             title={row.chat !== "" ? `${row.name} · reads ${row.chat}` : row.name}
             onClick={show}
             onContextMenu={onContextMenu}
-            {...drag}
             className={cn(
                 "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
                 open ? "bg-surface-selected" : "hover:bg-surface-hover"
@@ -3760,70 +3694,6 @@ function BoardRow({
             <span data-tree-board-chat className="min-w-0 flex-1 truncate text-[11px] text-muted">
                 {row.chat !== "" ? `· ${row.chat}` : ""}
             </span>
-        </div>
-    );
-}
-
-// A board's cell in a split row: the board mark and its name. A click brings the split up when it is off screen (by
-// focusing one of its agents); on screen, it expands the board over the grid, or collapses it again, as the board's
-// own Expand does. The x takes it out of the split, as an agent's does.
-function BoardSplitCellView({
-    model,
-    cell,
-    splitShown,
-    agentId,
-}: {
-    model: AgentsViewModel;
-    cell: BoardSplitCell;
-    splitShown: boolean;
-    agentId: string | null;
-}) {
-    const { show, onContextMenu, drag } = useBoardActions(model, cell.board, true);
-    const ref = { project: cell.board.boardProject, boardId: cell.board.boardId };
-    const max = useAtomValue(boardMaxAtom(boardKey(ref)));
-    const center = useAtomValue(centerModeAtom);
-    const onScreen = splitShown && center === "terminal";
-    const click = () => {
-        if (onScreen) {
-            setBoardMax(ref, !max);
-        } else if (!splitShown && agentId != null) {
-            selectAgentRow(model, agentId);
-        } else {
-            show();
-        }
-    };
-    return (
-        <div
-            data-split-cell={cell.id}
-            data-split-board={cell.board.boardId}
-            data-split-board-max={onScreen && max ? "" : undefined}
-            title={
-                (cell.board.chat !== "" ? `${cell.board.name} · reads ${cell.board.chat}` : cell.board.name) +
-                (onScreen ? (max ? " · click to collapse" : " · click to expand") : "")
-            }
-            onClick={click}
-            onContextMenu={onContextMenu}
-            {...drag}
-            className={cn(
-                "group/cell flex h-full min-w-0 cursor-pointer items-center gap-[6px] px-[8px] py-[6px] transition-colors duration-[140ms]",
-                onScreen && max ? "bg-surface-selected" : "hover:bg-surface-hover"
-            )}
-        >
-            <PenTool size={12} aria-hidden className="flex-none text-muted" />
-            <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">{cell.board.name}</span>
-            <button
-                type="button"
-                data-split-cell-remove={cell.id}
-                title="Remove from split"
-                aria-label="Remove from split"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    removeFromSplit(model, cell.id);
-                }}
-                className="hidden h-[16px] w-[16px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted hover:bg-surface-hover hover:text-primary group-hover/cell:flex"
-            >
-                <X size={11} aria-hidden />
-            </button>
         </div>
     );
 }
@@ -4059,23 +3929,16 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const terminals = useAtomValue(model.terminalsAtom);
     const dockedId = useAtomValue(dockedTerminalAtom);
     // every project's split as the surface reconciles it: each is one row in its folder (projectTree)
-    // the open boards, read here so the tree redraws when one opens or closes (its cell is a cell of a split)
+    const splits = treeSplits(projectGrids, { focusId, agents, terminals, dockedId, seeded });
+    // the boards the tree lists: the open ones (read here so the tree redraws when one opens or closes), and each live
+    // chat's latest (treeBoards)
     const openBoards = useAtomValue(openBoardsAtom);
-    const splits = treeSplits(projectGrids, { focusId, agents, terminals, dockedId, seeded, openBoards });
-    // the boards the tree lists: the open ones, and each live chat's latest (treeBoards)
     const boardList = useBoardList("");
-    // a board shown alone stays listed while it shows, open or not
-    const alone = useAtomValue(boardAloneAtom);
     const hiddenBoards = useAtomValue(hiddenBoardsAtom);
-    const aloneKey = center === "board" && alone != null ? `${alone.project}/${alone.boardId}` : null;
-    const boards = useMemo(() => {
-        const listed = new Set(openBoards.keys());
-        if (aloneKey != null) {
-            listed.add(aloneKey);
-        }
-        return treeBoards(boardList, listed, agents, hiddenBoards);
-    }, [boardList, openBoards, agents, aloneKey, hiddenBoards]);
-    const shownCells = new Set(splits.project != null ? (splits.grids[splits.project]?.ids ?? []) : []);
+    const boards = useMemo(
+        () => treeBoards(boardList, new Set(openBoards.keys()), agents, hiddenBoards),
+        [boardList, openBoards, agents, hiddenBoards]
+    );
     // project name -> root path, as activenav.ts builds it: the folders a terminal's branch chip is read against
     const registered = useAtomValue(projectsAtom);
     const roots = useMemo(() => {
@@ -4465,11 +4328,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                 case "board":
                                     return plain(
                                         `board-${r.boardProject}/${r.boardId}`,
-                                        <BoardRow
-                                            model={model}
-                                            row={r}
-                                            cellShown={shownCells.has(treeBoardCellId(r))}
-                                        />
+                                        <BoardRow model={model} row={r} />
                                     );
                                 case "split":
                                     return plain(
