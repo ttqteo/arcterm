@@ -20,7 +20,7 @@ describe("refreshSubagents", () => {
         expect(PARENT_TAIL_LINES).toBe(2000);
         expect(RpcApi.GetAgentTranscriptCommand).toHaveBeenCalledWith(
             {},
-            { path: "/t/parent.jsonl", maxlines: PARENT_TAIL_LINES, tasksdir: true }
+            { path: "/t/parent.jsonl", maxlines: PARENT_TAIL_LINES, tasksdir: true, brief: true }
         );
     });
 
