@@ -104,7 +104,15 @@ func TestEvidenceCommitNotOnDefaultBranch(t *testing.T) {
 		t.Fatalf("DefaultBranch = %q, want main", got)
 	}
 
-	m := evidenceTestMemory(t, repo, "Landed in "+onMain+"; the attempt in "+onSide+" never merged.\n")
+	blob, err := runGit(repo, "rev-parse", "main:a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := evidenceTestMemory(t, repo, "Landed in "+onMain+"; the attempt in "+onSide+" never merged; not a commit: "+blob+".\n")
+	if n := evidenceTestCount(m, "Names a commit"); n != 1 {
+		t.Fatalf("%d commit warnings, want only the side commit (a blob hash is no commit): %+v", n, m.Evidence)
+	}
 	if !evidenceTestFind(m, "warn", "Names a commit that isn't on main: ", onSide) {
 		t.Fatalf("side-branch commit not flagged: %+v", m.Evidence)
 	}

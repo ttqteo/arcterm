@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -62,6 +61,9 @@ func GatherEvidence(inv *Inventory, projectPath, defaultBranch string, transcrip
 		dead[d] = true
 	}
 	now := evidenceNow()
+	if err := repo.resolveCommits(inv); err != nil {
+		return err
+	}
 	for i := range inv.Memories {
 		m := &inv.Memories[i]
 		evidenceIndex(m, dead)
@@ -122,6 +124,9 @@ type evidenceRepo struct {
 	deleted []string // every path a commit on HEAD deleted
 	branch  string   // the default branch; "" when it doesn't resolve
 	lines   map[string]int
+	// candidate word -> full hash, for the words that name a commit; filled once per check
+	commitOf map[string]string
+	onBranch map[string]bool // every commit reachable from branch; built on the first commit that needs it
 }
 
 func evidenceLoadRepo(projectPath, defaultBranch string) (*evidenceRepo, error) {
@@ -276,30 +281,94 @@ func (r *evidenceRepo) references(m *Memory) error {
 	return nil
 }
 
-func (r *evidenceRepo) commits(m *Memory) error {
-	if r.branch == "" {
-		return nil
-	}
+// evidenceCommitWords returns the distinct words of a body that could be a commit hash.
+func evidenceCommitWords(body string) []string {
 	seen := map[string]bool{}
-	for _, h := range evidenceCommitRe.FindAllString(m.Body, -1) {
+	var out []string
+	for _, h := range evidenceCommitRe.FindAllString(body, -1) {
 		// a word of hex letters only, or a plain number, is too likely not to be a hash
 		if seen[h] || !strings.ContainsAny(h, "0123456789") || !strings.ContainsAny(h, "abcdef") {
 			continue
 		}
 		seen[h] = true
-		full, err := runGit(r.top, "rev-parse", "--verify", "--quiet", h+"^{commit}")
+		out = append(out, h)
+	}
+	return out
+}
+
+// resolveCommits looks every candidate word of every memory up in one git process, so a check costs a
+// fixed number of launches however many hashes the memories name. a word that isn't a commit this repo
+// has (missing, ambiguous, or peeling to no commit) is left out of commitOf.
+func (r *evidenceRepo) resolveCommits(inv *Inventory) error {
+	r.commitOf = map[string]string{}
+	if r.branch == "" {
+		return nil
+	}
+	var words []string
+	seen := map[string]bool{}
+	for i := range inv.Memories {
+		for _, h := range evidenceCommitWords(inv.Memories[i].Body) {
+			if !seen[h] {
+				seen[h] = true
+				words = append(words, h)
+			}
+		}
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	var in strings.Builder
+	for _, h := range words {
+		in.WriteString(h)
+		in.WriteString("^{commit}\n")
+	}
+	out, err := runGitStdin(r.top, in.String(), "cat-file", "--batch-check")
+	if err != nil {
+		return fmt.Errorf("resolving commits named by memories: %w", err)
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) != len(words) {
+		return fmt.Errorf("resolving commits named by memories: git answered %d lines for %d words", len(lines), len(words))
+	}
+	for i, line := range lines {
+		// "<full> commit <size>" for a commit; "<input> missing" or "<input> ambiguous" otherwise
+		if f := strings.Fields(line); len(f) == 3 && f[1] == "commit" {
+			r.commitOf[words[i]] = f[0]
+		}
+	}
+	return nil
+}
+
+func (r *evidenceRepo) isOnBranch(full string) (bool, error) {
+	if r.onBranch == nil {
+		out, err := runGit(r.top, "rev-list", r.branch)
 		if err != nil {
+			return false, fmt.Errorf("listing commits on %s: %w", r.branch, err)
+		}
+		r.onBranch = map[string]bool{}
+		for _, h := range evidenceSplitLines(out) {
+			r.onBranch[h] = true
+		}
+	}
+	return r.onBranch[full], nil
+}
+
+func (r *evidenceRepo) commits(m *Memory) error {
+	if r.branch == "" {
+		return nil
+	}
+	for _, h := range evidenceCommitWords(m.Body) {
+		full, ok := r.commitOf[h]
+		if !ok {
 			continue // not a commit this repo has
 		}
-		_, err = runGit(r.top, "merge-base", "--is-ancestor", full, r.branch)
-		if err == nil {
-			continue
-		}
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		on, err := r.isOnBranch(full)
+		if err != nil {
 			return fmt.Errorf("checking commit %s named by memory %s: %w", h, m.Name, err)
 		}
-		evidenceAdd(m, evidenceToneWarn, fmt.Sprintf("Names a commit that isn't on %s: ", r.branch), h)
+		if !on {
+			evidenceAdd(m, evidenceToneWarn, fmt.Sprintf("Names a commit that isn't on %s: ", r.branch), h)
+		}
 	}
 	return nil
 }
