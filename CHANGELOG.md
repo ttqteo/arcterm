@@ -73,6 +73,11 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A passage you Reply to in Chat sits in the chat box as one line, where you put it: its first words and how many lines
+  it has, the whole passage on hover. Quote, ask, quote, ask keeps each question next to its passage; ← or a double-click
+  opens it to edit, and the agent still gets the passage as before.
+- The right-click menu on text selected in Chat is narrower: Reply and Copy show their keys (`q`, `c`), which work with
+  the menu open.
 - A folded "N asleep" row shows how many finished turns its sleepers have that you have not read, added up, so an
   answer from a sleeping agent is not hidden by the fold.
 - A project whose agents are all asleep is one row in the Agent tree: no "N asleep" row under it, the project row

@@ -25,7 +25,8 @@
 // beside it, a gap before the command, as Claude Code's own box does (chateditormodel.ts `bangSkip`); every text and offset
 // the editor takes or gives is mapped across it, and Backspace at the command's start takes the `!` away, leaving bash mode.
 // Markdown is not drawn while it is typed (a ``` block, a `code` span, a `>` quote show as their characters); the bubble
-// draws it once the message is sent. A paste of several lines that reads as code or a log goes in fenced
+// draws it once the message is sent. A quote in a text set from outside (a Reply's) folds into a quote pill where it stands
+// (chateditorquotepill.tsx); one typed by hand stays its `>` lines. A paste of several lines that reads as code or a log goes in fenced
 // (chatmarks.ts codePaste); one undo takes the fence away and leaves the raw paste.
 
 import { isMacOS } from "@/util/platformutil";
@@ -100,6 +101,7 @@ import {
     type EditorPlace,
 } from "./chateditornodes";
 import { $createFileMentionNode, $isFileMentionNode, FileMentionNode } from "./chateditorpill";
+import { $createQuoteNode, $isQuoteNode, $unfoldQuote, QuoteNode } from "./chateditorquotepill";
 import { $createRefMentionNode, $isRefMentionNode, RefMentionNode } from "./chateditorrefpill";
 import { UrlLinksPlugin } from "./chateditorurls";
 import { codePaste } from "./chatmarks";
@@ -193,9 +195,11 @@ interface Doc {
 
 const END: EditorPlace = { line: Number.MAX_SAFE_INTEGER, index: Number.MAX_SAFE_INTEGER, offset: 0 };
 
-/** a file pill, a reference badge or a command badge: the things the caret steps over whole */
-function $isPillNode(node: LexicalNode | null | undefined): node is FileMentionNode | RefMentionNode | CommandNode {
-    return $isFileMentionNode(node) || $isRefMentionNode(node) || $isCommandNode(node);
+/** a file pill, a reference badge, a command badge or a quote pill: the things the caret steps over whole */
+function $isPillNode(
+    node: LexicalNode | null | undefined
+): node is FileMentionNode | RefMentionNode | CommandNode | QuoteNode {
+    return $isFileMentionNode(node) || $isRefMentionNode(node) || $isCommandNode(node) || $isQuoteNode(node);
 }
 
 function segmentOfNode(node: LexicalNode): Segment {
@@ -207,6 +211,9 @@ function segmentOfNode(node: LexicalNode): Segment {
     }
     if ($isCommandNode(node)) {
         return { kind: "cmd", name: node.getName() };
+    }
+    if ($isQuoteNode(node)) {
+        return { kind: "quote", text: node.getText() };
     }
     return { kind: "text", text: $isLineBreakNode(node) ? "\n" : node.getTextContent() };
 }
@@ -231,6 +238,18 @@ function $gapAroundPills(node: TextNode): void {
     node.setTextContent(`${front ? " " : ""}${text}${back ? " " : ""}`);
     if (front) {
         points.forEach((p, i) => p.set(key, offsets[i] + 1, "text"));
+    }
+}
+
+/** A quote is lines of its own: text typed right against a quote pill would join its first or last `>` line (`x> a`, or a
+ *  question read as part of the passage), so a line break goes between them. The text and the caret in it stay as they
+ *  were, and the quote pill is then no neighbour for the gap rule. */
+function $breakAroundQuotes(node: TextNode): void {
+    if ($isQuoteNode(node.getPreviousSibling())) {
+        node.insertBefore($createLineBreakNode());
+    }
+    if ($isQuoteNode(node.getNextSibling())) {
+        node.insertAfter($createLineBreakNode());
     }
 }
 
@@ -274,7 +293,9 @@ function $atomsInTypedText(node: TextNode, isCommand?: (name: string) => boolean
                         ? $createRefMentionNode(run.seg.ref, run.seg.id, run.seg.raw)
                         : run.seg.kind === "cmd"
                           ? $createCommandNode(run.seg.name)
-                          : $createFileMentionNode(run.seg.path)
+                          : run.seg.kind === "quote"
+                            ? $createQuoteNode(run.seg.text)
+                            : $createFileMentionNode(run.seg.path)
                 )
             );
         } else {
@@ -311,6 +332,7 @@ function $atomsInTypedText(node: TextNode, isCommand?: (name: string) => boolean
  *  no `@` mention), so only the gap rule applies there, and it has no pill to be against. The new nodes' text neighbours are
  *  dirty (`splitText` marks them), so the transform looks at them again and the gap rule covers them too. */
 function $settleTypedText(node: TextNode, bash: boolean, isCommand?: (name: string) => boolean): void {
+    $breakAroundQuotes(node);
     $gapAroundPills(node);
     if (!bash && node.isAttached()) {
         $atomsInTypedText(node, isCommand);
@@ -452,6 +474,8 @@ function $rebuild(segments: Segment[], caret: number | null): void {
             paragraph.append($createRefMentionNode(seg.ref, seg.id, seg.raw));
         } else if (seg.kind === "cmd") {
             paragraph.append($createCommandNode(seg.name));
+        } else if (seg.kind === "quote") {
+            paragraph.append($createQuoteNode(seg.text));
         } else if (isBreak(seg)) {
             paragraph.append($createLineBreakNode());
         } else {
@@ -577,6 +601,11 @@ function $openPill(e: KeyboardEvent): boolean {
     const start = placeOffset(doc.lines, { line: place.line, index: found, offset: 0 });
     const end = placeOffset(doc.lines, { line: place.line, index: found, offset: 1 });
     const pill = doc.nodes[place.line][found];
+    // a quote unfolds into its `> ` lines, and stays text: typed text never folds into a quote again
+    if ($isQuoteNode(pill)) {
+        $unfoldQuote(pill, backward);
+        return true;
+    }
     pill.replace($createTextNode(pill.getTextContent()));
     const caret = openedCaret(start, end, backward);
     $selectOffsets($readDoc(), caret, caret);
@@ -953,7 +982,11 @@ const Bridge = forwardRef<EditorLike, BridgeProps>(function Bridge({ props, said
         editor.update(
             () =>
                 $rebuild(
-                    segmentsOf(shown, at ?? undefined, { pills: !bash, command: props.current.isCommand }),
+                    segmentsOf(shown, at ?? undefined, {
+                        pills: !bash,
+                        command: props.current.isCommand,
+                        quotes: true,
+                    }),
                     at ?? (focused ? shown.length : null)
                 ),
             {
@@ -1100,12 +1133,15 @@ export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatE
     // read once, when the editor is made; later values reach it through the Bridge
     const [initialConfig] = useState(() => ({
         namespace: "arc-chat-editor",
-        nodes: [FileMentionNode, RefMentionNode, CommandNode],
+        nodes: [FileMentionNode, RefMentionNode, CommandNode, QuoteNode],
         editable: !p.readOnly,
         onError: (error: Error) => console.error("chat editor:", error),
         // the draft the box mounts with (a restored one, with its pills; a bash command has none)
         editorState: () =>
-            $rebuild(segmentsOf(shown, undefined, { pills: p.bash !== true, command: p.isCommand }), null),
+            $rebuild(
+                segmentsOf(shown, undefined, { pills: p.bash !== true, command: p.isCommand, quotes: true }),
+                null
+            ),
     }));
     return (
         <LexicalComposer initialConfig={initialConfig}>

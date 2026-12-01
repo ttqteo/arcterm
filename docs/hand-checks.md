@@ -24,6 +24,16 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **A Reply's quote is one pill in Chat's box** (`chateditorquotepill.tsx`, `quotespans.ts`): select a long
+  passage in Chat, press `q`, type a question, Reply to a second passage, type again. Each quote shows as one line (quote
+  mark, first words, "N lines") above its question; hover shows the passage; ← or a double-click opens it into `>` lines;
+  Backspace beside it selects it, the next one deletes it; typing right before a quote at the box's start puts the text
+  on its own line. The sent bubble still shows blockquotes. Branch `feat/quote-pill`.
+- [ ] (arcterm) **The selection's right-click menu is compact, `q`/`c` work in it** (`chatquotemenu.tsx`,
+  `contextmenu.tsx` `compact`, `accelKeyItem`): right-click selected text in Chat. Rows are shorter, Reply and Copy show
+  `q` and `c`, no grey sublabels but Save for later's initiative; pressing `q` with the menu open quotes and closes it.
+  Branch `feat/quote-pill`.
+
 - [ ] (arcterm) **A folder's "N asleep" group folds with a project folder's motion** (`agenttree.tsx` AsleepGroupRow,
   `foldmotion.ts` rowFolds / foldedKeys). Written in an Arc run, which runs no CDP: the `asleep-group` scenario checks
   the end states, nobody watched it move. With two sleeping agents in a folder: a click on the "2 asleep" row at the
