@@ -26,7 +26,7 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 - [ ] (arcterm) **Detached commands show under the agent that ran them**
   (`frontend/app/view/agents/agenttree.tsx` `BackgroundTaskRows`, `detachedstore.ts`, `backgroundtaskpeek.tsx`). The
-  `detached-tree` scenario was written but not run (an Arc run's agent runs no CDP), and no motion was watched. From an
+  `detached-tree` scenario passed in the run's Final (end states); no motion was watched. From an
   agent's terminal run `wsh detach node -e "setTimeout(()=>{},20000)"`: within 15 s a row appears under that agent,
   after its background tasks, reading the command over `detached · running · <1m`; the agent's own state does not
   change, and it still shows while the agent sleeps. Click the row: a peek opens beside it on the log, a second click
