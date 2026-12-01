@@ -2356,7 +2356,7 @@ describe("the asleep group (gatherSleepers)", () => {
         const s = asleep("s");
         const body: ProjectTreeRow[] = [{ kind: "parent", agent: s, project: "waveterm" }];
         expect(gatherSleepers(body, new Set(["s"]), "waveterm", false)).toEqual([
-            { kind: "asleep", project: "waveterm", count: 1, open: false },
+            { kind: "asleep", project: "waveterm", count: 1, ids: ["s"], open: false },
         ]);
         expect(gatherSleepers(body, new Set(), "waveterm", false)).toBe(body);
     });

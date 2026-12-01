@@ -12,6 +12,7 @@ import {
     sameCounts,
     seenAtSight,
     unreadLabel,
+    unreadTotal,
     viewingIds,
 } from "./unreadagents";
 
@@ -218,5 +219,17 @@ describe("parseUnread", () => {
         expect(parseUnread(null)).toEqual(new Map());
         expect(parseUnread([1])).toEqual(new Map());
         expect(parseUnread("a")).toEqual(new Map());
+    });
+});
+
+describe("unreadTotal", () => {
+    it("adds up the unread turns of the agents named, an agent with none counting nothing", () => {
+        const unread = new Map([
+            ["a", 3],
+            ["b", 1],
+            ["c", 5],
+        ]);
+        expect(unreadTotal(unread, ["a", "b", "z"])).toBe(4);
+        expect(unreadTotal(unread, [])).toBe(0);
     });
 });

@@ -618,3 +618,8 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   Let it fall asleep (or Sleep it): it stays there, dimmed, not in the folded "N asleep" row. Unpin: it goes back to its
   place, and into the group if asleep. Close it and resume its session from History: still pinned. Alt+digits follow the
   new order. A run's lead offers no Pin.
+- [ ] (arcterm) **A folded "N asleep" row adds up its sleepers' unread turns**
+  (`frontend/app/view/agents/agenttree.tsx` `AsleepGroupRow`, `unreadagents.ts` `unreadTotal`). Unit tests only. With a
+  sleeper holding unread turns (its row shows e.g. 3), fold the group: the row shows the same blue count before its
+  chevron; with two such sleepers, their sum. Open the group: the row's count goes and each sleeper shows its own. Read
+  the sleeper's Chat: the count drops to 0 and the badge goes.
