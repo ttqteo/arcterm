@@ -24,6 +24,21 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **Chat scrolls past your prompts without a hitch** (`pinnedpromptbar.tsx`, a74387093). Measured before
+  the change only (the dev app was stopped for low memory): a smooth-paced scroll had 23% of frames over 20 ms. In a
+  Chat with several prompts, wheel up and down through them: the pinned band pops in and is shoved out by the next
+  prompt with no stutter; a code block's sticky head still sits under the band; the band's prompt list (the counter)
+  opens, is placed under the card, follows a scroll while open and closes with its fade.
+- [ ] (arcterm) **Focus read steps a block per notch of a mouse wheel** (`chatfocusread.ts` wheelNotch, a74387093): with
+  Focus read on, spin a mouse wheel a few notches: the lit block moves one block per notch (it moved one block for the
+  whole spin before); a trackpad swipe still steps once, and at the last block a notch scrolls on to the chat box.
+- [ ] (arcterm) **The hologram slows off Jarvis** (`hologramview.tsx` hologramPace, ef96dc8fe): with the hologram form,
+  on any surface but Jarvis and no agent working, it holds still; with an agent working it moves at a slow pace; on
+  Jarvis, or with its peek open, it moves as before; a question still morphs it to the sphere smoothly anywhere.
+- [ ] (arcterm) **Library's All activity draws its events as you scroll** (`conversationhistory.tsx` MergedFeed,
+  3da570552): Library → Conversations → All activity shows the newest events, and scrolling to the end keeps adding
+  older ones until the count in its header is reached.
+
 - [ ] (arcterm) **A folder's "N asleep" group folds with a project folder's motion** (`agenttree.tsx` AsleepGroupRow,
   `foldmotion.ts` rowFolds / foldedKeys). Written in an Arc run, which runs no CDP: the `asleep-group` scenario checks
   the end states, nobody watched it move. With two sleeping agents in a folder: a click on the "2 asleep" row at the
