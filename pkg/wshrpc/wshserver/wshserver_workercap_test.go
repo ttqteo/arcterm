@@ -40,6 +40,32 @@ func TestWorkerCapacityMapsTheReading(t *testing.T) {
 	}
 }
 
+func stubMachineCPU(t *testing.T, v float64, ok bool) {
+	t.Helper()
+	prev := machineCPU
+	machineCPU = func() (float64, bool) { return v, ok }
+	t.Cleanup(func() { machineCPU = prev })
+}
+
+func TestWorkerCapacityCarriesTheMachineCPU(t *testing.T) {
+	stubVirtualMemory(t, &mem.VirtualMemoryStat{Total: 8 << 30, Available: 3 << 30}, nil)
+	stubMachineCPU(t, 42.5, true)
+	rtn, err := (&WshServer{}).GetWorkerCapacityCommand(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rtn.CpuPct == nil || *rtn.CpuPct != 42.5 {
+		t.Fatalf("CpuPct = %v, want the last CPU reading 42.5", rtn.CpuPct)
+	}
+	stubMachineCPU(t, 0, false)
+	if rtn, err = (&WshServer{}).GetWorkerCapacityCommand(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rtn.CpuPct != nil {
+		t.Fatalf("CpuPct = %v, want none before the first CPU reading", *rtn.CpuPct)
+	}
+}
+
 func TestWorkerCapacityReportsAMemoryReadError(t *testing.T) {
 	stubVirtualMemory(t, nil, errors.New("host_statistics failed"))
 	if _, err := (&WshServer{}).GetWorkerCapacityCommand(context.Background()); err == nil {

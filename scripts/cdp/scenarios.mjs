@@ -43514,6 +43514,9 @@ const CAPACITY_FULL_CHIP = "1 GB free";
 // no room left and free RAM under the chip's 512 MB low mark (LOW_RAM_BYTES), the one state the chip warns in
 const CAPACITY_LOW = { ...CAPACITY_FULL, availablebytes: 0.4 * 2 ** 30 };
 const CAPACITY_LOW_CHIP = "0.4 GB free";
+// the machine's CPU past the 90% mark (HOT_CPU_PCT): the chip's text runs its spans together, the "·" between them
+const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
+const CAPACITY_HOT_CPU_CHIP = "1 GB free·95% CPU";
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
 // Answers getworkercapacity with `reading` from the page, through RpcApi's mock client (installAhMock's pattern),
@@ -43581,8 +43584,8 @@ const workerCapacity = {
             if (!chip) await settle(250);
         }
         rec(
-            "2. the app bar chip shows the free RAM",
-            !!chip && /^\d+(\.\d)? GB free$/.test(chip.text.trim()),
+            "2. the app bar chip shows the free RAM, then the machine's CPU once wavesrv has read it",
+            !!chip && /^\d+(\.\d)? GB free(·\d+% CPU)?$/.test(chip.text.trim()),
             chip ? chip.text : "no chip after 10s"
         );
         rec(
@@ -43621,6 +43624,26 @@ const workerCapacity = {
             "5. under 512 MB free the chip turns amber with a TriangleAlert",
             mockedLow === "installed" && !!low && low.text === CAPACITY_LOW_CHIP && low.amber && low.triangle,
             `mock=${mockedLow} ${JSON.stringify(low)}`
+        );
+
+        // the machine's CPU after the RAM, amber from 90% while the RAM half stays muted
+        await removeCapacityMock(h);
+        const mockedHot = await installCapacityMock(h, CAPACITY_HOT_CPU);
+        const hot = await readChip(CAPACITY_HOT_CPU_CHIP);
+        const hotCpu = await h.ev(
+            `(() => { const c = document.querySelector("[data-machine-cpu]"); return c ? { amber: c.classList.contains("text-warning"), title: document.querySelector("[data-worker-capacity]").title } : null; })()`
+        );
+        await h.shot("cdp-shots/worker-capacity-hot-cpu.png");
+        rec(
+            "6. at 95% CPU the chip reads '1 GB free · 95% CPU', the CPU amber, the RAM muted, the tooltip naming it",
+            mockedHot === "installed" &&
+                !!hot &&
+                hot.text === CAPACITY_HOT_CPU_CHIP &&
+                !hot.amber &&
+                !!hotCpu &&
+                hotCpu.amber &&
+                hotCpu.title.includes("CPU 95% (the whole machine)"),
+            `mock=${mockedHot} ${JSON.stringify(hot)} ${JSON.stringify(hotCpu)}`
         );
         return steps;
     },
@@ -47073,28 +47096,27 @@ const agentChat = {
             await AC.setRoster(h, acRoster(ctx, workingA));
             const lastFold = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-work]") ?? [])].pop()?.querySelector("[data-fold]")`;
             const stretchUp = await polishWaitFor(h, `${lastFold}?.getAttribute("data-fold-state") === "running"`, 15000);
-            // States.dc.html / Calm.dc.html: the running stretch stays one folded line (spinner, the call's words, its time
-            // counting) and does not open on its own
+            // the running stretch opens on its own (spinner, the call's words, its time counting over its rows), so the
+            // person sees the agent at work
             const timeUp26 = await polishWaitFor(h, `/^· \\d+s$/.test(${lastFold}?.querySelector("[data-fold-time]")?.textContent.trim() ?? "")`, 5000);
             await polishNap(600);
             const folded26 = await h.ev(`(() => {
                 const f = ${lastFold};
                 return {
                     expanded: f?.getAttribute("aria-expanded") ?? null,
-                    rows: f?.parentElement?.querySelectorAll("[data-chat-step]").length ?? null,
+                    rows: f?.closest("[data-chat-work]")?.querySelectorAll("[data-chat-step]").length ?? null,
                     time: f?.querySelector("[data-fold-time]")?.textContent.trim() ?? null,
                     sentence: f?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? null,
                 };
             })()`);
             await h.ev(`${lastFold}?.scrollIntoView({ block: "center" })`);
             await polishNap(200);
-            await h.shot("cdp-shots/agent-chat-26-running-folded.png");
+            await h.shot("cdp-shots/agent-chat-26-running-open.png");
             rec(
-                "26a. a running stretch stays folded on its one line reading Reading client.ts, its time counting (· Ns), with no row shown until it is clicked",
-                stretchUp && timeUp26 && folded26.expanded === "false" && folded26.rows === 0 && folded26.sentence === "Reading client.ts",
+                "26a. a running stretch opens on its own: its line reads Reading client.ts, its time counting (· Ns), with its row shown under it and no click",
+                stretchUp && timeUp26 && folded26.expanded === "true" && folded26.rows >= 1 && folded26.sentence === "Reading client.ts",
                 { stretchUp, timeUp26, folded26 }
             );
-            await h.ev(`${lastFold}?.click()`);
             const runningUp = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector("[data-tool-running]")`, 5000);
             const running26 = await h.ev(`(() => {
                 const row = ${acLayer(A)}?.querySelector("[data-tool-running]");
@@ -50643,6 +50665,51 @@ const chatQuote = {
                     caret3b?.inBox === true,
                 { sel3b, up3b, hint3b, gone3b, text3b, caret3b }
             );
+
+            // 3c. a copy button sits beside the ↩ with a c hint: the c key, and a press on it, copy the selection (its
+            // label reads Copied only once the clipboard took the text), and the selection, both buttons and the box stay
+            const copyBtn = `document.querySelector("[data-chat-quote-copy]")`;
+            const copyLabel = () => h.ev(`${copyBtn}?.getAttribute("aria-label")`);
+            await h.ev(`document.activeElement?.blur()`);
+            const sel3c = await select(you(1), CQ_QUESTIONS[1]);
+            const up3c = await polishWaitFor(h, `!!${copyBtn} && !!${small}`, 3000);
+            const place3c = await h.ev(`(() => {
+                const a = ${small}?.getBoundingClientRect();
+                const b = ${copyBtn}?.getBoundingClientRect();
+                return a && b
+                    ? { hint: ${copyBtn}.textContent.trim().toLowerCase(), sameRow: Math.abs(a.top - b.top) < 1, beside: b.left >= a.right && b.left - a.right < 6, w: Math.round(b.width), inView: b.right <= window.innerWidth }
+                    : null;
+            })()`);
+            if (up3c) {
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", text: "c", windowsVirtualKeyCode: 67 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67 });
+            }
+            const copied3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
+            await polishNap(150);
+            await h.shot("cdp-shots/chat-quote-3c-copied.png");
+            const kept3c = await h.ev(`({ sel: window.getSelection().toString(), reply: !!${small} })`);
+            const back3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copy"`, 3000);
+            const pressed3c = back3c && (await pressButton(copyBtn));
+            const again3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
+            const text3c = await boxText();
+            rec(
+                "3c. a copy button with a c hint sits beside the ↩: c, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
+                sel3c &&
+                    up3c &&
+                    place3c?.hint === "c" &&
+                    place3c?.sameRow === true &&
+                    place3c?.beside === true &&
+                    place3c?.inView === true &&
+                    copied3c &&
+                    kept3c?.sel === CQ_QUESTIONS[1] &&
+                    kept3c?.reply === true &&
+                    back3c &&
+                    pressed3c &&
+                    again3c &&
+                    text3c === text3b,
+                { sel3c, up3c, place3c, copied3c, kept3c, back3c, pressed3c, again3c, text3c, label: await copyLabel() }
+            );
+            await h.ev(`window.getSelection().removeAllRanges()`);
 
             // 4. a reply of two paragraphs keeps one bare `>` between them
             const sel4 = await select(prose(0), null);

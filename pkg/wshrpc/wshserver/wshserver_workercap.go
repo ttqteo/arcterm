@@ -9,6 +9,7 @@ import (
 
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
+	"github.com/wavetermdev/waveterm/pkg/machinestats"
 	"github.com/wavetermdev/waveterm/pkg/workercap"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -16,6 +17,9 @@ import (
 // virtualMemory is the OS memory reading (host_statistics on darwin, cheap at the chip's 5 s poll). A var so
 // tests can script it.
 var virtualMemory = mem.VirtualMemoryWithContext
+
+// machineCPU is the machine's last CPU reading (StartMachineWatch keeps it current). A var so tests can script it.
+var machineCPU = machinestats.CPU
 
 // workerBlockRunning is the tracker's test for retiring a worker into its recent peaks: its block still has a
 // running shell.
@@ -32,7 +36,12 @@ func (ws *WshServer) GetWorkerCapacityCommand(ctx context.Context) (*wshrpc.Comm
 		return nil, fmt.Errorf("reading system memory: %w", err)
 	}
 	c := workercap.Read(vm.Total, vm.Available, workerBlockRunning)
+	var cpu *float64
+	if v, ok := machineCPU(); ok {
+		cpu = &v
+	}
 	return &wshrpc.CommandGetWorkerCapacityRtnData{
+		CpuPct:         cpu,
 		TotalBytes:     c.Total,
 		AvailableBytes: c.Available,
 		PerWorkerBytes: c.PerWorker,

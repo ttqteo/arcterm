@@ -550,11 +550,9 @@ export default function (kit) {
                 );
                 await setRoster(WORKING);
                 const up = await polishWaitFor(h, `${lastFold(A)}?.getAttribute("data-fold-state") === "running"`, WAIT_MS);
-                // a running stretch stays folded on its one line until it is clicked (spec 2026-11-17-chat-calm-turn-design.md
-                // section 2): no step line shows until then, and a click opens it
+                // the stretch still growing opens on its own, so the person sees the agent at work, with no click
                 await polishNap(400);
-                const foldedFirst = await h.ev(`({ expanded: ${lastFold(A)}?.getAttribute("aria-expanded") ?? null, steps: ${layerOf(A)}?.querySelectorAll("[data-chat-tools] [data-chat-step]").length ?? 0 })`);
-                await h.ev(`${lastFold(A)}?.click()`);
+                const openFirst = await h.ev(`({ expanded: ${lastFold(A)}?.getAttribute("aria-expanded") ?? null })`);
                 const lines = await polishWaitFor(h, `${layerOf(A)}?.querySelectorAll("[data-chat-tools] [data-chat-step]").length >= 5`, SHORT_MS);
                 await h.ev(`(() => { const r = ${layerOf(A)}?.querySelector("[data-chat-step-running]"); r?.scrollIntoView({ block: "center" }); return true; })()`);
                 await polishNap(400);
@@ -573,9 +571,9 @@ export default function (kit) {
                 })()`);
                 await shot(h, "6-steps-running");
                 rec(
-                    `${name}: the running stretch is folded with no step line until clicked; opened, [data-chat-step] lines sit inside [data-chat-tools], exactly one [data-chat-step-running] also carries data-tool-running, and the [data-chat-work] [data-fold] header says what the call in flight is doing: Reading retry.ts, counting up`,
-                    up && foldedFirst.expanded !== "true" && foldedFirst.steps === 0 && lines && got.steps >= 5 && got.running === 1 && got.runningHasToolRunning && got.foldState === "running" && got.sentence === "Reading retry.ts" && /· \d+s$/.test(got.fold),
-                    { foldedFirst, ...got }
+                    `${name}: the running stretch is open with no click; its [data-chat-step] lines sit inside [data-chat-tools], exactly one [data-chat-step-running] also carries data-tool-running, and the [data-chat-work] [data-fold] header says what the call in flight is doing: Reading retry.ts, counting up`,
+                    up && openFirst.expanded === "true" && lines && got.steps >= 5 && got.running === 1 && got.runningHasToolRunning && got.foldState === "running" && got.sentence === "Reading retry.ts" && /· \d+s$/.test(got.fold),
+                    { openFirst, ...got }
                 );
             });
 
@@ -674,11 +672,8 @@ export default function (kit) {
             // 8. the tools finish and the reply lands: the stretch folds into its sentence
             await run("8. steps folded", async (name) => {
                 const u = (sec) => ts(ctx, sec * 1000);
-                // steps 6 to 7b opened the running stretch; folded again first, as a person who never opened it has it
-                if ((await h.ev(`${lastFold(A)}?.getAttribute("aria-expanded") ?? null`)) === "true") {
-                    await h.ev(`${lastFold(A)}?.click()`);
-                    await polishWaitFor(h, `${lastFold(A)}?.getAttribute("aria-expanded") === "false"`, SHORT_MS);
-                }
+                // the stretch is open only because it was growing (steps 6 to 7b pressed rows inside it, never its line):
+                // once the reply lands it folds on its own
                 append(ctx, AC.toolResult("toolu_cr_inflight", "export const delay = 100;", u(0)), AC.assistantText(REPLY, u(1)));
                 await setRoster({});
                 // the fold flips with the roster, before the transcript re-read draws the reply row: wait for both, then for the arrival spring (0.35 s) to finish
