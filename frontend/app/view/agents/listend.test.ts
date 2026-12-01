@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { nearListEnd } from "./listend";
+import { DRAW_STEP, drawMore, nearListEnd } from "./listend";
+
+describe("drawMore", () => {
+    it("draws one step more", () => {
+        expect(drawMore(DRAW_STEP, 500)).toBe(2 * DRAW_STEP);
+    });
+    it("stops at the list's length", () => {
+        expect(drawMore(DRAW_STEP, DRAW_STEP + 5)).toBe(DRAW_STEP + 5);
+        expect(drawMore(10, 3)).toBe(3);
+    });
+});
 
 describe("nearListEnd", () => {
     it("is true for a list with no scrollbar", () => {
