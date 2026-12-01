@@ -268,8 +268,20 @@ function useBodyStyle(): { scroll: CSSProperties; empty: CSSProperties | undefin
         : { scroll: { maxHeight: PEEK_DEFAULT_BODY_PX }, empty: undefined };
 }
 
-function OutputBody({ path, running }: { path: string | undefined; running: boolean }) {
-    const lines = useTaskOutput(path, running);
+// `saved` stands in where the log reads no lines (a detached command's tail, kept when it stopped, for a log the temp
+// cleanup removed); it keeps one array for the same text, so a fresh reading of it does not re-pin the scroll
+function useSavedLines(saved: string[] | undefined): string[] | undefined {
+    const kept = useRef(saved);
+    if (!(kept.current === saved || (kept.current != null && saved != null && sameLines(kept.current, saved)))) {
+        kept.current = saved;
+    }
+    return kept.current;
+}
+
+function OutputBody({ path, running, saved }: { path: string | undefined; running: boolean; saved?: string[] }) {
+    const read = useTaskOutput(path, running);
+    const fallback = useSavedLines(saved);
+    const lines = read != null && read.length === 0 && fallback != null && fallback.length > 0 ? fallback : read;
     const { scrollRef, onScroll, atBottom, jumpToBottom } = useStickToBottom(lines ?? NO_LINES);
     const bodyStyle = useBodyStyle();
     return (
@@ -488,6 +500,7 @@ export function BackgroundTaskPeek({
     anchor,
     placement = "right-start",
     gap = PEEK_GAP_PX,
+    detached,
 }: {
     model: AgentsViewModel;
     agentId: string;
@@ -497,11 +510,16 @@ export function BackgroundTaskPeek({
     placement?: Placement;
     /** the space between the anchor and the peek */
     gap?: number;
+    /** `task` is a detached command's (treedetached.ts detachedPeekTask), not one of the agent's: the row re-hands the
+     *  task whenever the launch changes, so it is not looked up in the agent's list; there is no Stop (the process is
+     *  not the agent's); and `tail`, the log's last lines saved when it stopped, shows where the log reads none */
+    detached?: { tail?: string[] };
 }) {
     const now = useAtomValue(model.nowAtom);
     // the task a row hands over is a snapshot: the list holds how it is now (stopped, ended, new events), and an ended
     // task stays in it, so a peek on a task that ends keeps working and says how it ended
-    const current = useAtomValue(backgroundTasksByIdAtom)[agentId]?.find((t) => t.toolUseId === task.toolUseId) ?? task;
+    const listed = useAtomValue(backgroundTasksByIdAtom);
+    const current = detached != null ? task : (listed[agentId]?.find((t) => t.toolUseId === task.toolUseId) ?? task);
     const agent = useAtomValue(model.agentsAtom).find((a) => a.id === agentId);
     const blockId = agent?.blockId;
     const monitor = backgroundTaskKind(current) === "monitor";
@@ -509,7 +527,8 @@ export function BackgroundTaskPeek({
     const Mark = monitor ? Radio : Terminal;
     // as the details rail does: the kill finds the task among the agent block's processes, which is Windows only, and
     // only while the session is live (an agent gone from the roster has ended)
-    const stoppable = isWindows() && bgTaskStoppable(current, bgSessionLive(blockId, agent == null));
+    const stoppable =
+        detached == null && isWindows() && bgTaskStoppable(current, bgSessionLive(blockId, agent == null));
 
     const { refs, floatingStyles, context } = useFloating({
         open: true,
@@ -598,12 +617,13 @@ export function BackgroundTaskPeek({
                 style={{ ...floatingStyles, width: peekSize.width }}
                 {...getFloatingProps()}
                 role="dialog"
-                aria-label={`${monitor ? "Monitor" : "Background shell"} ${current.label}`}
+                aria-label={`${monitor ? "Monitor" : detached != null ? "Detached command" : "Background shell"} ${current.label}`}
                 tabIndex={-1}
                 data-owns-keys
                 data-testid="background-task-peek"
                 data-task-kind={monitor ? "monitor" : "shell"}
                 data-task-state={state}
+                data-peek-detached={detached != null ? "" : undefined}
                 onKeyDown={onKeyDown}
                 className="z-[60] overflow-hidden rounded-[9px] border border-edge-strong frost shadow-popover-lg focus:outline-none"
             >
@@ -655,6 +675,7 @@ export function BackgroundTaskPeek({
                                 key={current.toolUseId}
                                 path={current.outputFile}
                                 running={current.status === "running"}
+                                saved={detached?.tail}
                             />
                             <OutputFooter path={current.outputFile} running={current.status === "running"} />
                         </>

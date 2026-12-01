@@ -32,6 +32,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
+
 ### Changed
 
 - The hologram on the "Setting up arcterm" screen keeps moving while arcterm loads. It used to freeze and jump, because it was drawn by the same thread that was busy loading your agents.

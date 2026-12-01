@@ -24,6 +24,18 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **Detached commands show under the agent that ran them**
+  (`frontend/app/view/agents/agenttree.tsx` `BackgroundTaskRows`, `detachedstore.ts`, `backgroundtaskpeek.tsx`). The
+  `detached-tree` scenario was written but not run (an Arc run's agent runs no CDP), and no motion was watched. From an
+  agent's terminal run `wsh detach node -e "setTimeout(()=>{},20000)"`: within 15 s a row appears under that agent,
+  after its background tasks, reading the command over `detached · running · <1m`; the agent's own state does not
+  change, and it still shows while the agent sleeps. Click the row: a peek opens beside it on the log, a second click
+  closes it. When the process exits, the next poll turns the row to `detached · stopped · hh:mm:ss` with the log's last
+  line on a third line and an X at its right edge on hover; the row grows by one line, so watch that the rows below
+  slide (they ride their `layout="position"` wrapper) and nothing jumps. X removes the row at once, closes its peek if
+  open, and it stays gone after the next poll and after a restart. Run `wsh detach` from a plain terminal: its row
+  hangs under that terminal's row. Tab to a stopped row: Enter opens the peek, Tab again reaches X, and Enter on it
+  dismisses (focus then falls to the page: the row it was on is gone).
 - [ ] (arcterm) **A brainstorm whose run is paused reads "paused", not "building"**
   (`frontend/app/view/agents/brainstormrunmodel.ts` `runStepView`). Pause a run a brainstorm handed off to (SIEM-portal's
   `e00c1b39` is one): the brainstorm's tree line says `paused 0/7 · run e00c1b39`, and its Run step says "The run is
