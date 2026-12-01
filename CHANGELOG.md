@@ -34,6 +34,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- arcterm opens faster when many runs have ended. A day after a run is done or cancelled, the next launch parks the sessions it left open: they stay stored with their conversations, but the Agent tree no longer loads them (on one machine 1,517 of 1,679 sessions were such leftovers, and the window stood still for about 12 seconds of each launch). `wsh agents unpark --run <id>` or `--all` brings them back.
 - Focus board on a board split now folds the chat into a bubble in the board's corner and gives the board the whole
   grid; click the bubble to chat in a window over the board, Dock to put the split back. The 3 | 7 layout is still in
   the snap layouts.

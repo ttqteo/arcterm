@@ -51,6 +51,7 @@ type AgentCommands interface {
 	AgentsSleepAfterRunCommand(ctx context.Context, data CommandAgentsSleepAfterRunData) error                                            // sleep a brainstorm's agent 15s after it records the run its Approve started
 	AgentsWakeCommand(ctx context.Context, data CommandAgentsWakeData) error                                                              // relaunch a sleeping agent with --resume; with Message, deliver it once the agent reports in
 	AgentsSetViewingCommand(ctx context.Context, data CommandAgentsSetViewingData) error                                                  // the frontend's agents on screen, which the sleep loop never sleeps
+	AgentsUnparkCommand(ctx context.Context, data CommandAgentsUnparkData) (*CommandAgentsUnparkRtnData, error)                           // put the parked sessions of ended runs back on the roster, or count them
 	StopProcessCommand(ctx context.Context, data CommandStopProcessData) error                                                            // end one of an agent's descendant processes and its subtree (the tray's Free up)
 	GetConsumersCommand(ctx context.Context) (*CommandGetConsumersRtnData, error)                                                         // every live agent's RAM and last-10-minutes tokens, and arcterm's own processes' RAM
 }
@@ -722,6 +723,18 @@ type CommandAgentsWakeData struct {
 	Tab     string `json:"tab"`
 	Message string `json:"message,omitempty"`
 	Fresh   bool   `json:"fresh,omitempty"` // Start fresh: relaunch without --resume (the resume failed)
+}
+
+// CommandAgentsUnparkData names what to bring back: one run's sessions (RunOid), or every parked one (All). With
+// neither, nothing moves and the answer is the count.
+type CommandAgentsUnparkData struct {
+	RunOid string `json:"runoid,omitempty"`
+	All    bool   `json:"all,omitempty"`
+}
+
+type CommandAgentsUnparkRtnData struct {
+	Unparked int `json:"unparked"` // tabs that came back
+	Parked   int `json:"parked"`   // tabs still parked after it
 }
 
 type CommandAgentsSetViewingData struct {
