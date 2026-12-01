@@ -31,6 +31,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   viewer), make an error toast: it draws above the scrim, a click on it leaves the dialog open, and with Jarvis's pet
   peek open the toast now sits over the peek too.
 
+- [ ] (arcterm) **A folded folder counts its sessions marked for later** (`agentsidebarmodel.ts` projectTree `later`,
+  `agenttree.tsx` `FoldedLater`). Unit tests only: the `asleep-group` scenario's new steps 1b, 2 and 5 check it but were
+  not run (no dev app up, 4 GB RAM free). Mark an agent for later, fold its folder: the folder row shows a small amber
+  ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. In a folder whose agents all sleep
+  (e.g. SIEM-parser) the folder row shows it beside the moon; a marked sleeper inside a folded "N asleep" row puts it
+  on that row, before the unread count. It appears and leaves with the fold, at once, as the folder's other counts do.
 - [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
   "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when

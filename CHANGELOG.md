@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A folded folder in the Agent tree, and a folded "N asleep" row, show how many sessions in it you marked for later,
+  with the same amber ribbon, so folding no longer hides a mark.
 - Sleeping agents fold away: each folder of the Agent tree gathers its sleepers into one "N asleep" row at its foot,
   folded at first and remembered per project. An agent joins it 15 minutes after it falls asleep, so the one you just
   put to sleep stays in sight. Click a sleeper inside to open its Chat as before; one still asking you or whose wake
