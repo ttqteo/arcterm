@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure view-model logic for the New launcher, the one dialog that starts an agent, a terminal, a run or a tool
-// (docs/superpowers/specs/2026-10-08-new-launcher-design.md, docs/superpowers/specs/2026-10-13-terminals-and-tools-design.md):
-// the Start rows and their digits, the words the dialog shows for a pick, the project filter, and what a key does where
-// focus is. No React, no Wave runtime imports.
+// (docs/superpowers/specs/2026-10-08-new-launcher-design.md, docs/superpowers/specs/2026-10-13-terminals-and-tools-design.md,
+// docs/superpowers/specs/2026-12-01-new-agent-slim-design.md): the Start rows and their Alt digits, the words the dialog
+// shows for a pick, the project chips and their filter, and what a key does where focus is. No React, no Wave runtime
+// imports.
 
 import { councilProjectKey, type CouncilView } from "./councilmodel";
 import { isRuntimeOffered, runtimeLaunchLabel, type Runtime } from "./launch";
@@ -163,6 +164,40 @@ export function footerLine(input: FooterInput): FooterLine {
         tail: "",
         blocked: false,
     };
+}
+
+// The Project chips show the nine projects a digit picks, last used first: more would wrap past three rows. The rest are
+// a search away (the "+N more" chip, or /).
+export const CHIP_PROJECTS = 9;
+
+// The chips on show and how many the search holds besides. A filter shows every match. With none, the nine last used,
+// plus the picked project when it is older than those (a search picked it, or the Agent surface's focus did), so the
+// pick is always on screen; that chip has no digit.
+export function projectChips<T extends { name: string }>(
+    visible: T[],
+    picked: string,
+    filter: string
+): { shown: T[]; more: number } {
+    if (filter.trim() !== "") {
+        return { shown: visible, more: 0 };
+    }
+    const shown = visible.slice(0, CHIP_PROJECTS);
+    const older = visible.slice(CHIP_PROJECTS).find((p) => p.name === picked);
+    if (older != null) {
+        shown.push(older);
+    }
+    return { shown, more: visible.length - shown.length };
+}
+
+// How many awake agents each project holds, for the count on its chip: one project name per agent.
+export function liveCounts(projects: readonly string[]): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const name of projects) {
+        if (name !== "") {
+            counts.set(name, (counts.get(name) ?? 0) + 1);
+        }
+    }
+    return counts;
 }
 
 export function filterProjects<T extends { name: string }>(rows: T[], query: string): T[] {
@@ -343,10 +378,11 @@ export function draftShown(draft: LauncherDraft): boolean {
     );
 }
 
-// "resume" is the Session column: it takes its own digits and arrows (launcherresumelist), so only Enter and a letter
-// are the dialog's. "tools" is the Tool column (launchertoolfields), picked by letters. "task" is the pick's Task or Goal box at
-// the top, where the dialog opens; any other textarea is "textarea".
-export type FocusZone = "start" | "project" | "tools" | "resume" | "task" | "textarea" | "input" | "other";
+// "project" is the project chips. "resume" is the resume step's session list: it takes its own digits and arrows
+// (launcherresumelist), so only Enter and a letter are the dialog's. "tools" is the Tool list (launchertoolfields),
+// picked by letters. "task" is the pick's Task or Goal box at the top, where the dialog opens; any other textarea is
+// "textarea".
+export type FocusZone = "project" | "tools" | "resume" | "task" | "textarea" | "input" | "other";
 
 // What an Escape can close before the dialog, innermost first.
 export type LauncherInner = "flags" | "branches" | "account" | "filter";
@@ -354,12 +390,12 @@ export type LauncherInner = "flags" | "branches" | "account" | "filter";
 export interface LauncherKeyCtx {
     zone: FocusZone;
     startCount: number;
-    // the visible project rows, Home not counted: Home is 0, so a project added never moves its digit
+    // the project chips a digit picks, Home not counted: Home is 0, so a project added never moves its digit
     projectCount: number;
     // Home is offered and matches the filter
     homeShown: boolean;
-    // the list the third column holds, which → from Project steps into; null when it holds none (a run, a terminal,
-    // an agent in Home)
+    // the pick's own list: an agent's sessions (the resume step's), or the Tool list under the projects, which ↓ from
+    // them steps into; null when there is none (a run, a terminal, an agent in Home)
     third: "resume" | "tools" | null;
     // the tools in the Tool list; 0 while no Tool is picked
     toolCount: number;
@@ -375,6 +411,8 @@ export interface LauncherKeyCtx {
     stepShown?: boolean;
     // the Project column's search box is open: Escape closes it, with its filter, before it closes the dialog
     projectSearchOpen?: boolean;
+    // the agent has past sessions here: Alt+R opens the resume step on the latest
+    resumeOffered?: boolean;
     // the pick has a Task box (an agent that takes one) or a Goal box (a run started from a goal)
     textField: boolean;
 }
@@ -393,6 +431,8 @@ export interface LauncherKeyIn {
     paste?: boolean;
     // Alt (Option) alone of the three, with ←
     altLeft?: boolean;
+    // Alt (Option) alone of the three, with R (read from the key's code: Option+R types "®" on a Mac)
+    altR?: boolean;
 }
 
 export type LauncherKeyAction =
@@ -401,13 +441,13 @@ export type LauncherKeyAction =
     | { kind: "pick-project"; index: number }
     | { kind: "pick-home" }
     | { kind: "pick-tool"; index: number }
-    | { kind: "move"; column: "start" | "project" | "tools"; delta: 1 | -1 }
-    | { kind: "column"; to: "start" | "project" | "third" }
+    | { kind: "move"; column: "project" | "tools"; delta: 1 | -1 }
+    | { kind: "column"; to: "project" | "third" }
     | { kind: "filter"; next: string }
     | { kind: "search-project" }
     | { kind: "write" }
     | { kind: "launch" }
-    | { kind: "resume-secondary" }
+    | { kind: "resume-step" }
     | { kind: "back" }
     | { kind: "dismiss-inner"; what: LauncherInner }
     | { kind: "close" };
@@ -449,31 +489,38 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
     if (k.altLeft) {
         return ctx.stepShown ? { kind: "back" } : NONE;
     }
-    // The Task (or Goal) box is where the dialog opens: Enter launches and Shift+Enter is its newline, as in a chat box,
-    // and Alt+1–9 picks a Start row without leaving it. The project and the session are a Tab away, in their columns.
-    if (zone === "task") {
-        if (k.altDigit != null) {
-            const index = k.altDigit - 1;
-            return index >= 0 && index < ctx.startCount ? { kind: "pick-start", index } : NONE;
+    // Alt+R opens the resume step on the latest session, from anywhere but a field that types its own Alt letters
+    if (k.altR) {
+        return ctx.resumeOffered && !ctx.stepShown && zone !== "textarea" && zone !== "input"
+            ? { kind: "resume-step" }
+            : NONE;
+    }
+    // Alt+1–9 picks a Start row: the agent chips under the Task box, then the footer's Quick run, Orchestrate, Tool and
+    // Council. Not from a one-line field or a textarea, where Option+digit types a character on a Mac.
+    if (k.altDigit != null) {
+        if (zone === "textarea" || zone === "input") {
+            return NONE;
         }
+        const index = k.altDigit - 1;
+        return index >= 0 && index < ctx.startCount ? { kind: "pick-start", index } : NONE;
+    }
+    // The Task (or Goal) box is where the dialog opens: Enter launches and Shift+Enter is its newline, as in a chat box.
+    // The project is a Tab away, in its chips.
+    if (zone === "task") {
         return k.key === "Enter" && !k.shift && !k.mod ? { kind: "launch" } : NONE;
     }
     if (k.mod) {
         return NONE;
     }
     if (k.key === "Enter") {
-        if (zone !== "start" && zone !== "project" && zone !== "tools" && zone !== "resume" && zone !== "input") {
+        if (zone !== "project" && zone !== "tools" && zone !== "resume" && zone !== "input") {
             return NONE;
         }
-        // reading a session back costs nothing; resuming it starts the agent and reloads its whole context. The
-        // columns' Transcript button names Shift+Enter, so it holds wherever Enter launches; the resume step reads the
-        // session beside the list and has no second button, so there Shift+Enter does nothing rather than resume.
-        if (k.shift && ctx.resumePicked) {
-            return ctx.stepShown ? NONE : { kind: "resume-secondary" };
-        }
-        return { kind: "launch" };
+        // resuming a session starts the agent and reloads its whole context; the resume step reads the session beside
+        // the list already, so a Shift+Enter there does nothing rather than resume
+        return k.shift && ctx.resumePicked ? NONE : { kind: "launch" };
     }
-    // the Tool list is lettered, not numbered: a letter picks the nth tool and ↑↓ walk it; ← steps back to Project
+    // the Tool list is lettered, not numbered: a letter picks the nth tool and ↑↓ walk it; ← steps back to the projects
     if (zone === "tools") {
         if (k.key === "ArrowLeft") {
             return { kind: "column", to: "project" };
@@ -489,57 +536,42 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
     if (zone === "resume") {
         return ctx.textField && startsTask(k.key) ? WRITE : NONE;
     }
-    if (zone !== "start" && zone !== "project") {
+    if (zone !== "project") {
         return NONE;
     }
     if (k.key === "0") {
-        return zone === "project" && ctx.homeShown ? { kind: "pick-home" } : NONE;
+        return ctx.homeShown ? { kind: "pick-home" } : NONE;
     }
     if (/^[1-9]$/.test(k.key)) {
         const index = Number(k.key) - 1;
-        if (zone === "start") {
-            return index < ctx.startCount ? { kind: "pick-start", index } : NONE;
-        }
         return index < ctx.projectCount ? { kind: "pick-project", index } : NONE;
     }
-    if (k.key === "ArrowDown" || k.key === "ArrowUp") {
-        return { kind: "move", column: zone, delta: k.key === "ArrowDown" ? 1 : -1 };
+    // the project chips flow in a line: ← → walk them, and ↓ steps down into the Tool list under them
+    if (k.key === "ArrowLeft" || k.key === "ArrowRight") {
+        return { kind: "move", column: "project", delta: k.key === "ArrowRight" ? 1 : -1 };
     }
-    // → steps Start, Project, then the third column's list; ← steps back. The columns sit side by side, so the arrows
-    // read as such.
-    if (k.key === "ArrowRight") {
-        if (zone === "start") {
-            return { kind: "column", to: "project" };
-        }
-        return ctx.third != null ? { kind: "column", to: "third" } : NONE;
+    if (k.key === "ArrowDown") {
+        return ctx.third === "tools" ? { kind: "column", to: "third" } : NONE;
     }
-    if (k.key === "ArrowLeft") {
-        return zone === "project" ? { kind: "column", to: "start" } : NONE;
+    // / opens the projects' search box, whether or not there is a Task box: it is no letter of a task
+    if (k.key === "/") {
+        return { kind: "search-project" };
     }
-    if (zone === "start") {
-        return ctx.textField && startsTask(k.key) ? WRITE : NONE;
+    if (k.key === "Backspace") {
+        return ctx.filter === "" ? NONE : { kind: "filter", next: ctx.filter.slice(0, -1) };
     }
-    if (zone === "project") {
-        // / opens the column's search box, whether or not there is a Task box: it is no letter of a task
-        if (k.key === "/") {
-            return { kind: "search-project" };
-        }
-        if (k.key === "Backspace") {
-            return ctx.filter === "" ? NONE : { kind: "filter", next: ctx.filter.slice(0, -1) };
-        }
-        // with a Task or Goal box, a letter here starts the task too; with none (a terminal, a tool, a council, a run
-        // from a plan file), letters filter the projects
-        if (ctx.textField) {
-            return startsTask(k.key) ? WRITE : NONE;
-        }
-        if (k.key.length === 1 && !/[0-9]/.test(k.key)) {
-            return { kind: "filter", next: ctx.filter + k.key };
-        }
+    // with a Task or Goal box, a letter here starts the task too; with none (a terminal, a tool, a council, a run from a
+    // plan file), letters filter the projects
+    if (ctx.textField) {
+        return startsTask(k.key) ? WRITE : NONE;
+    }
+    if (k.key.length === 1 && !/[0-9]/.test(k.key)) {
+        return { kind: "filter", next: ctx.filter + k.key };
     }
     return NONE;
 }
 
-// A letter in the Start, Project or Session column starts the task: the dialog moves focus to the Task or Goal box and
+// A letter in the project chips or the session list starts the task: the dialog moves focus to the Task or Goal box and
 // lets the key land there, so a Telex or IME key that follows edits it. A space, a named key ("Process", "Dead") and a
 // digit are not letters: the digits pick rows.
 function startsTask(key: string): boolean {

@@ -488,11 +488,11 @@ export default function (kit) {
                 });
 
                 await run("judge-pause", async () => {
-                    // the working agent's composer carries the judge's ⏸ / ▶: while the round relays a quiet ⚖ ⏸ ("Pause the
-                    // judge", no words); once the round is stopped "▶ Resume judge" on the accent's tint; once it has ended,
-                    // nothing. The fixtures' pairs are not the server's, so the step presses nothing: the press is a hand check
+                    // the working agent's composer carries the judge's switch, one ⚖ with no words: bright while the round
+                    // relays ("Pause the judge", pressed), grey once it is stopped ("Resume the judge", not pressed); once it
+                    // has ended, nothing. The fixtures' pairs are not the server's, so the step presses nothing: the press is a hand check
                     const BTN = "[data-chat-judge-pause]";
-                    const state = () => h.ev(`(() => { const b = document.querySelector(${q(BTN)}); return b == null ? null : { state: b.getAttribute("data-chat-judge-pause"), label: b.getAttribute("aria-label"), text: (b.textContent ?? "").trim() }; })()`);
+                    const state = () => h.ev(`(() => { const b = document.querySelector(${q(BTN)}); return b == null ? null : { state: b.getAttribute("data-chat-judge-pause"), label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"), text: (b.textContent ?? "").trim() }; })()`);
                     const shown = await polishWaitFor(h, `!!document.querySelector(${q(BTN)})`, WAIT_MS);
                     const relaying = await state();
                     await seedPair(h, [roundView(now(), { id: "round-a", from: FROM - 1, last: FROM, stopped: true, startedAgo: 25 * MIN, agreed: 3, open: 0 })]);
@@ -503,10 +503,10 @@ export default function (kit) {
                     await seedPair(h, [roundView(now(), { id: "round-a", from: FROM - 1, last: FROM, ended: true, startedAgo: 25 * MIN, agreed: 3, open: 0 })]);
                     const gone = await polishWaitFor(h, `!document.querySelector(${q(BTN)})`, WAIT_MS);
                     rec(
-                        "judge-pause: while the round relays the composer shows a quiet ⚖ ⏸ labelled \"Pause the judge\" with no words; a stopped round turns it to \"Resume judge\" (labelled \"Resume the judge\"); once the round has ended the button is gone",
+                        "judge-pause: while the round relays the composer shows a bright ⚖ labelled \"Pause the judge\", pressed, with no words; a stopped round turns it grey, labelled \"Resume the judge\" and not pressed, still with no words; once the round has ended the button is gone",
                         shown === true &&
-                            relaying?.state === "relaying" && relaying.label === "Pause the judge" && relaying.text === "" &&
-                            paused?.state === "paused" && paused.label === "Resume the judge" && paused.text === "Resume judge" &&
+                            relaying?.state === "relaying" && relaying.label === "Pause the judge" && relaying.pressed === "true" && relaying.text === "" &&
+                            paused?.state === "paused" && paused.label === "Resume the judge" && paused.pressed === "false" && paused.text === "" &&
                             gone === true,
                         { shown, relaying, paused, gone }
                     );

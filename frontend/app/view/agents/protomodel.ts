@@ -106,6 +106,104 @@ export function steppedLetter(slot: Pick<ProtoSlot, "letters" | "picked">, delta
     return slot.letters[at + delta] ?? null;
 }
 
+// board -> Arc: a key pressed inside the board that is the chips' (Tab, ← or →, outside a field), which the board's
+// frame would otherwise keep from arcterm's window
+export const PROTO_KEY_MSG = "arc-canvas-key";
+
+export type ChipKeyName = "Tab" | "ArrowLeft" | "ArrowRight" | "Escape";
+
+// null for anything that is not a key message the board may send (Escape stays the board's)
+export function protoKey(data: unknown): { key: ChipKeyName; shift: boolean } | null {
+    if (!isRecord(data) || data.type !== PROTO_KEY_MSG) {
+        return null;
+    }
+    const { key } = data;
+    if (key !== "Tab" && key !== "ArrowLeft" && key !== "ArrowRight") {
+        return null;
+    }
+    return { key, shift: data.shift === true };
+}
+
+export type ChipKey = { active: string | null; pick: { slotId: string; letter: string } | null };
+
+// A key for the chips: which slot is active after it (the one the keys drive, outlined solid) and the letter it picks,
+// or null when the key is not the chips'. `active` is the slot Tab or a click on a chip made active, `hot` the one whose
+// chip the pointer is on. The chips have the keys once a slot is active or hot, or when the key came from inside the
+// board (`fromBoard`: a click there put the focus in it):
+// - Tab and Shift+Tab make the next or the previous slot active, in the board's order and round; the first Tab makes
+//   the hot slot active, or the first (Shift: the last)
+// - ← and → pick the letter before or after the active slot's (the hot one's, else the first slot's, which becomes
+//   active); at the first or the last letter the key is held, so it does not step the boards behind
+// - Escape, pressed outside the board, ends the active slot; with none it is not the chips'
+export function chipKey(
+    report: ProtoReport | null,
+    active: string | null,
+    hot: string | null,
+    key: string,
+    shift: boolean,
+    fromBoard: boolean
+): ChipKey | null {
+    const ids = report?.slots.map((s) => s.id) ?? [];
+    if (ids.length === 0) {
+        return null;
+    }
+    const on = active != null && ids.includes(active) ? active : null;
+    const over = hot != null && ids.includes(hot) ? hot : null;
+    if (!fromBoard && on == null && over == null) {
+        return null;
+    }
+    if (key === "Escape") {
+        return fromBoard || on == null ? null : { active: null, pick: null };
+    }
+    if (key === "Tab") {
+        if (on == null) {
+            return { active: over ?? (shift ? ids[ids.length - 1] : ids[0]), pick: null };
+        }
+        const at = ids.indexOf(on) + (shift ? -1 : 1);
+        return { active: ids[(at + ids.length) % ids.length], pick: null };
+    }
+    if (shift || (key !== "ArrowLeft" && key !== "ArrowRight")) {
+        return null;
+    }
+    const id = on ?? over ?? ids[0];
+    const slot = report!.slots.find((s) => s.id === id)!;
+    const letter = steppedLetter(slot, key === "ArrowLeft" ? -1 : 1);
+    return { active: id, pick: letter == null ? null : { slotId: id, letter } };
+}
+
+// A slot's chip, in its frame's px: its bottom this far over the slot's top, its right edge this far in from the slot's
+export const CHIP_GAP = 4;
+export const CHIP_INSET = 12;
+// the chip's height (a 1px border, 2px padding, a 12px letter at 1.4 with 2px padding), to tell whether it fits above
+export const CHIP_H = 27;
+// the least room left over the chip above a slot, inside the frame
+const CHIP_MIN_TOP = 2;
+// the chip's width past its letters: border and padding (6), two steps (19 each), a 2px gap after each child but the last
+const CHIP_FRAME_W = 6 + 2 * 19 + 2;
+// a letter's button and the gap after it
+const CHIP_LETTER_W = 26 + 2;
+
+export type ChipSpot = { place: "above"; right: number; bottom: number } | { place: "label"; right: number };
+
+// Where a slot's chip goes in its frame. Above the slot when the chip fits there inside the frame; else (a slot at the
+// page's top) in the label row over the frame, where it hides none of the board: drawn inside the frame it sat on the
+// slot's top-right corner, where a pane keeps its actions. In the label row its right edge is no further right than
+// `labelRight`, the room the Copy button keeps.
+export function chipSpot(rect: ProtoSlot["rect"], scale: number, labelRight: number): ChipSpot {
+    const right = Math.round((rect.x + rect.w) * scale) - CHIP_INSET;
+    const bottom = Math.round(rect.y * scale) - CHIP_GAP;
+    if (bottom >= CHIP_H + CHIP_MIN_TOP) {
+        return { place: "above", right, bottom };
+    }
+    return { place: "label", right: Math.min(right, labelRight) };
+}
+
+// Where a label-row chip starts, from its right edge and its letter count, so the board's label stops short of it. An
+// estimate a little wide of the drawn chip: the label it cuts only truncates a few px early
+export function chipLeft(right: number, letters: number): number {
+    return right - CHIP_FRAME_W - letters * CHIP_LETTER_W;
+}
+
 // True when a stored pick that a reported slot could show is not what that slot shows (the board reloaded and lost
 // it), so the frame sends the picks again. A pick the slot lacks is not one: the board keeps its default for it
 export function picksToResend(report: ProtoReport | null, picks: SlotPicks): boolean {

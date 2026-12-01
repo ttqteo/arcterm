@@ -14,7 +14,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { effortDetailAtom, loadEffortDetail } from "@/app/view/jarvis/effortstore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { Diamond, GripVertical, Lightbulb, PanelBottom, Shapes, SquareTerminal, X } from "lucide-react";
+import { Diamond, GripVertical, Lightbulb, PanelBottom, SquareTerminal, X } from "lucide-react";
 import { useEffect } from "react";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { openRailBrainstorm, openRailInitiative } from "./agentrailstore";
@@ -147,7 +147,7 @@ export function GridCellBar({
             onDragEnd={endAgentDrag}
             title={`${agent.name} (${agent.state}). Drag to rearrange`}
             className={cn(
-                "flex h-[26px] shrink-0 cursor-grab select-none items-center gap-[7px] border-b border-border bg-surface px-[8px] active:cursor-grabbing",
+                "flex h-[36px] shrink-0 cursor-grab select-none items-center gap-[7px] border-b border-border bg-surface px-[8px] active:cursor-grabbing",
                 focused ? "text-primary" : "text-muted"
             )}
         >
@@ -178,54 +178,6 @@ export function GridCellBar({
                 data-agent-cell-remove={agent.id}
                 aria-label={`Remove ${agent.name} from the grid`}
                 title="Remove from the grid (the agent keeps running)"
-                onClick={onRemove}
-                className={BAR_BUTTON}
-            >
-                <X size={12} aria-hidden />
-            </button>
-        </div>
-    );
-}
-
-// The bar over a board cell: the shapes mark, the board's name, the chat it reads, and an x that closes the board (the
-// other cells stay). A board cell is a cell of its own, so the bar is a drag handle as a tab's is: drag it onto another
-// cell and the drop zones answer as they do for a row from the tree.
-export function BoardCellBar({
-    cellId,
-    title,
-    chat,
-    onRemove,
-}: {
-    cellId: string;
-    title: string;
-    chat: string; // the chat the board reads, "" when it has none
-    onRemove: () => void;
-}) {
-    return (
-        <div
-            data-board-cell-bar={cellId}
-            draggable
-            onDragStart={(e) => beginAgentDrag(e, cellId)}
-            onDragEnd={endAgentDrag}
-            title={`${title}${chat !== "" ? `, reads ${chat}` : ""}. Drag to rearrange`}
-            className="flex h-[26px] shrink-0 cursor-grab select-none items-center gap-[7px] border-b border-border bg-surface px-[8px] text-muted active:cursor-grabbing"
-        >
-            <GripVertical size={12} aria-hidden className="shrink-0 text-ink-faint" />
-            <Shapes size={12} aria-hidden className="shrink-0 text-ink-faint" />
-            <span className="min-w-0 truncate text-[12px] font-medium">{title}</span>
-            {chat !== "" ? (
-                <span data-board-cell-chat className="min-w-0 flex-1 truncate text-[11.5px] text-ink-faint">
-                    · {chat}
-                </span>
-            ) : (
-                <span className="flex-1" />
-            )}
-            <button
-                type="button"
-                data-board-cell-remove={cellId}
-                aria-label={`Close the board ${title}`}
-                title="Close the board (the other cells stay)"
-                onMouseDown={noDragStart}
                 onClick={onRemove}
                 className={BAR_BUTTON}
             >

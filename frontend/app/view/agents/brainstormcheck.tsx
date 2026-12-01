@@ -57,16 +57,24 @@ import { SWAP_BTN, SWAP_PRIMARY_BTN } from "./swapbar";
 
 type QueueState = AskModel["queue"][number]["state"];
 
-const QUEUE_TRACK: Record<QueueState, TrackSegment> = { answered: "done", now: "now", waiting: "ahead" };
+const QUEUE_TRACK: Record<QueueState, TrackSegment> = {
+    answered: "done",
+    decided: "done",
+    now: "now",
+    waiting: "ahead",
+};
 const QUEUE_DOT: Record<QueueState, string> = {
     now: "bg-warning",
     waiting: "border-[1.5px] border-ink-faint",
     answered: "bg-success",
+    // left to the agent: settled, but not by the user
+    decided: "border-[1.5px] border-success",
 };
 const QUEUE_TEXT: Record<QueueState, string> = {
     now: "text-primary",
     waiting: "text-ink-mid",
     answered: "text-muted",
+    decided: "text-muted",
 };
 
 export function Check({
@@ -237,7 +245,7 @@ function BuilderAsk({
                 <QuestionAnswers key={ask.index} q={asked} ans={ans} compact={false} />
                 <AnswerBox ans={ans} options={open.options != null} />
                 <div className="flex flex-col gap-[10px]">
-                    <div className="flex items-center gap-[10px]">
+                    <div className="flex flex-wrap items-center gap-[10px]">
                         <button
                             type="button"
                             data-brainstorm-builder-decide
@@ -287,7 +295,15 @@ function AskRail({ f, goTo }: { f: BrainstormFile; goTo: (id: string) => void })
                             )}
                         >
                             <span className={cn(DOT, "mt-[6px] box-border", QUEUE_DOT[y.state])} />
-                            <span className={cn("text-[13px] leading-[1.45]", QUEUE_TEXT[y.state])}>{y.label}</span>
+                            <span className={cn("text-[13px] leading-[1.45]", QUEUE_TEXT[y.state])}>
+                                {y.label}
+                                {y.state === "decided" ? (
+                                    <span data-brainstorm-queue-decided className="text-[12px] text-ink-faint">
+                                        {" "}
+                                        · the agent decided
+                                    </span>
+                                ) : null}
+                            </span>
                         </div>
                     ))}
                 </section>
@@ -347,8 +363,8 @@ function AskRail({ f, goTo }: { f: BrainstormFile; goTo: (id: string) => void })
 
 function RailHead({ title, caption }: { title: string; caption?: string }) {
     return (
-        <div className="flex items-baseline gap-[8px] pb-[6px]">
-            <h3 className={SECTION_HEAD}>{title}</h3>
+        <div className="flex flex-wrap items-baseline gap-x-[8px] pb-[6px]">
+            <h3 className={cn(SECTION_HEAD, "flex-none")}>{title}</h3>
             {caption ? <span className="text-[12px] text-muted">{caption}</span> : null}
         </div>
     );

@@ -63,7 +63,8 @@ const readExpr = (root, board) => `(() => {
                 box: box(b.getBoundingClientRect()),
             })),
         })),
-        outline: o ? { box: box(o.getBoundingClientRect()), style: getComputedStyle(o).borderTopStyle, events: getComputedStyle(o).pointerEvents, visibility: getComputedStyle(o).visibility } : null,
+        active: f.querySelector("[data-slot-chip][data-slot-active]")?.getAttribute("data-slot-chip") ?? null,
+        outline: o ? { active: o.hasAttribute("data-slot-active"), box: box(o.getBoundingClientRect()), style: getComputedStyle(o).borderTopStyle, events: getComputedStyle(o).pointerEvents, visibility: getComputedStyle(o).visibility } : null,
     };
 })()`;
 
@@ -78,6 +79,14 @@ const mouse = (h, type, x, y) =>
     });
 
 const center = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+
+const KEY_CODES = { ArrowLeft: 37, ArrowRight: 39, Tab: 9, Escape: 27 };
+// a real key press (Input.dispatchKeyEvent), which goes where the focus is: arcterm's window, or the board's frame
+async function press(h, key, shift = false) {
+    const base = { key, code: key, windowsVirtualKeyCode: KEY_CODES[key], modifiers: shift ? 8 : 0 };
+    await h.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
 
 export default function (kit) {
     const {
@@ -365,6 +374,40 @@ export default function (kit) {
                     "4c. back on screen one the pick of C still holds (it showed A on screen two only because that slot lacks C); B picked again",
                     back2 && cHeld && pxHeld?.inside === "C" && pickedB && bBack,
                     { back2, cHeld, px: pxHeld, pickedB, bBack }
+                );
+
+                // 4d. the chip clicked in 4c made its slot the active one (solid outline, ringed chip): → and ← step it from
+                // arcterm's window, Escape ends it; then a click inside the board puts the focus in its frame, and → still
+                // steps the slot (the board sends the key out), making it active again; ← brings B back for the gallery
+                await polishNap(300);
+                const s4d = await read(h, PANE, PROTO_MAIN);
+                await press(h, "ArrowRight");
+                const keyC = await polishWaitFor(h, shownIs(PANE, PROTO_MAIN, "C"), 5000);
+                await press(h, "ArrowLeft");
+                const keyB = await polishWaitFor(h, shownIs(PANE, PROTO_MAIN, "B"), 5000);
+                await h.shot("cdp-shots/proto-chips-4d-active.png");
+                await press(h, "Escape");
+                const ended = await polishWaitFor(h, `!document.querySelector("[data-slot-chip][data-slot-active]") && !document.querySelector("[data-slot-outline]")`, 3000);
+                const [inside] = (await points(h, PANE, PROTO_MAIN, [INSIDE])) ?? [];
+                if (inside != null) await click(h, inside);
+                await press(h, "ArrowRight");
+                const boardC = await polishWaitFor(h, shownIs(PANE, PROTO_MAIN, "C"), 5000);
+                const s4dBoard = await read(h, PANE, PROTO_MAIN);
+                await press(h, "ArrowLeft");
+                const boardB = await polishWaitFor(h, shownIs(PANE, PROTO_MAIN, "B"), 5000);
+                rec(
+                    "4d. a clicked chip's slot is active (solid outline, ringed chip): → ← step it, Escape ends it, and from inside the board → ← still step it and make it active",
+                    s4d?.active === PROTO_SLOT.id &&
+                        s4d?.outline?.active === true &&
+                        s4d?.outline?.style === "solid" &&
+                        keyC &&
+                        keyB &&
+                        ended &&
+                        inside != null &&
+                        boardC &&
+                        s4dBoard?.active === PROTO_SLOT.id &&
+                        boardB,
+                    { active: s4d?.active, outline: s4d?.outline, keyC, keyB, ended, inside, boardC, activeFromBoard: s4dBoard?.active, boardB }
                 );
 
                 // 7. a static board shows no chip: its page reported no slot (the frame says it reported, 0 slots)

@@ -43,6 +43,7 @@ import {
     Folder,
     GitCommitHorizontal,
     GitFork,
+    GripVertical,
     LayoutGrid,
     LayoutPanelLeft,
     Lightbulb,
@@ -66,6 +67,7 @@ import { boardCellRef } from "../boards/boardcell";
 import { openBoardsAtom } from "../boards/boardentries";
 import { closeAgentChord, confirmCloseAgents, confirmCloseSession, interruptAgent } from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
+import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
 import { pruneMissing } from "./agentgrid";
 import { contextLevel, contextTokens } from "./agentrailmodel";
 import { openRailInitiative } from "./agentrailstore";
@@ -522,7 +524,19 @@ function RunLinkItem({
     );
 }
 
-export function AgentHeader({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
+// `cell`: the header sits in its agent's cell of a split, as that cell's bar (agentsurface.tsx), not over the whole grid:
+// one line, the drag handle that rearranges the cell, Split, Float and Fullscreen folded into More, and its x takes the
+// cell out of the grid (the agent keeps running; Close agent is in More)
+export function AgentHeader({
+    model,
+    agent,
+    cell,
+}: {
+    model: AgentsViewModel;
+    agent: AgentVM;
+    cell?: { onRemove: () => void };
+}) {
+    const inCell = cell != null;
     const railVisible = useAtomValue(railVisibleAtom);
     const fullscreen = useAtomValue(terminalFullscreenAtom);
     const floating = useAtomValue(floatModeAtom);
@@ -686,7 +700,7 @@ export function AgentHeader({ model, agent }: { model: AgentsViewModel; agent: A
     useLayoutEffect(readFit);
     const words = labels.shown;
     const { nameMax, clusterGap } = headerLayout(width);
-    const folded = foldsIntoMore(width);
+    const folded = inCell || foldsIntoMore(width);
     // Split, Float and Fullscreen each sit in the header or only in More (Settings → Appearance → Agent header); a narrow
     // header folds them all into More
     const headerButtons = useAtomValue(headerButtonsAtom);
@@ -931,18 +945,32 @@ export function AgentHeader({ model, agent }: { model: AgentsViewModel; agent: A
             data-agent-header
             data-header-width={width}
             data-header-labels={words ? "words" : "icons"}
+            data-agent-header-in-cell={inCell ? agent.id : undefined}
             onContextMenu={openHeaderMenu}
-            className="flex shrink-0 select-none items-center gap-[10px] whitespace-nowrap border-b border-border bg-background px-[18px] py-[6px]"
+            draggable={inCell}
+            onDragStart={inCell ? (e) => beginAgentDrag(e, agent.id) : undefined}
+            onDragEnd={inCell ? endAgentDrag : undefined}
+            className={cn(
+                "flex shrink-0 select-none items-center whitespace-nowrap border-b border-border",
+                inCell
+                    ? "h-[36px] cursor-grab gap-[8px] bg-surface pl-[8px] pr-[6px] active:cursor-grabbing"
+                    : "gap-[10px] bg-background px-[18px] py-[6px]"
+            )}
         >
+            {inCell ? (
+                <span title="Drag to rearrange" className="flex flex-none">
+                    <GripVertical size={12} aria-hidden className="text-ink-faint" />
+                </span>
+            ) : null}
             {/* on the name's line (20px tall), not centred on the two lines; the title is the header's tallest item, so
                 its top is the header's */}
             {stage ? null : ended || failed ? (
                 <span
-                    className="mt-[6px] h-[8px] w-[8px] shrink-0 self-start rounded-full"
+                    className={cn("h-[8px] w-[8px] shrink-0 rounded-full", !inCell && "mt-[6px] self-start")}
                     style={{ background: stateColor }}
                 />
             ) : (
-                <span className="mt-[6px] flex shrink-0 self-start">
+                <span className={cn("flex shrink-0", !inCell && "mt-[6px] self-start")}>
                     <StatusDot state={shown} pulse={shown !== "idle"} className="!h-[8px] !w-[8px]" />
                 </span>
             )}
@@ -952,13 +980,20 @@ export function AgentHeader({ model, agent }: { model: AgentsViewModel; agent: A
             <div
                 data-header-title
                 // the title gives way before the clusters (shrink 3 to their 1), down to a floor it keeps
-                className="flex min-w-[120px] shrink-[3] flex-col gap-[1px]"
+                // in a cell, one line: the name's line, then where it works beside it
+                className={cn(
+                    "flex min-w-[120px] shrink-[3]",
+                    inCell ? "flex-row items-center gap-[10px]" : "flex-col gap-[1px]"
+                )}
                 style={nameMax ? { maxWidth: nameMax } : undefined}
             >
                 <div data-header-name className="flex min-w-0 items-baseline gap-[8px]">
                     <span
                         ref={nameRef}
-                        className="min-w-0 shrink truncate text-[14px] font-semibold leading-[20px] text-foreground"
+                        className={cn(
+                            "min-w-0 shrink truncate font-semibold leading-[20px] text-foreground",
+                            inCell ? "text-[13px]" : "text-[14px]"
+                        )}
                     >
                         {lineage?.kind === "lead" ? (
                             <Workflow
@@ -1364,7 +1399,7 @@ export function AgentHeader({ model, agent }: { model: AgentsViewModel; agent: A
                                     </span>
                                 ) : null}
                             </button>
-                        ) : (
+                        ) : inCell ? null : (
                             <button
                                 type="button"
                                 onClick={closeTerminal}
@@ -1382,6 +1417,18 @@ export function AgentHeader({ model, agent }: { model: AgentsViewModel; agent: A
                             </button>
                         )}
                     </>
+                ) : null}
+                {cell != null ? (
+                    <button
+                        type="button"
+                        data-agent-cell-remove={agent.id}
+                        aria-label={`Remove ${agent.name} from the grid`}
+                        title="Remove from the grid (the agent keeps running; Close agent is in More)"
+                        onClick={cell.onRemove}
+                        className={ICON_BTN}
+                    >
+                        <X size={15} strokeWidth={1.9} />
+                    </button>
                 ) : null}
             </div>
         </div>

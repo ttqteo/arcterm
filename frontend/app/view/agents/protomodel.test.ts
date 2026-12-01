@@ -5,12 +5,18 @@ import { describe, expect, it } from "vitest";
 import {
     boardPicksKey,
     CAPTURE_ATTR,
+    CHIP_H,
+    chipKey,
+    chipLeft,
+    chipSpot,
     contextKey,
     contextPhrase,
     HIDE_WHILE_CAPTURING,
     markContext,
     picksToResend,
+    PROTO_KEY_MSG,
     PROTO_REPORT_MSG,
+    protoKey,
     protoReadout,
     protoReport,
     shownLetter,
@@ -32,9 +38,10 @@ function report(over: Partial<ProtoReport> = {}): ProtoReport {
 }
 
 describe("message names", () => {
-    it("are the two types the board script and the frame agree on", () => {
+    it("are the types the board script and the frame agree on", () => {
         expect(PROTO_REPORT_MSG).toBe("arc-canvas-proto");
         expect(SLOT_PICK_MSG).toBe("arc-canvas-slot-pick");
+        expect(PROTO_KEY_MSG).toBe("arc-canvas-key");
     });
 });
 
@@ -138,6 +145,120 @@ describe("shownLetter", () => {
 
     it("is empty for a slot with no letters", () => {
         expect(shownLetter(slot({ letters: [], picked: "A" }))).toBe("");
+    });
+});
+
+describe("chipSpot", () => {
+    it("puts the chip above a slot with room for it, its right edge in from the slot's", () => {
+        // y 40 at scale 1: 36 px over the slot, room for the chip's height and its gap
+        expect(chipSpot({ x: 10, y: 40, w: 300, h: 120 }, 1, 1000)).toEqual({ place: "above", right: 298, bottom: 36 });
+    });
+
+    it("scales the slot's page px to the frame's", () => {
+        expect(chipSpot({ x: 10, y: 40, w: 300, h: 120 }, 2, 1000)).toEqual({ place: "above", right: 608, bottom: 76 });
+    });
+
+    it("moves the chip to the label row for a slot at the page's top, so it covers none of the board", () => {
+        expect(chipSpot({ x: 8, y: 8, w: 600, h: 500 }, 1.1, 1000)).toEqual({
+            place: "label",
+            right: Math.round((8 + 600) * 1.1) - 12,
+        });
+    });
+
+    it("keeps a label-row chip clear of the Copy button's room", () => {
+        expect(chipSpot({ x: 0, y: 0, w: 1280, h: 500 }, 1, 1196)).toEqual({ place: "label", right: 1196 });
+    });
+
+    it("needs the chip's whole height above the slot, else it goes to the label row", () => {
+        expect(chipSpot({ x: 0, y: CHIP_H + 5, w: 100, h: 50 }, 1, 1000).place).toBe("label");
+        expect(chipSpot({ x: 0, y: CHIP_H + 6, w: 100, h: 50 }, 1, 1000).place).toBe("above");
+    });
+});
+
+describe("chipLeft", () => {
+    it("is where a label-row chip starts, its letters and two steps to the left of its right edge", () => {
+        expect(chipLeft(500, 3)).toBeLessThan(500 - 3 * 24);
+        expect(chipLeft(500, 4)).toBeLessThan(chipLeft(500, 3));
+    });
+});
+
+describe("chipKey", () => {
+    const r = report({
+        slots: [
+            slot({ picked: "B" }),
+            slot({ id: "nav", label: "nav", letters: ["A", "B"], picked: "A" }),
+            slot({ id: "foot", label: "foot", letters: ["A", "B"], picked: "B" }),
+        ],
+    });
+
+    it("Tab makes the next slot active, round, and Shift+Tab the previous", () => {
+        expect(chipKey(r, "list", null, "Tab", false, false)).toEqual({ active: "nav", pick: null });
+        expect(chipKey(r, "foot", null, "Tab", false, false)).toEqual({ active: "list", pick: null });
+        expect(chipKey(r, "list", null, "Tab", true, false)).toEqual({ active: "foot", pick: null });
+    });
+
+    it("the first Tab makes the hot slot active, or from inside the board the first (Shift: the last)", () => {
+        expect(chipKey(r, null, "nav", "Tab", false, false)).toEqual({ active: "nav", pick: null });
+        expect(chipKey(r, null, null, "Tab", false, true)).toEqual({ active: "list", pick: null });
+        expect(chipKey(r, null, null, "Tab", true, true)).toEqual({ active: "foot", pick: null });
+    });
+
+    it("← and → step the active slot's letter, ahead of the hot one", () => {
+        expect(chipKey(r, "nav", "list", "ArrowRight", false, false)).toEqual({
+            active: "nav",
+            pick: { slotId: "nav", letter: "B" },
+        });
+        expect(chipKey(r, "list", null, "ArrowLeft", false, true)).toEqual({
+            active: "list",
+            pick: { slotId: "list", letter: "A" },
+        });
+    });
+
+    it("with no active slot, ← → step the hot one, or from inside the board the first, and make it active", () => {
+        expect(chipKey(r, null, "foot", "ArrowLeft", false, false)).toEqual({
+            active: "foot",
+            pick: { slotId: "foot", letter: "A" },
+        });
+        expect(chipKey(r, null, null, "ArrowRight", false, true)).toEqual({
+            active: "list",
+            pick: { slotId: "list", letter: "C" },
+        });
+    });
+
+    it("holds the key at the first or the last letter, so it does not step the boards instead", () => {
+        expect(chipKey(r, "nav", null, "ArrowLeft", false, false)).toEqual({ active: "nav", pick: null });
+        expect(chipKey(r, "foot", null, "ArrowRight", false, false)).toEqual({ active: "foot", pick: null });
+    });
+
+    it("Escape outside the board ends the active slot, and is not the chips' with none or from the board", () => {
+        expect(chipKey(r, "nav", null, "Escape", false, false)).toEqual({ active: null, pick: null });
+        expect(chipKey(r, null, "nav", "Escape", false, false)).toBeNull();
+        expect(chipKey(r, "nav", null, "Escape", false, true)).toBeNull();
+    });
+
+    it("leaves the key outside the board with no slot active or hot, on a slot the report lacks, or another key", () => {
+        expect(chipKey(r, null, null, "ArrowRight", false, false)).toBeNull();
+        expect(chipKey(r, null, null, "Tab", false, false)).toBeNull();
+        expect(chipKey(r, "gone", "gone", "Tab", false, false)).toBeNull();
+        expect(chipKey(null, "list", null, "ArrowRight", false, true)).toBeNull();
+        expect(chipKey(report({ slots: [] }), null, null, "Tab", false, true)).toBeNull();
+        expect(chipKey(r, "list", null, "ArrowUp", false, false)).toBeNull();
+        expect(chipKey(r, "list", null, "ArrowRight", true, false)).toBeNull();
+        expect(chipKey(r, "list", null, "Enter", false, false)).toBeNull();
+    });
+});
+
+describe("protoKey", () => {
+    it("reads a key the board sends", () => {
+        expect(protoKey({ type: PROTO_KEY_MSG, key: "Tab", shift: true })).toEqual({ key: "Tab", shift: true });
+        expect(protoKey({ type: PROTO_KEY_MSG, key: "ArrowLeft" })).toEqual({ key: "ArrowLeft", shift: false });
+    });
+
+    it("is null for another message or a key the board may not send", () => {
+        expect(protoKey({ type: PROTO_REPORT_MSG, key: "Tab" })).toBeNull();
+        expect(protoKey({ type: PROTO_KEY_MSG, key: "Escape" })).toBeNull();
+        expect(protoKey({ type: PROTO_KEY_MSG, key: "a" })).toBeNull();
+        expect(protoKey("arc-canvas-key")).toBeNull();
     });
 });
 

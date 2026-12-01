@@ -18,6 +18,7 @@ import {
     peekOlderStart,
     peekOlderWanted,
     peekView,
+    resumePeeks,
     resumeStepShows,
     type PeekOutcome,
     type PeekResult,
@@ -62,18 +63,23 @@ function deferred<T>() {
 }
 
 describe("resumeStepShows", () => {
-    it("shows for Claude Code once a past session is picked, until you go back", () => {
-        expect(resumeStepShows(true, "claude", "resume", true)).toBe(true);
-        expect(resumeStepShows(false, "claude", "resume", true)).toBe(false);
+    it("shows once a past session is picked, for any agent with a session list", () => {
+        expect(resumeStepShows("resume", true)).toBe(true);
     });
-    it("New session keeps the three columns", () => {
-        expect(resumeStepShows(true, "claude", "resume", false)).toBe(false);
+    it("New session, or going back, which drops the pick, hides it", () => {
+        expect(resumeStepShows("resume", false)).toBe(false);
     });
-    it("never for another agent, nor without a session list (Home, no sessions yet, a tool)", () => {
-        expect(resumeStepShows(true, "pi", "resume", true)).toBe(false);
-        expect(resumeStepShows(true, "codex", "resume", true)).toBe(false);
-        expect(resumeStepShows(true, "claude", null, true)).toBe(false);
-        expect(resumeStepShows(true, "claude", "tools", true)).toBe(false);
+    it("never without a session list (Home, no sessions yet, a tool)", () => {
+        expect(resumeStepShows(null, true)).toBe(false);
+        expect(resumeStepShows("tools", true)).toBe(false);
+    });
+});
+
+describe("resumePeeks", () => {
+    it("reads Claude Code's transcripts only", () => {
+        expect(resumePeeks("claude")).toBe(true);
+        expect(resumePeeks("pi")).toBe(false);
+        expect(resumePeeks("codex")).toBe(false);
     });
 });
 

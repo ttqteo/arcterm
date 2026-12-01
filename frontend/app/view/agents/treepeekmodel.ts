@@ -36,6 +36,9 @@ export interface PeekGroup {
     project: string;
     label: string;
     rows: PeekRow[];
+    // a folded folder: no rows, but a header naming what it holds (its agents, terminals and services) and how many of
+    // them wait on you, so folding a project never makes it vanish from the card
+    folded?: { count: number; attn: number };
 }
 
 function dotOf(vm: AgentVM, unread: number): PeekDot {
@@ -58,8 +61,9 @@ function dotOf(vm: AgentVM, unread: number): PeekDot {
 
 /** Pure: the card's groups, a group per project folder in the tree's order holding the rows it lists there. An id the
  *  roster no longer knows (a service's tab) is left out but keeps its place in the digit count, so a row's digit is
- *  always the Alt+N that reaches it. A folded project folder lists no rows (the tree's order skips it too), so it is
- *  left out. `unread` is each agent's count of finished turns not read (unreadAgentsAtom). */
+ *  always the Alt+N that reaches it. A folded project folder lists no rows (the tree's order skips it too) and takes no
+ *  digit: it is kept as a `folded` header while it holds anything, and left out when empty. A run nested under the agent
+ *  that started it and a brainstorm's check session are left out too, keeping their digits. `unread` is each agent's count of finished turns not read (unreadAgentsAtom). */
 export function peekGroups(
     rows: readonly ProjectTreeRow[],
     byId: ReadonlyMap<string, AgentVM>,
@@ -70,6 +74,13 @@ export function peekGroups(
     const seen = new Set<string>();
     let current: PeekGroup | undefined;
     let index = 0;
+    // a row the tree numbers that the card does not list: its id is counted, so the digits after it stay the tree's
+    const skipRow = (id: string) => {
+        if (!seen.has(id)) {
+            seen.add(id);
+            index += 1;
+        }
+    };
     const tabRow = (id: string, split?: PeekRow["split"]) => {
         if (seen.has(id)) {
             return;
@@ -93,12 +104,21 @@ export function peekGroups(
     };
     for (const r of rows) {
         if (r.kind === "group") {
-            current = { project: r.project, label: projectLabel(r.project), rows: [] };
+            const count = r.agents + r.terminals + r.services;
+            current = {
+                project: r.project,
+                label: projectLabel(r.project),
+                rows: [],
+                ...(!r.open && count > 0 ? { folded: { count, attn: r.attn } } : {}),
+            };
             groups.push(current);
             continue;
         }
         if (r.kind !== "split") {
-            treeNavIds([r]).forEach((id) => tabRow(id));
+            // a run another agent's session started (its row nested `depth` in) and a brainstorm's check or judge
+            // session are that agent's helpers: the card lists none, but each keeps its Alt digit
+            const helper = r.kind === "check" || (r.kind === "parent" && r.depth != null);
+            treeNavIds([r]).forEach((id) => (helper ? skipRow(id) : tabRow(id)));
             continue;
         }
         // a split's cells in its grid's order, a board's among them; the board takes no place in the digit count
@@ -134,7 +154,7 @@ export function peekGroups(
             return [alone];
         });
     }
-    return groups.filter((g) => g.rows.length > 0);
+    return groups.filter((g) => g.rows.length > 0 || g.folded != null);
 }
 
 export interface PeekStripDot {
@@ -156,9 +176,10 @@ export interface PeekStripItem {
  *  run together into one item (a split's rows are consecutive in its group, peekGroups). */
 export function peekStripItems(groups: readonly PeekGroup[]): PeekStripItem[] {
     const out: PeekStripItem[] = [];
-    groups.forEach((g, gi) =>
+    groups.forEach((g) =>
         g.rows.forEach((r, ri) => {
-            const dot = { id: r.id, dot: r.dot, gapBefore: gi > 0 && ri === 0, board: r.board != null };
+            // a folded group before this one drew no dots, so the gap is only between dots
+            const dot = { id: r.id, dot: r.dot, gapBefore: out.length > 0 && ri === 0, board: r.board != null };
             const last = out[out.length - 1];
             if (r.split != null && ri > 0 && last?.split?.key === r.split.key) {
                 last.dots.push(dot);

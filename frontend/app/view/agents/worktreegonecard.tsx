@@ -16,7 +16,7 @@ import { toolsStatusAtom } from "./toolsstore";
 import { folderName, reopenLabel, reopenTarget } from "./worktreegone";
 import { closeGoneTerminal, projectRootsAtom, reopenTerminal } from "./worktreegonestore";
 
-// `barred`: the cell has a bar on top (h-[26px]: a grid cell's, or the panel's), which stays visible above the card
+// `barred`: the cell has a bar on top (--cell-bar-h tall: a grid cell's, or the panel's), which stays visible above the card
 export function WorktreeGoneCard({
     model,
     terminal,
@@ -50,7 +50,7 @@ export function WorktreeGoneCard({
             data-worktree-gone={terminal.id}
             className={cn(
                 "absolute inset-x-0 bottom-0 z-20 flex items-center justify-center bg-background/70 p-[12px]",
-                barred ? "top-[26px]" : "top-0"
+                barred ? "top-[var(--cell-bar-h,26px)]" : "top-0"
             )}
         >
             <div className="flex w-[420px] max-w-full flex-col gap-[10px] rounded-[8px] border border-edge-mid bg-surface-raised p-[18px] shadow-popover">

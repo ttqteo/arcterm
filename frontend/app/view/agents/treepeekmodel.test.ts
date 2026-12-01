@@ -76,6 +76,50 @@ describe("peekGroups", () => {
         expect(groups[0].rows.map((r) => r.digit)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, undefined]);
     });
 
+    it("keeps a folded folder that holds something as a header with its count, so it does not vanish from the card", () => {
+        const a = vm("a");
+        const shut = (over: Partial<Extract<ProjectTreeRow, { kind: "group" }>>): ProjectTreeRow => ({
+            ...(group("x") as Extract<ProjectTreeRow, { kind: "group" }>),
+            open: false,
+            ...over,
+        });
+        const rows = [
+            shut({ project: "arcterm", agents: 3, terminals: 1, attn: 1 }),
+            shut({ project: "empty" }),
+            group("thesis"),
+            parent(a, "thesis"),
+        ];
+        const groups = peekGroups(rows, byIdOf([a]), nameOf);
+        expect(groups.map((g) => [g.project, g.folded])).toEqual([
+            ["arcterm", { count: 4, attn: 1 }],
+            ["thesis", undefined],
+        ]);
+        expect(groups[0].rows).toEqual([]);
+        // the open folder's first row still reads Alt+1: a folded folder takes no digits
+        expect(groups[1].rows[0].digit).toBe(1);
+        // and the strip opens on that row with no gap above it
+        expect(peekStripItems(groups)[0].gapBefore).toBe(false);
+    });
+
+    it("leaves out a nested run and a check session, which keep their place in the digit count", () => {
+        const a = vm("a");
+        const sub = vm("sub");
+        const judge = vm("judge");
+        const b = vm("b");
+        const rows = [
+            group("thesis"),
+            parent(a, "thesis"),
+            { kind: "check", agent: judge, project: "thesis", stageRole: "judge", state: "reading" } as ProjectTreeRow,
+            { kind: "parent", agent: sub, project: "thesis", nested: true, depth: 1 } as ProjectTreeRow,
+            parent(b, "thesis"),
+        ];
+        const groups = peekGroups(rows, byIdOf([a, sub, judge, b]), nameOf);
+        expect(groups[0].rows.map((r) => [r.id, r.digit])).toEqual([
+            ["a", 1],
+            ["b", 4],
+        ]);
+    });
+
     it("marks an agent with unread turns, which an asking one still outranks", () => {
         const a = vm("a");
         const b = vm("b", { state: "working" });

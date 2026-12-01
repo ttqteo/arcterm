@@ -10,6 +10,7 @@
 import {
     approveBlocker,
     changedSentences,
+    checkCalls,
     checkReview,
     decisionParts,
     judgeWait,
@@ -661,7 +662,7 @@ function checkCard(input: CardInput, f: BrainstormFile): CheckCard | null {
         pending,
         reason,
         question: builderQuestionCard(f),
-        calls: f.check?.calls.map((c) => c.text) ?? [],
+        calls: checkCalls(f).map((c) => c.text),
         spec: f.check?.answered ?? [],
         rows,
         approveBlocker: approveBlocker(f, input.starting, queued),

@@ -325,8 +325,10 @@ function HandedOver({ f, caption }: { f: BrainstormFile; caption: boolean }) {
     const parts = decisionParts(f);
     return (
         <section data-brainstorm-handed aria-label="What you handed over" className="flex flex-col">
-            <div className="flex items-baseline gap-[8px] px-[14px] pb-[6px]">
-                <h2 className="m-0 text-[13px] font-semibold text-secondary">What you handed over · {parts.length}</h2>
+            <div className="flex flex-wrap items-baseline gap-x-[8px] px-[14px] pb-[6px]">
+                <h2 className="m-0 flex-none text-[13px] font-semibold text-secondary">
+                    What you handed over · {parts.length}
+                </h2>
                 {caption ? <span className="text-[12px] text-muted">the design the run builds from</span> : null}
             </div>
             {parts.map((p) => (

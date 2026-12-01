@@ -67,6 +67,19 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   shown letter is an accent-filled square, the others readable grey; a slot at the page's very top keeps its chip
   inside the frame, over the slot's top. ‹ and › at the chip's ends step the variant one letter (A→B→C), the board
   swapping as a letter's click does; ‹ is dim on the first letter and › on the last, and neither does anything there.
+- [ ] (arcterm) **A slot at the board's top has its A/B/C chip in the label row** (`slotchips.tsx`, protomodel
+  `chipSpot`). No CDP fixture has a slot at the page's top (proto-chips' slot is at y 120). Open a board whose slot
+  starts a few px from the top (`.superpowers/design/split-header-dedupe` BoardHeader): the chip sits on the label row
+  over the frame, its right end at the slot's right less 12px, clear of Copy; the board's label truncates before it;
+  nothing of the board is covered; hovering the chip outlines the slot; ‹ › and the letters swap the variant; under All
+  (tiles) no chip shows.
+- [ ] (arcterm) **Tab picks a slot, ← → step its A/B/C** (`canvaspane.tsx` chipKey claim and `arc-canvas-key`,
+  `boardscript.js`). Unit-tested, and the `proto-chips` scenario step 4d (never run yet). On a board with two or more
+  slots, in the board modal from Chat (several tabs) and in the Canvas pane: click a chip → its slot is outlined solid,
+  its chip ringed, the other chips plain; Tab / Shift+Tab move the outline round the slots; → ← step that slot, holding
+  at the first and the last letter (no jump to the next board). Click inside the board on a plain spot (not a field):
+  the keys still drive the slots; in a field of the board they type there. Escape (outside the board) or a click on the
+  surface ends it, and ← → step boards again. On a Mac also in the WKWebView build.
 - [ ] (arcterm) **Idle cost: the hologram's frame pacing, hidden status dots, Library's clock** (`hologramview.tsx`,
   `pulsedriver.tsx`, `conversationhistory.tsx`). Measured only in headless Chrome on a fixture roster, never in the
   Tauri app. With the hologram form on: Jarvis still sways and breathes smoothly while calm, speeds up while an agent
@@ -90,11 +103,11 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 - [ ] (arcterm) `@` + a lead's tab id finds its run (`refmention.ts` treeRefs/refMatches, branch `fix/ref-lead-tabid`).
   Right-click an orchestrator lead row → Copy id, then in another agent's Chat type `@` and paste: the picker lists that
   run (◆, its title), and Enter writes `run:<run id>` as a run badge.
-- [ ] (arcterm) The composer's ⚖ ⏸ / ▶ with a real pair (`feat/judge-round-fold`; the scenarios run on fixtures,
-  which press nothing that reaches a pair). Pair an agent; while it relays press ⚖ ⏸: the pair shows "Paused: you
-  paused the judge" and the button turns to ▶ Resume judge. Send a message: the round ends as it reaches the agent (the
-  bar turns grey above the new turn before the agent replies). Pair again, let it stop, press ▶ and send: the reply is
-  relayed to the judge.
+- [ ] (arcterm) The composer's ⚖ switch with a real pair (`feat/judge-round-fold`; the scenarios run on fixtures,
+  which press nothing that reaches a pair). Pair an agent; while it relays the ⚖ is bright: press it and the pair shows
+  "Paused: you paused the judge" and the ⚖ turns grey. Send a message: the round ends as it reaches the agent (the
+  bar turns grey above the new turn before the agent replies). Pair again, let it stop, press the grey ⚖ (it turns
+  bright) and send: the reply is relayed to the judge.
 - [ ] (arcterm) The folded judge round's card with a real round (`feat/judge-round-fold`): fold a round with Decided
   items; the card names the judge, the folded turns and the counts, lists open items before agreed ones, and "Show N
   turns" opens the round again with the card cross-fading back to the line.

@@ -54,6 +54,8 @@ func judgeFixture(t *testing.T, extra string) []byte {
   "done": false,
   "check": { "yours": [
     { "q": "Does a closed pane keep polling?", "why": "CHECK-WHY-MARKER", "a": "No, it stops." },
+    { "q": "DELEGATED-Q-MARKER", "a": "DELEGATED-A-MARKER", "by": "agent" },
+    { "text": "Does a hidden pane poll?", "a": "Every 10 s." },
     { "q": "UNANSWERED-CHECK-MARKER", "why": "the spec is silent" }
   ] },
   "run": null
@@ -109,6 +111,8 @@ func TestReadJudgeInputKeepsOnlyWhatTheJudgeMaySee(t *testing.T) {
 	wantAnswers := []QA{
 		{Q: "What should this make possible?", A: "See the design as it forms."},
 		{Q: "Does a closed pane keep polling?", A: "No, it stops."},
+		// left to the agent: not the user's answer; written as text: still its question
+		{Q: "Does a hidden pane poll?", A: "Every 10 s."},
 	}
 	if !reflect.DeepEqual(in.Answers, wantAnswers) {
 		t.Errorf("Answers = %+v, want %+v", in.Answers, wantAnswers)

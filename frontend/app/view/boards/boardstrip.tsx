@@ -199,7 +199,9 @@ function ModelFrameToggle({ boardId, drawingId, on }: { boardId: string; drawing
     );
 }
 
-export function BoardStrip({ boardId }: { boardId: string }) {
+// `parts`: the parts stepper of the drawing in view (boardheader.tsx PartsStepper), drawn right after the drawings row
+// whose drawing it steps through; left out where nothing reads parts (Library → Boards)
+export function BoardStrip({ boardId, parts }: { boardId: string; parts?: ReactNode }) {
     const [editing, setEditing] = useAtom(boardEditingAtom(boardId));
     const row = useAtomValue(boardDrawingsAtom(boardId));
     const inView = row?.inView ?? null;
@@ -207,10 +209,13 @@ export function BoardStrip({ boardId }: { boardId: string }) {
     return (
         <div
             data-board-strip
-            className="@container flex h-8 flex-none items-center gap-2 border-b border-edge-mid px-3"
+            className="@container flex h-[34px] flex-none items-center gap-2 border-b border-edge-mid bg-background px-[6px]"
         >
-            <div className="min-w-0 flex-1">
-                <DrawingsRow boardId={boardId} />
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+                <div className="min-w-0 shrink">
+                    <DrawingsRow boardId={boardId} />
+                </div>
+                {parts}
             </div>
             <span className="flex flex-none items-center gap-0.5">
                 {/* Delete changes the board, so it shows in Edit only: left of the read-only pair, which holds still
@@ -302,7 +307,8 @@ function DrawingsRow({ boardId }: { boardId: string }) {
                 ref={navRef}
                 aria-label="Drawings on this board"
                 data-board-drawings
-                className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                // the drawings framed as one group, so the row reads as the board's pages and not as more buttons
+                className="relative flex items-center gap-0.5 overflow-x-auto rounded-[7px] bg-surface-raised p-[2px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
                 <AnimatePresence initial={false}>
                     {state.drawings.map((d) => {
