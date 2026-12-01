@@ -221,7 +221,7 @@ func readCandidates(cmd *cobra.Command, kind, id string) ([]readHit, error) {
 		}
 		var out []readHit
 		for _, ch := range chans {
-			rows, err := runsOf(ch)
+			rows, err := runsOf(ch, runsListGoalMax)
 			if err != nil {
 				return nil, err
 			}
@@ -351,9 +351,16 @@ func readText(cmd *cobra.Command, h readHit, turns int) (string, error) {
 		return head + readTurnsText(s.Runtime, s.TranscriptPath, answer, turns), nil
 	case readKindRun:
 		d, _ := h.data.(readRunData)
+		// the candidates came with their goals cut: the run shown is read whole
+		if _, whole, err := runsFind(cmd, d.run.ID); err == nil {
+			d.run = whole
+		}
 		runs := make([]*waveobj.Run, len(d.rows))
 		for i, row := range d.rows {
 			runs[i] = row.Run
+			if row.Run.ID == d.run.ID {
+				runs[i] = d.run
+			}
 		}
 		lines := runsShowLines(d.ch, d.run, runsDigest(d.ch.OID, d.run), time.Now().UnixMilli(), runsAsks(d.ch.OID, d.run), runs)
 		return strings.Join(lines, "\n") + "\n", nil

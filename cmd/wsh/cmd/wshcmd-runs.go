@@ -42,8 +42,11 @@ const (
 	runsListDefault     = 20
 	runsGoalWidth       = 70
 	runsReasonWidth     = 60
-	runsShowGoalWidth   = 240 // a task run's goal is its whole worker prompt; --json carries it in full
-	effortORefPrefix    = "effort:"
+	// how much of each goal a list asks wavesrv for: a list prints its first line clipped to runsGoalWidth, and a
+	// task run's goal is its whole worker prompt
+	runsListGoalMax   = 300
+	runsShowGoalWidth = 240 // a task run's goal is its whole worker prompt; --json carries it in full
+	effortORefPrefix  = "effort:"
 )
 
 var runsCmd = &cobra.Command{
@@ -933,8 +936,10 @@ type runsRow struct {
 	Run     *waveobj.Run `json:"run"`
 }
 
-func runsOf(ch *waveobj.Channel) ([]runsRow, error) {
-	rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+// runsOf is a channel's runs, each goal cut to goalMax runes (0 whole): a channel of a few thousand runs is tens of MB
+// whole, most of it task runs' worker prompts
+func runsOf(ch *waveobj.Channel, goalMax int) ([]runsRow, error) {
+	rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID, GoalMax: goalMax}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 	if err != nil {
 		return nil, fmt.Errorf("listing runs of %s: %w", ch.Name, err)
 	}
@@ -971,9 +976,14 @@ func runsListRun(cmd *cobra.Command, args []string) error {
 		chans = []*waveobj.Channel{ch}
 		project = ch.ProjectPath
 	}
+	// --json prints each run whole; the lines name it by its goal's first line
+	goalMax := runsListGoalMax
+	if isJSON(cmd) {
+		goalMax = 0
+	}
 	var rows []runsRow
 	for _, ch := range chans {
-		chRows, err := runsOf(ch)
+		chRows, err := runsOf(ch, goalMax)
 		if err != nil {
 			return err
 		}
@@ -1039,43 +1049,37 @@ func runsListLines(rows []runsRow, withChannel bool, now int64) []string {
 	return strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 }
 
-// runsFind locates a run by id. No RPC reads one run directly, and a project holds few channels, so this
-// walks them: --channel or the current project first, since that is where the id usually came from.
-func runsFind(cmd *cobra.Command, runId string) (*waveobj.Channel, *waveobj.Run, error) {
-	ch, run, _, err := runsFindIn(cmd, runId)
-	return ch, run, err
+// runsFind locates a run by its id, or the start of it `wsh runs` prints, in whatever project holds it. wavesrv reads
+// the one run: walking every channel's run list for it pulled 30 MB a call from a store of a few thousand runs.
+func runsFind(_ *cobra.Command, runId string) (*waveobj.Channel, *waveobj.Run, error) {
+	rtn, err := wshclient.GetRunCommand(RpcClient, wshrpc.CommandGetRunData{RunId: runId}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	if err != nil {
+		return nil, nil, fmt.Errorf("finding run %s: %w", runId, err)
+	}
+	if rtn.Run == nil || rtn.Channel == nil {
+		return nil, nil, fmt.Errorf("no run %s in any project (ids come from 'wsh runs list')", runId)
+	}
+	return rtn.Channel, rtn.Run, nil
 }
 
-// runsFindIn is runsFind plus the runs of the channel it found the run in, which a land's place in line is read from
+// runsFindIn is runsFind plus the runs of the channel it found the run in, which a land's place in line is read from.
+// Those name a run by its goal's first line, so each goal comes cut; the found run is the whole one, in their place.
 func runsFindIn(cmd *cobra.Command, runId string) (*waveobj.Channel, *waveobj.Run, []*waveobj.Run, error) {
-	chans, err := runsChannels()
+	ch, run, err := runsFind(cmd, runId)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if here, herr := runsChannel(cmd, false); herr == nil {
-		chans = append([]*waveobj.Channel{here}, chans...)
+	rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID, GoalMax: runsListGoalMax}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("listing runs of %s: %w", ch.Name, err)
 	}
-	seen := map[string]bool{}
-	for _, ch := range chans {
-		if seen[ch.OID] {
-			continue
-		}
-		seen[ch.OID] = true
-		rows, err := runsOf(ch)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		for _, row := range rows {
-			if row.Run.ID == runId {
-				runs := make([]*waveobj.Run, len(rows))
-				for i, r := range rows {
-					runs[i] = r.Run
-				}
-				return ch, row.Run, runs, nil
-			}
+	runs := rtn.Runs
+	for i, r := range runs {
+		if r != nil && r.ID == run.ID {
+			runs[i] = run
 		}
 	}
-	return nil, nil, nil, fmt.Errorf("no run %s in any project (ids come from 'wsh runs list')", runId)
+	return ch, run, runs, nil
 }
 
 // runsDigest reads the task digest of a run that owns a dag, or nil when it owns none or the read fails;

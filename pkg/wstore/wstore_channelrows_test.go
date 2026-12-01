@@ -598,3 +598,44 @@ func TestDBGetObjsSharedKeepsUnchangedBlocks(t *testing.T) {
 		t.Fatalf("no ids: %+v err=%v", none, err)
 	}
 }
+
+// FindRun reads a run by its id in any channel, or by a start of 8 characters or more that only it has.
+func TestFindRun(t *testing.T) {
+	ctx := context.Background()
+	ch, err := CreateChannel(ctx, "find-run", "/p")
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	for _, id := range []string{"f1d0a2b3-0001", "f1d0a2b3-0002", "f1d0c4d5-0001"} {
+		if err := AppendRun(ctx, ch.OID, waveobj.Run{ID: id, Goal: id, Status: "planning"}); err != nil {
+			t.Fatalf("append %s: %v", id, err)
+		}
+	}
+	for _, c := range []struct {
+		id, want string
+		fails    bool
+	}{
+		{id: "f1d0a2b3-0002", want: "f1d0a2b3-0002"}, // whole, though another shares its start
+		{id: "f1d0c4d5", want: "f1d0c4d5-0001"},      // a start only it has
+		{id: "F1D0C4D5", want: "f1d0c4d5-0001"},      // ids are lowercase
+		{id: "f1d0a2b3", fails: true},                // a start two runs share
+		{id: "f1d0c4d", want: ""},                    // shorter than 8: matched whole only
+		{id: "f1d0%", want: ""},                      // no LIKE pattern
+		{id: "f1d0ffff", want: ""},
+	} {
+		run, err := FindRun(ctx, c.id)
+		if c.fails {
+			if err == nil {
+				t.Errorf("FindRun(%q) = %v, want an error naming the clash", c.id, run)
+			}
+			continue
+		}
+		got := ""
+		if run != nil {
+			got = run.ID
+		}
+		if err != nil || got != c.want {
+			t.Errorf("FindRun(%q) = %q err=%v, want %q", c.id, got, err, c.want)
+		}
+	}
+}

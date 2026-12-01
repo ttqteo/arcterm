@@ -1182,6 +1182,12 @@ export class RpcApiType {
         return client.wshRpcCall("getrtinfo", data, opts);
     }
 
+    // command "getrun" [call]
+    GetRunCommand(client: WshClient, data: CommandGetRunData, opts?: RpcOpts): Promise<CommandGetRunRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getrun", data, opts);
+        return client.wshRpcCall("getrun", data, opts);
+    }
+
     // command "getsecretsnames" [call]
     GetSecretsNamesCommand(client: WshClient, opts?: RpcOpts): Promise<string[]> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getsecretsnames", null, opts);
