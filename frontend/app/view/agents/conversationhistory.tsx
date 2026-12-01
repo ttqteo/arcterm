@@ -24,7 +24,7 @@ import { useAtom, useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { Activity, Check, Scale, Search, Workflow } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type UIEvent } from "react";
 import { libraryConvKindsAtom } from "../library/librarystore";
 import type { AgentsViewModel } from "./agents";
 import { formatAge, formatAgeShort, formatTokens } from "./agentsviewmodel";
@@ -45,7 +45,7 @@ import { CouncilHistoryRowView, CouncilNestedLine } from "./councilhistoryview";
 import { councilOpenedAtom } from "./councilopened";
 import { councilUnreadAtom, useCouncils } from "./councilstore";
 import { openLauncher } from "./launcherstore";
-import { nearListEnd } from "./listend";
+import { DRAW_STEP, drawMore, nearListEnd } from "./listend";
 import { PairReadView } from "./pairreadpane";
 import { usePairHistory } from "./pairstore";
 import { projectsAtom } from "./projectsstore";
@@ -1060,8 +1060,15 @@ function MergedFeed({
     onOpen: (sessionKey: string) => void;
 }) {
     const feed = mergedFeed(list, (s) => sessionLabel(s, titles));
+    // newest first, a slice at a time (listend.ts drawMore): the rest draws as the scroll nears the end
+    const [drawn, setDrawn] = useState(DRAW_STEP);
+    const onScroll = (e: UIEvent<HTMLDivElement>) => {
+        if (drawn < feed.length && nearListEnd(e.currentTarget)) {
+            setDrawn(drawMore(drawn, feed.length));
+        }
+    };
     return (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div data-history-feed className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
             <div className="mb-1.5 flex items-center gap-2.5">
                 <h2 className={cn(REGION_LABEL, "text-muted")}>All activity</h2>
                 <div className="h-px flex-1 bg-edge-faint" />
@@ -1071,7 +1078,7 @@ function MergedFeed({
                 <div className="mt-8 text-center text-[13px] text-muted">No recent activity.</div>
             ) : (
                 <div className="flex flex-col">
-                    {feed.map((e) => (
+                    {feed.slice(0, drawn).map((e) => (
                         <button
                             key={e.key}
                             type="button"

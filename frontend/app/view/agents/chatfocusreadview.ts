@@ -37,6 +37,7 @@ import {
     WHEEL_IDLE,
     wheelDeltaPx,
     wheelInput,
+    wheelNotch,
     wheelPass,
     type Span,
 } from "./chatfocusread";
@@ -447,7 +448,8 @@ export function useFocusRead(
                 onIntent();
                 return;
             }
-            const r = wheelInput(wheelGesture, dy, e.timeStamp);
+            const notch = wheelNotch(e.deltaMode, e.deltaY, (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY);
+            const r = wheelInput(wheelGesture, dy, e.timeStamp, notch);
             wheelGesture = r.g;
             if (r.act === "step" && !step(r.dir)) {
                 wheelGesture = wheelPass(wheelGesture);

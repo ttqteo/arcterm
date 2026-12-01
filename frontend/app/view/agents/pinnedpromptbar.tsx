@@ -342,6 +342,13 @@ function PinnedBand({
     const push = useMotionValue(0);
     const menu = prompts != null && prompts.length >= PROMPT_MENU_MIN ? prompts : null;
     const [open, setOpen] = useState(false);
+    // the list's floating box is mounted only from its opening until its exit has played: mounted, floating-ui's
+    // autoUpdate placed it again at every scroll frame and rendered the band with the result, though nothing showed
+    // (PinnedBand was the largest part of a Chat scroll's script, 2026-12-01)
+    const [menuUp, setMenuUp] = useState(false);
+    if (open && !menuUp) {
+        setMenuUp(true);
+    }
     const listRef = useRef<HTMLDivElement>(null);
     const counterRef = useRef<HTMLButtonElement>(null);
     // the list hangs under the whole card, its right edge on the card's, as wide as the card up to PROMPT_MENU_MAX_W
@@ -407,7 +414,11 @@ function PinnedBand({
                 next == null ? null : next.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
             const shove = pinnedPromptPush(nextTop, band.offsetHeight);
             push.set(shove);
-            reportBandBottom(scroller, band, band.offsetHeight - pad + shove);
+            // the band's resting bottom, not the shoved one: the property is inherited by the whole transcript, and
+            // writing it at each frame of a shove restyled all of it every frame (half a Chat scroll's style time). A
+            // shove lasts the band's height of scroll, while the next prompt comes up, and what sticks under the band
+            // then holds the band's height down for those few px
+            reportBandBottom(scroller, band, band.offsetHeight - pad);
         };
         const schedule = () => {
             if (frame === 0) {
@@ -526,11 +537,11 @@ function PinnedBand({
                     </div>
                 </div>
             </div>
-            {menu != null ? (
+            {menu != null && menuUp ? (
                 <FloatingPortal>
                     <div ref={refs.setFloating} style={floatingStyles} {...getFloatingProps()} className="z-[80]">
                         <MotionConfig reducedMotion="user">
-                            <AnimatePresence>
+                            <AnimatePresence onExitComplete={() => setMenuUp(false)}>
                                 {open ? (
                                     <motion.div
                                         role="menu"
