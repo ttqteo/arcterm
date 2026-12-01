@@ -339,6 +339,27 @@ export function roundStartOf(marks: PairMarks, key: string): string | null {
     return pairId == null ? null : (marks.blockStarts.get(pairId) ?? null);
 }
 
+/** Pure: the first line a reply says, as the pair keeps it (`replyBody`, Markdown marks kept), for the judge session's
+ *  root row over the pinned entry; "" for an item with no prose. */
+export function replyFirstLine(item: ChatItem | undefined): string {
+    if (item?.kind !== "agent") {
+        return "";
+    }
+    for (const part of item.parts) {
+        if (part.kind !== "prose") {
+            continue;
+        }
+        const line = replyBody(part.text)
+            .split("\n")
+            .map((l) => l.trim())
+            .find((l) => l !== "");
+        if (line != null) {
+            return line;
+        }
+    }
+    return "";
+}
+
 /** Pure: the name a withheld reply's judge has in its pair, "Judge" when the pair names none for its tab. */
 export function judgeNameOf(pairs: readonly PairView[], reply: WithheldReply): string {
     const view = pairs.find((p) => p.id === reply.pairId);
