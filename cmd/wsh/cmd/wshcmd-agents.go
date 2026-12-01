@@ -88,7 +88,46 @@ var agentsReadCmd = &cobra.Command{
 	RunE:    agentsReadRun,
 }
 
+var agentsUnparkCmd = &cobra.Command{
+	Use:   "unpark",
+	Short: "bring back the sessions of ended runs that arcterm parked off the roster at launch",
+	Long: "A run's sessions stay after it ends until the run is closed. A day after a run is done or cancelled, the next " +
+		"launch parks them: they stay in the store, with their conversations, and the cockpit no longer loads them. " +
+		"With no flag this prints how many are parked.",
+	Args:    cobra.NoArgs,
+	PreRunE: preRunSetupRpcClient,
+	RunE:    agentsUnparkRun,
+}
+
+func agentsUnparkRun(cmd *cobra.Command, args []string) error {
+	run, _ := cmd.Flags().GetString("run")
+	all, _ := cmd.Flags().GetBool("all")
+	if run != "" && all {
+		return fmt.Errorf("--run and --all are two different asks: pass one")
+	}
+	rtn, err := wshclient.AgentsUnparkCommand(RpcClient, wshrpc.CommandAgentsUnparkData{RunOid: run, All: all}, &wshrpc.RpcOpts{Timeout: 30_000})
+	if err != nil {
+		return err
+	}
+	WriteStdout("%s\n", agentsUnparkLine(run != "" || all, rtn.Unparked, rtn.Parked))
+	return nil
+}
+
+// agentsUnparkLine is what unpark prints: what came back when something was asked for, and what is still parked.
+func agentsUnparkLine(asked bool, unparked int, parked int) string {
+	if !asked {
+		if parked == 0 {
+			return "no sessions are parked"
+		}
+		return fmt.Sprintf("%d sessions of ended runs are parked (--run <oid> or --all brings them back)", parked)
+	}
+	return fmt.Sprintf("brought back %d sessions, %d still parked", unparked, parked)
+}
+
 func init() {
+	agentsUnparkCmd.Flags().String("run", "", "the run whose sessions come back")
+	agentsUnparkCmd.Flags().Bool("all", false, "every parked session")
+	agentsCmd.AddCommand(agentsUnparkCmd)
 	agentsListCmd.Flags().Bool("all", false, "every project, not just this one")
 	agentsListCmd.Flags().Bool("json", false, "JSON output")
 	agentsSendCmd.Flags().String("file", "", "read the text from this file instead of the argument")

@@ -418,6 +418,11 @@ func DBFindWorkspaceForTabId(ctx context.Context, tabId string) (string, error) 
 				SELECT 1
 				FROM json_each(w.data, '$.tabids') AS je
 				WHERE je.value = variable.value
+			) OR EXISTS (
+				-- a parked tab (wcore/parktabs.go) is still its workspace's
+				SELECT 1
+				FROM json_each(w.data, '$.parkedtabids') AS je
+				WHERE je.value = variable.value
 			);
 			`
 		wsId := tx.GetString(query, tabId)
