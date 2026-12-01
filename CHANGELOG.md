@@ -73,6 +73,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- An agent marked for later shows a small amber ribbon hanging from its row's top-right corner, in place of the grey
+  bookmark after its name.
+- Rest the pointer on a Board chip of a brainstorm question in Chat to see that board small above it, so the options
+  can be told apart without opening each one; a click still opens it large.
 - A folded "N asleep" row shows how many finished turns its sleepers have that you have not read, added up, so an
   answer from a sleeping agent is not hidden by the fold.
 - A project whose agents are all asleep is one row in the Agent tree: no "N asleep" row under it, the project row

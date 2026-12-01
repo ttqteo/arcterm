@@ -858,6 +858,18 @@ export function boardChipLabel(name: string): string {
     return name.replace(/(\.dc)?\.html?$/i, "");
 }
 
+export const BOARD_PEEK_W = 320;
+export const BOARD_PEEK_MAX_H = 240;
+
+/** The hover peek of a Board chip: the board at `BOARD_PEEK_W` px wide in its own aspect, its height capped at
+ *  `BOARD_PEEK_MAX_H` (a tall board shows its top); `scale` shrinks the board's page from its own `w` to that width. A
+ *  board with no size falls back to 16:10. */
+export function boardPeekBox(w: number, h: number): { width: number; height: number; scale: number } {
+    const [bw, bh] = w > 0 && h > 0 ? [w, h] : [1440, 900];
+    const scale = BOARD_PEEK_W / bw;
+    return { width: BOARD_PEEK_W, height: Math.min(BOARD_PEEK_MAX_H, Math.round(bh * scale)), scale };
+}
+
 /** "Compare 2 boards in Brainstorm": the card's footer link, which opens the Brainstorm tab. */
 export function compareLine(boards: number): string {
     return `Compare ${plural(boards, "board", "boards")} in Brainstorm`;
