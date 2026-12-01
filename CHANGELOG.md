@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A folded folder in the Agent tree, and a folded "N asleep" row, show how many sessions in it you marked for later,
+  with the same amber ribbon, so folding no longer hides a mark.
 - Sleeping agents fold away: each folder of the Agent tree gathers its sleepers into one "N asleep" row at its foot,
   folded at first and remembered per project. An agent joins it 15 minutes after it falls asleep, so the one you just
   put to sleep stays in sight. Click a sleeper inside to open its Chat as before; one still asking you or whose wake
@@ -121,6 +123,12 @@ and a picture given to a line that is not big.
   with its tab: it stays, asleep, reading "Crashed at …", outside the "N asleep" group, and Wake resumes its
   conversation, telling it to carry on when the crash cut its work short. Switching the Claude account no longer fails
   a run whose lead it restarts while the lead is still writing its plan.
+- `wsh runs show`, `land`, `cancel` and the other commands that name a run find it by the 8-character id a run's
+  notice gives, and answer at once: each one used to read every project's whole run list, up to 30 MB a call, which
+  slowed the app while an agent kept checking on a run.
+- A board's Copy button works in the board viewer Chat opens from a pick card or a Canvas card, and on the brainstorm
+  band's board: it did nothing there before.
+- Notifications show over an open dialog: an error raised from inside one used to hide behind it.
 - Scrolling a Chat past your prompts no longer stutters, and with Focus read on a mouse wheel steps one block per
   notch instead of one block for the whole spin. The app also stays lighter when idle: the Jarvis hologram slows down
   or holds still while you are on another view, and Library's All activity draws its events as you scroll.
