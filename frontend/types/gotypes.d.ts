@@ -1952,6 +1952,7 @@ declare global {
         before?: number;
         frombyte?: number;
         tasksdir?: boolean;
+        brief?: boolean;
     };
 
     // wshrpc.CommandGetAgentTranscriptRtnData
