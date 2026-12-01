@@ -102,9 +102,11 @@ export default function (kit) {
                 await h.goto("agent");
 
                 at = "making the tab";
+                // cmd:cwd gives the chat a folder: its `@` list opens only for a chat with one (useFileMention shuts with no base),
+                // and the fixture's project is not registered, so the block's own folder is the only one it can have
                 ctx.agent = await makeTab(h, ctx, {
                     label: PROJECT,
-                    blockMeta: { view: "term", "agent:transcriptpath": ctx.transcript },
+                    blockMeta: { view: "term", "cmd:cwd": ctx.dir, "agent:transcriptpath": ctx.transcript },
                 });
 
                 at = "setting the roster";
@@ -206,6 +208,14 @@ export default function (kit) {
             });
 
             await run("2. `@draw` lists both boards, the one open on the stage first", async (name) => {
+                // the box's chat has a folder (its block's cmd:cwd, which arrange set) before anything is typed: a chat with none
+                // opens no `@` list, and the page reads the block's meta a moment after the server wrote it
+                const folder = await AC.agentPage(
+                    h,
+                    `const atom = WOS.getWaveObjectAtom(WOS.makeORef("block", ${JSON.stringify(ctx.agent.blockId)}));
+                    return await until(() => !!globalStore.get(atom)?.meta?.["cmd:cwd"], ${WAIT_MS});`
+                );
+                const composer = await polishWaitFor(h, `!!${box(A)}`, WAIT_MS);
                 await h.ev(`${box(A)}?.focus()`);
                 await h.cdp("Input.insertText", { text: "vẽ thêm @draw" });
                 const listed = await polishWaitFor(
@@ -220,7 +230,7 @@ export default function (kit) {
                 rec(
                     name,
                     listed && boards[0]?.key === `ref:board:${OPEN_ID}` && boards[0].text.includes(OPEN_NAME) && boards[1]?.key === `ref:board:${OTHER_ID}`,
-                    { listed, rows }
+                    { folder, composer, listed, rows }
                 );
             });
 
