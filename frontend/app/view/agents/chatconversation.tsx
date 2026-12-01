@@ -1550,15 +1550,15 @@ export function ChatConversation({
     // value is the person's own choice (true opened, false folded); a stretch they never touched is open while it grows
     const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
     const rootRef = useRef<HTMLDivElement>(null);
-    // your message pins to the top once it scrolls off it; `prompts` is the text of each data-user-prompt bubble, in
-    // document order (only YouBubble's prompt branch carries it, not the command bubble, nor the ✓ row a message that
+    // the prompt of the turn at the top of the view stays pinned there, its bubble in view or not, the end of the
+    // conversation included (from the first prompt down; above it nothing pins); `prompts` is the text of each
+    // data-user-prompt bubble, in document order (only YouBubble's prompt branch carries it, not the command bubble, nor the ✓ row a message that
     // answered a brainstorm question draws in its place, nor a run-ended message, which draws nothing, nor a message of only
     // pictures or files, which carries it only when it says something: pinnedLabel), which the bar shows for the pinned index
-    // at the end of the conversation the band hides: the newest reply gets the room, and its prompt is just above it
     // In a pair's working agent the judges' replies pin and list too, as the pair's own conversation does (pairpane.tsx):
     // each relayed judge card (chatpairrelay.tsx ReplyCard) and each withheld one carries data-user-prompt, in the order
     // drawn here (an item's row, then the withheld replies after it), and the list reads "Judge & you" with who wrote each
-    const pinned = usePinnedPrompt(rootRef, true);
+    const pinned = usePinnedPrompt(rootRef, "always");
     const promptEntries = visible.flatMap((item): { text: string; tag: string }[] => {
         const after = (marks.withheld.get(item.key) ?? []).map((r) => ({
             text: quoteLine(r.message.text, 200),

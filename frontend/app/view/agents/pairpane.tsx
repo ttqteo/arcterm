@@ -109,8 +109,8 @@ export function PairConversation({
     const reduced = useReducedMotion();
     const scroller = useRef<HTMLDivElement>(null);
     const content = useRef<HTMLDivElement>(null);
-    // at the end of the conversation the band hides, as Chat's does: the newest message gets the room
-    const pinned = usePinnedPrompt(content, true);
+    // at the end of the conversation the band hides: the newest message gets the room (Chat's stays up)
+    const pinned = usePinnedPrompt(content, "away-not-end");
     const input = useRef<HTMLTextAreaElement>(null);
     const stick = useRef(true);
     const [flash, setFlash] = useState<string | null>(null);

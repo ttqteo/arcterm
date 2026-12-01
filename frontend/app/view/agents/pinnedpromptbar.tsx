@@ -49,6 +49,7 @@ import {
     promptCounter,
     promptMenuWidth,
     stepPromptMenu,
+    topTurnPromptIndex,
 } from "./pinnedprompt";
 
 const PROMPT_SELECTOR = "[data-user-prompt]";
@@ -127,10 +128,13 @@ export function scrollParent(el: HTMLElement | null): HTMLElement | null {
 }
 
 /** The index (among root's data-user-prompt elements, in order) of the prompt to pin, or -1. Follows the scroller root
- *  sits in, and root's own size, which changes as the transcript grows or a fold opens. hideAtEnd: -1 while the scroller
- *  shows the end of the transcript (atScrollEnd), so the band gives the reading room back to the newest reply; it comes
- *  back once the reader scrolls up. The scroller's own size is followed too then (a chat box that grows shrinks it). */
-export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, hideAtEnd = false): number {
+ *  sits in, and root's own size, which changes as the transcript grows or a fold opens. mode "away" pins a prompt once
+ *  it has scrolled out of view (pinnedPromptIndex); "away-not-end" also gives -1 while the scroller shows the end of the
+ *  transcript (atScrollEnd), so the band gives the reading room back to the newest reply, back once the reader scrolls
+ *  up, and the scroller's own size is followed then (a chat box that grows shrinks it); "always" keeps the top turn's
+ *  prompt up wherever the reader is (topTurnPromptIndex): Chat's. */
+export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, mode: PinMode = "away"): number {
+    const hideAtEnd = mode === "away-not-end";
     const [index, setIndex] = useState(-1);
     useEffect(() => {
         const root = rootRef.current;
@@ -147,7 +151,13 @@ export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, hideAtEnd = fal
                 return { top: r.top - base, bottom: r.bottom - base };
             });
             const end = hideAtEnd && atScrollEnd(scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight);
-            setIndex(end ? -1 : pinnedPromptIndex(anchors, scroller.scrollTop));
+            setIndex(
+                end
+                    ? -1
+                    : mode === "always"
+                      ? topTurnPromptIndex(anchors, scroller.scrollTop)
+                      : pinnedPromptIndex(anchors, scroller.scrollTop)
+            );
         };
         const schedule = () => {
             if (frame === 0) {
@@ -168,9 +178,11 @@ export function usePinnedPrompt(rootRef: RefObject<HTMLElement>, hideAtEnd = fal
                 cancelAnimationFrame(frame);
             }
         };
-    }, [rootRef, hideAtEnd]);
+    }, [rootRef, mode]);
     return index;
 }
+
+export type PinMode = "away" | "away-not-end" | "always";
 
 /** The top padding, in px, of the scroller root sits in while `on`, kept as it changes: the padding is a style a resize or
  *  a responsive class can change, and a change resizes the scroller's content box, which is what is observed. */

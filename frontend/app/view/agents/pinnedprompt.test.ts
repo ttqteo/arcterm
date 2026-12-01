@@ -11,6 +11,7 @@ import {
     promptCounter,
     promptMenuWidth,
     stepPromptMenu,
+    topTurnPromptIndex,
 } from "./pinnedprompt";
 
 // three prompts, 40px tall, at 0, 500 and 1200 in the scroller's content
@@ -40,6 +41,20 @@ describe("pinnedPromptIndex", () => {
     it("pins nothing with no prompts, or above the first one", () => {
         expect(pinnedPromptIndex([], 300)).toBe(-1);
         expect(pinnedPromptIndex([{ top: 200, bottom: 240 }], 100)).toBe(-1);
+    });
+});
+
+describe("topTurnPromptIndex", () => {
+    it("keeps the top turn's prompt pinned while its bubble is still in view", () => {
+        expect(topTurnPromptIndex(ANCHORS, 0)).toBe(0);
+        expect(topTurnPromptIndex(ANCHORS, 20)).toBe(0);
+        expect(topTurnPromptIndex(ANCHORS, 520)).toBe(1);
+        expect(topTurnPromptIndex(ANCHORS, 5000)).toBe(2);
+    });
+
+    it("pins nothing with no prompts, or above the first one", () => {
+        expect(topTurnPromptIndex([], 300)).toBe(-1);
+        expect(topTurnPromptIndex([{ top: 200, bottom: 240 }], 100)).toBe(-1);
     });
 });
 
