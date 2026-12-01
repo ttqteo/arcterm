@@ -2336,6 +2336,10 @@ describe("the asleep group (gatherSleepers)", () => {
         ];
         expect(shape(rowsOf(agents, { waking: new Set(["w"]) }))).toEqual(["group", "ask", "failed", "w", "asleep 1"]);
     });
+    it("leaves out a sleeper its crash put to sleep: work it was doing stopped, and the group must not hide it", () => {
+        const agents = [asleep("crashed", { crashed: 3221226505 }), asleep("s")];
+        expect(shape(rowsOf(agents))).toEqual(["group", "crashed", "asleep 1"]);
+    });
     it("gathers a sleeper only once it has slept ASLEEP_GATHER_MS, so one just put to sleep keeps its row", () => {
         const now = 10 * ASLEEP_GATHER_MS;
         const agents = [
