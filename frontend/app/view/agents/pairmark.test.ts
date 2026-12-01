@@ -10,6 +10,7 @@ import {
     markWords,
     pairMarks,
     replyBody,
+    replyFirstLine,
     roundStartOf,
     type PairMarkLine,
 } from "./pairmark";
@@ -654,5 +655,18 @@ describe("foldCardWords", () => {
         expect(foldCardWords(line({ state: "reading" }), false, at(13, 40, 12), 2, ["Codex"], null).head).toBe(
             "⚖ The judge is reading · 12 s · Codex · 2 turns"
         );
+    });
+});
+
+describe("replyFirstLine", () => {
+    it("is the first line the reply says, its pair block and quote line left out", () => {
+        const item = agentItem("agent:1", "> reopen D2\n\nSwapped the order.\nMore detail.\n" + pairBlock("D1 x"));
+        expect(replyFirstLine(item)).toBe("Swapped the order.");
+    });
+
+    it("is empty for an item that is not a reply, or one with no prose", () => {
+        expect(replyFirstLine(youItem("you:1", "hi"))).toBe("");
+        expect(replyFirstLine(agentItem("agent:1"))).toBe("");
+        expect(replyFirstLine(undefined)).toBe("");
     });
 });

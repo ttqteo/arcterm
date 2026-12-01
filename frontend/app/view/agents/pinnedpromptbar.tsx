@@ -13,8 +13,9 @@
 // and `menuTitle` / `itemWord` say "Judge & you" and "message" where Chat says "Your prompts" and "prompt". In such a list
 // each judge reply sits one level in, under your message before it (promptParents), and your message folds its replies
 // away with the chevron at its start, or → and ← on its row. The list opens with only the group you are reading open.
-// Given `roundStarts` (Chat's, for a paired agent), the band also offers ⚖↑ while the pinned entry is in a judge round:
-// it scrolls to the reply that round started from, the row [data-chat-item=<key>] in root.
+// Given `roundRoots` (Chat's, for a paired agent), the band also shows the session's root while the pinned entry is in a
+// judge session: a row over the pinned entry with ⚖ and the first line of the reply the session started from (what the
+// judge judges), which scrolls to that reply, the row [data-chat-item=<key>] in root.
 // A sticky row sticks below the scroller's top padding, which would leave a gap above the band that content scrolling
 // past shows in. So the bar covers the padding itself: it reads its scroller's padding-top, lifts the row by that much
 // and adds it to the band's top padding, and a scroller that holds it may have any top padding.
@@ -34,7 +35,7 @@ import {
     useFloating,
     useInteractions,
 } from "@floating-ui/react";
-import { ArrowUp, ArrowUpToLine, ChevronRight, ChevronsUpDown } from "lucide-react";
+import { ArrowUp, ArrowUpToLine, ChevronRight, ChevronsUpDown, Scale } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig, useIsPresent, useMotionValue, useReducedMotion } from "motion/react";
 import {
     useEffect,
@@ -263,15 +264,15 @@ function useTextDragPassThrough() {
  *  leaving and the next arriving cross over instead of the text swapping in place.
  *  prompts, when given, is every prompt's text in the order of root's data-user-prompt elements (text is prompts[index]);
  *  with PROMPT_MENU_MIN or more the bar offers the list of them. tags, when given, is who wrote each (tags[i] for
- *  prompts[i]); menuTitle and itemWord rename the list ("Your prompts") and an entry ("prompt"). roundStarts, when
- *  given, is for each entry the data-chat-item key of the reply its judge round started from (null outside a round). */
+ *  prompts[i]); menuTitle and itemWord rename the list ("Your prompts") and an entry ("prompt"). roundRoots, when
+ *  given, is for each entry the reply its judge session started from (null outside one). */
 export function PinnedPromptBar({
     rootRef,
     index,
     text,
     prompts,
     tags,
-    roundStarts,
+    roundRoots,
     menuTitle = MENU_TITLE,
     itemWord = ITEM_WORD,
     bg,
@@ -283,7 +284,7 @@ export function PinnedPromptBar({
     text: string | undefined;
     prompts?: readonly string[];
     tags?: readonly string[];
-    roundStarts?: readonly (string | null)[];
+    roundRoots?: readonly (RoundRoot | null)[];
     menuTitle?: string;
     itemWord?: string;
     bg: string;
@@ -310,7 +311,7 @@ export function PinnedPromptBar({
                         text={text}
                         prompts={prompts}
                         tags={tags}
-                        roundStart={roundStarts?.[index] ?? null}
+                        root={roundRoots?.[index] ?? null}
                         menuTitle={menuTitle}
                         itemWord={itemWord}
                         bg={bg}
@@ -333,6 +334,9 @@ function scrollToPrompt(root: HTMLElement | null, index: number, smooth: boolean
     target.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
 }
 
+/** The reply a judge session started from: its row's data-chat-item key, and its first line. */
+export type RoundRoot = { key: string; text: string };
+
 // root's row [data-chat-item=key] (a reply a judge round started from), scrolled to the top the same way
 function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean) {
     const target = root?.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
@@ -351,7 +355,7 @@ function PinnedBand({
     text,
     prompts,
     tags,
-    roundStart,
+    root,
     menuTitle,
     itemWord,
     bg,
@@ -363,7 +367,7 @@ function PinnedBand({
     text: string;
     prompts?: readonly string[];
     tags?: readonly string[];
-    roundStart: string | null;
+    root: RoundRoot | null;
     menuTitle: string;
     itemWord: string;
     bg: string;
@@ -500,9 +504,9 @@ function PinnedBand({
         };
     }, [rootRef, index, push, pad, present]);
     const jump = () => scrollToPrompt(rootRef.current, index, !reduce);
-    const jumpToRound = () => {
-        if (roundStart != null) {
-            scrollToItem(rootRef.current, roundStart, !reduce);
+    const jumpToRoot = () => {
+        if (root != null) {
+            scrollToItem(rootRef.current, root.key, !reduce);
         }
     };
     const pick = (i: number) => {
@@ -577,61 +581,66 @@ function PinnedBand({
                     <div
                         ref={refs.setReference}
                         onContextMenu={menu != null ? onCardMenu : undefined}
-                        className="flex items-stretch rounded-[8px] border border-edge-strong bg-surface-raised shadow-popover-line"
+                        className="flex flex-col rounded-[8px] border border-edge-strong bg-surface-raised shadow-popover-line"
                     >
-                        <button
-                            type="button"
-                            onClick={jump}
-                            title={`Back to this ${itemWord}`}
-                            className={cn(
-                                "flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-[5px] text-left hover:bg-surface-hover",
-                                menu != null || roundStart != null ? "rounded-l-[7px]" : "rounded-[7px]"
-                            )}
-                        >
-                            <Tag tag={tags?.[index]} />
-                            <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">{text}</span>
-                            <ArrowUp size={12} strokeWidth={2.2} aria-hidden className="flex-none text-muted" />
-                        </button>
-                        {roundStart != null ? (
-                            <>
-                                <span aria-hidden className="my-[5px] w-px flex-none bg-edge-mid" />
-                                <button
-                                    type="button"
-                                    data-prompt-round-start
-                                    onClick={jumpToRound}
-                                    aria-label="Back to where this judge round started"
-                                    title="Back to where this judge round started"
-                                    className={cn(
-                                        "flex flex-none cursor-pointer items-center px-[9px] text-accent hover:bg-surface-hover",
-                                        menu != null ? undefined : "rounded-r-[7px]"
-                                    )}
-                                >
-                                    <ArrowUpToLine size={12} strokeWidth={2.2} aria-hidden />
-                                </button>
-                            </>
+                        {/* the judge session's root over the entry: what the judge judges, a press away */}
+                        {root != null ? (
+                            <button
+                                type="button"
+                                data-prompt-round-root={root.key}
+                                onClick={jumpToRoot}
+                                title="Back to the reply this judge session started from"
+                                className="flex min-w-0 cursor-pointer items-center gap-2 rounded-t-[7px] border-b border-edge-mid px-3 py-[4px] text-left hover:bg-surface-hover"
+                            >
+                                <Scale size={12} strokeWidth={2} aria-hidden className="flex-none text-accent" />
+                                <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">{root.text}</span>
+                                <ArrowUpToLine
+                                    size={12}
+                                    strokeWidth={2.2}
+                                    aria-hidden
+                                    className="flex-none text-muted"
+                                />
+                            </button>
                         ) : null}
-                        {menu != null ? (
-                            <>
-                                <span aria-hidden className="my-[5px] w-px flex-none bg-edge-mid" />
-                                <button
-                                    ref={counterRef}
-                                    type="button"
-                                    data-prompt-counter
-                                    onClick={() => setOpen((o) => !o)}
-                                    aria-haspopup="menu"
-                                    aria-expanded={open}
-                                    aria-label={`${menuTitle} (${index + 1} of ${menu.length})`}
-                                    title={menuTitle}
-                                    className={cn(
-                                        "flex flex-none cursor-pointer items-center gap-1 rounded-r-[7px] pl-[9px] pr-2 text-[11.5px] tabular-nums text-muted hover:bg-surface-hover",
-                                        open && "bg-surface-hover"
-                                    )}
-                                >
-                                    {promptCounter(index, menu.length)}
-                                    <ChevronsUpDown size={12} strokeWidth={2} aria-hidden />
-                                </button>
-                            </>
-                        ) : null}
+                        <div className="flex min-w-0 items-stretch">
+                            <button
+                                type="button"
+                                onClick={jump}
+                                title={`Back to this ${itemWord}`}
+                                className={cn(
+                                    "flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-[5px] text-left hover:bg-surface-hover",
+                                    root != null ? "rounded-bl-[7px]" : "rounded-l-[7px]",
+                                    menu == null && (root != null ? "rounded-br-[7px]" : "rounded-r-[7px]")
+                                )}
+                            >
+                                <Tag tag={tags?.[index]} />
+                                <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">{text}</span>
+                                <ArrowUp size={12} strokeWidth={2.2} aria-hidden className="flex-none text-muted" />
+                            </button>
+                            {menu != null ? (
+                                <>
+                                    <span aria-hidden className="my-[5px] w-px flex-none bg-edge-mid" />
+                                    <button
+                                        ref={counterRef}
+                                        type="button"
+                                        data-prompt-counter
+                                        onClick={() => setOpen((o) => !o)}
+                                        aria-haspopup="menu"
+                                        aria-expanded={open}
+                                        aria-label={`${menuTitle} (${index + 1} of ${menu.length})`}
+                                        title={menuTitle}
+                                        className={cn(
+                                            "flex flex-none cursor-pointer items-center gap-1 pl-[9px] pr-2 text-[11.5px] tabular-nums text-muted hover:bg-surface-hover",
+                                            root != null ? "rounded-br-[7px]" : "rounded-r-[7px]",
+                                            open && "bg-surface-hover"
+                                        )}
+                                    >
+                                        {promptCounter(index, menu.length)}
+                                        <ChevronsUpDown size={12} strokeWidth={2} aria-hidden />
+                                    </button>
+                                </>
+                            ) : null}
+                        </div>
                     </div>
                 </div>
             </div>

@@ -173,7 +173,7 @@ import { sessionIdFromTranscript } from "./launch";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
-import { judgeNameOf, pairMarks, roundStartOf } from "./pairmark";
+import { judgeNameOf, pairMarks, replyFirstLine, roundStartOf } from "./pairmark";
 import { canPair } from "./pairmodel";
 import { quoteLine } from "./pairpanemodel";
 import { usePairOf } from "./pairstore";
@@ -1571,7 +1571,8 @@ export function ChatConversation({
     // In a pair's working agent the judges' replies pin and list too, as the pair's own conversation does (pairpane.tsx):
     // each relayed judge card (chatpairrelay.tsx ReplyCard) and each withheld one carries data-user-prompt, in the order
     // drawn here (an item's row, then the withheld replies after it), and the list reads "Judge & you" with who wrote each
-    // Each entry also names the reply its judge block started from (roundStartOf), where the band's ⚖↑ jumps
+    // Each entry also names the reply its judge session started from (roundStartOf): the band shows its first line over
+    // the entry, and a press there scrolls to it
     const pinned = usePinnedPrompt(rootRef, "always");
     const promptEntries = visible.flatMap((item): { text: string; tag: string; start?: string | null }[] => {
         const start = roundStartOf(marks, item.key);
@@ -1594,8 +1595,14 @@ export function ChatConversation({
     const prompts = promptEntries.map((e) => e.text);
     const judgesPinned = promptEntries.some((e) => e.tag === "Judge");
     const promptTags = judgesPinned ? promptEntries.map((e) => e.tag) : undefined;
-    const roundStarts = promptEntries.some((e) => e.start != null)
-        ? promptEntries.map((e) => e.start ?? null)
+    // (promptEntries is new each render, so this is too; it reads the items only in a Chat that has a judge session)
+    const roundRoots = promptEntries.some((e) => e.start != null)
+        ? (() => {
+              const byKey = new Map(items.map((item) => [item.key, item]));
+              return promptEntries.map((e) =>
+                  e.start != null ? { key: e.start, text: quoteLine(replyFirstLine(byKey.get(e.start)), 200) } : null
+              );
+          })()
         : undefined;
     // the scroll before "Show earlier" drew items in front, and the item that was first then
     const heightBeforeGrow = useRef<{ top: number; height: number; first: string | undefined } | null>(null);
@@ -2480,7 +2487,7 @@ export function ChatConversation({
                 text={prompts[pinned]}
                 prompts={prompts}
                 tags={promptTags}
-                roundStarts={roundStarts}
+                roundRoots={roundRoots}
                 menuTitle={judgesPinned ? "Judge & you" : undefined}
                 itemWord={judgesPinned ? "message" : undefined}
                 bg="bg-background"

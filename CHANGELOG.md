@@ -68,8 +68,8 @@ and a picture given to a line that is not big.
   blue while the judge reads.
 - A judge you wake again for a later round continues the earlier round's bar and blue background in Chat, through the
   turns between them; a new judge agent starts a block of its own.
-- The pinned message at the top of Chat has a blue ⤒ beside ↑ while it is in a judge round: it takes you back to where
-  that judge block started.
+- While the pinned message at the top of Chat is in a judge session, a row above it shows ⚖ and the first line of the
+  reply the judge is judging; a click takes you back to that reply.
 - In the Judge & you list, each judge reply sits one level in under your message before it, and your message folds
   them away with its chevron (or → and ←). The list opens with only the group you are reading unfolded.
 - The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no
