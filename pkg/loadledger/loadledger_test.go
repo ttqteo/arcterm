@@ -36,3 +36,34 @@ func TestSummary(t *testing.T) {
 		t.Errorf("rest: %q", lines[2:])
 	}
 }
+
+func TestDetailLines(t *testing.T) {
+	ds := map[key]*tally{
+		{kind: "getagenttranscript", name: "tail 2000"}:                {count: 3, bytes: 2 << 20},
+		{kind: "getagenttranscript", name: "tail 2000 tasksdir again"}: {count: 5, bytes: 4 << 20},
+		{kind: "getagenttranscript", name: "append"}:                   {count: 9, bytes: 1 << 10},
+	}
+	lines := detailLines(ds)
+	if len(lines) != 3 {
+		t.Fatalf("want every row, got %q", lines)
+	}
+	if !strings.Contains(lines[0], "tail 2000 tasksdir again") || !strings.Contains(lines[0], "5x") ||
+		!strings.Contains(lines[0], "4.00 MB") {
+		t.Errorf("biggest first: %q", lines[0])
+	}
+	if !strings.Contains(lines[2], "append") {
+		t.Errorf("smallest last: %q", lines[2])
+	}
+}
+
+func TestAgain(t *testing.T) {
+	if Again("transcript", "a.jsonl") {
+		t.Fatal("first read of a file reads as again")
+	}
+	if !Again("transcript", "a.jsonl") {
+		t.Fatal("second read of a file reads as first")
+	}
+	if Again("other", "a.jsonl") {
+		t.Fatal("a scope sees another scope's ids")
+	}
+}

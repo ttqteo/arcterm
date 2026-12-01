@@ -5,9 +5,11 @@ package wshserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/claudeaccount"
 	"github.com/wavetermdev/waveterm/pkg/claudequota"
 	"github.com/wavetermdev/waveterm/pkg/ctxbreakdown"
+	"github.com/wavetermdev/waveterm/pkg/loadledger"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
 	"github.com/wavetermdev/waveterm/pkg/projectscan"
@@ -45,7 +48,43 @@ func (ws *WshServer) GetAgentTranscriptCommand(ctx context.Context, data wshrpc.
 	if data.TasksDir {
 		rtn.TasksDir = agentsessions.ClaudeTasksDir(data.Path, agentsessions.ClaudeTempRoot())
 	}
+	if loadledger.Open() {
+		// a tail or whole read of a file the window already read afresh is one a shared window would have saved
+		fresh := data.FromByte == 0 && data.Before == 0 && !data.FromStart
+		again := fresh && loadledger.Again("transcript", filepath.Clean(data.Path))
+		if b, err := json.Marshal(rtn); err == nil {
+			loadledger.Detail("getagenttranscript", transcriptReadName(data, again), len(b))
+		}
+	}
 	return rtn, nil
+}
+
+// transcriptReadName names a transcript read for the launch load's breakdown: the read it asked for, "tasksdir" when it
+// asked for the tasks folder (only the Agent tree's parent read does, subagentsstore.ts), and "again" when the window
+// had already read the same file afresh.
+func transcriptReadName(data wshrpc.CommandGetAgentTranscriptData, again bool) string {
+	var name string
+	switch {
+	case data.FromByte > 0:
+		name = "append"
+	case data.Before > 0:
+		name = "earlier"
+	case data.FromStart:
+		name = fmt.Sprintf("head %d", data.MaxLines)
+	case data.MaxLines < 0:
+		name = "whole"
+	case data.MaxLines == 0:
+		name = "tail default"
+	default:
+		name = fmt.Sprintf("tail %d", data.MaxLines)
+	}
+	if data.TasksDir {
+		name += " tasksdir"
+	}
+	if again {
+		name += " again"
+	}
+	return name
 }
 
 // GetSessionPeekCommand answers the New dialog's Quick look: a Claude session's last few prompts and answers. Any

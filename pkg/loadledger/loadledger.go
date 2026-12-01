@@ -34,6 +34,8 @@ var (
 	start   = time.Now()
 	mu      sync.Mutex
 	entries = map[key]*tally{}
+	details = map[key]*tally{} // rows that break one of entries' rows down; logged after it, not in the total
+	seen    = map[string]bool{}
 	closed  bool
 	once    sync.Once
 )
@@ -61,11 +63,57 @@ func Add(kind, to, name string, n int) {
 	if closed {
 		return
 	}
-	k := key{kind, to, name}
-	t := entries[k]
+	count(entries, key{kind, to, name}, n)
+}
+
+// Open reports whether the ledger still counts, so a caller can skip measuring what it would only throw away.
+func Open() bool {
+	if time.Since(start) > Window {
+		return false
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return !closed
+}
+
+// Detail counts n bytes of one kind of answer within `of`, an RPC command Add already counts (getagenttranscript by
+// the read it asked for). The summary lists these after its rows and leaves them out of its total.
+func Detail(of, name string, n int) {
+	if time.Since(start) > Window {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if closed {
+		return
+	}
+	count(details, key{kind: of, name: name}, n)
+}
+
+// Again records id under scope and reports whether the window already recorded it (a transcript read afresh a second
+// time). False once the window has closed.
+func Again(scope, id string) bool {
+	if time.Since(start) > Window {
+		return false
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if closed {
+		return false
+	}
+	k := scope + "\x00" + id
+	if seen[k] {
+		return true
+	}
+	seen[k] = true
+	return false
+}
+
+func count(m map[key]*tally, k key, n int) {
+	t := m[k]
 	if t == nil {
 		t = &tally{}
-		entries[k] = t
+		m[k] = t
 	}
 	t.count++
 	t.bytes += int64(n)
@@ -75,7 +123,8 @@ func flush() {
 	once.Do(func() {
 		mu.Lock()
 		closed = true
-		lines := summary(entries, summaryRows)
+		lines := append(summary(entries, summaryRows), detailLines(details)...)
+		seen = nil
 		mu.Unlock()
 		for _, ln := range lines {
 			log.Print(ln)
@@ -114,6 +163,32 @@ func summary(es map[key]*tally, rows int) []string {
 			to = "-"
 		}
 		out = append(out, fmt.Sprintf("launch load: %-7s %-8s %-40s %5dx %8.2f MB", r.k.kind, to, r.k.name, r.t.count, mb(r.t.bytes)))
+	}
+	return out
+}
+
+// detailLines is the log lines for ds, by the command they break down, then biggest first; every row is listed.
+func detailLines(ds map[key]*tally) []string {
+	type row struct {
+		k key
+		t tally
+	}
+	all := make([]row, 0, len(ds))
+	for k, t := range ds {
+		all = append(all, row{k, *t})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].k.kind != all[j].k.kind {
+			return all[i].k.kind < all[j].k.kind
+		}
+		if all[i].t.bytes != all[j].t.bytes {
+			return all[i].t.bytes > all[j].t.bytes
+		}
+		return all[i].k.name < all[j].k.name
+	})
+	out := make([]string, 0, len(all))
+	for _, r := range all {
+		out = append(out, fmt.Sprintf("launch load detail: %-20s %-34s %5dx %8.2f MB", r.k.kind, r.k.name, r.t.count, mb(r.t.bytes)))
 	}
 	return out
 }
