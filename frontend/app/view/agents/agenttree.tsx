@@ -73,7 +73,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { stageShownAtom } from "../boards/boardbubblesstore";
+import { boardBubblesAtom, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { boardOpenAtom, closeBoard, hiddenBoardsAtom, openBoard, removeBoardFromList } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
@@ -2382,6 +2382,7 @@ function StageRow({
     verdict,
     navDigit,
     lens,
+    depth = 1,
 }: {
     model: AgentsViewModel;
     agent: AgentVM;
@@ -2390,6 +2391,7 @@ function StageRow({
     verdict?: string;
     navDigit?: number; // its Alt+1..9 digit
     lens?: string;
+    depth?: number; // how many levels in: a check row whose agent nests under a board sits one further
 }) {
     const agent = useLiveAgent(model, laidOut);
     const focusId = useSelectedRowId(model);
@@ -2408,12 +2410,13 @@ function StageRow({
             data-agent-row={agent.id}
             data-tree-stage={stageRole}
             {...dragSource(agent, true)}
+            style={depth !== 1 ? { paddingLeft: levelPad(depth) } : undefined}
             className={cn(
                 "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] py-[7px] pl-[28px] pr-[11px] transition-colors duration-[140ms]",
                 selected ? "bg-surface-selected" : "hover:bg-surface-hover"
             )}
         >
-            <Guides depth={1} />
+            <Guides depth={depth} />
             <Slot>
                 <DigitHint digit={digit}>
                     {outcome === "passed" ? (
@@ -3837,8 +3840,9 @@ function BoardRow({ model, row }: { model: AgentsViewModel; row: Extract<Project
             >
                 {row.name}
             </span>
+            {/* its bubbles' rows follow it, the chat it reads among them, so it does not name the chat again */}
             <span data-tree-board-chat className="min-w-0 flex-1 truncate text-[11px] text-muted">
-                {row.chat !== "" ? `· ${row.chat}` : ""}
+                {row.chat !== "" && row.bubbles == null ? `· ${row.chat}` : ""}
             </span>
         </div>
     );
@@ -4083,6 +4087,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const openBoards = useAtomValue(openBoardsAtom);
     const boardList = useBoardList("");
     const hiddenBoards = useAtomValue(hiddenBoardsAtom);
+    // which agent is a bubble of which board: a listed board's bubbles nest under its row
+    const bubbles = useAtomValue(boardBubblesAtom);
     const boards = useMemo(
         () => treeBoards(boardList, new Set(openBoards.keys()), agents, hiddenBoards),
         [boardList, openBoards, agents, hiddenBoards]
@@ -4166,6 +4172,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         serviceTabs,
         splits,
         boards,
+        bubbles,
         roster: [...agents, ...terminals],
         councils,
         pinned: pinnedList,
@@ -4531,6 +4538,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                             outcome={CHECK_OUTCOME[r.state]}
                                             verdict={r.state}
                                             navDigit={digits.get(r.agent.id)}
+                                            depth={r.depth}
                                         />
                                     );
                                     break;

@@ -87,7 +87,8 @@ whose memory has a change to review.
 - **The sidebar is one tree per project**, not an Active section plus a Terminals section: `projectTree` in
   `agentsidebarmodel.ts` builds a folder per project holding its agents, a divider, then its terminals and tools (Home
   holds the terminals with no project), and it is the whole sidebar: past conversations, the Canvas gallery and the
-  councils the tree no longer lists are Library's, not rows or a section here. A plain terminal is a peer of an agent
+  councils the tree no longer lists are Library's, not rows or a section here. A board is a peer of its folder's agents, and
+  the agents that are its bubbles nest under its row (`nestBubbles`). A plain terminal is a peer of an agent
   and takes the centre when picked; the panel under the agent is a place you move a terminal to, and it folds to a
   strip.
 - **A tool** is a plain terminal (`controller: "shell"`, `cmd:firstcommand` the tool's command) whose block meta

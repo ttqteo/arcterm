@@ -44,6 +44,8 @@ and a picture given to a line that is not big.
   bubbles in its corner (click one to chat in a window over the board), and the + after them starts a new agent there.
   Dock in a bubble's window shows that agent alone again. A board no longer splits beside an agent, and the Focus board
   button is gone from the agent header.
+- In the Agent tree, the agents that are bubbles of a board sit under that board's row, one level in, with their judge
+  and check rows. A bubble that is asleep stays there instead of going into the folder's asleep group.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
 - The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no
   longer goes away while that message is still on screen or when you reach the end of the conversation.

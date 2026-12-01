@@ -6,6 +6,7 @@
 // (fullscreen) too.
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { boardBubblesAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom } from "../boards/boardsplitstore";
 import { boardListAtom } from "../boards/boardstore";
@@ -80,6 +81,8 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
             agents,
             globalStore.get(hiddenBoardsAtom)
         ),
+        // a board's bubbles step in the order the tree draws them, under their board
+        bubbles: globalStore.get(boardBubblesAtom),
         roster: [...agents, ...terminals],
         ...treeServiceInput(globalStore.get(servicesAtom) ?? [], focusId, globalStore.get(hiddenServicesAtom)),
     });

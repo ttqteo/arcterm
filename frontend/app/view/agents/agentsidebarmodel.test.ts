@@ -36,7 +36,7 @@ import {
     type ProjectTreeRow,
 } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
-import { buildAgentTree, UNGROUPED_PROJECT, type AgentTreeRow } from "./agenttreemodel";
+import { buildAgentTree, rowDepth, UNGROUPED_PROJECT, type AgentTreeRow } from "./agenttreemodel";
 import type { CouncilOpenedMap } from "./councilopened";
 import type { Lineage, RunInfo } from "./runlineage";
 import { queuedRows } from "./runqueuemodel";
@@ -978,6 +978,76 @@ describe("projectTree", () => {
         it("is no nav id: j/k and Ctrl+Tab step over it", () => {
             const rows = build([agent("a"), agent("b")], [term("t1")], { boards: [tb("b1")] });
             expect(treeNavIds(rows)).toEqual(["a", "b", "t1"]);
+        });
+
+        describe("bubbles", () => {
+            const depthOf = (rows: ProjectTreeRow[], id: string) => {
+                const r = rows.find((x) => (x.kind === "parent" || x.kind === "check") && x.agent.id === id);
+                return r?.kind === "parent" ? rowDepth(r) : r?.kind === "check" ? (r.depth ?? 1) : undefined;
+            };
+
+            it("nests a board's bubbles under its row, oldest first, one level in, and the board names no chat", () => {
+                const rows = build([agent("a"), agent("b"), agent("c")], [term("t1")], {
+                    boards: [tb("b1", "c"), tb("b2", "a")],
+                    bubbles: { "waveterm/b1": ["c", "a"] },
+                });
+                expect(shape(rows)).toEqual([
+                    "group:waveterm:3a:1t",
+                    "a:b",
+                    "board:b1:name-c",
+                    "a:c",
+                    "a:a",
+                    "board:b2:name-a",
+                    "divider:waveterm",
+                    "t:t1",
+                ]);
+                expect(rows.find((r) => r.kind === "board" && r.boardId === "b1")).toMatchObject({ bubbles: 2 });
+                expect(rows.find((r) => r.kind === "board" && r.boardId === "b2")).not.toHaveProperty("bubbles");
+                expect(depthOf(rows, "c")).toBe(1);
+                // j/k step in the order drawn
+                expect(treeNavIds(rows)).toEqual(["b", "c", "a", "t1"]);
+            });
+
+            it("leaves a bubble where it was when its board is not listed in the folder", () => {
+                const rows = build([agent("a"), agent("b")], [], {
+                    boards: [tb("b2")],
+                    bubbles: { "waveterm/b1": ["a"], "loom/b2": ["b"] },
+                });
+                expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "a:a", "a:b", "board:b2:name-a"]);
+            });
+
+            it("moves a bubble with its check rows, each a level further in", () => {
+                const c = agent("c");
+                const j = agent("j");
+                const tree: AgentTreeRow[] = [
+                    { kind: "group", project: "waveterm", count: 3, attn: 0, running: 0 },
+                    { kind: "parent", agent: c, project: "waveterm", checks: { states: [], open: true, key: "k" } },
+                    { kind: "check", agent: j, project: "waveterm", stageRole: "judge", state: "reading" },
+                    { kind: "parent", agent: agent("a"), project: "waveterm" },
+                ];
+                const rows = build([], [], { tree, boards: [tb("b1", "c")], bubbles: { "waveterm/b1": ["c"] } });
+                expect(shape(rows)).toEqual(["group:waveterm:3a:0t", "a:a", "board:b1:name-c", "a:c", "check:j:judge"]);
+                expect(depthOf(rows, "c")).toBe(1);
+                expect(depthOf(rows, "j")).toBe(2);
+            });
+
+            it("keeps a sleeping bubble under its board, never in the asleep group", () => {
+                const s = { ...agent("s"), sleeping: { since: 1, freedBytes: 0 } };
+                const rows = build([agent("a"), s], [], {
+                    boards: [tb("b1", "s")],
+                    bubbles: { "waveterm/b1": ["s"] },
+                });
+                expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "a:a", "board:b1:name-s", "a:s"]);
+            });
+
+            it("nests in a filtered project too", () => {
+                const rows = build([agent("a"), agent("b")], [], {
+                    filter: "waveterm",
+                    boards: [tb("b1", "a")],
+                    bubbles: { "waveterm/b1": ["a"] },
+                });
+                expect(shape(rows)).toEqual(["a:b", "board:b1:name-a", "a:a"]);
+            });
         });
     });
 
