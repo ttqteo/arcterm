@@ -107,7 +107,6 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
         <div
             data-board-cell={boardId}
             data-board-split={boardId}
-            data-board-expanded="true"
             // Excalidraw's tool keys and Escape are its own: the surface's bindings stand down inside (dispatcher.ts)
             data-owns-keys
             className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
@@ -115,7 +114,6 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
             <BoardHeader
                 board={board}
                 boards={boards}
-                expanded
                 onSwitch={(id) => switchBoard(model, split, id)}
                 onClose={closeCell}
                 chat={{ id: chatId, title: chatTitle, alive }}
