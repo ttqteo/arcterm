@@ -1313,7 +1313,7 @@ export default function (kit) {
 
             // --- opening the board again shows its remaining bubble; focusing a bubble from the tree shows its board ---
             const BOARD_ROW = `[data-tree-board="${BOARD_ID}"]`;
-            await run("7i. the board's row opens it again with its one remaining bubble's window open, and the bubble's own row shows the board again", async (name) => {
+            await run("7i. the board's row opens it again with its one remaining bubble's window open; the bubble's own row, its board not in front, shows it alone", async (name) => {
                 const rowThere = await until(() => h.ev(`document.querySelector(${JSON.stringify(BOARD_ROW)}) != null`));
                 const rowClicked = await click(BOARD_ROW);
                 const opened = await until(async () => {
@@ -1329,8 +1329,13 @@ export default function (kit) {
                 const toFirst = await click(`[data-agent-row="${A}"]`);
                 await until(async () => (await state()).stage == null);
                 const aloneFirst = await state();
-                // the bubble's own row: its board comes back with its window open, as a bubble focused from anywhere does
+                // the bubble's own row while its board is not in front: that agent alone, the board still off the screen
                 const toBubble = await click(`[data-agent-row="${ctx.other.tabId}"]`);
+                await until(async () => (await state()).focus === ctx.other.tabId);
+                await polishNap(300);
+                const aloneBubble = await state();
+                // the board's row again: the board comes back with the bubble's window open
+                const rowAgain = await click(BOARD_ROW);
                 await until(async () => (await state()).stage === STAGE_KEY && (await layout(ctx.other.tabId)).look === "window");
                 await polishNap(300);
                 const back = await state();
@@ -1354,6 +1359,11 @@ export default function (kit) {
                         aloneFirst.look === "cell" &&
                         aloneFirst.bubbles.length === 0 &&
                         toBubble &&
+                        aloneBubble.focus === ctx.other.tabId &&
+                        aloneBubble.stage == null &&
+                        aloneBubble.look === "cell" &&
+                        aloneBubble.bubbles.length === 0 &&
+                        rowAgain &&
                         back.focus === ctx.other.tabId &&
                         back.stage === STAGE_KEY &&
                         back.cells === 1 &&
@@ -1361,7 +1371,7 @@ export default function (kit) {
                         JSON.stringify(back.bubbles) === JSON.stringify([ctx.other.tabId]) &&
                         windowAt(winBack) &&
                         winBack.bubblePressed === "true",
-                    { reopened, winOpened, aloneFirst, back, winBack }
+                    { reopened, winOpened, aloneFirst, aloneBubble, back, winBack }
                 );
             });
 
@@ -1524,7 +1534,7 @@ export default function (kit) {
                             // the board reads the new chat
                             takeCalls.length === takeOvers + 1 &&
                             takeCalls.at(-1)?.tabid === FRESH,
-                        { before, pending, pendingWin, pendingTakes, after, win, stored, launched, takeCalls: takeCalls.slice(takeOvers), toasts: await toasts() }
+                        { before, pending, pendingWin, takeOvers, pendingTakes, after, win, stored, launched, takeCalls: takeCalls.slice(takeOvers), toasts: await toasts() }
                     );
                 } finally {
                     await AC.setRoster(h, rosterRows(ctx));
