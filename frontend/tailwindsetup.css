@@ -1115,6 +1115,13 @@ html[data-md-selection]::selection {
 .agent-md th,
 .agent-md td {
     vertical-align: top;
+    /* break-word, not anywhere: anywhere lowers a cell's min-content to one character, so a narrow panel squeezed a
+       column of hashes into one letter per line; break-word keeps each word whole and lets the wrap scroll instead */
+    overflow-wrap: break-word;
+}
+.agent-md th code,
+.agent-md td code {
+    overflow-wrap: break-word;
 }
 .agent-md th {
     text-align: left;
