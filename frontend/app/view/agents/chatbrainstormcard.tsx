@@ -9,18 +9,19 @@
 // (shell, folds, option rows, the ✓ row) is chatbrainstormparts.tsx. Brainstorm stays its own tab: the question card
 // shows the question, its why, the options, the read and the decisions made so far, and never the pros and cons. Its
 // boards are chips that open one large over Chat: a Board chip on each option row when board i shows option i, else a
-// row of chips over the options (a link in the footer alone was missed).
+// row of chips over the options (a link in the footer alone was missed). Resting on a chip peeks at its board
+// (chatboardpeek.tsx); the card at rest holds no board frame.
 
 import { cn } from "@/util/util";
 import { Check, Lightbulb, PanelsTopLeft } from "lucide-react";
 import { useState } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
-import { openChatBoard } from "./brainstormbandview";
 import { optionLetter, pickedLine, sendPickedLabel, togglePick } from "./brainstormmodel";
 import { sendBrainstorm } from "./brainstormsend";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { ERROR_LINE, useAction } from "./brainstormui";
+import { BoardChip } from "./chatboardpeek";
 import {
     boardChipLabel,
     builderAnswerText,
@@ -81,36 +82,6 @@ function SendTicked({
                 </button>
             ) : null}
         </div>
-    );
-}
-
-// a board of the asked part, as a chip that opens it large over Chat (the band's board dialog). It stays on once the
-// question is answered or the agent exited: looking at a board sends nothing
-function BoardChip({
-    agent,
-    name,
-    label,
-    title,
-    iconOnlyNarrow,
-}: {
-    agent: AgentVM;
-    name: string;
-    label: string;
-    title?: string;
-    iconOnlyNarrow?: boolean;
-}) {
-    return (
-        <button
-            type="button"
-            data-chat-bscard-board={name}
-            title={title ?? `Look at ${name}`}
-            onClick={() => openChatBoard(agent.id, name)}
-            className={cn(SMALL_BTN, FOCUS_RING, "text-accent-soft")}
-        >
-            <PanelsTopLeft size={13} strokeWidth={2} aria-hidden />
-            {/* an option row's chip keeps only its icon under 440px, so the option's text keeps the room */}
-            <span className={iconOnlyNarrow ? "hidden @[440px]:inline" : undefined}>{label}</span>
-        </button>
     );
 }
 
