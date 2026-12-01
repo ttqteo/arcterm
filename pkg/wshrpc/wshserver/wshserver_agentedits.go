@@ -34,6 +34,8 @@ type agentEditsEntry struct {
 	outside   []string // the files whose post-image the build read from the working tree, repo-relative
 	editCalls int
 	rtn       wshrpc.CommandGitAgentEditsRtnData
+	parser    *agentedits.Parser // resumes from the last parse, so a grown transcript reads only its new lines
+	used      time.Time
 }
 
 // How a call was answered, as its log line's cache= field.
@@ -42,6 +44,9 @@ const (
 	cacheReuse = "reuse" // a transcript grew but its edit calls and HEAD did not: parsed again, B and H kept
 	cacheMiss  = "miss"  // built B and H
 )
+
+// maxAgentEdits bounds the slots kept: each entry holds its transcripts' parse state
+const maxAgentEdits = 64
 
 // both maps are keyed by agentEditsSlot (cwd plus transcript path). m holds one answer per slot, so the Diff surface's
 // poll rebuilds only when a transcript has grown, and two cwds asking about one transcript keep an answer each;
@@ -131,12 +136,20 @@ func readAgentEdits(ctx context.Context, data wshrpc.CommandGitAgentEditsData) (
 	}
 	agentEditsCache.Lock()
 	e, ok := agentEditsCache.m[slot]
+	if ok {
+		e.used = time.Now()
+		agentEditsCache.m[slot] = e
+	}
 	agentEditsCache.Unlock()
 	if ok && e.key == key {
 		r := e.rtn
 		return &r, e.editCalls, cacheHit, nil
 	}
-	l, err := agentedits.Parse(data.TranscriptPath, agentedits.FileHistoryDir(data.TranscriptPath))
+	parser := e.parser
+	if parser == nil {
+		parser = agentedits.NewParser(data.TranscriptPath, agentedits.FileHistoryDir(data.TranscriptPath))
+	}
+	l, err := parser.Parse()
 	if err != nil {
 		return nil, 0, cacheMiss, err
 	}
@@ -147,10 +160,8 @@ func readAgentEdits(ctx context.Context, data wshrpc.CommandGitAgentEditsData) (
 	if ok && e.build != "" && e.build == agentEditsBuild(co, l, e.outside) {
 		r := e.rtn
 		r.BashCalls = l.BashCalls
-		e.key, e.editCalls, e.rtn = key, l.EditCalls, r
-		agentEditsCache.Lock()
-		agentEditsCache.m[slot] = e
-		agentEditsCache.Unlock()
+		e.key, e.editCalls, e.rtn, e.parser, e.used = key, l.EditCalls, r, parser, time.Now()
+		storeAgentEdits(slot, e)
 		return &r, l.EditCalls, cacheReuse, nil
 	}
 	started := time.Now()
@@ -163,10 +174,25 @@ func readAgentEdits(ctx context.Context, data wshrpc.CommandGitAgentEditsData) (
 		// the build may have read this file before the write: its answer is redone at the next growth
 		build = ""
 	}
-	agentEditsCache.Lock()
-	agentEditsCache.m[slot] = agentEditsEntry{key: key, build: build, outside: outside, editCalls: l.EditCalls, rtn: *rtn}
-	agentEditsCache.Unlock()
+	storeAgentEdits(slot, agentEditsEntry{key: key, build: build, outside: outside, editCalls: l.EditCalls, rtn: *rtn, parser: parser, used: time.Now()})
 	return rtn, l.EditCalls, cacheMiss, nil
+}
+
+// storeAgentEdits caches a slot's entry, dropping the slot asked about least recently when full.
+func storeAgentEdits(slot string, e agentEditsEntry) {
+	agentEditsCache.Lock()
+	defer agentEditsCache.Unlock()
+	m := agentEditsCache.m
+	if _, ok := m[slot]; !ok && len(m) >= maxAgentEdits {
+		oldest := ""
+		for p, x := range m {
+			if oldest == "" || x.used.Before(m[oldest].used) {
+				oldest = p
+			}
+		}
+		delete(m, oldest)
+	}
+	m[slot] = e
 }
 
 // agentEditsBuild is what B and H are built from: HEAD (the anchor is the commit before the session start, or HEAD

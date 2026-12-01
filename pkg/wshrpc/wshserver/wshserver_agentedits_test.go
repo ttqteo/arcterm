@@ -539,3 +539,27 @@ func TestGitAgentEditsCreatedFileKeepsTheAgentSpelling(t *testing.T) {
 		t.Errorf("files = %+v, want %+v", rtn.Files, want)
 	}
 }
+
+func TestGitAgentEditsCacheDropsTheLeastRecentlyAskedTranscript(t *testing.T) {
+	agentEditsCache.Lock()
+	prev := agentEditsCache.m
+	agentEditsCache.m = map[string]agentEditsEntry{}
+	agentEditsCache.Unlock()
+	t.Cleanup(func() {
+		agentEditsCache.Lock()
+		agentEditsCache.m = prev
+		agentEditsCache.Unlock()
+	})
+	now := time.Now()
+	for i := range maxAgentEdits {
+		storeAgentEdits(fmt.Sprintf("t%d", i), agentEditsEntry{used: now.Add(time.Duration(i) * time.Second)})
+	}
+	storeAgentEdits("t0", agentEditsEntry{used: now.Add(time.Hour)})
+	storeAgentEdits("new", agentEditsEntry{used: now.Add(2 * time.Hour)})
+	m := agentEditsCache.m
+	_, kept := m["t0"]
+	_, dropped := m["t1"]
+	if len(m) != maxAgentEdits || !kept || dropped {
+		t.Errorf("cache = %d entries, t0 kept %v, t1 kept %v; want %d, t0 kept, t1 (least recent) dropped", len(m), kept, dropped, maxAgentEdits)
+	}
+}
