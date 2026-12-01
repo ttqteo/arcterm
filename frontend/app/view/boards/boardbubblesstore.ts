@@ -1,0 +1,154 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+// The store half of the board bubbles (boardbubbles.ts holds the rules): which agent is a bubble of which board, saved
+// under localStorage "board.bubbles" so it survives a restart, which board stands in front, and the board's reader kept in
+// step with its bubbles. Module-level because any opener (the drop overlay, the board's chat picker, + New agent, the
+// surface's roster effects) writes it without holding a cell. A leaf on purpose: gridstore.ts imports it (a grid saved
+// with a board migrates here), so nothing in this file may import gridstore.
+
+import { pushToast } from "@/app/cockpit/notificationstore";
+import { globalStore } from "@/app/store/jotaiStore";
+import { atom, type Atom, type PrimitiveAtom } from "jotai";
+import { atomWithStorage } from "jotai/utils";
+import { moveBoardToChat } from "./boardactions";
+import {
+    attachBubble,
+    boardReader,
+    detachBubble,
+    parseBubbles,
+    pruneBubbles,
+    stageOnScreen,
+    type BubbleTab,
+    type Bubbles,
+    type Stage,
+} from "./boardbubbles";
+import { boardKey, openBoardsAtom, parseBoardKey, type BoardSplit } from "./boardentries";
+import { boardListAtom } from "./boardstore";
+
+// The cast is the one the other getOnInit atoms carry (gridstore.ts storedGridsAtom): with `undefined` for the storage
+// argument jotai resolves the async overload. getOnInit keeps the first read from seeing the empty default, which the
+// surface's prune would then save over the real value.
+const storedBubblesAtom = atomWithStorage<unknown>("board.bubbles", {}, undefined, {
+    getOnInit: true,
+}) as PrimitiveAtom<unknown>;
+
+// Read through parseBubbles so whatever is in storage (a hand edit, an older shape) is repaired, not trusted.
+export const boardBubblesAtom = atom(
+    (get) => parseBubbles(get(storedBubblesAtom)),
+    (_get, set, next: Bubbles) => set(storedBubblesAtom, next)
+);
+
+// The board an explicit open put in front (boardbubbles.ts Stage). In memory: a launch shows what the focus shows.
+export const boardStageAtom = atom<Stage | null>(null) as PrimitiveAtom<Stage | null>;
+
+// What stageShownAtom needs of AgentsViewModel (and GridModel); spelled out so it can be tested without one.
+export interface StageModel {
+    focusIdAtom: Atom<string | undefined>;
+    agentsAtom: Atom<ReadonlyArray<BubbleTab>>;
+}
+
+// One atom per pair of atoms, so a caller that wraps the same two atoms in a new object each render still gets the atom it
+// got before (a new atom per render would never settle).
+const shownAtoms = new WeakMap<object, WeakMap<object, Atom<string | null>>>();
+
+// The board in front, as a boardKey, or null: boardbubbles.ts stageOnScreen over the focus, the attachments, the stage,
+// the open boards and the agents roster (terminals are no bubble, so only agents are read).
+export function stageShownAtom(model: StageModel): Atom<string | null> {
+    let byAgents = shownAtoms.get(model.focusIdAtom);
+    if (byAgents == null) {
+        byAgents = new WeakMap();
+        shownAtoms.set(model.focusIdAtom, byAgents);
+    }
+    let shown = byAgents.get(model.agentsAtom);
+    if (shown == null) {
+        shown = atom((get) =>
+            stageOnScreen({
+                focusId: get(model.focusIdAtom),
+                bubbles: get(boardBubblesAtom),
+                stage: get(boardStageAtom),
+                openBoards: new Set(get(openBoardsAtom).keys()),
+                roster: get(model.agentsAtom),
+            })
+        );
+        byAgents.set(model.agentsAtom, shown);
+    }
+    return shown;
+}
+
+// `agentId` becomes `ref`'s last bubble (it leaves the board it was on), then the board follows its bubbles.
+export function attachToBoard(ref: BoardSplit, agentId: string, roster: readonly BubbleTab[]): void {
+    globalStore.set(boardBubblesAtom, attachBubble(globalStore.get(boardBubblesAtom), boardKey(ref), agentId));
+    syncBoardReaders(roster);
+}
+
+// `agentId` is no board's bubble; the board it was on reads the Claude bubble it has left, if any.
+export function detachFromBoard(agentId: string, roster: readonly BubbleTab[]): void {
+    const now = globalStore.get(boardBubblesAtom);
+    const next = detachBubble(now, agentId);
+    if (next !== now) {
+        globalStore.set(boardBubblesAtom, next);
+    }
+    syncBoardReaders(roster);
+}
+
+// What each board was last asked to read, by board: its reader and the tie it had then. A board is moved once for each
+// such pair, so a refused move is not sent again on every roster change, and one still in flight is not sent twice.
+const attempts = new Map<string, string>();
+
+// Keeps each board's tie (BoardInfo.agenttabid, the chat its drawer reads) on its reader (boardbubbles.ts boardReader):
+// a board whose loaded list says another chat is moved with moveBoardToChat. Nothing is moved while the project's list is
+// not loaded (the tie is not known), nor for a board with no reader (it keeps the chat it has). A refused move (an ended
+// agent, a busy drawer) shows a toast and is left until the reader or the tie changes. Run after every attach, detach and
+// roster change.
+export function syncBoardReaders(roster: readonly BubbleTab[]): void {
+    const bubbles = globalStore.get(boardBubblesAtom);
+    for (const key of [...attempts.keys()]) {
+        if (bubbles[key] == null) {
+            attempts.delete(key);
+        }
+    }
+    for (const key of Object.keys(bubbles)) {
+        const reader = boardReader(bubbles, key, roster);
+        if (reader == null) {
+            attempts.delete(key);
+            continue;
+        }
+        const ref = parseBoardKey(key);
+        const info =
+            ref == null ? undefined : globalStore.get(boardListAtom(ref.project))?.find((b) => b.id === ref.boardId);
+        if (ref == null || info == null) {
+            continue;
+        }
+        const tie = info.agenttabid ?? "";
+        if (tie === reader) {
+            attempts.delete(key);
+            continue;
+        }
+        const attempt = `${reader}\n${tie}`;
+        if (attempts.get(key) === attempt) {
+            continue;
+        }
+        attempts.set(key, attempt);
+        moveBoardToChat(ref, reader).catch((err: unknown) =>
+            pushToast({
+                title: "The board kept its chat",
+                message: err instanceof Error ? err.message : String(err),
+                level: "warn",
+            })
+        );
+    }
+}
+
+// Takes the agents that ended off every board. A no-op until the roster is seeded: a roster still loading would otherwise
+// wipe the saved bubbles at every launch. A tab with no terminal yet (a new agent) is in the roster, so it stays.
+export function pruneBoardBubbles(roster: readonly BubbleTab[], seeded: boolean): void {
+    if (!seeded) {
+        return;
+    }
+    const now = globalStore.get(boardBubblesAtom);
+    const next = pruneBubbles(now, roster);
+    if (next !== now) {
+        globalStore.set(boardBubblesAtom, next);
+    }
+}
