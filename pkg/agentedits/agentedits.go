@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -127,12 +128,19 @@ type block struct {
 
 // pending is a tool_use seen in one transcript, resolved once every transcript's results are read.
 type pending struct {
-	id    string
-	name  string
-	input json.RawMessage
-	cwd   string
-	ts    time.Time
-	seq   int
+	id   string
+	name string
+	in   *toolInput // Edit/Write/MultiEdit with a file_path; nil otherwise
+	cwd  string
+	ts   time.Time
+}
+
+// backupKey is one file-history record exactly, so a repeat of it is kept once.
+type backupKey struct {
+	path    string
+	name    string
+	null    bool
+	version int
 }
 
 // FileHistoryDir is where Claude Code keeps the backups of the transcript's session: beside the transcript's
@@ -175,23 +183,48 @@ func SubagentTranscripts(transcriptPath string) ([]string, error) {
 // Parse reads the transcript and its subagent transcripts. Only the parent's records give pre-images:
 // subagent transcripts carry no file-history records.
 func Parse(transcriptPath, fileHistoryDir string) (*Log, error) {
-	subs, err := SubagentTranscripts(transcriptPath)
+	return NewParser(transcriptPath, fileHistoryDir).Parse()
+}
+
+// Parser parses one transcript and its subagent transcripts again and again, each time reading only the lines a
+// file gained since the last parse: a live agent's transcript grows every turn, and reparsing it from byte 0
+// cost seconds per call on long sessions.
+type Parser struct {
+	mu         sync.Mutex
+	transcript string
+	backupDir  string
+	files      map[string]*fileState
+}
+
+func NewParser(transcriptPath, fileHistoryDir string) *Parser {
+	sessionID := strings.TrimSuffix(filepath.Base(transcriptPath), transcriptExt)
+	return &Parser{transcript: transcriptPath, backupDir: filepath.Join(fileHistoryDir, sessionID), files: map[string]*fileState{}}
+}
+
+// Parse reads what each file gained since the last call and resolves every file's records into a fresh Log.
+// A file that shrank or whose parsed bytes changed is read again from the start.
+func (p *Parser) Parse() (*Log, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	subs, err := SubagentTranscripts(p.transcript)
 	if err != nil {
 		return nil, err
 	}
-	sessionID := strings.TrimSuffix(filepath.Base(transcriptPath), transcriptExt)
-	p := &parser{
-		log:     &Log{backupDir: filepath.Join(fileHistoryDir, sessionID), pre: map[string]backup{}},
-		results: map[string]bool{},
-		seen:    map[string]bool{},
-	}
-	for i, f := range append([]string{transcriptPath}, subs...) {
-		if err := p.readFile(f, i == 0); err != nil {
+	paths := append([]string{p.transcript}, subs...)
+	states := make([]*fileState, len(paths))
+	files := make(map[string]*fileState, len(paths))
+	for i, f := range paths {
+		s := p.files[f]
+		if s == nil {
+			s = newFileState()
+		}
+		if err := s.read(f, i == 0); err != nil {
 			return nil, err
 		}
+		states[i], files[f] = s, s
 	}
-	p.resolve()
-	return p.log, nil
+	p.files = files
+	return resolve(p.backupDir, states), nil
 }
 
 // Fingerprint hashes everything Replay and BuildCommits read from the log: the session start, the backup folder,
@@ -235,78 +268,155 @@ func (l *Log) Fingerprint() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-type parser struct {
-	log     *Log
-	uses    []pending
-	results map[string]bool // tool_use_id -> is_error
-	seen    map[string]bool // tool_use ids already taken
-	rawPre  []backup        // paths as recorded, resolved against SessionCwd at the end
-	seq     int
+// tailLen is how many bytes before a file's parsed end are kept to tell a rewritten file from a grown one.
+const tailLen = 64
+
+// fileState is one transcript file's records parsed so far. Each file keeps its own, merged in file order by
+// resolve, so a grown file or a newly listed subagent transcript is read on its own and the result still matches
+// one pass over every file in order.
+type fileState struct {
+	off  int64  // bytes parsed: always the end of a complete line
+	tail []byte // the last bytes before off
+	cwd  string
+	last time.Time
+
+	start      int64  // unix seconds of the first timestamped record; 0 = none
+	sessionCwd string // the first cwd recorded
+	rawPre     []backup
+	preSeen    map[backupKey]bool
+	uses       []pending
+	seen       map[string]bool // tool_use ids already taken
+	results    map[string]bool // tool_use_id -> is_error
 }
 
-func (p *parser) readFile(file string, parent bool) error {
+func newFileState() *fileState {
+	return &fileState{preSeen: map[backupKey]bool{}, seen: map[string]bool{}, results: map[string]bool{}}
+}
+
+func (s *fileState) read(file string, parent bool) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return fmt.Errorf("reading transcript: %w", err)
 	}
 	defer f.Close()
+	if s.off > 0 && !s.intact(f) {
+		*s = *newFileState()
+	}
+	if _, err := f.Seek(s.off, io.SeekStart); err != nil {
+		return fmt.Errorf("reading transcript %s: %w", file, err)
+	}
 	r := bufio.NewReaderSize(f, 64*1024)
-	var cwd string
-	var last time.Time
 	for {
 		ln, err := r.ReadBytes('\n')
-		if len(bytes.TrimSpace(ln)) > 0 {
-			var rec record
-			if json.Unmarshal(ln, &rec) == nil {
-				if rec.Cwd != "" {
-					cwd = rec.Cwd
-				}
-				if ts, perr := time.Parse(time.RFC3339Nano, rec.Timestamp); perr == nil {
-					last = ts
-					if parent && p.log.SessionStart == 0 {
-						p.log.SessionStart = ts.Unix()
-					}
-				}
-				if parent && p.log.SessionCwd == "" && rec.Cwd != "" {
-					p.log.SessionCwd = rec.Cwd
-				}
-				p.take(&rec, parent, cwd, last)
-			}
-		}
 		if err == io.EOF {
+			// an unterminated last line may still be being written: it is read whole once it ends
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("reading transcript %s: %w", file, err)
 		}
+		s.off += int64(len(ln))
+		s.keepTail(ln)
+		s.line(ln, parent)
 	}
 }
 
-func (p *parser) take(rec *record, parent bool, cwd string, ts time.Time) {
+// intact reports whether the file still holds the bytes parsed so far: no shorter, and the same bytes before off.
+func (s *fileState) intact(f *os.File) bool {
+	fi, err := f.Stat()
+	if err != nil || fi.Size() < s.off {
+		return false
+	}
+	buf := make([]byte, len(s.tail))
+	_, err = f.ReadAt(buf, s.off-int64(len(buf)))
+	return err == nil && bytes.Equal(buf, s.tail)
+}
+
+func (s *fileState) keepTail(ln []byte) {
+	if len(ln) >= tailLen {
+		s.tail = append(s.tail[:0], ln[len(ln)-tailLen:]...)
+		return
+	}
+	s.tail = append(s.tail, ln...)
+	if over := len(s.tail) - tailLen; over > 0 {
+		s.tail = append(s.tail[:0], s.tail[over:]...)
+	}
+}
+
+func (s *fileState) line(ln []byte, parent bool) {
+	if len(bytes.TrimSpace(ln)) == 0 {
+		return
+	}
+	var rec record
+	if json.Unmarshal(ln, &rec) != nil {
+		return
+	}
+	if rec.Cwd != "" {
+		s.cwd = rec.Cwd
+		if s.sessionCwd == "" {
+			s.sessionCwd = rec.Cwd
+		}
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, rec.Timestamp); err == nil {
+		s.last = ts
+		if s.start == 0 {
+			s.start = ts.Unix()
+		}
+	}
+	s.take(&rec, parent)
+}
+
+func (s *fileState) take(rec *record, parent bool) {
 	switch rec.Type {
 	case "file-history-delta":
 		if parent && rec.Backup != nil && rec.TrackingPath != "" {
-			p.rawPre = append(p.rawPre, backup{path: rec.TrackingPath, name: rec.Backup.BackupFileName, version: rec.Backup.Version})
+			s.addPre(rec.TrackingPath, *rec.Backup)
 		}
 	case "file-history-snapshot":
 		if parent && rec.Snapshot != nil {
 			for tp, b := range rec.Snapshot.TrackedFileBackups {
-				p.rawPre = append(p.rawPre, backup{path: tp, name: b.BackupFileName, version: b.Version})
+				s.addPre(tp, b)
 			}
 		}
 	case "assistant", "user":
 		// other record types (api-request-blob) echo tool_use blocks that are not the agent's calls
 		for _, b := range contentBlocks(rec) {
 			switch {
-			case rec.Type == "assistant" && b.Type == "tool_use" && !p.seen[b.ID]:
-				p.seen[b.ID] = true
-				p.seq++
-				p.uses = append(p.uses, pending{id: b.ID, name: b.Name, input: b.Input, cwd: cwd, ts: ts, seq: p.seq})
+			case rec.Type == "assistant" && b.Type == "tool_use" && !s.seen[b.ID]:
+				s.seen[b.ID] = true
+				s.uses = append(s.uses, pending{id: b.ID, name: b.Name, in: editInput(b), cwd: s.cwd, ts: s.last})
 			case rec.Type == "user" && b.Type == "tool_result":
-				p.results[b.ToolUseID] = b.IsError
+				s.results[b.ToolUseID] = b.IsError
 			}
 		}
 	}
+}
+
+// addPre keeps a backup record as recorded. Snapshots repeat every tracked file each turn, and an exact repeat
+// never changes which backup is earliest, so it is kept once: the state lives as long as its parser.
+func (s *fileState) addPre(trackingPath string, b backupJSON) {
+	k := backupKey{path: trackingPath, null: b.BackupFileName == nil, version: b.Version}
+	if b.BackupFileName != nil {
+		k.name = *b.BackupFileName
+	}
+	if s.preSeen[k] {
+		return
+	}
+	s.preSeen[k] = true
+	s.rawPre = append(s.rawPre, backup{path: trackingPath, name: b.BackupFileName, version: b.Version})
+}
+
+// editInput decodes an Edit/Write/MultiEdit input when its line is read, so a resumed parse never decodes it
+// again and other tools' inputs are not kept.
+func editInput(b block) *toolInput {
+	if b.Name != toolEdit && b.Name != toolWrite && b.Name != toolMultiEdit {
+		return nil
+	}
+	var in toolInput
+	if json.Unmarshal(b.Input, &in) != nil || in.FilePath == "" {
+		return nil
+	}
+	return &in
 }
 
 func contentBlocks(rec *record) []block {
@@ -320,54 +430,70 @@ func contentBlocks(rec *record) []block {
 	return blocks
 }
 
-func (p *parser) resolve() {
-	l := p.log
-	for _, b := range p.rawPre {
+// resolve merges the files' records, parent first, into a fresh Log. It only reads the states, so the next
+// Parse continues from them.
+func resolve(backupDir string, files []*fileState) *Log {
+	parent := files[0]
+	l := &Log{SessionStart: parent.start, SessionCwd: parent.sessionCwd, backupDir: backupDir, pre: map[string]backup{}}
+	for _, b := range parent.rawPre {
 		b.path = absPath(b.path, l.SessionCwd)
 		k := pathKey(b.path)
 		if cur, ok := l.pre[k]; !ok || b.version < cur.version {
 			l.pre[k] = b
 		}
 	}
+	// the first file to record a tool_use id owns it, and file order breaks timestamp ties
+	seen := map[string]bool{}
+	var uses []pending
+	for _, f := range files {
+		for _, u := range f.uses {
+			if !seen[u.id] {
+				seen[u.id] = true
+				uses = append(uses, u)
+			}
+		}
+	}
 	// a Bash call counts even when it failed or is still running: either may have changed files
-	for _, u := range p.uses {
+	for _, u := range uses {
 		if u.name == toolBash {
 			l.BashCalls++
 		}
 	}
-	sort.SliceStable(p.uses, func(i, j int) bool {
-		if !p.uses[i].ts.Equal(p.uses[j].ts) {
-			return p.uses[i].ts.Before(p.uses[j].ts)
-		}
-		return p.uses[i].seq < p.uses[j].seq
-	})
-	for _, u := range p.uses {
-		if u.name != toolEdit && u.name != toolWrite && u.name != toolMultiEdit {
+	sort.SliceStable(uses, func(i, j int) bool { return uses[i].ts.Before(uses[j].ts) })
+	for _, u := range uses {
+		if u.in == nil {
 			continue
 		}
-		if isErr, done := p.results[u.id]; !done || isErr {
-			continue
-		}
-		var in toolInput
-		if json.Unmarshal(u.input, &in) != nil || in.FilePath == "" {
+		if isErr, done := result(files, u.id); !done || isErr {
 			continue
 		}
 		cwd := u.cwd
 		if cwd == "" {
 			cwd = l.SessionCwd
 		}
-		c := editCall{path: absPath(in.FilePath, cwd), ts: u.ts}
+		c := editCall{path: absPath(u.in.FilePath, cwd), ts: u.ts}
 		switch u.name {
 		case toolWrite:
-			c.write, c.content = true, in.Content
+			c.write, c.content = true, u.in.Content
 		case toolEdit:
-			c.edits = []editOp{in.editOp}
+			c.edits = []editOp{u.in.editOp}
 		case toolMultiEdit:
-			c.edits = in.Edits
+			c.edits = u.in.Edits
 		}
 		l.EditCalls++
 		l.calls = append(l.calls, c)
 	}
+	return l
+}
+
+// result is a tool_use's outcome as the last file to record it says, as one pass over the files in order leaves it.
+func result(files []*fileState, id string) (isErr, done bool) {
+	for i := len(files) - 1; i >= 0; i-- {
+		if isErr, ok := files[i].results[id]; ok {
+			return isErr, true
+		}
+	}
+	return false, false
 }
 
 // absPath makes a recorded path absolute against cwd, with forward slashes.

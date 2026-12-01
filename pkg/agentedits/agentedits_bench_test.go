@@ -4,14 +4,30 @@
 package agentedits
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 )
 
 // minEditCalls is the size the large fixture must keep to stay a realistic long session.
 const minEditCalls = 100
+
+// appendedLines is about what a live agent writes between two debounced calls.
+const appendedLines = 10
+
+func appendFile(b *testing.B, path string, data []byte) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		b.Fatal(err)
+	}
+}
 
 func benchReplay(b *testing.B, transcript, historyDir, repo string, base Reader) {
 	b.ReportAllocs()
@@ -58,6 +74,39 @@ func BenchmarkParseReplay(b *testing.B) {
 			b.Fatalf("fixture has %d edit calls, want %d+", l.EditCalls, minEditCalls)
 		}
 		benchReplay(b, transcript, b.TempDir(), "", none)
+	})
+	b.Run("append", func(b *testing.B) {
+		// the large session parsed, then its last lines appended: what a live agent's next call reads
+		data, err := os.ReadFile(filepath.Join("testdata", "large.jsonl"))
+		if err != nil {
+			b.Fatal(err)
+		}
+		cut := len(data)
+		for range appendedLines + 1 {
+			cut = bytes.LastIndexByte(data[:cut], '\n')
+		}
+		cut++
+		transcript, historyDir := filepath.Join(b.TempDir(), sessionID+".jsonl"), b.TempDir()
+		b.ReportAllocs()
+		for b.Loop() {
+			b.StopTimer()
+			if err := os.WriteFile(transcript, data[:cut], 0o644); err != nil {
+				b.Fatal(err)
+			}
+			p := NewParser(transcript, historyDir)
+			if _, err := p.Parse(); err != nil {
+				b.Fatal(err)
+			}
+			appendFile(b, transcript, data[cut:])
+			b.StartTimer()
+			l, err := p.Parse()
+			if err != nil {
+				b.Fatal(err)
+			}
+			if _, err := Replay(l, l.SessionCwd, nil, none, none); err != nil {
+				b.Fatal(err)
+			}
+		}
 	})
 	b.Run("backups", func(b *testing.B) {
 		// a short session over existing files: backups for half, the base reader for the rest

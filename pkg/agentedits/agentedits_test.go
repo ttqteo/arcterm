@@ -364,6 +364,100 @@ func TestParseSnapshotShapeMatchesDelta(t *testing.T) {
 	}
 }
 
+// a parser resumed after each change to the files must read what one full parse of them reads
+func TestParserResumeMatchesFullParse(t *testing.T) {
+	join := func(groups ...[]string) string {
+		var all []string
+		for _, g := range groups {
+			all = append(all, g...)
+		}
+		return strings.Join(all, "\n") + "\n"
+	}
+	type step struct {
+		file    string
+		text    string
+		rewrite bool // replace the file instead of appending to it
+	}
+	cases := []struct {
+		name  string
+		edits int // edit calls after the last step
+		steps func(s session) []step
+	}{
+		{"appends with a line split mid-record", 3, func(s session) []step {
+			e1 := join(call(t, 4, s.repo, "e1", "Edit", edit(s.abs("a.txt"), "1", "2")))
+			cut := len(e1) / 3
+			return []step{
+				{file: s.transcript, text: join([]string{delta(t, 1, s.abs("a.txt"), backupRef{"", 1})}, call(t, 2, s.repo, "w1", "Write", write(s.abs("a.txt"), "1\n")))},
+				{file: s.transcript, text: e1[:cut]},
+				{file: s.transcript, text: e1[cut:]},
+				{file: s.subagent("agent-1.jsonl"), text: join(call(t, 6, s.repo, "s1", "Write", write(s.abs("b.txt"), "b\n")))},
+				{file: s.transcript, text: join(call(t, 8, s.repo, "b1", "Bash", map[string]any{"command": "ls"}), []string{snapshot(t, map[string]backupRef{s.abs("a.txt"): {"", 2}})})},
+			}
+		}},
+		{"a subagent listed before one already read, tying on timestamps", 4, func(s session) []step {
+			return []step{
+				{file: s.transcript, text: join(call(t, 2, s.repo, "w1", "Write", write(s.abs("a.txt"), "1\n")))},
+				{file: s.subagent("agent-b.jsonl"), text: join(call(t, 5, s.repo, "sb", "Edit", edit(s.abs("a.txt"), "1", "b")))},
+				{file: s.transcript, text: join(call(t, 5, s.repo, "e1", "Edit", edit(s.abs("a.txt"), "1", "p")))},
+				// agent-a echoes the parent's e1 under its own cwd: the parent, read first, owns it
+				{file: s.subagent("agent-a.jsonl"), text: join(
+					call(t, 5, s.repo, "sa", "Edit", edit(s.abs("a.txt"), "1", "a")),
+					call(t, 5, filepath.Join(s.repo, "sub"), "e1", "Edit", edit("a.txt", "1", "p")),
+				)},
+			}
+		}},
+		{"a rewritten then truncated parent", 1, func(s session) []step {
+			first := join(call(t, 2, s.repo, "w1", "Write", write(s.abs("a.txt"), "1\n")))
+			return []step{
+				{file: s.transcript, text: first},
+				{file: s.transcript, text: join(
+					call(t, 3, s.repo, "w2", "Write", write(s.abs("b.txt"), "2\n")),
+					call(t, 4, s.repo, "w3", "Write", write(s.abs("c.txt"), "3\n")),
+				), rewrite: true},
+				{file: s.transcript, text: first[:len(first)-1] + "\n", rewrite: true},
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSession(t)
+			p := NewParser(s.transcript, s.historyDir)
+			var got *Log
+			for i, st := range c.steps(s) {
+				flag := os.O_APPEND | os.O_CREATE | os.O_WRONLY
+				if st.rewrite {
+					flag = os.O_TRUNC | os.O_CREATE | os.O_WRONLY
+				}
+				if err := os.MkdirAll(filepath.Dir(st.file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.OpenFile(st.file, flag, 0o644)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = f.WriteString(st.text)
+				f.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err = p.Parse(); err != nil {
+					t.Fatal(err)
+				}
+				want, err := Parse(s.transcript, s.historyDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("step %d: resumed %+v, full %+v", i, got, want)
+				}
+			}
+			if got.EditCalls != c.edits {
+				t.Fatalf("edit calls = %d, want %d", got.EditCalls, c.edits)
+			}
+		})
+	}
+}
+
 func TestParseErroredAndPendingCallsDropped(t *testing.T) {
 	s := newSession(t)
 	writeLines(t, s.transcript,
