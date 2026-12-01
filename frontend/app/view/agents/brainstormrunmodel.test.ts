@@ -160,6 +160,18 @@ describe("runStepView", () => {
         expect(at({ done: 0, total: 0, status: "planning" }).tree).toBe("planning");
     });
 
+    it("reads a paused run as paused, not building, and says who resumes it", () => {
+        const run = { ...runOf(BLOCKED_ID, { done: 0, total: 7, status: "paused" }), pausedBy: "manual" };
+        const v = runStepView(BLOCKED_ID, run, true);
+        expect(v.state).toBe("paused");
+        expect(v.tree).toBe("paused 0/7");
+        expect(v.headline).toBe("The run is paused: 0 of 7 tasks landed");
+        expect(v.detail).toContain("until you resume it");
+        expect(v.canClose).toBe(false);
+        const auto = { ...runOf(BLOCKED_ID, { done: 0, total: 0, status: "paused" }), pausedBy: "auto" };
+        expect(runStepView(BLOCKED_ID, auto, true)).toMatchObject({ state: "paused", tree: "paused" });
+    });
+
     it("reads a landed run whose leftover dag the engine closed as merged, not cancelled", () => {
         const run = runOf(BLOCKED_ID, { done: 9, total: 10, status: "done", land: { state: "landed" } });
         run.dag = { ...run.dag, status: "cancelled" } as TaskGroup;
@@ -193,6 +205,7 @@ describe("runStepView of a quick run", () => {
         expect(runStepView(LANDED_ID, quick("executing"), true).tree).toBe("working");
         expect(runStepView(LANDED_ID, quick("blocked"), true).tree).toBe("blocked");
         expect(runStepView(LANDED_ID, quick("cancelled"), true).tree).toBe("cancelled");
+        expect(runStepView(LANDED_ID, quick("paused"), true).tree).toBe("paused");
     });
 });
 
