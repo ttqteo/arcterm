@@ -32,8 +32,9 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   peek open the toast now sits over the peek too.
 
 - [ ] (arcterm) **A folded folder counts its sessions marked for later** (`agentsidebarmodel.ts` projectTree `later`,
-  `agenttree.tsx` `FoldedLater`). Unit tests only: the `asleep-group` scenario's new steps 1b, 2 and 5 check it but were
-  not run (no dev app up, 4 GB RAM free). Mark an agent for later, fold its folder: the folder row shows a small amber
+  `agenttree.tsx` `FoldedLater`). Unit tests only: the `asleep-group` scenario's new steps 1b, 2 and 5 check it but have
+  not run: on 2026-12-01 16:27 its app never booted (wavesrv took 66 s to listen, db open 26 s, "memory is tight at
+  startup"; the page timed out first). Rerun it off-hours. Mark an agent for later, fold its folder: the folder row shows a small amber
   ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. In a folder whose agents all sleep
   (e.g. SIEM-parser) the folder row shows it beside the moon; a marked sleeper inside a folded "N asleep" row puts it
   on that row, before the unread count. It appears and leaves with the fold, at once, as the folder's other counts do.
