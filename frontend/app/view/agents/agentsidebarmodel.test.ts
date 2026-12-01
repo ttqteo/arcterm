@@ -2386,4 +2386,10 @@ describe("the asleep group (gatherSleepers)", () => {
         const rows = rowsOf([asleep("s"), agent("a")], { collapsed: ["waveterm"] });
         expect(rows).toEqual([expect.objectContaining({ kind: "group", agents: 2, open: false })]);
     });
+    it("keeps a pinned sleeper out of the group, at the folder's top with the pinned awake ones", () => {
+        const agents = [agent("a"), asleep("s1"), asleep("s2"), agent("b")];
+        const pinnedAgents = new Set(["s2", "b"]);
+        expect(shape(rowsOf(agents, { pinnedAgents }))).toEqual(["group", "s2", "b", "a", "asleep 1"]);
+        expect(shape(rowsOf(agents, { pinnedAgents, filter: "waveterm" }))).toEqual(["s2", "b", "a", "asleep 1"]);
+    });
 });

@@ -82,6 +82,7 @@ const (
 	MetaKey_SessionForkedAt        = "session:forkedat"
 	MetaKey_SessionCollapsedGroups = "session:collapsedgroups"
 	MetaKey_SessionLater           = "session:later"
+	MetaKey_SessionPins            = "session:pins"
 	MetaKey_SessionHelper          = "session:helper"
 
 	MetaKey_CodePins = "code:pins"
