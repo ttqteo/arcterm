@@ -4,6 +4,7 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { beforeEach, describe, expect, it } from "vitest";
+import { boardBubblesAtom, boardStageAtom } from "../boards/boardbubblesstore";
 import { boardEntriesAtom } from "../boards/boardentries";
 import { centerModeAtom } from "./agentcenter";
 import { EMPTY_PROJECT_GRIDS, type GridState } from "./agentgrid";
@@ -17,12 +18,10 @@ import {
     endSplitOf,
     gridEligibility,
     isInSplit,
-    openBoardCell,
     openInSplit,
     openInSplitWhenLive,
     pendingSplitAtom,
     projectGridsAtom,
-    removeBoardCell,
     removeFromGrid,
     removeFromSplit,
     settlePendingSplit,
@@ -44,6 +43,8 @@ function model(ids: string[], focus?: string, terminalIds: string[] = []): GridM
 beforeEach(() => {
     globalStore.set(projectGridsAtom, EMPTY_PROJECT_GRIDS);
     globalStore.set(boardEntriesAtom, []);
+    globalStore.set(boardBubblesAtom, {});
+    globalStore.set(boardStageAtom, null);
     globalStore.set(centerModeAtom, "terminal");
 });
 
@@ -516,13 +517,12 @@ describe("treeSplits", () => {
     });
 });
 
-// open boards of project "p", by board id; their cells are `board:p/<id>`
+// open boards of project "p", by board id; their keys are `p/<id>`
 const openBoards = (...ids: string[]) =>
     globalStore.set(
         boardEntriesAtom,
         ids.map((id) => ({ project: "p", boardId: id }))
     );
-const B = (id: string) => ({ project: "p", boardId: id });
 // the grid of project "p", shown
 const setP = (grid: GridState) => globalStore.set(projectGridsAtom, { project: "p", grids: { p: grid } });
 // a roster whose agents are in project "p", the open boards' project
@@ -535,98 +535,119 @@ function modelP(ids: string[], focus?: string): GridModel {
 }
 
 describe("gridEligibility", () => {
-    it("adds a cell for each open board, in its board's project, whatever agents run", () => {
+    it("is the tabs with a terminal and each one's project: a board is no cell, however many are open", () => {
+        openBoards("x", "y");
         const tabs = [{ id: "a", blockId: "blk-a", project: "p" }, { id: "c" }];
-        const open = new Map([
-            ["q/x", { project: "q", boardId: "x" }],
-            ["p/y", { project: "p", boardId: "y" }],
-        ]);
-        const { eligible, projectOf, isRider } = gridEligibility(tabs, open);
-        expect([...eligible]).toEqual(["a", "board:q/x", "board:p/y"]);
-        expect(projectOf.get("board:q/x")).toBe("q");
-        expect(isRider("board:q/x")).toBe(true);
-        expect(isRider("a")).toBe(false);
+        const { eligible, projectOf } = gridEligibility(tabs);
+        expect([...eligible]).toEqual(["a"]);
+        expect(projectOf.get("a")).toBe("p");
+        expect(projectOf.has("board:p/x")).toBe(false);
     });
 });
 
-describe("board cells in the grid", () => {
-    it("openBoardCell adds the board cell right of the chat, which stays the focused cell", () => {
-        const m = modelP(["a"], "a");
+describe("a board is no cell of a grid", () => {
+    it("prunes a board cell saved in a grid, even while its board is open", () => {
         openBoards("x");
-        openBoardCell(m, B("x"), "a");
-        expect(globalStore.get(agentGridAtom)).toEqual(g(["a", "board:p/x"], "a"));
-        expect(globalStore.get(m.focusIdAtom)).toBe("a");
-    });
-
-    it("a board cell whose board is not open is not a cell: it is pruned", () => {
         setP(g(["a", "board:p/x"], "a"));
         expect(currentGrid(modelP(["a"], "a")).ids).toEqual(["a"]);
     });
 
     it("prunes a cell saved before boards were cells of their own", () => {
-        openBoards("x");
         setP(g(["a", "board:a"], "a"));
         expect(currentGrid(modelP(["a"], "a")).ids).toEqual(["a"]);
     });
 
-    it("keeps a board cell beside an agent other than the chat it reads", () => {
+    it("never reconciles a board cell back in: the sidebar's split rows read the same", () => {
         openBoards("x");
-        setP(g(["b", "board:p/x"], "b"));
-        expect(currentGrid(modelP(["b"], "b")).ids).toEqual(["b", "board:p/x"]);
-    });
-
-    it("removeBoardCell leaves the agent's cell alone", () => {
-        const m = modelP(["a"], "a");
-        openBoards("x");
-        setP(g(["a", "board:p/x"], "a"));
-        removeBoardCell(m, B("x"));
-        expect(globalStore.get(agentGridAtom)).toEqual(g(["a"], "a"));
-    });
-
-    it("removing an agent's cell leaves the board with the other tab, and focus never lands on the board", () => {
-        const m = modelP(["a", "b"], "a");
-        openBoards("x");
-        setP(g(["a", "board:p/x", "b"], "a"));
-        removeFromGrid(m, "a");
-        const grid = globalStore.get(agentGridAtom);
-        expect(grid.ids).toEqual(["board:p/x", "b"]);
-        expect(globalStore.get(m.focusIdAtom)).toBe("b");
-    });
-
-    it("removing the last tab beside a board cell takes the board's cell too", () => {
-        const m = modelP(["a"], "a");
-        openBoards("x");
-        setP(g(["a", "board:p/x"], "a"));
-        removeFromGrid(m, "a");
-        expect(globalStore.get(agentGridAtom).ids).toEqual([]);
-    });
-
-    it("never lets the grid's focused be a board cell", () => {
-        const m = modelP(["a"], "a");
-        openBoards("x");
-        setP({ ids: ["board:p/x", "a"], focused: "board:p/x" });
-        expect(currentGrid(m).focused).toBe("a");
-    });
-
-    it("treeSplits reads the open boards when none are passed", () => {
-        openBoards("x");
-        const grids = { project: "p", grids: { p: g(["a", "board:p/x"], "a") } };
+        const grids = { project: "p", grids: { p: g(["a", "b", "board:p/x"], "a") } };
         const input = {
             focusId: "a",
-            agents: [{ id: "a", blockId: "blk-a", project: "p" }],
+            agents: [
+                { id: "a", blockId: "blk-a", project: "p" },
+                { id: "b", blockId: "blk-b", project: "p" },
+            ],
             terminals: [],
             dockedId: null,
             seeded: true,
         };
-        expect(treeSplits(grids, input).grids.p.ids).toEqual(["a", "board:p/x"]);
-        expect(treeSplits(grids, { ...input, openBoards: new Map() }).grids.p.ids).toEqual(["a"]);
+        expect(treeSplits(grids, input).grids.p.ids).toEqual(["a", "b"]);
     });
 
-    it("a full grid gives a board cell the last other cell, and the focused tab keeps its cell", () => {
-        const m = modelP(["x", "a", "y", "z"], "a");
+    it("refuses a board dropped on the grid: it is no tab", () => {
+        const m = modelP(["a"], "a");
         openBoards("x");
-        setP(g(["x", "a", "y", "z"], "a"));
-        openBoardCell(m, B("x"), "a");
-        expect(globalStore.get(agentGridAtom).ids).toEqual(["x", "a", "y", "board:p/x"]);
+        setP(g(["a"], "a"));
+        dropAgentOnGrid(m, "board:p/x", 0, "left");
+        expect(globalStore.get(agentGridAtom)).toEqual(g(["a"], "a"));
+        expect(globalStore.get(m.focusIdAtom)).toBe("a");
+    });
+
+    it("removing the last tab of a grid leaves the grid empty, no board cell behind", () => {
+        const m = modelP(["a"], "a");
+        openBoards("x");
+        setP(g(["a"], "a"));
+        removeFromGrid(m, "a");
+        expect(globalStore.get(agentGridAtom).ids).toEqual([]);
+    });
+});
+
+describe("the grid on screen while a board stands on the stage", () => {
+    it("is the board alone: its cell id, focused, whichever grid is stored", () => {
+        const m = modelP(["a", "b"], "b");
+        openBoards("x");
+        globalStore.set(boardBubblesAtom, { "p/x": ["b"] });
+        setP(g(["a", "b"], "a"));
+        expect(currentGrid(m)).toEqual({ ids: ["board:p/x"], focused: "board:p/x" });
+        // the split is kept aside, not written over
+        expect(globalStore.get(agentGridAtom)).toEqual(g(["a", "b"], "a"));
+    });
+
+    it("is the board alone for a stage an explicit open set, while the focus is its holder", () => {
+        const m = modelP(["a"], "a");
+        openBoards("x");
+        globalStore.set(boardStageAtom, { board: "p/x", holder: "a" });
+        expect(currentGrid(m)).toEqual({ ids: ["board:p/x"], focused: "board:p/x" });
+    });
+
+    it("is the agents' grid again once the focus moves to an agent that is no bubble of it", () => {
+        const m = modelP(["a", "b", "c"], "b");
+        openBoards("x");
+        globalStore.set(boardBubblesAtom, { "p/x": ["b"] });
+        setP(g(["a", "c"], "a"));
+        expect(currentGrid(m).ids).toEqual(["board:p/x"]);
+        globalStore.set(m.focusIdAtom, "c");
+        expect(currentGrid(m).ids).toEqual(["a", "c"]);
+    });
+
+    it("is the agents' grid for a bubble of a board that is not open", () => {
+        const m = modelP(["a", "b"], "b");
+        globalStore.set(boardBubblesAtom, { "p/x": ["b"] });
+        expect(currentGrid(m).ids).toEqual(["b"]);
+    });
+
+    it("refuses Open in split, and the caller falls back to plain focus", () => {
+        const m = modelP(["a", "b", "c"], "b");
+        openBoards("x");
+        globalStore.set(boardBubblesAtom, { "p/x": ["b"] });
+        setP(g(["a", "b"], "b"));
+        expect(canOpenInSplit(m, "c")).toBe(false);
+        expect(openInSplit(m, "c")).toBe(false);
+        expect(globalStore.get(agentGridAtom)).toEqual(g(["a", "b"], "b"));
+    });
+
+    it("can open in split once no stage shows", () => {
+        const m = modelP(["a", "b"], "a");
+        setP(g(["a"], "a"));
+        expect(canOpenInSplit(m, "b")).toBe(true);
+    });
+
+    it("takes no drop on a cell: a drop on a board makes a bubble (boardbubblesstore.ts), never a cell", () => {
+        const m = modelP(["a", "b"], "b");
+        openBoards("x");
+        globalStore.set(boardBubblesAtom, { "p/x": ["b"] });
+        setP(g(["a", "b"], "b"));
+        dropAgentOnGrid(m, "a", 0, "right");
+        expect(globalStore.get(agentGridAtom)).toEqual(g(["a", "b"], "b"));
+        expect(globalStore.get(m.focusIdAtom)).toBe("b");
     });
 });

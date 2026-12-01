@@ -30,7 +30,7 @@ import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { boardCellRef } from "@/app/view/boards/boardcell";
-import { boardKey, openBoardsAtom, type BoardSplit } from "@/app/view/boards/boardentries";
+import { boardKey, type BoardSplit } from "@/app/view/boards/boardentries";
 import { BoardCell } from "@/app/view/boards/boardsplit";
 import { boardMaxAtom, closeBoard } from "@/app/view/boards/boardsplitstore";
 import { useBoardList } from "@/app/view/boards/boardstore";
@@ -210,19 +210,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // The grid's cells are live agents and terminals with a terminal, but not the one in the panel (it has its own
     // place; a stored cell it held is pruned). A done worker's transcript replaces the grid (terminalShown), which leaves
     // the saved grid as it was.
-    // `eligible` is the tabs only (what focus, the fallback and the neighbour choose among); `gridEligible` adds the open
-    // boards' cells, which is what the grids reconcile against.
-    const openBoards = useAtomValue(openBoardsAtom);
+    // `eligible` is the tabs only (what focus, the fallback and the neighbour choose among); `gridEligible` is the same set
+    // spelled for the grids (a board is no cell), which is what they reconcile against.
     const gridTabs = useMemo(
         () => [...agents, ...terminals.filter((t) => t.id !== dock.dockedId)],
         [agents, terminals, dock.dockedId]
     );
     const eligible = useMemo(() => eligibleIds(gridTabs), [gridTabs]);
-    const {
-        eligible: gridEligible,
-        projectOf: tabProjects,
-        isRider,
-    } = useMemo(() => gridEligibility(gridTabs, openBoards), [gridTabs, openBoards]);
+    const { eligible: gridEligible, projectOf: tabProjects } = useMemo(() => gridEligibility(gridTabs), [gridTabs]);
     // the tree's nav order while the chosen item is live, so when it closes its place goes to the row beside it
     // rather than the top of the roster
     const navOrderRef = useRef<string[]>([]);
@@ -304,10 +299,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                 focusId: agent?.id,
                 eligible: gridEligible,
                 projectOf: tabProjects,
-                isRider,
                 seeded,
             }),
-        [projectGrids, agent?.id, gridEligible, tabProjects, isRider, seeded]
+        [projectGrids, agent?.id, gridEligible, tabProjects, seeded]
     );
     const reconciled = shownGrid(reconciledGrids);
     // what the cells on screen are a grid of: the split, or the focused tab alone while it is no cell of the split (the
@@ -1297,7 +1291,7 @@ function BoardAlone({ model }: { model: AgentsViewModel }) {
     }
     return (
         <div data-board-alone={boardKey(board)} className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <BoardCell model={model} board={board} alone onClose={leaveCenter} />
+            <BoardCell model={model} board={board} onClose={leaveCenter} />
         </div>
     );
 }
@@ -1332,7 +1326,7 @@ function BoardGridCell({
             style={style}
             className="relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[8px] border border-edge-mid"
         >
-            <BoardCell model={model} board={board} onClose={onRemove} dragId={id} />
+            <BoardCell model={model} board={board} onClose={onRemove} />
             {dropGrid != null ? <GridDropOverlay model={model} id={id} grid={dropGrid} mentionTo={null} /> : null}
         </div>
     );
