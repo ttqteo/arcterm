@@ -321,7 +321,7 @@ import { toolIcon, toolTerminalName, type ToolIconName } from "./toolsmodel";
 import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolsstore";
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { folderServers, rowServers } from "./treeservers";
-import { unreadLabel } from "./unreadagents";
+import { unreadLabel, unreadTotal } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking, wakingAtom } from "./wakingstore";
 import { folderName } from "./worktreegone";
@@ -2366,14 +2366,19 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
 function AsleepGroupRow({
     project,
     count,
+    ids,
     open,
     onToggle,
 }: {
     project: string;
     count: number;
+    ids: readonly string[];
     open: boolean;
     onToggle: () => void;
 }) {
+    // folded, the turns its sleepers finished that you have not read, added up, as each of their rows shows its own;
+    // open, the rows show theirs
+    const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
     return (
         <div
             onClick={onToggle}
@@ -2387,7 +2392,16 @@ function AsleepGroupRow({
                 <Moon size={11} strokeWidth={2} aria-hidden />
             </span>
             <span className="min-w-0 truncate">{count} asleep</span>
-            <span className="ml-auto flex">
+            {!open && unread > 0 ? (
+                <span
+                    data-asleep-unread={unread}
+                    aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
+                    className="ml-auto flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
+                >
+                    {unreadLabel(unread)}
+                </span>
+            ) : null}
+            <span className={cn("flex", (open || unread === 0) && "ml-auto")}>
                 {open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
             </span>
         </div>
@@ -4382,6 +4396,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                         <AsleepGroupRow
                                             project={r.project}
                                             count={r.count}
+                                            ids={r.ids}
                                             open={r.open}
                                             onToggle={() =>
                                                 globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))
