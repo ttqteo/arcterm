@@ -43432,6 +43432,9 @@ const CAPACITY_FULL_CHIP = "1 GB free";
 // no room left and free RAM under the chip's 512 MB low mark (LOW_RAM_BYTES), the one state the chip warns in
 const CAPACITY_LOW = { ...CAPACITY_FULL, availablebytes: 0.4 * 2 ** 30 };
 const CAPACITY_LOW_CHIP = "0.4 GB free";
+// the machine's CPU past the 90% mark (HOT_CPU_PCT): the chip's text runs its spans together, the "·" between them
+const CAPACITY_HOT_CPU = { ...CAPACITY_FULL, cpupct: 95.2 };
+const CAPACITY_HOT_CPU_CHIP = "1 GB free·95% CPU";
 const CAPACITY_MOCK_KEY = "__arcCapacityMock";
 
 // Answers getworkercapacity with `reading` from the page, through RpcApi's mock client (installAhMock's pattern),
@@ -43499,8 +43502,8 @@ const workerCapacity = {
             if (!chip) await settle(250);
         }
         rec(
-            "2. the app bar chip shows the free RAM",
-            !!chip && /^\d+(\.\d)? GB free$/.test(chip.text.trim()),
+            "2. the app bar chip shows the free RAM, then the machine's CPU once wavesrv has read it",
+            !!chip && /^\d+(\.\d)? GB free(·\d+% CPU)?$/.test(chip.text.trim()),
             chip ? chip.text : "no chip after 10s"
         );
         rec(
@@ -43539,6 +43542,26 @@ const workerCapacity = {
             "5. under 512 MB free the chip turns amber with a TriangleAlert",
             mockedLow === "installed" && !!low && low.text === CAPACITY_LOW_CHIP && low.amber && low.triangle,
             `mock=${mockedLow} ${JSON.stringify(low)}`
+        );
+
+        // the machine's CPU after the RAM, amber from 90% while the RAM half stays muted
+        await removeCapacityMock(h);
+        const mockedHot = await installCapacityMock(h, CAPACITY_HOT_CPU);
+        const hot = await readChip(CAPACITY_HOT_CPU_CHIP);
+        const hotCpu = await h.ev(
+            `(() => { const c = document.querySelector("[data-machine-cpu]"); return c ? { amber: c.classList.contains("text-warning"), title: document.querySelector("[data-worker-capacity]").title } : null; })()`
+        );
+        await h.shot("cdp-shots/worker-capacity-hot-cpu.png");
+        rec(
+            "6. at 95% CPU the chip reads '1 GB free · 95% CPU', the CPU amber, the RAM muted, the tooltip naming it",
+            mockedHot === "installed" &&
+                !!hot &&
+                hot.text === CAPACITY_HOT_CPU_CHIP &&
+                !hot.amber &&
+                !!hotCpu &&
+                hotCpu.amber &&
+                hotCpu.title.includes("CPU 95% (the whole machine)"),
+            `mock=${mockedHot} ${JSON.stringify(hot)} ${JSON.stringify(hotCpu)}`
         );
         return steps;
     },

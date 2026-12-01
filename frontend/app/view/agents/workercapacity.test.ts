@@ -6,8 +6,10 @@ import {
     capacityChipLabel,
     capacityTitle,
     capacityWarnTitle,
+    cpuChipLabel,
     extraWorkers,
     formatGB,
+    hotCpu,
     lowRam,
     newAgentRamWarning,
     overCapacity,
@@ -72,6 +74,25 @@ describe("capacityChipLabel", () => {
     });
 });
 
+describe("cpuChipLabel", () => {
+    it("is the machine's CPU as a whole percent, a busy share never 0%", () => {
+        expect(cpuChipLabel(cap({ cpupct: 42.4 }))).toBe("42%");
+        expect(cpuChipLabel(cap({ cpupct: 0.3 }))).toBe("1%");
+        expect(cpuChipLabel(cap({ cpupct: 0 }))).toBe("0%");
+    });
+    it("is nothing before the first CPU reading", () => {
+        expect(cpuChipLabel(cap())).toBeNull();
+    });
+});
+
+describe("hotCpu", () => {
+    it("is hot from 90%, never without a reading", () => {
+        expect(hotCpu(cap({ cpupct: 89.9 }))).toBe(false);
+        expect(hotCpu(cap({ cpupct: 90 }))).toBe(true);
+        expect(hotCpu(cap())).toBe(false);
+    });
+});
+
 describe("lowRam", () => {
     it("is low only below memgate's 512 MB headroom, however many workers fit", () => {
         expect(lowRam(cap({ availablebytes: 1.7 * GIB, moreworkers: 0 }))).toBe(false);
@@ -87,6 +108,7 @@ describe("tooltips", () => {
         );
         expect(capacityTitle(cap({ measured: false }))).toContain("(default)");
         expect(capacityTitle(cap({ moreworkers: 0 }))).toContain("~0 more fit");
+        expect(capacityTitle(cap({ cpupct: 42 }))).toMatch(/\nCPU 42% \(the whole machine\)$/);
     });
     it("the stepper warning says how many fit", () => {
         expect(capacityWarnTitle(cap({ moreworkers: 1 }))).toBe("~1 more fits in RAM (1.3 GB free)");

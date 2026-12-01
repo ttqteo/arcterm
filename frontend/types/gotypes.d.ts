@@ -2250,6 +2250,7 @@ declare global {
         liveworkers: number;
         reservebytes: number;
         moreworkers: number;
+        cpupct?: number;
     };
 
     // wshrpc.CommandGitAccountAddData
