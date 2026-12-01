@@ -1024,13 +1024,14 @@ interface DrawnPart {
     element: ReactNode;
 }
 
-// the folds opened inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's), as one string
-function openedFor(opened: ReadonlySet<string>, itemKey: string): string {
+// the folds the person pressed inside one item: the keys of `opened` that are its own (`<item key>#<part>…`, drawPart's)
+// with their choice, as one string
+function openedFor(opened: ReadonlyMap<string, boolean>, itemKey: string): string {
     const prefix = `${itemKey}#`;
     let out = "";
-    for (const key of opened) {
+    for (const [key, open] of opened) {
         if (key.startsWith(prefix)) {
-            out += `${key}\n`;
+            out += `${key}=${open}\n`;
         }
     }
     return out;
@@ -1545,8 +1546,9 @@ export function ChatConversation({
             marks: new Set(visible.flatMap((item) => (marks.lines.get(item.key) ?? []).map((line) => line.pairId))),
         };
     });
-    // a fold is kept by its item's key and its part's place in the item, so it stays with its item as entries arrive
-    const [opened, setOpened] = useState<Set<string>>(new Set());
+    // a fold is kept by its item's key and its part's place in the item, so it stays with its item as entries arrive. The
+    // value is the person's own choice (true opened, false folded); a stretch they never touched is open while it grows
+    const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
     const rootRef = useRef<HTMLDivElement>(null);
     // your message pins to the top once it scrolls off it; `prompts` is the text of each data-user-prompt bubble, in
     // document order (only YouBubble's prompt branch carries it, not the command bubble, nor the ✓ row a message that
@@ -1584,14 +1586,9 @@ export function ChatConversation({
     const offsetRef = useRef(keyOffset);
     offsetRef.current = keyOffset;
 
-    const toggle = (key: string) =>
-        setOpened((prev) => {
-            const next = new Set(prev);
-            if (!next.delete(key)) {
-                next.add(key);
-            }
-            return next;
-        });
+    // `shown` is what the stretch drew when it was pressed (its default included), so the press flips what the person sees
+    const toggle = (key: string, shown: boolean) =>
+        setOpened((prev) => new Map(prev).set(key, !shown));
 
     const showEarlier = () => {
         const scroller = scrollParent(rootRef.current);
@@ -1971,17 +1968,21 @@ export function ChatConversation({
                     </div>
                 );
             }
-            // a stretch of tools: folded, running or not, until the person opens it
-            case "work":
+            // a stretch of tools: open while it grows, so the person sees the agent at work, and folded once the turn moves
+            // past it; a press of the person's either way holds
+            case "work": {
+                const growing = toolsLive && last && p === item.parts.length - 1;
+                const shown = opened.get(key) ?? growing;
                 return (
                     <ChatSteps
                         work={part.work}
-                        open={opened.has(key)}
+                        open={shown}
                         live={toolsLive}
-                        growing={toolsLive && last && p === item.parts.length - 1}
-                        onToggle={() => toggle(key)}
+                        growing={growing}
+                        onToggle={() => toggle(key, shown)}
                     />
                 );
+            }
             // a reviewer's verdict: a card while it waits on you (or the agent works, or has exited), its ✓ row once it folds
             case "verdict":
                 return (

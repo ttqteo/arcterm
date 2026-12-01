@@ -26,6 +26,8 @@ import {
     launcherGoalAtom,
     launcherKindAtom,
     launcherHandbackAtom,
+    launcherModelAtom,
+    launcherModelMenuAtom,
     launcherOwnProjectAtom,
     launcherPageAtom,
     launcherPrefillAtom,
@@ -122,6 +124,16 @@ describe("reopenLauncher", () => {
 });
 
 describe("openLauncher", () => {
+    it("starts every open on the Default model, and a close shuts the model menu", () => {
+        const m = model();
+        openLauncher(m, "agent");
+        globalStore.set(launcherModelAtom, "opus");
+        globalStore.set(launcherModelMenuAtom, true);
+        closeLauncher(m);
+        expect(globalStore.get(launcherModelMenuAtom)).toBe(false);
+        openLauncher(m, "agent");
+        expect(globalStore.get(launcherModelAtom)).toBe("default");
+    });
     it("opens at the agent door on the agent half", () => {
         const m = model();
         globalStore.set(launcherKindAtom, "run");
