@@ -290,6 +290,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `c` | In the File tab's Preview of a markdown file, comment on the selected text |
 | `q` | In the File tab's Preview of a markdown file, quote the selected text into the agent's chat box under its file and lines (`path:N-M`, the lines of the blocks it touches), the caret under it. Only while the agent shows Chat |
 | `q` | In Chat (an agent's or a council's), with text selected in the conversation and its ↩ Reply button up: quote the selection into the chat box, as the button does. Not while typing in a box |
+| `c` | In Chat (an agent's or a council's), with text selected in the conversation and its Copy button up (beside ↩ Reply): copy the selection, as the button does. Not while typing in a box |
 | `Alt`+`Q` | In the File tab's Source, quote the selection into the agent's chat box under its file and lines, the caret under it; also "Quote in chat" in the editor's right-click menu. Only while the agent shows Chat |
 | `Mod`+`Enter` | In the File tab: add the comment being written; outside a comment box, send the comments to the agent |
 | `Ctrl`+`Shift`+click on a file path in an agent's terminal (`Cmd`+`Shift`+click on a Mac) | Peek at the file: a read-only card unfolds under the line with Preview (markdown), Source, Diff against HEAD and Open in Code. A plain `Ctrl`+click on the same path still opens it (the agent's panel, else Code). Only in an agent's terminal, not a plain one |

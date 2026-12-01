@@ -50584,6 +50584,51 @@ const chatQuote = {
                 { sel3b, up3b, hint3b, gone3b, text3b, caret3b }
             );
 
+            // 3c. a copy button sits beside the ↩ with a c hint: the c key, and a press on it, copy the selection (its
+            // label reads Copied only once the clipboard took the text), and the selection, both buttons and the box stay
+            const copyBtn = `document.querySelector("[data-chat-quote-copy]")`;
+            const copyLabel = () => h.ev(`${copyBtn}?.getAttribute("aria-label")`);
+            await h.ev(`document.activeElement?.blur()`);
+            const sel3c = await select(you(1), CQ_QUESTIONS[1]);
+            const up3c = await polishWaitFor(h, `!!${copyBtn} && !!${small}`, 3000);
+            const place3c = await h.ev(`(() => {
+                const a = ${small}?.getBoundingClientRect();
+                const b = ${copyBtn}?.getBoundingClientRect();
+                return a && b
+                    ? { hint: ${copyBtn}.textContent.trim().toLowerCase(), sameRow: Math.abs(a.top - b.top) < 1, beside: b.left >= a.right && b.left - a.right < 6, w: Math.round(b.width), inView: b.right <= window.innerWidth }
+                    : null;
+            })()`);
+            if (up3c) {
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "c", code: "KeyC", text: "c", windowsVirtualKeyCode: 67 });
+                await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "c", code: "KeyC", windowsVirtualKeyCode: 67 });
+            }
+            const copied3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
+            await polishNap(150);
+            await h.shot("cdp-shots/chat-quote-3c-copied.png");
+            const kept3c = await h.ev(`({ sel: window.getSelection().toString(), reply: !!${small} })`);
+            const back3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copy"`, 3000);
+            const pressed3c = back3c && (await pressButton(copyBtn));
+            const again3c = await polishWaitFor(h, `${copyBtn}?.getAttribute("aria-label") === "Copied"`, 3000);
+            const text3c = await boxText();
+            rec(
+                "3c. a copy button with a c hint sits beside the ↩: c, and a press on it, copy the selection (a check for a moment), keeping the selection, both buttons and the box",
+                sel3c &&
+                    up3c &&
+                    place3c?.hint === "c" &&
+                    place3c?.sameRow === true &&
+                    place3c?.beside === true &&
+                    place3c?.inView === true &&
+                    copied3c &&
+                    kept3c?.sel === CQ_QUESTIONS[1] &&
+                    kept3c?.reply === true &&
+                    back3c &&
+                    pressed3c &&
+                    again3c &&
+                    text3c === text3b,
+                { sel3c, up3c, place3c, copied3c, kept3c, back3c, pressed3c, again3c, text3c, label: await copyLabel() }
+            );
+            await h.ev(`window.getSelection().removeAllRanges()`);
+
             // 4. a reply of two paragraphs keeps one bare `>` between them
             const sel4 = await select(prose(0), null);
             const up4 = await openReply();
