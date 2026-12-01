@@ -138,7 +138,15 @@ describe("the row's words", () => {
     });
 
     it("tells the launcher that Launch agent holds it", () => {
-        expect(busyLine("Memory pressure is high")).toBe("Memory pressure is high · held until you start it");
+        expect(busyLine("Memory pressure is high")).toEqual({
+            short: "RAM high · will be held",
+            full: "Memory pressure is high · held until you start it",
+        });
+        expect(busyLine("Memory pressure is critical").short).toBe("RAM critical · will be held");
+        expect(busyLine("CPU is 92% busy")).toEqual({
+            short: "CPU busy · will be held",
+            full: "CPU is 92% busy · held until you start it",
+        });
     });
 });
 

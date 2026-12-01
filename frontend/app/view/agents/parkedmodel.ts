@@ -153,9 +153,12 @@ export function parkedChunk(p: ParkedLaunch): { label: string; note: string | nu
     return { label, note: parts.join("\n\n") };
 }
 
-/** Pure: the launcher's line while the machine is busy: Launch agent holds the agent. */
-export function busyLine(reason: string): string {
-    return `${reason} · held until you start it`;
+/** Pure: the launcher's footer words while the machine is busy, beside Launch agent, which holds the agent: `short`
+ *  is drawn ("RAM high · will be held"), `full` is its tooltip, the reason in full. */
+export function busyLine(reason: string): { short: string; full: string } {
+    const level = /^Memory pressure is (\w+)/.exec(reason)?.[1];
+    const what = level != null ? `RAM ${level}` : reason.startsWith("CPU") ? "CPU busy" : "Machine busy";
+    return { short: `${what} · will be held`, full: `${reason} · held until you start it` };
 }
 
 // words too common to say which initiative a task belongs to
