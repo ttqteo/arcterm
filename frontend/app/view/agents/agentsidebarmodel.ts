@@ -374,9 +374,9 @@ export type ProjectTreeRow =
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A split that holds
     // its cell folds it in like a tab (rowTabId gives its cell id); it is no focus target (treeNavIds skips it).
     | ({ kind: "board"; project: string } & TreeBoard)
-    // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, and `open` while
-    // they show under it. No focus target.
-    | { kind: "asleep"; project: string; count: number; open: boolean }
+    // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, `ids` theirs (the
+    // folded row adds up their unread turns), and `open` while they show under it. No focus target.
+    | { kind: "asleep"; project: string; count: number; ids: string[]; open: boolean }
     | AgentBodyRow;
 
 // A board the tree lists: an open one (a cell, shown or not), or a live chat's latest. `chatId` is the chat it reads
@@ -542,7 +542,7 @@ export function gatherSleepers(
     const outside = open ? undefined : sleepers.find((r) => r.agent.id === focusId);
     const group: ProjectTreeRow[] = [
         ...(outside != null ? [outside] : []),
-        { kind: "asleep", project, count: sleepers.length, open },
+        { kind: "asleep", project, count: sleepers.length, ids: sleepers.map((r) => r.agent.id), open },
         ...(open ? sleepers.map((r): ProjectTreeRow => ({ ...r, asleep: true })) : []),
     ];
     const at = rest.findIndex((r) => r.kind === "divider");
