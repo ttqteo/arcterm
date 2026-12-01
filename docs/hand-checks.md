@@ -42,6 +42,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   agent's Chat is covered by the `chat-quote` scenario, step 3c). Select text in a council's channel or thread: ↩ `q`
   then copy `c` sit off the selection's corner; `c` or a click copies it (paste somewhere to see), the icon turns to
   a check for about a second, the selection stays. Typing `c` in either box types a letter.
+- [ ] (arcterm) **A launch's tabs and blocks land together** (`stormbatch.ts`, `wos.ts` `landLoads`,
+  `agentstatusstore.ts` `settledReads`). Measured only in vitest, on a copy of a 1,670-tab workspace: 67 s of main
+  thread until the roster is read became 0.4 s, the sidebar model computed 3 times, not 3,292. Never run in the app.
+  Open the installed arcterm with the many finished-run sessions still in the tree: "Setting up arcterm" gives way to
+  the agents within a few seconds of the window showing, and its figure moves without stuttering; the tree lists every
+  agent and terminal it did before, none missing or stuck loading. Then open a new agent, close one and switch tabs:
+  each shows at once, as before (a single load is not held back).
 
 ## 2026-11-30
 
