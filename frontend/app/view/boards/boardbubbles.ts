@@ -95,6 +95,14 @@ export function boardOfBubble(b: Bubbles, id: string): string | undefined {
     return Object.keys(b).find((board) => b[board].includes(id));
 }
 
+// The agent to show alone (bubbleAloneAtom) when the focus moves to `id` while `front` is the board in front: a bubble of a
+// board other than that one shows as any agent does, not over its board; null for a bubble of the board in front (it stays
+// its bubble) and for an agent that is no bubble.
+export function aloneUnlessInFront(b: Bubbles, id: string, front: string | null): string | null {
+    const board = boardOfBubble(b, id);
+    return board != null && board !== front ? id : null;
+}
+
 // A board's bubbles that can show: attached, in the roster, an agent (no terminal or background agent) with a terminal.
 // In attach order.
 export function liveBubbles(b: Bubbles, board: string, roster: readonly BubbleTab[]): string[] {

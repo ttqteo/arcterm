@@ -13,8 +13,8 @@ import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { moveBoardToChat } from "./boardactions";
 import {
+    aloneUnlessInFront,
     attachBubble,
-    boardOfBubble,
     boardReader,
     detachBubble,
     parseBubbles,
@@ -87,9 +87,13 @@ export function stageShownAtom(model: StageModel): Atom<string | null> {
 // front stays its bubble, its window opening over the board. Read before the focus moves, while the board in front is
 // still the one the person saw.
 export function pickFromTree(model: StageModel, id: string): void {
-    const board = boardOfBubble(globalStore.get(boardBubblesAtom), id);
-    const front = globalStore.get(stageShownAtom(model));
-    globalStore.set(bubbleAloneAtom, board != null && board !== front ? id : null);
+    showAloneUnlessInFront(id, globalStore.get(stageShownAtom(model)));
+}
+
+// The focus moves to `id` while `front` was the board in front (null for none): a bubble of another board shows alone
+// (boardbubbles.ts aloneUnlessInFront). The tree's pick, and the close that hands the focus to the tab beside it.
+export function showAloneUnlessInFront(id: string, front: string | null): void {
+    globalStore.set(bubbleAloneAtom, aloneUnlessInFront(globalStore.get(boardBubblesAtom), id, front));
 }
 
 // `agentId` becomes `ref`'s last bubble (it leaves the board it was on), then the board follows its bubbles.

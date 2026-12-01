@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GridState, ProjectGrids } from "../agents/agentgrid";
 import {
+    aloneUnlessInFront,
     attachBubble,
     boardOfBubble,
     boardReader,
@@ -88,6 +89,26 @@ describe("detachBubble and boardOfBubble", () => {
         const b: Bubbles = { [B1]: ["a"], [B2]: ["b"] };
         expect(boardOfBubble(b, "b")).toBe(B2);
         expect(boardOfBubble(b, "z")).toBeUndefined();
+    });
+});
+
+describe("aloneUnlessInFront", () => {
+    const b: Bubbles = { [B1]: ["a", "b"], [B2]: ["c"] };
+
+    it("shows a bubble alone when no board is in front", () => {
+        expect(aloneUnlessInFront(b, "a", null)).toBe("a");
+    });
+
+    it("shows a bubble alone when another board is in front", () => {
+        expect(aloneUnlessInFront(b, "c", B1)).toBe("c");
+    });
+
+    it("keeps a bubble of the board in front its bubble", () => {
+        expect(aloneUnlessInFront(b, "b", B1)).toBeNull();
+    });
+
+    it("marks no agent that is no bubble", () => {
+        expect(aloneUnlessInFront(b, "z", null)).toBeNull();
     });
 });
 

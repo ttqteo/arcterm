@@ -36,6 +36,7 @@ import {
     bubbleAloneAtom,
     pruneBoardBubbles,
     setReportedAgents,
+    showAloneUnlessInFront,
     stageShownAtom,
     syncBoardReaders,
 } from "@/app/view/boards/boardbubblesstore";
@@ -293,9 +294,22 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const showCompacted = swapped == null && compacted != null && compacted > brainstorm!.lastViewedMs;
     useCanvasPoller(model, agent);
 
-    // sync focusId to the defaulted agent so the tree highlights it and ←/→ start from the right place
+    // The board in front while the focused tab was on the roster: what the person saw when it closed. Read when a close
+    // hands the focus on (below), after the closed tab has left the stage's reckoning.
+    const frontAtCloseRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (found != null) {
+            frontAtCloseRef.current = stageKey;
+        }
+    }, [found, stageKey]);
+    // sync focusId to the defaulted agent so the tree highlights it and ←/→ start from the right place. When the focused
+    // tab closed (chosen gone), the tab its place goes to is a bubble shown alone unless its board was the one in front,
+    // as a tree pick is (pickFromTree): closing an agent seen alone does not throw the next one onto its board.
     useEffect(() => {
         if (agent != null && focusId !== agent.id) {
+            if (focusId != null && chosen == null) {
+                showAloneUnlessInFront(agent.id, frontAtCloseRef.current);
+            }
             globalStore.set(model.focusIdAtom, agent.id);
         }
     }, [agent?.id, focusId, model]);
