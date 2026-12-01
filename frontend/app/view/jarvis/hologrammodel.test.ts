@@ -17,6 +17,7 @@ import {
     HOLOGRAM_SIZE_PX,
     HOLOGRAM_VSYNC_SLACK_MS,
     hologramFps,
+    hologramPace,
     hologramPose,
     hologramRetry,
     hologramSize,
@@ -137,6 +138,25 @@ describe("hologramFps", () => {
         expect(hologramFps(pose, 0.4)).toBe(HOLOGRAM_LIVE_FPS);
         expect(hologramFps(hologramPose({ ...calm, working: 1 }), 0)).toBe(HOLOGRAM_LIVE_FPS);
         expect(hologramFps(hologramPose({ ...calm, asking: 1 }), 1)).toBe(HOLOGRAM_LIVE_FPS);
+    });
+});
+
+describe("hologramPace", () => {
+    it("draws at the full rate while it is watched, whatever it shows", () => {
+        expect(hologramPace(hologramPose(calm), 0, true)).toBe("full");
+        expect(hologramPace(hologramPose({ ...calm, working: 3 }), 0, true)).toBe("full");
+    });
+
+    it("unwatched, holds still while nothing works or asks, and slows while something does", () => {
+        expect(hologramPace(hologramPose(calm), 0, false)).toBe("frozen");
+        expect(hologramPace(hologramPose({ ...calm, working: 2 }), 0, false)).toBe("ambient");
+        expect(hologramPace(hologramPose({ ...calm, asking: 1 }), 1, false)).toBe("ambient");
+    });
+
+    it("unwatched, keeps the full rate for a crossfade and a bubble", () => {
+        // asking began: the HUD still folds into the sphere
+        expect(hologramPace(hologramPose({ ...calm, asking: 1 }), 0.3, false)).toBe("full");
+        expect(hologramPace(hologramPose({ ...calm, speaking: true }), 0, false)).toBe("full");
     });
 });
 

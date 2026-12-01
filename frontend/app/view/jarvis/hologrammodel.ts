@@ -166,6 +166,26 @@ export function hologramFps(pose: HologramPose, mix: number): number {
     return fading || pose.busy || pose.sphere === 1 ? HOLOGRAM_LIVE_FPS : HOLOGRAM_IDLE_FPS;
 }
 
+// Out of the Jarvis surface, or in a window without focus, the hologram sits in a corner the person is not looking at.
+// Each frame it draws makes the page produce one, which restyles every CSS animation on screen: idle, the dev app's main
+// thread was busy 227 ms a second with motion on against 126 under reduced motion (2026-12-01), the hologram the largest
+// part of the app's own code on the stack. So there it keeps only what tells something: a slow pace while agents work or
+// ask, and nothing at all while none do.
+export const HOLOGRAM_AMBIENT_FPS = 8;
+
+// "full": at hologramFps. "ambient": at HOLOGRAM_AMBIENT_FPS. "frozen": held on its last frame, drawn again only when the
+// form or the faint state changes.
+export type HologramPace = "full" | "ambient" | "frozen";
+
+/** How fast the loop draws. A crossfade and a bubble always draw at the full rate: a morph at 8 fps would stutter, and a
+ *  bubble is Jarvis speaking. */
+export function hologramPace(pose: HologramPose, mix: number, watched: boolean): HologramPace {
+    if (watched || mix !== pose.sphere || pose.speaking) {
+        return "full";
+    }
+    return pose.busy || pose.sphere === 1 ? "ambient" : "frozen";
+}
+
 // How long the draw loop sleeps before it asks for its next animation frame. Asking for one at every refresh, and
 // skipping the draw in most of them, still made the page produce a frame each time (69 a second measured on a 75 Hz
 // screen, 2026-11-30, on every surface since the hologram is window chrome), and every such frame restyles each CSS

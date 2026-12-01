@@ -15,7 +15,15 @@ import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { motion, type TargetAndTransition, type Transition } from "motion/react";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { easeMix, hologramFps, hologramWaitMs, stepMix, type HologramPose } from "./hologrammodel";
+import {
+    easeMix,
+    HOLOGRAM_AMBIENT_FPS,
+    hologramFps,
+    hologramPace,
+    hologramWaitMs,
+    stepMix,
+    type HologramPose,
+} from "./hologrammodel";
 import type { HologramScene, HudFrame } from "./hologramscene";
 import { closePeek } from "./peekstore";
 
@@ -78,6 +86,9 @@ export interface HologramCanvasInputs {
     shown?: boolean;
     // build the HUD part by part from the first frame (hologramscene.ts) instead of showing it whole
     assemble?: boolean;
+    // false when the person is not looking at it (another surface than Jarvis, or the window without focus): it then
+    // draws at hologramPace's slower pace. Default true, the full rate.
+    watched?: boolean;
 }
 
 // The size and `assemble` are read once, when the scene is built: a caller keys its canvas by the size, so a new size is
@@ -145,19 +156,33 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                 next(hologramWaitMs("still", 0, 0));
                 return;
             }
+            const pace = hologramPace(p, mix, live.current.watched ?? true);
+            if (pace === "frozen") {
+                // held where it stands, not snapped to STILL_T: a switch off Jarvis must not make it jump. The clock
+                // follows, so it moves on from here, not from a 100 ms step, when it draws again.
+                lastDraw = now;
+                const key = `frozen|${p.sphere}|${p.quiet}`;
+                if (key !== stillKey) {
+                    stillKey = key;
+                    scene.draw(t, hudFrame(p, false), easeMix(mix));
+                }
+                next(hologramWaitMs("still", 0, 0));
+                return;
+            }
             stillKey = "";
+            const fps = pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS;
             const dt = now - lastDraw;
-            if (dt < 1000 / hologramFps(p, mix) - 1) {
+            if (dt < 1000 / fps - 1) {
                 // woken a refresh early: the next one is the draw's
                 next(0);
                 return;
             }
             lastDraw = now;
-            const step = Math.min(dt, 100);
+            const step = Math.min(dt, 1000 / HOLOGRAM_AMBIENT_FPS + 25);
             t += step / 1000;
             mix = stepMix(mix, p.sphere, step);
             scene.draw(t, hudFrame(p, false), easeMix(mix));
-            next(hologramWaitMs("moving", hologramFps(p, mix), 0));
+            next(hologramWaitMs("moving", pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS, 0));
         };
         import("./hologramscene")
             .then((loaded) => {
@@ -186,6 +211,7 @@ export function HologramView({
     unread,
     peekOpen,
     reduce,
+    watched,
     setAnchor,
     openPeek,
     onFail,
@@ -196,13 +222,15 @@ export function HologramView({
     unread: boolean;
     peekOpen: boolean;
     reduce: boolean;
+    // the person is looking at it: the Jarvis surface, in a window with focus (HologramCanvasInputs.watched)
+    watched: boolean;
     setAnchor: (el: HTMLDivElement | null) => void;
     openPeek: () => void;
     // no GL context, or it was lost: PetView shows Sprout instead of an empty corner
     onFail: () => void;
 }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    useHologramCanvas(canvasRef, { sizePx, pose, reduce, onFail });
+    useHologramCanvas(canvasRef, { sizePx, pose, reduce, watched, onFail });
 
     return (
         <motion.div
