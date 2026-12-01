@@ -165,6 +165,7 @@ import { brainstormAtom, shownBrainstormFile } from "./brainstormstore";
 import { isUnseen } from "./canvasmodel";
 import { canvasStateAtom } from "./canvasstore";
 import { focusConversationSoon, focusReadOn } from "./chatfocusreadstore";
+import { requestChatJump } from "./chatjump";
 import { compactingNow } from "./chatmodel";
 import { selectCellView } from "./chatmodestore";
 import { useChristmasDecor } from "./christmasstore";
@@ -317,6 +318,7 @@ import { toolIcon, toolTerminalName, type ToolIconName } from "./toolsmodel";
 import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolsstore";
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
+import { useTreeMoveLog } from "./treemoveslog";
 import { folderServers, rowServers } from "./treeservers";
 import { unreadLabel, unreadTotal } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
@@ -1679,6 +1681,8 @@ function ParentRow({
         ? (e: React.MouseEvent) => {
               if (!(e.target as HTMLElement).closest("button")) {
                   globalStore.set(model.typingFollowsAtom, agent.id);
+                  // and its Chat to the end of the conversation (a click alone keeps the place it was read at)
+                  requestChatJump(agent.id);
                   select();
               }
           }
@@ -2109,6 +2113,7 @@ function RunRow({ model, run, open, live }: { model: AgentsViewModel; run: RunIn
         }
         if (typing) {
             globalStore.set(model.typingFollowsAtom, agent.id);
+            requestChatJump(agent.id);
         }
         selectAgentRow(model, agent.id);
     };
@@ -4204,6 +4209,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         // the minute clock again: a sleeper joins its folder's asleep group 15 minutes after it fell asleep
         now: minute * 60_000,
     });
+    // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
+    useTreeMoveLog(rows, agents, order, waits, pinnedAgents, focusId);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
     const jarvisCounts = useMemo(
