@@ -7,6 +7,7 @@ import {
     findSpanningPaths,
     inlinePathOf,
     isBareName,
+    knownPathMatches,
     linkGesture,
     matchKnownPath,
     matchListedPath,
@@ -221,6 +222,27 @@ describe("matchKnownPath", () => {
         expect(matchKnownPath("/huong_C/plan_C.md", known)).toBeNull();
         expect(matchKnownPath("../huong_C/plan_C.md", known)).toBeNull();
         expect(matchKnownPath("~/huong_C/plan_C.md", known)).toBeNull();
+    });
+});
+
+describe("knownPathMatches", () => {
+    it("lists every different file a path is the tail of, once each", () => {
+        // a session moved from Windows to the Mac names one file by both machines' paths
+        const known = [
+            "D:\\work\\thesis\\harnesspov\\harnesspov\\agent\\loop.py",
+            "/Users/me/thesis/harnesspov/harnesspov/agent/loop.py",
+            "/Users/me/thesis/harnesspov/harnesspov/agent/loop.py",
+            "/Users/me/thesis/harnesspov/harnesspov/agent/tools.py",
+        ];
+        expect(knownPathMatches("loop.py", known)).toEqual([
+            "D:/work/thesis/harnesspov/harnesspov/agent/loop.py",
+            "/Users/me/thesis/harnesspov/harnesspov/agent/loop.py",
+        ]);
+        expect(knownPathMatches("agent/tools.py", known)).toEqual([
+            "/Users/me/thesis/harnesspov/harnesspov/agent/tools.py",
+        ]);
+        expect(knownPathMatches("ols.py", known)).toEqual([]);
+        expect(knownPathMatches("../loop.py", known)).toEqual([]);
     });
 });
 

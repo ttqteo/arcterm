@@ -71,6 +71,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A file link in Chat such as `loop.py:273` opens again in a conversation you continued on another machine. The
+  conversation names the file by both machines' paths, and arcterm took that for two files and showed "File not found".
 - A brainstorm whose run is paused says "paused" in the Agent tree and on its Run step, not "building".
 
 ### Fixed

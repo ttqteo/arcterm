@@ -292,25 +292,28 @@ export function knownPathTail(p: string): string | null {
     return segs.length === 0 || segs.includes("..") ? null : `/${segs.join("/")}`;
 }
 
+// every different file in `known` (absolute paths) that a relative path names the tail of, by whole segments, in
+// order. Several can be one file: a session moved between machines names it by each machine's path
+export function knownPathMatches(p: string, known: readonly string[]): string[] {
+    const tail = knownPathTail(p);
+    if (tail == null) {
+        return [];
+    }
+    const found = new Set<string>();
+    for (const k of known) {
+        const norm = k.replace(/\\/g, "/");
+        if (norm.endsWith(tail)) {
+            found.add(norm);
+        }
+    }
+    return [...found];
+}
+
 // the one file in `known` (absolute paths) that a relative path names the tail of, by whole segments, or null when none
 // or several do. An agent often names a file from the folder it is working in rather than its own cwd
 export function matchKnownPath(p: string, known: readonly string[]): string | null {
-    const tail = knownPathTail(p);
-    if (tail == null) {
-        return null;
-    }
-    let found: string | null = null;
-    for (const k of known) {
-        const norm = k.replace(/\\/g, "/");
-        if (!norm.endsWith(tail)) {
-            continue;
-        }
-        if (found != null && found !== norm) {
-            return null;
-        }
-        found = norm;
-    }
-    return found;
+    const found = knownPathMatches(p, known);
+    return found.length === 1 ? found[0] : null;
 }
 
 // the one file of a folder's listing (paths relative to `cwd`, as git lists them) that a relative path names the tail
