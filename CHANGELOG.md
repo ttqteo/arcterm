@@ -56,6 +56,9 @@ and a picture given to a line that is not big.
 - arcterm reads less at launch when a project has thousands of runs: the run lists behind History, the `@` list and
   `wsh runs` leave out each run's report and the sections of its sealed record, which open with the run itself (on
   one machine a launch read 6 MB of run lists instead of 32 MB).
+- While a board is open, Jarvis moves from the bottom-right corner, where it covered the board and its bubbles' +, to
+  a button on the top bar beside Sidecar. Click it for the same panel. It turns amber while an agent asks you
+  something, and Jarvis goes back to the corner when you leave the board.
 
 ### Fixed
 

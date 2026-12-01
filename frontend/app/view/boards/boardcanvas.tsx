@@ -29,6 +29,7 @@ import { cubicBezier } from "@/app/element/pulse";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { boardCanvasesShownAtom } from "@/app/view/jarvis/petstore";
 import { arrayToBase64 } from "@/util/util";
 import type { ExcalidrawElement, ExcalidrawFrameElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -211,6 +212,11 @@ function errorText(e: unknown): string {
 
 // one Excalidraw per board: it reads its initial scene once, so another board is a new canvas, not new props
 export function BoardCanvas(props: BoardCanvasProps) {
+    // while a board shows, Jarvis stands on the app bar rather than in the window's corner over the board (PetView)
+    useEffect(() => {
+        globalStore.set(boardCanvasesShownAtom, (n) => n + 1);
+        return () => globalStore.set(boardCanvasesShownAtom, (n) => Math.max(0, n - 1));
+    }, []);
     return <OpenBoard key={`${props.project}/${props.boardId}`} {...props} />;
 }
 

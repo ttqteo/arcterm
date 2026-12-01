@@ -13,6 +13,7 @@
 
 import { digitHintAtom } from "@/app/cockpit/digithints";
 import { toastsAtom } from "@/app/cockpit/notificationstore";
+import { JarvisReactor } from "@/app/element/jarvisicon";
 import { MOTION } from "@/app/element/motiontokens";
 import { atoms, getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -26,6 +27,7 @@ import { workingCount } from "@/app/view/agents/sproutroster";
 import { usePlanDonuts } from "@/app/view/agents/usagemeters";
 import { useWorkerCapacity } from "@/app/view/agents/workercapacitystore";
 import { dagModalStateAtom } from "@/app/view/orchestrate/dagmodalstate";
+import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import {
     animate,
@@ -66,7 +68,7 @@ import {
     type PetCorner,
 } from "./petledge";
 import { petOutfit, petOutfitChoice } from "./petoutfit";
-import { PetPeek } from "./petpeek";
+import { PetPeek, type PeekCorner } from "./petpeek";
 import { queueRows } from "./petpeekmodel";
 import { tightestWindow } from "./petquota";
 import {
@@ -90,10 +92,13 @@ import {
 } from "./petsprite";
 import { isStaying, stayEndsInMs } from "./petstay";
 import {
+    appBarJarvisSlotAtom,
+    boardCanvasesShownAtom,
     clearExpiredPetStay,
     floatJarvisSlotAtom,
     hologramCornerPxAtom,
     hologramLoadersShownAtom,
+    jarvisInAppBarAtom,
     petBubbleAtom,
     petCharacterAtom,
     petEventsAtom,
@@ -418,7 +423,18 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     const hologramPx = floating ? FLOAT_HOLOGRAM_PX : cornerPx;
     // the corner hologram the toast stack stands above: the creature below, while it is the hologram, shows and stands
     // in the corner (not on the float bar)
-    const cornerHologramPx = hologram && !inOffice && !loaderHologram && !hidden && !floating ? hologramPx : null;
+    // A board on screen: Jarvis, either form, leaves the window's corner (and Sprout the footer), where it covered the
+    // board and its controls, for a static button on the app bar beside Sidecar. Not in Float or the fold, which have no
+    // app bar, nor in the office, where the boss is the creature; hidden, it shows nowhere.
+    const boardShown = useAtomValue(boardCanvasesShownAtom) > 0;
+    const inAppBar = boardShown && !floating && !folded && !inOffice && !hidden;
+    useEffect(() => {
+        globalStore.set(jarvisInAppBarAtom, inAppBar);
+    }, [inAppBar]);
+    useEffect(() => () => globalStore.set(jarvisInAppBarAtom, false), []);
+    const appBarSlot = useAtomValue(appBarJarvisSlotAtom);
+    const cornerHologramPx =
+        hologram && !inOffice && !loaderHologram && !hidden && !floating && !inAppBar ? hologramPx : null;
     useEffect(() => {
         globalStore.set(hologramCornerPxAtom, cornerHologramPx);
     }, [cornerHologramPx]);
@@ -426,8 +442,10 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     const asking = useAskingCount(model);
     const shownAnchor = hidden ? hiddenAnchor : inOffice ? officeBoss : anchor;
     // the hologram is in a right corner in both: the window's in Full, the ledge's in Float
-    const shownCorner =
+    const creatureCorner =
         hidden || hologram ? (inOffice ? officeCorner : "bottom-right") : inOffice ? officeCorner : corner;
+    // on the app bar the peek and the bubble drop down from the button, as from the float bar's top right
+    const shownCorner: PeekCorner = inAppBar ? "top-right" : creatureCorner;
 
     // Push once per event (pet spec §4 decision 8). Advancing the watermark re-runs this effect, which then
     // finds nothing new — so the loop settles after one push rather than repeating it. While hidden the watermark moves
@@ -515,7 +533,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
 
     // in the office the boss is the creature, so no footer sprite; this component stays mounted for its voice
     const creature =
-        inOffice || (hologram && loaderHologram) || inSlot || hologramWaits ? null : hologram ? (
+        inOffice || inAppBar || (hologram && loaderHologram) || inSlot || hologramWaits ? null : hologram ? (
             <HologramView
                 // a new size or a retry mounts a fresh canvas: a lost context cannot be had again from the old one
                 key={`hologram:${hologramPx}:${hologramTry}`}
@@ -582,6 +600,19 @@ export function PetView({ model }: { model: AgentsViewModel }) {
                       floatSlot
                   )
                 : null}
+            {/* drawn as long as the slot is there, so it fades with the slot as it folds shut, not before it */}
+            {appBarSlot != null
+                ? createPortal(
+                      <JarvisBarButton
+                          asking={asking > 0}
+                          unread={unread}
+                          peekOpen={peekOpen}
+                          setAnchor={holdAnchor}
+                          openPeek={openPeek}
+                      />,
+                      appBarSlot
+                  )
+                : null}
             {hidden ? (
                 <div
                     ref={setHiddenAnchor}
@@ -602,7 +633,8 @@ export function PetView({ model }: { model: AgentsViewModel }) {
                     event={bubble}
                     agents={agents}
                     anchor={shownAnchor}
-                    corner={shownCorner}
+                    corner={creatureCorner}
+                    placement={inAppBar ? "bottom-end" : undefined}
                     onOpen={openPeek}
                     onDismiss={dismissPetBubble}
                 />
@@ -616,6 +648,49 @@ export function PetView({ model }: { model: AgentsViewModel }) {
 
 // The hologram in Float: the ledge slot's size (30px box), where the corner's S is 80
 const FLOAT_HOLOGRAM_PX = 24;
+
+// Jarvis on the app bar while a board shows (PetView's inAppBar): a still icon in the Sidecar button's box, since a
+// creature in the window's corner covered the board. It opens the peek as the creature does; the peek and the bubble
+// hang from its box. The unread marker sits on its corner, and an agent asking turns the icon to the warning tone, as
+// the hologram turns to its asking pose; how many wait stays the nav's badge.
+function JarvisBarButton({
+    asking,
+    unread,
+    peekOpen,
+    setAnchor,
+    openPeek,
+}: {
+    asking: boolean;
+    unread: boolean;
+    peekOpen: boolean;
+    setAnchor: (el: HTMLDivElement | null) => void;
+    openPeek: () => void;
+}) {
+    return (
+        <div ref={setAnchor} className="absolute inset-0">
+            <button
+                type="button"
+                data-app-jarvis
+                aria-label="Jarvis condition"
+                aria-expanded={peekOpen}
+                title={asking ? "Jarvis: an agent is asking you" : "Jarvis"}
+                onClick={() => (peekOpen ? closePeek() : openPeek())}
+                className={cn(
+                    "flex h-full w-full cursor-pointer items-center justify-center rounded-[7px] border border-edge-mid bg-surface-raised outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-accent",
+                    asking ? "text-warning" : peekOpen ? "text-primary" : "text-secondary hover:text-primary"
+                )}
+            >
+                <JarvisReactor size={14} strokeWidth={1.8} aria-hidden />
+            </button>
+            {unread ? (
+                <span
+                    aria-hidden
+                    className="pointer-events-none absolute -right-[3px] -top-[3px] h-[8px] w-[8px] rounded-full border border-surface bg-accent"
+                />
+            ) : null}
+        </div>
+    );
+}
 
 // Sprout's box at its home on the floor (PET_PX square, standing on the ledge), measured while `on`; null until then
 function useFloatHome(on: boolean): { left: number; top: number } | null {
