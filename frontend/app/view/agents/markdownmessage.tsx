@@ -206,7 +206,7 @@ function InlineCode({ className, children }: { className?: string; children?: Re
     // a link flows inline and wraps with the prose, so a long path shows whole instead of ending in an ellipsis; a full
     // path to a picture also draws the picture under it (chatimagesrc.ts codePicturePath), as `![](path)` would
     const link = (
-        <PathLink path={found.path} line={found.line} wrap>
+        <PathLink path={found.path} line={found.line} wrap showAtRest>
             <code>{children}</code>
         </PathLink>
     );

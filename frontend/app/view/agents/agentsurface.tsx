@@ -62,6 +62,8 @@ import { AgentTreeSlot } from "./agenttreeslot";
 import { appShows } from "./appmodel";
 import { AppPane } from "./apppane";
 import { appStatesAtom } from "./appstore";
+import { boardFocusTarget } from "./boardfocus";
+import { toggleBoardFocus } from "./boardfocusstore";
 import { ChatBoardDialog } from "./brainstormbandview";
 import { compactedSummary } from "./brainstormmodel";
 import { BrainstormPane } from "./brainstormpane";
@@ -72,6 +74,9 @@ import { useCanvasPoller } from "./canvaspoller";
 import { canvasStateAtom } from "./canvasstore";
 import { cellInputOf } from "./cellinput";
 import { nextCellOrder } from "./cellorder";
+import { bubbleIds, cellLook } from "./chatbubble";
+import { bubbleOpenAtom, foldBubble } from "./chatbubblestore";
+import { BubbleStack, BubbleWindowBar } from "./chatbubbleview";
 import { insertIntoChatBox } from "./chatinsert";
 import { chatCapable, shownChatMode } from "./chatmode";
 import { chatModeAtom } from "./chatmodestore";
@@ -419,6 +424,42 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         setCellOrder(cellOrder);
     }
     const cellTabById = new Map(cellTabs.map((a) => [a.id, a] as const));
+    // Chat bubble (chatbubble.ts): an expanded board covers the agent cells beside it, and each shows as a bubble in the
+    // board's corner, or as a chat window over the board while its bubble is open. Built from the cells on screen, and only
+    // those with a tab (a saved cell whose agent has not arrived has no wrapper to restyle).
+    const bubbles = bubbleIds(
+        cells.flatMap((cell) => {
+            const tab = cellTabById.get(cell.id);
+            return tab != null ? [{ id: cell.id, kind: tab.kind }] : [];
+        }),
+        boardMax
+    );
+    const bubbleOpen = useAtomValue(bubbleOpenAtom);
+    // a window stays open only while its cell is a bubble: the Expand turned off, or another agent chosen, folds it, so the
+    // next Expand starts from the bubbles
+    const bubbleKey = bubbles.join("\n");
+    useEffect(() => {
+        const now = bubbleKey === "" ? [] : bubbleKey.split("\n");
+        for (const id of bubbleOpen) {
+            if (!now.includes(id)) {
+                foldBubble(id);
+            }
+        }
+    }, [bubbleKey, bubbleOpen]);
+    // Fold: the window goes, and the keyboard goes to its bubble (the button that held it is hidden now)
+    const foldToBubble = (id: string) => {
+        foldBubble(id);
+        gridRef.current?.querySelector<HTMLElement>(`[data-chat-bubble="${CSS.escape(id)}"]`)?.focus();
+    };
+    // Dock: the split back, as the header's second press does (boardfocusstore.ts); a kept layout is put back, else only
+    // the Expand turns off. The window folds first, so the board is not left with one open for the next Expand.
+    const dockBubble = (id: string) => {
+        const target = boardFocusTarget(onScreen);
+        foldBubble(id);
+        if (target != null) {
+            toggleBoardFocus(projectGrids.project ?? "", target);
+        }
+    };
     // a terminal whose pane has not mounted is still named by its last command in the tree
     useEffect(() => {
         for (const t of terminals) {
@@ -946,7 +987,8 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                 } as React.CSSProperties
                             }
                             className={cn(
-                                "min-h-0 min-w-0 flex-1",
+                                // relative: the chat windows and the bubbles are placed in it (chatbubble.ts)
+                                "relative min-h-0 min-w-0 flex-1",
                                 gridShown ? "grid" : "hidden",
                                 gridShown && tiled && "gap-[6px] p-[6px]"
                             )}
@@ -960,6 +1002,10 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     // never re-parented); clicking it does not select it, the agent above stays selected
                                     const isDock = a.id === docked?.id;
                                     const stripped = isDock && dockFolded && !dockMax;
+                                    // under an expanded board the agent's cell is a bubble (hidden, still mounted) or, while
+                                    // its window is open, floats over the board at a fixed size: the same wrapper, key and
+                                    // children, only its style, class and bar change, so the pane is never re-parented
+                                    const look = cellLook(a.id, bubbles, bubbleOpen);
                                     return (
                                         <div
                                             key={a.id}
@@ -968,6 +1014,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                             aria-current={cell?.focused && multi ? "true" : undefined}
                                             data-agent-terminal={a.id}
                                             data-agent-cell={slot?.index}
+                                            data-cell-look={look}
                                             data-agent-focused={cell?.focused && multi ? "true" : undefined}
                                             data-terminal-dock={isDock ? "true" : undefined}
                                             style={
@@ -978,9 +1025,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                           // the panel's bar (terminaldockbar.tsx) is the slimmer one
                                                           "--cell-bar-h": "26px",
                                                       } as React.CSSProperties)
-                                                    : cell != null
-                                                      ? placementStyle(cell.placement)
-                                                      : undefined
+                                                    : look === "window"
+                                                      ? // not placementStyle: an absolute grid child with a row and
+                                                        // column is placed in that grid area, the agent's old track
+                                                        ({
+                                                            gridArea: "auto",
+                                                            "--cell-bar-h": "36px",
+                                                        } as React.CSSProperties)
+                                                      : cell != null
+                                                        ? placementStyle(cell.placement)
+                                                        : undefined
                                             }
                                             onMouseDownCapture={isDock ? undefined : (e) => focusCell(a.id, e)}
                                             onFocus={isDock ? undefined : (e) => focusCell(a.id, e, true)}
@@ -992,8 +1046,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                 }
                                             }}
                                             className={cn(
-                                                "relative isolate min-h-0 min-w-0",
-                                                (cell != null && !dockMax && boardMax == null) || isDock
+                                                "isolate min-h-0 min-w-0",
+                                                // a window is `absolute` (last below); `relative` would fight it
+                                                look !== "window" && "relative",
+                                                (cell != null && !dockMax && (boardMax == null || look === "window")) ||
+                                                    isDock
                                                     ? "flex flex-col"
                                                     : "hidden",
                                                 (cell != null || isDock) &&
@@ -1007,7 +1064,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     !dockMax &&
                                                     !stripped &&
                                                     (multi ? "border-edge-mid" : "border-t border-border"),
-                                                stripped && !tiled && "p-[6px]"
+                                                stripped && !tiled && "p-[6px]",
+                                                // last, so it wins over the tiled cell's radius and border colours above
+                                                // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once)
+                                                look === "window" &&
+                                                    "bubble-window-in absolute bottom-[16px] right-[72px] z-[30] flex h-[620px] w-[400px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised"
                                             )}
                                         >
                                             {stripped ? (
@@ -1023,6 +1084,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     onFold={foldDock}
                                                     onOpenSplit={() => openDockInSplit(a.id)}
                                                 />
+                                            ) : look === "window" ? (
+                                                <LiveAgent model={model} agent={a}>
+                                                    {(live) => (
+                                                        <BubbleWindowBar
+                                                            agent={live}
+                                                            onDock={() => dockBubble(a.id)}
+                                                            onFold={() => foldToBubble(a.id)}
+                                                        />
+                                                    )}
+                                                </LiveAgent>
                                             ) : cell != null && headInCell && a.id === subject!.id ? (
                                                 <AgentHeader
                                                     model={model}
@@ -1141,6 +1212,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                           />
                                       );
                                   })}
+                            {bubbles.length > 0 ? <BubbleStack model={model} ids={bubbles} /> : null}
                             {sashes ? (
                                 <GridSashes
                                     gridRef={gridRef}

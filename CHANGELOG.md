@@ -32,6 +32,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Focus board on a board split now folds the chat into a bubble in the board's corner and gives the board the whole
+  grid; click the bubble to chat in a window over the board, Dock to put the split back. The 3 | 7 layout is still in
+  the snap layouts.
+- A file path in Chat that opens a file shows a dotted underline before you hover it.
+
 ## 1.14.0 — 2026-12-01
 
 ### Added

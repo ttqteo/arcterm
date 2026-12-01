@@ -1,78 +1,72 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Focus board's press (boardfocus.ts): it writes the three parts it changes (the tree's fold, the rail, the split's
-// share) and keeps the layout it found, in memory, for the second press to put back. Kept per project, as the shares
+// Focus board's press (boardfocus.ts): it writes the three parts it changes (the tree's fold, the rail, the board's
+// Expand) and keeps the layout it found, in memory, for the second press to put back. Kept per project, as the shares
 // are: focusing one project's board split leaves another project's layout to put back alone.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
-import { treeFoldedAtom } from "../boards/boardsplitstore";
+import { boardCellRef } from "../boards/boardcell";
+import { boardKey } from "../boards/boardentries";
+import { boardMaxAtom, treeFoldedAtom } from "../boards/boardsplitstore";
 import { focusedLayout, isBoardFocused, unfocusedLayout, type BoardFocusTarget, type FocusLayout } from "./boardfocus";
-import { gridSizesAtom, sizesOf } from "./gridsash";
-import { clampShare } from "./gridsplit";
 import { railVisibleAtom } from "./railstore";
 
 interface Kept {
     before: FocusLayout;
-    share: number; // the share the press set, after the width clamp
 }
 
 const keptAtom = atom<Record<string, Kept>>({}) as PrimitiveAtom<Record<string, Kept>>;
 
-// The layout as it is now, for a project's split.
-const layoutAtom = atom((get) => ({
-    treeFolded: get(treeFoldedAtom),
-    railVisible: get(railVisibleAtom),
-    all: get(gridSizesAtom),
-}));
-
-function layoutOf(project: string): FocusLayout {
-    const now = globalStore.get(layoutAtom);
-    return { treeFolded: now.treeFolded, railVisible: now.railVisible, sizes: sizesOf(now.all, project) };
+// The board's Expand atom for a target; undefined for a cell id no open board matches (a board cell saved before boards
+// were cells of their own).
+function maxAtomOf(target: BoardFocusTarget): PrimitiveAtom<boolean> | undefined {
+    const ref = boardCellRef(target.cell);
+    return ref != null ? boardMaxAtom(boardKey(ref)) : undefined;
 }
 
-function write(project: string, next: FocusLayout): void {
+// The layout as it is now, for a target's board.
+function layoutOf(target: BoardFocusTarget): FocusLayout {
+    const max = maxAtomOf(target);
+    return {
+        treeFolded: globalStore.get(treeFoldedAtom),
+        railVisible: globalStore.get(railVisibleAtom),
+        boardMax: max != null ? globalStore.get(max) : false,
+    };
+}
+
+function write(target: BoardFocusTarget, next: FocusLayout): void {
     globalStore.set(treeFoldedAtom, next.treeFolded);
     globalStore.set(railVisibleAtom, next.railVisible);
-    globalStore.set(gridSizesAtom, project, next.sizes);
+    const max = maxAtomOf(target);
+    if (max != null) {
+        globalStore.set(max, next.boardMax);
+    }
 }
 
-// Whether a project's board split is focused now: the share the press set while it is kept, else the target's own.
-export const boardFocusedAtom = atom((get) => (project: string, target: BoardFocusTarget) => {
-    const now = get(layoutAtom);
-    const share = get(keptAtom)[project]?.share ?? target.share;
-    return isBoardFocused(
-        { treeFolded: now.treeFolded, railVisible: now.railVisible, sizes: sizesOf(now.all, project) },
-        target.axis,
-        share
-    );
+// Whether a project's board split is focused now: the target's board is expanded. `project` keys the kept layout (see
+// toggleBoardFocus), not this.
+export const boardFocusedAtom = atom((get) => (_project: string, target: BoardFocusTarget) => {
+    const max = maxAtomOf(target);
+    return max != null && get(max);
 });
 
-// The grid's span on the target's axis, read off the stack (agentsurface.tsx data-agent-grid), for the width clamp the
-// sash applies too; 0 (no clamp by pixels) when it is not on screen.
-function gridSpan(axis: BoardFocusTarget["axis"]): number {
-    const el = globalThis.document?.querySelector<HTMLElement>("[data-agent-grid]");
-    if (el == null) {
-        return 0;
-    }
-    const r = el.getBoundingClientRect();
-    return axis === "col" ? r.width : r.height;
-}
-
-// One press: focus the board split, or put the layout back when it is focused.
+// One press: fold the chat into a bubble, or put the layout back when it is folded.
 export function toggleBoardFocus(project: string, target: BoardFocusTarget): void {
-    const now = layoutOf(project);
+    if (maxAtomOf(target) == null) {
+        return;
+    }
+    const now = layoutOf(target);
     const kept = globalStore.get(keptAtom);
     const rest = { ...kept };
     delete rest[project];
-    if (globalStore.get(boardFocusedAtom)(project, target)) {
-        write(project, unfocusedLayout(now, kept[project]?.before ?? null, target.axis));
+    if (isBoardFocused(now)) {
+        write(target, unfocusedLayout(now, kept[project]?.before ?? null));
         globalStore.set(keptAtom, rest);
         return;
     }
     // the layout as it is now is what the next press puts back, even when an earlier focus was undone by hand since
-    const share = clampShare(target.share, gridSpan(target.axis));
-    write(project, focusedLayout(now, target.axis, share));
-    globalStore.set(keptAtom, { ...rest, [project]: { before: now, share } });
+    write(target, focusedLayout(now));
+    globalStore.set(keptAtom, { ...rest, [project]: { before: now } });
 }
