@@ -937,7 +937,8 @@ type runsRow struct {
 }
 
 // runsOf is a channel's runs, each goal cut to goalMax runes (0 whole): a channel of a few thousand runs is tens of MB
-// whole, most of it task runs' worker prompts
+// whole. A cut run also comes without its report and its evidence's sections (wshserver cutRun): the run a command
+// shows is read whole with runsFind
 func runsOf(ch *waveobj.Channel, goalMax int) ([]runsRow, error) {
 	rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: ch.OID, GoalMax: goalMax}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 	if err != nil {
