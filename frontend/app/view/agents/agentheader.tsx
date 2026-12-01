@@ -1266,13 +1266,15 @@ export function AgentHeader({
                         onPress={focusTarget != null ? () => toggleBoardFocus(gridsProject, focusTarget) : undefined}
                         pressed={focusTarget != null ? boardFocusOn : undefined}
                         boardFocus={focusTarget != null ? (boardFocusOn ? "on" : "off") : undefined}
-                        ariaLabel={focusTarget == null ? "Layout" : boardFocusOn ? "Restore layout" : "Focus board"}
+                        ariaLabel={
+                            focusTarget == null ? "Layout" : boardFocusOn ? "Restore layout" : "Fold chat into a bubble"
+                        }
                         title={
                             focusTarget == null
                                 ? "Layout: pick where the cells go"
                                 : boardFocusOn
-                                  ? "Restore layout: the sidebar, the rail and the split as they were (rest the pointer here for layouts)"
-                                  : "Focus board: fold the sidebar, hide the rail, chat 3 : board 7 (rest the pointer here for layouts)"
+                                  ? "Restore layout: the chat back beside the board, the sidebar and the rail as they were"
+                                  : "Fold chat into a bubble: the board takes the whole grid (rest the pointer here for layouts)"
                         }
                         className={cn(ICON_BTN, boardFocusOn && ICON_BTN_ON)}
                     >
