@@ -2,11 +2,11 @@
 // .superpowers/design/pending-agent). The machine is made to read busy or calm through the DEV seam
 // window.__arcMachineBusy, so nothing loads it; a mock roster of one agent in PROJECT makes the Agent surface draw its
 // tree, and one initiative in PROJECT is made for the suggestion.
-// Steps: the busy New dialog (Launch agent as ever, the hold line, no extra button); Launch agent holds it (the entry,
-// the dashed row selected, the held view in the centre); a held agent with a screenshot in PROJECT (the row under the
-// mock agent, the hover's buttons, the divider line, the task and its thumbnail, how the machine is now, Add to the
-// suggested initiative); the one-click Add (the chunk and its note in the initiative, the held agent gone) and its
-// Undo; Remove and its Undo; Start now is only checked to be there, since a click would start a real claude.
+// Steps: the busy New dialog (Launch agent as ever, the held words in the footer, no extra button); Launch agent holds
+// it (the entry, the dashed row selected, the held view in the centre); a held agent with a screenshot in PROJECT (the
+// row under the mock agent, the hover's buttons, the divider line, the task and its thumbnail, how the machine is now,
+// Add to the suggested initiative); the one-click Add (the chunk and its note in the initiative, the held agent gone)
+// and its Undo; Remove and its Undo; Start now is only checked to be there, since a click would start a real claude.
 // Teardown puts the workspace's own held list, the roster and the machine reading back, and deletes the initiative.
 // kit is unused: this scenario imports nothing from scenarios.mjs.
 
@@ -77,7 +77,7 @@ const closeDialog = (h) =>
 
 const flat = `const flat = (el) => (el?.textContent ?? '').replace(/\\s+/g, ' ').trim();`;
 
-// the dialog's footer and warning line as drawn
+// the dialog's footer and its held words as drawn
 const readDialog = (h) =>
     h.ev(`(() => {
         ${flat}
@@ -89,6 +89,8 @@ const readDialog = (h) =>
             primaryText: flat(primary),
             extra: !!root.querySelector('[data-launcher-anyway], [data-launcher-park]'),
             warn: flat(root.querySelector('[data-ram-warn]')) || null,
+            held: flat(root.querySelector('[data-launcher-footer="held"]')) || null,
+            heldTitle: root.querySelector('[data-launcher-footer="held"]')?.title ?? null,
         };
     })()`);
 
@@ -179,18 +181,20 @@ export default function () {
             await h.goto("agent");
             await waitFor(h, `!!document.querySelector('[data-agent-active-rows]')`);
 
-            // 1. busy: the dialog is as ever (Launch agent, no extra button); only its warning line says it will hold
+            // 1. busy: the dialog is as ever (Launch agent, no extra button, no body line); only its footer says it will hold
             await openDialog(h);
             await waitFor(h, `document.querySelector('[data-launcher-primary]')?.dataset.launcherPrimary === 'hold'`);
             const dialog = await readDialog(h);
             await nap(250);
             await h.shot("cdp-shots/parked-launch-busy.png");
             rec(
-                "1. busy machine: Launch agent as ever, no extra button, and the line says arcterm will hold it",
+                "1. busy machine: Launch agent as ever, no extra button, no body line, the footer says it will be held",
                 dialog?.primary === "hold" &&
                     dialog.primaryText.startsWith("Launch agent") &&
                     !dialog.extra &&
-                    dialog.warn === `${BUSY}: arcterm will hold this agent until you start it from its row.`,
+                    dialog.warn == null &&
+                    dialog.held === "RAM high · will be held" &&
+                    dialog.heldTitle === `${BUSY} · held until you start it`,
                 JSON.stringify(dialog)
             );
 
@@ -201,14 +205,14 @@ export default function () {
             const held = afterHold.parked?.[0] ?? null;
             const rows = await readRows(h);
             const pane = await readPane(h);
-            const toast = await waitFor(
-                h,
-                `[...document.querySelectorAll('[data-notification-toast]')].map((t) => t.textContent.replace(/\\s+/g, ' ')).find((t) => t.includes('Agent held: memory pressure is high')) ?? null`
+            // no toast: the held view says it (54e796fb4)
+            const toast = await h.ev(
+                `[...document.querySelectorAll('[data-notification-toast]')].map((t) => t.textContent).find((t) => t.includes('Agent held')) ?? null`
             );
             await nap(250);
             await h.shot("cdp-shots/parked-launch-held.png");
             rec(
-                "2. held: one entry (Home, its folder, the claude command, the task, the reason), its dashed row selected, the held view in the centre, and a toast that says so",
+                "2. held: one entry (Home, its folder, the claude command, the task, the reason), its dashed row selected, the held view in the centre, and no toast over it",
                 afterHold.parked?.length === 1 &&
                     held?.project === "Home" &&
                     (held?.projectpath ?? "") !== "" &&
@@ -220,8 +224,7 @@ export default function () {
                     rows[0].dashed &&
                     rows[0].meta === "held for RAM" &&
                     pane?.id === held?.id &&
-                    typeof toast === "string" &&
-                    toast.includes("It waits in its project's folder until you start it."),
+                    toast == null,
                 JSON.stringify({ parked: afterHold.parked, rows, pane, toast })
             );
             if (held == null) {
