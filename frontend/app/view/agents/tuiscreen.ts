@@ -241,6 +241,27 @@ export function tuiScreenTail(screen: string[]): string[] {
         .slice(-TAIL_ROWS);
 }
 
+// a message's head row: Claude Code's bullet, then the text
+const messageHead = /^\s*●\s/;
+// the notices Claude Code 2.1.332 draws when the safeguards stop a reply and it goes on by itself: it retries once
+// ("Opus 5.5's safeguards stopped the response above · continuing once with that noted"), then answers with the
+// fallback model ("Opus 5.5's safeguards flagged this session. … Opus 4.8 is answering instead"), with no menu
+// (tuiscreen.fixtures.json safeguardsFallback). 2.1.325 drew the first over its "Session paused" menu instead.
+const safeguardsGoesOn =
+    /^\s*●\s+.*'s safeguards (?:stopped the response above · continuing once|flagged this session\.)/;
+
+/** Whether the last message on the foot of the screen (tuiScreenTail) is the safeguards' notice that Claude Code goes on
+ *  by itself: it retries or answers with the fallback model, and nothing there waits on the person. */
+export function tuiSafeguardsGoesOn(screen: string[]): boolean {
+    const rows = tuiScreenTail(screen);
+    for (let i = rows.length - 1; i >= 0; i--) {
+        if (messageHead.test(rows[i])) {
+            return safeguardsGoesOn.test(rows[i]);
+        }
+    }
+    return false;
+}
+
 // a select list's cursor row: " ❯ No" or " ❯ 2. Yes"; the label starts at the column after the mark
 const cursorRow = /^(\s*❯\s+)(\S.*?)\s*$/;
 const numberedLabel = /^(\d+)\.\s+(\S.*)$/;

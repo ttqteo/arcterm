@@ -6,6 +6,7 @@ import {
     tuiMode,
     tuiPermissionOptions,
     tuiPromptUp,
+    tuiSafeguardsGoesOn,
     tuiScreenTail,
     tuiSelectYes,
 } from "./tuiscreen";
@@ -364,5 +365,24 @@ describe("tuiScreenTail", () => {
             "b",
             "Press Enter to continue…",
         ]);
+    });
+});
+
+describe("tuiSafeguardsGoesOn", () => {
+    const screen = fixtures.safeguardsFallback;
+    const boxAt = screen.findIndex((row) => row.startsWith("─"));
+    it("reads the fallback model's notice as the last message, the box not drawn", () => {
+        expect(tuiSafeguardsGoesOn(screen.slice(0, boxAt))).toBe(true);
+    });
+    it("reads the retry notice as the last message", () => {
+        const retryAt = screen.findIndex((row) => row.includes("continuing once"));
+        expect(tuiSafeguardsGoesOn(screen.slice(0, retryAt + 1))).toBe(true);
+    });
+    it("reads nothing under the box's rule, nor under 2.1.325's pause menu", () => {
+        expect(tuiSafeguardsGoesOn(screen)).toBe(false);
+        expect(tuiSafeguardsGoesOn(fixtures.pausedDialog)).toBe(false);
+    });
+    it("reads nothing once a later message follows the notice", () => {
+        expect(tuiSafeguardsGoesOn([...screen.slice(0, boxAt), "● Route A it is."])).toBe(false);
     });
 });
