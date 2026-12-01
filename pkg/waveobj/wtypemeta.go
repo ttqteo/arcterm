@@ -86,6 +86,7 @@ type MetaTSType struct {
 	SessionForkedAt        int64            `json:"session:forkedat,omitempty"`        // tab (a Chat fork: when it was made, UnixMilli; a turn whose prompt is older is history it copied)
 	SessionCollapsedGroups []string         `json:"session:collapsedgroups,omitempty"` // workspace
 	SessionLater           map[string]int64 `json:"session:later,omitempty"`           // workspace (session id, its transcript's file stem -> when it was marked for later)
+	SessionPins            map[string]int64 `json:"session:pins,omitempty"`            // workspace (session id -> when its agent was pinned: the top of its folder in the Agent tree, never in the asleep group)
 	SessionHelper          bool             `json:"session:helper,omitempty"`          // tab (a short-lived helper terminal, e.g. the Claude sign-in dialog's; the sidebar skips it)
 
 	CodePins map[string][]string `json:"code:pins,omitempty"` // workspace (the Code surface's pinned files: absolute project path -> repo-relative paths, in pin order; written whole, also by scripts through `wsh setmeta`)

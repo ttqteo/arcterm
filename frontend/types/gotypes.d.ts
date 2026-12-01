@@ -5123,6 +5123,7 @@ declare global {
         "session:forkedat"?: number;
         "session:collapsedgroups"?: string[];
         "session:later"?: {[key: string]: number};
+        "session:pins"?: {[key: string]: number};
         "session:helper"?: boolean;
         "code:pins"?: {[key: string]: string[]};
         "launch:parked"?: ParkedLaunch[];
