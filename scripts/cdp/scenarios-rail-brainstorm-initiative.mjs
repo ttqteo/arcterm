@@ -668,6 +668,22 @@ export default function (kit) {
                 await polishNap(500);
                 const linked = await readCard();
                 await shot("6-option-boards");
+                // resting the pointer on row A's chip peeks at its board; the card at rest holds no board frame
+                const mouseTo = (x, y) => h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x), y: Math.round(y), button: "none", buttons: 0 });
+                const PEEK = `document.querySelector('[data-chat-bscard-peek]')`;
+                const restFrames = await h.ev(`${CARD}?.querySelectorAll("iframe").length ?? -1`);
+                const chipA = await h.ev(`(() => { const r = ${CARD}?.querySelectorAll("[data-chat-bscard-board]")[0]?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+                if (chipA) await mouseTo(chipA.x, chipA.y);
+                const peekUp = chipA != null && (await polishWaitFor(h, `${PEEK}?.getAttribute("data-chat-bscard-peek") === ${JSON.stringify(BOARDS[0])} && !!${PEEK}?.querySelector("iframe")`, SHORT_MS));
+                await polishNap(700);
+                await shot("6-option-board-peek");
+                if (chipA) await mouseTo(chipA.x - 260, chipA.y - 160);
+                const peekGone = await polishWaitFor(h, `!${PEEK}`, SHORT_MS);
+                rec(
+                    `${name}: the question card at rest holds no board iframe; resting the pointer on row A's Board chip shows [data-chat-bscard-peek="${BOARDS[0]}"] with the board's frame, and moving away removes the peek and its frame`,
+                    restFrames === 0 && peekUp && peekGone,
+                    { restFrames, chipA, peekUp, peekGone }
+                );
                 const clicked = await click(h, `${CARD}?.querySelectorAll("[data-chat-bscard-board]")[1]`);
                 const dialog = await polishWaitFor(h, `${PREVIEW(A)}?.getAttribute("data-bsband-preview") === ${JSON.stringify(BOARDS[1])}`, SHORT_MS);
                 const mode = await modeOf(h);
