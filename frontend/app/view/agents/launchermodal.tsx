@@ -19,7 +19,7 @@
 // reopens it on the last pick; Mod+N and Mod+Shift+R, and the Brief's `r`, open it at the agent or the run door.
 
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
-import { viewFade } from "@/app/element/motiontokens";
+import { springPop, viewFade } from "@/app/element/motiontokens";
 import { DialogButton } from "@/app/modals/dialogbutton";
 import { focusTrapTarget } from "@/app/modals/modalfocus";
 import { ModalShell } from "@/app/modals/modalshell";
@@ -44,7 +44,7 @@ import {
     X,
     Zap,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { centerModeAtom, overviewProjectAtom, showCouncilSetup } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
@@ -108,6 +108,7 @@ import {
     type StartRowId,
 } from "./launcher";
 import { AgentFields, useProjectBranches } from "./launcheragentfields";
+import { applyLaunchModel, LAUNCH_MODELS, launchModelLabel, nextLaunchModel, type LaunchModel } from "./launchermodel";
 import {
     createPeekLoader,
     PEEK_COUNT,
@@ -151,6 +152,8 @@ import {
     launcherFlagMenuAtom,
     launcherGoalAtom,
     launcherKindAtom,
+    launcherModelAtom,
+    launcherModelMenuAtom,
     launcherOwnProjectAtom,
     launcherPrefillAtom,
     launcherProjectAtom,
@@ -350,6 +353,88 @@ function AccountPicker({
     );
 }
 
+// The title row of a claude launch: the model it runs on, a click (or Alt+M) away from the others. The pick is for this
+// launch only and never changes the default in ~/.claude/settings.json; Default adds no flag.
+function ModelPicker({ current, chord, open }: { current: LaunchModel; chord: string; open: boolean }) {
+    const setOpen = (v: boolean) => globalStore.set(launcherModelMenuAtom, v);
+    return (
+        <div
+            className="relative shrink-0"
+            onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setOpen(false);
+                }
+            }}
+        >
+            <button
+                type="button"
+                tabIndex={-1}
+                data-launcher-model={current}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                title={`Run this agent on another model, this launch only (${chord})`}
+                onClick={() => setOpen(!open)}
+                className={cn(
+                    "flex cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
+                    open ? "bg-accentbg text-accent-soft" : "text-muted hover:bg-surface-hover hover:text-primary"
+                )}
+            >
+                <span>Model: {launchModelLabel(current)}</span>
+                <span className="font-mono text-[10px] text-ink-faint">{chord}</span>
+                <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
+            </button>
+            {/* it pops on the spring from the button's corner (DESIGN.md Motion); Alt+M changes the pick without it */}
+            <AnimatePresence>
+                {open ? (
+                    <motion.div
+                        key="menu"
+                        role="menu"
+                        data-launcher-model-menu
+                        variants={springPop}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        style={{ transformOrigin: "top right" }}
+                        className="absolute right-0 top-full z-10 mt-1 flex min-w-[160px] flex-col rounded-[10px] border border-edge-mid frost p-1 shadow-popover"
+                    >
+                        {LAUNCH_MODELS.map((m) => {
+                            const on = m === current;
+                            return (
+                                <button
+                                    key={m}
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={on}
+                                    tabIndex={-1}
+                                    data-launcher-model-item={m}
+                                    onClick={() => {
+                                        globalStore.set(launcherModelAtom, m);
+                                        setOpen(false);
+                                    }}
+                                    className={cn(
+                                        "flex cursor-pointer items-center gap-2 rounded-[7px] px-2 py-[6px] text-left text-[12.5px]",
+                                        on ? "bg-accentbg text-accent-soft" : "text-primary hover:bg-surface-hover"
+                                    )}
+                                >
+                                    <span className="min-w-0 flex-1 truncate">{launchModelLabel(m)}</span>
+                                    {m === "default" ? (
+                                        <span className="shrink-0 text-[11px] text-muted">Claude Code decides</span>
+                                    ) : null}
+                                    <Check
+                                        size={13}
+                                        strokeWidth={2}
+                                        className={cn("shrink-0", on ? "" : "invisible")}
+                                    />
+                                </button>
+                            );
+                        })}
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+        </div>
+    );
+}
+
 export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const door = useAtomValue(model.launcherAtom);
     const open = door != null;
@@ -391,6 +476,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const branchListOpen = useAtomValue(launcherBranchListAtom);
     const accountPick = useAtomValue(launcherAccountAtom);
     const accountMenuOpen = useAtomValue(launcherAccountMenuAtom);
+    const modelPick = useAtomValue(launcherModelAtom);
+    const modelMenuOpen = useAtomValue(launcherModelMenuAtom);
     const shape = useAtomValue(runShapeAtom);
     const start = useAtomValue(startAtom);
     const planPath = useAtomValue(planPathAtom);
@@ -510,6 +597,17 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     );
     const launchAccount = pickedLaunchAccount(accountPick, accountChoices, usualAccount);
     const accountMenuShown = accountMenuOpen && accountChoices.length > 1;
+    // the model menu is a claude launch's alone; a pick made there survives a switch to another agent and back
+    const modelMenuShown = modelMenuOpen && claudeLaunch;
+    // a switch away (another agent, a run) shuts an open menu, so coming back does not find it open
+    useEffect(() => {
+        if (!claudeLaunch) {
+            globalStore.set(launcherModelMenuAtom, false);
+        }
+    }, [claudeLaunch]);
+    // the pick on a startup command: a new launch keeps a --model typed in the Command field, a resume swaps its own
+    const withModel = (command: string, resumed: boolean) =>
+        claudeLaunch ? applyLaunchModel(command, modelPick, resumed ? "replace" : "keep") : command;
     const footer = footerLine({
         kind,
         shape,
@@ -935,7 +1033,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             resume != null
         );
         // a resume replaces the command (and, for pi, the argv and the transcript to preflight)
-        const spec = resume
+        const base = resume
             ? resumeLaunchSpec(resume, runtime, naFlags[runtime] ?? {})
             : {
                   startupCommand: composeStartupCommand(
@@ -944,6 +1042,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                       naFlags[runtime] ?? {}
                   ),
               };
+        const spec = { ...base, startupCommand: withModel(base.startupCommand, resume != null) };
         try {
             await launchAgent(model, {
                 runtime,
@@ -1000,13 +1099,16 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 project: p.name,
                 projectPath: p.path,
                 runtime,
-                command:
+                // the model pick rides the held command, so the agent starts later on it
+                command: withModel(
                     spec?.startupCommand ??
-                    composeStartupCommand(
-                        commands[runtime] ?? runtimeStartupCommand(runtime),
-                        runtime,
-                        naFlags[runtime] ?? {}
-                    ),
+                        composeStartupCommand(
+                            commands[runtime] ?? runtimeStartupCommand(runtime),
+                            runtime,
+                            naFlags[runtime] ?? {}
+                        ),
+                    spec != null
+                ),
                 branch,
                 ...(resume != null
                     ? {
@@ -1244,6 +1346,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 flagMenuOpen: flagMenuShown,
                 branchListOpen: branchListShown,
                 accountMenuOpen: accountMenuShown,
+                modelMenuOpen: modelMenuShown,
+                modelOffered: claudeLaunch,
                 resumePicked: resume != null,
                 stepShown,
                 projectSearchOpen: projectSearch,
@@ -1264,6 +1368,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     (e.shiftKey && !mod && e.key === "Insert"),
                 altLeft: e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "ArrowLeft",
                 altR: e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === "KeyR",
+                altM: e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === "KeyM",
             }
         );
         if (action.kind === "none") {
@@ -1339,6 +1444,9 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             case "back":
                 leaveStep("project");
                 return;
+            case "cycle-model":
+                globalStore.set(launcherModelAtom, nextLaunchModel(modelPick));
+                return;
             case "dismiss-inner":
                 // the inner thing takes this Escape; ModalShell's would close the dialog
                 e.stopPropagation();
@@ -1348,6 +1456,8 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     globalStore.set(launcherBranchListAtom, false);
                 } else if (action.what === "account") {
                     globalStore.set(launcherAccountMenuAtom, false);
+                } else if (action.what === "model") {
+                    globalStore.set(launcherModelMenuAtom, false);
                 } else if (action.what === "filter") {
                     closeProjectSearch();
                 }
@@ -1499,6 +1609,9 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             <span data-launcher-footer="account" className="truncate text-[12px] text-muted">
                                 {footer.lead}
                             </span>
+                        ) : null}
+                        {claudeLaunch ? (
+                            <ModelPicker current={modelPick} chord={altKey("m")} open={modelMenuShown} />
                         ) : null}
                         <button
                             type="button"

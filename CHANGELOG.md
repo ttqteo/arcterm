@@ -59,6 +59,9 @@ and a picture given to a line that is not big.
   makes a drawing the model, and every later turn builds into it with no cap on its size; a growing model pushes the
   drawings beside it aside. Any drawn turn can be undone whole from History or its Chat card, leaving shapes you edited
   since as they are.
+- Pick the model in New agent: with Claude Code, a Model menu beside the account (or `Alt`+`M`) runs this one agent on
+  Opus, Sonnet, Haiku or Fable, also when resuming a session or holding it for later; your default in Claude Code's
+  settings is left as it is, and a reopened agent stays on the model it was started with.
 
 ### Changed
 

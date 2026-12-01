@@ -88,6 +88,7 @@ brings the columns back.
 | `↑` / `↓` | Move in the focused column |
 | `→` / `←` | Step Start, Project, then the Session or Tool column, and back. In the resume step, `←` from the Session list goes back to the columns |
 | `Alt`+`←` | In the resume step, from anywhere (the Task box too): Back to the columns |
+| `Alt`+`M` | With Claude Code picked, the resume step included: cycle the Model menu in the title row, Default → Opus → Sonnet → Haiku → Fable → Default. The pick runs this launch only (`--model <alias>`); each open starts on Default, and a `--model` typed in the Command field wins |
 | letters | In the Start, Project or Session column, start typing the task (or a run's goal): focus moves to that box with the letter in it. A pick with no such box (a terminal, a tool, a council, a run from a plan file) filters the Project column by name instead; `Backspace` shortens the filter |
 | `/` | In the Project column, or the Session column of Claude Code or Pi: open the column's search box in place of its header (the magnifier at the header's right does the same). The Project box filters by name; the Session box filters by title at once, then adds the sessions whose conversation holds the words under "Matched by content", each with its snippet. The digits number across both groups |
 | `↓` / `Esc` in the search box | `↓` goes to the column's first row. `Esc` (or the box's ×) closes the box, clears its filter and puts focus back on the column; `Esc` again closes the dialog |

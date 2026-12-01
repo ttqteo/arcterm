@@ -24,6 +24,12 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **New agent's Model menu pops, and Alt+M cycles it** (`launchermodal.tsx` ModelPicker, `springPop`).
+  Written in an Arc run, which runs no CDP: the `launcher` scenario's steps 29–30 check the end states, nobody watched
+  it move. In New agent (`Mod`+`N`) with Claude Code picked: a click on "Model: Default" in the title row pops its menu
+  from the button's corner and Esc shrinks it away, the dialog staying; a second click mid-pop leaves it shut, not half
+  drawn; `Alt`+`M` steps the label Default → Opus → Sonnet → Haiku → Fable → Default at once; launching on Opus starts
+  `claude … --model opus`, and a reopen of that agent keeps it.
 - [ ] (arcterm) **A running stretch of tools opens on its own, folds when the turn moves on** (`chatconversation.tsx`
   drawPart `work`). In a working agent's Chat the live stretch shows its rows under the spinner line as calls land; once
   the agent writes its next paragraph, the stretch folds to its line on the spring with no jump of the text below.
