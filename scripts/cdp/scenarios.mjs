@@ -72,6 +72,7 @@ import agentStartFailedScenarios from "./scenarios-agent-start-failed.mjs";
 import sidebarColumnsScenarios from "./scenarios-sidebar-columns.mjs";
 import sidebarPermissionRowScenarios from "./scenarios-sidebar-permission-row.mjs";
 import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
+import asleepGroupScenarios from "./scenarios-asleep-group.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
 import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
@@ -77773,6 +77774,7 @@ export const SCENARIOS = [
     ...agentStartFailedScenarios(RT_KIT),
     ...sidebarPermissionRowScenarios(RT_KIT),
     ...sleepKeepsAskScenarios(RT_KIT),
+    ...asleepGroupScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
     ...chatUnreadTurnsScenarios(RT_KIT),

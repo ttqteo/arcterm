@@ -52,7 +52,8 @@ export type AgentTreeRow =
     // the name of the agent it waits on where it cannot nest (another folder, a lead, one that nests itself); `checks`:
     // the builder check and judge sessions it started, which its row folds (their `check` rows follow it while `open`);
     // `depth`: a quick run's agent nested under the agent that started it, how many levels in (rowDepth); `pair`: it works
-    // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them
+    // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
+    // `asleep`: projectTree's, a sleeper drawn inside its folder's open asleep group (gatherSleepers), one level in
     | {
           kind: "parent";
           agent: AgentVM;
@@ -62,6 +63,7 @@ export type AgentTreeRow =
           waitsFor?: string;
           checks?: ChecksFold;
           pair?: TreePair;
+          asleep?: true;
       }
     // a builder check's reviewer or a judge under the brainstorming agent that started it; `stageRole` is which, and
     // `state` is that agent's record of it

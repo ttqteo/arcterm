@@ -1,0 +1,223 @@
+// asleep-group: a folder of the Agent tree gathers its sleeping agents into one "N asleep" row at its foot
+// (docs/superpowers/specs/2026-12-01-hide-sleeping-agents-design.md; frontend/app/view/agents/agentsidebarmodel.ts
+// sleeperIds / gatherSleepers, agenttree.tsx AsleepGroupRow). Two real tabs with no controller in a folder of their own,
+// each block carrying cmd claude, cmd:cwd (what makes it a session terminal, so a roster row) and agent:sleeping, the
+// mark wavesrv writes when it puts an agent to sleep: nothing starts a process for a sleeping block, and nothing here
+// wakes one. The group's fold (openAsleepAtom) is set folded for the folder before the steps and put back after.
+// Nothing is written to disk. kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
+
+import { agentPage, focusAgent, tabFixtures } from "./agent-page-fixtures.mjs";
+
+const NAME = "asleep-group";
+const PROJECT = "arc-verify-asleep";
+const WAIT_MS = 15_000;
+// the fold's motion (foldmotion.ts: the short exit, then the fade in after FOLD_IN_DELAY) is well over before this
+const SETTLE_MS = 700;
+const SLEPT_FOR_MS = 10 * 60_000;
+const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
+
+const GROUP = `[data-agent-tree] [data-asleep-group="${PROJECT}"]`;
+
+// the folder's open asleep groups, read or set through the app's own store
+const asleepOpen = (h, next) =>
+  agentPage(
+    h,
+    `const { openAsleepAtom } = await mod("app/view/agents/projectfoldstore.ts");
+        const next = ${JSON.stringify(next ?? null)};
+        if (next != null) globalStore.set(openAsleepAtom, next);
+        return globalStore.get(openAsleepAtom);`
+  );
+
+// what the tree draws of the folder's group and the two sleepers: the group row, and each sleeper's row with its level,
+// whether it is lit as the selected row, and where it stands against the group row (above or below it)
+const treeState = (ids) => `(() => {
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const group = document.querySelector(${JSON.stringify(GROUP)});
+    const rows = {};
+    for (const id of ${JSON.stringify(ids)}) {
+        const row = document.querySelector('[data-agent-tree] [data-agent-row="' + id + '"]');
+        if (!row) { rows[id] = null; continue; }
+        rows[id] = {
+            depth: row.getAttribute("data-tree-depth"),
+            selected: row.classList.contains("bg-surface-selected"),
+            moon: row.querySelector("[data-agent-sleeping]") != null,
+            where: group == null ? null : group.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING ? "below" : "above",
+        };
+    }
+    return {
+        group: group != null,
+        label: flat(group),
+        open: group?.hasAttribute("data-asleep-open") ?? null,
+        rows,
+    };
+})()`;
+
+// a real click at the element's centre: press and release, as the person's mouse
+async function mouse(h, selector) {
+  const at = await h.ev(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+        return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    })()`);
+  if (at == null) return false;
+  await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await h.cdp("Input.dispatchMouseEvent", {
+      type,
+      x: at.x,
+      y: at.y,
+      button: "left",
+      buttons: type === "mousePressed" ? 1 : 0,
+      clickCount: 1,
+    });
+  }
+  return true;
+}
+
+export default function (kit) {
+  const { polishWaitFor, polishNap } = kit;
+  const { makeTab, closeTabs } = tabFixtures(kit);
+
+  return [
+    {
+      name: NAME,
+      surface: "agent",
+      async arrange(h) {
+        const ctx = {};
+        // a throw past this point still returns ctx, so teardown undoes whatever was already set
+        try {
+          await h.goto("agent");
+          ctx.focusBefore = await agentPage(h, `return globalStore.get(agentsModel().focusIdAtom) ?? null;`);
+          const since = Date.now() - SLEPT_FOR_MS;
+          ctx.ids = [];
+          for (const label of ["asleep-one", "asleep-two"]) {
+            const tab = await makeTab(h, ctx, {
+              label,
+              blockMeta: {
+                view: "term",
+                cmd: "claude",
+                "cmd:cwd": "~",
+                "cmd:args": ["--resume", `arc-verify-${label}`],
+                "agent:sleeping": since,
+                "agent:sleepfreed": 200 * 2 ** 20,
+              },
+              tabMeta: { "session:project": PROJECT },
+            });
+            ctx.ids.push(tab.tabId);
+          }
+          // the group starts folded: the folder is taken off the open list, and put back in teardown
+          ctx.openBefore = await asleepOpen(h);
+          await asleepOpen(
+            h,
+            ctx.openBefore.filter((p) => p !== PROJECT)
+          );
+          if (!(await polishWaitFor(h, `!!document.querySelector(${JSON.stringify(GROUP)})`, WAIT_MS))) {
+            ctx.arrangeError = `the folder's asleep group never drew (${GROUP}): the tabs are no roster rows, or they landed in another folder than ${PROJECT}`;
+          }
+        } catch (e) {
+          ctx.arrangeError = String(e?.message ?? e);
+        }
+        return ctx;
+      },
+      async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        if (ctx.arrangeError != null) {
+          rec("arrange two sleeping agents in a folder of their own", false, ctx.arrangeError);
+          return steps;
+        }
+        const [one, two] = ctx.ids;
+        const read = () => h.ev(treeState(ctx.ids));
+        try {
+          // 1. folded: the group row reads "2 asleep", and neither sleeper is drawn but the one open on the
+          //    surface (none of them yet, unless the app opened one of the new tabs on its own)
+          await polishNap(SETTLE_MS);
+          const s1 = await read();
+          await shot(h, "1-folded");
+          const focus1 = await agentPage(h, `return globalStore.get(agentsModel().focusIdAtom) ?? null;`);
+          rec(
+            "1. The folder ends in one folded `2 asleep` row, and its sleepers are not drawn (save the one open on the surface, above the row)",
+            s1.group &&
+              s1.label === "2 asleep" &&
+              s1.open === false &&
+              ctx.ids.every((id) => (id === focus1 ? s1.rows[id]?.where === "above" : s1.rows[id] == null)),
+            JSON.stringify({ ...s1, focus1 })
+          );
+
+          // 2. a click on the row unfolds it: both sleepers one level in under it, each with its moon
+          const clicked2 = await mouse(h, GROUP);
+          await polishWaitFor(
+            h,
+            `!!document.querySelector('${GROUP}[data-asleep-open]') && ${JSON.stringify(ctx.ids)}.every((id) => document.querySelector('[data-agent-tree] [data-agent-row="' + id + '"]'))`,
+            WAIT_MS
+          );
+          await polishNap(SETTLE_MS);
+          const s2 = await read();
+          const open2 = await asleepOpen(h);
+          await shot(h, "2-open");
+          rec(
+            "2. A click on the row unfolds it: both sleepers show under it one level in with their moon, and the folder is remembered as open",
+            clicked2 &&
+              s2.open === true &&
+              ctx.ids.every(
+                (id) => s2.rows[id]?.where === "below" && s2.rows[id]?.depth === "1" && s2.rows[id]?.moon
+              ) &&
+              open2.includes(PROJECT),
+            JSON.stringify({ ...s2, open2 })
+          );
+
+          // 3. a sleeper clicked opens its Chat (no resume: it stays asleep); the group folded again keeps that
+          //    one drawn just above the row, lit as the selected row, and hides the other
+          const clicked3 = await mouse(h, `[data-agent-tree] [data-agent-row="${two}"]`);
+          const chat = await polishWaitFor(h, `!!document.querySelector('[data-agent-chat="${two}"]')`, WAIT_MS);
+          await mouse(h, GROUP);
+          await polishWaitFor(h, `!document.querySelector('${GROUP}[data-asleep-open]')`, WAIT_MS);
+          await polishNap(SETTLE_MS);
+          const s3 = await read();
+          await shot(h, "3-open-sleeper-outside");
+          rec(
+            "3. The sleeper open on the surface stays drawn just above its folded group, lit as selected and still asleep; the other sleeper is folded away",
+            clicked3 &&
+              chat &&
+              s3.open === false &&
+              s3.label === "2 asleep" &&
+              s3.rows[two]?.where === "above" &&
+              s3.rows[two]?.depth === "0" &&
+              s3.rows[two]?.selected &&
+              s3.rows[two]?.moon &&
+              s3.rows[one] == null,
+            JSON.stringify(s3)
+          );
+
+          // 4. another agent opened, the sleeper goes back into the folded group
+          await focusAgent(h, ctx.focusBefore && !ctx.ids.includes(ctx.focusBefore) ? ctx.focusBefore : one);
+          await polishNap(SETTLE_MS);
+          const s4 = await read();
+          const moved = ctx.focusBefore && !ctx.ids.includes(ctx.focusBefore);
+          await shot(h, "4-back-in-group");
+          rec(
+            "4. Opening another agent sends the sleeper back into the folded group",
+            s4.rows[two] == null && (moved ? s4.rows[one] == null : s4.rows[one]?.where === "above"),
+            JSON.stringify(s4)
+          );
+        } catch (e) {
+          rec("the scenario ran to its end", false, String(e?.message ?? e));
+        }
+        return steps;
+      },
+      // best-effort, so one failed step does not strand the rest
+      async teardown(h, ctx) {
+        const step = async (what, fn) => {
+          try {
+            await fn();
+          } catch (e) {
+            console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
+          }
+        };
+        if (ctx.openBefore != null) await step("put the group's fold back", () => asleepOpen(h, ctx.openBefore));
+        if (ctx.focusBefore != null) await step("give the focus back", () => focusAgent(h, ctx.focusBefore));
+        await step("close the fixture tabs", () => closeTabs(h, ctx));
+        await step("go home", () => h.goto("cockpit"));
+      },
+    },
+  ];
+}

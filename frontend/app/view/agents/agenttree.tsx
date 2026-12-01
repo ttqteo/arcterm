@@ -195,7 +195,7 @@ import { DRAFT_TITLE, draftAgentIdsAtom } from "./draftmarks";
 import { fallAsleepLabel, fallingAsleepOf } from "./fallasleepstore";
 import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
-import { foldVariants, newlyOpened, rowProjects, type FoldCustom } from "./foldmotion";
+import { foldedKeys, foldVariants, newlyOpened, rowFolds, type FoldCustom } from "./foldmotion";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
 import { LandedClose } from "./landedclose";
 import { LandLine } from "./landprogressview";
@@ -215,7 +215,7 @@ import { usePairs, useRestingJudges } from "./pairstore";
 import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
 import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
-import { collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
+import { collapsedProjectsAtom, openAsleepAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import { dockedTerminalAtom } from "./railstore";
 import { sameRosterShape, useLiveAgent } from "./rostershare";
@@ -321,7 +321,7 @@ import { runningBackgroundTasks } from "./transcriptprojection";
 import { folderServers, rowServers } from "./treeservers";
 import { unreadLabel } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
-import { isWaking } from "./wakingstore";
+import { isWaking, wakingAtom } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
 
@@ -2355,6 +2355,39 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
 }
 
 // The fold holding a run's done workers or its not-yet-started tasks.
+// A folder's asleep group, at its foot: a moon, "N asleep" and the chevron that folds it, in the muted ink a sleeping row
+// steps back to. Its sleepers show one level in under it while it is open.
+function AsleepGroupRow({
+    project,
+    count,
+    open,
+    onToggle,
+}: {
+    project: string;
+    count: number;
+    open: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <div
+            onClick={onToggle}
+            data-asleep-group={project}
+            data-asleep-open={open ? "" : undefined}
+            aria-expanded={open}
+            title={open ? "Fold the sleeping agents" : "Show the sleeping agents"}
+            className="relative flex cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[6px] text-[11px] tabular-nums text-muted transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary"
+        >
+            <span className="flex min-w-[12px] flex-none justify-center">
+                <Moon size={11} strokeWidth={2} aria-hidden />
+            </span>
+            <span className="min-w-0 truncate">{count} asleep</span>
+            <span className="ml-auto flex">
+                {open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
+            </span>
+        </div>
+    );
+}
+
 function FoldRow({
     glyph,
     label,
@@ -3890,6 +3923,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const focusId = useAtomValue(model.focusIdAtom);
     const collapsedList = useAtomValue(collapsedProjectsAtom);
     const pinnedList = useAtomValue(pinnedProjectsAtom);
+    // the folders whose asleep group is open, and the agents waking, which leave their group (projectTree)
+    const asleepOpen = useAtomValue(openAsleepAtom);
+    const waking = useAtomValue(wakingAtom);
     const center = useAtomValue(centerModeAtom);
     const overviewProject = useAtomValue(overviewProjectAtom);
     // 280px while RAM and tokens are both on; either one off and the tree is back to 248px (rowfields.ts)
@@ -4009,6 +4045,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         roster: [...agents, ...terminals],
         councils,
         pinned: pinnedList,
+        asleepOpen,
+        focusId,
+        waking,
     });
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
@@ -4148,16 +4187,18 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     useLayoutEffect(() => {
         entranceRef.current = computeEntrances(entranceRef.current, "agents", rowIds).state;
     }, [idsKey]);
-    // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders
-    // this render opened are the ones the last commit had folded
-    const projectAt = rowProjects(rows);
-    const foldedBefore = useRef(collapsedList);
-    const opened = newlyOpened(foldedBefore.current, collapsedList);
+    // a folder or its asleep group folding or opening moves its rows as one (foldmotion.ts): each row knows its fold,
+    // and the folds this render opened are the ones the last commit had folded
+    const foldAt = rowFolds(rows);
+    const folded = foldedKeys(rows, collapsedList);
+    const foldedKey = folded.join("\n");
+    const foldedBefore = useRef(folded);
+    const opened = newlyOpened(foldedBefore.current, folded);
     useLayoutEffect(() => {
-        foldedBefore.current = collapsedList;
-    }, [collapsedList]);
-    const fold: FoldCustom = { collapsed: collapsedList, opened };
-    const foldIn = (i: number) => projectAt[i] != null && opened.includes(projectAt[i]);
+        foldedBefore.current = folded;
+    }, [foldedKey]);
+    const fold: FoldCustom = { collapsed: folded, opened };
+    const foldIn = (i: number) => foldAt[i] != null && opened.includes(foldAt[i]);
 
     return (
         <div
@@ -4185,7 +4226,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                     key={key}
                                     layout="position"
                                     className={rowIndent(filtered)}
-                                    variants={foldVariants(projectAt[i])}
+                                    variants={foldVariants(foldAt[i])}
                                     custom={fold}
                                     initial={foldIn(i) ? "foldIn" : false}
                                     animate="animate"
@@ -4303,6 +4344,18 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                         `split-${r.project}`,
                                         <SplitRow model={model} row={r} digits={digits} tools={tools} />
                                     );
+                                case "asleep":
+                                    return plain(
+                                        `asleep-${r.project}`,
+                                        <AsleepGroupRow
+                                            project={r.project}
+                                            count={r.count}
+                                            open={r.open}
+                                            onToggle={() =>
+                                                globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))
+                                            }
+                                        />
+                                    );
                             }
                             // an agent's row keeps the agent's key wherever it moves (a worker folding into done, an
                             // agent nesting once its run loads), so the move animates instead of remounting
@@ -4318,7 +4371,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                             branch={branches.get(r.agent.id)}
                                             tokens={tokens.get(r.agent.id)}
                                             navDigit={digits.get(r.agent.id)}
-                                            depth={rowDepth(r)}
+                                            depth={r.asleep ? 1 : rowDepth(r)}
                                             waitsFor={r.waitsFor}
                                             checks={r.checks}
                                             pair={r.pair}
@@ -4444,7 +4497,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                     key={key}
                                     layout="position"
                                     className={rowIndent(filtered)}
-                                    variants={foldVariants(projectAt[i], cardVariants)}
+                                    variants={foldVariants(foldAt[i], cardVariants)}
                                     custom={fold}
                                     initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
                                     animate="animate"
