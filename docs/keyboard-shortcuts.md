@@ -347,8 +347,8 @@ A judge pair that is not live opens the same way, read-only, under its own Back 
 #### Library: Boards
 
 The list is the project picked in the app bar (every project when none is), newest first, with a search box over it. A row
-opens the board: a live agent's beside that agent's Chat on the Agent surface, an ended agent's here, with its canvas, its
-turns and **Open conversation**. The list has no keys of its own beyond the tab keys (`Tab` moves over the rows, `Enter` opens
+opens the board: a live agent's alone on the Agent surface, with that agent's chat as a bubble in the board's corner (click
+the bubble for the chat window), an ended agent's here, with its canvas, its turns and **Open conversation**. The list has no keys of its own beyond the tab keys (`Tab` moves over the rows, `Enter` opens
 one); inside the canvas the keys are Excalidraw's, and `Esc` there stays Excalidraw's too. Anywhere else `Esc` goes back to
 the surface you jumped from, else the Cockpit.
 
@@ -401,14 +401,19 @@ Once there are two cells, each has a bar you can drag to rearrange it; the `×` 
 the grid and leaves it running. The header and the details rail follow the focused cell (a terminal's header is its slim
 one, with **Move to the panel** and **Close**); click a cell to focus it.
 
-The header's layout button (on a board split it is **Fold chat into a bubble**, whose press stays its own: the board
-takes the whole grid and the agent shows as a bubble in its corner, a second press puts the split back) opens the snap
-layouts when the pointer rests on it, as Windows does on its maximize button: 1 | 1, 7 | 3 and 3 | 7 for two cells, one
-beside two stacked for three, 2 × 2 for four; the others are dimmed. A click on a zone puts the cell in focus there, the
-other cells filling the rest in their order, and each zone names the cell it would hold. `Esc` closes it. The palette
-has the same rows by name, with no chord: **Layout: 1 | 1**, **Layout: 7 | 3**, **Layout: 3 | 7**, **Layout: 1 | 2
-stacked** and **Layout: 2 × 2** (the cell in focus keeps its place, only the shares change), and **Swap cells** for a
-split of two.
+The header's layout button opens the snap layouts when you click it or rest the pointer on it, as Windows does on its
+maximize button: 1 | 1, 7 | 3 and 3 | 7 for two cells, one beside two stacked for three, 2 × 2 for four; the others are
+dimmed. A click on a zone puts the cell in focus there, the other cells filling the rest in their order, and each zone
+names the cell it would hold. `Esc` closes it. The palette has the same rows by name, with no chord: **Layout: 1 | 1**,
+**Layout: 7 | 3**, **Layout: 3 | 7**, **Layout: 1 | 2 stacked** and **Layout: 2 × 2** (the cell in focus keeps its
+place, only the shares change), and **Swap cells** for a split of two.
+
+A board is never a cell of a split: it shows alone on the Agent surface, and the agents attached to it are round bubbles
+in its bottom-right corner (click one for its chat window over the board; **Fold** puts the window back, **Dock** takes
+the agent off the board and shows it alone). Drag an agent's row from the tree onto the board and it becomes one of those
+bubbles: the board takes the whole drop, shown as **Add as bubble**, and nothing else moves. The **+** after the bubbles
+starts a new Claude agent in the board's project, which becomes a bubble with its window open. A board cannot be dragged
+onto an agent.
 
 Moving between agents and terminals with the keyboard follows one rule: if it already has a cell, that cell takes focus;
 otherwise it shows on its own and the split stays as it was. So picking terminal T on agent A of a split [A, B] shows T

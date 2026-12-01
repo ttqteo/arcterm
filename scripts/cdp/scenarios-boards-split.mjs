@@ -1,13 +1,17 @@
-// Scenario `boards-split`: a board as a cell of the Agent grid beside its agent's Chat (docs/superpowers/specs/
-// 2026-11-22-board-cells-design.md). The agent's tree lists the board as a row under it; clicking the row opens it as a
-// cell right of the agent's, `[data-board-cell]` inside a `[data-board-cell-of="<project>/<board>"]` wrapper that is a
-// sibling of the agent's `[data-agent-terminal]` cell, never inside it. A board cell is a cell of its own (more than one
-// can be open); these steps open one at a time, openBoardOn closing the others first. Its header and status line are the
-// steps below, each a screenshot plus a DOM assert. There is no turns column and no ask box: questions about a board go
-// through Chat's `@board`. Under the canvas one status line (`[data-board-status]`) shows the turn the drawer is on, the
-// next one queued, or the latest turn when it failed; with none of those it is not there, so a step that reads it puts
-// that turn last (statusTurn picks from the talk). A dense board (B3) reads one part at a time (8b), a small one (B1)
-// reads whole once expanded and gets its parts back collapsed.
+// Scenario `boards-split`: a board on the Agent surface's stage (docs/superpowers/specs/2026-12-01-board-focus-button-
+// design.md). The agent's tree lists the board as a row; clicking the row opens the board alone: its wrapper
+// `[data-board-stage="<project>/<board>"]` (the same element as `[data-board-cell-of]`) holds `[data-board-cell]` and is
+// the one terminal grid's only visible cell, never beside an agent's `[data-agent-terminal]` cell and never inside it.
+// The agents attached to the board are its bubbles in the grid's lower-right corner (`[data-chat-bubbles]` with a
+// `[data-chat-bubble="<agent id>"]` each and `[data-bubble-new]` last); the one in focus has its chat window open over the
+// board (`[data-cell-look="window"]`), which the steps fold (foldWindows) before a real pointer aims at the canvas. There is
+// no board split, Expand or drag handle. One board is on the stage at a time, openBoardOn closing the others first. Its
+// header and status line are the steps below, each a screenshot plus a DOM assert. There is no turns column and no ask box:
+// questions about a board go through Chat's `@board`. Under the canvas one status line (`[data-board-status]`) shows the
+// turn the drawer is on, the next one queued, or the latest turn when it failed; with none of those it is not there, so a
+// step that reads it puts that turn last (statusTurn picks from the talk). A dense board (B3) reads one part at a time (8b),
+// a small one (B1) reads whole on the stage. The header's × (step 8) closes the board and leaves the agent alone, its
+// bubbles still the board's; the tree row opens it again with them.
 //
 // Steps 17 and 18 are the drawings (docs/superpowers/specs/2026-11-25-kael-sync-boards-drawings-design.md): a board opens
 // in Excalidraw's view mode with an Edit switch in the strip above it (17), and each drawer answer is a numbered frame, a
@@ -15,8 +19,8 @@
 // real one does: left in the fixture inbox (putAnswer) and announced with board:update, so the real applier lands it in
 // the open canvas (or in the fixture file when no canvas is open).
 //
-// Two fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them; the first has a
-// short transcript so Chat has something to show beside the board. The board commands are stubbed in the page
+// Four fixture claude agents over real tabs (no controller, so nothing runs) and a mock roster for them; the first has a
+// short transcript so Chat has something to show in its bubble's window. The board commands are stubbed in the page
 // (boards-fixtures.mjs): no real drawer runs and wavesrv holds no board. A turn's state is whatever the step puts in the
 // fixture talk, and a button's call (Stop, Retry) is read back from the stub's record.
 
@@ -136,7 +140,7 @@ const baseTurns = (now) => [
     },
 ];
 
-// the base turns with `id` moved last, so it is the one row beside Chat
+// the base turns with `id` moved last, so it is the board's latest turn
 const lastTurn = (now, id) => {
     const turns = baseTurns(now);
     return [...turns.filter((t) => t.id !== id), turns.find((t) => t.id === id)];
@@ -155,7 +159,8 @@ const runningTurn = (now, over = {}) => ({
 export default function (kit) {
     const { waveService, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons"];
+    // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles"];
 
     const rosterRows = (ctx) =>
         [ctx.agent, ctx.other, ctx.third, ctx.fourth].filter(Boolean).map((tab, i) => ({
@@ -201,6 +206,7 @@ export default function (kit) {
                 await h.ev(`localStorage.setItem(${q(GRID_KEY)}, ${q(JSON.stringify(GRID_EMPTY))})`);
                 await h.ev(`localStorage.removeItem("agent.chatmode")`);
                 await h.ev(`localStorage.removeItem("agent.openboards")`);
+                await h.ev(`localStorage.removeItem("board.bubbles")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
 
@@ -210,7 +216,7 @@ export default function (kit) {
                     blockMeta: { view: "term", "agent:transcriptpath": ctx.transcript },
                 });
                 ctx.other = await makeTab(h, ctx, { label: `${PROJECT}-2`, blockMeta: { view: "term" } });
-                // two more for the full 2x2 of step 9
+                // two more agents of the project, no bubble of any board: what the focus moves to in step 9
                 ctx.third = await makeTab(h, ctx, { label: `${PROJECT}-3`, blockMeta: { view: "term" } });
                 ctx.fourth = await makeTab(h, ctx, { label: `${PROJECT}-4`, blockMeta: { view: "term" } });
 
@@ -264,15 +270,19 @@ export default function (kit) {
             await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
 
             const GRID = "[data-agent-grid]";
-            // the agent's own cell (Chat and its terminal), and the board's: a sibling cell of the grid, never inside it
+            // the agent's own cell (Chat and its terminal: a bubble or a window while its board is on the stage), and the
+            // board on the stage: its own wrapper in the grid, never inside the agent's
             const CELL = `[data-agent-terminal="${A}"]`;
-            const BOARD = "[data-board-cell-of]";
-            const CELL_ID = (id) => `board:${PROJECT}/${id}`;
-            const SPLIT = (id) => `${BOARD} [data-board-cell="${id}"]`;
+            const BOARD = "[data-board-stage]";
+            const KEY = (id) => `${PROJECT}/${id}`;
+            const STAGE_OF = (id) => `[data-board-stage="${KEY(id)}"]`;
+            const STAGE = (id) => `${STAGE_OF(id)} [data-board-cell="${id}"]`;
             const CANVAS = (id) => `[data-board-canvas="${id}"]`;
             const TREE_ROW = (id) => `[data-tree-board="${id}"]`;
-            // a board whose cell is in a split is a cell of the tree's split row, beside the agents
-            const TREE_SPLIT = (id) => `[data-split-row] [data-split-board="${id}"]`;
+            // the bubble of an agent on the stage's corner stack
+            const BUBBLE = (id) => `[data-chat-bubbles] [data-chat-bubble="${id}"]`;
+            // how an agent's cell shows: "cell" in the grid, "bubble" hidden under the board, "window" floating over it
+            const lookOf = (id) => h.ev(`document.querySelector(${q(`[data-agent-terminal="${id}"]`)})?.getAttribute("data-cell-look") ?? null`);
             // the cells drawn (a hidden one is mounted but has no box)
             const shownCells = (sel) =>
                 h.ev(`[...document.querySelectorAll(${q(sel)})].filter((el) => el.getBoundingClientRect().width > 0).length`);
@@ -290,33 +300,59 @@ export default function (kit) {
             const click = (sel) => h.ev(`(() => { const el = document.querySelector(${q(sel)}); if (!el) return false; el.click(); return true; })()`);
             const near = (a, b, tol = 2) => a != null && b != null && Math.abs(a - b) <= tol;
             // the stores as the page holds them
+            // `split` is the first open board, `open` every open one's key, `stage` the board in front (stageShownAtom) and
+            // `bubbles` which agents are attached to which board (boardBubblesAtom)
             const state = () =>
                 AC.agentPage(
                     h,
-                    `const S = await mod("app/view/boards/boardsplitstore.ts");
-                    const D = await mod("app/view/agents/docreviewstore.ts");
+                    `const D = await mod("app/view/agents/docreviewstore.ts");
                     const E = await mod("app/view/boards/boardentries.ts");
+                    const BB = await mod("app/view/boards/boardbubblesstore.ts");
                     const split = [...globalStore.get(E.openBoardsAtom).values()][0] ?? null;
                     return {
                         split,
-                        max: split != null ? globalStore.get(S.boardMaxAtom(E.boardKey(split))) : false,
+                        open: [...globalStore.get(E.openBoardsAtom).keys()],
+                        stage: globalStore.get(BB.stageShownAtom(agentsModel())),
+                        bubbles: globalStore.get(BB.boardBubblesAtom),
                         stored: window.localStorage.getItem("agent.openboards"),
                         chat: window.__arcChatMode?.get(${q(A)}) ?? null,
                         review: globalStore.get(D.docReviewStateAtom(${q(A)}))?.mode ?? null,
                         focus: globalStore.get(agentsModel().focusIdAtom),
                     };`
                 );
-            const openBoardOn = (boardId) =>
-                AC.agentPage(
+            // The chat window of the bubble in focus opens as a board shows (the surface opens it when the focus is a bubble of
+            // the board in front) and floats over the canvas's lower right, where a pointer step aims. Folded, the board is all
+            // that is under the pointer. It is waited for first: a fold sooner would be undone by the effect that opens it.
+            const foldWindows = async () => {
+                await until(async () => (await count(`[data-cell-look="window"]`)) > 0, 3000);
+                await AC.agentPage(
+                    h,
+                    `const C = await mod("app/view/agents/chatbubblestore.ts");
+                    globalStore.set(C.bubbleOpenAtom, new Set());
+                    return true;`
+                );
+                await polishNap(150);
+            };
+            // Opens a board on the stage as the tree's row does (boardsplitstore.ts openBoard with the tie the project's list
+            // names, A when it is not loaded yet), the others closed first. The tied agent becomes the board's bubble and the
+            // focus, so B3, tied to the other agent, opens with that agent in focus. Waits for the board to show and folds the
+            // window that opens.
+            const openBoardOn = async (boardId) => {
+                await AC.agentPage(
                     h,
                     `const S = await mod("app/view/boards/boardsplitstore.ts");
                     const E = await mod("app/view/boards/boardentries.ts");
                     for (const b of [...globalStore.get(E.openBoardsAtom).values()]) {
                         if (b.boardId !== ${q(boardId)}) S.closeBoard(agentsModel(), b);
                     }
-                    S.openBoard(agentsModel(), ${q(A)}, ${q(PROJECT)}, ${q(boardId)});
+                    const ref = { project: ${q(PROJECT)}, boardId: ${q(boardId)} };
+                    S.openBoard(agentsModel(), S.boardTie(ref) ?? ${q(A)}, ref.project, ref.boardId);
                     return true;`
                 );
+                await until(async () => (await box(STAGE(boardId))) != null);
+                await foldWindows();
+                return true;
+            };
             const closeBoardOn = () =>
                 AC.agentPage(
                     h,
@@ -353,8 +389,9 @@ export default function (kit) {
                     };
                 })()`);
             const statusCount = () => count(`${BOARD} [data-board-status]`);
-            // the terminal pane's box: Chat's cell halves when the board joins it, but the pane itself is never re-parented
-            // or remounted (kept: a flag on its node, read back after every change of the grid)
+            // the terminal pane's box: it is hidden (no width) while its agent is a bubble under the board and has its own box
+            // back when the board closes, but the pane itself is never re-parented or remounted (kept: a flag on its node,
+            // read back after every change of the grid)
             const termBox = () => box(`${CELL} .cockpit-focus-pane`);
             const paneKept = () => h.ev(`document.querySelector(${q(`${CELL} .cockpit-focus-pane`)})?.__keep === true`);
             // Excalidraw's App instance off the canvas's React fiber, and a shape's centre in client px
@@ -429,10 +466,10 @@ export default function (kit) {
             const centred = (b) => b != null && Math.abs((b.left + b.right) / 2 - b.width / 2) <= 3 && Math.abs((b.top + b.bottom) / 2 - b.height / 2) <= 3;
             const rowNow = () => canvasPage(`return row();`);
             const framesNow = () => canvasPage(`return frames();`);
-            const chip = (id, drawingId) => `${SPLIT(id)} [data-board-drawings] [data-board-drawing="${drawingId}"]`;
+            const chip = (id, drawingId) => `${STAGE(id)} [data-board-drawings] [data-board-drawing="${drawingId}"]`;
             // the cell's Edit, set to on or off: pressed only when it reads the other way, then waited for
             const setEdit = async (id, on) => {
-                const sel = `${SPLIT(id)} [data-board-edit]`;
+                const sel = `${STAGE(id)} [data-board-edit]`;
                 const now = await h.ev(`document.querySelector(${q(sel)})?.getAttribute("aria-pressed") ?? null`);
                 if (now == null) return false;
                 if (now !== String(on)) await click(sel);
@@ -453,7 +490,7 @@ export default function (kit) {
                         panel: !!c?.querySelector(".selected-shape-actions"),
                         selected: selected(),
                     };`);
-                const edit = await h.ev(`document.querySelector(${q(`${SPLIT(id)} [data-board-edit]`)})?.getAttribute("aria-pressed") ?? null`);
+                const edit = await h.ev(`document.querySelector(${q(`${STAGE(id)} [data-board-edit]`)})?.getAttribute("aria-pressed") ?? null`);
                 return { ...m, edit };
             };
             // a left-button drag from a point, px right and px down, as a pointer would
@@ -482,13 +519,8 @@ export default function (kit) {
             };
             // the live frames a board's saved file holds
             const framesInFile = async (boardId) => ((await boardFile(h, boardId))?.elements ?? []).filter((e) => e.type === "frame" && !e.isDeleted);
-            // the board is open and its canvas has its scene in Excalidraw
-            const canvasReady = (id) => until(() => h.ev(`document.querySelector(${q(`${SPLIT(id)} ${CANVAS(id)}`)})?.dataset.boardReady === "true"`));
-            // typed into the field with the focus, as a person types
-            const typeInto = async (sel, words) => {
-                await h.ev(`document.querySelector(${q(sel)})?.focus()`);
-                await h.cdp("Input.insertText", { text: words });
-            };
+            // the board is on the stage and its canvas has its scene in Excalidraw
+            const canvasReady = (id) => until(() => h.ev(`document.querySelector(${q(`${STAGE(id)} ${CANVAS(id)}`)})?.dataset.boardReady === "true"`));
             const clickAt = async ({ x, y }) => {
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
                 for (const type of ["mousePressed", "mouseReleased"]) {
@@ -498,13 +530,13 @@ export default function (kit) {
 
             await AC.focusAgent(h, A);
 
-            // --- 1. open a board on the claude agent: Chat on the left, the board on the right ---
+            // --- 1. open a board on the claude agent: the board alone on the stage, the agent a bubble in its corner ---
             const termBefore = await (async () => {
                 await until(async () => (await termBox()) != null);
                 return termBox();
             })();
             const heapBefore = await heap();
-            // the pane's node is flagged now: it must be the same node after the board opens, expands, closes and reopens
+            // the pane's node is flagged now: it must be the same node after the board opens, closes and reopens
             await h.ev(`(() => { const p = document.querySelector(${q(`${CELL} .cockpit-focus-pane`)}); if (p) p.__keep = true; })()`);
             const TREE = "[data-agent-tree]";
             const STRIP = (state) => `[data-agent-tree-strip="${state}"]`;
@@ -514,7 +546,7 @@ export default function (kit) {
             const headerOf = () => text("[data-header-name] > span");
             const headerBefore = await headerOf();
 
-            // --- 1. the tree lists the board under the agent; a click opens it as a cell right of Chat ---
+            // --- 1. the tree lists the board as a row; a click opens it alone on the stage ---
             await run("1a. the tree lists the chat's latest board as a row of its own, a peer of the agents, naming its chat", async (name) => {
                 const there = await until(async () => (await count(TREE_ROW(B1))) === 1);
                 const label = await text(`${TREE_ROW(B1)} [data-tree-board-name]`);
@@ -533,46 +565,52 @@ export default function (kit) {
                 );
             });
 
-            await run("1b. Open (the Chat card's route) opens the board as a cell beside Chat: Chat keeps half the grid, the tree stays open", async (name) => {
-                const chatBefore = await box(`[data-agent-chat="${A}"]`);
-                const clicked = await openBoardOn(B1);
-                const shown = await until(async () => (await box(SPLIT(B1))) != null);
+            await run("1b. the tree row opens the board alone on the stage: the grid's only visible cell over its whole area, the chat it reads (A) a bubble in the corner with its window open, folded to the bubble Chat's pane is the same node, hidden", async (name) => {
+                const clicked = await click(TREE_ROW(B1));
+                const shown = await until(async () => (await box(STAGE(B1))) != null);
                 const ready = await canvasReady(B1);
+                // the bubble in focus opens its chat window at once, floating over the board's lower right
+                const windowed = await until(async () => (await lookOf(A)) === "window", 4000);
                 await polishNap(500);
-                // the drawing is fitted to the half grid: every shape's centre is on the canvas
+                const grid = await box(GRID);
+                const wrap = await box(BOARD);
+                const board = await box(STAGE(B1));
+                const win = await box(CELL);
+                const cells = await gridCount();
+                const stages = await count(BOARD);
+                const boardCells = await shownCells("[data-board-cell]");
+                const tabCellsOpen = await shownCells("[data-agent-terminal]");
+                await shot("1b-open");
+                // the drawing is fitted to the stage: every shape's centre is on the canvas
                 const fits = await canvasPage(`
                     const r = document.querySelector('${BOARD} [data-board-canvas]').getBoundingClientRect();
                     return ["tauri-host", "auth-key", "sqlite"].map((id) => {
                         const c = centreOf(id);
                         return c != null && c.x > r.left && c.x < r.right && c.y > r.top && c.y < r.bottom;
                     });`);
-                const grid = await box(GRID);
-                const cell = await box(CELL);
-                const wrap = await box(BOARD);
-                const chat = await box(`${CELL} [data-agent-chat="${A}"]`);
-                const board = await box(SPLIT(B1));
-                const term = await termBox();
-                const title = await text(`${SPLIT(B1)} [data-board-name]`);
-                const facts = await text(`${SPLIT(B1)} [data-board-facts]`);
-                const st = await state();
-                const cells = await gridCount();
-                const tabCells = await shownCells("[data-agent-terminal]");
-                const boardCells = await shownCells("[data-board-cell]");
-                // the board is a sibling cell of the agent's, never a child of it
-                const sibling = await h.ev(`!document.querySelector(${q(CELL)})?.querySelector("[data-board-cell]") && !document.querySelector(${q(CELL)})?.contains(document.querySelector(${q(BOARD)}))`);
-                // in the split it is a cell of the tree's split row, beside the agent
-                const open = await until(async () => (await count(TREE_SPLIT(B1))) === 1 && (await count(TREE_ROW(B1))) === 0);
+                const title = await text(`${STAGE(B1)} [data-board-name]`);
+                const facts = await text(`${STAGE(B1)} [data-board-facts]`);
+                // the board is a cell of its own in the grid: not inside the agent's wrapper, nor the agent's inside its
+                const sibling = await h.ev(`(() => {
+                    const cell = document.querySelector(${q(CELL)});
+                    const stage = document.querySelector(${q(BOARD)});
+                    return cell != null && stage != null && !cell.contains(stage) && !stage.contains(cell);
+                })()`);
+                // its bubbles in the corner: the chat it reads, and the + for a new agent last
+                const bubbleIds = await h.ev(`[...document.querySelectorAll("[data-chat-bubbles] [data-chat-bubble]")].map((b) => b.getAttribute("data-chat-bubble"))`);
+                const newLast = await h.ev(`document.querySelector("[data-chat-bubbles]")?.lastElementChild?.hasAttribute("data-bubble-new") ?? false`);
                 const treeOpen = (await count(TREE)) === 1 && (await count(STRIP("folded"))) === 0;
+                const rowOpen = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
+                const st = await state();
+                // Fold: the window goes back to its bubble, the agent's cell hidden but mounted with its Chat and its pane
+                const folded = await click(`${CELL} [aria-label="Fold to bubble"]`);
+                const bubbled = await until(async () => (await lookOf(A)) === "bubble");
+                await polishNap(200);
+                const tabCellsFolded = await shownCells("[data-agent-terminal]");
+                const chatMounted = (await count(`${CELL} [data-agent-chat="${A}"]`)) === 1;
+                const term = await termBox();
                 const kept = await paneKept();
-                await shot("1b-open");
-                // the picture of the feature: the grid with Chat on the left and the board on the right
-                let picture;
-                try {
-                    picture = await h.whatsnewShot("board-cells", { selector: GRID });
-                } catch (e) {
-                    picture = { error: String(e?.message ?? e) };
-                }
-                const ratio = grid == null || cell == null ? null : cell.w / grid.w;
+                await shot("1b-folded");
                 rec(
                     name,
                     clicked &&
@@ -580,42 +618,50 @@ export default function (kit) {
                         ready &&
                         fits.length === 3 &&
                         fits.every(Boolean) &&
-                        cells === "2" &&
-                        tabCells === 1 &&
+                        // the board is the one cell of the grid and fills it
+                        cells === "1" &&
+                        stages === 1 &&
                         boardCells === 1 &&
                         sibling &&
-                        ratio != null &&
-                        ratio > 0.4 &&
-                        ratio < 0.6 &&
+                        grid != null &&
+                        wrap != null &&
+                        near(wrap.l, grid.l, 4) &&
+                        near(wrap.r, grid.r, 4) &&
+                        near(wrap.t, grid.t, 4) &&
+                        near(wrap.b, grid.b, 4) &&
+                        board != null &&
+                        near(board.l, wrap.l, 4) &&
+                        // the window floats over the board's lower right and is the only tab cell drawn
+                        windowed &&
+                        tabCellsOpen === 1 &&
+                        win != null &&
+                        near(win.w, 400, 3) &&
+                        win.l >= wrap.l &&
+                        win.r <= wrap.r &&
+                        win.b <= wrap.b &&
+                        bubbleIds.join() === A &&
+                        newLast &&
                         st.split?.boardId === B1 &&
                         st.split?.project === PROJECT &&
+                        st.stage === KEY(B1) &&
+                        (st.bubbles[KEY(B1)] ?? []).join() === A &&
                         st.chat === "chat" &&
                         st.focus === A &&
-                        // Chat on the left, the board on the right, side by side in the one row of the grid
-                        near(chat?.l, cell?.l) &&
-                        near(chat?.r, cell?.r, 4) &&
-                        wrap != null &&
-                        cell != null &&
-                        wrap.l >= cell.r - 2 &&
-                        near(wrap.t, cell?.t, 3) &&
-                        near(wrap.b, cell?.b, 3) &&
-                        // the tiled grid keeps a 6px gutter around its cells
-                        near(wrap.r, grid?.r, 10) &&
-                        board != null &&
-                        near(board.l, wrap.l, 3) &&
-                        // the tree no longer folds beside a board, and its row reads open
+                        // the tree stays open beside the board, its row reads open
                         treeOpen &&
-                        open === true &&
-                        // Chat's pane shrank with its cell: the same node (the tiled grid's gutter and the cell's bar move its top)
-                        term != null &&
-                        termBefore != null &&
-                        term.w < termBefore.w &&
-                        kept &&
+                        rowOpen === true &&
                         title === B1_NAME &&
                         /^3 shapes · drawn (\d\d:\d\d|\d+ [A-Z][a-z]{2})$/.test(facts ?? "") &&
-                        picture?.error == null &&
-                        /-board-cells\.webp$/.test(picture?.file ?? ""),
-                    { ratio, grid, cell, wrap, chat: { before: chatBefore, after: chat }, board, term: { before: termBefore, after: term }, treeOpen, open, sibling, cells, tabCells, boardCells, title, facts, fits, kept, split: st.split, picture }
+                        // folded: no tab cell drawn at all, Chat still in the DOM, and the pane the same node with no box
+                        folded &&
+                        bubbled &&
+                        tabCellsFolded === 0 &&
+                        chatMounted &&
+                        term != null &&
+                        term.w === 0 &&
+                        termBefore != null &&
+                        kept,
+                    { grid, wrap, board, win, cells, stages, boardCells, tabCellsOpen, sibling, bubbleIds, newLast, treeOpen, rowOpen, title, facts, fits, windowed, folded, bubbled, tabCellsFolded, chatMounted, term, kept, split: st.split, stage: st.stage, bubbles: st.bubbles }
                 );
             });
 
@@ -629,7 +675,7 @@ export default function (kit) {
                 const shown = await until(async () => (await statusLine())?.state === "failed");
                 const failed = await statusLine();
                 const lines = await statusCount();
-                const stopHidden = (await count(`${SPLIT(B1)} [data-board-status-stop]`)) === 0;
+                const stopHidden = (await count(`${STAGE(B1)} [data-board-status-stop]`)) === 0;
                 await shot("2-status-failed");
                 // no line with only drawn and forwarded turns, nor with a stopped one last, nor when a drawn turn follows the
                 // failed one; each is put and given a moment, as the line leaves on an exit animation
@@ -674,8 +720,8 @@ export default function (kit) {
                 const drawings = await framesNow();
                 await canvasPage(`app().updateScene({ appState: { selectedElementIds: {} } }); return true;`);
                 await polishNap(300);
-                // near the lower-right corner, as step 17a clicks: in a narrow half cell a one-box part's Read label sits
-                // over the box's middle, and a click there opens Read instead of selecting the shape
+                // near the lower-right corner, as step 17a clicks: where a part's Read label never sits, so the click
+                // selects the shape instead of opening Read
                 const at = await canvasPage(`return pointIn("auth-key", 0.85, 0.8);`);
                 await clickAt(at);
                 const selectedOk = await until(async () => (await canvasPage(`return selected();`)).join() === "auth-key");
@@ -736,7 +782,7 @@ export default function (kit) {
                 const shown = await until(async () => (await statusLine())?.state === "slow");
                 const d = await statusLine();
                 await shot("5b-slow");
-                const clicked = await click(`${SPLIT(B1)} [data-board-status-stop]`);
+                const clicked = await click(`${STAGE(B1)} [data-board-status-stop]`);
                 await until(async () => (await boardCalls(h, "BoardAskStopCommand")).length === 1);
                 const calls = await boardCalls(h, "BoardAskStopCommand");
                 // a stopped latest turn shows no line
@@ -764,7 +810,7 @@ export default function (kit) {
                 const shown = await until(async () => (await statusLine())?.state === "failed");
                 const d = await statusLine();
                 await shot("5c-failed");
-                const clicked = await click(`${SPLIT(B1)} [data-board-status-retry]`);
+                const clicked = await click(`${STAGE(B1)} [data-board-status-retry]`);
                 await until(async () => (await boardCalls(h, "BoardAskRetryCommand")).length === 1);
                 const calls = await boardCalls(h, "BoardAskRetryCommand");
                 const retried = await until(async () => (await statusLine())?.state === "answering");
@@ -789,87 +835,43 @@ export default function (kit) {
                 );
             });
 
-            // --- 6. Expand: the board over the whole grid; Chat stays mounted under it ---
-            await run("6. Expand takes the whole grid: the canvas across the board, Chat's cell hidden but mounted with its draft, Collapse gives Chat its box back, and Expand again leaves it expanded for step 7", async (name) => {
-                // a draft in the Chat box, and the box's node, to prove expanding never remounts the pane
-                const COMPOSER = `${CELL} [data-agent-chat="${A}"] [data-chat-input]`;
-                await typeInto(COMPOSER, "a draft I have not sent");
-                await h.ev(`document.querySelector(${q(COMPOSER)}).__keep = true`);
-                const termHalf = await termBox();
-                const clicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                const expanded = await until(() => h.ev(`document.querySelector(${q(SPLIT(B1))})?.dataset.boardMax === "true"`));
-                await polishNap(300);
-                const grid = await box(GRID);
-                const board = await box(SPLIT(B1));
-                const cellShown = await shownCells(CELL);
-                const cellMounted = await count(CELL);
-                const st = await state();
-                const canvasBox = await box(`${SPLIT(B1)} ${CANVAS(B1)}`);
-                const label = await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-expand]`)})?.getAttribute("aria-label") ?? null`);
-                const kept = await h.ev(`document.querySelector(${q(COMPOSER)})?.__keep === true`);
-                const draft = await text(COMPOSER);
-                const paneKeptMax = await paneKept();
-                await canvasReady(B1);
-                await shot("6-expanded");
-                // Collapse, then Expand again: step 7 reads the board still expanded
-                const collapsed = (await click(`${SPLIT(B1)} [data-board-expand]`)) && (await until(() => h.ev(`document.querySelector(${q(SPLIT(B1))})?.dataset.boardMax !== "true"`)));
-                await polishNap(300);
-                const keptAfter = await h.ev(`document.querySelector(${q(COMPOSER)})?.__keep === true`);
-                const termBack = await termBox();
-                const backShown = await shownCells(CELL);
-                const expandClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                const reopened = await until(() => h.ev(`document.querySelector(${q(SPLIT(B1))})?.dataset.boardMax === "true"`));
-                rec(
-                    name,
-                    clicked &&
-                        expanded &&
-                        label === "Collapse" &&
-                        st.max === true &&
-                        // the board fills the grid; Chat's cell is hidden under it, still in the DOM with its draft
-                        // (inside the tiled grid's 6px gutter, and under the cell's bar)
-                        near(board?.l, grid?.l, 10) &&
-                        near(board?.r, grid?.r, 10) &&
-                        near(board?.t, grid?.t, 40) &&
-                        near(board?.b, grid?.b, 10) &&
-                        cellShown === 0 &&
-                        cellMounted === 1 &&
-                        kept &&
-                        paneKeptMax &&
-                        draft === "a draft I have not sent" &&
-                        keptAfter &&
-                        // Chat's cell is back at the box it had, so its pane is too
-                        collapsed &&
-                        backShown === 1 &&
-                        JSON.stringify(termBack) === JSON.stringify(termHalf) &&
-                        // the canvas takes the board's whole width: nothing sits beside it
-                        canvasBox != null &&
-                        board != null &&
-                        canvasBox.w >= 400 &&
-                        canvasBox.w >= board.w * 0.9 &&
-                        expandClicked &&
-                        reopened,
-                    { grid, board, canvasBox, cellShown, cellMounted, label, kept, draft, keptAfter, termHalf, termBack, collapsed, reopened, max: st.max }
-                );
-            });
-
             // --- 7. the header's name switches between the agent's boards ---
-            await run("7. the switcher lists the agent's two boards and switches", async (name) => {
-                const opened = await click(`${SPLIT(B1)} [data-board-switcher]`);
-                await until(async () => (await count(`${SPLIT(B1)} [data-board-switch-item]`)) === 2);
-                const items = await h.ev(`[...document.querySelectorAll(${q(`${SPLIT(B1)} [data-board-switch-item]`)})].map((i) => ({ id: i.getAttribute("data-board-switch-item"), name: i.textContent.replace(/\\s+/g, " ").trim(), current: i.getAttribute("aria-current") }))`);
+            await run("7. the switcher lists the agent's two boards and switches the stage to the other: the board left is closed and no longer on the stage", async (name) => {
+                const opened = await click(`${STAGE(B1)} [data-board-switcher]`);
+                await until(async () => (await count(`${STAGE(B1)} [data-board-switch-item]`)) === 2);
+                const items = await h.ev(`[...document.querySelectorAll(${q(`${STAGE(B1)} [data-board-switch-item]`)})].map((i) => ({ id: i.getAttribute("data-board-switch-item"), name: i.textContent.replace(/\\s+/g, " ").trim(), current: i.getAttribute("aria-current") }))`);
                 await shot("7-switcher");
-                const to2 = await click(`${SPLIT(B1)} [data-board-switch-item="${B2}"]`);
+                const to2 = await click(`${STAGE(B1)} [data-board-switch-item="${B2}"]`);
                 const switched = await until(async () => (await state()).split?.boardId === B2);
+                const shown2 = await until(async () => (await box(STAGE(B2))) != null);
                 const ready2 = await canvasReady(B2);
-                const title2 = await text(`${SPLIT(B2)} [data-board-name]`);
+                const title2 = await text(`${STAGE(B2)} [data-board-name]`);
                 const gone1 = (await count(CANVAS(B1))) === 0;
-                // switching keeps the cell as it was: the same one, still expanded, the grid still two cells
+                // the board left is closed: off the stage, off the open list, its tree row no longer in front
+                const left = {
+                    onStage: await count(STAGE_OF(B1)),
+                    cell: await count(`[data-board-cell="${B1}"]`),
+                    rowOpen: await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`),
+                };
+                // the stage is the other board's, alone in the one grid cell, the agent its bubble now
                 const stillState = await state();
-                const still = { split: stillState.split, max: stillState.max, cells: await gridCount(), boardCells: await count("[data-board-cell]") };
+                const still = {
+                    open: stillState.open,
+                    stage: stillState.stage,
+                    bubbles: stillState.bubbles,
+                    cells: await gridCount(),
+                    stages: await count(BOARD),
+                    boardCells: await count("[data-board-cell]"),
+                    bubble: await count(BUBBLE(A)),
+                };
                 await shot("7-switched");
-                const back = (await click(`${SPLIT(B2)} [data-board-switcher]`)) && (await click(`${SPLIT(B2)} [data-board-switch-item="${B1}"]`));
+                // back: the first board on the stage, the second closed
+                await foldWindows();
+                const back = (await click(`${STAGE(B2)} [data-board-switcher]`)) && (await click(`${STAGE(B2)} [data-board-switch-item="${B1}"]`));
                 const switchedBack = await until(async () => (await state()).split?.boardId === B1);
                 await canvasReady(B1);
+                await foldWindows();
+                const backState = await state();
                 rec(
                     name,
                     opened &&
@@ -879,26 +881,34 @@ export default function (kit) {
                         items.find((i) => i.id === B2)?.name.startsWith(B2_NAME) &&
                         to2 &&
                         switched &&
+                        shown2 &&
                         ready2 &&
                         title2 === B2_NAME &&
                         gone1 &&
-                        still.max === true &&
-                        still.cells === "2" &&
+                        left.onStage === 0 &&
+                        left.cell === 0 &&
+                        left.rowOpen === false &&
+                        still.open.join() === KEY(B2) &&
+                        still.stage === KEY(B2) &&
+                        still.cells === "1" &&
+                        still.stages === 1 &&
                         still.boardCells === 1 &&
+                        still.bubble === 1 &&
+                        (still.bubbles[KEY(B2)] ?? []).join() === A &&
                         back &&
-                        switchedBack,
-                    { items, title2, gone1, still }
+                        switchedBack &&
+                        backState.open.join() === KEY(B1) &&
+                        backState.stage === KEY(B1) &&
+                        (await count(STAGE_OF(B2))) === 0,
+                    { items, title2, gone1, left, still, backOpen: backState.open, backStage: backState.stage }
                 );
             });
 
-            // --- 8. the board cell's x: Chat alone again, at the grid's full width ---
-            await run("8. the board cell's x brings back Chat alone: one cell, no board cell, the entry cleared", async (name) => {
-                const COMPOSER = `${CELL} [data-agent-chat="${A}"] [data-chat-input]`;
-                // collapsed first, so the cell Chat gets back is what is measured
-                await click(`${SPLIT(B1)} [data-board-expand]`);
-                await until(() => h.ev(`document.querySelector(${q(SPLIT(B1))})?.dataset.boardMax !== "true"`));
-                const clicked = await click(`${SPLIT(B1)} [data-board-close]`);
-                const closed = await until(async () => (await count("[data-board-cell]")) === 0 && (await state()).split == null && (await gridCount()) === "1");
+            // --- 8. the board header's x: the agent alone again, the board's bubbles kept for when it opens ---
+            await run("8. Close (the board header's x) takes the board off the stage: the agent in focus shows alone, its bubbles stay the board's, and the tree row opens it again with them", async (name) => {
+                const bubbleBefore = await count(BUBBLE(A));
+                const clicked = await click(`${STAGE(B1)} [data-board-close]`);
+                const closed = await until(async () => (await count(BOARD)) === 0 && (await count("[data-board-cell]")) === 0 && (await state()).split == null && (await gridCount()) === "1");
                 // measure once the pane is back to its box
                 await until(async () => JSON.stringify(await termBox()) === JSON.stringify(termBefore));
                 await polishNap(200);
@@ -906,104 +916,60 @@ export default function (kit) {
                 const cell = await box(CELL);
                 const chat = await box(`${CELL} [data-agent-chat="${A}"]`);
                 const term = await termBox();
-                const kept = await h.ev(`document.querySelector(${q(COMPOSER)})?.__keep === true`);
                 const st = await state();
-                const wraps = await count("[data-board-cell-of]");
+                const look = await lookOf(A);
+                const stacks = await count("[data-chat-bubbles]");
                 const rowOpen = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
                 await shot("8-closed");
+                // opening it again from its tree row: the stage is back with the bubble it had
+                const reopened = await click(TREE_ROW(B1));
+                const back = await until(async () => (await box(STAGE(B1))) != null && (await count(BUBBLE(A))) === 1);
+                await canvasReady(B1);
+                const windowBack = await until(async () => (await lookOf(A)) === "window", 4000);
+                const stBack = await state();
+                await shot("8-reopened");
+                await foldWindows();
                 rec(
                     name,
-                    clicked &&
+                    bubbleBefore === 1 &&
+                        clicked &&
                         closed &&
-                        wraps === 0 &&
+                        // the agent is the grid's one cell again, at the grid's full width, its pane the box it had
+                        look === "cell" &&
+                        stacks === 0 &&
                         near(chat?.l, cell?.l) &&
                         near(chat?.r, cell?.r) &&
                         near(cell?.r, grid?.r, 3) &&
                         (await count(TREE)) === 1 &&
                         JSON.stringify(term) === JSON.stringify(termBefore) &&
-                        // the same pane and the same box, never rebuilt
-                        kept &&
+                        // the same pane, never rebuilt
                         (await paneKept()) &&
-                        // the entry is gone from the store and from storage, and the tree row reads closed
+                        // the board left the open list and its entry left storage, the focus stayed on the agent, the row reads closed
                         st.split == null &&
-                        st.max === false &&
+                        st.stage == null &&
+                        st.focus === A &&
                         !(st.stored ?? "").includes(A) &&
-                        rowOpen === false,
-                    { grid, cell, chat, kept, wraps, stored: st.stored, rowOpen }
-                );
-            });
-
-            // --- 8a. the agent cell's x leaves its board: a board is a cell of its own ---
-            await run("8a. reopening beside Chat, then the agent cell's x: the board stays beside the other agent", async (name) => {
-                // a second cell, so the agent's cell has an x to press: the other agent beside it
-                await AC.agentPage(
-                    h,
-                    `const G = await mod("app/view/agents/gridstore.ts");
-                    return G.openInSplit(agentsModel(), ${q(B)});`
-                );
-                await until(async () => (await gridCount()) === "2");
-                await AC.focusAgent(h, A);
-                await openBoardOn(B1);
-                const threeUp = await until(async () => (await gridCount()) === "3" && (await shownCells("[data-board-cell]")) === 1);
-                const cellsBefore = await h.ev(`[...document.querySelectorAll("[data-agent-cell]")].length`);
-                const clicked = await click(`[data-agent-cell-remove="${A}"]`);
-                const stays = await until(async () => (await gridCount()) === "2" && (await shownCells("[data-board-cell]")) === 1);
-                await polishNap(300);
-                const cells = await gridCount();
-                const st = await state();
-                const focus = st.focus;
-                await shot("8a-agent-x");
-                rec(
-                    name,
-                    threeUp && clicked && stays && cells === "2" && cellsBefore === 3 && st.split?.boardId === B1 && focus === B,
-                    { threeUp, cellsBefore, cells, split: st.split, focus }
-                );
-                // the grid and the tree back as they were: the agent alone, no entry left
-                await closeBoardOn();
-                await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
-                await AC.focusAgent(h, A);
-                await until(async () => (await gridCount()) === "1");
-            });
-
-            // --- 8c. the header's Close split ends the split with the board in it ---
-            await run("8c. the header's Close split leaves one cell; the board stays open as a row of its own, off screen", async (name) => {
-                // Split sits in the header's More menu by default: turn its header button on (the key is restored at teardown)
-                await AC.agentPage(
-                    h,
-                    `const H = await mod("app/view/agents/headerbuttonsstore.ts");
-                    globalStore.set(H.headerButtonsAtom, "split", true);
-                    return true;`
-                );
-                await AC.focusAgent(h, A);
-                await openBoardOn(B1);
-                const opened = await until(async () => (await gridCount()) === "2" && (await shownCells("[data-board-cell]")) === 1);
-                await until(async () => (await count("[data-agent-split]")) === 1);
-                const rowOpenBefore = await until(async () => (await count(TREE_SPLIT(B1))) === 1);
-                const menu = await click("[data-agent-split]");
-                const listed = await until(async () => (await count(`[data-menu-item="Close split"]`)) === 1);
-                const closed = await click(`[data-menu-item="Close split"]`);
-                const gone = await until(async () => (await gridCount()) === "1" && (await count("[data-board-cell]")) === 0);
-                await polishNap(300);
-                const st = await state();
-                const rowOpen = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
-                const kept = await paneKept();
-                await shot("8c-close-split");
-                rec(
-                    name,
-                    // the board leaves the split as an agent would: still open, a row of its own again
-                    opened && rowOpenBefore && menu && listed && closed && gone && st.split?.boardId === B1 && (await count(TREE_SPLIT(B1))) === 0 && rowOpen === false && kept,
-                    { opened, rowOpenBefore, menu, listed, closed, gone, split: st.split, stored: st.stored, rowOpen, kept }
+                        rowOpen === false &&
+                        // the bubble is still the board's
+                        (st.bubbles[KEY(B1)] ?? []).join() === A &&
+                        reopened &&
+                        back &&
+                        // the window opens again with the focus on a bubble of the board in front
+                        windowBack &&
+                        stBack.stage === KEY(B1) &&
+                        (stBack.bubbles[KEY(B1)] ?? []).join() === A,
+                    { grid, cell, chat, look, stacks, rowOpen, stored: st.stored, bubbles: st.bubbles, back, windowBack, stBack: { stage: stBack.stage, bubbles: stBack.bubbles } }
                 );
             });
 
             // --- 8b. a dense board reads one part at a time ---
-            await run("8b. a dense board: the header counts its parts (inside its Earlier drawings), hovering one offers Read, → and Whole drawing move between them; B1 needs parts in the half cell, reads whole once expanded and gets them back collapsed", async (name) => {
-                const CV = `${SPLIT(B3)} ${CANVAS(B3)}`;
+            await run("8b. a dense board on the stage: the header counts its parts (inside its Earlier drawings), hovering one offers Read, → and Whole drawing move between them; a small board (B1) reads whole there", async (name) => {
+                const CV = `${STAGE(B3)} ${CANVAS(B3)}`;
                 const attr = (key) => h.ev(`document.querySelector(${q(CV)})?.dataset.${key} ?? null`);
                 const zoom = () => canvasPage(`return app()?.state.zoom.value ?? null;`);
                 await openBoardOn(B3);
                 const ready = await canvasReady(B3);
-                const counted = await until(async () => (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "3 parts");
+                const counted = await until(async () => (await text(`${STAGE(B3)} [data-board-parts-count]`)) === "3 parts");
                 const fitZoom = await zoom();
                 // the parts are those of the drawing in view: B3's loose shapes, wrapped in one frame as it opened
                 const inView = await attr("boardInView");
@@ -1021,61 +987,42 @@ export default function (kit) {
                 const inPart = await until(async () => (await attr("boardPart")) === "0");
                 await polishNap(600);
                 const partZoom = await zoom();
-                const partName = await text(`${SPLIT(B3)} [data-board-part-name]`);
-                const index = await text(`${SPLIT(B3)} [data-board-part-index]`);
-                const stepperGone = (await count(`${SPLIT(B3)} [data-board-parts-count]`)) === 0;
+                const partName = await text(`${STAGE(B3)} [data-board-part-name]`);
+                const index = await text(`${STAGE(B3)} [data-board-part-index]`);
+                const stepperGone = (await count(`${STAGE(B3)} [data-board-parts-count]`)) === 0;
                 await shot("8b-part");
                 // → from inside the canvas steps to the next part
                 await h.ev(`document.querySelector(${q(`${CV} .excalidraw`)})?.focus()`);
                 await h.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
                 await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
                 const stepped = await until(async () => (await attr("boardPart")) === "1");
-                const nextName = await text(`${SPLIT(B3)} [data-board-part-name]`);
+                const nextName = await text(`${STAGE(B3)} [data-board-part-name]`);
                 // Whole drawing goes back to the drawing in view and the parts count
-                const wholeLabel = await text(`${SPLIT(B3)} [data-board-part-whole]`);
-                const whole = await click(`${SPLIT(B3)} [data-board-part-whole]`);
+                const wholeLabel = await text(`${STAGE(B3)} [data-board-part-whole]`);
+                const whole = await click(`${STAGE(B3)} [data-board-part-whole]`);
                 const back = await until(async () => (await attr("boardPart")) === "");
-                const recounted = await until(async () => (await count(`${SPLIT(B3)} [data-board-parts-count]`)) === 1);
+                const recounted = await until(async () => (await count(`${STAGE(B3)} [data-board-parts-count]`)) === 1);
                 await shot("8b-whole");
                 // the header's › from the whole board starts at the first part
-                const started = (await click(`${SPLIT(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
-                await click(`${SPLIT(B3)} [data-board-close]`);
-                await until(async () => (await box(SPLIT(B3))) == null);
-                // a small board (B1, 440 wide) needs parts in the half cell, reads whole once expanded and gets them back collapsed.
-                // It needs parts below a 388 px canvas (440 x READ_ZOOM + 2 x 40): at the dev window's 1600 the half cell is
-                // 453 wide, so the window is 1400 wide for this block (the half cell about 350, expanded about 700)
-                await h.cdp("Emulation.setDeviceMetricsOverride", { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
-                const b1 = await (async () => {
-                    try {
-                        await polishNap(300);
-                        await openBoardOn(B1);
-                        const b1Ready = await canvasReady(B1);
-                        const B1_CV = `${SPLIT(B1)} ${CANVAS(B1)}`;
-                        const b1Width = () => h.ev(`document.querySelector(${q(B1_CV)})?.getBoundingClientRect().width ?? null`);
-                        const b1Parts = () => h.ev(`document.querySelector(${q(B1_CV)})?.dataset.boardParts ?? null`);
-                        const b1Stepper = () => count(`${SPLIT(B1)} [data-board-parts-count]`);
-                        // the parts are published once the canvas has its size, as B3's header count is
-                        const halfCounted = await until(async () => (await b1Parts()) === "3");
-                        const half = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
-                        const expandClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                        const expandedGone = await until(async () => (await b1Parts()) === "0" && (await b1Stepper()) === 0);
-                        const expanded = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
-                        const collapseClicked = await click(`${SPLIT(B1)} [data-board-expand]`);
-                        const collapsedBack = await until(async () => (await b1Parts()) === "3");
-                        const collapsed = { parts: await b1Parts(), stepper: await b1Stepper(), width: await b1Width() };
-                        await click(`${SPLIT(B1)} [data-board-close]`);
-                        await until(async () => (await box(SPLIT(B1))) == null);
-                        return { b1Ready, halfCounted, half, expandClicked, expandedGone, expanded, collapseClicked, collapsedBack, collapsed };
-                    } finally {
-                        // the dev window's own size again, whatever happened above
-                        await h.cdp("Emulation.clearDeviceMetricsOverride", {});
-                        await polishNap(300);
-                    }
-                })();
-                const { b1Ready, halfCounted, half, expandClicked, expandedGone, expanded, collapseClicked, collapsedBack, collapsed } = b1;
-                const b1Half = b1Ready && halfCounted && half.parts === "3" && half.stepper === 1;
-                const b1Whole = expandClicked && expandedGone && expanded.parts === "0" && expanded.stepper === 0;
-                const b1Again = collapseClicked && collapsedBack && collapsed.parts === "3";
+                const started = (await click(`${STAGE(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
+                await click(`${STAGE(B3)} [data-board-close]`);
+                await until(async () => (await box(STAGE(B3))) == null);
+                // a small board (B1, 440 wide) reads whole on the stage: the board takes the whole grid, so no part is needed
+                // (it needed parts only in the half cell of a split, which is gone)
+                await openBoardOn(B1);
+                const b1Ready = await canvasReady(B1);
+                const B1_CV = `${STAGE(B1)} ${CANVAS(B1)}`;
+                // the parts are published once the canvas has its size, as B3's header count is
+                await polishNap(800);
+                const b1Whole = {
+                    parts: await h.ev(`document.querySelector(${q(B1_CV)})?.dataset.boardParts ?? null`),
+                    stepper: await count(`${STAGE(B1)} [data-board-parts-count]`),
+                    width: await h.ev(`document.querySelector(${q(B1_CV)})?.getBoundingClientRect().width ?? null`),
+                };
+                await shot("8b-small-board-whole");
+                await click(`${STAGE(B1)} [data-board-close]`);
+                await until(async () => (await box(STAGE(B1))) == null);
+                const b1Reads = b1Ready && b1Whole.parts === "0" && b1Whole.stepper === 0 && b1Whole.width != null && b1Whole.width >= 400;
                 rec(
                     name,
                     ready &&
@@ -1103,10 +1050,8 @@ export default function (kit) {
                         back &&
                         recounted &&
                         started &&
-                        // B1 needs parts in the half cell, reads whole once expanded and gets them back collapsed
-                        b1Half &&
-                        b1Whole &&
-                        b1Again,
+                        // B1 reads whole on the stage
+                        b1Reads,
                     {
                         ready,
                         counted,
@@ -1131,39 +1076,30 @@ export default function (kit) {
                         recounted,
                         started,
                         b1Ready,
-                        halfCounted,
-                        half,
-                        expandClicked,
-                        expandedGone,
-                        expanded,
-                        collapseClicked,
-                        collapsedBack,
-                        collapsed,
-                        b1Half,
                         b1Whole,
-                        b1Again,
+                        b1Reads,
                     }
                 );
             });
 
             await run("8c. reading a part, in Edit the header's Delete takes the part's shapes off the board, the view goes back to the whole drawing with one part fewer, and the toast's Undo brings it back", async (name) => {
-                const CV = `${SPLIT(B3)} ${CANVAS(B3)}`;
+                const CV = `${STAGE(B3)} ${CANVAS(B3)}`;
                 const attr = (key) => h.ev(`document.querySelector(${q(CV)})?.dataset.${key} ?? null`);
                 const live = (id) => canvasPage(`return (app()?.scene.getNonDeletedElements() ?? []).some((e) => e.id === ${q(id)});`);
                 await openBoardOn(B3);
                 const ready = await canvasReady(B3);
-                const counted = await until(async () => (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "3 parts");
-                const opened = (await click(`${SPLIT(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
-                const named = await until(async () => (await text(`${SPLIT(B3)} [data-board-part-name]`)) === "Harness");
+                const counted = await until(async () => (await text(`${STAGE(B3)} [data-board-parts-count]`)) === "3 parts");
+                const opened = (await click(`${STAGE(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
+                const named = await until(async () => (await text(`${STAGE(B3)} [data-board-part-name]`)) === "Harness");
                 await polishNap(400);
                 await shot("8c-reading-part");
                 // the part's Delete shows in Edit only
-                const noDeleteInView = (await count(`${SPLIT(B3)} [data-board-part-delete]`)) === 0;
+                const noDeleteInView = (await count(`${STAGE(B3)} [data-board-part-delete]`)) === 0;
                 const editOn = await setEdit(B3, true);
                 const stillReading = (await attr("boardPart")) === "0";
-                const deleted = await click(`${SPLIT(B3)} [data-board-part-delete]`);
+                const deleted = await click(`${STAGE(B3)} [data-board-part-delete]`);
                 const gone = await until(async () => !(await live("harness-a")));
-                const whole = await until(async () => (await attr("boardPart")) === "" && (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "2 parts");
+                const whole = await until(async () => (await attr("boardPart")) === "" && (await text(`${STAGE(B3)} [data-board-parts-count]`)) === "2 parts");
                 // a save writes live elements only (serializeBoard), so a deleted shape is not in the file at all
                 const offFile = await until(async () => {
                     const els = (await boardFile(h, B3))?.elements ?? [];
@@ -1173,11 +1109,11 @@ export default function (kit) {
                 await shot("8c-part-deleted");
                 const undoShown = await until(async () => (await count("[data-notification-action]")) > 0);
                 const undone = await h.ev(`(() => { const b = [...document.querySelectorAll("[data-notification-action]")].at(-1); if (!b) return false; b.click(); return true; })()`);
-                const back = await until(async () => (await live("harness-a")) && (await text(`${SPLIT(B3)} [data-board-parts-count]`)) === "3 parts");
+                const back = await until(async () => (await live("harness-a")) && (await text(`${STAGE(B3)} [data-board-parts-count]`)) === "3 parts");
                 const inFile = await until(async () => ((await boardFile(h, B3))?.elements ?? []).some((e) => e.id === "harness-a" && !e.isDeleted));
                 const editOff = await setEdit(B3, false);
-                await click(`${SPLIT(B3)} [data-board-close]`);
-                await until(async () => (await box(SPLIT(B3))) == null);
+                await click(`${STAGE(B3)} [data-board-close]`);
+                await until(async () => (await box(STAGE(B3))) == null);
                 rec(
                     name,
                     ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undoShown && undone && back && inFile,
@@ -1185,81 +1121,50 @@ export default function (kit) {
                 );
             });
 
-            let gave = null;
-            // --- 9. a full 2x2: the board takes the last other cell, the agent and the focused tab keep theirs ---
-            await run("9. in a full 2x2 Open gives the board the last other cell: the agent keeps its cell, that tab keeps running", async (name) => {
-                const CELL_OF = (id) => `[data-agent-terminal="${id}"]`;
-                const C = ctx.third.tabId;
-                const D = ctx.fourth.tabId;
-                for (const id of [B, C, D]) {
-                    await AC.agentPage(
-                        h,
-                        `const G = await mod("app/view/agents/gridstore.ts");
-                        return G.openInSplit(agentsModel(), ${q(id)});`
-                    );
-                }
-                await AC.focusAgent(h, A);
-                const full = await until(async () => (await gridCount()) === "4");
-                const before = await Promise.all([A, B, C, D].map((id) => shownCells(CELL_OF(id))));
-                // the grid's own order decides which cell gives way: the last one that is neither the agent nor the focused one
-                const order = await AC.agentPage(
-                    h,
-                    `const G = await mod("app/view/agents/gridstore.ts");
-                    return G.currentGrid(agentsModel()).ids;`
-                );
-                const give = [...order].reverse().find((id) => id !== A) ?? null;
-                gave = give;
+            // --- 9. another agent in focus: it shows alone, no canvas stays behind; its bubble brings the board back ---
+            await run("9. focusing an agent that is no bubble of the board shows that agent alone, with no board in the DOM; focusing the bubble again shows the board with its window open", async (name) => {
                 await openBoardOn(B1);
-                const boardUp = await until(async () => (await shownCells("[data-board-cell]")) === 1);
-                await polishNap(400);
-                const cells = await gridCount();
-                const ids = [A, B, C, D];
-                const after = await Promise.all(ids.map((id) => shownCells(CELL_OF(id))));
-                const st = await state();
-                // the roster still holds the tab whose cell gave way: it was not closed
-                const stillThere = await AC.agentPage(
-                    h,
-                    `const m = agentsModel();
-                    return [...globalStore.get(m.agentsAtom), ...globalStore.get(m.terminalsAtom)].some((a) => a.id === ${q(give)});`
-                );
                 await canvasReady(B1);
-                await shot("9-full-grid");
-                rec(
-                    name,
-                    full &&
-                        before.join() === "1,1,1,1" &&
-                        boardUp &&
-                        cells === "4" &&
-                        give != null &&
-                        order.length === 4 &&
-                        // exactly the given-up tab's cell is gone; the agent and the other two keep theirs
-                        after.join() === ids.map((id) => (id === give ? 0 : 1)).join() &&
-                        st.focus === A &&
-                        st.split?.boardId === B1 &&
-                        stillThere,
-                    { full, before, order, give, cells, after, focus: st.focus, split: st.split, stillThere }
-                );
-            });
-
-            // --- 9b. another agent alone: no canvas stays behind; the split comes back with its agent ---
-            await run("9b. focusing another agent alone leaves no board in the DOM; the agent's split returns with its board", async (name) => {
-                // the tab whose cell gave way in step 9: no cell of the split, so it shows alone
-                const D = gave ?? ctx.fourth.tabId;
+                const stageBefore = await count(BOARD);
+                // the fourth agent: an agent of the project, no bubble of any board
+                const D = ctx.fourth.tabId;
                 await AC.focusAgent(h, D);
-                const gone = await until(async () => (await count(".excalidraw")) === 0 && (await count("[data-board-cell]")) === 0);
-                await shot("9b-other-alone");
+                const gone = await until(async () => (await count(".excalidraw")) === 0 && (await count("[data-board-cell]")) === 0 && (await count(BOARD)) === 0);
+                const cellsAlone = await gridCount();
+                const dShown = await shownCells(`[data-agent-terminal="${D}"]`);
+                const stAway = await state();
+                await shot("9-other-alone");
+                // the board is still open and the bubble still its: focusing the bubble from anywhere shows the board, its window open
                 await AC.focusAgent(h, A);
                 const back = await until(async () => (await shownCells("[data-board-cell]")) === 1);
                 const ready = await canvasReady(B1);
-                rec(name, gone && back && ready, { gone, back, ready });
+                const windowed = await until(async () => (await lookOf(A)) === "window", 4000);
+                const stBack = await state();
+                await shot("9-bubble-focused");
+                await foldWindows();
+                rec(
+                    name,
+                    stageBefore === 1 &&
+                        gone &&
+                        cellsAlone === "1" &&
+                        dShown === 1 &&
+                        stAway.stage == null &&
+                        stAway.open.join() === KEY(B1) &&
+                        back &&
+                        ready &&
+                        windowed &&
+                        stBack.stage === KEY(B1) &&
+                        (stBack.bubbles[KEY(B1)] ?? []).join() === A,
+                    { stageBefore, gone, cellsAlone, dShown, away: { stage: stAway.stage, open: stAway.open }, back, ready, windowed, stage: stBack.stage, bubbles: stBack.bubbles }
+                );
                 await closeBoardOn();
-                await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); G.endSplit(agentsModel()); return true;`);
                 await AC.focusAgent(h, A);
-                await until(async () => (await gridCount()) === "1");
+                await until(async () => (await gridCount()) === "1" && (await count(BOARD)) === 0);
             });
 
-            // --- 10. a Review pane open on the agent: Open closes it and shows Chat with the board ---
-            await run("10. with a Review pane open Open closes it and shows Chat with the board", async (name) => {
+            // --- 10. a Review pane open on the agent: opening the board closes it and shows the board, Chat in the bubble ---
+            await run("10. with a Review pane open, opening the board closes it and puts the board on the stage with Chat in the agent's bubble", async (name) => {
+                await AC.focusAgent(h, A);
                 await AC.agentPage(
                     h,
                     `const D = await mod("app/view/agents/docreviewstore.ts");
@@ -1273,11 +1178,13 @@ export default function (kit) {
                 const before = await state();
                 await shot("10-review-before");
                 await openBoardOn(B1);
-                const shown = await until(async () => (await box(SPLIT(B1))) != null);
+                const shown = await until(async () => (await box(STAGE(B1))) != null);
                 const reviewGone = await until(async () => (await count("[data-doc-review-pane]")) === 0);
+                // Chat is drawn in the agent's cell, a bubble under the board
                 const chat = await box(`${CELL} [data-agent-chat="${A}"]`);
                 const st = await state();
                 const cells = await gridCount();
+                const bubble = await count(BUBBLE(A));
                 await canvasReady(B1);
                 await shot("10-review-open");
                 rec(
@@ -1289,33 +1196,28 @@ export default function (kit) {
                         st.review === "terminal" &&
                         st.chat === "chat" &&
                         chat != null &&
-                        cells === "2" &&
+                        bubble === 1 &&
+                        cells === "1" &&
+                        st.stage === KEY(B1) &&
                         st.split?.boardId === B1,
-                    { reviewUp, before: before.review, after: st.review, chat, cells, split: st.split }
+                    { reviewUp, before: before.review, after: st.review, chat, bubble, cells, stage: st.stage, split: st.split }
                 );
                 await closeBoardOn();
                 await until(async () => (await gridCount()) === "1");
                 await AC.agentPage(h, `const D = await mod("app/view/agents/docreviewstore.ts"); globalStore.set(D.docReviewStateAtom(${q(A)}), null); return true;`);
             });
 
-            // --- 10b. the agent in Terminal chat mode: Open switches it to Chat ---
-            await run("10b. in Terminal chat mode an entry alone draws no board cell; Open switches the agent to Chat and shows both", async (name) => {
+            // --- 10b. the agent in Terminal chat mode: opening the board switches it to Chat ---
+            await run("10b. in Terminal chat mode with the board closed no stage is drawn; opening the board switches the agent to Chat and puts the board on the stage", async (name) => {
+                await AC.focusAgent(h, A);
                 await AC.agentPage(h, `window.__arcChatMode.set(${q(A)}, "terminal"); return true;`);
                 const chatGone = await until(async () => (await count(`${CELL} [data-agent-chat="${A}"]:not([data-chat-leaving])`)) === 0);
-                // an entry with no cell in the grid draws nothing: a board cell exists only once openBoard has given it one
-                await AC.agentPage(
-                    h,
-                    `const E = await mod("app/view/boards/boardentries.ts");
-                    globalStore.set(E.boardEntriesAtom, [{ project: ${q(PROJECT)}, boardId: ${q(B1)} }]);
-                    return true;`
-                );
-                await polishNap(600);
-                const drawnInTerminal = await count(`[data-board-cell]`);
                 await closeBoardOn();
                 const before = await state();
+                const stagesBefore = await count(BOARD);
                 await shot("10b-terminal");
                 await openBoardOn(B1);
-                const shown = await until(async () => (await box(SPLIT(B1))) != null);
+                const shown = await until(async () => (await box(STAGE(B1))) != null);
                 const chatBack = await until(async () => (await count(`${CELL} [data-agent-chat="${A}"]:not([data-chat-leaving])`)) === 1);
                 const st = await state();
                 await canvasReady(B1);
@@ -1323,136 +1225,112 @@ export default function (kit) {
                 rec(
                     name,
                     chatGone &&
-                        drawnInTerminal === 0 &&
+                        stagesBefore === 0 &&
                         before.chat === "terminal" &&
+                        before.stage == null &&
                         shown &&
                         chatBack &&
                         st.chat === "chat" &&
+                        st.stage === KEY(B1) &&
                         st.split?.boardId === B1,
-                    { chatGone, drawnInTerminal, before: before.chat, after: st.chat, chatBack, split: st.split }
+                    { chatGone, stagesBefore, before: before.chat, after: st.chat, chatBack, stage: st.stage, split: st.split }
                 );
             });
 
-            // --- 12. two boards open at once, each a cell of its own ---
-            await run("12. two boards open side by side: [agent | board | board], each closing alone", async (name) => {
+            // --- 13. the chat picker makes the picked agent a bubble of the board, and the chat it reads ---
+            await run("13. the header's chat picker lists the project's chats; the picked agent becomes a bubble of the board and the chat it reads", async (name) => {
                 await openBoardOn(B1);
-                await AC.agentPage(
-                    h,
-                    `const S = await mod("app/view/boards/boardsplitstore.ts");
-                    S.openBoard(agentsModel(), ${q(A)}, ${q(PROJECT)}, ${q(B2)});
-                    return true;`
-                );
-                const both = await until(
-                    async () => (await gridCount()) === "3" && (await shownCells(SPLIT(B1))) === 1 && (await shownCells(SPLIT(B2))) === 1
-                );
-                await canvasReady(B2);
-                await polishNap(300);
-                await shot("12-two-boards");
-                const closed = await click(`${SPLIT(B2)} [data-board-close]`);
-                const one = await until(async () => (await gridCount()) === "2" && (await count(SPLIT(B2))) === 0 && (await shownCells(SPLIT(B1))) === 1);
-                const st = await state();
-                rec(name, both && closed && one && st.split?.boardId === B1, { both, closed, one, split: st.split });
-            });
-
-            // --- 13. the chat picker moves the board to another chat ---
-            await run("13. the header's chat picker lists the project's chats and moves the board to the picked one", async (name) => {
-                await openBoardOn(B1);
-                await until(async () => (await shownCells(SPLIT(B1))) === 1);
+                await until(async () => (await shownCells(STAGE(B1))) === 1);
+                const chatAt = () => h.ev(`document.querySelector(${q(`${STAGE(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat") ?? null`);
+                const bubblesNow = () => h.ev(`[...document.querySelectorAll("[data-chat-bubbles] [data-chat-bubble]")].map((b) => b.getAttribute("data-chat-bubble"))`);
+                const callsBefore = (await boardCalls(h, "BoardTakeOverCommand")).length;
+                const bubblesBefore = await bubblesNow();
                 // a running chat is the picker's icon alone: its name is in the label
-                const chatBefore = await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
-                const opened = await click(`${SPLIT(B1)} [data-board-chat]`);
-                const listed = await until(async () => (await count(`${SPLIT(B1)} [data-board-chat-item]`)) >= 2);
+                const chatBefore = await h.ev(`document.querySelector(${q(`${STAGE(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
+                const readBefore = await chatAt();
+                const opened = await click(`${STAGE(B1)} [data-board-chat]`);
+                const listed = await until(async () => (await count(`${STAGE(B1)} [data-board-chat-item]`)) >= 2);
                 await shot("13-chat-picker");
-                // the What's new picture: the board beside Chat, its chat picker open
-                const picture = await h.whatsnewShot("board-chat", { selector: GRID });
-                const picked = await click(`${SPLIT(B1)} [data-board-chat-item="${B}"]`);
+                const picked = await click(`${STAGE(B1)} [data-board-chat-item="${B}"]`);
+                // the picked agent is a bubble of the board now, and the board reads it: wavesrv is told to move the board to it
+                const bubbled = await until(async () => (await count(BUBBLE(B))) === 1);
+                const moved = await until(async () => (await chatAt()) === B);
                 const calls = await boardCalls(h, "BoardTakeOverCommand");
-                const moved = await until(async () => (await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat")`)) === B);
                 // a running chat is the picker's icon alone: its name is in the label
-                const chatAfter = await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
-                // the board's cell stays where it was: moving its chat moves no cell
+                const chatAfter = await h.ev(`document.querySelector(${q(`${STAGE(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
+                // the stage stays as it was: one cell, the board's, and the agent in focus is still the first
                 const cells = await gridCount();
+                const bubblesAfter = await bubblesNow();
+                const st = await state();
                 await shot("13-chat-moved");
                 const last = calls.at(-1);
                 rec(
                     name,
-                    opened && listed && picked && moved && last?.boardid === B1 && last?.tabid === B && cells === "2" && chatAfter !== chatBefore,
-                    { opened, listed, picked, moved, call: last, chatBefore, chatAfter, cells, picture }
+                    readBefore === A &&
+                        bubblesBefore.join() === A &&
+                        opened &&
+                        listed &&
+                        picked &&
+                        bubbled &&
+                        moved &&
+                        calls.length > callsBefore &&
+                        last?.boardid === B1 &&
+                        last?.tabid === B &&
+                        // the bubbles in attach order, the picked one last, both the board's
+                        bubblesAfter.join() === [A, B].join() &&
+                        (st.bubbles[KEY(B1)] ?? []).join() === [A, B].join() &&
+                        cells === "1" &&
+                        st.stage === KEY(B1) &&
+                        st.focus === A &&
+                        chatAfter !== chatBefore,
+                    { opened, listed, picked, bubbled, moved, call: last, calls: calls.length - callsBefore, chatBefore, chatAfter, cells, bubblesBefore, bubblesAfter, focus: st.focus }
                 );
-                // back to the first chat, so the steps after read it as before
-                await click(`${SPLIT(B1)} [data-board-chat]`);
-                await until(async () => (await count(`${SPLIT(B1)} [data-board-chat-item="${A}"]`)) === 1);
-                await click(`${SPLIT(B1)} [data-board-chat-item="${A}"]`);
-                await until(async () => (await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat")`)) === A);
+                // back to the first chat, so the steps after read it as before: attaching it again makes it the last bubble
+                await click(`${STAGE(B1)} [data-board-chat]`);
+                await until(async () => (await count(`${STAGE(B1)} [data-board-chat-item="${A}"]`)) === 1);
+                await click(`${STAGE(B1)} [data-board-chat-item="${A}"]`);
+                await until(async () => (await chatAt()) === A);
             });
 
-            // --- 15. drag the board onto another chat: it reads that chat ---
-            await run("15. dragging the board's bar onto the centre of another agent's cell ties it to that chat", async (name) => {
+            // --- 15. a board is no drag source: an agent is dragged onto it, never the other way ---
+            await run("15. a board on the stage has no drag handle and no Expand button, and its tree row is not draggable: only an agent is dragged onto a board", async (name) => {
                 await openBoardOn(B1);
-                await AC.agentPage(h, `const G = await mod("app/view/agents/gridstore.ts"); return G.openInSplit(agentsModel(), ${q(B)});`);
-                await until(async () => (await gridCount()) === "3" && (await shownCells(SPLIT(B1))) === 1);
-                const before = await boardCalls(h, "BoardTakeOverCommand");
-                const drop = await h.ev(`(async () => {
-                    const until = async (fn, n) => { for (let i = 0; i < n; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } return null; };
-                    const src = document.querySelector(${q(`[data-board-cell-bar="${CELL_ID(B1)}"]`)});
-                    if (!src) return { ok: false, why: "no board bar" };
-                    const dt = new DataTransfer();
-                    const fire = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x ?? 0, clientY: y ?? 0 }));
-                    fire(src, "dragstart");
-                    const ov = await until(() => document.querySelector(${q(`[data-agent-drop-overlay="${B}"]`)}), 60);
-                    if (!ov) { fire(src, "dragend"); return { ok: false, why: "no drop overlay over the other agent" }; }
-                    const r = ov.getBoundingClientRect();
-                    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-                    fire(ov, "dragover", x, y);
-                    await new Promise((r) => setTimeout(r, 80));
-                    const label = ov.textContent.replace(/\\s+/g, " ").trim();
-                    fire(ov, "drop", x, y);
-                    fire(src, "dragend");
-                    return { ok: true, label };
-                })()`);
-                const calls = await boardCalls(h, "BoardTakeOverCommand");
-                const last = calls.at(-1);
-                const moved = await until(async () => (await h.ev(`document.querySelector(${q(`${SPLIT(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat")`)) === B);
-                const cells = await gridCount();
-                await shot("15-dragged-to-chat");
+                await until(async () => (await shownCells(STAGE(B1))) === 1);
+                const bar = await count(`${STAGE(B1)} [data-board-cell-bar]`);
+                const draggableHeader = await count(`${STAGE(B1)} [data-board-header][draggable="true"]`);
+                const grips = await count(`${STAGE(B1)} [data-board-header] [title="Drag to rearrange"]`);
+                const expand = await count(`${STAGE(B1)} [data-board-expand]`);
+                const rowDraggable = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.getAttribute("draggable") ?? null`);
+                const header = await count(`${STAGE(B1)} [data-board-header]`);
+                await shot("15-no-drag-handle");
                 rec(
                     name,
-                    drop?.ok && (drop.label ?? "").includes("Read this chat") && calls.length === before.length + 1 && last?.tabid === B && moved && cells === "3",
-                    { drop, call: last, moved, cells }
+                    header === 1 && bar === 0 && draggableHeader === 0 && grips === 0 && expand === 0 && rowDraggable !== "true",
+                    { header, bar, draggableHeader, grips, expand, rowDraggable }
                 );
-                // back as the steps after expect: the board on the first chat, the other agent out of the grid
-                await AC.agentPage(
-                    h,
-                    `const A2 = await mod("app/view/boards/boardactions.ts");
-                    await A2.moveBoardToChat({ project: ${q(PROJECT)}, boardId: ${q(B1)} }, ${q(A)});
-                    const G = await mod("app/view/agents/gridstore.ts");
-                    G.removeFromGrid(agentsModel(), ${q(B)});
-                    return true;`
-                );
-                await AC.focusAgent(h, A);
-                await until(async () => (await gridCount()) === "2");
             });
 
-            // --- 16. the tree row shows the board alone ---
-            await run("16. clicking a board's tree row shows it alone over the centre, its chat kept; Close goes back to the agent", async (name) => {
+            // --- 16. the tree row shows the board alone on the stage ---
+            await run("16. clicking a board's tree row shows it alone on the stage, its chat kept as a bubble; the header's x goes back to the agent", async (name) => {
                 await closeBoardOn();
                 await AC.focusAgent(h, A);
-                await until(async () => (await gridCount()) === "1");
+                await until(async () => (await gridCount()) === "1" && (await count(BOARD)) === 0);
                 const clicked = await click(TREE_ROW(B1));
-                const alone = await until(async () => (await count(`[data-board-alone="${PROJECT}/${B1}"]`)) === 1);
-                const ready = await until(() => h.ev(`document.querySelector(${q(`[data-board-alone] ${CANVAS(B1)}`)})?.dataset.boardReady === "true"`));
-                const gridShown = (await shownCells("[data-agent-grid]")) > 0;
+                const alone = await until(async () => (await count(STAGE_OF(B1))) === 1);
+                const ready = await canvasReady(B1);
+                const gridCells = await gridCount();
                 const selected = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
-                const chat = await h.ev(`document.querySelector('[data-board-alone] [data-board-chat]')?.getAttribute("data-board-chat") ?? null`);
-                const noExpand = (await count("[data-board-alone] [data-board-expand]")) === 0;
+                const chat = await h.ev(`document.querySelector(${q(`${STAGE_OF(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat") ?? null`);
+                const noExpand = (await count(`${STAGE_OF(B1)} [data-board-expand]`)) === 0;
+                const bubble = await count(BUBBLE(A));
                 await polishNap(300);
                 await shot("16-board-alone");
-                const closed = await click("[data-board-alone] [data-board-close]");
-                const back = await until(async () => (await count("[data-board-alone]")) === 0 && (await shownCells(CELL)) === 1);
+                const closed = await click(`${STAGE_OF(B1)} [data-board-close]`);
+                const back = await until(async () => (await count(BOARD)) === 0 && (await shownCells(CELL)) === 1);
                 rec(
                     name,
-                    clicked && alone && ready && !gridShown && selected === true && chat === A && noExpand && closed && back,
-                    { clicked, alone, ready, gridShown, selected, chat, noExpand, closed, back }
+                    clicked && alone && ready && gridCells === "1" && bubble === 1 && selected === true && chat === A && noExpand && closed && back,
+                    { clicked, alone, ready, gridCells, bubble, selected, chat, noExpand, closed, back }
                 );
             });
 
@@ -1463,10 +1341,10 @@ export default function (kit) {
                 const ready = await canvasReady(B1);
                 await polishNap(600);
                 const mode = await readMode(B1);
-                const strip = await box(`${SPLIT(B1)} [data-board-strip]`);
-                const canvasBox = await box(`${SPLIT(B1)} ${CANVAS(B1)}`);
-                // a drag from the lower right of "SQLite" (85 % across, 80 % down), as a pointer would: B1 reads in parts in
-                // the half cell, and the Read label of SQLite's part sits in its top-left corner, over the shape's centre
+                const strip = await box(`${STAGE(B1)} [data-board-strip]`);
+                const canvasBox = await box(`${STAGE(B1)} ${CANVAS(B1)}`);
+                // a drag from the lower right of "SQLite" (85 % across, 80 % down), as a pointer would: clear of the shape's
+                // centre, where a part's Read label would sit
                 const from = await canvasPage(`
                     const el = app().scene.getNonDeletedElements().find((e) => e.id === "sqlite");
                     return { ...pointIn("sqlite", 0.85, 0.8), at: [el.x, el.y], view: view() };`);
@@ -1544,8 +1422,8 @@ export default function (kit) {
                 const wrote = await until(async () => (saved = await framesInFile(B4)).length === 1);
                 const file = await boardFile(h, B4);
                 const inFrame = (file?.elements ?? []).filter((e) => e.frameId === saved[0]?.id && !e.isDeleted).length;
-                const strip = await box(`${SPLIT(B4)} [data-board-strip]`);
-                const canvasBox = await box(`${SPLIT(B4)} ${CANVAS(B4)}`);
+                const strip = await box(`${STAGE(B4)} [data-board-strip]`);
+                const canvasBox = await box(`${STAGE(B4)} ${CANVAS(B4)}`);
                 await shot("18a-earlier-drawings");
                 rec(
                     name,
@@ -1569,10 +1447,10 @@ export default function (kit) {
                 );
             });
 
-            await run("18b. beside Chat an answer with a title lands as drawing 2: its chip enters and is current, the view eases to it and its frame ends inside the canvas", async (name) => {
+            await run("18b. on the stage an answer with a title lands as drawing 2: its chip enters and is current, the view eases to it and its frame ends inside the canvas", async (name) => {
                 const reduced = await h.ev(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
-                // the narrow cell, not the expanded one: the room a drawing has to fit in is the smallest
-                const expandedAttr = await h.ev(`document.querySelector(${q(SPLIT(B4))})?.dataset.boardExpanded ?? null`);
+                // the board on the stage is always drawn expanded (it takes the whole grid), whatever room a drawing has
+                const expandedAttr = await h.ev(`document.querySelector(${q(STAGE(B4))})?.dataset.boardExpanded ?? null`);
                 const before = await framesNow();
                 // the view once per animation frame, from before the answer lands until the ease is over
                 await canvasPage(`
@@ -1604,18 +1482,11 @@ export default function (kit) {
                 const next = after.find((f) => f.name === DRAWING_2.title);
                 const onCv = next == null ? null : await canvasPage(`return onCanvas(${q(next.id)});`);
                 const chips = await rowNow();
-                const inView = await h.ev(`document.querySelector(${q(`${SPLIT(B4)} ${CANVAS(B4)}`)})?.dataset.boardInView ?? null`);
+                const inView = await h.ev(`document.querySelector(${q(`${STAGE(B4)} ${CANVAS(B4)}`)})?.dataset.boardInView ?? null`);
                 await shot("18b-new-drawing");
-                // the picture of the feature: the cell beside Chat with its row of drawings
-                let picture;
-                try {
-                    picture = await h.whatsnewShot("board-drawings", { selector: BOARD });
-                } catch (e) {
-                    picture = { error: String(e?.message ?? e) };
-                }
                 rec(
                     name,
-                    expandedAttr === "false" &&
+                    expandedAttr === "true" &&
                         acked &&
                         ack?.error == null &&
                         ack?.shapeids?.length === 2 &&
@@ -1640,10 +1511,8 @@ export default function (kit) {
                         fitted(onCv) &&
                         // it eased: the view moved over several frames and did not jump (reduced motion jumps)
                         ease.frames >= 10 &&
-                        (reduced || ease.movingFrames >= 3) &&
-                        picture?.error == null &&
-                        /-board-drawings\.webp$/.test(picture?.file ?? ""),
-                    { expandedAttr, ack, old, next, onCv, chips, inView, ease, picture }
+                        (reduced || ease.movingFrames >= 3),
+                    { expandedAttr, ack, old, next, onCv, chips, inView, ease }
                 );
             });
 
@@ -1764,7 +1633,7 @@ export default function (kit) {
                 const following = left.at(-1)?.current === true;
                 await polishNap(800);
                 await closeBoardOn();
-                await until(async () => (await box(SPLIT(B4))) == null);
+                await until(async () => (await box(STAGE(B4))) == null);
                 // the closing canvas saves what it still holds; the answer lands after that
                 await polishNap(800);
                 // no canvas of the board is open: the applier lands the answer in the file
@@ -1804,14 +1673,14 @@ export default function (kit) {
                 await putBoard(h, { id: B5, name: B5_NAME, project: PROJECT, agent: { tabid: A, title: AGENT_TITLE }, turns: [], elements: [], createdts: Date.now() - 600_000 });
                 await openBoardOn(B5);
                 const ready = await canvasReady(B5);
-                const shown = await until(async () => (await count(`${SPLIT(B5)} [data-board-empty]`)) === 1);
+                const shown = await until(async () => (await count(`${STAGE(B5)} [data-board-empty]`)) === 1);
                 await polishNap(300);
-                const canvasLine = await text(`${SPLIT(B5)} [data-board-empty]`);
+                const canvasLine = await text(`${STAGE(B5)} [data-board-empty]`);
                 // no turn, so no status line
                 const lines = await statusCount();
                 // nothing drawn, so no row; the Edit switch is there from the start
-                const chips = await count(`${SPLIT(B5)} [data-board-drawings] [data-board-drawing]`);
-                const edit = await text(`${SPLIT(B5)} [data-board-edit]`);
+                const chips = await count(`${STAGE(B5)} [data-board-drawings] [data-board-drawing]`);
+                const edit = await text(`${STAGE(B5)} [data-board-edit]`);
                 await shot("18g-empty");
                 // as the step after expects: no board open
                 await closeBoardOn();
@@ -1829,7 +1698,7 @@ export default function (kit) {
                 );
             });
 
-            // --- 18h-i. Copy view and Delete on the strip, and the board's cell in the tree's split row ---
+            // --- 18h. Copy view and Delete on the strip ---
             await run("18h. Copy view puts the canvas as it shows on the clipboard as a PNG the canvas's size; Delete (in Edit only) takes the drawing in view off the row and the file, the view goes to the one before, and the toast's Undo brings it back", async (name) => {
                 await openBoardOn(B4);
                 const ready = await canvasReady(B4);
@@ -1853,20 +1722,20 @@ export default function (kit) {
                     };
                     return true;
                 })()`);
-                const copied = await click(`${SPLIT(B4)} [data-board-copy-view]`);
+                const copied = await click(`${STAGE(B4)} [data-board-copy-view]`);
                 // until answers true or false, never the value: the PNG's facts are read once it is there
                 const pngCaught = await until(() => h.ev(`window.__copied != null`));
                 const png = pngCaught ? await h.ev(`window.__copied`) : null;
                 const canvasSize = await h.ev(`(() => {
-                    const c = document.querySelector(${q(`${SPLIT(B4)} canvas.excalidraw__canvas.static`)});
+                    const c = document.querySelector(${q(`${STAGE(B4)} canvas.excalidraw__canvas.static`)});
                     return c == null ? null : { w: c.width, h: c.height };
                 })()`);
                 await h.ev(`(() => { if (window.__clipWrite) navigator.clipboard.write = window.__clipWrite; return true; })()`);
                 const sameSize = png != null && canvasSize != null && png.w === canvasSize.w && png.h === canvasSize.h;
                 // Delete shows in Edit only: off the row and the file, the view on the drawing before
-                const noDeleteInView = (await count(`${SPLIT(B4)} [data-board-delete]`)) === 0;
+                const noDeleteInView = (await count(`${STAGE(B4)} [data-board-delete]`)) === 0;
                 const editOn = await setEdit(B4, true);
-                const deleted = await click(`${SPLIT(B4)} [data-board-delete]`);
+                const deleted = await click(`${STAGE(B4)} [data-board-delete]`);
                 const gone = await until(async () => {
                     const r = await rowNow();
                     return r.length === before.length && !r.some((d) => d.id === doomed?.id) && r.at(-1)?.current;
@@ -1879,26 +1748,13 @@ export default function (kit) {
                 const back = await until(async () => (await rowNow()).some((d) => d.id === doomed?.id && d.current));
                 const inFile = await until(async () => (await framesInFile(B4)).some((f) => f.id === doomed?.id));
                 const editOff = await setEdit(B4, false);
+                // as the step after expects: no board on the stage
+                await closeBoardOn();
                 rec(
                     name,
                     ready && landed.acked && onIt && copied && png?.type === "image/png" && sameSize && noDeleteInView && editOn && editOff && deleted && gone && offFile && undoShown && undone && back && inFile,
                     { before: before.length, doomed: doomed?.id, png, canvasSize, noDeleteInView, editOn, editOff, gone, offFile, undoShown, back, inFile }
                 );
-            });
-
-            await run("18i. in the tree's split row, a click on the board's cell expands the board over the grid and marks the cell; a second click collapses it", async (name) => {
-                const cell = `[data-split-board="${B4}"]`;
-                const present = await until(async () => (await count(cell)) === 1);
-                const clicked = await click(cell);
-                const expanded = await until(() => h.ev(`document.querySelector(${q(SPLIT(B4))})?.dataset.boardMax === "true"`));
-                const marked = await h.ev(`document.querySelector(${q(cell)})?.hasAttribute("data-split-board-max") ?? false`);
-                await polishNap(400);
-                await shot("18i-expanded-from-tree");
-                await click(cell);
-                const collapsed = await until(() => h.ev(`document.querySelector(${q(SPLIT(B4))})?.dataset.boardMax !== "true"`));
-                const unmarked = await h.ev(`!(document.querySelector(${q(cell)})?.hasAttribute("data-split-board-max") ?? false)`);
-                await closeBoardOn();
-                rec(name, present && clicked && expanded && marked && collapsed && unmarked, { present, expanded, marked, collapsed, unmarked });
             });
 
             await run("18j. a move answer takes two drawings, whole, into a column in one turn, adding no frame; captions an answer puts side by side wrap instead of running into each other", async (name) => {
@@ -2001,45 +1857,45 @@ export default function (kit) {
                     return { a: a.id, b: b.id, last: fs.at(-1).id };`);
                 await polishNap(600);
                 const whole = await canvasPage(`return view();`);
-                const noBackBefore = (await count(`${SPLIT(B4)} [data-board-back]`)) === 0;
-                const glowSel = `${SPLIT(B4)} [data-board-pointer-glow="${ends?.b}"]`;
+                const noBackBefore = (await count(`${STAGE(B4)} [data-board-back]`)) === 0;
+                const glowSel = `${STAGE(B4)} [data-board-pointer-glow="${ends?.b}"]`;
                 const at = await canvasPage(`return centreOf(${q(ends?.a ?? "")});`);
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at?.x ?? 0, y: at?.y ?? 0 });
                 const glowed = await until(async () => (await count(glowSel)) === 1);
                 await shot("18k-hover-glow");
                 // off the shape, onto empty canvas below everything: the outline goes
-                const canvas = await box(`${SPLIT(B4)} ${CANVAS(B4)}`);
+                const canvas = await box(`${STAGE(B4)} ${CANVAS(B4)}`);
                 await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: (canvas?.l ?? 0) + 8, y: (canvas?.b ?? 0) - 8 });
                 const unglowed = await until(async () => (await count(glowSel)) === 0);
                 await clickAt(at ?? { x: 0, y: 0 });
-                const flashed = await until(async () => (await count(`${SPLIT(B4)} [data-board-pointer-flash="${ends?.b}"]`)) === 1, 1500);
+                const flashed = await until(async () => (await count(`${STAGE(B4)} [data-board-pointer-flash="${ends?.b}"]`)) === 1, 1500);
                 const onLast = await until(async () => (await rowNow()).find((c) => c.id === ends?.last)?.current === true);
                 await polishNap(900);
                 const fitLast = await canvasPage(`return onCanvas(${q(ends?.last ?? "")});`);
-                const backShown = (await count(`${SPLIT(B4)} [data-board-back]`)) === 1;
+                const backShown = (await count(`${STAGE(B4)} [data-board-back]`)) === 1;
                 // Back floats in the canvas's top-left corner, 12px in, the sun/moon keeping the right
-                const backBox = await box(`${SPLIT(B4)} ${CANVAS(B4)} [data-board-back]`);
-                const cv = await box(`${SPLIT(B4)} ${CANVAS(B4)}`);
+                const backBox = await box(`${STAGE(B4)} ${CANVAS(B4)} [data-board-back]`);
+                const cv = await box(`${STAGE(B4)} ${CANVAS(B4)}`);
                 const backCorner = backBox != null && cv != null && Math.abs(backBox.l - cv.l - 12) <= 1 && Math.abs(backBox.t - cv.t - 12) <= 1 && backBox.h === 32;
                 await shot("18k-followed");
-                await click(`${SPLIT(B4)} [data-board-back]`);
+                await click(`${STAGE(B4)} [data-board-back]`);
                 const near = (v) => v != null && whole != null && Math.abs(v.zoom - whole.zoom) < 1e-3 && Math.abs(v.scrollX - whole.scrollX) * v.zoom < 1.5 && Math.abs(v.scrollY - whole.scrollY) * v.zoom < 1.5;
                 const returned = await until(async () => near(await canvasPage(`return view();`)));
-                const backGone = await until(async () => (await count(`${SPLIT(B4)} [data-board-back]`)) === 0);
+                const backGone = await until(async () => (await count(`${STAGE(B4)} [data-board-back]`)) === 0);
                 const viewBack = await canvasPage(`return view();`);
                 await shot("18k-back-whole");
                 // cut short: Back 120ms into the ease out ends where a slow Back does, the flash done and nothing left lit
                 await polishNap(400);
                 await clickAt(at ?? { x: 0, y: 0 });
                 await new Promise((r) => setTimeout(r, 120));
-                const midBack = await click(`${SPLIT(B4)} [data-board-back]`);
+                const midBack = await click(`${STAGE(B4)} [data-board-back]`);
                 const cutReturned = await until(async () => near(await canvasPage(`return view();`)));
                 await polishNap(2000);
                 const cutEnd = {
                     view: await canvasPage(`return view();`),
-                    back: await count(`${SPLIT(B4)} [data-board-back]`),
-                    flash: await count(`${SPLIT(B4)} [data-board-pointer-flash]`),
-                    glow: await count(`${SPLIT(B4)} [data-board-pointer-glow]`),
+                    back: await count(`${STAGE(B4)} [data-board-back]`),
+                    flash: await count(`${STAGE(B4)} [data-board-pointer-flash]`),
+                    glow: await count(`${STAGE(B4)} [data-board-pointer-glow]`),
                 };
                 await shot("18k-cut-short");
                 await closeBoardOn();
@@ -2090,7 +1946,7 @@ export default function (kit) {
                     console.error(`boards-split teardown: ${what} failed: ${e?.message ?? e}`);
                 }
             };
-            await step("close the board splits and the review state", () =>
+            await step("close the boards and the review state", () =>
                 AC.agentPage(
                     h,
                     `const S = await mod("app/view/boards/boardsplitstore.ts");
@@ -2100,8 +1956,6 @@ export default function (kit) {
                     for (const id of ${q([ctx.agent?.tabId, ctx.other?.tabId, ctx.third?.tabId, ctx.fourth?.tabId].filter(Boolean))}) {
                         globalStore.set(D.docReviewStateAtom(id), null);
                     }
-                    const G = await mod("app/view/agents/gridstore.ts");
-                    G.endSplit(agentsModel());
                     return true;`
                 )
             );

@@ -11,7 +11,7 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronRight, PenTool } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { openBoardsAtom } from "../boards/boardentries";
@@ -136,13 +136,10 @@ export function PeekStripDots({ model }: { model: AgentsViewModel }) {
                             />
                         ) : null}
                         <span
-                            data-tree-peek-dot={d.board ? "board" : d.dot}
+                            data-tree-peek-dot={d.dot}
                             className={cn(
                                 "relative shrink-0 transition-[height,width,background-color] duration-150",
-                                // a board's cell: a small square, outlined, beside its split's agents
-                                d.board
-                                    ? "h-[6px] w-[6px] rounded-[1.5px] border border-secondary"
-                                    : stripDotClass(d.dot, d.id === focusId)
+                                stripDotClass(d.dot, d.id === focusId)
                             )}
                         />
                     </span>
@@ -332,25 +329,6 @@ function PeekRowButton({
     altHeld: boolean;
     onPicked: () => void;
 }) {
-    if (r.board != null) {
-        const pick = r.board.pick;
-        return (
-            <button
-                type="button"
-                data-tree-peek-board={r.id}
-                title={r.name}
-                onClick={() => {
-                    // the split's first agent, which brings the split up with the board in it
-                    selectAgentRow(model, pick);
-                    onPicked();
-                }}
-                className="flex h-[26px] min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[13px] text-secondary hover:bg-surface-hover"
-            >
-                <PenTool size={11} aria-hidden className="shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{r.name}</span>
-            </button>
-        );
-    }
     return (
         <button
             type="button"

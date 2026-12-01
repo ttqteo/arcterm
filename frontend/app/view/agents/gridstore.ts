@@ -11,19 +11,21 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import { boardCellId, boardCellIds, isBoardCell, openBoardCellIn, replaceBoardCellIn } from "../boards/boardcell";
-import { openBoardsAtom, type BoardSplit } from "../boards/boardentries";
+import { migrateBoardSplits } from "../boards/boardbubbles";
+import { boardBubblesAtom, stageShownAtom } from "../boards/boardbubblesstore";
+import { boardCellId } from "../boards/boardcell";
+import { parseBoardKey } from "../boards/boardentries";
 import { showTerminal } from "./agentcenter";
 import {
     addCell,
     collapseToFocused,
     EMPTY_PROJECT_GRIDS,
     MAX_CELLS,
+    normalizeGrid,
     onScreenGrid,
     parseProjectGrids,
     reconcileProjectGrids,
     removeCell,
-    settleRiders,
     shownGrid,
     withShownGrid,
     type DropZone,
@@ -45,6 +47,20 @@ export const projectGridsAtom = atom(
     (get) => parseProjectGrids(get(storedGridsAtom)),
     (_get, set, next: ProjectGrids) => set(storedGridsAtom, next)
 );
+
+// A board is no cell of a grid any more: it shows alone on the stage (boardbubbles.ts), its bubbles in its corner. A split
+// saved with a board cell opens as that board alone, the split's other cells its bubbles and the grid its focused tab
+// (boardbubbles.ts migrateBoardSplits). Run once on load, before anything reconciles the grids: a reconcile prunes a board
+// cell like any cell with no tab behind it, and the board's bubbles would go with it.
+function migrateSavedBoardSplits(): void {
+    const migrated = migrateBoardSplits(globalStore.get(projectGridsAtom), globalStore.get(boardBubblesAtom));
+    if (migrated.changed) {
+        globalStore.set(boardBubblesAtom, migrated.bubbles);
+        globalStore.set(projectGridsAtom, migrated.grids);
+    }
+}
+
+migrateSavedBoardSplits();
 
 // The grid on screen: the shown project's. Written, it replaces that project's grid (Home's while none is shown).
 export const agentGridAtom = atom(
@@ -72,20 +88,13 @@ export function gridProjects(roster: ReadonlyArray<GridTab>): Map<string, string
     return new Map(roster.map((a) => [a.id, projectOf(a as AgentVM) || HOME_PROJECT]));
 }
 
-// The tabs that can be cells, with the open boards: a board cell is eligible while its board is open, and belongs to
-// its board's project. `isRider` names the board cells, which reconcile never focuses and drops from a grid with no tab.
-export function gridEligibility(
-    tabs: ReadonlyArray<GridTab>,
-    openBoards: ReadonlyMap<string, BoardSplit>
-): { eligible: Set<string>; projectOf: Map<string, string>; isRider: (id: string) => boolean } {
-    const eligible = eligibleIds(tabs);
-    const projectOf = gridProjects(tabs);
-    for (const board of openBoards.values()) {
-        const id = boardCellIds([board])[0];
-        eligible.add(id);
-        projectOf.set(id, board.project);
-    }
-    return { eligible, projectOf, isRider: isBoardCell };
+// The tabs that can be cells, and each one's project. A grid holds only agents and terminals: a board is no cell, so a
+// board cell left in a stored grid is no tab and the reconcile prunes it.
+export function gridEligibility(tabs: ReadonlyArray<GridTab>): {
+    eligible: Set<string>;
+    projectOf: Map<string, string>;
+} {
+    return { eligible: eligibleIds(tabs), projectOf: gridProjects(tabs) };
 }
 
 function roster(model: GridModel): GridTab[] {
@@ -98,20 +107,27 @@ function roster(model: GridModel): GridTab[] {
 // are user actions on rows and cells that are already on screen. Before the roster is seeded they would prune the
 // cells whose agents have not arrived yet (the surface itself passes the real flag and waits).
 function currentGrids(model: GridModel): ProjectGrids {
-    const { eligible, projectOf, isRider } = gridEligibility(roster(model), globalStore.get(openBoardsAtom));
+    const { eligible, projectOf } = gridEligibility(roster(model));
     return reconcileProjectGrids(globalStore.get(projectGridsAtom), {
         focusId: globalStore.get(model.focusIdAtom),
         eligible,
         projectOf,
-        isRider,
         seeded: true,
     });
 }
 
-// The grid on screen: the shown project's grid as currentGrids has it, or the focused tab alone when it is no cell of
-// that project's split (onScreenGrid). A drop or Open in split from there starts a new grid, which replaces the split.
+// The grid on screen: the board alone (its cell id, which no stored grid ever holds) while a stage shows
+// (boardbubbles.ts stageOnScreen, via stageShownAtom), else the shown project's grid as currentGrids has it, or the
+// focused tab alone when it is no cell of that project's split (onScreenGrid). A drop or Open in split from there starts a
+// new grid, which replaces the split. The split itself is kept aside while a board stands over it.
 export function currentGrid(model: GridModel): GridState {
-    const { eligible } = gridEligibility(roster(model), globalStore.get(openBoardsAtom));
+    const stage = globalStore.get(stageShownAtom(model));
+    const board = stage != null ? parseBoardKey(stage) : undefined;
+    if (board != null) {
+        const id = boardCellId(board);
+        return { ids: [id], focused: id };
+    }
+    const { eligible } = gridEligibility(roster(model));
     return onScreenGrid(shownGrid(currentGrids(model)), globalStore.get(model.focusIdAtom), eligible);
 }
 
@@ -125,19 +141,17 @@ export function treeSplits(
         terminals: ReadonlyArray<GridTab>;
         dockedId: string | null | undefined;
         seeded: boolean;
-        openBoards?: ReadonlyMap<string, BoardSplit>; // the open boards; read from openBoardsAtom when left out
     }
 ): ProjectGrids {
     // a docked terminal is no cell, so it is left out of the roster (its project is only read for a cell)
-    const { eligible, projectOf, isRider } = gridEligibility(
-        [...input.agents, ...input.terminals.filter((t) => t.id !== input.dockedId)],
-        input.openBoards ?? globalStore.get(openBoardsAtom)
-    );
+    const { eligible, projectOf } = gridEligibility([
+        ...input.agents,
+        ...input.terminals.filter((t) => t.id !== input.dockedId),
+    ]);
     return reconcileProjectGrids(grids, {
         focusId: input.focusId,
         eligible,
         projectOf,
-        isRider,
         seeded: input.seeded,
     });
 }
@@ -150,7 +164,7 @@ function splitProject(grids: ProjectGrids, id: string): string | undefined {
 // `next` as `project`'s grid when that project is not the one shown: focus and the centre stay as they are.
 function commitHidden(grids: ProjectGrids, project: string, next: GridState): void {
     const all = { ...grids.grids };
-    const settled = settleRiders(next, isBoardCell);
+    const settled = normalizeGrid(next);
     if (settled.ids.length > 0) {
         all[project] = settled;
     } else {
@@ -162,7 +176,7 @@ function commitHidden(grids: ProjectGrids, project: string, next: GridState): vo
 // Whether `id` can be a cell of the grid on screen: it is live and of the shown project. Another project's tab is
 // chosen instead, which shows its own project's grid.
 function fitsShownGrid(model: GridModel, id: string): boolean {
-    const { eligible, projectOf } = gridEligibility(roster(model), globalStore.get(openBoardsAtom));
+    const { eligible, projectOf } = gridEligibility(roster(model));
     if (!eligible.has(id)) {
         return false;
     }
@@ -175,11 +189,9 @@ function fitsShownGrid(model: GridModel, id: string): boolean {
 // synchronous store subscriber could observe the gap, so this order costs nothing and is simply the safe one.
 // Choosing an agent also puts the terminal back over History or a transcript (showTerminal), as every route that
 // writes focusIdAtom does. `next` is the shown project's grid; the other projects' stay as they are.
-// A board cell never holds focus and never stays in a grid with no tab (settleRiders): a removal that left one as the
-// nearest survivor, or took the last tab, is settled here before anything is written.
 function commit(model: GridModel, grid: GridState): void {
     const grids = currentGrids(model);
-    const next = settleRiders(grid, isBoardCell);
+    const next = normalizeGrid(grid);
     if (next.focused != null) {
         globalStore.set(model.focusIdAtom, next.focused);
         showTerminal();
@@ -200,15 +212,13 @@ export function relayoutGrid(model: GridModel, next: (grid: GridState) => GridSt
 
 // A drop on the cell at `targetIndex` of the current grid (drop overlay): an index into the grid as currentGrid
 // sees it, which is the grid the surface draws. The dropped agent is focused. Another project's tab is not dropped:
-// a split holds one project's tabs.
+// a split holds one project's tabs, and a board (no tab) is not dropped at all. While a board stands on the stage the grid
+// on screen is the board alone, and a drop on it makes a bubble (boardbubblesstore.ts attachToBoard), never a cell.
 export function dropAgentOnGrid(model: GridModel, id: string, targetIndex: number, zone: DropZone): void {
-    if (!fitsShownGrid(model, id)) {
+    if (!fitsShownGrid(model, id) || globalStore.get(stageShownAtom(model)) != null) {
         return;
     }
-    const s = currentGrid(model);
-    const next = addCell(s, id, targetIndex, zone);
-    // a board cell is never focused: the cell in focus before the drop keeps it
-    commit(model, isBoardCell(id) && s.focused != null ? { ...next, focused: s.focused } : next);
+    commit(model, addCell(currentGrid(model), id, targetIndex, zone));
 }
 
 // The x on a cell's bar: the agent keeps running, it just has no cell. An agent with no cell is left alone, so
@@ -267,8 +277,10 @@ export function endSplitOf(model: GridModel, id: string): void {
     commitHidden(grids, project, collapseToFocused(grids.grids[project]));
 }
 
+// False while a board stands on the stage: the grid on screen is the board alone, which takes no cell (the caller then
+// focuses the agent, which is a plain focus: it shows its own cell, or its board when it is that board's bubble).
 export function canOpenInSplit(model: GridModel, id: string): boolean {
-    if (!fitsShownGrid(model, id)) {
+    if (!fitsShownGrid(model, id) || globalStore.get(stageShownAtom(model)) != null) {
         return false;
     }
     const s = currentGrid(model);
@@ -310,32 +322,5 @@ export function settlePendingSplit(model: GridModel): void {
     if (!openInSplit(model, id, "bottom")) {
         globalStore.set(model.focusIdAtom, id);
         showTerminal();
-    }
-}
-
-// A board opened (boardsplitstore.ts's openBoard, once it is open and `beside` is in focus): its cell joins the grid on
-// screen right of `beside`'s cell (openBoardCellIn).
-export function openBoardCell(model: GridModel, board: BoardSplit, beside: string | undefined): void {
-    commit(model, openBoardCellIn(currentGrid(model), boardCellId(board), beside));
-}
-
-// A board closed: its cell leaves the grid and the others stay. Written even when the cell is already gone from the
-// grid on screen (a closed board is no longer eligible), so the stored grid sheds it as well.
-export function removeBoardCell(model: GridModel, board: BoardSplit): void {
-    commit(model, removeCell(currentGrid(model), boardCellId(board)));
-}
-
-// A board cell switched to another board: the new board takes the old one's square, in whichever project's grid holds
-// it.
-export function replaceBoardCell(model: GridModel, from: BoardSplit, to: BoardSplit): void {
-    const grids = currentGrids(model);
-    const fromId = boardCellId(from);
-    if (currentGrid(model).ids.includes(fromId)) {
-        commit(model, replaceBoardCellIn(currentGrid(model), fromId, boardCellId(to)));
-        return;
-    }
-    const project = Object.keys(grids.grids).find((p) => grids.grids[p].ids.includes(fromId));
-    if (project != null) {
-        commitHidden(grids, project, replaceBoardCellIn(grids.grids[project], fromId, boardCellId(to)));
     }
 }

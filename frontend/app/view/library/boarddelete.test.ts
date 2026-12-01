@@ -11,9 +11,10 @@ vi.mock("../agents/chatmodestore", () => ({ setChatMode: () => {} }));
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
-import { boardAloneAtom, centerModeAtom } from "../agents/agentcenter";
+import { centerModeAtom } from "../agents/agentcenter";
 import { EMPTY_PROJECT_GRIDS } from "../agents/agentgrid";
 import { projectGridsAtom } from "../agents/gridstore";
+import { boardBubblesAtom, boardStageAtom } from "../boards/boardbubblesstore";
 import { boardEntriesAtom, openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom, openBoard, type BoardOpenModel } from "../boards/boardsplitstore";
 import { deleteBoard } from "./boarddelete";
@@ -48,7 +49,8 @@ beforeEach(() => {
     globalStore.set(boardEntriesAtom, []);
     globalStore.set(hiddenBoardsAtom, {});
     globalStore.set(centerModeAtom, "terminal");
-    globalStore.set(boardAloneAtom, null);
+    globalStore.set(boardBubblesAtom, {});
+    globalStore.set(boardStageAtom, null);
     globalStore.set(libraryBoardSelAtom, null);
 });
 
@@ -57,12 +59,11 @@ afterEach(() => {
 });
 
 describe("deleteBoard", () => {
-    it("lets go of everything that showed the board: its cell, the centre showing it alone, Library's open board", async () => {
+    it("lets go of everything that showed the board: its open entry, the stage it stood on, Library's open board", async () => {
         const m = model();
-        openBoard(m, "a1", B1.project, B1.boardId);
         openBoard(m, "a1", B2.project, B2.boardId);
-        globalStore.set(boardAloneAtom, B1);
-        globalStore.set(centerModeAtom, "board");
+        openBoard(m, "a1", B1.project, B1.boardId);
+        expect(globalStore.get(boardStageAtom)).toEqual({ board: "arcterm/b1", holder: "a1" });
         globalStore.set(libraryBoardSelAtom, B1);
         globalStore.set(hiddenBoardsAtom, { "arcterm/b1": 5 });
         rpc.BoardDeleteCommand.mockResolvedValue(undefined);
@@ -70,20 +71,19 @@ describe("deleteBoard", () => {
         expect(await deleteBoard(m, B1)).toBe(true);
         expect(rpc.BoardDeleteCommand).toHaveBeenCalledWith(expect.anything(), { project: "arcterm", boardid: "b1" });
         expect([...globalStore.get(openBoardsAtom).keys()]).toEqual(["arcterm/b2"]);
-        expect(globalStore.get(boardAloneAtom)).toBeNull();
+        expect(globalStore.get(boardStageAtom)).toBeNull();
         expect(globalStore.get(centerModeAtom)).toBe("terminal");
         expect(globalStore.get(libraryBoardSelAtom)).toBeNull();
         expect(globalStore.get(hiddenBoardsAtom)).toEqual({});
     });
 
-    it("leaves another board shown alone as it is", async () => {
+    it("leaves another board on the stage as it is", async () => {
         const m = model();
-        globalStore.set(boardAloneAtom, B2);
-        globalStore.set(centerModeAtom, "board");
+        openBoard(m, "a1", B2.project, B2.boardId);
         rpc.BoardDeleteCommand.mockResolvedValue(undefined);
         await deleteBoard(m, B1);
-        expect(globalStore.get(boardAloneAtom)).toEqual(B2);
-        expect(globalStore.get(centerModeAtom)).toBe("board");
+        expect(globalStore.get(boardStageAtom)).toEqual({ board: "arcterm/b2", holder: "a1" });
+        expect([...globalStore.get(openBoardsAtom).keys()]).toEqual(["arcterm/b2"]);
     });
 
     it("on a refusal says why and keeps the board where it was", async () => {
@@ -94,6 +94,7 @@ describe("deleteBoard", () => {
         expect(await deleteBoard(m, B1)).toBe(false);
         expect(toasts).toHaveLength(1);
         expect([...globalStore.get(openBoardsAtom).keys()]).toEqual(["arcterm/b1"]);
+        expect(globalStore.get(boardStageAtom)).toEqual({ board: "arcterm/b1", holder: "a1" });
         expect(globalStore.get(libraryBoardSelAtom)).toEqual(B1);
     });
 });

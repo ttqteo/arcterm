@@ -1,11 +1,12 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// A board as a cell of its own in the Agent surface's grid, a peer of the agent and terminal cells (agentsurface.tsx
-// draws the cell's wrapper and bar; boardcell.ts holds the rules). It reads one chat, the board's tie, and its header
-// moves it to another. Above the canvas sits the strip (boardstrip.tsx: the drawings row and the Edit switch), under it
-// the status line (boardstatus.tsx), there only while the drawer works or the latest turn failed. Questions about the
-// board go through Chat (`@board`). It holds no xterm, so it mounts only while shown and goes when the cell does.
+// A board on the stage: it takes the whole terminal grid with the agents attached to it as bubbles in its corner
+// (agentsurface.tsx draws the cell; boardbubbles.ts holds the rules). It reads one chat, the board's tie, and its header
+// moves it to another by making that agent a bubble of the board (boardbubblesstore.ts). Above the canvas sits the strip
+// (boardstrip.tsx: the drawings row and the Edit switch), under it the status line (boardstatus.tsx), there only while the
+// drawer works or the latest turn failed. Questions about the board go through Chat (`@board`). It holds no xterm, so it
+// mounts only while shown and goes when the stage does.
 //
 // The canvas is mounted only while the Agent surface is on screen. The surface keeps its cells mounted when another
 // surface shows, and a canvas left running there would be a second copy of the board beside Library's, each saving over
@@ -17,14 +18,15 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import type { AgentsViewModel } from "../agents/agents";
 import { takeoverAgents } from "../library/libraryboardsmodel";
-import { moveBoardToChat, retryBoardTurn, stopBoardTurn } from "./boardactions";
+import { retryBoardTurn, stopBoardTurn } from "./boardactions";
+import { attachToBoard } from "./boardbubblesstore";
 import { BoardCanvas } from "./boardcanvas";
 import { boardCommands } from "./boardcommands";
 import { boardKey } from "./boardentries";
 import { BoardHeader, PartsStepper } from "./boardheader";
 import { BoardHistory } from "./boardhistory";
 import type { BoardPart } from "./boardparts";
-import { boardMaxAtom, closeBoard, setBoardMax, switchBoard, type BoardSplit } from "./boardsplitstore";
+import { closeBoard, switchBoard, type BoardSplit } from "./boardsplitstore";
 import { BoardStatus } from "./boardstatus";
 import { boardEditingAtom, boardsOfAgent, useBoardList, useBoardTalk } from "./boardstore";
 import { BoardStrip } from "./boardstrip";
@@ -34,41 +36,22 @@ function errorText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
-// the cell of one open board, keyed by the board: a part being read and an error belong to one board. `alone`: the
-// board over the whole centre (agentcenter.ts's board mode), laid out as an expanded cell, its Close back to the agent.
+// the cell of one open board, keyed by the board: a part being read and an error belong to one board. It always fills the
+// whole grid, so it has no Expand and, no longer being a cell of a split, no drag handle.
 export function BoardCell({
     model,
     board,
-    alone,
     onClose,
-    dragId,
 }: {
     model: AgentsViewModel;
     board: BoardSplit;
-    alone?: boolean;
     onClose?: () => void;
-    dragId?: string; // its cell id in the grid: the header is the cell's drag handle (boardheader.tsx)
 }) {
-    return (
-        <OpenCell key={boardKey(board)} model={model} split={board} alone={alone} onClose={onClose} dragId={dragId} />
-    );
+    return <OpenCell key={boardKey(board)} model={model} split={board} onClose={onClose} />;
 }
 
-function OpenCell({
-    model,
-    split,
-    alone = false,
-    onClose,
-    dragId,
-}: {
-    model: AgentsViewModel;
-    split: BoardSplit;
-    alone?: boolean;
-    onClose?: () => void;
-    dragId?: string;
-}) {
+function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: BoardSplit; onClose?: () => void }) {
     const { project, boardId } = split;
-    const key = boardKey(split);
     const onAgentSurface = useAtomValue(model.surfaceAtom) === "agent";
     const roster = useAtomValue(model.agentsAtom);
     const list = useBoardList(project);
@@ -100,8 +83,6 @@ function OpenCell({
     // its chat's boards, and the open one whatever its chat (the switcher always lists it)
     const ofChat = chatId !== "" ? boardsOfAgent(list, chatId) : [];
     const boards = board != null && !ofChat.some((b) => b.id === board.id) ? [board, ...ofChat] : ofChat;
-    // Expand: the cell fills the whole grid (agentsurface.tsx hides the others under it)
-    const expanded = useAtomValue(boardMaxAtom(key)) || alone;
     const closeCell = () => (onClose != null ? onClose() : closeBoard(model, split));
     // the board was deleted (the list is read and no longer has it): its cell goes
     const gone = list != null && board == null;
@@ -126,8 +107,7 @@ function OpenCell({
         <div
             data-board-cell={boardId}
             data-board-split={boardId}
-            data-board-expanded={expanded ? "true" : "false"}
-            data-board-max={expanded ? "true" : undefined}
+            data-board-expanded="true"
             // Excalidraw's tool keys and Escape are its own: the surface's bindings stand down inside (dispatcher.ts)
             data-owns-keys
             className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
@@ -135,18 +115,18 @@ function OpenCell({
             <BoardHeader
                 board={board}
                 boards={boards}
-                expanded={expanded}
+                expanded
                 onSwitch={(id) => switchBoard(model, split, id)}
-                onToggleExpanded={alone ? undefined : () => setBoardMax(split, !expanded)}
                 onClose={closeCell}
                 chat={{ id: chatId, title: chatTitle, alive }}
                 chats={chats}
-                onChat={(tabId) => void act(() => moveBoardToChat(target, tabId))}
+                // the picked agent becomes the board's bubble and so the chat it reads (D13 moves the tie): a tie moved
+                // behind the bubbles' back would be moved back by the reader sync on the next roster change
+                onChat={(tabId) => attachToBoard(split, tabId, roster)}
                 history={<BoardHistory boardId={boardId} talk={talk} />}
                 parts={parts}
                 part={part}
                 onPart={setPart}
-                dragId={dragId}
             />
             {/* the strip (the drawings row, the parts stepper and Edit) directly above the canvas, the status line under it */}
             <BoardStrip
