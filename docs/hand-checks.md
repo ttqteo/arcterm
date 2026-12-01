@@ -22,6 +22,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-01
+
+- [ ] (arcterm) **Ctrl+click a link in the message box opens it** (`chateditorurls.tsx`): type a URL in Chat's box and
+  in the New agent Task box; Ctrl+click (Cmd+click on a Mac) opens the browser, a plain click only places the caret, and
+  in a `!` bash command the URL stays in the shell colours. The `composer-links` scenario checks the paint and the
+  hover, not the click.
+
 ## 2026-11-30
 
 - [ ] (arcterm) **An agent that did not change keeps its row** (`rostershare.ts`; the tree and the Agent surface read

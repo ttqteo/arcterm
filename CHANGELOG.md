@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Links in the message box: a web address typed or pasted in Chat's box or the New agent Task box shows as a link, and
+  Ctrl+click (Cmd+click on a Mac) opens it in the browser; the text sent to the agent is unchanged.
 - Pause the judge: while a judge round runs, ⚖ ⏸ beside Send pauses the judge; once the round is paused it reads ▶
   Resume judge, and a message you send instead ends the round as it reaches the agent.
 - Fold the judge in Chat: the chevron on a round's ⚖ line folds the turns of that round into a card that names the
