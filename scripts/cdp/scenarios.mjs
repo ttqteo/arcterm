@@ -73614,7 +73614,7 @@ const toastsShown = (h) =>
             const border = panel ? getComputedStyle(panel).borderTopColor : null;
             return { level: want.level, border, ok: border != null && border === tones[want.level] };
         });
-        // the stack sits above the pet (z-62 over its z-60/61, notificationtoasts.tsx), so a toast is never covered by
+        // the stack sits above the pet (z-72 over its z-60/61, notificationtoasts.tsx), so a toast is never covered by
         // the avatar, whichever form shows. Hit-test it: at the centre of each toast panel and at points along its
         // edges and corners (the hologram is a circle, so a corner can sit past its rim and a centre clear of it), the
         // topmost element is inside that panel. The floating pet, not the Office's boss sprite (data-office-boss, also

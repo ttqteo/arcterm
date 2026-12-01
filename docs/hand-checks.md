@@ -24,6 +24,13 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **Copy on a board in Chat's board viewer** (`canvasthumb.ts` boardRect, `data-board-clip`): open a
+  pick card's or Canvas card's boards from Chat, show one board, press Copy above its right edge: it turns to "Copied"
+  and a paste gives the board. Same on the brainstorm band's board.
+- [ ] (arcterm) **A toast shows over an open dialog** (`notificationtoasts.tsx` z-[72]): with a dialog open (Chat's board
+  viewer), make an error toast: it draws above the scrim, a click on it leaves the dialog open, and with Jarvis's pet
+  peek open the toast now sits over the peek too.
+
 - [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
   "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when
