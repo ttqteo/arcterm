@@ -62,6 +62,8 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
         asleepOpen: globalStore.get(openAsleepAtom),
         focusId,
         waking: globalStore.get(wakingAtom),
+        // on the tree's minute clock, so a sleeper not gathered yet takes the digit the tree draws on it
+        now: Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000,
         // a pinned agent stands at its folder's top, so it takes its digit there
         pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
         splits: treeSplits(globalStore.get(projectGridsAtom), {
