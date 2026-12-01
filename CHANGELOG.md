@@ -102,6 +102,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On a machine whose window draws without a graphics card (an old or blocked driver, a virtual machine, a remote
+  session), Jarvis now starts as the Character instead of the hologram, which alone kept 2 to 3 CPU cores busy there
+  and made arcterm lag from the first agent. Settings → Jarvis → Form still offers the hologram.
 - arcterm no longer rebuilds a working agent’s change list every few seconds: an agent with a file that something
   else also edited had its whole list rebuilt each time it wrote a line, and a card now reads its count at most every
   30 seconds while its agent works.
