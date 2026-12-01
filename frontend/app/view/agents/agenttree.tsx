@@ -187,6 +187,7 @@ import {
     stopCouncil,
     useCouncils,
 } from "./councilstore";
+import { detachedReadingAtom, dismissDetached, useDetachedPoll } from "./detachedstore";
 import { DigitHint } from "./digithint";
 import { parseDocReview } from "./docreview";
 import { openReview } from "./docreviewstore";
@@ -320,6 +321,7 @@ import { PanelWeb, TreeSpider } from "./themedecorview";
 import { toolIcon, toolTerminalName, type ToolIconName } from "./toolsmodel";
 import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolsstore";
 import { runningBackgroundTasks } from "./transcriptprojection";
+import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { folderServers, rowServers } from "./treeservers";
 import { unreadLabel, unreadTotal } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
@@ -1240,20 +1242,26 @@ function BackgroundTaskRows({
     agentId,
     blockId,
     rows,
+    detached,
     depth,
 }: {
     model: AgentsViewModel;
     agentId: string;
     blockId: string | undefined; // the agent's terminal while it is live: whose Resource Manager group holds its tasks
     rows: BackgroundTaskRow[];
+    // what `wsh detach` started under this row (rowDetached): after the task rows, never folded, and shown while the
+    // agent sleeps. Not the agent's work, so the agent's own row reads as it did without them
+    detached: DetachedTreeRow<DetachedLaunch>[];
     depth: number; // the agent row's level plus one: they sit one level under it
 }) {
     // a peek the chat box opened is the box's to draw and to clear
     const peekAtom = useAtomValue(monitorPeekAtom);
     const peek = peekAtom?.origin === "tree" ? peekAtom : null;
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+    // the peek's id names a task row or a detached row (`detached:<pid>:<startms>`), which no task id can equal
     const peeked = peek?.agentId === agentId ? rows.find((r) => r.peekId === peek.taskId) : undefined;
-    const orphaned = peek?.agentId === agentId && peeked == null;
+    const peekedDetached = peek?.agentId === agentId ? detached.find((d) => d.key === peek.taskId) : undefined;
+    const orphaned = peek?.agentId === agentId && peeked == null && peekedDetached == null;
     useEffect(() => {
         if (orphaned) {
             globalStore.set(monitorPeekAtom, null);
@@ -1269,13 +1277,23 @@ function BackgroundTaskRows({
         [agentId]
     );
     // read the atom, not the render's copy: the press that opens another row has just closed this one's peek
-    const toggle = (r: BackgroundTaskRow) => {
-        if (r.peekId == null) {
-            return;
-        }
+    const toggleId = (peekId: string) => {
         const cur = globalStore.get(monitorPeekAtom);
-        const same = cur?.origin === "tree" && cur.agentId === agentId && cur.taskId === r.peekId;
-        globalStore.set(monitorPeekAtom, same ? null : { agentId, taskId: r.peekId, origin: "tree" });
+        const same = cur?.origin === "tree" && cur.agentId === agentId && cur.taskId === peekId;
+        globalStore.set(monitorPeekAtom, same ? null : { agentId, taskId: peekId, origin: "tree" });
+    };
+    const toggle = (r: BackgroundTaskRow) => {
+        if (r.peekId != null) {
+            toggleId(r.peekId);
+        }
+    };
+    // the row goes at once, so its peek goes with it
+    const dismiss = (d: DetachedTreeRow<DetachedLaunch>) => {
+        const cur = globalStore.get(monitorPeekAtom);
+        if (cur?.origin === "tree" && cur.agentId === agentId && cur.taskId === d.key) {
+            globalStore.set(monitorPeekAtom, null);
+        }
+        fireAndForget(() => dismissDetached(d.launch));
     };
     return (
         <>
@@ -1360,6 +1378,87 @@ function BackgroundTaskRows({
                     })}
                 </div>
             ) : null}
+            {detached.length > 0 ? (
+                <div data-testid="detached-rows" data-task-agent={agentId}>
+                    {detached.map((d) => {
+                        const open = peekedDetached?.key === d.key;
+                        return (
+                            <div
+                                key={d.key}
+                                ref={open ? setAnchor : undefined}
+                                data-testid="detached-row"
+                                data-detached-state={d.stopped ? "stopped" : "running"}
+                                data-detached-key={d.key}
+                                data-task-agent={agentId}
+                                title={d.launch.cmd}
+                                role="button"
+                                tabIndex={0}
+                                aria-haspopup="dialog"
+                                aria-expanded={open}
+                                onClick={() => toggleId(d.key)}
+                                onKeyDown={(e) => {
+                                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                                        e.preventDefault();
+                                        toggleId(d.key);
+                                    }
+                                }}
+                                className={cn(
+                                    "group/detached relative flex cursor-pointer items-center gap-[9px] rounded-[6px] py-[6px] pr-[11px] outline-none focus-visible:ring-1 focus-visible:ring-accent",
+                                    open ? "bg-accentbg" : "hover:bg-surface-hover"
+                                )}
+                                style={{ paddingLeft: levelPad(depth) }}
+                            >
+                                <Guides depth={depth} />
+                                <Slot>
+                                    <Terminal
+                                        size={12}
+                                        aria-label="Detached command"
+                                        className={cn("shrink-0", d.stopped ? "text-muted" : "text-accent")}
+                                    />
+                                </Slot>
+                                <div className="min-w-0 flex-1">
+                                    <div
+                                        data-testid="detached-row-label"
+                                        className="truncate text-[11.5px] font-medium text-secondary"
+                                    >
+                                        {d.label}
+                                    </div>
+                                    <div
+                                        data-testid="detached-row-sub"
+                                        className="mt-[3px] truncate text-[10.5px] text-muted"
+                                    >
+                                        {d.sub}
+                                    </div>
+                                    {d.lastLine != null ? (
+                                        <div
+                                            data-testid="detached-row-last"
+                                            title={d.lastLine}
+                                            className="mt-[3px] truncate text-[10.5px] text-muted"
+                                        >
+                                            {d.lastLine}
+                                        </div>
+                                    ) : null}
+                                </div>
+                                {d.stopped ? (
+                                    <button
+                                        type="button"
+                                        data-testid="detached-row-dismiss"
+                                        title="Dismiss"
+                                        aria-label="Dismiss"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            dismiss(d);
+                                        }}
+                                        className="-mr-[4px] flex h-[18px] w-[18px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted opacity-0 transition-opacity duration-100 hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover/detached:opacity-100"
+                                    >
+                                        <X size={12} aria-hidden />
+                                    </button>
+                                ) : null}
+                            </div>
+                        );
+                    })}
+                </div>
+            ) : null}
             {peeked != null && anchor != null ? (
                 <BackgroundTaskPeek
                     key={peeked.key}
@@ -1367,6 +1466,16 @@ function BackgroundTaskRows({
                     agentId={agentId}
                     task={peeked.task}
                     anchor={anchor}
+                />
+            ) : null}
+            {peekedDetached != null && anchor != null ? (
+                <BackgroundTaskPeek
+                    key={peekedDetached.key}
+                    model={model}
+                    agentId={agentId}
+                    task={detachedPeekTask(peekedDetached.launch)}
+                    anchor={anchor}
+                    detached={{ tail: peekedDetached.launch.tail }}
                 />
             ) : null}
         </>
@@ -1468,6 +1577,9 @@ function ParentRow({
     // its running ones as rows under it: only while its process lives, since a sleeping or terminal-less agent's
     // transcript still reads them as running
     const taskRows = backgroundTaskRows(bgTasks, agent.blockId != null && !agent.sleeping, now, machineServers);
+    // what it started with `wsh detach`, running or stopped, as rows after those: they outlive its turn and an arcterm
+    // restart, so they show while it sleeps, and they are not its work, so `shown` above does not read them
+    const detachedRows = rowDetached(useAtomValue(detachedReadingAtom).launches, agent.id, now);
     // from TASK_FOLD_AT of them on, they fold behind a chip on its meta line until the person opens them
     const tasksOpen = useAtomValue(treeFoldsAtom).tasksOpen?.get(agent.id);
     const tasksOpenNow = tasksShown(taskRows.length, tasksOpen);
@@ -1948,6 +2060,7 @@ function ParentRow({
                 agentId={agent.id}
                 blockId={agent.sleeping != null ? undefined : agent.blockId}
                 rows={tasksOpenNow ? taskRows : []}
+                detached={detachedRows}
                 depth={depth + 1}
             />
         </>
@@ -2934,117 +3047,154 @@ function TerminalRow({
     // a removed terminal always names the folder it was in, even where no project root says which part is the worktree
     const chip = place ?? (removed ? folderName(terminal.cwd) : undefined);
     return (
-        <div
-            data-agent-terminal-row={terminal.id}
-            data-tree-terminal-row={terminal.id}
-            data-terminal-state={state}
-            onClick={() => selectAgentRow(model, terminal.id)}
-            onContextMenu={(e) => showTerminalMenu(model, terminal, e, name)}
-            {...dragSource(terminal, true)}
-            className={cn(
-                "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
-                selected ? "bg-surface-selected" : "hover:bg-surface-hover"
-            )}
-        >
-            {/* with a second line the glyph sits on the name's line, not centred on both */}
-            <span className={cn("flex flex-none", line != null && "mt-[3px] self-start")}>
-                <DigitHint digit={digit}>
-                    <Slot>
-                        <ToolGlyph name={icon} className="text-muted" />
-                    </Slot>
-                </DigitHint>
-            </span>
-            <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-center gap-[9px]">
-                    {renaming ? (
-                        <RenameBox tabId={terminal.id} shown={name} />
-                    ) : (
-                        <span
-                            title={name}
-                            className={cn(
-                                "truncate text-[13px]",
-                                // the name takes the row unless a branch chip shares it
-                                chip == null ? "min-w-0 flex-1" : "min-w-0 shrink-0 max-w-[60%]",
-                                selected ? "text-primary" : "text-secondary"
-                            )}
-                        >
-                            {name}
-                        </span>
-                    )}
-                    {chip != null ? (
-                        <span
-                            data-terminal-branch
-                            title={removed ? `${chip} was removed` : `Runs in ${chip}`}
-                            className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden text-[11px] text-muted"
-                        >
-                            <GitBranch size={10} aria-hidden className="flex-none" />
-                            <span className={cn("truncate", removed && "line-through")}>{chip}</span>
-                        </span>
-                    ) : null}
-                    {state === "installing" || state === "failed" ? <InstallState state={state} /> : null}
-                    {removed ? (
-                        <span className="flex-none whitespace-nowrap text-[11px] text-muted">removed</span>
-                    ) : null}
-                    {/* a command still running (a dev server, a build) pulses like a working agent; at its prompt, no dot.
-                        With a status line the process tree says it, in the line's own dot */}
-                    {terminal.running && state == null && line == null ? (
-                        <span title="Running a command" aria-label="running a command" className="flex flex-none">
-                            <StatusDot state="working" pulse className="!h-[6px] !w-[6px]" />
-                        </span>
-                    ) : null}
-                    <ServerMark servers={servers} ports />
-                    {shows != null ? (
-                        <span data-terminal-place={shows} className="flex-none text-[11px] text-ink-faint">
-                            {shows}
-                        </span>
-                    ) : null}
-                </div>
-                {line != null ? (
-                    <div
-                        data-terminal-status={line.kind}
-                        className="mt-[2px] flex min-w-0 items-center gap-[6px] text-[11px]"
-                    >
-                        <span
-                            aria-hidden
-                            className={cn(
-                                "h-[6px] w-[6px] flex-none rounded-full",
-                                line.kind === "running" ? "bg-working" : "border border-muted"
-                            )}
-                        />
-                        {line.kind === "running" ? (
-                            <>
-                                <span
-                                    data-terminal-command
-                                    title={line.command}
-                                    className="min-w-0 truncate font-mono text-ink-mid"
-                                >
-                                    {line.command}
-                                </span>
-                                {line.age !== "" ? (
-                                    <span data-terminal-age className="flex-none tabular-nums text-muted">
-                                        {line.age}
-                                    </span>
-                                ) : null}
-                            </>
+        <>
+            <div
+                data-agent-terminal-row={terminal.id}
+                data-tree-terminal-row={terminal.id}
+                data-terminal-state={state}
+                onClick={() => selectAgentRow(model, terminal.id)}
+                onContextMenu={(e) => showTerminalMenu(model, terminal, e, name)}
+                {...dragSource(terminal, true)}
+                className={cn(
+                    "relative flex cursor-pointer items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
+                    selected ? "bg-surface-selected" : "hover:bg-surface-hover"
+                )}
+            >
+                {/* with a second line the glyph sits on the name's line, not centred on both */}
+                <span className={cn("flex flex-none", line != null && "mt-[3px] self-start")}>
+                    <DigitHint digit={digit}>
+                        <Slot>
+                            <ToolGlyph name={icon} className="text-muted" />
+                        </Slot>
+                    </DigitHint>
+                </span>
+                <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-[9px]">
+                        {renaming ? (
+                            <RenameBox tabId={terminal.id} shown={name} />
                         ) : (
-                            <span data-terminal-command className="text-muted">
-                                {line.text}
+                            <span
+                                title={name}
+                                className={cn(
+                                    "truncate text-[13px]",
+                                    // the name takes the row unless a branch chip shares it
+                                    chip == null ? "min-w-0 flex-1" : "min-w-0 shrink-0 max-w-[60%]",
+                                    selected ? "text-primary" : "text-secondary"
+                                )}
+                            >
+                                {name}
                             </span>
                         )}
-                        {line.ports.length > 0 ? (
+                        {chip != null ? (
                             <span
-                                data-terminal-ports
-                                title={`Listening on ${line.ports.map((p) => `:${p}`).join(", ")}`}
-                                className="ml-auto flex-none rounded-[5px] bg-accentbg px-[6px] py-[1px] text-[10.5px] font-semibold tabular-nums text-accent-soft"
+                                data-terminal-branch
+                                title={removed ? `${chip} was removed` : `Runs in ${chip}`}
+                                className="flex min-w-0 flex-1 items-center gap-[3px] overflow-hidden text-[11px] text-muted"
                             >
-                                :{line.ports[0]}
-                                {line.ports.length > 1 ? ` +${line.ports.length - 1}` : ""}
+                                <GitBranch size={10} aria-hidden className="flex-none" />
+                                <span className={cn("truncate", removed && "line-through")}>{chip}</span>
+                            </span>
+                        ) : null}
+                        {state === "installing" || state === "failed" ? <InstallState state={state} /> : null}
+                        {removed ? (
+                            <span className="flex-none whitespace-nowrap text-[11px] text-muted">removed</span>
+                        ) : null}
+                        {/* a command still running (a dev server, a build) pulses like a working agent; at its prompt, no dot.
+                        With a status line the process tree says it, in the line's own dot */}
+                        {terminal.running && state == null && line == null ? (
+                            <span title="Running a command" aria-label="running a command" className="flex flex-none">
+                                <StatusDot state="working" pulse className="!h-[6px] !w-[6px]" />
+                            </span>
+                        ) : null}
+                        <ServerMark servers={servers} ports />
+                        {shows != null ? (
+                            <span data-terminal-place={shows} className="flex-none text-[11px] text-ink-faint">
+                                {shows}
                             </span>
                         ) : null}
                     </div>
-                ) : null}
+                    {line != null ? (
+                        <div
+                            data-terminal-status={line.kind}
+                            className="mt-[2px] flex min-w-0 items-center gap-[6px] text-[11px]"
+                        >
+                            <span
+                                aria-hidden
+                                className={cn(
+                                    "h-[6px] w-[6px] flex-none rounded-full",
+                                    line.kind === "running" ? "bg-working" : "border border-muted"
+                                )}
+                            />
+                            {line.kind === "running" ? (
+                                <>
+                                    <span
+                                        data-terminal-command
+                                        title={line.command}
+                                        className="min-w-0 truncate font-mono text-ink-mid"
+                                    >
+                                        {line.command}
+                                    </span>
+                                    {line.age !== "" ? (
+                                        <span data-terminal-age className="flex-none tabular-nums text-muted">
+                                            {line.age}
+                                        </span>
+                                    ) : null}
+                                </>
+                            ) : (
+                                <span data-terminal-command className="text-muted">
+                                    {line.text}
+                                </span>
+                            )}
+                            {line.ports.length > 0 ? (
+                                <span
+                                    data-terminal-ports
+                                    title={`Listening on ${line.ports.map((p) => `:${p}`).join(", ")}`}
+                                    className="ml-auto flex-none rounded-[5px] bg-accentbg px-[6px] py-[1px] text-[10.5px] font-semibold tabular-nums text-accent-soft"
+                                >
+                                    :{line.ports[0]}
+                                    {line.ports.length > 1 ? ` +${line.ports.length - 1}` : ""}
+                                </span>
+                            ) : null}
+                        </div>
+                    ) : null}
+                </div>
             </div>
-        </div>
+            <TerminalDetached model={model} terminal={terminal} />
+        </>
+    );
+}
+
+// The commands a plain terminal started with `wsh detach`, as an agent's detached rows: the same band under its row,
+// with no task rows. Apart from TerminalRow so that the one-second clock (model.nowAtom) re-renders only a terminal
+// that has rows: no other terminal row subscribes to it. With none, nothing draws, and a peek one of them held open
+// goes with the band (BackgroundTaskRows clears its own peek as it unmounts).
+const NO_TASK_ROWS: BackgroundTaskRow[] = [];
+
+function TerminalDetached({ model, terminal }: { model: AgentsViewModel; terminal: AgentVM }) {
+    const launches = useAtomValue(detachedReadingAtom).launches;
+    const mine = useMemo(() => launches?.filter((l) => l.owner?.tabid === terminal.id) ?? [], [launches, terminal.id]);
+    return mine.length > 0 ? <TerminalDetachedRows model={model} terminal={terminal} launches={mine} /> : null;
+}
+
+function TerminalDetachedRows({
+    model,
+    terminal,
+    launches,
+}: {
+    model: AgentsViewModel;
+    terminal: AgentVM;
+    launches: DetachedLaunch[];
+}) {
+    const now = useAtomValue(model.nowAtom);
+    return (
+        <BackgroundTaskRows
+            model={model}
+            agentId={terminal.id}
+            blockId={terminal.blockId}
+            rows={NO_TASK_ROWS}
+            detached={rowDetached(launches, terminal.id, now)}
+            depth={1}
+        />
     );
 }
 
@@ -4023,6 +4173,8 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
 // returning within the ~400ms tween shows the whole list shrinking back into place.
 export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewModel }) {
     useAgentRamPoll();
+    // what `wsh detach` started, read once here for every row's detached band (detachedstore.ts)
+    useDetachedPoll();
     // the roster as far as it lays the tree out: an event that changes only what a row draws of its agent (ROW_ONLY in
     // rostershare.ts) leaves this as it was, and that row reads it for itself (useLiveAgent)
     const agents = useAtomValue(useMemo(() => selectAtom(model.agentsAtom, (list) => list, sameRosterShape), [model]));
