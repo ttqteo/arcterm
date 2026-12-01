@@ -37,8 +37,9 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 - [ ] (arcterm) **The bubble's chat window opens and folds with no size animation** (`agentsurface.tsx` cell looks,
   `chatbubbleview.tsx`). Typecheck, unit tests and `task verify:ui -- boards-chat` steps 7c-7d, which see the end
   states only. On a board split, press Focus board, then click the bubble: the agent's chat appears as a 400-wide window
-  over the board, left of the bubble, at its final size at once (nothing grows or slides from the agent's old column,
-  and the cell never flashes at its place in the grid); click the bubble or Fold: it is gone at once and the bubble
+  over the board, left of the bubble, with only the short fade-and-scale out of the bubble's corner (its layout size is
+  final from the first frame: nothing slides from the agent's old column, and the cell never flashes at its place in
+  the grid); click the bubble or Fold: it is gone at once and the bubble
   stays. The terminal under it does not redraw or replay when the window opens and folds (watch it with the agent
   working in Terminal). Dock puts the split back with no jump of the chat's text.
 - [ ] (arcterm) **A crashed agent stays asleep instead of losing its tab** (`pkg/blockcontroller/agentcrash.go`,
