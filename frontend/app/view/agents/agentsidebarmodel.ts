@@ -502,7 +502,8 @@ export const ASLEEP_GATHER_MS = 15 * 60_000;
 
 /** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
  *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
- *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, or that is waking
+ *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, that a crash put to
+ *  sleep (`sleeping.crashed`: the work it was doing stopped), or that is waking
  *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
  *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
  *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 15 minutes after it fell asleep,
@@ -519,7 +520,14 @@ export function sleeperIds(
             return;
         }
         const s = r.agent.sleeping;
-        if (s == null || s.asking === true || s.wakeFailed || waking.has(r.agent.id) || pinned.has(r.agent.id)) {
+        if (
+            s == null ||
+            s.asking === true ||
+            s.wakeFailed ||
+            s.crashed != null ||
+            waking.has(r.agent.id) ||
+            pinned.has(r.agent.id)
+        ) {
             return;
         }
         if (now != null && now - s.since < ASLEEP_GATHER_MS) {

@@ -81,6 +81,16 @@ describe("sleepingOf", () => {
         }
     });
 
+    it("carries the exit code of the crash that put it to sleep (agent:crashed), only as a number", () => {
+        expect(sleepingOf({ "agent:sleeping": SINCE, "agent:crashed": 3221226505 })).toEqual({
+            since: SINCE,
+            freedBytes: 0,
+            crashed: 3221226505,
+        });
+        expect(sleepingOf({ "agent:sleeping": SINCE, "agent:crashed": "1" })).toEqual({ since: SINCE, freedBytes: 0 });
+        expect(sleepingOf({ "agent:crashed": 1 })).toBeUndefined();
+    });
+
     it("is undefined for an awake block whatever its asking mark: a stale mark is not a sleep", () => {
         expect(sleepingOf({ "agent:sleepasking": true })).toBeUndefined();
         expect(sleepingOf({ "agent:sleeping": 0, "agent:sleepasking": true })).toBeUndefined();
@@ -312,6 +322,17 @@ describe("sleepingLine", () => {
         const since = new Date(2026, 10, 3, 9, 5).getTime();
         const now = new Date(2026, 10, 12, 9, 0).getTime();
         expect(sleepingLine("Asleep", { since, freedBytes: 0 }, now)).toMatch(/^Asleep since .*3.* 09:05$/);
+    });
+
+    it("says a crash put it to sleep, with its exit code, a Windows status code in hex", () => {
+        const since = new Date(2026, 11, 1, 14, 19).getTime();
+        const now = new Date(2026, 11, 1, 15, 0).getTime();
+        expect(sleepingLine("Sleeping", { since, freedBytes: 0, crashed: 3221226505 }, now)).toBe(
+            "Crashed at 14:19 (exit 0xC0000409) · Wake resumes it"
+        );
+        expect(sleepingLine("Asleep", { since, freedBytes: 0, crashed: 1 }, now)).toBe(
+            "Crashed at 14:19 (exit 1) · Wake resumes it"
+        );
     });
 });
 

@@ -399,6 +399,9 @@ func sleepAgent(ctx context.Context, row *agentRow, force bool) (*wshrpc.Command
 		waveobj.MetaKey_AgentSleepFreed: int64(freed),
 		// deleted unless this agent waits on the person: a stale mark never rides into an idle sleep
 		waveobj.MetaKey_AgentSleepAsking: nil,
+		// this sleep is no crash's
+		blockcontroller.MetaKey_AgentCrashed:       nil,
+		blockcontroller.MetaKey_AgentCrashedInTurn: nil,
 	}
 	asking := awaitsPerson(row)
 	blockORef := waveobj.MakeORef(waveobj.OType_Block, row.blockId).String()
@@ -574,10 +577,12 @@ func wakeMarkedAwake(ctx context.Context, row *agentRow, message string) error {
 	// first, as runWake retires it before its restart, so no answer slips in between the marks going and the ask going.
 	retireKeptAsk(waveobj.MakeORef(waveobj.OType_Block, row.blockId).String())
 	err = updateBlockMeta(ctx, row.blockId, waveobj.MetaMapType{
-		waveobj.MetaKey_AgentSleeping:    nil,
-		waveobj.MetaKey_AgentSleepFreed:  nil,
-		waveobj.MetaKey_AgentSleepAsking: nil,
-		waveobj.MetaKey_AgentWakeFailed:  nil,
+		waveobj.MetaKey_AgentSleeping:              nil,
+		waveobj.MetaKey_AgentSleepFreed:            nil,
+		waveobj.MetaKey_AgentSleepAsking:           nil,
+		waveobj.MetaKey_AgentWakeFailed:            nil,
+		blockcontroller.MetaKey_AgentCrashed:       nil,
+		blockcontroller.MetaKey_AgentCrashedInTurn: nil,
 	})
 	if err != nil {
 		return err
@@ -606,6 +611,11 @@ func runWake(ctx context.Context, row *agentRow, message string, fresh bool) err
 	// a sleep that found the agent waiting on the person marked its block: its wake sends the sleep nudge, unless Start
 	// fresh opens a conversation with nothing to carry on from
 	slept := meta.GetBool(waveobj.MetaKey_AgentSleepAsking, false) && !fresh
+	// a crash that cut a turn short (blockcontroller sleepCrashed): the agent is told to carry on, unless Start fresh
+	crashNudge := ""
+	if meta.GetBool(blockcontroller.MetaKey_AgentCrashedInTurn, false) && !fresh {
+		crashNudge = blockcontroller.CrashNudge(int(meta.GetFloat(blockcontroller.MetaKey_AgentCrashed, 0)))
+	}
 	blockORef := waveobj.MakeORef(waveobj.OType_Block, row.blockId).String()
 	update := waveobj.MetaMapType{waveobj.MetaKey_AgentWakeFailed: nil}
 	if fresh {
@@ -626,9 +636,11 @@ func runWake(ctx context.Context, row *agentRow, message string, fresh bool) err
 	// awake clears the marks of an agent that is running even though it has not reported in
 	awake := func() {
 		err := settle(waveobj.MetaMapType{
-			waveobj.MetaKey_AgentSleeping:    nil,
-			waveobj.MetaKey_AgentSleepFreed:  nil,
-			waveobj.MetaKey_AgentSleepAsking: nil,
+			waveobj.MetaKey_AgentSleeping:              nil,
+			waveobj.MetaKey_AgentSleepFreed:            nil,
+			waveobj.MetaKey_AgentSleepAsking:           nil,
+			blockcontroller.MetaKey_AgentCrashed:       nil,
+			blockcontroller.MetaKey_AgentCrashedInTurn: nil,
 		})
 		if err != nil {
 			log.Printf("agent wake: clearing the sleep marks of block %s: %v\n", row.blockId, err)
@@ -677,7 +689,12 @@ func runWake(ctx context.Context, row *agentRow, message string, fresh bool) err
 	}
 	awake()
 	// built only now, so a wake that never saw the agent report in leaves the answers it would have carried held
-	if text := wakeText(row.blockId, slept, message); text != "" {
+	text := wakeText(row.blockId, slept, message)
+	if crashNudge != "" {
+		// one delivery, as wakeText makes one: two back to back race the TUI's queued input
+		text = strings.TrimSuffix(crashNudge+"\n\n"+text, "\n\n")
+	}
+	if text != "" {
 		deliverAgentMessage(row.blockId, text)
 	}
 	return nil

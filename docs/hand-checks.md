@@ -24,6 +24,17 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **A crashed agent stays asleep instead of losing its tab** (`pkg/blockcontroller/agentcrash.go`,
+  `checkCloseOnExit`; wake nudge in `wshserver_agentsleep.go` runWake). Unit tests only. In the dev app, start a Claude
+  agent, give it a long task, and kill its `claude.exe` from Task Manager mid-turn: within ~2 s its row reads
+  "Crashed at HH:MM (exit 1) · Wake resumes it", stays out of "N asleep", and waveapp.log has `agent crash: block …
+  kept asleep`. Wake: it resumes the same conversation and its first turn is the "Your process crashed…" nudge. Kill one
+  idle: Wake sends no nudge. `/exit` in an agent still closes its tab.
+- [ ] (arcterm) **A Claude account switch no longer fails a run mid-plan** (`shellcontroller.go`, `stopRequested`).
+  Unit tests cover the pieces, not the path. Start an orchestrator run, and while its lead is still planning switch the
+  Claude account and restart the lead from the dialog: `wsh runs show <run>` stays executing, with no "lead exited
+  before submitting a plan".
+
 - [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
   "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when
