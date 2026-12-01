@@ -19,7 +19,7 @@ import type { FileRef } from "./agentrailtabs";
 import type { AgentsViewModel, SurfaceKey } from "./agents";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { liveEntriesByIdAtom } from "./livetranscriptatoms";
-import { knownPathTail, matchKnownPath, matchListedPath, resolvePath, transcriptCwds } from "./pathlinks";
+import { knownPathMatches, knownPathTail, matchListedPath, resolvePath, transcriptCwds } from "./pathlinks";
 import { railStateAtom } from "./railstore";
 import { projectorFor } from "./transcriptregistry";
 
@@ -161,6 +161,21 @@ function transcriptSnapshot(agent: AgentVM, cwd: string | null): Promise<Snapsho
     return snap;
 }
 
+// a file several touched paths may name, checked on disk past this many
+const TOUCHED_TRIED = 8;
+
+// the one of several files that is on this disk: a session moved between machines names a file by the other
+// machine's path too, and a file it touched may since have been moved away
+async function oneOnDisk(found: string[]): Promise<string | null> {
+    if (found.length <= 1) {
+        return found[0] ?? null;
+    }
+    const tried = found.slice(0, TOUCHED_TRIED);
+    const present = await Promise.all(tried.map(fileExists));
+    const there = tried.filter((_, i) => present[i]);
+    return there.length === 1 ? there[0] : null;
+}
+
 // the one file an agent touched that a relative path it named is the tail of: from its live entries when they have it,
 // else from its transcript
 async function touchedMatch(agent: AgentVM, cwd: string | null, path: string): Promise<string | null> {
@@ -168,11 +183,11 @@ async function touchedMatch(agent: AgentVM, cwd: string | null, path: string): P
         return null;
     }
     const live = liveTouched(agent.id, cwd);
-    const hit = matchKnownPath(path, live);
+    const hit = await oneOnDisk(knownPathMatches(path, live));
     if (hit != null) {
         return hit;
     }
-    return matchKnownPath(path, [...live, ...(await transcriptSnapshot(agent, cwd)).paths]);
+    return oneOnDisk(knownPathMatches(path, [...live, ...(await transcriptSnapshot(agent, cwd)).paths]));
 }
 
 // for a terminal block's path link: the file the block's agent touched that the path names from another folder than
