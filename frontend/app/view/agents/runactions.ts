@@ -67,6 +67,9 @@ export interface CreateRunOpts {
     // the To review chunks the run works (effort, chunk); wavesrv flips them to pending and attaches the run once it
     // has started. Empty or unset sends none.
     chunks?: RunEffortRef[];
+    // the brainstorm waiting for this run (a brainstorm's Approve): wavesrv tells its agent the run's id once the run
+    // exists and checks that the agent recorded it
+    brainstorm?: RunQueueBrainstorm;
 }
 
 export function createRunPayload(
@@ -98,6 +101,7 @@ export function createRunPayload(
         ...(opts?.specPath ? { specpath: opts.specPath } : {}),
         // likewise for every mode: a quick run works ticked chunks as an orchestrator run does
         ...(opts?.chunks != null && opts.chunks.length > 0 ? { chunks: opts.chunks } : {}),
+        ...(opts?.brainstorm != null ? { brainstorm: opts.brainstorm } : {}),
         mode: opts?.mode,
         deferstart: opts?.deferStart,
     };

@@ -86,23 +86,14 @@ const ASKING: BrainstormFile = {
 };
 
 // calls holds every call in order, so a stop can be seen to come before the prompt; entries is the loaded transcript
-function fakeIO(fail = false, stopFails = false, armFails = false, entries: AgentEntry[] | null = null) {
+function fakeIO(fail = false, stopFails = false, entries: AgentEntry[] | null = null) {
     const sent: [string, string][] = [];
-    const armed: [string, string, string][] = [];
     const woken: [string, string][] = [];
     const calls: string[] = [];
     return {
         sent,
         woken,
         calls,
-        armed,
-        sleepAfterRun: async (tabId: string, runId: string, path: string) => {
-            if (armFails) {
-                throw new Error("tab is not a live agent session");
-            }
-            calls.push(`arm ${tabId}`);
-            armed.push([tabId, runId, path]);
-        },
         wake: async (tabId: string, text: string) => {
             if (fail) {
                 throw new Error("the session file is gone");
@@ -317,7 +308,7 @@ describe("recording an answer for Chat", () => {
     it("records the question, the exact line sent and how many same-text messages were there", async () => {
         asking();
         const store = mockLocalStorage();
-        const io = fakeIO(false, false, false, [user("hello"), user("Page directly"), user("later")]);
+        const io = fakeIO(false, false, [user("hello"), user("Page directly"), user("later")]);
         await sendBrainstorm(AGENT, { kind: "answer", text: "Page directly" }, io, 1000);
         expect(io.sent).toEqual([["blk-1", "Page directly"]]);
         expect(brainstormAnswers(AGENT.id)).toEqual([
@@ -335,7 +326,7 @@ describe("recording an answer for Chat", () => {
 
     it("counts none already there when no transcript is loaded", async () => {
         asking();
-        const io = fakeIO(false, false, false, null);
+        const io = fakeIO(false, false, null);
         await sendBrainstorm(AGENT, { kind: "answer", text: "Page directly" }, io, 1000);
         expect(brainstormAnswers(AGENT.id)[0].seen).toBe(0);
     });
@@ -379,7 +370,7 @@ describe("recording an answer for Chat", () => {
         { kind: "builder-decide" },
     ] as BrainstormAction[])("records a $kind line as an action, with no question's number", async (action) => {
         asking();
-        await sendBrainstorm(AGENT, action, fakeIO(false, false, false, [user("hello")]), 1000);
+        await sendBrainstorm(AGENT, action, fakeIO(false, false, [user("hello")]), 1000);
         expect(brainstormAnswers(AGENT.id)).toEqual([
             { topic: "lag", n: 0, part: "", text: brainstormLine(action), sentAt: 1000, seen: 0, kind: "action" },
         ]);
@@ -477,7 +468,7 @@ describe("recording an answer for Chat", () => {
 
     it("counts the same-text messages already there for an action line too", async () => {
         asking();
-        const io = fakeIO(false, false, false, [user("brainstorm: guess"), user("hello"), user("brainstorm: guess")]);
+        const io = fakeIO(false, false, [user("brainstorm: guess"), user("hello"), user("brainstorm: guess")]);
         await sendBrainstorm(AGENT, { kind: "guess" }, io, 1000);
         expect(brainstormAnswers(AGENT.id)[0]).toMatchObject({ kind: "action", seen: 2 });
     });
@@ -544,7 +535,6 @@ describe("approveAndOpenRun", () => {
             },
             wake: async () => {},
             stopJudge: async () => {},
-            sleepAfterRun: async () => {},
         };
         await approveAndOpenRun(model, AGENT, STATE, io);
         expect(seen).toEqual([["blk-1", "brainstorm: approved", null, null]]);
@@ -592,30 +582,16 @@ describe("openRunLauncher", () => {
         expect(globalStore.get(model.launcherAtom)).toBeNull();
     });
 
-    it("tells the agent the id of the run the launcher starts", async () => {
+    // run 08b690b9: the line this sent over the mod's stream never reached the agent, nothing said so, and the card
+    // waited on the builder check after the run had landed. wavesrv sends it now, from CreateRun's brainstorm
+    it("leaves the run's id to wavesrv: the launcher's start sends the agent nothing", async () => {
         const io = fakeIO();
         openRunLauncher(fakeModel(), AGENT, STATE, io);
-        globalStore.get(launcherPrefillAtom)!.handback!.started("run-42");
+        const prefill = globalStore.get(launcherPrefillAtom)!;
+        expect(prefill.brainstorm).toEqual({ tab: AGENT.id, path: STATE.path });
+        prefill.handback!.started("run-42");
         await flush();
-        expect(io.sent).toEqual([["blk-1", "brainstorm: run run-42"]]);
-    });
-
-    it("arms the agent's sleep once, before the run's id is sent", async () => {
-        const io = fakeIO();
-        openRunLauncher(fakeModel(), AGENT, STATE, io);
-        globalStore.get(launcherPrefillAtom)!.handback!.started("run-42");
-        await flush();
-        expect(io.armed).toEqual([["a1", "run-42", STATE.path]]);
-        expect(io.calls).toEqual(["arm a1", "prompt blk-1"]);
-    });
-
-    it("still sends the run's id when the arm fails", async () => {
-        const io = fakeIO(false, false, true);
-        openRunLauncher(fakeModel(), AGENT, STATE, io);
-        globalStore.get(launcherPrefillAtom)!.handback!.started("run-42");
-        await flush();
-        expect(io.armed).toEqual([]);
-        expect(io.sent).toEqual([["blk-1", "brainstorm: run run-42"]]);
+        expect(io.calls).toEqual([]);
     });
 
     // the duplicate run: CreateRun took ~20s, the approved line settled when the agent's turn ended, and Approve lit
@@ -680,13 +656,12 @@ describe("openRunLauncher", () => {
             expect(getBrainstorm(AGENT.id)!.starting).toEqual({ runId: null, entryId: "q-3f2a" });
         });
 
-        it("arms no sleep and records no run: the agent records nothing, and wavesrv sends the run line", async () => {
+        it("records no run: the agent records nothing, and wavesrv sends the run line", async () => {
             updateBrainstorm(AGENT.id, (s) => ({ ...s, file: FILE }));
             const io = fakeIO();
             openRunLauncher(fakeModel(), AGENT, getBrainstorm(AGENT.id)!, io);
             globalStore.get(launcherPrefillAtom)!.handback!.queued!("q-3f2a");
             await flush();
-            expect(io.armed).toEqual([]);
             expect(shownBrainstormFile(getBrainstorm(AGENT.id))?.run).toBeNull();
         });
 

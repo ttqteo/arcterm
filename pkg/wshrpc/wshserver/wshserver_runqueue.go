@@ -40,8 +40,8 @@ const (
 	// here, not with the other kinds in pkg/waveobj, because only this file writes it; the timeline shows an unknown
 	// kind by its name.
 	runEventKindQueuedStart = "queued-start"
-	// runEventKindBrainstormNoticeFailed is the run event on a run whose brainstorm could not be told its id (detail
-	// "tab" and "error"); the notice is not retried, so the timeline is where it shows.
+	// runEventKindBrainstormNoticeFailed is the run event on a run whose brainstorm could not be told its id, or never
+	// recorded it after one resend (detail "tab" and "error"); the timeline is where it shows.
 	runEventKindBrainstormNoticeFailed = "brainstorm-notice-failed"
 
 	// brainstormNoticeTimeout bounds the notice: waking a sleeping agent waits for its session.
@@ -353,11 +353,12 @@ func startQueuedEntry(ctx context.Context, e wshrpc.RunQueueEntry) error {
 }
 
 // tellBrainstormItsRun tells the agent that queued a run (spec 2026-11-16-run-start-choice-design.md) which run its
-// entry became, or the agent a direct `wsh runs start --brainstorm` was for which run it made: it arms the agent's sleep after that run, then sends `brainstorm: run <id>` through the path
-// AgentsAssignCommand takes, so the agent writes the id into its brainstorm.json and the cockpit follows the run. It
-// runs off the queue loop (waking a sleeping agent waits for its session) and is never retried: a failure is logged and
-// recorded as a run event on the new run, where the timeline shows it. A failed arm only costs the sleep, so the notice
-// still goes out.
+// entry became, or the agent whose Approve or `wsh runs start --brainstorm` made a run which run that is: it arms the
+// agent's sleep after that run, then sends `brainstorm: run <id>` through the path AgentsAssignCommand takes, so the
+// agent writes the id into its brainstorm.json and the cockpit follows the run. It runs off the queue loop (waking a
+// sleeping agent waits for its session). A delivery that fails is logged and recorded as a run event on the new run,
+// where the timeline shows it; one that goes out is checked against the file (confirmBrainstormRun), since a line
+// handed to a mod's stream can be lost without a word. A failed arm only costs the sleep, so the notice still goes out.
 func tellBrainstormItsRun(channelId, runId string, b wshrpc.RunQueueBrainstorm) {
 	var err error
 	defer func() {
@@ -376,18 +377,23 @@ func tellBrainstormItsRun(channelId, runId string, b wshrpc.RunQueueBrainstorm) 
 	if aerr := armBrainstormSleep(ctx, wshrpc.CommandAgentsSleepAfterRunData{Tab: b.Tab, RunId: runId, Path: b.Path}); aerr != nil {
 		log.Printf("runqueue: arming brainstorm tab %s's sleep after run %s: %v", b.Tab, runId, aerr)
 	}
-	facts, ferr := loadAgentRosterFacts(ctx)
-	if ferr != nil {
-		err = ferr
-		return
+	if err = sendBrainstormRunLine(ctx, b, runId); err == nil {
+		confirmBrainstormRunFn(channelId, runId, b)
+	}
+}
+
+// sendBrainstormRunLine delivers `brainstorm: run <id>` to the brainstorm's agent, waking it when it sleeps.
+func sendBrainstormRunLine(ctx context.Context, b wshrpc.RunQueueBrainstorm, runId string) error {
+	facts, err := loadAgentRosterFacts(ctx)
+	if err != nil {
+		return err
 	}
 	rows := buildAgentRoster(facts)
-	target, rerr := resolveAgentTab(rows, b.Tab)
-	if rerr != nil {
-		err = rerr
-		return
+	target, err := resolveAgentTab(rows, b.Tab)
+	if err != nil {
+		return err
 	}
-	err = deliverToAgent(ctx, rows, target, "brainstorm: run "+runId, nil)
+	return deliverToAgent(ctx, rows, target, "brainstorm: run "+runId, nil)
 }
 
 // leaveRunQueue drops a started entry. If the file cannot be written the entry is remembered as started, so no

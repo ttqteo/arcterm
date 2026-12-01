@@ -1207,6 +1207,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                     pickedRoute,
                     ...(specPath !== "" ? { specPath } : {}),
                     ...(chunks.length > 0 ? { chunks } : {}),
+                    ...(brainstorm != null ? { brainstorm } : {}),
                 }),
             handback,
         });

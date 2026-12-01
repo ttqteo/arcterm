@@ -1584,6 +1584,8 @@ type brainstormWorld struct {
 	// the deliveries made when each arm happened: arming comes first, so the agent's sleep is set before its notice
 	sentAtArm []int
 	armErr    error
+	// the runs whose notice went out and is then checked against the file (confirmBrainstormRun)
+	confirms []string
 }
 
 func useBrainstormWorld(t *testing.T) (*queueWorld, *brainstormWorld) {
@@ -1591,6 +1593,11 @@ func useBrainstormWorld(t *testing.T) (*queueWorld, *brainstormWorld) {
 	w := useQueueWorld(t)
 	b := &brainstormWorld{sent: scriptAgents(t, threeAgents())}
 	swap(t, &runQueueGo, func(f func()) { f() })
+	swap(t, &confirmBrainstormRunFn, func(channelId, runId string, br wshrpc.RunQueueBrainstorm) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.confirms = append(b.confirms, runId)
+	})
 	swap(t, &armBrainstormSleep, func(_ context.Context, d wshrpc.CommandAgentsSleepAfterRunData) error {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -1632,6 +1639,9 @@ func TestRunQueueBrainstormStartedEntryTellsItsAgentItsRun(t *testing.T) {
 	}
 	if len(b.sentAtArm) != 1 || b.sentAtArm[0] != 0 {
 		t.Errorf("deliveries at the arm = %v, want the sleep armed before the notice goes out", b.sentAtArm)
+	}
+	if !sameStrings(b.confirms, runId) {
+		t.Errorf("confirms = %v, want the delivered notice checked against the file once", b.confirms)
 	}
 	assertNoSendBackLock(t)
 }
@@ -1686,6 +1696,9 @@ func TestRunQueueBrainstormANoticeThatCannotBeDeliveredIsRecordedOnTheRunNotRetr
 	}
 	if len(*b.sent) != 0 {
 		t.Errorf("deliveries = %+v, want none to a tab that is gone", *b.sent)
+	}
+	if len(b.confirms) != 0 {
+		t.Errorf("confirms = %v, want no file check for a notice that never went out", b.confirms)
 	}
 	events, err := wstore.QueryRunEventsByKind(context.Background(), "ch-queue", runId, []string{runEventKindBrainstormNoticeFailed}, 10)
 	if err != nil {

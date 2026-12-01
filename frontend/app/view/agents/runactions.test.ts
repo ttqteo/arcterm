@@ -106,6 +106,20 @@ describe("createRunPayload spec path", () => {
     });
 });
 
+describe("createRunPayload brainstorm", () => {
+    const lead: RoutePin = { runtime: "claude", model: "opus" };
+    const brainstorm = { tab: "tab-1", path: "/p/.superpowers/brainstorm/x/brainstorm.json" };
+
+    // a start from a brainstorm's Approve: wavesrv tells the agent the run's id from it (tellBrainstormItsRun)
+    it.each(["quick", "orchestrator"])("carries the brainstorm waiting for a %s run", (mode) => {
+        expect(createRunPayload("ws-1", "ch-1", "goal", lead, { mode, brainstorm }).brainstorm).toEqual(brainstorm);
+    });
+
+    it("omits it when no brainstorm waits", () => {
+        expect(createRunPayload("ws-1", "ch-1", "goal", lead, { mode: "quick" })).not.toHaveProperty("brainstorm");
+    });
+});
+
 describe("createRunPayload chunks", () => {
     const lead: RoutePin = { runtime: "claude", model: "opus" };
     const chunks: RunEffortRef[] = [
