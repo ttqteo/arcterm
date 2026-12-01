@@ -1,8 +1,19 @@
 // Scenario `boards-chat`: a board in the agent's Chat (docs/superpowers/specs/2026-11-19-kael-boards-design.md, plan
 // 2026-11-19-kael-boards.md Tasks 6 and 8): the toast when the drawer draws for an agent you are not looking at, the
-// card a turn that ran `wsh board draw` ends in, and the chip a question forwarded from a board wears. Step 7b presses
-// the agent header's Focus board ([data-board-focus]) over the board split the card opened. Step 6b presses the card's
-// Undo ([data-chat-board-undo]), which takes the board's latest drawn turn back.
+// card a turn that ran `wsh board draw` ends in, and the chip a question forwarded from a board wears. Steps 7b-7f run on
+// the board split the card opened: 7b presses the agent header's Focus board ([data-board-focus]), which expands the board
+// over the whole grid and shows the agent as a bubble (docs/superpowers/specs/2026-12-01-board-chat-bubble-design.md);
+// 7c-7d open and fold the bubble's chat window and Dock the split back; 7e clicks a file link in that chat (a dotted
+// underline at rest, the rail docked beside the board); 7f picks the 3 | 7 snap layout while the board is expanded. Each
+// step reads the agent cell's xterm node ([data-agent-terminal] .xterm) before and after: the cell is restyled in place,
+// never re-parented, so the node is the same one. Step 6b presses the card's Undo ([data-chat-board-undo]), which takes
+// the board's latest drawn turn back.
+//
+//   bubble       [data-chat-bubble="<agent id>"] in the grid's corner, [aria-pressed] while its window is open, with
+//                [data-bubble-state] (the agent's shown state) and [data-bubble-badge="unread|asking"]
+//   agent cell   [data-agent-terminal="<agent id>"][data-cell-look="cell|bubble|window"]; a window's bar is
+//                [data-bubble-window-bar] with [aria-label="Dock beside the board"] and [aria-label="Fold to bubble"]
+//   file link    [data-path-link][data-path-link-look="rest|opened"] (inline code in Chat that opens a file)
 //
 //   board card   [data-chat-board="<board id>"] at the end of its turn's [data-chat-agent] group, with [data-chat-board-name],
 //                [data-chat-board-facts] (`9 shapes`, then ` · drawing…` while the drawer answers the agent's last
@@ -16,7 +27,7 @@
 // real applier lands it through the real Excalidraw (convertToExcalidrawElements) into the fixture file and acks it; the
 // stubbed ack marks the turn answered and publishes the update, as wavesrv does.
 
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
@@ -54,6 +65,12 @@ const DRAWN_GHOST = `Drawn on board "${GHOST_BOARD}": +2 shapes, 0 changed, 0 re
 // without one
 const FORWARD_ON = `[From board "${BOARD_NAME}" · on wavesrv, SQLite · turn t-fwd-1]\nwhy two stores?`;
 const FORWARD_OFF = `[From board "${BOARD_NAME}" · turn t-fwd-2]\nwhat is this box?`;
+// the last turn of the transcript names a file under the agent's cwd in inline code (a link in Chat, which opens the rail:
+// step 7e) and a name that is no path in inline code (plain code, no link). The file is written in arrange: openAgentPath
+// toasts "File not found" and leaves the rail shut for a path nothing holds
+const NOTE_PATH = "docs/bubble-note.md";
+const NOTE_LINE = 3;
+const PLAIN_CODE = "build_messages";
 
 // the drawer's reply to the agent's request: two labelled boxes, as the drawer writes skeletons
 const SKELETON = JSON.stringify([
@@ -75,7 +92,7 @@ const requestTurn = (id, over = {}) => ({
 export default function (kit) {
     const { waveService, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    // with the three the header's Focus board writes (step 7b)
+    // with the three the header's Focus board writes (step 7b), and the unread counts the bubble's badge step marks
     const LS_KEYS = [
         GRID_KEY,
         "agent.chatmode",
@@ -83,6 +100,7 @@ export default function (kit) {
         "agent.gridSizes",
         "agent.tree.folded",
         "agent.rail.visible",
+        "agent.unread",
     ];
 
     // a record's time: real time, strictly after the one before, so the transcript reads in the order it was written
@@ -92,14 +110,16 @@ export default function (kit) {
     };
     const append = (ctx, ...lines) => appendFileSync(ctx.transcript, lines.join("\n") + "\n");
 
-    // the first agent has the transcript; the other only has to be somewhere else to look at
-    const rosterRows = (ctx) =>
+    // the first agent has the transcript; the other only has to be somewhere else to look at. `state` is the first agent's
+    // (step 7b stages an asking one, the way scenarios-chat-steps.mjs does: the roster says asking, blocked for a while)
+    const rosterRows = (ctx, state = "idle") =>
         [ctx.agent, ctx.other].map((tab, i) => ({
             project: PROJECT,
             task: "",
             agent: "claude",
             model: "opus",
-            state: "idle",
+            state: i === 0 ? state : "idle",
+            ...(i === 0 && state === "asking" ? { blockedMs: 20_000 } : {}),
             idleSince: Date.now() - 60_000,
             usage: { contextpct: 12 },
             id: tab.tabId,
@@ -152,7 +172,11 @@ export default function (kit) {
                         DRAWN_GHOST
                     ),
                     AC.assistantText("That one is on its own board.", o(26)),
+                    AC.userText("where did you write the notes?", o(30)),
+                    AC.assistantText(`The notes are in \`${NOTE_PATH}:${NOTE_LINE}\`, and \`${PLAIN_CODE}\` is the helper that reads them.`, o(32)),
                 ]);
+                mkdirSync(join(ctx.dir, "docs"), { recursive: true });
+                writeFileSync(join(ctx.dir, NOTE_PATH), "# Bubble note\n\nthe line the link names\n\nthe end\n");
                 ctx.last = Date.now();
 
                 at = "resetting the grid";
@@ -691,80 +715,514 @@ export default function (kit) {
                 );
             });
 
-            await run("7b. Focus board in the agent header folds the tree, hides the rail, gives the board 7 of 10; a second press puts it back", async (name) => {
-                // the layout the header button changes, as the stores and the page hold it
-                const layout = () =>
-                    AC.agentPage(
-                        h,
-                        `const B = await mod("app/view/boards/boardsplitstore.ts");
-                        const R = await mod("app/view/agents/railstore.ts");
-                        const G = await mod("app/view/agents/gridstore.ts");
-                        const S = await mod("app/view/agents/gridsash.tsx");
-                        const project = globalStore.get(G.projectGridsAtom).project ?? "";
-                        const grid = document.querySelector("[data-agent-grid]");
-                        const cols = grid ? getComputedStyle(grid).gridTemplateColumns.split(" ").map(parseFloat) : [];
-                        const btn = document.querySelector("[data-board-focus]");
-                        return {
-                            button: btn?.getAttribute("data-board-focus") ?? null,
-                            pressed: btn?.getAttribute("aria-pressed") ?? null,
-                            tree: globalStore.get(B.treeFoldedAtom),
-                            rail: globalStore.get(R.railVisibleAtom),
-                            col: S.sizesOf(globalStore.get(S.gridSizesAtom), project).col,
-                            // the chat's share of the two columns as laid out
-                            drawn: cols.length >= 2 ? Math.round((cols[0] / (cols[0] + cols[1])) * 100) / 100 : null,
-                        };`
-                    );
-                const press = () =>
-                    AC.agentPage(
-                        h,
-                        `const btn = document.querySelector("[data-board-focus]");
-                        if (!btn) return false;
-                        btn.click();
-                        return true;`
-                    );
-                // a known start: tree open, rail shown, the split even
-                await AC.agentPage(
+            // --- 7b-7f. the board split's bubble state (docs/superpowers/specs/2026-12-01-board-chat-bubble-design.md): the
+            // header's Focus board expands the board over the whole grid and the agent shows as a bubble in its corner; the
+            // bubble opens the agent's cell as a window over the board, at a fixed size. The cell is the one grid child
+            // all along, never re-parented, so its xterm node is the same one at every look (checked in each step) ---
+            const CELL = `[data-agent-terminal="${A}"]`;
+            const XTERM = `${CELL} .xterm`;
+            const BUBBLE = "[data-chat-bubble]";
+            const FOLD = '[data-bubble-window-bar] [aria-label="Fold to bubble"]';
+            const DOCK = '[data-bubble-window-bar] [aria-label="Dock beside the board"]';
+            const RAIL_ASIDE = 'aside[aria-label="Agent details"]';
+            // what the page code below measures with: a box rounded to a tenth of a pixel, and whether an element is drawn
+            const GEOM = `
+                const rect = (el) => {
+                    if (el == null) return null;
+                    const r = el.getBoundingClientRect();
+                    const t = (n) => Math.round(n * 10) / 10;
+                    return { left: t(r.left), top: t(r.top), right: t(r.right), bottom: t(r.bottom), width: t(r.width), height: t(r.height) };
+                };
+                const drawn = (el) => el != null && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
+            `;
+            const near = (a, b, tol) => a != null && b != null && Math.abs(a - b) <= tol;
+            const boxIs = (box, want, tol) =>
+                box != null &&
+                want != null &&
+                near(box.left, want.left, tol) &&
+                near(box.top, want.top, tol) &&
+                near(box.right, want.right, tol) &&
+                near(box.bottom, want.bottom, tol);
+            // the layout the header button and the bubble change, as the stores and the page hold it
+            const layout = () =>
+                AC.agentPage(
                     h,
-                    `const B = await mod("app/view/boards/boardsplitstore.ts");
+                    `${GEOM}
+                    const B = await mod("app/view/boards/boardsplitstore.ts");
+                    const E = await mod("app/view/boards/boardentries.ts");
                     const R = await mod("app/view/agents/railstore.ts");
                     const G = await mod("app/view/agents/gridstore.ts");
                     const S = await mod("app/view/agents/gridsash.tsx");
+                    const project = globalStore.get(G.projectGridsAtom).project ?? "";
+                    const split = [...globalStore.get(E.openBoardsAtom).values()][0] ?? null;
+                    const grid = document.querySelector("[data-agent-grid]");
+                    const box = rect(grid);
+                    const cs = grid ? getComputedStyle(grid) : null;
+                    const pad = (side) => parseFloat(cs?.["padding" + side] ?? "0") || 0;
+                    // the grid's content box: where a cell that spans the whole grid is drawn
+                    const content = box == null ? null : {
+                        left: box.left + pad("Left"), top: box.top + pad("Top"), right: box.right - pad("Right"), bottom: box.bottom - pad("Bottom"),
+                        width: box.width - pad("Left") - pad("Right"), height: box.height - pad("Top") - pad("Bottom"),
+                    };
+                    const cols = cs ? cs.gridTemplateColumns.split(" ").map(parseFloat) : [];
+                    const btn = document.querySelector("[data-board-focus]");
+                    const cell = document.querySelector(${JSON.stringify(CELL)});
+                    const bubbles = [...document.querySelectorAll(${JSON.stringify(BUBBLE)})].filter(drawn);
+                    const aside = document.querySelector(${JSON.stringify(RAIL_ASIDE)});
+                    return {
+                        button: btn?.getAttribute("data-board-focus") ?? null,
+                        pressed: btn?.getAttribute("aria-pressed") ?? null,
+                        tree: globalStore.get(B.treeFoldedAtom),
+                        rail: globalStore.get(R.railVisibleAtom),
+                        // the board's Expand (null with no board split)
+                        max: split == null ? null : globalStore.get(B.boardMaxAtom(E.boardKey(split))),
+                        col: S.sizesOf(globalStore.get(S.gridSizesAtom), project).col,
+                        // the first column's share of the two columns as laid out
+                        drawn: cols.length >= 2 ? Math.round((cols[0] / (cols[0] + cols[1])) * 100) / 100 : null,
+                        grid: box,
+                        content,
+                        board: rect(document.querySelector("[data-board-cell-of]")),
+                        // the agent's cell: a box only while drawn (a cell folded to the bubble is display: none)
+                        cell: drawn(cell) ? rect(cell) : null,
+                        look: cell?.getAttribute("data-cell-look") ?? null,
+                        bar: drawn(cell?.querySelector("[data-bubble-window-bar]")),
+                        bubbles: bubbles.length,
+                        bubblePressed: bubbles[0]?.getAttribute("aria-pressed") ?? null,
+                        bubbleState: bubbles[0]?.querySelector("[data-bubble-state]")?.getAttribute("data-bubble-state") ?? null,
+                        railBox: drawn(aside) ? rect(aside) : null,
+                    };`
+                );
+            const pressFocus = () =>
+                AC.agentPage(
+                    h,
+                    `const btn = document.querySelector("[data-board-focus]");
+                    if (!btn) return false;
+                    btn.click();
+                    return true;`
+                );
+            const click = (sel) =>
+                AC.agentPage(
+                    h,
+                    `const el = document.querySelector(${JSON.stringify(sel)});
+                    if (!el) return false;
+                    el.click();
+                    return true;`
+                );
+            // a known start: tree open, rail shown, the split even, no Expand, no window open; the header's button reads off
+            const stage = async () => {
+                await AC.agentPage(
+                    h,
+                    `const B = await mod("app/view/boards/boardsplitstore.ts");
+                    const E = await mod("app/view/boards/boardentries.ts");
+                    const R = await mod("app/view/agents/railstore.ts");
+                    const G = await mod("app/view/agents/gridstore.ts");
+                    const S = await mod("app/view/agents/gridsash.tsx");
+                    const O = await mod("app/view/agents/chatbubblestore.ts");
+                    for (const split of globalStore.get(E.openBoardsAtom).values()) B.setBoardMax(split, false);
+                    globalStore.set(O.bubbleOpenAtom, new Set());
                     globalStore.set(B.treeFoldedAtom, false);
                     globalStore.set(R.railVisibleAtom, true);
                     globalStore.set(S.gridSizesAtom, globalStore.get(G.projectGridsAtom).project ?? "", { col: 0.5, row: 0.5 });
                     return true;`
                 );
-                await until(async () => (await layout()).button === "off");
+                return until(async () => (await layout()).button === "off", 5000);
+            };
+            // the agent cell's xterm node, kept to see it survive: still in the document, and the one the cell holds now
+            const rememberXterm = () =>
+                AC.agentPage(h, `const el = document.querySelector(${JSON.stringify(XTERM)}); window.__bubbleXterm = el; return el != null;`);
+            const sameXterm = () =>
+                AC.agentPage(
+                    h,
+                    `const el = window.__bubbleXterm;
+                    return el != null && el.isConnected && el === document.querySelector(${JSON.stringify(XTERM)});`
+                );
+            // the board expanded with its agent shown as a bubble (or its window)
+            const inBubbleState = async () => {
+                const l = await layout();
+                return l.max === true && l.bubbles === 1 && (l.look === "bubble" || l.look === "window");
+            };
+            // the agent's window open or folded, the way a person does it: a click on the bubble when it is not so already
+            const showWindow = async (want) => {
+                if ((await layout()).look !== want) {
+                    await click(BUBBLE);
+                }
+                const there = await until(async () => (await layout()).look === want, 5000);
+                await polishNap(300);
+                return there;
+            };
+            // the window's place: 400 wide, no taller than 620, its bottom 16 px above the grid's and its right edge 72 px
+            // left of it (left of the bubble column), all inside the board's area and not in the agent's old track
+            const windowAt = (l) =>
+                l.look === "window" &&
+                l.bar &&
+                l.cell != null &&
+                l.board != null &&
+                l.grid != null &&
+                near(l.cell.width, 400, 2) &&
+                l.cell.height > 100 &&
+                l.cell.height <= 621 &&
+                near(l.cell.bottom, l.grid.bottom - 16, 2) &&
+                near(l.cell.right, l.grid.right - 72, 2) &&
+                l.cell.left >= l.board.left - 1 &&
+                l.cell.top >= l.board.top - 1 &&
+                l.cell.right <= l.board.right + 1 &&
+                l.cell.bottom <= l.board.bottom + 1;
+
+            await run("7b. Focus board in the agent header gives the board the whole grid, folds the tree, hides the rail and shows the agent as a bubble; a second press puts it back", async (name) => {
+                await stage();
                 const before = await layout();
-                const pressed1 = await press();
+                const held = await rememberXterm();
+                const pressed1 = await pressFocus();
                 await until(async () => (await layout()).button === "on");
                 await polishNap(500); // the tree's fold settles before the shot
                 const on = await layout();
+                const xtermOn = await sameXterm();
                 await shot("board-focus-on");
-                const pressed2 = await press();
+
+                // the bubble's badge (spec decision 3): the agent's unread count, then an asking agent's ? in its place. The
+                // count is marked the way "Mark unread from here" does, which holds it: no Chat reads it away behind the board
+                const badges = () =>
+                    AC.agentPage(
+                        h,
+                        `return {
+                            state: document.querySelector("[data-bubble-state]")?.getAttribute("data-bubble-state") ?? null,
+                            badges: [...document.querySelectorAll("[data-bubble-badge]")].map((b) => ({ kind: b.getAttribute("data-bubble-badge"), text: flat(b) })),
+                        };`
+                    );
+                const unreadBefore = await AC.agentPage(h, `const U = await mod("app/view/agents/unreadagentsstore.ts"); return [...globalStore.get(U.unreadAgentsAtom)];`);
+                await AC.agentPage(h, `const U = await mod("app/view/agents/unreadagentsstore.ts"); U.markTurnsUnread(${JSON.stringify(A)}, 2); return true;`);
+                const unreadShown = await until(async () => (await badges()).badges.some((b) => b.kind === "unread" && b.text === "2"));
+                const unread = await badges();
+                await AC.setRoster(h, rosterRows(ctx, "asking"));
+                const askShown = await until(async () => {
+                    const b = await badges();
+                    return b.state === "asking" && b.badges.some((x) => x.kind === "asking" && x.text === "?");
+                });
+                const asking = await badges();
+                await shot("bubble-asking");
+                // the roster and the count as they were
+                await AC.setRoster(h, rosterRows(ctx));
+                await AC.agentPage(
+                    h,
+                    `const U = await mod("app/view/agents/unreadagentsstore.ts");
+                    U.releaseUnreadHold(${JSON.stringify(A)});
+                    globalStore.set(U.unreadAgentsAtom, new Map(${JSON.stringify(unreadBefore)}));
+                    return true;`
+                );
+                const settled = await until(async () => {
+                    const b = await badges();
+                    return b.state === "idle" && !b.badges.some((x) => x.kind === "asking");
+                });
+
+                const pressed2 = await pressFocus();
                 await until(async () => (await layout()).button === "off");
+                await polishNap(500);
                 const back = await layout();
+                const xtermBack = await sameXterm();
+                rec(
+                    name,
+                    pressed1 &&
+                        pressed2 &&
+                        held &&
+                        before.button === "off" &&
+                        before.max === false &&
+                        before.bubbles === 0 &&
+                        on.button === "on" &&
+                        on.pressed === "true" &&
+                        on.max === true &&
+                        // the board over the whole grid, the agent's cell folded under it
+                        boxIs(on.board, on.content, 1) &&
+                        on.tree === true &&
+                        on.rail === false &&
+                        // the press no longer touches the shares: the split under the Expand is as it was
+                        on.col === before.col &&
+                        // one bubble, its dot the agent's state
+                        on.bubbles === 1 &&
+                        on.bubbleState === "idle" &&
+                        on.look === "bubble" &&
+                        on.cell == null &&
+                        xtermOn &&
+                        // the badge: the count, then the asking ? alone in its place
+                        unreadShown &&
+                        unread.badges.length === 1 &&
+                        askShown &&
+                        asking.badges.length === 1 &&
+                        asking.badges[0].kind === "asking" &&
+                        settled &&
+                        // the split back: tree open, rail shown, shares as before, no bubble, the cell drawn again
+                        back.button === "off" &&
+                        back.max === false &&
+                        back.tree === false &&
+                        back.rail === true &&
+                        back.col === 0.5 &&
+                        back.bubbles === 0 &&
+                        back.look === "cell" &&
+                        back.cell != null &&
+                        back.board != null &&
+                        back.content != null &&
+                        back.board.width < back.content.width - 50 &&
+                        xtermBack,
+                    { before, on, back, xterm: { held, on: xtermOn, back: xtermBack }, unread, asking, settled }
+                );
+            });
+
+            await run("7c. a click on the bubble opens the agent's chat as a window over the board, 400 wide in the board's corner left of the bubble; a second click folds it", async (name) => {
+                await stage();
+                const held = await rememberXterm();
+                const pressed = await pressFocus();
+                const bubbled = await until(inBubbleState);
+                await polishNap(500);
+                const folded = await layout();
+                const clicked1 = await click(BUBBLE);
+                const opened = await until(async () => (await layout()).look === "window");
+                await polishNap(300);
+                const win = await layout();
+                const xtermWin = await sameXterm();
+                await shot("bubble-window");
+                const clicked2 = await click(BUBBLE);
+                const closed = await until(async () => (await layout()).look === "bubble");
+                const shut = await layout();
+                const clicked3 = await click(BUBBLE);
+                const reopened = await until(async () => (await layout()).look === "window");
+                await polishNap(300);
+                const again = await layout();
+                const xtermEnd = await sameXterm();
+                rec(
+                    name,
+                    held &&
+                        pressed &&
+                        bubbled &&
+                        folded.look === "bubble" &&
+                        !folded.bar &&
+                        folded.bubblePressed !== "true" &&
+                        clicked1 &&
+                        opened &&
+                        windowAt(win) &&
+                        win.bubbles === 1 &&
+                        win.bubblePressed === "true" &&
+                        xtermWin &&
+                        // a click on the bubble of an open window folds it, the bubble staying
+                        clicked2 &&
+                        closed &&
+                        shut.look === "bubble" &&
+                        !shut.bar &&
+                        shut.cell == null &&
+                        shut.bubbles === 1 &&
+                        shut.bubblePressed !== "true" &&
+                        clicked3 &&
+                        reopened &&
+                        windowAt(again) &&
+                        xtermEnd,
+                    { folded, win, shut, again, xterm: { win: xtermWin, end: xtermEnd } }
+                );
+            });
+
+            await run("7d. Fold in the window goes back to the bubble and Dock puts the split back; Dock on a board expanded from its own header only turns the Expand off", async (name) => {
+                await stage();
+                const held = await rememberXterm();
+                await pressFocus();
+                await until(inBubbleState);
+                await polishNap(500);
+                const windowUp = await showWindow("window");
+                const foldClicked = await click(FOLD);
+                const foldedUp = await until(async () => (await layout()).look === "bubble");
+                const afterFold = await layout();
+                const xtermFold = await sameXterm();
+                const windowUp2 = await showWindow("window");
+                const dockClicked = await click(DOCK);
+                await until(async () => (await layout()).button === "off");
+                await polishNap(500);
+                const docked = await layout();
+                const xtermDock = await sameXterm();
+                // the board expanded from its own header (the Expand alone: the tree and the rail are not touched), then Dock
+                await AC.agentPage(
+                    h,
+                    `const B = await mod("app/view/boards/boardsplitstore.ts");
+                    const E = await mod("app/view/boards/boardentries.ts");
+                    for (const split of globalStore.get(E.openBoardsAtom).values()) B.setBoardMax(split, true);
+                    return true;`
+                );
+                await until(async () => (await layout()).bubbles === 1);
+                const own = await layout();
+                const windowUp3 = await showWindow("window");
+                const dock2Clicked = await click(DOCK);
+                await until(async () => (await layout()).max === false);
+                await polishNap(500);
+                const ownBack = await layout();
+                const xtermOwn = await sameXterm();
+                rec(
+                    name,
+                    held &&
+                        windowUp &&
+                        foldClicked &&
+                        foldedUp &&
+                        // Fold is the bubble again, the board still expanded
+                        afterFold.look === "bubble" &&
+                        !afterFold.bar &&
+                        afterFold.bubbles === 1 &&
+                        afterFold.max === true &&
+                        xtermFold &&
+                        windowUp2 &&
+                        dockClicked &&
+                        // Dock: the split as the second press of 7b leaves it
+                        docked.button === "off" &&
+                        docked.max === false &&
+                        docked.tree === false &&
+                        docked.rail === true &&
+                        docked.col === 0.5 &&
+                        docked.bubbles === 0 &&
+                        docked.look === "cell" &&
+                        xtermDock &&
+                        // the header's own Expand keeps the tree and the rail, and shows the bubble all the same
+                        own.max === true &&
+                        own.tree === false &&
+                        own.rail === true &&
+                        own.bubbles === 1 &&
+                        windowUp3 &&
+                        dock2Clicked &&
+                        // nothing was kept: Dock turns the Expand off and leaves the tree and the rail as they were
+                        ownBack.max === false &&
+                        ownBack.tree === false &&
+                        ownBack.rail === true &&
+                        ownBack.bubbles === 0 &&
+                        ownBack.look === "cell" &&
+                        xtermOwn,
+                    { afterFold, docked, own, ownBack, xterm: { fold: xtermFold, dock: xtermDock, own: xtermOwn } }
+                );
+            });
+
+            await run("7e. a file link in the bubble's chat shows a dotted underline at rest and, opened, docks the rail: the board narrows and the window stays left of the rail", async (name) => {
+                await stage();
+                // the link nothing opened yet (the atom outlives a step, and a run against the live app)
+                await AC.agentPage(h, `const P = await mod("app/view/agents/pathlinkstate.ts"); globalStore.set(P.lastOpenedPathAtom, null); return true;`);
+                const held = await rememberXterm();
+                await pressFocus();
+                await until(inBubbleState);
+                await polishNap(500);
+                const windowUp = await showWindow("window");
+                const LINK = `[data-path-link$="bubble-note.md"]`;
+                // the link and the plain code beside it, in the agent's Chat
+                const links = () =>
+                    AC.agentPage(
+                        h,
+                        `const layer = ${LAYER};
+                        const link = layer?.querySelector(${JSON.stringify(LINK)});
+                        const plain = [...(layer?.querySelectorAll("code") ?? [])].filter((c) => (c.textContent ?? "").trim() === ${JSON.stringify(PLAIN_CODE)});
+                        const style = link ? getComputedStyle(link) : null;
+                        return {
+                            found: link != null,
+                            look: link?.getAttribute("data-path-link-look") ?? null,
+                            line: style?.textDecorationLine ?? null,
+                            decoration: style?.textDecorationStyle ?? null,
+                            text: flat(link),
+                            plain: plain.length,
+                            // plain code stays plain: no link around it, no look on it (spec decision 5)
+                            plainLinked: plain.filter((c) => c.closest("[data-path-link]") != null || c.closest("[data-path-link-look]") != null).length,
+                        };`
+                    );
+                const found = await until(async () => (await links()).found);
+                await AC.agentPage(h, `${LAYER}?.querySelector(${JSON.stringify(LINK)})?.scrollIntoView({ block: "center" }); await nap(300); return true;`);
+                const rest = await links();
+                const beforeOpen = await layout();
+                await shot("bubble-link-rest");
+                const clicked = await AC.agentPage(
+                    h,
+                    `const link = ${LAYER}?.querySelector(${JSON.stringify(LINK)});
+                    if (!link) return false;
+                    link.click();
+                    return true;`
+                );
+                // the click opens the file in the rail (a path nothing holds toasts File not found and leaves it shut)
+                const railUp = await until(async () => (await layout()).railBox != null);
+                await polishNap(500);
+                const open = await layout();
+                const opened = await links();
+                await shot("bubble-link-rail");
+                await AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, false); return true;`);
+                await until(async () => (await layout()).railBox == null);
+                await polishNap(500);
+                const closed = await layout();
+                rec(
+                    name,
+                    held &&
+                        windowUp &&
+                        found &&
+                        rest.look === "rest" &&
+                        (rest.line ?? "").includes("underline") &&
+                        rest.decoration === "dotted" &&
+                        rest.text.includes(NOTE_PATH) &&
+                        rest.plain >= 1 &&
+                        rest.plainLinked === 0 &&
+                        beforeOpen.rail === false &&
+                        beforeOpen.railBox == null &&
+                        clicked &&
+                        railUp &&
+                        open.rail === true &&
+                        // the board gave the rail its room; the window and the bubble stayed, left of the rail
+                        open.max === true &&
+                        open.board != null &&
+                        beforeOpen.board != null &&
+                        open.board.width < beforeOpen.board.width - 50 &&
+                        open.look === "window" &&
+                        open.bubbles === 1 &&
+                        open.cell != null &&
+                        open.railBox != null &&
+                        open.cell.right <= open.railBox.left + 1 &&
+                        opened.look === "opened" &&
+                        // the rail closed: the board has its width back, the bubble stays as it was
+                        closed.rail === false &&
+                        closed.max === true &&
+                        closed.bubbles === 1 &&
+                        closed.board != null &&
+                        closed.content != null &&
+                        near(closed.board.width, closed.content.width, 1) &&
+                        closed.board.width > open.board.width + 50,
+                    { rest, opened, beforeOpen, open, closed }
+                );
+            });
+
+            await run("7f. a snap layout picked while the board is expanded turns the Expand off: 3 | 7 draws about 0.3 : 0.7, with no bubble", async (name) => {
+                await stage();
+                await pressFocus();
+                await until(inBubbleState);
+                await polishNap(500);
+                const windowUp = await showWindow("window");
+                const expanded = await layout();
+                const applied = await AC.agentPage(
+                    h,
+                    `const L = await mod("app/view/agents/gridlayoutstore.ts");
+                    return L.applyGridLayout(agentsModel(), "3-7");`
+                );
+                await until(async () => (await layout()).max === false);
+                await polishNap(500);
+                const after = await layout();
+                await shot("snap-layout-3-7");
+                // the split as the steps after this one find it, as the old 7b left it: tree open, rail shown, the shares even
+                await stage();
+                await AC.agentPage(h, `delete window.__bubbleXterm; return true;`);
+                await polishNap(300);
+                const restored = await layout();
                 await closeSplit();
                 await until(async () => (await layout()).button == null, 5000);
                 const gone = await layout();
                 rec(
                     name,
-                    pressed1 &&
-                        pressed2 &&
-                        before.button === "off" &&
-                        on.button === "on" &&
-                        on.pressed === "true" &&
-                        on.tree === true &&
-                        on.rail === false &&
-                        Math.abs(on.col - 0.3) < 0.01 &&
-                        on.drawn != null &&
-                        Math.abs(on.drawn - 0.3) < 0.02 &&
-                        back.tree === false &&
-                        back.rail === true &&
-                        back.col === 0.5 &&
+                    windowUp &&
+                        expanded.max === true &&
+                        expanded.bubbles === 1 &&
+                        applied === true &&
+                        after.max === false &&
+                        after.bubbles === 0 &&
+                        after.look === "cell" &&
+                        Math.abs(after.col - 0.3) < 0.01 &&
+                        after.drawn != null &&
+                        Math.abs(after.drawn - 0.3) < 0.02 &&
+                        restored.tree === false &&
+                        restored.rail === true &&
+                        restored.col === 0.5 &&
                         // no board split, no button
                         gone.button == null,
-                    { before, on, back, gone }
+                    { expanded, after, restored, gone }
                 );
             });
 
