@@ -77,7 +77,7 @@ import { ChatHandoffCard } from "./chathandoffcard";
 import { holdSwitchLine } from "./chatinitiativestore";
 import { cancelQueuedChat, chatBoxText, focusChatBox, replaceChatBox, submitIntoChatBox } from "./chatinsert";
 import { choiceTurn, judgedChips, judgeLine, judgeReason } from "./chatjudge";
-import { CHAT_JUMP_KEYS, registerChatJump } from "./chatjump";
+import { CHAT_JUMP_KEYS, registerChatJump, takePendingChatJump } from "./chatjump";
 import { ChatLimitStrip } from "./chatlimitstripview";
 import {
     awaitsOwnMessage,
@@ -850,6 +850,14 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
             }),
         [agent.id]
     );
+    // a double-click on the agent's tree row opened this Chat to its end (chatjump.ts requestChatJump): taken once the
+    // conversation is in, so the jump lands past what loads
+    const hasEntries = entries.length > 0;
+    useEffect(() => {
+        if (hasEntries && takePendingChatJump(agent.id)) {
+            jumpState.current.jumpToBottom();
+        }
+    }, [agent.id, hasEntries]);
 
     // The live stream only says the file grew: each stamp asks for an append read (the RailTranscript pattern). It runs
     // while the Agent surface is the one seen, and what was written while it was not is read when it is seen again. A

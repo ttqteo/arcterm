@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Double-clicking an agent in the Agent tree now also takes its Chat to the end of the conversation, as well as putting
+  the keyboard in its box. A single click still opens the agent where you were reading.
 - Notes save as you type. The rail's Note button (and `Mod`+`Shift`+`N`) opens a small panel beside the rail, as
   Translate does, instead of Search: one box whose first line is the title, with your latest notes under it to click
   and edit. In Search's Notes, `Enter` edits a note in the right pane in place of its preview, and `Mod`+`C` copies it
