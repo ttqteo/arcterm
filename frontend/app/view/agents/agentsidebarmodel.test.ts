@@ -2305,7 +2305,11 @@ describe("the asleep group (gatherSleepers)", () => {
         expect(shape(rows)).toEqual(["group", "a", "asleep 2 open", "  s1", "  s2"]);
         expect(treeNavIds(rows)).toEqual(["a", "s1", "s2"]);
         // another project's open group leaves this one folded
-        expect(shape(rowsOf([asleep("s1")], { asleepOpen: ["other"] }))).toEqual(["group", "asleep 1"]);
+        expect(shape(rowsOf([asleep("s1"), agent("a")], { asleepOpen: ["other"] }))).toEqual([
+            "group",
+            "a",
+            "asleep 1",
+        ]);
     });
     it("shows the agent open on the surface just above its folded group, and takes it back once another is open", () => {
         const agents = [agent("a"), asleep("s1"), asleep("s2")];
@@ -2381,6 +2385,22 @@ describe("the asleep group (gatherSleepers)", () => {
             "asleep 1 open",
             "  s",
         ]);
+    });
+    it("folds a folder of sleepers only into its folder row, which carries the group and folds as it does", () => {
+        const sleepers = [asleep("s1", {}, "solo"), asleep("s2", {}, "solo")];
+        const folded = rowsOf(sleepers);
+        expect(shape(folded)).toEqual(["group"]);
+        expect(folded[0]).toMatchObject({ kind: "group", open: false, sleepers: { count: 2, ids: ["s1", "s2"] } });
+        // open, the sleepers are the folder's own rows, not one level in; the project's own fold plays no part
+        const open = rowsOf(sleepers, { asleepOpen: ["solo"], collapsed: ["solo"] });
+        expect(shape(open)).toEqual(["group", "s1", "s2"]);
+        expect(open[0]).toMatchObject({ open: true });
+        // folded, the one open on the surface still shows under it
+        expect(shape(rowsOf(sleepers, { focusId: "s2" }))).toEqual(["group", "s2"]);
+        // anything else in the folder keeps the asleep row
+        const mixed = rowsOf(sleepers, { terminals: [term("t", "solo")] });
+        expect(shape(mixed)).toEqual(["group", "asleep 2", "divider", "t:t"]);
+        expect(mixed[0]).not.toHaveProperty("sleepers");
     });
     it("counts the gathered sleepers in a folded folder", () => {
         const rows = rowsOf([asleep("s"), agent("a")], { collapsed: ["waveterm"] });

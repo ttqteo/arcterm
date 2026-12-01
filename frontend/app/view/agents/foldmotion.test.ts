@@ -41,6 +41,18 @@ describe("the asleep group's fold", () => {
         ];
         expect(rowFolds(rows)).toEqual(["thesis", "thesis", "thesis", asleepFoldKey("thesis")]);
     });
+    it("moves every row of a folder of sleepers only with the group its folder row stands for", () => {
+        const rows = [
+            { kind: "group", project: "solo", sleepers: { count: 2 } },
+            { kind: "parent", project: "solo" },
+            { kind: "parent", project: "solo" },
+            { kind: "group", project: "next" },
+            { kind: "parent", project: "next" },
+        ];
+        expect(rowFolds(rows)).toEqual(["solo", asleepFoldKey("solo"), asleepFoldKey("solo"), "next", "next"]);
+        // its folder row reading folded folds that group, so its rows fade with it
+        expect(foldedKeys([{ kind: "group", project: "solo", open: false }], [])).toEqual([asleepFoldKey("solo")]);
+    });
     it("folds a group whose row reads folded, and every group of a folded folder", () => {
         const rows = [
             { kind: "group", project: "a", open: true },
