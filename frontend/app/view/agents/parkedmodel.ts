@@ -155,7 +155,7 @@ export function parkedChunk(p: ParkedLaunch): { label: string; note: string | nu
 
 /** Pure: the launcher's line while the machine is busy: Launch agent holds the agent. */
 export function busyLine(reason: string): string {
-    return `${reason}: arcterm will hold this agent until you start it from its row.`;
+    return `${reason} · held until you start it`;
 }
 
 // words too common to say which initiative a task belongs to
