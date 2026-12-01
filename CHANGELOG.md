@@ -62,9 +62,10 @@ and a picture given to a line that is not big.
   agent shows it full size when its board is not on screen; with the board on screen it opens as the board's bubble.
   Remove from board in its right-click menu makes it a plain agent again.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
-- In a paired agent's Chat, the judge round's whole session sits on a light blue band, from the reply it started from
-  down to its last turn: your messages, the judge's replies (with a blue ⚖) and the agent's answers. The ⚖ beside Send
-  is blue while the judge reads.
+- In a paired agent's Chat, the judge round's session sits on a light blue band, the judge's replies (with a blue ⚖)
+  and the agent's answers, from the reply it started from down to the end while the judge reads (the answer the agent is
+  writing included), or to its last turn once paused or ended. Your own messages keep their grey. The ⚖ beside Send is
+  blue while the judge reads.
 - A judge you wake again for a later round continues the earlier round's bar and blue background in Chat, through the
   turns between them; a new judge agent starts a block of its own.
 - The pinned message at the top of Chat has a blue ⤒ beside ↑ while it is in a judge round: it takes you back to where

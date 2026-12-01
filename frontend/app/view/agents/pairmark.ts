@@ -11,9 +11,10 @@
 // of `Body` and a reply matches when its body equals the message's text. No stored field, and one rule for both ends. A
 // first message that is not in the loaded Chat (a reply of an earlier session) marks nothing. When two replies match, the
 // later one wins.
-// A round's session is tinted (`tinted`): every turn from the reply it started from down to its last one, the later of
-// the judge's last message and the working agent's last reply the pair took (its answer to the judge). A turn the pair
-// never took, such as one after the judge was paused, is not in it. The judge's own cards are tinted wherever they are
+// A round's session is tinted (`tinted`): every turn from the reply it started from down to the bottom while the pair
+// relays (each new turn goes to the judge, the agent's answer it is writing included), else down to its last one, the
+// later of the judge's last message and the working agent's last reply the pair took. A turn the pair never took, such
+// as one after the judge was paused, is not in it. The judge's own cards are tinted wherever they are
 // (chatpairrelay.tsx).
 // Rounds of the same judge agent are one block: a judge woken for a later round (the ⚖ menu's Wake, a new pair with the
 // same judge tab) continues the earlier one's bar and tint, the turns between the two rounds included, and the whole block
@@ -126,7 +127,8 @@ export type WithheldReply = { pairId: string; message: PairMessage; index: numbe
 /** What Chat draws for an agent's pairs, all keyed by Chat item key: the lines under an item (an item that started two
  *  rounds has two, the older round first), the owner of an item's bar (the newer round where two cover the item), and the
  *  withheld judge replies under the item each answers, oldest first. `tinted` holds the items of the rounds' sessions:
- *  from the reply a block started from down to its last turn (its judge's last message or the last reply the pair took). */
+ *  from the reply a block started from down to the bottom while it relays, else to its last turn (its judge's last
+ *  message or the last reply the pair took). */
 export type PairMarks = {
     lines: Map<string, PairMarkLine[]>;
     bars: Map<string, PairBar>;
@@ -290,6 +292,10 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
         if (block == null) {
             block = [];
             blocks.push(block);
+        }
+        // a relaying pair takes every turn after its reply: its session runs to the bottom, as its bar does
+        if (view.state === "relaying") {
+            lastTurn = items.length - 1;
         }
         const round: Round = { view, start, end, ended, lastTurn, block };
         block.push(round);

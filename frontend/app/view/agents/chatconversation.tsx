@@ -687,7 +687,6 @@ function YouBubble({
         return (
             <div
                 data-chat-you
-                data-chat-you-box
                 data-chat-command
                 onContextMenu={onContextMenu(item.command)}
                 className="max-w-[75%] self-end rounded-[16px] bg-surface-raised px-[14px] py-[9px] font-mono text-[12.5px] text-primary [overflow-wrap:anywhere]"
@@ -720,7 +719,7 @@ function YouBubble({
         >
             {hasFiles ? <ChatFileCards paths={said.files} /> : null}
             {text !== "" || hasPictures ? (
-                <div data-chat-you-box className={cn("group relative", youBubbleBox())}>
+                <div className={cn("group relative", youBubbleBox())}>
                     {text !== "" ? <TaggedPromptText text={text} /> : null}
                     {hasPictures ? <PromptImages images={item.images} paths={said.images} /> : null}
                     {/* the whole message, files and all, as the context menu copies it */}

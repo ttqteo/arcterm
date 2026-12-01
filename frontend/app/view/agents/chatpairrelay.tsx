@@ -210,7 +210,7 @@ function ReplyCard({
             data-chat-relay-withheld={withheld ? "" : undefined}
             // a judge's reply pins and lists in the working agent's Chat beside your prompts (chatconversation.tsx)
             data-user-prompt={msg.from === "judge" && msg.text !== "" ? "" : undefined}
-            // a judge's card is tinted blue, with a blue ⚖, wherever it is: your messages in its round take the same tint
+            // a judge's card is tinted blue, with a blue ⚖, wherever it is: its round's session sits on the same tint
             // (pairmark.ts `tinted`)
             className={cn(
                 "group/relay flex w-[88%] min-w-0 flex-col gap-[10px] rounded-[12px] border border-edge-mid px-[14px] pb-[14px] pt-[10px]",
@@ -471,10 +471,7 @@ function YouRow({ msg }: { msg: RelayMessage }) {
     return (
         <div data-chat-relay-msg="person" className="flex max-w-[75%] flex-col items-end gap-[4px]">
             {msg.quote != null ? <QuoteRow text={msg.quote} /> : null}
-            <div
-                data-chat-you-box
-                className="rounded-[16px] bg-surface-raised px-[14px] py-[9px] text-[13.5px] leading-[1.55] text-primary [overflow-wrap:anywhere]"
-            >
+            <div className="rounded-[16px] bg-surface-raised px-[14px] py-[9px] text-[13.5px] leading-[1.55] text-primary [overflow-wrap:anywhere]">
                 {msg.text}
             </div>
             <div className="text-[11.5px] tabular-nums text-muted">

@@ -67,10 +67,9 @@ cuối Chat khi vòng còn sống:
   judge 13:40–13:52 · 3 chốt, 0 còn mở"), thanh chuyển **xám** và dừng ở tin cuối của working agent trong pair. Bấm dòng
   đó thì mở trang của pair trong Library.
 - Thẻ trả lời của judge luôn có nền xanh dương nhạt và ⚖ xanh dương. Cả **session** của vòng nằm trên một dải xanh
-  dương nhạt liền mạch: mọi lượt từ câu vòng bắt đầu xuống tới lượt cuối pair đã nhận (tin cuối của judge, hoặc câu trả
-  lời của agent cho judge nếu nó đến sau), gồm tin của bạn, thẻ của judge và câu của agent. Tin của bạn trong đó đậm màu
-  hơn một chút để vẫn nổi trên dải. Lượt pair không nhận (như sau khi bạn dừng judge) và mọi Chat không có judge giữ màu
-  thường.
+  dương nhạt liền mạch: phần judge hỏi và agent trả lời, từ câu vòng bắt đầu xuống tới cuối Chat khi pair còn chuyển tin
+  (cả câu agent đang viết), hoặc tới lượt cuối pair đã nhận khi judge đã dừng hay vòng đã kết thúc. Tin của bạn trong đó
+  giữ nền xám như thường. Lượt pair không nhận (như sau khi bạn dừng judge) và mọi Chat không có judge giữ màu thường.
 - **Wake** một judge cũ (cùng agent judge) cho một vòng sau thì vòng đó **nối** vào khối của vòng trước: thanh và nền xanh
   chạy liền từ câu đầu của vòng trước, qua các lượt ở giữa, xuống vòng mới, cả khối theo màu của vòng mới nhất. Mỗi vòng
   vẫn có dòng ⚖ của nó. Mở một judge **mới** (agent khác) thì là một khối riêng.
