@@ -385,7 +385,7 @@ export function draftShown(draft: LauncherDraft): boolean {
 export type FocusZone = "project" | "tools" | "resume" | "task" | "textarea" | "input" | "other";
 
 // What an Escape can close before the dialog, innermost first.
-export type LauncherInner = "flags" | "branches" | "account" | "filter";
+export type LauncherInner = "flags" | "branches" | "account" | "model" | "filter";
 
 export interface LauncherKeyCtx {
     zone: FocusZone;
@@ -405,6 +405,9 @@ export interface LauncherKeyCtx {
     branchListOpen: boolean;
     // the footer's Claude account menu; optional, as only a claude launch with accounts to pick has one
     accountMenuOpen?: boolean;
+    // the title row's Claude model menu, open; and whether there is one (a claude launch): Alt+M cycles its pick
+    modelMenuOpen?: boolean;
+    modelOffered?: boolean;
     // a session row of the Resume list is picked, not New session: only a session has a transcript to read
     resumePicked: boolean;
     // the resume step shows (launcherpeek.ts): the picked Claude session read beside the list, in place of the columns
@@ -433,6 +436,8 @@ export interface LauncherKeyIn {
     altLeft?: boolean;
     // Alt (Option) alone of the three, with R (read from the key's code: Option+R types "®" on a Mac)
     altR?: boolean;
+    // Alt (Option) alone of the three, with M (read from the key's code: Option+M types "µ" on a Mac)
+    altM?: boolean;
 }
 
 export type LauncherKeyAction =
@@ -448,6 +453,7 @@ export type LauncherKeyAction =
     | { kind: "write" }
     | { kind: "launch" }
     | { kind: "resume-step" }
+    | { kind: "cycle-model" }
     | { kind: "back" }
     | { kind: "dismiss-inner"; what: LauncherInner }
     | { kind: "close" };
@@ -475,6 +481,9 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         if (ctx.accountMenuOpen) {
             return { kind: "dismiss-inner", what: "account" };
         }
+        if (ctx.modelMenuOpen) {
+            return { kind: "dismiss-inner", what: "model" };
+        }
         // the filter clears, and its box closes, when focus leaves the Project column, so either means focus is there
         return ctx.filter !== "" || ctx.projectSearchOpen
             ? { kind: "dismiss-inner", what: "filter" }
@@ -494,6 +503,10 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
         return ctx.resumeOffered && !ctx.stepShown && zone !== "textarea" && zone !== "input"
             ? { kind: "resume-step" }
             : NONE;
+    }
+    // Alt+M cycles a claude launch's model, in the resume step too; not from a field that types its own Alt letters
+    if (k.altM) {
+        return ctx.modelOffered && zone !== "textarea" && zone !== "input" ? { kind: "cycle-model" } : NONE;
     }
     // Alt+1–9 picks a Start row: the agent chips under the Task box, then the footer's Quick run, Orchestrate, Tool and
     // Council. Not from a one-line field or a textarea, where Option+digit types a character on a Mac.

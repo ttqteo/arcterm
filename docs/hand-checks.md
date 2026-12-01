@@ -22,6 +22,15 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-01
+
+- [ ] (arcterm) **New agent's Model menu pops, and Alt+M cycles it** (`launchermodal.tsx` ModelPicker, `springPop`).
+  Written in an Arc run, which runs no CDP: the `launcher` scenario's steps 29–30 check the end states, nobody watched
+  it move. In New agent (`Mod`+`N`) with Claude Code picked: a click on "Model: Default" in the title row pops its menu
+  from the button's corner and Esc shrinks it away, the dialog staying; a second click mid-pop leaves it shut, not half
+  drawn; `Alt`+`M` steps the label Default → Opus → Sonnet → Haiku → Fable → Default at once; launching on Opus starts
+  `claude … --model opus`, and a reopen of that agent keeps it.
+
 ## 2026-11-30
 
 - [ ] (arcterm) **An agent that did not change keeps its row** (`rostershare.ts`; the tree and the Agent surface read
