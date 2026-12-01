@@ -384,6 +384,34 @@ func TestSleepWritesResumeArgsThenDestroys(t *testing.T) {
 	}
 }
 
+// a session the safeguards moved to Opus 4.8 sleeps pinned to it: resumed on its launch model it was flagged again
+func TestSleepPinsTheModelTheSafeguardsFellBackTo(t *testing.T) {
+	w := newSleepWorld(t, claudeMeta())
+	tpath := writeTranscript(t, "abc",
+		`{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"a"}]}}`,
+		`{"type":"system","subtype":"model_refusal_fallback","content":"Opus 5.5's safeguards flagged this session."}`,
+		`{"type":"assistant","message":{"model":"claude-opus-4-8","content":[{"type":"text","text":"b"}]}}`,
+		`{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"c"}]}}`,
+	)
+	if _, err := sleepAgent(context.Background(), rowOf(t, idleClaude(tpath)), false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--resume", "abc", "--model", "claude-opus-4-8"}
+	if got, _ := w.metaValue(waveobj.MetaKey_CmdArgs).([]string); !slices.Equal(got, want) {
+		t.Errorf("cmd:args = %v, want %v: the launch's --model opus replaced by the fallback", w.metaValue(waveobj.MetaKey_CmdArgs), want)
+	}
+}
+
+func TestSafeguardFallbackModel(t *testing.T) {
+	plain := writeTranscript(t, "p", `{"type":"assistant","message":{"model":"claude-sonnet-5-5","content":[]}}`)
+	if got := safeguardFallbackModel(plain); got != "" {
+		t.Errorf("a session never flagged: %q, want none (its launch flags stand)", got)
+	}
+	if got := safeguardFallbackModel(filepath.Join(t.TempDir(), "gone.jsonl")); got != "" {
+		t.Errorf("a missing transcript: %q, want none", got)
+	}
+}
+
 func TestSleepRefusesWithoutASession(t *testing.T) {
 	w := newSleepWorld(t, claudeMeta())
 	_, err := sleepAgent(context.Background(), rowOf(t, idleClaude("")), false)

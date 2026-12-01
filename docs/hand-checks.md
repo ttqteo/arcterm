@@ -18,7 +18,7 @@ highest-numbered `hand-checks-N.md` until this file is under 250 lines; when tha
 its lines. Lines in an older part are ticked and removed where they are; a part left empty is deleted and taken off the
 list (its number is not reused).
 
-Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) ·
+Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [part 9](hand-checks-9.md) ·
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
@@ -148,6 +148,17 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   browser and leaves the row open; "Open full view" shows the links and the answer in the modal; a real search with
   ~10 links and a long answer scrolls inside the panel (320px cap) and opens on the spring like a Read row.
 
+- [ ] (arcterm) **A judge follows the worker down to Opus 4.8, and a flagged agent wakes on 4.8.** Unit tests only
+  (`pairlaunch.ts` judgeModel/latestModelOf, `wshserver_agentsleep.go` safeguardFallbackModel). On a worker that
+  Claude's safeguards moved to Opus 4.8 (its transcript has a `model_refusal_fallback` record), ⚖ → New judge: the
+  judge's process runs `--model claude-opus-4-8` (its block's cmd:args) and its first reply is on Opus 4.8, with no
+  "Session paused". A worker on Opus 5.5 still gets a judge on `--model opus`. An agent that fell back, put to Sleep
+  then woken, answers on Opus 4.8.
+- [ ] (arcterm) **The foot-of-screen card writes its read to waveapp.log.** Unit tests only (`screendialog.ts`
+  footLogLine). Next time Chat shows "Waiting on you in the terminal" while the Terminal shows the safeguards'
+  "Session paused" menu, find the `[screen-card] foot` line in waveapp.log: `paused=` and `option=` say whether the
+  rows Chat read held the menu at all, `terms=` how many terminals the block had mounted and each one's size and
+  scroll. Note what it says on the 11-20 line in part 9, then fix the card from it.
 - [ ] (arcterm) **Idle agents still sleep after the sleep loop's agent walk** (`wshserver_agentsleeploop.go`
   `agentTreeOf`, 375d71bc0). Unit tests, and the walk read a live Claude tree right; not watched in the loop. The
   agent is now found past every wrapper (memusage.AgentPid), and the shell above it no longer counts as a command. On a
