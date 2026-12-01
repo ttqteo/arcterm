@@ -81,8 +81,20 @@ and a picture given to a line that is not big.
 - While a board is open, Jarvis moves from the bottom-right corner, where it covered the board and its bubbles' +, to
   a button on the top bar beside Sidecar. Click it for the same panel. It turns amber while an agent asks you
   something, and Jarvis goes back to the corner when you leave the board.
+- A passage you Reply to in Chat sits in the chat box as one line, where you put it: its first words and how many lines
+  it has, the whole passage on hover. Quote, ask, quote, ask keeps each question next to its passage; ← or a double-click
+  opens it to edit, and the agent still gets the passage as before.
+- The right-click menu on text selected in Chat is narrower: Reply and Copy show their keys (`q`, `c`), which work with
+  the menu open.
+- Labels, counts, file names, branch names and menu descriptions are no longer in the code font: context-menu
+  descriptions, the image zoom figure, the Code peek card's header and commit message, the Changes rail's file rows and
+  totals, chunk numbers, the doc-review card's path, the Workflow lens's facts and tags, and a few more. The code font
+  is kept for code, commands, keys and ids.
 
 ### Fixed
+
+- An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
+  answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
 
 - Chat no longer jumps up to an earlier turn when you come back to an agent you were following at the end while
   arcterm's window was in the background. When Chat does open at the turns you missed, their "N new turns" line now
@@ -155,11 +167,6 @@ and a picture given to a line that is not big.
   bookmark after its name.
 - Rest the pointer on a Board chip of a brainstorm question in Chat to see that board small above it, so the options
   can be told apart without opening each one; a click still opens it large.
-- A passage you Reply to in Chat sits in the chat box as one line, where you put it: its first words and how many lines
-  it has, the whole passage on hover. Quote, ask, quote, ask keeps each question next to its passage; ← or a double-click
-  opens it to edit, and the agent still gets the passage as before.
-- The right-click menu on text selected in Chat is narrower: Reply and Copy show their keys (`q`, `c`), which work with
-  the menu open.
 - A folded "N asleep" row shows how many finished turns its sleepers have that you have not read, added up, so an
   answer from a sleeping agent is not hidden by the fold.
 - A project whose agents are all asleep is one row in the Agent tree: no "N asleep" row under it, the project row
@@ -610,10 +617,6 @@ and a picture given to a line that is not big.
 - A question the agent asked you shows in Chat as a card of its own, no longer folded into "Ran 2 commands, asked a
   question": the question in full, then what you decided (the option you picked with its description, or the words you
   typed), and the options you passed over in one line.
-- Labels, counts, file names, branch names and menu descriptions are no longer in the code font: context-menu
-  descriptions, the image zoom figure, the Code peek card's header and commit message, the Changes rail's file rows and
-  totals, chunk numbers, the doc-review card's path, the Workflow lens's facts and tags, and a few more. The code font
-  is kept for code, commands, keys and ids.
 
 ### Fixed
 
@@ -627,8 +630,6 @@ and a picture given to a line that is not big.
 - An agent that was waiting on a background command (a dev app coming up, a build) carries on after arcterm restarts:
   it is told which of its commands the restart stopped and starts again what its work still needs. Before, it sat idle
   until you typed something.
-- An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
-  answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
 - A long chunk title in the rail's Initiative tab reads across the whole row when you select it: Work on this sits on
   its own line under the title, no longer beside it squeezing the title into a narrow column of short lines.
 - The context ring under Chat's input drops right after a compaction: it shows what the compaction left (14k), not
