@@ -89,12 +89,11 @@ export function gridProjects(roster: ReadonlyArray<GridTab>): Map<string, string
 }
 
 // The tabs that can be cells, and each one's project. A grid holds only agents and terminals: a board is no cell, so a
-// board cell left in a stored grid is no tab and the reconcile prunes it. The second parameter is read by no one and
-// goes with the last caller (removed by Task 5).
-export function gridEligibility(
-    tabs: ReadonlyArray<GridTab>,
-    _openBoards?: unknown
-): { eligible: Set<string>; projectOf: Map<string, string> } {
+// board cell left in a stored grid is no tab and the reconcile prunes it.
+export function gridEligibility(tabs: ReadonlyArray<GridTab>): {
+    eligible: Set<string>;
+    projectOf: Map<string, string>;
+} {
     return { eligible: eligibleIds(tabs), projectOf: gridProjects(tabs) };
 }
 

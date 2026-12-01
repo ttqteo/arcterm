@@ -1,35 +1,23 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Chat bubble: an expanded board covers the agent cells of its split, and each of those cells shows as a bubble in the
-// board's corner. Clicking a bubble opens its chat window, floating over the board; the cell stays in the one grid, only
-// restyled (hidden as a bubble, absolutely placed as a window), so its terminal is never remounted. This module decides
-// which cells are bubbles, how a covered cell looks, which windows are open and which badge a bubble wears.
+// Chat bubble: a board on the stage (boardbubbles.ts stageOnScreen) shows alone, and each agent attached to it shows as a
+// bubble in the board's corner. Clicking a bubble opens its chat window, floating over the board; the agent's cell stays in
+// the one grid, only restyled (hidden as a bubble, absolutely placed as a window), so its terminal is never remounted. This
+// module decides which agents are bubbles, how a cell looks, which windows are open and which badge a bubble wears.
 // No React, no store.
 
 import { unreadLabel } from "./unreadagents";
-
-// the board cells' id prefix (boards/boardcell.ts BOARD_CELL_PREFIX), kept here so this module stays free of the board stores
-const BOARD_CELL_PREFIX = "board:";
-
-export interface BubbleCell {
-    id: string;
-    kind?: "agent" | "terminal" | "background";
-}
 
 export type CellLook = "cell" | "bubble" | "window";
 
 export type BubbleBadge = { kind: "asking"; label: "?" } | { kind: "unread"; label: string };
 
-/** Pure: the agent cells an expanded board covers, in grid order: each is a bubble. Terminals and background agents are
- *  no bubble (they stay hidden under the board as today), nor are board cells; with no expanded board there are none. */
-export function bubbleIds(cells: readonly BubbleCell[], boardMax: string | null): string[] {
-    if (boardMax == null) {
-        return [];
-    }
-    return cells
-        .filter((c) => !c.id.startsWith(BOARD_CELL_PREFIX) && (c.kind == null || c.kind === "agent"))
-        .map((c) => c.id);
+/** Pure: the bubbles on screen: the live agents attached to the board on the stage (boardbubbles.ts liveBubbles: attached,
+ *  in the roster, an agent with a terminal), in attach order, so the last one added is the last in the column. With no
+ *  board on the stage there are none. */
+export function bubbleIds(board: string | null, live: readonly string[]): string[] {
+    return board == null ? [] : [...live];
 }
 
 /** Pure: how a cell shows: "window" when it is a bubble whose chat window is open, "bubble" when it is a bubble, and
@@ -45,6 +33,16 @@ export function cellLook(id: string, bubbles: readonly string[], open: ReadonlyS
  *  a time. */
 export function toggleOpen(open: ReadonlySet<string>, id: string): ReadonlySet<string> {
     return open.has(id) ? new Set() : new Set([id]);
+}
+
+/** Pure: the window that opens when the focus moves to `focusId`: its own, when it is a bubble on the stage and not open
+ *  already; undefined when nothing opens (not a bubble, or already open). Opening it folds any other, as a click does. */
+export function windowToOpen(
+    focusId: string | undefined,
+    bubbles: readonly string[],
+    open: ReadonlySet<string>
+): string | undefined {
+    return focusId != null && bubbles.includes(focusId) && !open.has(focusId) ? focusId : undefined;
 }
 
 /** Pure: the badge a bubble wears. An asking agent shows "?" whatever its unread count (a bubble is one agent, so

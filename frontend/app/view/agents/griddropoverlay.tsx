@@ -43,7 +43,6 @@ interface OverlayProps {
     id: string; // the cell's agent, or its board cell's id
     grid: GridState; // the grid the surface drew (what the overlay shows; a drop re-reads the grid)
     mentionTo: string | null; // the cell's terminal block when its prompt takes an @mention (griddrop.ts mentionTarget)
-    cell?: unknown; // no longer read: a board is dropped on no cell, so the cell's tab is not needed (the surface still passes it)
 }
 
 // read per render: at module load setPlatform has not run yet, so the platform still reads as macOS

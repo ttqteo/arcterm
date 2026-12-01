@@ -51,23 +51,6 @@ export function removeBoardFromList(model: GridModel, ref: BoardSplit, activets:
     globalStore.set(hiddenBoardsAtom, { ...(globalStore.get(hiddenBoardsAtom) ?? {}), [boardKey(ref)]: activets });
 }
 
-// Opens a board without putting it in front or moving the focus. The drop overlay (griddropoverlay.tsx) still calls it
-// before it attaches a bubble, until Task 2 takes that call out.
-export function ensureBoardOpen(ref: BoardSplit): void {
-    unhide(ref);
-    if (!globalStore.get(openBoardsAtom).has(boardKey(ref))) {
-        setOpen(ref, true);
-    }
-}
-
-// Expand: a board always fills the whole grid now, so nothing sets this. Kept (with setBoardMax) only until the surface
-// stops reading it (Task 5 deletes both).
-export const boardMaxAtom = atomFamily((_key: string) => atom(false) as PrimitiveAtom<boolean>);
-
-export function setBoardMax(ref: BoardSplit, on: boolean): void {
-    globalStore.set(boardMaxAtom(boardKey(ref)), on);
-}
-
 // what openBoard needs of AgentsViewModel; spelled out so it can be tested without one
 export interface BoardOpenModel extends GridModel {
     openTerminal(agentId: string): void;

@@ -10,8 +10,6 @@
 //   project   one project's Overview (projectoverview.tsx): what in it waits on you and runs; which project is overviewProjectAtom
 //   held      one agent arcterm held while the machine was busy (heldpane.tsx): its task, Start now, Add to initiative;
 //             which one is heldSelAtom, a parked launch's id (parkedstore.ts)
-//   board     one board alone, over the whole centre (boards/boardsplit.tsx BoardCell): a click on its tree row. Which
-//             board is boardAloneAtom; it still reads its own chat, and is dragged into a split from its bar
 //   pair      one pair's conversation, the working agent and its judge(s) as messages in time order: the header's Paired
 //             button. Which pair is pairSelAtom (a pair id, pairstore.ts)
 // The terminal stack stays mounted, hidden, in the others, so a live xterm is never torn down and re-fitted.
@@ -42,7 +40,7 @@ import {
 import { reopenView } from "./councilsummarymodel";
 import { markPairSeen } from "./pairstore";
 
-export type CenterMode = "terminal" | "council" | "project" | "held" | "board" | "pair";
+export type CenterMode = "terminal" | "council" | "project" | "held" | "pair";
 
 export const centerModeAtom = atom<CenterMode>("terminal") as PrimitiveAtom<CenterMode>;
 
@@ -54,25 +52,6 @@ export const overviewProjectAtom = atom("") as PrimitiveAtom<string>;
 
 // the held agent the `held` mode shows, by its parked launch's id
 export const heldSelAtom = atom("") as PrimitiveAtom<string>;
-
-// the board the `board` mode shows alone
-export const boardAloneAtom = atom<{ project: string; boardId: string } | null>(null) as PrimitiveAtom<{
-    project: string;
-    boardId: string;
-} | null>;
-
-/** Show one board alone over the Agent surface's centre: a peer of an agent shown alone, the split kept aside as it is.
- *  From another surface pass the model, which lands on Agent. */
-export function showBoardAlone(
-    board: { project: string; boardId: string },
-    model?: Pick<AgentsViewModel, "surfaceAtom">
-): void {
-    globalStore.set(boardAloneAtom, { project: board.project, boardId: board.boardId });
-    globalStore.set(centerModeAtom, "board");
-    if (model != null) {
-        landOn(model.surfaceAtom, "agent");
-    }
-}
 
 /** Open one pair's conversation over the Agent surface's centre, and count what it holds as seen. From the Agent surface
  *  itself (a header button) nothing more is needed; from another surface pass the model, which lands on Agent. */
