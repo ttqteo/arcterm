@@ -32,6 +32,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
+
 ### Changed
 
 - The hologram on the "Setting up arcterm" screen keeps moving while arcterm loads. It used to freeze and jump, because it was drawn by the same thread that was busy loading your agents.
@@ -41,6 +45,9 @@ and a picture given to a line that is not big.
   Dock in a bubble's window shows that agent alone again. A board no longer splits beside an agent, and the Focus board
   button is gone from the agent header.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
+- arcterm reads less at launch when a project has thousands of runs: the run lists behind History, the `@` list and
+  `wsh runs` leave out each run's report and the sections of its sealed record, which open with the run itself (on
+  one machine a launch read 6 MB of run lists instead of 32 MB).
 
 ### Fixed
 

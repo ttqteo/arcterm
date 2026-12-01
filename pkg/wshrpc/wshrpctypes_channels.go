@@ -43,7 +43,8 @@ type CommandGetChannelRunsData struct {
 	// reads every channel at launch and keeps no other
 	OriginOnly bool `json:"originonly,omitempty"`
 	// GoalMax cuts each run's goal to this many runes, 0 keeping it whole: a list that names a run by its goal's first
-	// line needs no plan of 240 KB pasted into one
+	// line needs no plan of 240 KB pasted into one. A cut list also leaves out each run's report and its evidence's
+	// sections, keeping the evidence's totals and verification (wshserver cutRun)
 	GoalMax int `json:"goalmax,omitempty"`
 }
 

@@ -100,8 +100,8 @@ func (ws *WshServer) GetRunCommand(ctx context.Context, data wshrpc.CommandGetRu
 	return &wshrpc.CommandGetRunRtnData{Run: run, Channel: ch}, nil
 }
 
-// listedRuns is runs as a list asks for them: only the ones a session started when originOnly, each goal cut to goalMax
-// runes when goalMax > 0. A cut run is a copy, so the store's own is never changed.
+// listedRuns is runs as a list asks for them: only the ones a session started when originOnly, and each one cut
+// (cutRun) when goalMax > 0. A cut run is a copy, so the store's own is never changed.
 func listedRuns(runs []*waveobj.Run, originOnly bool, goalMax int) []*waveobj.Run {
 	if !originOnly && goalMax <= 0 {
 		return runs
@@ -111,14 +111,33 @@ func listedRuns(runs []*waveobj.Run, originOnly bool, goalMax int) []*waveobj.Ru
 		if r == nil || (originOnly && r.OriginTabId == "") {
 			continue
 		}
-		if goalMax > 0 && utf8.RuneCountInString(r.Goal) > goalMax {
-			cp := *r
-			cp.Goal = string([]rune(r.Goal)[:goalMax])
-			r = &cp
+		if goalMax > 0 {
+			r = cutRun(r, goalMax)
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// cutRun is the run as a list row carries it: the goal cut to goalMax runes, no report, and the evidence without its
+// sections (summary, files, verifs, artifacts, usage, dag), keeping its totals and the verification History counts.
+// Those sections and the report were 28 of a project's 35 MB of runs; a view that shows them reads the run itself.
+func cutRun(r *waveobj.Run, goalMax int) *waveobj.Run {
+	longGoal := utf8.RuneCountInString(r.Goal) > goalMax
+	if !longGoal && r.Report == "" && r.Evidence == nil {
+		return r
+	}
+	cp := *r
+	if longGoal {
+		cp.Goal = string([]rune(r.Goal)[:goalMax])
+	}
+	cp.Report = ""
+	if r.Evidence != nil {
+		ev := *r.Evidence
+		ev.Summary, ev.Files, ev.Verifs, ev.Artifacts, ev.Usage, ev.Dag = "", nil, nil, nil, nil, nil
+		cp.Evidence = &ev
+	}
+	return &cp
 }
 
 func (ws *WshServer) GetChannelRunChangesCommand(ctx context.Context, data wshrpc.CommandGetChannelRunChangesData) (*wshrpc.CommandGetChannelRunChangesRtnData, error) {
