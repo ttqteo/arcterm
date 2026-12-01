@@ -27515,11 +27515,12 @@ const LAUNCHER_KEYS = {
     ArrowRight: { code: "ArrowRight", keyCode: 39 },
     "-": { code: "Minus", keyCode: 189 },
 };
-// Input.dispatchKeyEvent's modifiers bit for Shift
+// Input.dispatchKeyEvent's modifiers bits for Alt and Shift
+const CDP_ALT = 1;
 const CDP_SHIFT = 8;
 // `type` sends the key with its character, as a person's key does: a key the dialog lets through (a letter it moves
 // into the Task box) then lands in whatever has focus
-async function launcherPress(h, key, { shift = false, type = false } = {}) {
+async function launcherPress(h, key, { shift = false, type = false, alt = false } = {}) {
     const spec =
         LAUNCHER_KEYS[key] ??
         (/^[0-9]$/.test(key)
@@ -27531,7 +27532,7 @@ async function launcherPress(h, key, { shift = false, type = false } = {}) {
             key,
             code: spec.code,
             windowsVirtualKeyCode: spec.keyCode,
-            modifiers: shift ? CDP_SHIFT : 0,
+            modifiers: (shift ? CDP_SHIFT : 0) | (alt ? CDP_ALT : 0),
             ...(type && event === "keyDown" ? { text: key } : {}),
         });
     }
@@ -28213,6 +28214,87 @@ const launcherScenario = {
                 s.title === "New run",
             JSON.stringify({ ...appBar, ...s })
         );
+
+        // 29. the model pick (docs/superpowers/specs/2026-12-01-launcher-model-pick-design.md): Claude Code's title row has
+        // a Model menu on Default, Alt+M cycles it and wraps, another agent hides it and keeps the pick, and the launched
+        // block's agent:baseargs carry --model opus. The launch runs `claude --version` with no task, so no agent works.
+        await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
+        await polishWaitFor(h, `!${LAUNCHER}`, 3000);
+        await h.ev(OPEN_NEW_AGENT);
+        await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
+        await polishNap(400);
+        if (!(await launcherPickStart(h, "claude"))) {
+            rec("29. the Model menu (Claude Code is offered)", false, JSON.stringify(await launcherStartRows(h)));
+            return steps;
+        }
+        const modelNow = () => h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.getAttribute('data-launcher-model') ?? null`);
+        const modelOpened = await modelNow();
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-model-menu]')`, 2000);
+        const menuItems = await h.ev(
+            `[...(${LAUNCHER}?.querySelectorAll('[data-launcher-model-item]') ?? [])].map((b) => b.getAttribute('data-launcher-model-item'))`
+        );
+        await h.shot("cdp-shots/launcher-14-model-menu.png");
+        await launcherPress(h, "Escape");
+        const menuShut = await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-model-menu]')`, 2000);
+        const dialogStays = await h.ev(`!!${LAUNCHER}`);
+        const cycled = [];
+        for (let i = 0; i < 6; i++) {
+            await launcherPress(h, "m", { alt: true });
+            cycled.push(await modelNow());
+        }
+        await h.shot("cdp-shots/launcher-15-model-opus.png");
+        await launcherPickStart(h, "terminal");
+        const hiddenOnTerminal = (await modelNow()) === null;
+        await launcherPickStart(h, "claude");
+        const keptPick = await modelNow();
+        rec(
+            "29. Claude Code's title row shows the Model menu on Default with its five picks; Esc shuts it, not the dialog; Alt+M cycles Opus → Sonnet → Haiku → Fable → Default and on; Terminal hides it and Claude Code brings the pick back",
+            modelOpened === "default" &&
+                JSON.stringify(menuItems) === JSON.stringify(["default", "opus", "sonnet", "haiku", "fable"]) &&
+                menuShut &&
+                dialogStays &&
+                JSON.stringify(cycled) === JSON.stringify(["opus", "sonnet", "haiku", "fable", "default", "opus"]) &&
+                hiddenOnTerminal &&
+                keptPick === "opus",
+            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, hiddenOnTerminal, keptPick })
+        );
+
+        await h.ev(`(async () => {
+            ${agentPageFixtures.PAGE_LIB}
+            const L = await mod("app/view/agents/launcherstore.ts");
+            globalStore.set(L.launcherCommandAtom, { claude: "claude --version" });
+            globalStore.set(L.launcherTaskAtom, "");
+            // a busy machine would hold the agent instead of starting it: the reading is forced idle for this launch
+            window.__arcMachineBusy?.set(null);
+            return true;
+        })()`);
+        await polishNap(250);
+        const modelBlocksBefore = await launcherBlockIds(h);
+        await launcherPress(h, "Enter");
+        const modelLaunchClosed = await polishWaitFor(h, `!${LAUNCHER}`, 5000);
+        let modelBlocksAfter = modelBlocksBefore;
+        for (let waited = 0; waited < 8000 && modelBlocksAfter.length <= modelBlocksBefore.length; waited += 500) {
+            await polishNap(500);
+            modelBlocksAfter = await launcherBlockIds(h);
+        }
+        await h.ev(`(() => { window.__arcMachineBusy?.set(undefined); return true; })()`);
+        const modelAdded = modelBlocksAfter.filter((b) => !modelBlocksBefore.includes(b));
+        ctx.terminalBlocks = [...(ctx.terminalBlocks ?? []), ...modelAdded];
+        const launchedMeta = modelAdded.length === 1 ? (await waveService(h, "object", "GetObject", [`block:${modelAdded[0]}`]))?.meta : null;
+        const baseArgs = launchedMeta?.["agent:baseargs"] ?? [];
+        const at = baseArgs.indexOf("--model");
+        await h.ev(OPEN_NEW_AGENT);
+        await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
+        await polishNap(400);
+        await launcherPickStart(h, "claude");
+        const reopenedModel = await modelNow();
+        rec(
+            "30. Launch agent on Opus starts a block whose agent:baseargs hold --model opus, and the next open starts on Default",
+            modelLaunchClosed && launchedMeta?.cmd === "claude" && at >= 0 && baseArgs[at + 1] === "opus" && reopenedModel === "default",
+            JSON.stringify({ modelLaunchClosed, modelAdded, cmd: launchedMeta?.cmd, baseArgs, reopenedModel })
+        );
+        await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         return steps;
     },
     async teardown(h, ctx) {
