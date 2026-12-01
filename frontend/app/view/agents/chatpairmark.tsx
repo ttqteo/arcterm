@@ -94,9 +94,8 @@ export function pairBarClass(owner: PairBar | undefined): string | undefined {
 }
 
 /** The class of a row in a judge round's session (pairmark.ts `tinted`): the accent's soft fill behind the whole row, from
- *  the bar's line to as far out on the right and down over the 16px gap under it, so the session's rows read as one band;
- *  and your bubble ([data-chat-you-box], here and as the pair relayed it) takes the same fill over its grey, so it still
- *  stands out on the band. The fill is the row's `::after` under its content (`isolate` keeps it above the page), and it is
+ *  the bar's line to as far out on the right and down over the 16px gap under it, so the session's rows read as one band
+ *  (the judge's asks and the agent's replies on it; your bubble keeps its own grey). The fill is the row's `::after` under its content (`isolate` keeps it above the page), and it is
  *  the row's class, never part of the item's kept element, so the session growing only recolours the rows it reaches.
  *  `underMessage`: the row is a ⚖ line, which sits UNDER_MESSAGE px under its message, inside the gap the message's row
  *  already fills, so its fill starts that far down. */
@@ -106,8 +105,7 @@ export function pairTintClass(tinted: boolean, underMessage = false): string | u
     }
     return cn(
         "relative isolate after:pointer-events-none after:absolute after:-inset-x-3 after:-bottom-4 after:-z-10 after:bg-accentbg",
-        underMessage ? "after:top-2" : "after:top-0",
-        "[&_[data-chat-you-box]]:bg-accentbg"
+        underMessage ? "after:top-2" : "after:top-0"
     );
 }
 
