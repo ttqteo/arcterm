@@ -38,6 +38,11 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Notes save as you type. The rail's Note button (and `Mod`+`Shift`+`N`) opens a small panel beside the rail, as
+  Translate does, instead of Search: one box whose first line is the title, with your latest notes under it to click
+  and edit. In Search's Notes, `Enter` edits a note in the right pane in place of its preview, and `Mod`+`C` copies it
+  as markdown. There is no separate title field and no Save step any more, so nothing is lost when you close.
+  <!-- try: new-note -->
 - In New agent, when the machine is busy the warning is a short amber note beside Launch agent ("RAM high · will be
   held"), the full reason on hover, instead of a line in the middle of the dialog.
 - On a Mac, a single-key shortcut hint now shows the key in lower case, as you press it (`q` and `c` on the reply and copy buttons over selected Chat text). Shortcuts with ⌘, ⌃, ⌥ or ⇧ still show the letter as a capital.

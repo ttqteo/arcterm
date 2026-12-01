@@ -8,7 +8,8 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
-import type { NoteDraft } from "./palette-notes";
+import type { NoteSaveIO } from "./noteautosave";
+import type { NoteFields } from "./palette-notes";
 
 // null until the first load
 export const paletteNotesAtom = atom<UserNote[] | null>(null) as PrimitiveAtom<UserNote[] | null>;
@@ -34,21 +35,24 @@ export interface NoteSource {
     session?: string;
 }
 
-export function saveNoteDraft(d: NoteDraft, source?: NoteSource): Promise<string> {
+export function addNote(fields: NoteFields, source?: NoteSource): Promise<string> {
     return reloadAfter(async () => {
-        if (d.id == null) {
-            const note = await RpcApi.NoteAddCommand(TabRpcClient, {
-                title: d.title,
-                body: d.body,
-                ...(source?.project ? { project: source.project } : {}),
-                ...(source?.session ? { session: source.session } : {}),
-            });
-            return note.id;
-        }
-        await RpcApi.NoteUpdateCommand(TabRpcClient, { id: d.id, title: d.title, body: d.body });
-        return d.id;
+        const note = await RpcApi.NoteAddCommand(TabRpcClient, {
+            title: fields.title,
+            body: fields.body,
+            ...(source?.project ? { project: source.project } : {}),
+            ...(source?.session ? { session: source.session } : {}),
+        });
+        return note.id;
     });
 }
+
+export function updateNote(id: string, fields: NoteFields): Promise<void> {
+    return reloadAfter(() => RpcApi.NoteUpdateCommand(TabRpcClient, { id, title: fields.title, body: fields.body }));
+}
+
+// what the note editors save through
+export const noteSaveIO: NoteSaveIO = { add: (fields) => addNote(fields), update: updateNote };
 
 export function deletePaletteNote(id: string): Promise<void> {
     return reloadAfter(() => RpcApi.NoteDeleteCommand(TabRpcClient, { id }));

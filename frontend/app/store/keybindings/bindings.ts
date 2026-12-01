@@ -686,9 +686,9 @@ export function buildGlobalBindings(model: AgentsViewModel): Binding[] {
             run: () => toggleTranslate(),
         },
         {
-            // The rail's Note button: the search palette opened straight into a new note's editor (quicknote.ts). A chord,
-            // so it works from a focused terminal. Yields to an open modal, the palette included, where the Notes scope's
-            // own "New note" row does the same.
+            // The rail's Note button: the Note panel beside the rail, opened or closed again (quicknote.ts). A chord, so it
+            // works from a focused terminal and from the panel's own box. Yields to an open modal, the palette included,
+            // where the Notes scope's own "New note" row does the same.
             id: "new-note",
             keys: "Mod:Shift:n",
             group: "Global",
