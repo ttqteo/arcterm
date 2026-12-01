@@ -9,23 +9,12 @@
 
 import type { AgentTreeRow } from "./agenttreemodel";
 import { rowDepth } from "./agenttreemodel";
-import { laterSince, type LaterMarks } from "./latermodel";
+import { markedAgentIds, type LaterMarks } from "./latermodel";
 
 export type PinMarks = LaterMarks;
 
 /** Pure: the ids of the agents whose session is pinned. An agent with no transcript yet has no session id: never. */
-export function pinnedAgentIds(
-    marks: PinMarks,
-    agents: readonly { id: string; transcriptPath?: string }[]
-): Set<string> {
-    const ids = new Set<string>();
-    for (const a of agents) {
-        if (laterSince(marks, a.transcriptPath) != null) {
-            ids.add(a.id);
-        }
-    }
-    return ids;
-}
+export const pinnedAgentIds = markedAgentIds;
 
 type BodyRow = Exclude<AgentTreeRow, { kind: "group" }>;
 
