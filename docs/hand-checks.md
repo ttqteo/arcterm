@@ -28,6 +28,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   (`frontend/app/view/agents/brainstormrunmodel.ts` `runStepView`). Pause a run a brainstorm handed off to (SIEM-portal's
   `e00c1b39` is one): the brainstorm's tree line says `paused 0/7 · run e00c1b39`, and its Run step says "The run is
   paused: 0 of 7 tasks landed" with a grey dot and who resumes it.
+- [ ] (arcterm) **The startup loader's hologram is drawn by a worker** (`hologramloader.worker.ts`,
+  `startuploader.tsx` WorkerHologram). With Jarvis's form on Hologram, quit and open arcterm: the hologram on "Setting up
+  arcterm" builds layer by layer and sways without freezing or jumping while the agents load, then the corner
+  hologram takes over. Checked only outside the app (the worker in a headless Edge: frames at most 28 ms apart while
+  the page's main thread was blocked for 3 s); not seen in a packaged build, where the worker must load under the
+  app's CSP. If the screen shows Sprout instead of the hologram, the worker failed to start.
 - [ ] (arcterm) **A launch parks the sessions of runs that ended a day ago** (`pkg/wcore/parktabs.go`, called from
   `cmd/server/main-server.go` before the listeners). After installing: `waveapp.log` has a line
   `parked N tabs of runs that ended more than 24h0m0s ago` (about 1,500 on the first launch), the Agent tree still shows
