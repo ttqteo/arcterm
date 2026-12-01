@@ -35,6 +35,7 @@ import {
     WHEEL_STEP_PX,
     wheelDeltaPx,
     wheelInput,
+    wheelNotch,
     wheelPass,
     withFocusRead,
     type WheelGesture,
@@ -453,8 +454,38 @@ describe("wheelInput", () => {
         ).toEqual(["pass", "pass"]);
         expect(wheel([[40, 16 + WHEEL_GAP_MS]], wheelPass(first.g))).toEqual(["step1"]);
     });
+    it("steps at every notch of a mouse wheel spun on, however close the notches come", () => {
+        let g = WHEEL_IDLE;
+        const acts = [0, 40, 80, 120, 160].map((t) => {
+            const r = wheelInput(g, -100, t, true);
+            g = r.g;
+            return r.act === "step" ? `step${r.dir}` : r.act;
+        });
+        expect(acts).toEqual(["step-1", "step-1", "step-1", "step-1", "step-1"]);
+    });
+    it("lets each notch at the end of the blocks try again, and pass when it cannot step", () => {
+        const first = wheelInput(WHEEL_IDLE, 100, 0, true);
+        expect(wheelInput(wheelPass(first.g), 100, 40, true).act).toBe("step");
+    });
     it("needs WHEEL_STEP_PX for one step", () => {
         expect(wheel([[WHEEL_STEP_PX - 1, 0]])).toEqual(["hold"]);
+    });
+});
+
+describe("wheelNotch", () => {
+    it("reads a line or page delta as a notch", () => {
+        expect(wheelNotch(1, 3, undefined)).toBe(true);
+        expect(wheelNotch(2, 1, undefined)).toBe(true);
+    });
+    it("reads a whole pixel delta with a whole number of notches as one", () => {
+        expect(wheelNotch(0, -100, 120)).toBe(true);
+        expect(wheelNotch(0, 200, -240)).toBe(true);
+    });
+    it("reads a trackpad's stream as no notch", () => {
+        expect(wheelNotch(0, 4.5, -5)).toBe(false);
+        expect(wheelNotch(0, 12, -14)).toBe(false);
+        expect(wheelNotch(0, 0, 0)).toBe(false);
+        expect(wheelNotch(0, 100, undefined)).toBe(false);
     });
 });
 

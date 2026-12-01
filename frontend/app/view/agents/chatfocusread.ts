@@ -282,17 +282,38 @@ export function wheelDeltaPx(deltaY: number, deltaMode: number, pageHeight: numb
     return deltaY;
 }
 
+/** Chromium's legacy wheelDelta for one notch of a mouse wheel. */
+export const WHEEL_NOTCH_DELTA = 120;
+
+/** Whether a wheel event is a notch of a mouse wheel, not a trackpad's stream: a line or page delta, or a whole
+ *  pixel delta whose legacy wheelDeltaY is a whole number of notches. Every notch has the same strength, so the
+ *  re-arm below, which waits for a stronger push, never fired for one: a wheel spun on stepped once, however far it
+ *  turned (2026-12-01, 12 notches moved Chat 13 px). */
+export function wheelNotch(deltaMode: number, deltaY: number, wheelDeltaY: number | undefined): boolean {
+    if (deltaMode !== 0) {
+        return true;
+    }
+    return (
+        Number.isInteger(deltaY) &&
+        wheelDeltaY != null &&
+        wheelDeltaY !== 0 &&
+        Math.abs(wheelDeltaY) % WHEEL_NOTCH_DELTA === 0
+    );
+}
+
 /** What one wheel event does: `step` the lit group 1 (on) or -1 (back), `hold` (the scroller stays put, the gesture
- *  has stepped or has not travelled far enough yet), or `pass` (the browser scrolls). `dy` in px, `now` in ms. */
+ *  has stepped or has not travelled far enough yet), or `pass` (the browser scrolls). `dy` in px, `now` in ms. A
+ *  `notch` (wheelNotch) is a gesture of its own, so each notch of a mouse wheel steps once. */
 export function wheelInput(
     g: WheelGesture,
     dy: number,
-    now: number
+    now: number,
+    notch = false
 ): { g: WheelGesture; act: "step" | "hold" | "pass"; dir: 1 | -1 } {
     const dir: 1 | -1 = dy < 0 ? -1 : 1;
     const abs = Math.abs(dy);
     let next: WheelGesture = { ...g, last: now, prev: abs };
-    const fresh = now - g.last > WHEEL_GAP_MS;
+    const fresh = notch || now - g.last > WHEEL_GAP_MS;
     const turned =
         !fresh && g.acc !== 0 && Math.sign(dy) !== 0 && Math.sign(dy) !== Math.sign(g.acc) && abs >= WHEEL_REARM_MIN;
     const pushed = !fresh && g.fired && abs >= WHEEL_REARM_MIN && abs > g.prev * WHEEL_REARM_RATIO;
