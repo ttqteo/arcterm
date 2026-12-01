@@ -75,6 +75,8 @@ and a picture given to a line that is not big.
 
 - A folded "N asleep" row shows how many finished turns its sleepers have that you have not read, added up, so an
   answer from a sleeping agent is not hidden by the fold.
+- A project whose agents are all asleep is one row in the Agent tree: no "N asleep" row under it, the project row
+  shows the moon and how many sleep (with their unread count), and opening it lists the sleepers.
 - In Chat, the tool calls an agent is running show open under their line, so you see it at work without a click; they
   fold back to one line once the agent moves on, and a click either way keeps your choice.
 - New run's Orchestrate band has two columns, Start from on the left and Workers at once and When on the right, so the

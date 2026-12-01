@@ -812,6 +812,35 @@ function RunningBadge({ n }: { n: number }) {
 // What a folded folder holds, the nav rail's agent mark and a terminal's, each with its number, so it fits beside the
 // name and the badges; folderCounts' words are its label. It is the part of the far end that gives way: a mark that
 // finds no room wraps onto a hidden second line, whole.
+// A folder of sleepers only: its moon and how many sleep, where FolderCounts would stand, and while folded their unread
+// turns added up (unreadTotal), as the "N asleep" row it stands for shows them.
+function FolderAsleep({ count, ids, open }: { count: number; ids: readonly string[]; open: boolean }) {
+    const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
+    const label = `${count} asleep`;
+    return (
+        <>
+            <span
+                data-folder-asleep={count}
+                title={label}
+                aria-label={label}
+                className="flex h-[14px] flex-none items-center gap-[3px] text-[11px] tabular-nums text-ink-faint"
+            >
+                <Moon size={11} aria-hidden />
+                {count}
+            </span>
+            {!open && unread > 0 ? (
+                <span
+                    data-asleep-unread={unread}
+                    aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
+                    className="flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
+                >
+                    {unreadLabel(unread)}
+                </span>
+            ) : null}
+        </>
+    );
+}
+
 function FolderCounts({ agents, terminals, services }: { agents: number; terminals: number; services: number }) {
     const label = folderCounts(agents, terminals, services);
     if (label === "") {
@@ -4299,10 +4328,16 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                                 pinned={r.pinned}
                                                 empty={r.empty}
                                                 onToggle={() =>
-                                                    globalStore.set(
-                                                        collapsedProjectsAtom,
-                                                        toggleFold(collapsedList, r.project)
-                                                    )
+                                                    // a folder of sleepers only folds as its asleep group does
+                                                    r.sleepers != null
+                                                        ? globalStore.set(
+                                                              openAsleepAtom,
+                                                              toggleFold(asleepOpen, r.project)
+                                                          )
+                                                        : globalStore.set(
+                                                              collapsedProjectsAtom,
+                                                              toggleFold(collapsedList, r.project)
+                                                          )
                                                 }
                                                 trailing={
                                                     <>
@@ -4317,7 +4352,13 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                                         />
                                                         {r.running > 0 ? <RunningBadge n={r.running} /> : null}
                                                         {r.attn > 0 ? <AskingBadge n={r.attn} /> : null}
-                                                        {r.open ? null : (
+                                                        {r.sleepers != null ? (
+                                                            <FolderAsleep
+                                                                count={r.sleepers.count}
+                                                                ids={r.sleepers.ids}
+                                                                open={r.open}
+                                                            />
+                                                        ) : r.open ? null : (
                                                             <FolderCounts
                                                                 agents={r.agents}
                                                                 terminals={r.terminals}
