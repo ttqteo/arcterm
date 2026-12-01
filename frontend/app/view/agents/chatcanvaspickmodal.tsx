@@ -151,6 +151,7 @@ export function CanvasPickModal({
                         <div
                             ref={measureRef}
                             data-chat-canvaspick-modal-scroll
+                            data-board-clip
                             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[24px] pb-[24px] [scrollbar-gutter:stable]"
                             style={{ paddingTop: CANVAS_TOP_PAD }}
                         >

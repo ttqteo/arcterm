@@ -117,6 +117,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board's Copy button works in the board viewer Chat opens from a pick card or a Canvas card, and on the brainstorm
+  band's board: it did nothing there before.
+- Notifications show over an open dialog: an error raised from inside one used to hide behind it.
 - Scrolling a Chat past your prompts no longer stutters, and with Focus read on a mouse wheel steps one block per
   notch instead of one block for the whole spin. The app also stays lighter when idle: the Jarvis hologram slows down
   or holds still while you are on another view, and Library's All activity draws its events as you scroll.

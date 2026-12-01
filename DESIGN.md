@@ -409,7 +409,8 @@ on-demand case, and reuse an existing header control before adding a region.
   The Agent surface stays mounted-but-hidden across nav switches so its xterm
   never remounts; other surfaces unmount on switch.
 - **Modals** — `fixed inset-0 z-[70]` overlay with backdrop; focus is
-  trapped (`modalfocus.ts`).
+  trapped (`modalfocus.ts`). Toasts sit above them at `z-[72]`, so an error
+  raised from inside a dialog shows; popovers that open over a dialog take `z-[80]`.
 - **Z-index** — tokenized: `--z-window-drag: 100`; legacy `--zindex-*` vars
   remapped for old SCSS modules.
 

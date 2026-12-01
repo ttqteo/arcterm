@@ -122,8 +122,10 @@ export function NotificationToasts(): React.JSX.Element {
     // the stack stays mounted while empty so the last toast can play its exit; popLayout takes a leaving toast
     // out of flow at once, so the rest slide into its place instead of waiting for it
     return (
-        // above the pet (z-60) and its bubble (z-61), below its open peek (z-64): a toast is never covered by a sprite
-        // passing under it, and data-pet-avoid sends the pet off the stretch of ledge beneath the stack
+        // above the pet (z-60), its bubble (z-61), its open peek (z-64/65) and ModalShell's dialogs (z-70): an error
+        // raised while a dialog is open shows instead of hiding behind its scrim. Below the popovers (z-80). A click on a
+        // toast never closes the dialog, which closes only on a press on the scrim itself. data-pet-avoid sends the pet
+        // off the stretch of ledge beneath the stack
         <MotionConfig reducedMotion="user">
             <motion.div
                 data-pet-avoid
@@ -132,7 +134,7 @@ export function NotificationToasts(): React.JSX.Element {
                 initial={false}
                 animate={{ bottom }}
                 transition={reduce ? { duration: 0 } : MOTION.spring}
-                className="pointer-events-none fixed right-4 z-[62] flex w-80 flex-col gap-2"
+                className="pointer-events-none fixed right-4 z-[72] flex w-80 flex-col gap-2"
             >
                 <AnimatePresence mode="popLayout">
                     {toasts.map((t) => (
