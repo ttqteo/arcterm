@@ -3,38 +3,22 @@
 
 // The board cell's header, the first of its two rows: what the board is and where it lives. The board's name (a
 // switcher while its chat has more than one board) and its facts, then History (the board's turns, boardhistory.tsx),
-// the chat the board reads (a picker of the project's live Claude chats, which moves the board to another), Expand or
-// Collapse (the cell over the whole grid), and Close. While a part of the drawing in view is read (boardparts.ts), the
+// the chat the board reads (a picker of the project's live Claude chats, which moves the board to another), and Close. While a part of the drawing in view is read (boardparts.ts), the
 // facts give way to the part's name. The second row is the strip (boardstrip.tsx): the drawing in view and what you do
 // with it, its drawings row, the parts stepper (PartsStepper, below) and the tools.
 
 import { microFade } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
-import {
-    Check,
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    GripVertical,
-    Maximize2,
-    MessageSquare,
-    Minimize2,
-    Shapes,
-    Trash2,
-    X,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Shapes, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { beginAgentDrag, endAgentDrag } from "../agents/agentdragstore";
 import { stepPart, type BoardPart } from "./boardparts";
 import { boardFacts } from "./boardtalkmodel";
 
 export interface BoardHeaderProps {
     board: BoardInfo | undefined; // null-ish until the list has been read
     boards: readonly BoardInfo[]; // every board of its chat: what the switcher lists
-    expanded: boolean;
     onSwitch: (boardId: string) => void;
-    onToggleExpanded?: () => void; // left out for a board shown alone, which already fills the centre
     // the chat the board reads: its title, and whether it still runs
     chat?: { id: string; title: string; alive: boolean };
     chats?: readonly { id: string; name: string }[]; // the live Claude chats of the board's project, to move it to
@@ -44,9 +28,6 @@ export interface BoardHeaderProps {
     parts?: readonly BoardPart[];
     part?: number | null;
     onPart?: (part: number | null) => void;
-    // the board's cell id in the Agent surface's grid: the header is then the cell's bar too, the handle that drags the
-    // cell onto another (the drop zones answer as they do for a row from the tree). Left out for a board shown alone.
-    dragId?: string;
 }
 
 function HeaderButton({
@@ -253,9 +234,7 @@ function BoardSwitcher({ board, boards, onSwitch }: Pick<BoardHeaderProps, "boar
 export function BoardHeader({
     board,
     boards,
-    expanded,
     onSwitch,
-    onToggleExpanded,
     onClose,
     chat,
     chats,
@@ -264,28 +243,14 @@ export function BoardHeader({
     parts = [],
     part = null,
     onPart,
-    dragId,
 }: BoardHeaderProps) {
-    const expandLabel = expanded ? "Collapse" : "Expand";
     const reading = part != null && onPart != null ? parts[part] : undefined;
     return (
         <div
             data-board-header
-            data-board-cell-bar={dragId}
-            draggable={dragId != null}
-            onDragStart={dragId != null ? (e) => beginAgentDrag(e, dragId) : undefined}
-            onDragEnd={dragId != null ? endAgentDrag : undefined}
-            className={cn(
-                // the board's own row, on the surface tone; the strip under it (the drawing in view) is on the canvas's
-                "flex h-9 flex-none select-none items-center gap-2 bg-surface text-[12px] text-muted",
-                dragId != null ? "cursor-grab pl-[8px] pr-[6px] active:cursor-grabbing" : "px-3"
-            )}
+            // the board's own row, on the surface tone; the strip under it (the drawing in view) is on the canvas's
+            className="flex h-9 flex-none select-none items-center gap-2 bg-surface px-3 text-[12px] text-muted"
         >
-            {dragId != null ? (
-                <span title="Drag to rearrange" className="flex flex-none">
-                    <GripVertical size={12} aria-hidden className="text-ink-faint" />
-                </span>
-            ) : null}
             <Shapes size={14} strokeWidth={2} aria-hidden className="flex-none" />
             <BoardSwitcher board={board} boards={boards} onSwitch={onSwitch} />
             {reading != null ? (
@@ -311,11 +276,6 @@ export function BoardHeader({
             {history}
             {chat != null && chats != null && onChat != null ? (
                 <ChatPicker chat={chat} chats={chats} onChat={onChat} />
-            ) : null}
-            {onToggleExpanded != null ? (
-                <HeaderButton label={expandLabel} attr="data-board-expand" onClick={onToggleExpanded}>
-                    {expanded ? <Minimize2 size={14} strokeWidth={2} /> : <Maximize2 size={14} strokeWidth={2} />}
-                </HeaderButton>
             ) : null}
             <HeaderButton label="Close" attr="data-board-close" onClick={onClose}>
                 <X size={14} strokeWidth={2} />
