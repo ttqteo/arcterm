@@ -114,13 +114,14 @@ trạng thái của bên kia, và nút **Unpair**.
 - Lệnh nặng bị giữ hiện thành một dòng nét đứt trong tin của working agent, kèm **Run now** (xem [Giữ lệnh nặng](#giữ-lệnh-nặng-và-run-now)).
 
 Khi pair đang chuyển tin, **mọi lượt** của working agent đều chuyển sang judge, kể cả lượt bạn bắt đầu ngay trong Chat
-của agent. Cạnh nút gửi trong ô soạn của working agent có nút **⚖ ⏸ / ▶** cho cả pair:
+của agent. Cạnh nút gửi trong ô soạn của working agent có nút **⚖** cho cả pair, sáng khi judge đang đọc và xám khi
+judge đã dừng:
 
-- Pair đang chuyển tin: nút là ⚖ ⏸ mờ. Bấm thì **judge dừng**: pair thành `stopped` với dòng "Paused: you paused the
+- Pair đang chuyển tin: ⚖ sáng. Bấm thì **judge dừng**: pair thành `stopped` với dòng "Paused: you paused the
   judge", judge không đọc thêm câu trả lời nào, và lệnh nặng không còn bị giữ. Judge đang đọc dở thì vẫn trả lời vào pair.
-- Pair đang dừng (vì bất cứ lý do gì trừ judges gone): nút thành **▶ Resume judge** trên nền accent nhạt. Bấm thì pair
+- Pair đang dừng (vì bất cứ lý do gì trừ judges gone): ⚖ thành **xám**. Bấm thì ⚖ sáng lại, pair
   chuyển tin lại ngay, kể cả khi không còn gì trong hàng đợi, và câu trả lời kế tiếp của agent đến judge.
-- Pair đang dừng mà bạn **gửi tin luôn** (không bấm ▶) thì vòng **kết thúc ngay lúc tin tới agent**, không đợi agent trả
+- Pair đang dừng mà bạn **gửi tin luôn** (không bấm ⚖ xám) thì vòng **kết thúc ngay lúc tin tới agent**, không đợi agent trả
   lời xong (xem [Một vòng kết thúc thế nào](#một-vòng-kết-thúc-thế-nào)). Lệnh `!` và `/` không kết thúc vòng.
 
 Muốn làm việc với agent mà không có judge từ đây về sau thì **Unpair**.

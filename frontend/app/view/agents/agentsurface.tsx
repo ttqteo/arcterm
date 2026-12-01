@@ -89,7 +89,7 @@ import { finalRowFocusId } from "./finalstage";
 import { FinalStagePane } from "./finalstagepane";
 import { floatModeAtom } from "./floatstore";
 import { subjectDecision } from "./focussubject";
-import { BoardCellBar, GridCellBar } from "./gridcellbar";
+import { GridCellBar } from "./gridcellbar";
 import { mentionTarget } from "./griddrop";
 import { GridDropOverlay } from "./griddropoverlay";
 import { GridSashes, gridSizesAtom, sashTemplate, sizesOf } from "./gridsash";
@@ -380,6 +380,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // the cells' tiled look (gaps, borders, bars) is off while the dock covers them
     const tiled = multi && !dockMax;
     const boardMax = maxedBoard != null && !dockMax ? maxedBoard : null;
+    // In a tiled split the agent's header is its cell's bar, not a row over the whole grid: one line in the subject's
+    // cell, so the split names each agent once (agentheader.tsx `cell`). Not in float mode (no header at all), not for a
+    // terminal (its head stays on top), and not while an expanded board hides the agent's cell.
+    const headInCell =
+        tiled &&
+        !floating &&
+        boardMax == null &&
+        subject != null &&
+        subject.kind !== "terminal" &&
+        cellOf.has(subject.id);
     // A terminal whose folder was removed (a worktree that went when its branch landed) shows a card over its pane
     // (worktreegonecard.tsx). The folders are read as the terminals change and as a pane is shown (worktreegonestore.ts).
     const goneIds = useAtomValue(goneTerminalIdsAtom);
@@ -856,7 +866,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             would name an agent that is not on screen */}
                         {dockMax ? null : (
                             <>
-                                {floating ? null : subject!.kind === "terminal" ? (
+                                {floating || headInCell ? null : subject!.kind === "terminal" ? (
                                     <TerminalPaneHead model={model} terminal={subject!} />
                                 ) : (
                                     // the split's agent's header stays while its terminal has the focus: a press on it
@@ -930,6 +940,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     gridTemplateColumns: sashTemplate("col", gridSizes.col, ""),
                                     gridTemplateRows: sashTemplate("row", gridSizes.row, rowsAfter),
                                     "--sash-gap": tiled ? "6px" : "0px",
+                                    // the height of a cell's bar (gridcellbar.tsx, an agent header in its cell, a board's
+                                    // header): what a layer over the cell leaves free on top when `barred`
+                                    "--cell-bar-h": "36px",
                                 } as React.CSSProperties
                             }
                             className={cn(
@@ -959,10 +972,12 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                             data-terminal-dock={isDock ? "true" : undefined}
                                             style={
                                                 isDock
-                                                    ? {
+                                                    ? ({
                                                           gridRow: dockMax ? "1 / span 3" : "3 / span 1",
                                                           gridColumn: "1 / span 2",
-                                                      }
+                                                          // the panel's bar (terminaldockbar.tsx) is the slimmer one
+                                                          "--cell-bar-h": "26px",
+                                                      } as React.CSSProperties)
                                                     : cell != null
                                                       ? placementStyle(cell.placement)
                                                       : undefined
@@ -1007,6 +1022,12 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     onClose={closeDock}
                                                     onFold={foldDock}
                                                     onOpenSplit={() => openDockInSplit(a.id)}
+                                                />
+                                            ) : cell != null && headInCell && a.id === subject!.id ? (
+                                                <AgentHeader
+                                                    model={model}
+                                                    agent={subject!}
+                                                    cell={{ onRemove: () => onRemoveCell(a.id) }}
                                                 />
                                             ) : cell != null && multi ? (
                                                 <LiveAgent model={model} agent={a}>
@@ -1209,8 +1230,8 @@ function BoardAlone({ model }: { model: AgentsViewModel }) {
     );
 }
 
-// One board cell's wrapper: the cell bar (the board's name, its chat, an x), the board, and the drop zones as a tab's
-// cell has.
+// One board cell's wrapper: the board (its header is the cell's bar: the drag handle and the one x), and the drop zones
+// as a tab's cell has.
 function BoardGridCell({
     model,
     board,
@@ -1229,10 +1250,7 @@ function BoardGridCell({
     dropGrid: GridState | null;
 }) {
     const list = useBoardList(board.project);
-    const roster = useAtomValue(model.agentsAtom);
-    const info = list?.find((b) => b.id === board.boardId);
-    const name = info?.name ?? "Board";
-    const chat = roster.find((a) => a.id === info?.agenttabid)?.name || info?.agenttitle || "";
+    const name = list?.find((b) => b.id === board.boardId)?.name ?? "Board";
     return (
         <div
             role="group"
@@ -1242,8 +1260,7 @@ function BoardGridCell({
             style={style}
             className="relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[8px] border border-edge-mid"
         >
-            <BoardCellBar cellId={id} title={name} chat={chat} onRemove={onRemove} />
-            <BoardCell model={model} board={board} />
+            <BoardCell model={model} board={board} onClose={onRemove} dragId={id} />
             {dropGrid != null ? <GridDropOverlay model={model} id={id} grid={dropGrid} mentionTo={null} /> : null}
         </div>
     );

@@ -58,8 +58,21 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- New agent is smaller: the agents are chips under the Task box (Alt+1–3), the projects are chips too (the nine last
+  used, the rest behind "+N more" or `/`, each with a count of agents running there), and the Start and Session columns
+  are gone. Resume… (Alt+R) opens the past sessions on the latest one, and the footer's one line holds Quick run,
+  Orchestrate, Tool and Council on their Alt keys.
+- A Pair list item's badge reads as its number, `Reopened #7` or `Agreed #4`, so it no longer looks like a count.
+- The composer's judge button is one ⚖, bright while the judge reads the agent's replies and grey once it is paused,
+  instead of ⚖ ⏸ and a ▶ Resume judge pill.
 - arcterm's backend starts while the window is being built instead of after it, and settles the runs the last session
   left once it is up instead of before, so the cockpit should appear sooner when arcterm opens.
+- In a split, each name shows once: the agent's header moves into its own cell as that cell's bar (one line), and a
+  board's header is its cell's bar, so the board no longer has a second bar repeating its name and its chat.
+- A board's top is two rows with one job each: the board (its name, history, the chat it reads as an icon, Expand,
+  Close), then the drawing in view (its drawings, its ‹ parts ›, Copy, Export, Model frame and Edit).
+- arcterm's backend starts while the window is being built instead of after it, so the cockpit should appear sooner
+  when arcterm opens.
 - A prototype's A/B/C chip sits just above the part it swaps instead of over its corner, so it no longer hides that
   part's buttons, the letter showing is filled in the accent colour, and ‹ › at its ends step to the previous or
   next variant.
@@ -70,6 +83,9 @@ and a picture given to a line that is not big.
 - Chat takes files dropped anywhere on the conversation, not only on the message box: they attach to the box as before.
 - A Pair list card in Chat names each item with a badge (Ask 27, Open 3, Agreed 4, Reopened 2, New) in place of the
   bare codes A27, O3, D4.
+- A brainstorm question whose options differ in structure (which model plays which role, what feeds what) gets its
+  options drawn side by side on the topic's board, linked from the agent's reply; "vẽ lên board" in the answer box
+  draws without answering the question.
 
 ### Fixed
 
@@ -78,10 +94,35 @@ and a picture given to a line that is not big.
   30 seconds while its agent works.
 - The Agent screen no longer redraws its whole sidebar and the agent in view each time any agent reports what it is
   doing: only the row of the agent that changed is drawn again.
+- A builder check no longer gets stuck on "1 decision still open": the line names the decision, and an open one the
+  agent wrote out (such as "Left to the builder") gets That's right and Edit in the review and the Chat card, so
+  Approve can open.
+- Quoting a passage in Chat (q, or Reply) leaves the caret in the box under the quote, ready to type, instead of a box
+  that shows the quote but has no caret until you click it.
+- The builder check counts on: a question you leave to the agent stays in its queue, so the next one reads "Builder 2
+  of 6", not "1 of 5", and its row says "the agent decided". A question the agent wrote in the wrong field now shows its
+  text, instead of a blank title and a bare dot in the queue.
 - Chat no longer keeps arcterm busy for as long as a tool runs: the running tool's ring was repainting the page at every
   screen refresh, which alone doubled the app's CPU. Its dashes now go round in steps, a little slower.
 - Chat is lighter while an agent writes its reply: the words still stream in, drawn about 7 times a second instead of at
   every change, and each draw is the new words alone, not the whole last turn with every tool line in it.
+- A board opened again returns to the pan and zoom you left it at, instead of fitting its newest drawing again; it
+  fits only a drawing that landed while it was closed.
+- Tab moves between a prototype's A/B/C chips and ← → step the one it is on, also after a click inside the board:
+  that part is outlined and its chip ringed, a click on a chip makes it the one, and Escape or a click elsewhere lets
+  ← → step boards again.
+- A prototype part at the very top of its board has its A/B/C chip in the board's label row instead of over the part's
+  top-right corner, so a pane's own buttons there (Edit, expand, close) are no longer covered.
+- Brainstorm fits a narrow Chat or pane: a question card's footer no longer squeezes "Pros and cons are there too" to
+  a word a line, the agent's pick and an option's Board chip make room for the option's text, the toolbar keeps only
+  the current phase, approaches put their name over the description, and buttons drop to a line of their own instead
+  of crushing the text beside them.
+- The folded Agent tree's peek card no longer drops a project you folded: it shows as a line with its count (and an
+  asking dot when one of its agents waits on you), and a click unfolds it. Runs another agent started and a
+  brainstorm's judge sessions are left out of the card, so each agent shows once.
+- In a narrow Chat, an answered brainstorm question's ✓ row (and the other ✓ rows of a brainstorm) no longer runs past
+  the edge: a long question name is cut short with the answer beside it, and "You picked" drops out when there is no
+  room.
 - While you are on another surface, the Agent surface no longer redraws out of sight each time an agent reports in or the
   clock ticks: it catches up the moment you come back to it.
 - Jarvis and Library do about half the work each time an agent reports in: Jarvis redrew itself three times for every

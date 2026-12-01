@@ -14,9 +14,11 @@ import {
     homeOffered,
     launcherKey,
     launcherTitle,
+    liveCounts,
     pickedTool,
     primaryLabel,
     projectAfterFilter,
+    projectChips,
     projectColumnPicks,
     selectedProject,
     selectedRowId,
@@ -312,6 +314,35 @@ describe("draftShown", () => {
     });
 });
 
+describe("projectChips", () => {
+    const rows = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((name) => ({ name }));
+    it("shows the nine last used and counts the rest as more", () => {
+        const { shown, more } = projectChips(rows, "a", "");
+        expect(shown.map((p) => p.name)).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+        expect(more).toBe(3);
+    });
+    it("keeps an older pick on screen, after the nine", () => {
+        const { shown, more } = projectChips(rows, "k", "");
+        expect(shown.map((p) => p.name).slice(-2)).toEqual(["i", "k"]);
+        expect(more).toBe(2);
+    });
+    it("shows every match of a filter, with nothing more", () => {
+        expect(projectChips(rows, "a", "x")).toEqual({ shown: rows, more: 0 });
+    });
+    it("a short list has nothing more", () => {
+        expect(projectChips(rows.slice(0, 3), "a", "")).toEqual({ shown: rows.slice(0, 3), more: 0 });
+    });
+});
+
+describe("liveCounts", () => {
+    it("counts one agent per project name, and none for an agent with no project", () => {
+        const counts = liveCounts(["arcterm", "thesis", "arcterm", ""]);
+        expect(counts.get("arcterm")).toBe(2);
+        expect(counts.get("thesis")).toBe(1);
+        expect(counts.has("")).toBe(false);
+    });
+});
+
 describe("launcherKey", () => {
     const at = (
         zone: LauncherKeyCtx["zone"],
@@ -338,37 +369,36 @@ describe("launcherKey", () => {
         paste: !!extra.paste,
     });
 
-    it("a digit picks the nth row of the focused column", () => {
-        expect(launcherKey(at("start"), key("3"))).toEqual({ kind: "pick-start", index: 2 });
+    it("a digit picks the nth project chip while the chips have focus", () => {
         expect(launcherKey(at("project"), key("2"))).toEqual({ kind: "pick-project", index: 1 });
     });
-    it("a digit past the last row does nothing", () => {
-        expect(launcherKey(at("start"), key("5"))).toEqual({ kind: "none" });
+    it("a digit past the last chip does nothing", () => {
         expect(launcherKey(at("project"), key("3"))).toEqual({ kind: "none" });
     });
     it("digits type in a text field", () => {
         expect(launcherKey(at("textarea"), key("3"))).toEqual({ kind: "none" });
         expect(launcherKey(at("input"), key("3"))).toEqual({ kind: "none" });
     });
-    it("arrows move in either column and nowhere else", () => {
-        expect(launcherKey(at("start"), key("ArrowDown"))).toEqual({ kind: "move", column: "start", delta: 1 });
-        expect(launcherKey(at("project"), key("ArrowUp"))).toEqual({ kind: "move", column: "project", delta: -1 });
+    it("← → walk the project chips; ↓ steps into the Tool list under them, ↑ does nothing", () => {
+        expect(launcherKey(at("project"), key("ArrowRight"))).toEqual({ kind: "move", column: "project", delta: 1 });
+        expect(launcherKey(at("project", "ok"), key("ArrowLeft"))).toEqual({
+            kind: "move",
+            column: "project",
+            delta: -1,
+        });
+        expect(launcherKey({ ...at("project"), third: "tools" }, key("ArrowDown"))).toEqual({
+            kind: "column",
+            to: "third",
+        });
+        expect(launcherKey(at("project"), key("ArrowDown"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("ArrowUp"))).toEqual({ kind: "none" });
         expect(launcherKey(at("textarea"), key("ArrowDown"))).toEqual({ kind: "none" });
-    });
-    it("→ steps Start, Project, then the third column's list, and ← steps back", () => {
-        expect(launcherKey(at("start"), key("ArrowRight"))).toEqual({ kind: "column", to: "project" });
-        expect(launcherKey(at("project", "ok"), key("ArrowLeft"))).toEqual({ kind: "column", to: "start" });
-        expect(launcherKey(at("project"), key("ArrowRight"))).toEqual({ kind: "column", to: "third" });
-        expect(launcherKey(at("start"), key("ArrowLeft"))).toEqual({ kind: "none" });
         expect(launcherKey(at("input"), key("ArrowLeft"))).toEqual({ kind: "none" });
-    });
-    it("→ from Project does nothing when the third column holds no list (a run, a terminal, Home)", () => {
-        expect(launcherKey({ ...at("project"), third: null }, key("ArrowRight"))).toEqual({ kind: "none" });
     });
     it("0 picks Home in the Project column while Home is offered, so the digits never move when a project is added", () => {
         expect(launcherKey(at("project"), key("0"))).toEqual({ kind: "pick-home" });
         expect(launcherKey({ ...at("project"), homeShown: false }, key("0"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), key("0"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("resume"), key("0"))).toEqual({ kind: "none" });
     });
     it("with no Task or Goal box, letters filter the Project column", () => {
         const noBox = (filter = "") => ({ ...at("project", filter), textField: false });
@@ -376,7 +406,7 @@ describe("launcherKey", () => {
         expect(launcherKey(noBox(), key("-"))).toEqual({ kind: "filter", next: "-" });
         expect(launcherKey(noBox(), key(" "))).toEqual({ kind: "filter", next: " " });
     });
-    it("with a Task or Goal box, a letter in the Project or Session column writes into it, as in the Start column", () => {
+    it("with a Task or Goal box, a letter in the project chips or the session list writes into it", () => {
         expect(launcherKey(at("project"), key("i"))).toEqual({ kind: "write" });
         expect(launcherKey(at("project"), key("F", { shift: true }))).toEqual({ kind: "write" });
         expect(launcherKey(at("resume"), key("c"))).toEqual({ kind: "write" });
@@ -392,28 +422,21 @@ describe("launcherKey", () => {
         // and a letter with no box to land in does nothing there
         expect(launcherKey({ ...at("resume"), textField: false }, key("c"))).toEqual({ kind: "none" });
     });
-    it("a letter in the Start column writes into the pick's Task or Goal box, when it has one", () => {
-        expect(launcherKey(at("start"), key("F", { shift: true }))).toEqual({ kind: "write" });
-        expect(launcherKey(at("start"), key("-"))).toEqual({ kind: "write" });
-        expect(launcherKey({ ...at("start"), textField: false }, key("f"))).toEqual({ kind: "none" });
-        // a space starts no task; a key held with Cmd, Ctrl or Alt, a named key, or an IME's key is not a letter
-        expect(launcherKey(at("start"), key(" "))).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), key("f", { mod: true }))).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), key("Process"))).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), key("Dead"))).toEqual({ kind: "none" });
-        // the digits still pick
-        expect(launcherKey(at("start"), key("2"))).toEqual({ kind: "pick-start", index: 1 });
+    it("a named key starts no task, and a letter outside the chips and the lists does nothing", () => {
+        expect(launcherKey(at("project"), key("-"))).toEqual({ kind: "write" });
+        expect(launcherKey(at("project"), key("Process"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("Dead"))).toEqual({ kind: "none" });
+        expect(launcherKey(at("other"), key("f"))).toEqual({ kind: "none" });
     });
     it("a paste outside a text field writes into the pick's Task or Goal box", () => {
         const paste = key("v", { mod: true, paste: true });
-        expect(launcherKey(at("start"), paste)).toEqual({ kind: "write" });
         expect(launcherKey(at("project", "ok"), paste)).toEqual({ kind: "write" });
         expect(launcherKey(at("resume"), paste)).toEqual({ kind: "write" });
         expect(launcherKey(at("other"), paste)).toEqual({ kind: "write" });
         // a text field takes its own paste, and a pick with no box leaves it alone
         expect(launcherKey(at("textarea"), paste)).toEqual({ kind: "none" });
         expect(launcherKey(at("input"), paste)).toEqual({ kind: "none" });
-        expect(launcherKey({ ...at("start"), textField: false }, paste)).toEqual({ kind: "none" });
+        expect(launcherKey({ ...at("project"), textField: false }, paste)).toEqual({ kind: "none" });
     });
     it("Backspace shortens the filter and does nothing on an empty one", () => {
         const noBox = (filter = "") => ({ ...at("project", filter), textField: false });
@@ -421,8 +444,8 @@ describe("launcherKey", () => {
         expect(launcherKey(noBox(), key("Backspace"))).toEqual({ kind: "none" });
         expect(launcherKey(at("project"), key("Backspace"))).toEqual({ kind: "none" });
     });
-    it("Enter launches from a column or a one-line field, not from a textarea or a button", () => {
-        expect(launcherKey(at("start"), key("Enter"))).toEqual({ kind: "launch" });
+    it("Enter launches from the chips, a list or a one-line field, not from a textarea or a button", () => {
+        expect(launcherKey(at("tools"), key("Enter"))).toEqual({ kind: "launch" });
         expect(launcherKey(at("project"), key("Enter"))).toEqual({ kind: "launch" });
         expect(launcherKey(at("input"), key("Enter"))).toEqual({ kind: "launch" });
         expect(launcherKey(at("textarea"), key("Enter"))).toEqual({ kind: "none" });
@@ -431,7 +454,7 @@ describe("launcherKey", () => {
     it("in the Task box at the top, Enter launches and Shift+Enter is its newline", () => {
         expect(launcherKey(at("task"), key("Enter"))).toEqual({ kind: "launch" });
         expect(launcherKey(at("task"), key("Enter", { shift: true }))).toEqual({ kind: "none" });
-        // a picked session's Shift+Enter stays the newline here; the footer's button is a click or a column away
+        // a picked session's Shift+Enter stays the newline here
         expect(launcherKey(at("task", "", { resumePicked: true }), key("Enter", { shift: true }))).toEqual({
             kind: "none",
         });
@@ -441,9 +464,9 @@ describe("launcherKey", () => {
     it("an IME's Enter and Escape are its own, in the Task box or anywhere", () => {
         expect(launcherKey(at("task"), { ...key("Enter"), composing: true })).toEqual({ kind: "none" });
         expect(launcherKey(at("task"), { ...key("Escape"), composing: true })).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), { ...key("Enter"), composing: true })).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), { ...key("Enter"), composing: true })).toEqual({ kind: "none" });
     });
-    it("Alt+digit picks a Start row from the Task box; plain digits and letters type", () => {
+    it("Alt+digit picks a Start row (the agent chips, then the footer's runs, Tool and Council); plain digits type", () => {
         expect(launcherKey(at("task"), { ...key("2", { mod: true }), altDigit: 2 })).toEqual({
             kind: "pick-start",
             index: 1,
@@ -458,15 +481,29 @@ describe("launcherKey", () => {
         expect(launcherKey(at("task"), key("3"))).toEqual({ kind: "none" });
         expect(launcherKey(at("task"), key("f"))).toEqual({ kind: "none" });
         expect(launcherKey(at("task"), key("ArrowDown"))).toEqual({ kind: "none" });
+        // from the chips and the lists too, but not from a field where Option+digit types a character
+        expect(launcherKey(at("project"), { ...key("3", { mod: true }), altDigit: 3 })).toEqual({
+            kind: "pick-start",
+            index: 2,
+        });
+        expect(launcherKey(at("resume"), { ...key("1", { mod: true }), altDigit: 1 })).toEqual({
+            kind: "pick-start",
+            index: 0,
+        });
+        expect(launcherKey(at("input"), { ...key("1", { mod: true }), altDigit: 1 })).toEqual({ kind: "none" });
+        expect(launcherKey(at("textarea"), { ...key("1", { mod: true }), altDigit: 1 })).toEqual({ kind: "none" });
+    });
+    it("Alt+R opens the resume step while the agent has sessions here, and not over a field or the step itself", () => {
+        const altR = { ...key("®", { mod: true }), altR: true };
+        const offered: LauncherKeyCtx = { ...at("task"), resumeOffered: true };
+        expect(launcherKey(offered, altR)).toEqual({ kind: "resume-step" });
+        expect(launcherKey({ ...offered, zone: "project" }, altR)).toEqual({ kind: "resume-step" });
+        expect(launcherKey(at("task"), altR)).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, zone: "input" }, altR)).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, stepShown: true }, altR)).toEqual({ kind: "none" });
     });
     it("the Task box takes its own paste", () => {
         expect(launcherKey(at("task"), key("v", { mod: true, paste: true }))).toEqual({ kind: "none" });
-    });
-    it("in the Start column a digit picks and ↑↓ move, and ← from Project goes to Start", () => {
-        expect(launcherKey(at("start"), key("2"))).toEqual({ kind: "pick-start", index: 1 });
-        expect(launcherKey(at("start"), key("ArrowDown"))).toEqual({ kind: "move", column: "start", delta: 1 });
-        expect(launcherKey(at("start"), key("ArrowUp"))).toEqual({ kind: "move", column: "start", delta: -1 });
-        expect(launcherKey(at("project"), key("ArrowLeft"))).toEqual({ kind: "column", to: "start" });
     });
     it("Enter in the resume zone launches", () => {
         expect(launcherKey(at("resume"), key("Enter"))).toEqual({ kind: "launch" });
@@ -475,22 +512,12 @@ describe("launcherKey", () => {
         expect(launcherKey(at("resume"), key("ArrowUp"))).toEqual({ kind: "none" });
         expect(launcherKey(at("resume"), key("3"))).toEqual({ kind: "none" });
     });
-    it("Shift+Enter on a picked session takes the footer's Transcript instead of resuming it", () => {
+    it("Shift+Enter on a picked session never resumes it", () => {
         const picked = at("resume", "", { resumePicked: true });
-        expect(launcherKey(picked, key("Enter", { shift: true }))).toEqual({ kind: "resume-secondary" });
+        expect(launcherKey(picked, key("Enter", { shift: true }))).toEqual({ kind: "none" });
         expect(launcherKey(picked, key("Enter"))).toEqual({ kind: "launch" });
-        // the New session row has no session to read
+        // the New session row has no session to resume
         expect(launcherKey(at("resume"), key("Enter", { shift: true }))).toEqual({ kind: "launch" });
-        // wherever Enter launches, as the footer's second button says; the Task box keeps it as its newline
-        expect(launcherKey(at("project", "", { resumePicked: true }), key("Enter", { shift: true }))).toEqual({
-            kind: "resume-secondary",
-        });
-        expect(launcherKey(at("start", "", { resumePicked: true }), key("Enter", { shift: true }))).toEqual({
-            kind: "resume-secondary",
-        });
-        expect(launcherKey(at("textarea", "", { resumePicked: true }), key("Enter", { shift: true }))).toEqual({
-            kind: "none",
-        });
     });
     it("in the Tool list a letter picks the nth tool, a for the first", () => {
         expect(launcherKey(at("tools"), key("a"))).toEqual({ kind: "pick-tool", index: 0 });
@@ -520,9 +547,6 @@ describe("launcherKey", () => {
             kind: "none",
         });
     });
-    it("a letter in the Start column still goes only to a Task or Goal box", () => {
-        expect(launcherKey({ ...at("start"), textField: false }, key("a"))).toEqual({ kind: "none" });
-    });
     it("Tab is no action: the dialog's focus trap takes it before asking", () => {
         expect(launcherKey(at("textarea"), key("Tab"))).toEqual({ kind: "none" });
         expect(launcherKey(at("project", "ok"), key("Tab", { shift: true }))).toEqual({ kind: "none" });
@@ -533,7 +557,7 @@ describe("launcherKey", () => {
             kind: "dismiss-inner",
             what: "flags",
         });
-        expect(launcherKey(at("start", "", { flagMenuOpen: true }), key("Escape"))).toEqual({
+        expect(launcherKey(at("project", "", { flagMenuOpen: true }), key("Escape"))).toEqual({
             kind: "dismiss-inner",
             what: "flags",
         });
@@ -562,8 +586,7 @@ describe("launcherKey", () => {
             kind: "search-project",
         });
     });
-    it("/ outside the Project column is not a search key: Start's starts the task, a box types it", () => {
-        expect(launcherKey(at("start"), key("/"))).toEqual({ kind: "write" });
+    it("/ outside the project chips is not a search key: the session list starts the task, a box types it", () => {
         expect(launcherKey(at("resume"), key("/"))).toEqual({ kind: "write" });
         expect(launcherKey(at("input"), key("/"))).toEqual({ kind: "none" });
         expect(launcherKey(at("project"), key("/", { mod: true }))).toEqual({ kind: "none" });
@@ -599,18 +622,18 @@ describe("launcherKey", () => {
     });
     it("Alt+← is the footer's Back from anywhere in the resume step, the Task box included", () => {
         const altLeft = { ...key("ArrowLeft", { mod: true }), altLeft: true };
-        for (const zone of ["resume", "task", "textarea", "start"] as const) {
+        for (const zone of ["resume", "task", "textarea", "project"] as const) {
             expect(launcherKey(at(zone, "", { resumePicked: true, stepShown: true }), altLeft)).toEqual({
                 kind: "back",
             });
         }
-        // the columns have no Back: the key is left to the browser
+        // without the step there is no Back: the key is left to the browser
         expect(launcherKey(at("task", "", { resumePicked: true }), altLeft)).toEqual({ kind: "none" });
     });
     it("leaves modified keys alone: Mod+Enter is the dialog's submit, Mod+digit and Mod+Tab are not picks", () => {
-        expect(launcherKey(at("start"), key("Enter", { mod: true }))).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), key("1", { mod: true }))).toEqual({ kind: "none" });
-        expect(launcherKey(at("start"), key("Tab", { mod: true }))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("Enter", { mod: true }))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("1", { mod: true }))).toEqual({ kind: "none" });
+        expect(launcherKey(at("project"), key("Tab", { mod: true }))).toEqual({ kind: "none" });
     });
 });
 

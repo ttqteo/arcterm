@@ -55,8 +55,6 @@ import {
     GitCommitHorizontal,
     Hammer,
     Moon,
-    Pause,
-    Play,
     Scale,
     Search,
     Terminal,
@@ -1488,9 +1486,9 @@ function ComposerBox({
                                 {/* bash mode, as Claude Desktop marks its shell: a pill naming the shell beside Send. The
                                 `!` before the command stays (Backspace at its start leaves bash mode); the pill's title says
                                 where the command runs and how to take the ghost */}
-                                {/* the judge's ⏸ / ▶ (chatjudgepause.ts): while the agent's pair relays, a quiet ⚖ with a
-                                pause mark that pauses the judge; once the pair is stopped, "Resume judge" on the accent's soft
-                                tint, since a message sent then ends the round */}
+                                {/* the judge's switch (chatjudgepause.ts): one ⚖, bright while the agent's pair relays (a
+                                press pauses the judge) and grey once the pair is stopped (a press resumes it). The title says
+                                that a message sent while it is grey ends the round */}
                                 <AnimatePresence initial={false}>
                                     {judgePause != null && !bash ? (
                                         <Fold key="judge-pause">
@@ -1506,28 +1504,16 @@ function ComposerBox({
                                                 }
                                                 onClick={toggleJudgePause}
                                                 style={turnTransition}
+                                                aria-pressed={!judgePause.paused}
                                                 className={cn(
-                                                    "flex h-[28px] flex-none cursor-pointer items-center gap-[5px] rounded-full border-0 px-[7px] text-[11.5px] font-medium whitespace-nowrap transition-[background-color,color,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
+                                                    "flex h-[28px] w-[28px] flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent transition-[background-color,color,opacity] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
                                                     judgePause.paused
-                                                        ? "bg-accent/10 text-accent-soft hover:bg-accent/[0.18]"
-                                                        : "bg-transparent text-muted hover:bg-surface-hover hover:text-secondary",
+                                                        ? "text-ink-faint hover:text-muted"
+                                                        : "text-primary",
                                                     judgePauseBusy && "cursor-default opacity-60"
                                                 )}
                                             >
                                                 <Scale size={14} strokeWidth={1.8} aria-hidden />
-                                                {judgePause.paused ? (
-                                                    <Play size={11} strokeWidth={2.2} aria-hidden />
-                                                ) : (
-                                                    <Pause size={11} strokeWidth={2.2} aria-hidden />
-                                                )}
-                                                {/* the words fold in and out with the pause, so the pill widens on the spring */}
-                                                <AnimatePresence initial={false}>
-                                                    {judgePause.paused ? (
-                                                        <Fold key="resume-words">
-                                                            <span>Resume judge</span>
-                                                        </Fold>
-                                                    ) : null}
-                                                </AnimatePresence>
                                             </button>
                                         </Fold>
                                     ) : null}

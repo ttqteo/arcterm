@@ -256,7 +256,7 @@ export function ChatBoardDialog({ agent, barred }: { agent: AgentVM; barred: boo
             // against the cell, under its grid bar when it has one (the board split's layer sits the same way)
             className={cn(
                 "pointer-events-none absolute bottom-0 left-0 right-0 z-30 outline-none [&>*]:pointer-events-auto",
-                barred ? "top-[26px]" : "top-0"
+                barred ? "top-[var(--cell-bar-h,26px)]" : "top-0"
             )}
         >
             <BoardDialog open={preview != null} onClose={() => setPreview(null)}>

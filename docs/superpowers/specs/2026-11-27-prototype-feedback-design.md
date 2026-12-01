@@ -172,7 +172,7 @@ support.js"; this equivalent path is the deviation, recorded).
   board, the gallery viewer): no call site changes. A chip sits just above the slot's top-right corner, clear of
   the slot (2026-11-30: straddling the edge as board D drew it hid the slot's own corner, where a card keeps its
   actions), its pressed letter filled with the accent, between a ‹ and a › that step one letter
-  and stop at the first and the last; only a slot at the page's very top gets it over its top; hovering the chip outlines the slot region dashed. Chips stay clickable in Mark mode (above the
+  and stop at the first and the last; only a slot at the page's very top gets it over its top; hovering the chip outlines the slot region dashed. (2026-12-01) A click on a chip, Tab or Shift+Tab make a slot the active one, outlined solid with its chip ringed and the others plain; ← → step the active slot, Tab moves round the slots, Escape or a press outside the board ends it. Inside the board the script sends Tab and ← → out (`arc-canvas-key`) unless a field has the focus, since the frame keeps keys from Arc's window. Chips stay clickable in Mark mode (above the
   mark layer, and a press on one starts no mark). The chip's pressed letter is what the board last reported
   showing, not the stored pick. Rail tiles and gallery thumbnails don't use BoardFrameView, and a BoardFrameView
   drawn as a tile (CanvasPane's and the chat pick modal's All grid) draws no chips: all stay static. The gallery

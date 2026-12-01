@@ -12,6 +12,7 @@ import {
     RAIL_TILE_GAP,
     RAIL_TILE_W,
     answerLine,
+    answeredLine,
     answeredQuestions,
     approveBlocker,
     RUN_STARTING,
@@ -245,6 +246,31 @@ describe("parseBrainstorm", () => {
         expect(r.file.check?.yours[0]).toEqual({ q: "Q?", why: "w", a: "ans", into: ["a"] });
         expect(r.file.check?.touched).toEqual(["a"]);
         expect(r.file.check?.answered).toEqual(["done one"]);
+    });
+
+    it("reads a builder question written as text, and keeps by only when it is agent", () => {
+        const r = parseBrainstorm(
+            raw({
+                check: {
+                    yours: [
+                        { id: "q4", text: "Reuse the frozen shard?", why: "w" },
+                        { q: "Q?", text: "ignored", a: "Lock it", by: "agent" },
+                        { q: "R?", a: "Yes", by: "user" },
+                    ],
+                    calls: [],
+                    answered: [],
+                },
+            })
+        );
+        expect(r.ok).toBe(true);
+        if (!r.ok) {
+            return;
+        }
+        expect(r.file.check?.yours).toEqual([
+            { q: "Reuse the frozen shard?", why: "w" },
+            { q: "Q?", a: "Lock it", by: "agent" },
+            { q: "R?", a: "Yes" },
+        ]);
     });
 
     it("reads a builder question's into as a string or a list, and its label, part and options", () => {
@@ -1458,6 +1484,17 @@ describe("handoffView", () => {
         expect([v.forYou, v.calls.length, v.already]).toEqual([2, 1, 1]);
     });
 
+    it("counts a question left to the agent as delegated, not answered, and its decision as a call", () => {
+        const left = { q: "q2", a: "Agent picks", by: "agent" as const, part: "p2" };
+        const v = handoffView(file({ parts, check: { ...check, yours: [check.yours[0], left] } }));
+        expect(v.answered).toEqual([{ q: "q1", a: "ans" }]);
+        expect(v.delegated).toBe(1);
+        expect(v.open).toBeNull();
+        expect(v.calls).toEqual([check.calls[0], { text: "Agent picks", part: "p2" }]);
+        expect(v.callsByPart).toEqual({ p1: ["c1"], p2: ["Agent picks"] });
+        expect(v.questions).toBe(2 + 1 + 1);
+    });
+
     it("treats every part as touched when touched is absent", () => {
         const v = handoffView(file({ parts, check }));
         expect(v.touched.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
@@ -1468,6 +1505,18 @@ describe("handoffView", () => {
         const v = handoffView(file({ parts, check: { ...check, touched: ["p2", "ghost"] } }));
         expect(v.touched.map((p) => p.id)).toEqual(["p2"]);
         expect(v.untouched.map((p) => p.id)).toEqual(["p1", "p3"]);
+    });
+});
+
+describe("answeredLine", () => {
+    it("says who settled the builder's questions", () => {
+        expect(answeredLine(6, 3, 3, 0, 2)).toBe(
+            "It had 6 questions: 3 for you, all answered; the agent decided 2, shown under their decisions."
+        );
+        expect(answeredLine(6, 6, 3, 3, 3)).toBe(
+            "It had 6 questions: 6 for you, 3 answered, 3 left to the agent; the agent decided 3, shown under their decisions."
+        );
+        expect(answeredLine(2, 2, 1, 0, 0)).toBe("It had 2 questions: 2 for you, 1 answered.");
     });
 });
 
@@ -1758,7 +1807,7 @@ describe("approveBlocker", () => {
         expect(approveBlocker(reviewBoard())).toBe("Review 8 changes, confirm 1 guess, answer question 16");
         const parts = [part("a", "guess", { was: "w" }), part("b", "open"), part("c", "asked"), part("d", "yours")];
         expect(approveBlocker(file({ parts, check: answered }))).toBe("Review 1 change, 2 decisions still open");
-        expect(approveBlocker(file({ parts: [part("a", "open")], check: answered }))).toBe("1 decision still open");
+        expect(approveBlocker(file({ parts: [part("a", "open")], check: answered }))).toBe("“Title a” still open");
     });
 
     it("blocks a design that is still the agent's guesses", () => {
@@ -2008,6 +2057,35 @@ describe("checkAsk", () => {
         ]);
     });
 
+    it("keeps a question left to the agent in the count and the queue, its decision with the calls", () => {
+        const left = { ...yours[0], a: "Act on the paging threshold", by: "agent" as const };
+        const m = checkAsk(file({ parts, check: { yours: [left, ...yours.slice(1)], calls, answered: [] } }));
+        // the second of three, not the first of two
+        expect([m.index, m.total]).toEqual([2, 3]);
+        expect(m.open).toBe(yours[1]);
+        expect(m.queue.map((q) => q.state)).toEqual(["decided", "now", "waiting"]);
+        expect(m.queue[0].label).toBe("What the forecast acts on");
+        expect(m.calls).toBe(9);
+        // the builder's own questions still count once: 3 for you + 8 calls
+        expect(m.questions).toBe(11);
+        expect(m.callGroups.find((g) => g.part === "role")).toEqual({
+            part: "role",
+            title: "Where the forecast sits",
+            calls: ["Act on the paging threshold"],
+        });
+    });
+
+    it("labels a queue row by the question written as text when it has no label", () => {
+        const r = parseBrainstorm(raw({ check: { yours: [{ text: "Reuse the shard?" }], calls: [], answered: [] } }));
+        expect(r.ok).toBe(true);
+        if (!r.ok) {
+            return;
+        }
+        const m = checkAsk(r.file);
+        expect(m.open?.q).toBe("Reuse the shard?");
+        expect(m.queue).toEqual([{ label: "Reuse the shard?", state: "now" }]);
+    });
+
     it("has no open question once all are answered", () => {
         const m = checkAsk(file({ parts, check: { yours: [{ q: "a", a: "x" }], calls: [], answered: [] } }));
         expect(m.open).toBeNull();
@@ -2017,6 +2095,16 @@ describe("checkAsk", () => {
 });
 
 describe("checkReview", () => {
+    it("lets an open decision the agent wrote but asks nothing about be confirmed, so Approve is not stuck on it", () => {
+        const answered = { yours: [{ q: "q1", a: "yes" }], calls: [], answered: [] };
+        const parts = [part("a", "yours"), part("builder", "open", { body: "Lock the test set." }), part("e", "open")];
+        const m = checkReview(file({ parts, check: answered }));
+        expect(m.fresh.map((r) => [r.id, r.action])).toEqual([
+            ["e", null],
+            ["builder", "confirm"],
+        ]);
+    });
+
     it("reads the Check-Review board", () => {
         const m = checkReview(reviewBoard());
         expect(m.changed.map((r) => r.id)).toEqual([
@@ -2066,6 +2154,16 @@ describe("checkReview", () => {
             { q: "Re-grade severity?", a: "Neither", changed: [{ id: "purpose", title: "Title purpose" }] },
             { q: "A day with no row?", a: "Zero", changed: [{ id: "grain", title: "Title grain" }] },
         ]);
+    });
+
+    it("lists a question left to the agent under its part as a call, not as an answer of yours", () => {
+        const f = reviewBoard();
+        const yours = f.check!.yours.map((y, i) =>
+            i === 1 ? { ...y, a: "Keep the grades", by: "agent" as const, part: "purpose" } : y
+        );
+        const m = checkReview({ ...f, check: { ...f.check!, yours } });
+        expect(m.answered.map((a) => a.q)).toEqual(["What should the forecast act on?", "A day with no row?"]);
+        expect(m.changed.find((r) => r.id === "purpose")?.calls).toContain("Keep the grades");
     });
 
     it("draws a kept part as changed and settled, with no action", () => {

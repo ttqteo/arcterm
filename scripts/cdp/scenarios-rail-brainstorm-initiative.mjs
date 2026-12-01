@@ -14,7 +14,7 @@
 //                         scenarios (chat-initiative-band, chat-brainstorm-band) and the popover's checked that has a home here.
 //   rail-tabs-split       a split of four with two linked agents: the ◇ chip and the Brainstorm switch's dot in the header of
 //                         each linked cell as it takes the focus (the surface has one AgentHeader, for the focused agent), the
-//                         chip and the Brainstorm marker with its dot in each linked cell's own 26px bar, read on cells that do
+//                         chip and the Brainstorm marker with its dot in each linked cell's own 36px bar, read on cells that do
 //                         not have the focus, the strip at the rail's 300px with Council, Brainstorm, Initiative and the Verify
 //                         count (no clip), and the bar's chip and marker taking their cell and the rail's tab.
 //
@@ -1737,9 +1737,10 @@ export default function (kit) {
                 await page(h, `const V = await mod("app/view/agents/verifystore.ts"); await V.loadVerify(${JSON.stringify(ctx.tabs.b.blockId)}, ${JSON.stringify(ctx.cwd)}); return true;`);
             };
             ctx.verifyFile = join(ctx.dataDir, "verify", `${ctx.tabs.b.blockId}.json`);
-            // The surface has ONE AgentHeader, for the focused agent, above the grid, so the header's ◇ chip and Brainstorm dot
-            // are read while that cell has the focus. Every cell also has its own 26px GridCellBar (name, the chip and the
-            // Brainstorm marker when it has them, Chat | Terminal, ×): barOf reads what one says, whichever cell has the focus.
+            // The surface has ONE AgentHeader, for the focused agent, and in a split it is that agent's cell's bar
+            // (agentheader.tsx `cell`), so the header's ◇ chip and Brainstorm dot are read while that cell has the focus. Every
+            // other cell has its own 36px GridCellBar (name, the chip and the Brainstorm marker when it has them, Chat |
+            // Terminal, ×): barOf reads what one says.
             const barOf = (k) =>
                 h.ev(`(() => {
                     const flat = ${FLAT};
@@ -1775,6 +1776,7 @@ export default function (kit) {
                         dotOnMark: inside(dr, mr),
                         dotSize: dr ? Math.round(dr.w) : null,
                         cellFocused: document.querySelector('[data-agent-terminal="${T[k]}"]')?.getAttribute("data-agent-focused") === "true",
+                        headerInCell: !!document.querySelector('[data-agent-terminal="${T[k]}"] [data-agent-header-in-cell]'),
                     };
                 })()`);
             const hdr = (k) =>
@@ -1877,10 +1879,10 @@ export default function (kit) {
                 await polishNap(300);
                 await shot("1b-cell-bars");
                 rec(
-                    `${name}: with another cell focused, the unfocused linked cell's bar (26px, nothing wrapped or spilling) holds [data-agent-cell-initiative] reading "${TITLE_SPB}" and "· 1/3" (and the first cell's reads "${TITLE_SPA}" and "· 1/3"); the first cell's bar holds [data-agent-cell-brainstorm] with the accent dot [data-agent-cell-brainstorm-dot="new"] on it, the second's marker has no dot (its boards are seen); a plain cell's bar has neither the chip nor the marker`,
+                    `${name}: with another cell focused, the unfocused linked cell's bar (36px, nothing wrapped or spilling) holds [data-agent-cell-initiative] reading "${TITLE_SPB}" and "· 1/3" (and the first cell's reads "${TITLE_SPA}" and "· 1/3"); the first cell's bar holds [data-agent-cell-brainstorm] with the accent dot [data-agent-cell-brainstorm-dot="new"] on it, the second's marker has no dot (its boards are seen); a plain cell's bar has neither the chip nor the marker`,
                     b.bar &&
                         b.cellFocused === false &&
-                        b.barHeight === 26 &&
+                        b.barHeight === 36 &&
                         b.barFits === true &&
                         b.chip === true &&
                         b.chipOf === T.b &&
@@ -1895,20 +1897,19 @@ export default function (kit) {
                         b.markInBar === true &&
                         b.dot === null &&
                         c.bar &&
-                        c.barHeight === 26 &&
+                        c.barHeight === 36 &&
                         c.barFits === true &&
                         c.chip === false &&
                         c.mark === false &&
                         d.bar &&
                         d.chip === false &&
                         d.mark === false &&
-                        // the focused cell's own bar says the same
+                        // the focused cell's bar is its agent's header, which carries the chip and the dot itself
                         aFocused.cellFocused === true &&
-                        aFocused.chip === true &&
-                        aFocused.chipProgress === "· 1/3" &&
-                        aFocused.dot === "new" &&
+                        aFocused.bar === false &&
+                        aFocused.headerInCell === true &&
                         a.cellFocused === false &&
-                        a.barHeight === 26 &&
+                        a.barHeight === 36 &&
                         a.barFits === true &&
                         a.chip === true &&
                         a.chipTitle === TITLE_SPA &&
@@ -1922,7 +1923,7 @@ export default function (kit) {
                         a.dotOnMark === true &&
                         a.dotSize === 5 &&
                         /^Brainstorm: 1 new board\. Open the Brainstorm tab$/.test(a.markLabel ?? ""),
-                    { b, c: { chip: c.chip, mark: c.mark, h: c.barHeight }, d: { chip: d.chip, mark: d.mark }, aFocused: { chip: aFocused.chip, progress: aFocused.chipProgress, dot: aFocused.dot }, a }
+                    { b, c: { chip: c.chip, mark: c.mark, h: c.barHeight }, d: { chip: d.chip, mark: d.mark }, aFocused: { bar: aFocused.bar, headerInCell: aFocused.headerInCell }, a }
                 );
             });
 

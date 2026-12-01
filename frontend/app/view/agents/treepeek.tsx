@@ -8,9 +8,10 @@
 import { digitHintAtom } from "@/app/cockpit/digithints";
 import { MOTION, springPop } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
+import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { PenTool } from "lucide-react";
+import { ChevronRight, PenTool } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { openBoardsAtom } from "../boards/boardentries";
@@ -21,7 +22,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { selectAgentRow } from "./agenttree";
 import { projectGridsAtom } from "./gridstore";
-import { collapsedProjectsAtom } from "./projectfoldstore";
+import { collapsedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { toolTerminalName } from "./toolsmodel";
 import { toolsStatusAtom } from "./toolsstore";
 import {
@@ -208,7 +209,11 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
             ) : (
                 groups.map((g) => (
                     <div key={g.project} className="flex flex-col gap-px">
-                        <div className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted">{g.label}</div>
+                        {g.folded != null ? (
+                            <FoldedHeader project={g.project} label={g.label} folded={g.folded} />
+                        ) : (
+                            <div className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted">{g.label}</div>
+                        )}
                         {splitRuns(g.rows).map((run) =>
                             run.split == null ? (
                                 <Fragment key={run.rows[0].id}>
@@ -247,6 +252,41 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
                 ))
             )}
         </motion.nav>
+    );
+}
+
+// A folded folder's header: its name, what it holds and a › that unfolds it in the tree, so the card fills in with its
+// rows (the card stays open). An asking dot when any of them waits on you, since folding hides that row's dot.
+function FoldedHeader({
+    project,
+    label,
+    folded,
+}: {
+    project: string;
+    label: string;
+    folded: NonNullable<PeekGroup["folded"]>;
+}) {
+    return (
+        <button
+            type="button"
+            data-tree-peek-folded={project}
+            title={`Unfold ${label}`}
+            onClick={() =>
+                globalStore.set(collapsedProjectsAtom, toggleFold(globalStore.get(collapsedProjectsAtom), project))
+            }
+            className="mt-0.5 flex h-[24px] min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[11px] text-muted hover:bg-surface-hover hover:text-secondary"
+        >
+            <ChevronRight size={10} aria-hidden className="shrink-0" />
+            <span className="min-w-0 truncate">{label}</span>
+            <span className="shrink-0 tabular-nums">{folded.count}</span>
+            {folded.attn > 0 ? (
+                <span
+                    data-tree-peek-folded-attn
+                    aria-label={`${folded.attn} asking`}
+                    className="ml-auto h-[7px] w-[7px] shrink-0 rounded-full bg-asking"
+                />
+            ) : null}
+        </button>
     );
 }
 

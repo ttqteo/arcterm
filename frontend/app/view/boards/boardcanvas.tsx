@@ -61,6 +61,7 @@ import {
     drawingsOf,
     drawingViewport,
     isFollowing,
+    opensFitted,
     rowState,
     stepDrawing,
     type Drawing,
@@ -238,8 +239,9 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
     const pointerSigRef = useRef("");
     // the wrapper, which Copy view reads Excalidraw's canvas from
     const rootRef = useRef<HTMLDivElement>(null);
-    // How the board opens, set as the file loads: a board never opened here, or left following its newest drawing, is
-    // fitted to that drawing (fitOnOpen, pending until the view has a size); any other returns to the view it was left in.
+    // How the board opens, set as the file loads: a board never opened here, or left following its newest drawing when a
+    // newer one has landed since, is fitted to that drawing (fitOnOpen, pending until the view has a size); any other
+    // returns to the pan and zoom it was left at (opensFitted).
     const fitOnOpenRef = useRef(false);
     const startViewRef = useRef<BoardViewport | null>(null);
     // the first frame has placed the view where the board opens; until then a change publishes nothing
@@ -497,6 +499,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             height: appState.height,
         });
         const following = isFollowing(drawings, inView);
+        const newest = drawings.at(-1)?.id ?? null;
         const drawingChanged = inView !== inViewRef.current;
         inViewRef.current = inView;
         followingRef.current = following;
@@ -506,13 +509,15 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             vp?.scrollX !== appState.scrollX ||
             vp?.scrollY !== appState.scrollY ||
             vp?.zoom !== appState.zoom.value ||
-            vp?.following !== following
+            vp?.following !== following ||
+            vp?.newest !== newest
         ) {
             globalStore.set(vpAtom, {
                 scrollX: appState.scrollX,
                 scrollY: appState.scrollY,
                 zoom: appState.zoom.value,
                 following,
+                newest,
             });
         }
         const rowAtom = boardDrawingsAtom(boardId);
@@ -750,8 +755,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
                     return;
                 }
                 const left = globalStore.get(boardViewportAtom(boardId));
-                fitOnOpenRef.current =
-                    drawingsOf(scene.elements).length > 0 && (left == null || left.following === true);
+                fitOnOpenRef.current = opensFitted(drawingsOf(scene.elements), left);
                 startViewRef.current = fitOnOpenRef.current ? null : left;
                 revRef.current = read.rev;
                 sceneRef.current = scene;

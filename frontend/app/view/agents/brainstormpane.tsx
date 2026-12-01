@@ -402,8 +402,8 @@ function DesignMain({
                         <ReviewHead agent={agent} f={f} check={check} />
                     ) : null}
                     <section data-brainstorm-decisions aria-label="Decisions" className="relative flex flex-col">
-                        <div className="flex items-baseline gap-[8px] px-[14px] pb-[6px]">
-                            <h2 className={SECTION_HEAD}>Decisions · {decisions.length}</h2>
+                        <div className="flex flex-wrap items-baseline gap-x-[8px] px-[14px] pb-[6px]">
+                            <h2 className={cn(SECTION_HEAD, "flex-none")}>Decisions · {decisions.length}</h2>
                             <span className="text-[12px] text-muted">
                                 what the run builds; each one has to be yours
                             </span>
@@ -418,8 +418,8 @@ function DesignMain({
                             aria-label="What the agent found"
                             className="relative flex flex-col"
                         >
-                            <div className="flex items-baseline gap-[8px] px-[14px] py-[6px]">
-                                <h2 className={SECTION_HEAD}>What the agent found · {notes.length}</h2>
+                            <div className="flex flex-wrap items-baseline gap-x-[8px] px-[14px] py-[6px]">
+                                <h2 className={cn(SECTION_HEAD, "flex-none")}>What the agent found · {notes.length}</h2>
                                 <span className="text-[12px] text-muted">
                                     background the decisions stand on; it goes into the spec as context, nothing to
                                     confirm
@@ -498,7 +498,7 @@ function CheckWait({
                     </div>
                 ) : null}
                 <div className="flex items-baseline gap-[12px] text-[12px] text-muted">
-                    <span data-brainstorm-check-note className={clock.over ? "text-ink-mid" : undefined}>
+                    <span data-brainstorm-check-note className={cn("min-w-0", clock.over && "text-ink-mid")}>
                         {clock.note}
                     </span>
                     <div className="flex-1" />
@@ -523,8 +523,9 @@ function ReviewHead({ agent, f, check }: { agent: AgentVM; f: BrainstormFile; ch
     const send = (action: BrainstormAction) => void act.run(() => sendBrainstorm(agent, action));
     return (
         <section data-brainstorm-review className="flex flex-col gap-[6px] px-[14px] py-[4px]">
-            <div className="flex items-center gap-[14px]">
-                <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
+            {/* wraps: beside a nowrap button a narrow pane left the line a word a line */}
+            <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[10px]">
+                <div className="flex min-w-0 flex-1 basis-[240px] flex-col gap-[3px]">
                     <h2 className="m-0 text-[15px] font-semibold text-primary">Confirm the design</h2>
                     <span data-brainstorm-review-line className="text-[13px] leading-[1.5] text-ink-mid">
                         {head.line}
@@ -556,9 +557,9 @@ function ReviewHead({ agent, f, check }: { agent: AgentVM; f: BrainstormFile; ch
             {check.kind === "failed" ? (
                 <div
                     data-brainstorm-check-failed
-                    className="flex items-center gap-[14px] rounded-[8px] border border-error/40 bg-error/10 px-[14px] py-[10px]"
+                    className="flex flex-wrap items-center gap-x-[14px] gap-y-[8px] rounded-[8px] border border-error/40 bg-error/10 px-[14px] py-[10px]"
                 >
-                    <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
+                    <div className="flex min-w-0 flex-1 basis-[200px] flex-col gap-[3px]">
                         <span className="flex items-center gap-[8px] text-[13px] font-semibold text-primary">
                             <span className={cn(SMALL_DOT, "bg-error")} />
                             The builder check did not finish
@@ -915,8 +916,10 @@ function DecidedRail({
             className={cn("flex flex-col px-[24px]", heading ? "py-[22px]" : "pb-[22px] pt-[14px]")}
         >
             {heading ? (
-                <div className="flex items-baseline gap-[8px] pb-[8px]">
-                    <h2 className="m-0 text-[13px] font-semibold text-secondary">Decided so far · {decided}</h2>
+                <div className="flex flex-wrap items-baseline gap-x-[8px] pb-[8px]">
+                    <h2 className="m-0 flex-none text-[13px] font-semibold text-secondary">
+                        Decided so far · {decided}
+                    </h2>
                     <span className="text-[12px] text-muted">newest first</span>
                 </div>
             ) : null}
@@ -1098,7 +1101,7 @@ function Exited({
     };
     return (
         <div className="flex flex-1 items-center justify-center bg-surface p-[24px]">
-            <div data-brainstorm-exited className="flex w-[420px] flex-col gap-[12px]">
+            <div data-brainstorm-exited className="flex w-[420px] max-w-full flex-col gap-[12px]">
                 <span className="flex items-center gap-[8px] text-[14px] font-semibold text-primary">
                     <span className={cn(DOT, "bg-error")} />
                     {agent.name} exited with code {exit.code} at {hhmm(exit.at)}
@@ -1106,7 +1109,7 @@ function Exited({
                 {s.file != null ? (
                     <span className="text-[13px] leading-[1.5] text-secondary">{exitedSummary(s.file)}</span>
                 ) : null}
-                <div className="flex gap-[8px]">
+                <div className="flex flex-wrap gap-[8px]">
                     <button
                         type="button"
                         data-brainstorm-resume
