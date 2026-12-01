@@ -6,7 +6,9 @@
 // Picking a live agent pairs at once. Waking the resting judge (the judge arcterm launched in an earlier round, asleep
 // and hidden) pairs at once too, with `launched` so it rests again after this round. Opening a new judge briefs it
 // (PairBrief), launches a claude tab on opus in the worker's folder, waits for that tab's row to report in, and only then
-// pairs (PairStart with `briefed` and `launched`): a launch that never reports in leaves no pair. Each takes the `from` of
+// pairs (PairStart with `briefed` and `launched`): a launch that never reports in leaves no pair. The launch starts in the
+// background and the person stays where they were: from the click the tree draws the judge as a line starting under its
+// worker (startingJudgesAtom), and that line becomes the pair's. Each takes the `from` of
 // the reply the pair starts from (the transcript record uuid ⚖ sits under); "" is the agent's latest reply, and then
 // neither command carries a `from`, as before ⚖ existed.
 // The choices (the launch's arguments, the folder, the label, who is offered, whether the judge is up) are pure functions
@@ -26,7 +28,8 @@ import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM, type PendingLaunch } from "./agentsviewmodel";
 import { runtimeStartupCommand } from "./launch";
-import { canPair, hiddenJudgesOf, pairOf } from "./pairmodel";
+import { canPair, hiddenJudgesOf, pairOf, type StartingJudge } from "./pairmodel";
+import { loadPairs, startingJudgesAtom } from "./pairstore";
 import { railCwdsAtom } from "./railstore";
 
 /** How long a judge arcterm launched has to report in before the pair is given up on. A cold claude start is seconds; this
@@ -87,8 +90,8 @@ async function workerModelOf(worker: AgentVM): Promise<string | undefined> {
 }
 
 /** The launch of a new judge: claude on opus (judgeModel), in the worker's own folder (no branch of its own: it reads the
- *  same code), with the brief as its task. The launch keeps its default focus, which is what starts the process: a tab's
- *  terminal starts it when it mounts in the focus pane. */
+ *  same code), with the brief as its task. It takes no focus: its pane mounts hidden as a new launch's does
+ *  (panemounts.ts) and starts its process there (hiddenstart.ts), so the person stays on the worker. */
 export function judgeLaunchOpts(a: {
     workerName: string;
     workerModel?: string;
@@ -104,6 +107,7 @@ export function judgeLaunchOpts(a: {
         projectPath: a.folder,
         projectName: a.project,
         label: judgeLabel(a.workerName),
+        focus: false,
     };
 }
 
@@ -124,6 +128,7 @@ export function judgeResumeOpts(a: {
         projectPath: a.folder,
         projectName: a.project,
         label: judgeLabel(a.workerName),
+        focus: false,
     };
 }
 
@@ -246,10 +251,18 @@ function addFailed(worker: Pick<AgentVM, "name">, e: unknown): void {
     });
 }
 
+let startingKey = 0;
+
+function setStarting(f: (list: StartingJudge[]) => StartingJudge[]): void {
+    globalStore.set(startingJudgesAtom, f(globalStore.get(startingJudgesAtom)));
+}
+
 // launches a judge for `worker` (the options are made once its folder is known), waits for it to report in, and pairs. The
-// launch takes the focus (its process starts when its terminal mounts), so the judge's tab shows while it boots; once
-// paired the focus goes back to the worker and the conversation opens. A person who went elsewhere while it booted is left
-// there. Every failure is a toast, and nothing is paired.
+// launch takes no focus: nothing on screen moves. From the click until the pair is listed (or the launch fails) the
+// judge is a starting entry, which keeps its row out of the tree and draws the starting line under the worker; the pair is
+// read into the list before the entry goes, so the line turns into the pair's in place. The verdict comes back folded in
+// the worker's Chat, and the line opens the pair's conversation. Every failure is a toast, and nothing is paired: a judge
+// that timed out keeps its tab, and gets its row back.
 async function launchAndPair(
     model: AgentsViewModel,
     worker: AgentVM,
@@ -258,6 +271,8 @@ async function launchAndPair(
     briefed: boolean,
     optsFor: (folder: string) => Promise<LaunchAgentOpts>
 ): Promise<void> {
+    const key = ++startingKey;
+    setStarting((list) => [...list, { key, worker: worker.id }]);
     try {
         const folder = judgeFolder(
             globalStore.get(railCwdsAtom)[worker.id] || (await resolveCwd(worker.transcriptPath, worker.blockId)),
@@ -267,6 +282,7 @@ async function launchAndPair(
             throw new Error(`no folder found for ${worker.name}`);
         }
         const judgeTab = await launchAgent(model, await optsFor(folder));
+        setStarting((list) => list.map((s) => (s.key === key ? { ...s, judge: judgeTab } : s)));
         const boot = await waitForBoot(model, judgeTab);
         if (boot !== "up") {
             pushToast({
@@ -279,18 +295,12 @@ async function launchAndPair(
             });
             return;
         }
-        const view = await RpcApi.PairStartCommand(
-            TabRpcClient,
-            pairStartData(worker.id, judgeTab, briefed, true, from)
-        );
-        const at = globalStore.get(model.focusIdAtom);
-        if (at === judgeTab || at === worker.id) {
-            globalStore.set(model.focusIdAtom, worker.id);
-            showPair(view.id);
-            openRailDecided(worker.id);
-        }
+        await RpcApi.PairStartCommand(TabRpcClient, pairStartData(worker.id, judgeTab, briefed, true, from));
+        await loadPairs();
     } catch (e) {
         addFailed(worker, e);
+    } finally {
+        setStarting((list) => list.filter((s) => s.key !== key));
     }
 }
 

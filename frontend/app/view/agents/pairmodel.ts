@@ -29,6 +29,15 @@ export type PairRowSide = "left" | "right" | "wide" | "system";
 
 export type PairRole = "worker" | "judge";
 
+/** A judge arcterm is launching for a working agent, from the click until its pair is made or the launch fails
+ *  (pairlaunch.ts). `judge` is its tab once the launch has made one. While it starts, the tree keeps the judge's row out
+ *  and draws the starting line under the worker in its place. `key` tells two launches for one worker apart. */
+export interface StartingJudge {
+    key: number;
+    worker: string;
+    judge?: string;
+}
+
 export type PairRow = {
     id: string;
     side: PairRowSide;

@@ -22,7 +22,7 @@ import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
 import { useEffect, useMemo } from "react";
 import { councilProjectKey } from "./councilmodel";
-import { pairOf, pairsOfTab, parseSeen, relaySeenThrough } from "./pairmodel";
+import { pairOf, pairsOfTab, parseSeen, relaySeenThrough, type StartingJudge } from "./pairmodel";
 
 // two spellings of one project path (`D:\x`, `d:/x/`) share an atom, as the councils' lists do
 const sameProject = (a: string, b: string) => councilProjectKey(a) === councilProjectKey(b);
@@ -49,6 +49,10 @@ export const pairListAtom: Atom<PairInfo[]> = atom((get) => {
     const mock = get(devMockPairsAtom);
     return mock != null ? mock.filter((p) => p.state !== "ended" && !p.synced) : (get(serverPairsAtom) ?? []);
 });
+
+/** The judges arcterm is launching now (pairlaunch.ts writes it): a frontend list only, since the server knows of a pair
+ *  once the judge has reported in. */
+export const startingJudgesAtom = atom<StartingJudge[]>([]) as PrimitiveAtom<StartingJudge[]>;
 
 /** The resting judges: launched judges whose newest pair has ended, each with the working agent it last judged. Empty
  *  before the first read. The server's list, or the mock's while devMockRestingAtom is set. */

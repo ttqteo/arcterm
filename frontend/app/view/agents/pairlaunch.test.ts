@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     showPair: vi.fn(),
     resolveCwd: vi.fn(),
     transcript: vi.fn(),
+    loadPairs: vi.fn(),
 }));
 
 vi.mock("@/app/cockpit/cockpit-actions", () => ({ launchAgent: mocks.launchAgent }));
@@ -34,6 +35,10 @@ vi.mock("@/app/store/global-atoms", async () => {
 });
 vi.mock("./agentcenter", () => ({ showPair: mocks.showPair }));
 vi.mock("./agentcwdresolve", () => ({ resolveCwd: mocks.resolveCwd }));
+vi.mock("./pairstore", async (orig) => ({
+    ...(await orig<typeof import("./pairstore")>()),
+    loadPairs: mocks.loadPairs,
+}));
 vi.mock("./railstore", async () => {
     const { atom } = await import("jotai");
     // railVisibleAtom: a judge paired in opens the worker's rail on Decided (agentrailstore.ts openRailDecided)
@@ -59,6 +64,7 @@ import {
     wakeJudge,
 } from "./pairlaunch";
 import { canPair } from "./pairmodel";
+import { startingJudgesAtom } from "./pairstore";
 import { railCwdsAtom } from "./railstore";
 
 const WORKER = "61483cd6-5c1e-4b2a-9d3f-1a2b3c4d5e6f";
@@ -132,6 +138,7 @@ describe("judgeResumeOpts", () => {
             projectPath: "/w/arcterm",
             projectName: "arcterm",
             label: "Judge: Plan oracle",
+            focus: false,
         });
     });
 });
@@ -156,12 +163,13 @@ describe("judgeLabel and judgeLaunchOpts", () => {
             projectPath: "C:/wt/oracle",
             projectName: "mit-thesis",
             label: "Judge: Plan oracle-tightening",
+            focus: false,
         });
     });
 
-    it("leaves the launch its default focus: the judge's terminal must mount for its process to start", () => {
+    it("takes no focus: the judge's pane mounts and starts hidden, and the person stays on the worker", () => {
         const opts = judgeLaunchOpts({ workerName: "w", project: "p", folder: "C:/p", brief: "b" });
-        expect(opts.focus).toBeUndefined();
+        expect(opts.focus).toBe(false);
         // a worktree would be a second copy of the code: the judge reads the worker's own folder
         expect(opts.branch).toBeUndefined();
     });
@@ -396,19 +404,22 @@ describe("openNewJudge", () => {
             mocks.order.push("brief");
             return { text: "You judge the work of agent 61483cd6." };
         });
-        // as the real launchAgent leaves things: a pending launch, and the new tab focused so its terminal mounts
+        // as the real launchAgent leaves things with focus: false: a pending launch, and the focus where it was
         mocks.launchAgent.mockReset().mockImplementation(async (m: AgentsViewModel) => {
             mocks.order.push("launch");
             globalStore.set(m.pendingLaunchesAtom, [pending(JUDGE)]);
-            globalStore.set(m.focusIdAtom, JUDGE);
             return JUDGE;
         });
         mocks.start.mockReset().mockImplementation(async () => {
             mocks.order.push("start");
             return { id: PAIR_ID };
         });
+        mocks.loadPairs.mockReset().mockImplementation(async () => {
+            mocks.order.push("list");
+        });
         mocks.toast.mockReset();
         mocks.showPair.mockReset();
+        globalStore.set(startingJudgesAtom, []);
     });
     afterEach(() => {
         vi.useRealTimers();
@@ -419,14 +430,17 @@ describe("openNewJudge", () => {
         const done = openNewJudge(model, WORKER_VM, "mit-thesis");
         await vi.waitFor(() => expect(mocks.launchAgent).toHaveBeenCalled());
         await settle();
-        // still booting: nothing paired, the judge's tab is the focus so its terminal mounts and its process starts
+        // still booting: nothing paired, the person still on the worker, and the judge a starting entry under it
         expect(mocks.start).not.toHaveBeenCalled();
-        expect(focused(model)).toBe(JUDGE);
+        expect(focused(model)).toBe(WORKER);
+        expect(globalStore.get(startingJudgesAtom)).toMatchObject([{ worker: WORKER, judge: JUDGE }]);
 
         reportIn(model);
         await done;
 
-        expect(mocks.order).toStrictEqual(["brief", "launch", "start"]);
+        // the pair is read into the list before the starting entry goes, so the line turns into the pair's in place
+        expect(mocks.order).toStrictEqual(["brief", "launch", "start", "list"]);
+        expect(globalStore.get(startingJudgesAtom)).toStrictEqual([]);
         expect(mocks.brief).toHaveBeenCalledWith({}, { workertab: WORKER });
         expect(mocks.launchAgent).toHaveBeenCalledWith(model, {
             runtime: "claude",
@@ -436,13 +450,14 @@ describe("openNewJudge", () => {
             projectPath: "C:/wt/oracle",
             projectName: "mit-thesis",
             label: "Judge: Plan oracle-tightening",
+            focus: false,
         });
         // a judge arcterm launched for the job: briefed, and launched, so it rests when the round ends
         expect(mocks.start).toHaveBeenCalledWith({}, pairStartData(WORKER, JUDGE, true, true));
         expect(mocks.start.mock.calls[0][1]).toMatchObject({ briefed: true, launched: true });
-        // back on the worker, showing the conversation
+        // nothing on screen moved: the verdict comes back folded in the worker's Chat, the line opens the conversation
         expect(focused(model)).toBe(WORKER);
-        expect(mocks.showPair).toHaveBeenCalledWith(PAIR_ID);
+        expect(mocks.showPair).not.toHaveBeenCalled();
         expect(mocks.toast).not.toHaveBeenCalled();
     });
 
@@ -541,18 +556,20 @@ describe("openNewJudge", () => {
         );
     });
 
-    it("pairs nothing when the judge never reports in, after JUDGE_BOOT_MS", async () => {
+    it("pairs nothing when the judge never reports in, after JUDGE_BOOT_MS, and gives its tab its row back", async () => {
         vi.useFakeTimers();
         const model = fakeModel();
         const done = openNewJudge(model, WORKER_VM, "mit-thesis");
         await vi.advanceTimersByTimeAsync(1);
         expect(mocks.launchAgent).toHaveBeenCalled();
+        expect(globalStore.get(startingJudgesAtom)).toHaveLength(1);
 
         await vi.advanceTimersByTimeAsync(JUDGE_BOOT_MS - 2);
         expect(mocks.toast).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(2);
         await done;
 
+        expect(globalStore.get(startingJudgesAtom)).toStrictEqual([]);
         expect(mocks.start).not.toHaveBeenCalled();
         expect(mocks.toast).toHaveBeenCalledWith(
             expect.objectContaining({ level: "error", title: "The judge did not start" })
@@ -574,6 +591,7 @@ describe("openNewJudge", () => {
         mocks.brief.mockReset().mockRejectedValue(new Error("no such agent"));
         const model = fakeModel();
         await openNewJudge(model, WORKER_VM, "mit-thesis");
+        expect(globalStore.get(startingJudgesAtom)).toStrictEqual([]);
         expect(mocks.launchAgent).not.toHaveBeenCalled();
         expect(mocks.start).not.toHaveBeenCalled();
         expect(mocks.toast).toHaveBeenCalledWith(
@@ -614,37 +632,33 @@ describe("openNewJudge", () => {
         await done;
 
         expect(mocks.showPair).not.toHaveBeenCalled();
-        expect(focused(model)).toBe(JUDGE);
+        expect(focused(model)).toBe(WORKER);
+        expect(globalStore.get(startingJudgesAtom)).toStrictEqual([]);
         expect(mocks.toast).toHaveBeenCalledWith(
             expect.objectContaining({ level: "error", message: "the judge is already in a pair" })
         );
     });
 
-    it("pairs but leaves the person where they went while the judge booted", async () => {
+    it("leaves the person where they went while the judge booted, and keeps two launches for one worker apart", async () => {
         const model = fakeModel();
         const done = openNewJudge(model, WORKER_VM, "mit-thesis");
         await vi.waitFor(() => expect(mocks.launchAgent).toHaveBeenCalled());
         await settle();
         globalStore.set(model.focusIdAtom, OTHER);
+        // a second launch for the same worker, still before its launch
+        mocks.brief.mockImplementationOnce(() => new Promise(() => {}));
+        void openNewJudge(fakeModel(), WORKER_VM, "mit-thesis");
+        await settle();
+        expect(globalStore.get(startingJudgesAtom)).toHaveLength(2);
         reportIn(model);
         await done;
 
         expect(mocks.start).toHaveBeenCalledTimes(1);
         expect(focused(model)).toBe(OTHER);
         expect(mocks.showPair).not.toHaveBeenCalled();
-    });
-
-    it("shows the conversation too when the person already went back to the worker", async () => {
-        const model = fakeModel();
-        const done = openNewJudge(model, WORKER_VM, "mit-thesis");
-        await vi.waitFor(() => expect(mocks.launchAgent).toHaveBeenCalled());
-        await settle();
-        globalStore.set(model.focusIdAtom, WORKER);
-        reportIn(model);
-        await done;
-
-        expect(focused(model)).toBe(WORKER);
-        expect(mocks.showPair).toHaveBeenCalledWith(PAIR_ID);
+        // the first one's entry went; the second, still briefing, keeps its own
+        expect(globalStore.get(startingJudgesAtom)).toMatchObject([{ worker: WORKER }]);
+        expect(globalStore.get(startingJudgesAtom)[0].judge).toBeUndefined();
     });
 });
 
