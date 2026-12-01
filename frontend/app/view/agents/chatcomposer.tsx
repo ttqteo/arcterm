@@ -346,7 +346,7 @@ function ComposerBox({
     // A long paste folds out of the text into a chip over the editor (chatpastes.ts): it stays in the draft after the
     // typed text, `text` is what the editor shows and edits, the rest of the box works on it, and `message` (what goes)
     // writes the pastes out. The outside box API (registerChatBox) reads and writes the whole draft. A Reply's quote is
-    // `>` lines in the text where it was put (chatquote.ts withChatQuote), which the editor draws as a quote in place.
+    // `>` lines in the text where it was put (chatquote.ts withChatQuote), which the editor draws as a quote pill in place.
     const { body: text, pastes } = splitPastes(fullText);
     const setText = (t: string) => setFullText(joinPastes(t, pastes));
     // a Sleep under way (fallasleepstore): the box is shut until the agent sleeps, and says what is happening

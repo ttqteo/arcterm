@@ -13,6 +13,7 @@
 // it back as `@src/a.ts`; a reference keeps the `@` and the case it was written with.
 
 import { mentionTokens } from "./filementiontokens";
+import { quoteSpans } from "./quotespans";
 import { refSpans } from "./refbadge";
 import type { RefKind } from "./refmention";
 
@@ -22,13 +23,18 @@ export type Segment =
     | { kind: "text"; text: string }
     | { kind: "pill"; path: string }
     | { kind: "ref"; ref: RefKind; id: string; raw: string }
-    | { kind: "cmd"; name: string };
+    | { kind: "cmd"; name: string }
+    /** a quote block (`> ` lines, quotespans.ts), `text` its lines as written, line breaks inside it */
+    | { kind: "quote"; text: string };
 
 /** What `segmentsOf` makes of a text: `pills: false` makes nothing (a bash command); `command` says whether a name is a
  *  slash command or skill of the session, which the text's leading `/name` becomes a badge for once a space follows it. */
 export interface SegmentOpts {
     pills?: boolean;
     command?: (name: string) => boolean;
+    /** each quote block folds into a quote pill. Only a whole text drawn at once asks it (the box's text set from outside,
+     *  a Reply's quote among it): a block spans lines, and text typed is settled one text node, one line, at a time */
+    quotes?: boolean;
 }
 
 // a leading `/name` and the whitespace after it that ends it: the slash menu's command word (slashcommands.ts)
@@ -86,7 +92,16 @@ export function segmentsOf(text: string, caret?: number, opts?: SegmentOpts): Se
         }
     };
     const atoms: { start: number; end: number; seg: Segment }[] = [];
+    // a quote takes the mentions and references inside it with it: they are part of the passage
+    const quotes = opts?.quotes === true ? quoteSpans(text, caret) : [];
+    for (const q of quotes) {
+        atoms.push({ start: q.start, end: q.end, seg: { kind: "quote", text: text.slice(q.start, q.end) } });
+    }
+    const inQuote = (start: number, end: number) => quotes.some((q) => start < q.end && q.start < end);
     for (const token of mentionTokens(text, caret)) {
+        if (inQuote(token.start, token.end)) {
+            continue;
+        }
         if (text.slice(token.start, token.end) === mentionText(token.path)) {
             atoms.push({ start: token.start, end: token.end, seg: { kind: "pill", path: token.path } });
         }
@@ -133,6 +148,8 @@ export function segmentText(s: Segment): string {
             return s.raw;
         case "cmd":
             return commandText(s.name);
+        case "quote":
+            return s.text;
         default:
             return mentionText(s.path);
     }
