@@ -1539,6 +1539,42 @@ func TestCommitChangesOnMergeUsesFirstParent(t *testing.T) {
 	}
 }
 
+// the history lists every commit in the repo, so from a subdirectory a commit that changed only files
+// outside it must still list them, at paths the diff pane's FileAtRef reads
+func TestCommitChangesFromSubdirKeepsFilesOutsideIt(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-b", "main")
+	writeAt(t, dir, "src/mine/a.txt", "a\n")
+	writeAt(t, dir, "src/other/b.txt", "b\n")
+	writeAt(t, dir, "top.txt", "t\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "init")
+	writeAt(t, dir, "src/mine/a.txt", "a2\n")
+	writeAt(t, dir, "src/other/b.txt", "b2\n")
+	writeAt(t, dir, "top.txt", "t2\n")
+	git(t, dir, "commit", "-am", "edit all")
+	sub := filepath.Join(dir, "src", "mine")
+
+	ch, err := CommitChanges(context.Background(), sub, "HEAD")
+	if err != nil {
+		t.Fatalf("CommitChanges: %v", err)
+	}
+	// git's order, by repo-root path
+	if want := "M  a.txt\x00M  ../other/b.txt\x00M  ../../top.txt\x00"; ch.StatusZ != want {
+		t.Errorf("StatusZ = %q, want %q", ch.StatusZ, want)
+	}
+	if want := "1\t1\ta.txt\n1\t1\t../other/b.txt\n1\t1\t../../top.txt\n"; ch.Numstat != want {
+		t.Errorf("Numstat = %q, want %q", ch.Numstat, want)
+	}
+	got, err := FileAtRef(context.Background(), sub, "HEAD", "../other/b.txt", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Content != "b2\n" {
+		t.Errorf("FileAtRef(../other/b.txt) = %q, want %q", got.Content, "b2\n")
+	}
+}
+
 func TestCommitChangesNotARepo(t *testing.T) {
 	ch, err := CommitChanges(context.Background(), t.TempDir(), "HEAD")
 	if err != nil {
