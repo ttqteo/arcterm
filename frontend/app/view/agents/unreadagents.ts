@@ -99,6 +99,11 @@ export function latestUnreadId(
 }
 
 /** Pure: a count as a badge shows it, capped so the badge stays one small circle. */
+/** Pure: the unread turns of the agents `ids` added up (a folded asleep group's badge). */
+export function unreadTotal(unread: ReadonlyMap<string, number>, ids: readonly string[]): number {
+    return ids.reduce((sum, id) => sum + (unread.get(id) ?? 0), 0);
+}
+
 export function unreadLabel(n: number): string {
     return n > 9 ? "9+" : String(n);
 }
