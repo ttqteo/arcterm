@@ -117,9 +117,6 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
-- `wsh runs show`, `land`, `cancel` and the other commands that name a run find it by the 8-character id a run's
-  notice gives, and answer at once: each one used to read every project's whole run list, up to 30 MB a call, which
-  slowed the app while an agent kept checking on a run.
 - Scrolling a Chat past your prompts no longer stutters, and with Focus read on a mouse wheel steps one block per
   notch instead of one block for the whole spin. The app also stays lighter when idle: the Jarvis hologram slows down
   or holds still while you are on another view, and Library's All activity draws its events as you scroll.
