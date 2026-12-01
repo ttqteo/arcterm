@@ -1563,3 +1563,24 @@ func TestTranscriptReadsDropToolResultImages(t *testing.T) {
 		t.Errorf("stream: %q", got)
 	}
 }
+
+func TestTranscriptReadName(t *testing.T) {
+	cases := []struct {
+		data  wshrpc.CommandGetAgentTranscriptData
+		again bool
+		want  string
+	}{
+		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 2000, TasksDir: true}, false, "tail 2000 tasksdir"},
+		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 2000}, true, "tail 2000 again"},
+		{wshrpc.CommandGetAgentTranscriptData{MaxLines: -1}, false, "whole"},
+		{wshrpc.CommandGetAgentTranscriptData{}, false, "tail default"},
+		{wshrpc.CommandGetAgentTranscriptData{FromByte: 10, TasksDir: true}, false, "append tasksdir"},
+		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 2000, Before: 40}, false, "earlier"},
+		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 5, FromStart: true}, false, "head 5"},
+	}
+	for _, c := range cases {
+		if got := transcriptReadName(c.data, c.again); got != c.want {
+			t.Errorf("transcriptReadName(%+v, %v) = %q, want %q", c.data, c.again, got, c.want)
+		}
+	}
+}
