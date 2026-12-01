@@ -3,7 +3,9 @@
 // sleeperIds / gatherSleepers, agenttree.tsx AsleepGroupRow). Two real tabs with no controller in a folder of their own,
 // each block carrying cmd claude, cmd:cwd (what makes it a session terminal, so a roster row) and agent:sleeping, the
 // mark wavesrv writes when it puts an agent to sleep: nothing starts a process for a sleeping block, and nothing here
-// wakes one. The group's fold (openAsleepAtom) is set folded for the folder before the steps and put back after.
+// wakes one. A third tab, an awake agent, keeps the folder from being sleepers only until step 5 closes it: a folder of
+// sleepers only draws no asleep row, its folder row carries the count and folds as the group does. The group's fold
+// (openAsleepAtom) is set folded for the folder before the steps and put back after.
 // Nothing is written to disk. kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
 
 import { agentPage, focusAgent, tabFixtures } from "./agent-page-fixtures.mjs";
@@ -17,6 +19,7 @@ const SLEPT_FOR_MS = 10 * 60_000;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
 const GROUP = `[data-agent-tree] [data-asleep-group="${PROJECT}"]`;
+const FOLDER = `[data-agent-tree] [data-agent-folder="${PROJECT}"]`;
 
 // the folder's open asleep groups, read or set through the app's own store
 const asleepOpen = (h, next) =>
@@ -104,6 +107,13 @@ export default function (kit) {
             });
             ctx.ids.push(tab.tabId);
           }
+          // the awake agent that keeps the folder from being sleepers only (closed in step 5)
+          const awake = await makeTab(h, ctx, {
+            label: "asleep-awake",
+            blockMeta: { view: "term", cmd: "claude", "cmd:cwd": "~", "cmd:args": ["--resume", "arc-verify-asleep-awake"] },
+            tabMeta: { "session:project": PROJECT },
+          });
+          ctx.awakeId = awake.tabId;
           // the group starts folded: the folder is taken off the open list, and put back in teardown
           ctx.openBefore = await asleepOpen(h);
           await asleepOpen(
@@ -198,6 +208,31 @@ export default function (kit) {
             "4. Opening another agent sends the sleeper back into the folded group",
             s4.rows[two] == null && (moved ? s4.rows[one] == null : s4.rows[one]?.where === "above"),
             JSON.stringify(s4)
+          );
+
+          // 5. the awake agent closed, the folder holds sleepers only: no asleep row, the folder row carries the count
+          //    (moon and 2) and is folded as the group was, so neither sleeper shows save the one open on the surface
+          await kit.waveService(h, "workspace", "CloseTab", [ctx.workspaceId, ctx.awakeId, false]);
+          ctx.tabIds = ctx.tabIds.filter((id) => id !== ctx.awakeId);
+          await polishWaitFor(h, `!document.querySelector(${JSON.stringify(GROUP)})`, WAIT_MS);
+          await polishNap(SETTLE_MS);
+          const s5 = await read();
+          const folder5 = await h.ev(`(() => {
+            const f = document.querySelector(${JSON.stringify(FOLDER)});
+            return f == null ? null : {
+                count: f.querySelector("[data-folder-asleep]")?.getAttribute("data-folder-asleep") ?? null,
+                open: f.getAttribute("aria-expanded") ?? f.querySelector("[aria-expanded]")?.getAttribute("aria-expanded") ?? null,
+            };
+          })()`);
+          const focus5 = await agentPage(h, `return globalStore.get(agentsModel().focusIdAtom) ?? null;`);
+          await shot(h, "5-sleepers-only");
+          rec(
+            "5. A folder of sleepers only draws no asleep row: its folder row shows the moon and 2, folded, its sleepers hidden save the one open on the surface",
+            !s5.group &&
+              folder5?.count === "2" &&
+              folder5?.open === "false" &&
+              ctx.ids.every((id) => id === focus5 || s5.rows[id] == null),
+            JSON.stringify({ ...s5, folder5, focus5 })
           );
         } catch (e) {
           rec("the scenario ran to its end", false, String(e?.message ?? e));

@@ -349,6 +349,9 @@ export type ProjectTreeRow =
           open: boolean;
           pinned?: true;
           empty?: true;
+          // the folder holds nothing but sleepers: no "N asleep" row of its own, the folder row is it. `count` and `ids` as
+          // that row has them; `open` is then the asleep group's fold (openAsleepAtom), and the sleepers are its rows
+          sleepers?: { count: number; ids: string[] };
       }
     // the thin line between a project's agents and its terminals
     | { kind: "divider"; project: string }
@@ -647,7 +650,9 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  Each folder gathers its sleepers into one asleep row at its foot (sleeperIds, gatherSleepers), ahead of the divider,
  *  after its split is folded in. `asleepOpen` names the folders whose group is open (a group starts folded); `focusId`
  *  is the agent open on the surface, shown above its folded group; `waking` the agents a wake is relaunching. The
- *  folder's group row still counts the gathered sleepers.
+ *  folder's group row still counts the gathered sleepers. A folder holding nothing but its sleepers draws no asleep row:
+ *  its folder row carries the group (`sleepers`), folds as the group does (`asleepOpen`, not `collapsed`), and lists the
+ *  sleepers at the folder's level when open (allAsleep).
  *
  *  `pinnedAgents` (pinnedAgentIds) are the agents the person pinned: each moves to the top of its folder's agents, under
  *  the pinned councils, with what nests under it (pinAgentRows), and is never gathered into the asleep group.
@@ -870,6 +875,25 @@ export function projectTree(input: {
         }
         body.push(...held, ...termRows(project, list));
         const pin = pinned.has(project);
+        const rows = fold(project, body);
+        const group = allAsleep(rows);
+        if (group != null) {
+            // its fold is the asleep group's: folded at first like that row was, the one open on the surface still shown
+            out.push({
+                kind: "group",
+                project,
+                agents: folder?.group.count ?? 0,
+                terminals: 0,
+                services: 0,
+                attn: folder?.group.attn ?? 0,
+                running: folder?.group.running ?? 0,
+                open: group.open,
+                ...(pin ? { pinned: true as const } : {}),
+                sleepers: { count: group.count, ids: group.ids },
+            });
+            out.push(...rows.flatMap((r) => (r.kind === "parent" ? [{ ...r, asleep: undefined }] : [])));
+            continue;
+        }
         out.push({
             kind: "group",
             project,
@@ -883,10 +907,21 @@ export function projectTree(input: {
             ...(pin && folder == null && body.length === 0 ? { empty: true as const } : {}),
         });
         if (open) {
-            out.push(...fold(project, body));
+            out.push(...rows);
         }
     }
     return out;
+}
+
+/** Pure: a folder's rows (after gatherSleepers) when they are nothing but its asleep group: the group row, which the
+ *  folder row then stands for; otherwise undefined. */
+function allAsleep(rows: readonly ProjectTreeRow[]): Extract<ProjectTreeRow, { kind: "asleep" }> | undefined {
+    const group = rows.find((r): r is Extract<ProjectTreeRow, { kind: "asleep" }> => r.kind === "asleep");
+    if (group == null) {
+        return undefined;
+    }
+    const ids = new Set(group.ids);
+    return rows.every((r) => r === group || (r.kind === "parent" && ids.has(r.agent.id))) ? group : undefined;
 }
 
 /** Pure: how many of Jarvis's items (splitAttention's `jarvis` share: gates, runs to confirm or land, escalations)
