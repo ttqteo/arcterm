@@ -2606,12 +2606,18 @@ function laterMenuItem(transcriptPath: string | undefined, marked: boolean): Con
           };
 }
 
-// The mark after a row's name for a session marked for later; `title` says since when.
+// A session marked for later: a small amber ribbon hanging from the row's top edge, in the row's right padding, so it
+// takes no room on the name line and never pushes the unread badge; `title` says since when. Absolute against the row
+// (`relative`), not the name line.
 function LaterMark({ title }: { title: string }) {
     return (
-        <span role="img" aria-label={title} title={title} data-agent-later className="flex flex-none text-ink-faint">
-            <Bookmark size={11} fill="currentColor" aria-hidden />
-        </span>
+        <span
+            role="img"
+            aria-label={title}
+            title={title}
+            data-agent-later
+            className="absolute right-[2px] top-0 h-[13px] w-[8px] rounded-t-[1.5px] bg-warning [clip-path:polygon(0_0,100%_0,100%_100%,50%_70%,0_100%)]"
+        />
     );
 }
 
