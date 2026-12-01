@@ -117,6 +117,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- `wsh runs show`, `land`, `cancel` and the other commands that name a run find it by the 8-character id a run's
+  notice gives, and answer at once: each one used to read every project's whole run list, up to 30 MB a call, which
+  slowed the app while an agent kept checking on a run.
 - A board's Copy button works in the board viewer Chat opens from a pick card or a Canvas card, and on the brainstorm
   band's board: it did nothing there before.
 - Notifications show over an open dialog: an error raised from inside one used to hide behind it.
