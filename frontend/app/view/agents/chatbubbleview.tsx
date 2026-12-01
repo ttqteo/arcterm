@@ -1,22 +1,24 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Chat bubble's two views (chatbubble.ts decides what they show). The bubble stack: one 48 px round button per agent cell
-// an expanded board covers, in the board's bottom-right corner, each with the provider's mark, a state dot and a badge
-// (unread, or "?" while the agent asks). The window bar: the 36 px bar the agent's cell wears while its chat window is open
-// over the board (agentsurface.tsx restyles the cell in place; this bar stands where the grid's cell bar would).
+// Chat bubble's two views (chatbubble.ts decides what they show). The bubble stack: one 48 px round button per agent
+// attached to the board on the stage, in the board's bottom-right corner, each with the provider's mark, a state dot and a
+// badge (unread, or "?" while the agent asks), and last a + that starts a new agent on the board. The window bar: the 36 px
+// bar the agent's cell wears while its chat window is open over the board (agentsurface.tsx restyles the cell in place; this
+// bar stands where the grid's cell bar would).
 
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { Minus, PanelRight } from "lucide-react";
-import { useMemo } from "react";
+import { Minus, PanelRight, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
 import { bubbleBadge } from "./chatbubble";
-import { bubbleOpenAtom, toggleBubble } from "./chatbubblestore";
+import { bubbleOpenAtom, newBubbleAgent, toggleBubble } from "./chatbubblestore";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
 import { StatusDot } from "./statusdot";
@@ -34,8 +36,9 @@ function useShownState(agent: AgentVM): ShownState {
     return agent.startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
 }
 
-/** The bar over an open chat window: the agent's state dot, name, state and project, then Dock (the split back beside the
- *  board) and Fold (back to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer sits right under it. */
+/** The bar over an open chat window: the agent's state dot, name, state and project, then Dock (the agent is no bubble of
+ *  the board any more and shows alone) and Fold (back to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer sits
+ *  right under it. */
 export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onDock: () => void; onFold: () => void }) {
     const shown = useShownState(agent);
     return (
@@ -53,8 +56,8 @@ export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onD
             </span>
             <button
                 type="button"
-                aria-label="Dock beside the board"
-                title="Dock beside the board: the split back as it was"
+                aria-label="Dock: show the agent alone"
+                title="Dock: show the agent alone, no longer a bubble of the board"
                 onClick={onDock}
                 className={BAR_BUTTON}
             >
@@ -134,14 +137,55 @@ function BubbleButton({ agent, open, unread }: { agent: AgentVM; open: boolean; 
     );
 }
 
-/** The bubbles of the agent cells an expanded board covers, a column in the grid's bottom-right corner, over the board
- *  (the grid parent is `relative`). A click on one toggles its chat window. */
-export function BubbleStack({ model, ids }: { model: AgentsViewModel; ids: readonly string[] }) {
+// The last item of the stack: a new Claude agent on this board (newBubbleAgent), which is born as its bubble with its chat
+// window open. Shown whether or not the board has a bubble. One launch at a time: a second press while one is starting is
+// ignored, since the button has no other sign that it was pressed until the new bubble arrives.
+function NewBubbleButton({ model, board }: { model: AgentsViewModel; board: BoardSplit }) {
+    const [starting, setStarting] = useState(false);
+    const press = () => {
+        if (starting) {
+            return;
+        }
+        setStarting(true);
+        void newBubbleAgent(model, board).finally(() => setStarting(false));
+    };
+    return (
+        <button
+            type="button"
+            data-bubble-new
+            aria-label="New agent on this board"
+            title="New agent on this board"
+            aria-busy={starting}
+            onClick={press}
+            className={cn(
+                "relative flex h-[48px] w-[48px] flex-none cursor-pointer items-center justify-center rounded-full border border-dashed border-edge-strong bg-surface-raised text-muted hover:bg-surface-hover hover:text-primary",
+                starting && "opacity-60",
+                FOCUS_RING
+            )}
+        >
+            <Plus size={20} aria-hidden />
+        </button>
+    );
+}
+
+/** The bubbles of the board on the stage, a column in the grid's bottom-right corner, over the board (the grid parent is
+ *  `relative`), then the + that starts a new agent on it. A click on a bubble toggles its chat window. Drawn on every stage:
+ *  a board with no bubble has the + alone. */
+export function BubbleStack({
+    model,
+    board,
+    ids,
+}: {
+    model: AgentsViewModel;
+    board: BoardSplit;
+    ids: readonly string[];
+}) {
     return (
         <div data-chat-bubbles className="absolute bottom-[16px] right-[16px] z-[31] flex flex-col gap-[12px]">
             {ids.map((id) => (
                 <Bubble key={id} model={model} id={id} />
             ))}
+            <NewBubbleButton model={model} board={board} />
         </div>
     );
 }

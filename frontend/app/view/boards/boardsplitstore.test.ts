@@ -364,16 +364,6 @@ describe("removeBoardFromList", () => {
     });
 });
 
-describe("boardMaxAtom", () => {
-    it("is per board and starts off", async () => {
-        const c = await fresh();
-        c.S.setBoardMax(B1, true);
-        expect(c.globalStore.get(c.S.boardMaxAtom("arcterm/b1"))).toBe(true);
-        expect(c.globalStore.get(c.S.boardMaxAtom("arcterm/b2"))).toBe(false);
-        c.S.setBoardMax(B1, false);
-    });
-});
-
 describe("a stored entry that is not one", () => {
     it("is ignored rather than trusted", async () => {
         const c = await fresh();
