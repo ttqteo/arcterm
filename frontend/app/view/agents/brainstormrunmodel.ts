@@ -20,6 +20,7 @@ export type RunStepState =
     | "merged"
     | "done"
     | "blocked"
+    | "paused"
     | "cancelled";
 
 export interface RunStepView {
@@ -90,6 +91,16 @@ export function runStepView(runId: string, run: RunInfo | undefined, loaded: boo
             headline: "The run was cancelled",
             detail: `${tasksLanded(done, total, where)} before it stopped. Nothing more builds or merges.`,
             tree: "cancelled",
+        };
+    }
+    // a paused run's agents are suspended: it builds nothing until it resumes, whatever its dag last said
+    if (run.status === "paused") {
+        return {
+            ...base,
+            state: "paused",
+            headline: total > 0 ? `The run is paused: ${done} of ${total} tasks landed` : "The run is paused",
+            detail: pausedDetail(run.pausedBy),
+            tree: total > 0 ? `paused ${done}/${total}` : "paused",
         };
     }
     if (run.mode === "quick") {
@@ -193,6 +204,17 @@ export function runStepView(runId: string, run: RunInfo | undefined, loaded: boo
         detail: `Tasks land on ${where} as they pass. Then the final check verifies the whole, and the run merges into ${into}.`,
         tree: `building ${done}/${total}`,
     };
+}
+
+// what resumes a paused run, by who paused it (its Pause.by)
+function pausedDetail(by: string | undefined): string {
+    if (by === "manual") {
+        return "You paused it, so nothing builds until you resume it. Every agent then reopens in its own session.";
+    }
+    if (by === "limit") {
+        return "An agent hit the usage limit, so Arc paused it. It resumes after the reset.";
+    }
+    return "Arc paused it to free memory. It resumes once memory frees, or when you resume it.";
 }
 
 // a quick run has no plan, final check or land of its own, so its status is all there is to read; done, its worker's

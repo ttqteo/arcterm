@@ -70,6 +70,7 @@ const STATE_DOT: Partial<Record<RunStepState, string>> = {
     unverified: "bg-warning",
     blocked: "bg-warning",
     loading: "bg-muted",
+    paused: "bg-muted",
 };
 
 // os.RemoveAll already treats a missing path as removed; this covers a server that reports it instead

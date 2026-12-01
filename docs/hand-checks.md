@@ -24,6 +24,10 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **A brainstorm whose run is paused reads "paused", not "building"**
+  (`frontend/app/view/agents/brainstormrunmodel.ts` `runStepView`). Pause a run a brainstorm handed off to (SIEM-portal's
+  `e00c1b39` is one): the brainstorm's tree line says `paused 0/7 · run e00c1b39`, and its Run step says "The run is
+  paused: 0 of 7 tasks landed" with a grey dot and who resumes it.
 - [ ] (arcterm) **A launch parks the sessions of runs that ended a day ago** (`pkg/wcore/parktabs.go`, called from
   `cmd/server/main-server.go` before the listeners). After installing: `waveapp.log` has a line
   `parked N tabs of runs that ended more than 24h0m0s ago` (about 1,500 on the first launch), the Agent tree still shows

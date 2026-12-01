@@ -40,6 +40,10 @@ and a picture given to a line that is not big.
   the snap layouts.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
 
+### Fixed
+
+- A brainstorm whose run is paused says "paused" in the Agent tree and on its Run step, not "building".
+
 ## 1.14.0 — 2026-12-01
 
 ### Added
