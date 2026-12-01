@@ -16,13 +16,14 @@ import { waitMap } from "./agentwaits";
 import { projectGridsAtom, treeSplits } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
-import { collapsedProjectsAtom } from "./projectfoldstore";
+import { collapsedProjectsAtom, openAsleepAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { wakingAtom } from "./wakingstore";
 
 export function activeNavOrder(model: AgentsViewModel): string[] {
     return treeNavIds(activeNavRows(model));
@@ -55,6 +56,10 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
         filter: globalStore.get(model.projectFilterAtom),
         collapsed: globalStore.get(collapsedProjectsAtom),
         roots,
+        // the sleepers in a folded asleep group take no digit, the one open on the surface aside
+        asleepOpen: globalStore.get(openAsleepAtom),
+        focusId,
+        waking: globalStore.get(wakingAtom),
         splits: treeSplits(globalStore.get(projectGridsAtom), {
             focusId,
             agents,
