@@ -4,8 +4,7 @@
 // The agent header's layout button and its snap menu, as Windows shows one on the maximize button: resting the pointer
 // on the button opens a panel of thumbnails (gridlayouts.ts), each zone a target. A click on a zone puts the focused
 // cell there and the other cells fill the rest; the zones are labelled with where each cell would land. Layouts that do
-// not fit the split's cell count are dimmed. The button's own press is the caller's (Focus board on a board split);
-// with none it opens the menu.
+// not fit the split's cell count are dimmed. A click on the button opens the menu too.
 
 import { PopoverReveal } from "@/app/element/popoverreveal";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -28,28 +27,13 @@ interface Props {
     grid: GridState; // the split on screen, pruned to its live cells
     sizes: GridSizes;
     nameOf: (id: string) => string;
-    onPress?: () => void; // the button's click; the menu opens on a click when left out
-    pressed?: boolean;
-    boardFocus?: "on" | "off"; // data-board-focus, which the CDP scenarios read, on a board split
     title: string;
     ariaLabel: string;
     className: string;
     children: ReactNode; // the icon
 }
 
-export function GridLayoutButton({
-    model,
-    grid,
-    sizes,
-    nameOf,
-    onPress,
-    pressed,
-    boardFocus,
-    title,
-    ariaLabel,
-    className,
-    children,
-}: Props) {
+export function GridLayoutButton({ model, grid, sizes, nameOf, title, ariaLabel, className, children }: Props) {
     const [open, setOpen] = useState(false);
     const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
     const btn = useRef<HTMLButtonElement>(null);
@@ -135,19 +119,14 @@ export function GridLayoutButton({
                 ref={btn}
                 type="button"
                 data-grid-layout-button
-                data-board-focus={boardFocus}
                 aria-haspopup="menu"
                 aria-expanded={open}
-                aria-pressed={pressed}
                 aria-label={ariaLabel}
                 title={title}
                 onPointerEnter={() => (open ? clear() : later(show, OPEN_DELAY_MS))}
                 onPointerLeave={() => later(hide, open ? CLOSE_DELAY_MS : 0)}
                 onClick={(e) => {
-                    if (onPress != null) {
-                        hide();
-                        onPress();
-                    } else if (open) {
+                    if (open) {
                         hide();
                     } else {
                         // a click from Enter or Space has no pointer (detail 0): the keyboard's open
