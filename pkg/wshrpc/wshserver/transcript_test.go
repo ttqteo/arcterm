@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -1575,6 +1576,7 @@ func TestTranscriptReadName(t *testing.T) {
 		{wshrpc.CommandGetAgentTranscriptData{MaxLines: -1}, false, "whole"},
 		{wshrpc.CommandGetAgentTranscriptData{}, false, "tail default"},
 		{wshrpc.CommandGetAgentTranscriptData{FromByte: 10, TasksDir: true}, false, "append tasksdir"},
+		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 2000, TasksDir: true, Brief: true}, true, "tail 2000 tasksdir brief again"},
 		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 2000, Before: 40}, false, "earlier"},
 		{wshrpc.CommandGetAgentTranscriptData{MaxLines: 5, FromStart: true}, false, "head 5"},
 	}
@@ -1582,5 +1584,142 @@ func TestTranscriptReadName(t *testing.T) {
 		if got := transcriptReadName(c.data, c.again); got != c.want {
 			t.Errorf("transcriptReadName(%+v, %v) = %q, want %q", c.data, c.again, got, c.want)
 		}
+	}
+}
+
+func TestBriefLine(t *testing.T) {
+	long := strings.Repeat("x", 3*briefStringMax)
+	prompt := strings.Repeat("do the thing ", 400)
+	command := "cat <<'EOF'\n" + strings.Repeat("y", 2*briefStringMax) + "\nEOF"
+	rec := map[string]any{
+		"type":      "assistant",
+		"timestamp": "2026-12-02T01:02:03.000Z",
+		"cwd":       "/somewhere",
+		"message": map[string]any{"model": "m", "usage": map[string]any{"input_tokens": 5}, "content": []any{
+			map[string]any{"type": "thinking", "thinking": long, "signature": long},
+			map[string]any{"type": "text", "text": long},
+			map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Agent",
+				"input": map[string]any{"subagent_type": "Explore", "prompt": prompt, "model": "haiku"}},
+			map[string]any{"type": "tool_use", "id": "toolu_2", "name": "Bash",
+				"input": map[string]any{"command": command, "description": "build", "run_in_background": true, "timeout": 5}},
+			map[string]any{"type": "tool_use", "id": "toolu_3", "name": "Edit",
+				"input": map[string]any{"file_path": "/a", "old_string": long, "new_string": long}},
+			map[string]any{"type": "tool_result", "tool_use_id": "toolu_2", "is_error": false,
+				"content": []any{map[string]any{"type": "text", "text": "Command running in background with ID: b1. Output is being written to: /t/b1.output. " + long}}},
+			map[string]any{"type": "tool_result", "tool_use_id": "toolu_4", "content": "é" + strings.Repeat("é", briefStringMax)},
+		}},
+		"toolUseResult": map[string]any{"backgroundTaskId": "b1", "isAsync": true, "timeoutMs": 60000, "stdout": long},
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := string(raw)
+	got := briefLine(ln)
+	if len(got) > len(ln)/3 {
+		t.Fatalf("brief line %d bytes of %d", len(got), len(ln))
+	}
+	var back struct {
+		Type          string         `json:"type"`
+		Timestamp     string         `json:"timestamp"`
+		Cwd           *string        `json:"cwd"`
+		ToolUseResult map[string]any `json:"toolUseResult"`
+		Message       struct {
+			Model   *string          `json:"model"`
+			Content []map[string]any `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(got), &back); err != nil {
+		t.Fatalf("brief line does not parse: %v", err)
+	}
+	if back.Type != "assistant" || back.Timestamp != "2026-12-02T01:02:03.000Z" || back.Cwd != nil || back.Message.Model != nil {
+		t.Errorf("record fields: %+v", back)
+	}
+	c := back.Message.Content
+	if len(c) != 5 {
+		t.Fatalf("want the 3 tool_use and 2 tool_result blocks, got %d: %v", len(c), c)
+	}
+	spawn := c[0]["input"].(map[string]any)
+	if c[0]["id"] != "toolu_1" || c[0]["name"] != "Agent" || spawn["prompt"] != prompt || spawn["subagent_type"] != "Explore" || spawn["model"] != nil {
+		t.Errorf("spawn: %v", c[0])
+	}
+	shell := c[1]["input"].(map[string]any)
+	if shell["command"] != command || shell["description"] != "build" || shell["run_in_background"] != true || shell["timeout"] != nil {
+		t.Errorf("shell call: %v", c[1])
+	}
+	if c[2]["name"] != "Edit" || len(c[2]["input"].(map[string]any)) != 0 {
+		t.Errorf("edit call keeps its input: %v", c[2])
+	}
+	res := c[3]["content"].(string)
+	if c[3]["tool_use_id"] != "toolu_2" || c[3]["is_error"] != false || len(res) != briefStringMax ||
+		!strings.HasPrefix(res, "Command running in background with ID: b1. Output is being written to: /t/b1.output.") {
+		t.Errorf("tool result: id %v, %d bytes", c[3]["tool_use_id"], len(res))
+	}
+	if r := c[4]["content"].(string); !utf8.ValidString(r) || len(r) > briefStringMax {
+		t.Errorf("cut left a broken rune or too much: %d bytes", len(r))
+	}
+	tur := back.ToolUseResult
+	if tur["backgroundTaskId"] != "b1" || tur["isAsync"] != true || tur["timeoutMs"] != float64(60000) || tur["stdout"] != nil {
+		t.Errorf("toolUseResult: %v", tur)
+	}
+}
+
+func TestBriefLinePassesWhole(t *testing.T) {
+	long := strings.Repeat("z", 3*briefStringMax)
+	for name, ln := range map[string]string{
+		"notification": `{"type":"user","message":{"content":"<task-notification><tool-use-id>t</tool-use-id></task-notification>` + long + `"}}`,
+		"queued":       `{"type":"queue-operation","content":"<task-notification><task-id>b1</task-id><event>` + long + `</event></task-notification>"}`,
+		"boundary":     `{"type":"system","subtype":"compact_boundary","x":"` + long + `"}`,
+		"summary":      `{"type":"user","isCompactSummary":true,"message":{"content":"` + long + `"}}`,
+		"pi":           `{"type":"compaction","summary":"` + long + `"}`,
+		"not json":     long,
+		"short":        `{"type":"user"}`,
+	} {
+		if got := briefLine(ln); got != ln {
+			t.Errorf("%s: changed to %q", name, got)
+		}
+	}
+}
+
+func TestReadAgentTranscriptBrief(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	long := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + strings.Repeat("w", 3*briefStringMax) + `"}]}}`
+	if err := os.WriteFile(path, []byte(long+"\n"+long+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	whole := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, MaxLines: 10})
+	brief := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, MaxLines: 10, Brief: true})
+	if len(brief.Lines) != 2 || whole.Lines[0] != long || brief.Lines[0] != `{"type":"assistant"}` {
+		t.Errorf("tail: whole %d bytes, brief %q", len(whole.Lines[0]), brief.Lines)
+	}
+	if brief.End != whole.End || brief.Total != whole.Total || brief.Start != whole.Start {
+		t.Errorf("brief moved the window: %+v vs %+v", brief, whole)
+	}
+	appended := readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{Path: path, FromByte: int64(len(long) + 1), Brief: true})
+	if len(appended.Lines) != 1 || appended.Lines[0] != `{"type":"assistant"}` {
+		t.Errorf("append: %q", appended.Lines)
+	}
+}
+
+func TestBriefResultTextKeepsAMarkPastTheStart(t *testing.T) {
+	notice := "Command did not complete within its 120s timeout and was moved to the background (ID: b2). " +
+		"Output is being written to: C:\tmp\tasks\b2.output. You will be notified when it completes."
+	quote := func(s string) json.RawMessage {
+		b, _ := json.Marshal(s)
+		return b
+	}
+	far := strings.Repeat("o", 3*briefStringMax) + "\n" + notice
+	got := briefResultText(quote(far))
+	if !strings.HasPrefix(got, strings.Repeat("o", briefStringMax)) || !strings.HasSuffix(got, "\n"+notice[strings.Index(notice, "Output"):]) {
+		t.Errorf("far mark: %q", got[max(0, len(got)-200):])
+	}
+	near := strings.Repeat("o", briefStringMax-300) + notice + strings.Repeat("p", 2*briefStringMax)
+	got = briefResultText(quote(near))
+	if !strings.HasPrefix(got, near[:briefStringMax-300]+notice) || strings.Count(got, "Output is being written to") != 1 {
+		t.Errorf("near mark not kept whole: %d bytes", len(got))
+	}
+	none := strings.Repeat("q", 3*briefStringMax)
+	if got = briefResultText(quote(none)); got != none[:briefStringMax] {
+		t.Errorf("no mark: %d bytes", len(got))
 	}
 }

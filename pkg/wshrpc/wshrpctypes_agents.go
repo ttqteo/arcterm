@@ -172,6 +172,10 @@ type CommandGetAgentTranscriptData struct {
 	// TasksDir asks for the folder Claude Code writes the session's background task and Monitor output to, in the
 	// answer's TasksDir; it costs a stat or two, so only the background-task read sets it
 	TasksDir bool `json:"tasksdir,omitempty"`
+	// Brief sends each line as only what the Agent tree reads of it (briefLine): tool calls' ids, names and a few input
+	// fields, the start of tool results, task notifications and compactions whole. Only the Agent tree's parent read
+	// sets it (subagentsstore.ts); it never draws a line's text.
+	Brief bool `json:"brief,omitempty"`
 }
 
 // CommandGetSessionPeekData asks for the last Count messages of a Claude transcript (a .jsonl path). Count outside

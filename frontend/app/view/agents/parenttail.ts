@@ -16,16 +16,19 @@ export interface ParentTail {
 }
 
 /** Pure: the read to ask for `path`, given what is held. The tail when nothing usable is held (another path, or a
- *  window with no complete line to read on from); otherwise the bytes after its end. */
+ *  window with no complete line to read on from); otherwise the bytes after its end. Either is brief: the server sends
+ *  each line as only the fields the extractors here read (transcript.go briefLine, which a new field read here must
+ *  join). The tails of ~19 agents were 0.8 MB each at launch on 2026-12-01, mostly thinking, replies, tool results and
+ *  file contents nothing here reads. */
 export function parentTailAsk(
     path: string,
     held: ParentTail | undefined,
     maxLines: number
 ): CommandGetAgentTranscriptData {
     if (held == null || held.path !== path || held.win.end <= 0) {
-        return { path, maxlines: maxLines, tasksdir: true };
+        return { path, maxlines: maxLines, tasksdir: true, brief: true };
     }
-    return { path, frombyte: held.win.end, tasksdir: true };
+    return { path, frombyte: held.win.end, tasksdir: true, brief: true };
 }
 
 /** Pure: the window after `answer`, which answers `asked`, cut to its last `maxLines`; "reread" when an append cannot
