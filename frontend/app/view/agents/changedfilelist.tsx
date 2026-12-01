@@ -130,7 +130,7 @@ export function CommentCountBadge({ count }: { count: number }) {
         <span
             data-changed-file-comments={count}
             title={count === 1 ? "1 pending comment" : `${count} pending comments`}
-            className="flex h-[18px] flex-none items-center gap-[3px] rounded-[5px] bg-accentbg px-[5px] font-mono text-[10.5px] font-bold text-accent-soft"
+            className="flex h-[18px] flex-none items-center gap-[3px] rounded-[5px] bg-accentbg px-[5px] text-[10.5px] font-bold tabular-nums text-accent-soft"
         >
             <MessageSquare size={11} strokeWidth={2.2} />
             {count}

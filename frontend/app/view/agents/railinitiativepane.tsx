@@ -483,7 +483,7 @@ function InitiativePane({ model, agent }: { model: AgentsViewModel; agent: Agent
                     />
                     <span
                         className={cn(
-                            "w-[18px] flex-none text-right font-mono text-[11px] text-muted",
+                            "w-[18px] flex-none text-right text-[11px] tabular-nums text-muted",
                             full && "leading-[18px]"
                         )}
                     >

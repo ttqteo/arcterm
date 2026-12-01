@@ -605,6 +605,10 @@ and a picture given to a line that is not big.
 - A question the agent asked you shows in Chat as a card of its own, no longer folded into "Ran 2 commands, asked a
   question": the question in full, then what you decided (the option you picked with its description, or the words you
   typed), and the options you passed over in one line.
+- Labels, counts, file names, branch names and menu descriptions are no longer in the code font: context-menu
+  descriptions, the image zoom figure, the Code peek card's header and commit message, the Changes rail's file rows and
+  totals, chunk numbers, the doc-review card's path, the Workflow lens's facts and tags, and a few more. The code font
+  is kept for code, commands, keys and ids.
 
 ### Fixed
 

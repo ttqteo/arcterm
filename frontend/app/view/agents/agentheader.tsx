@@ -1023,7 +1023,7 @@ export function AgentHeader({
                                 <span
                                     data-agent-start-error
                                     title={agent.startError}
-                                    className="min-w-0 shrink truncate font-mono text-[11px] font-medium text-error"
+                                    className="min-w-0 shrink truncate text-[11px] font-medium text-error"
                                 >
                                     {agent.startError}
                                 </span>

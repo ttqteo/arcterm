@@ -173,8 +173,8 @@ function MenuBody({
                         className={ITEM}
                     >
                         <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                        <span className="flex-none font-mono text-[11px] text-muted">
-                            {c.short} · {c.state}
+                        <span className="flex-none text-[11px] text-muted">
+                            <span className="font-mono">{c.short}</span> · {c.state}
                         </span>
                     </button>
                 ))

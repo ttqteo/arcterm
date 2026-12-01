@@ -216,7 +216,7 @@ function MenuRow({
             ) : item.accel ? (
                 <KeyCap chord={item.accel} variant="inline" className="ml-auto" />
             ) : item.sublabel ? (
-                <span className="ml-auto shrink-0 font-mono text-[11.5px] text-muted">{item.sublabel}</span>
+                <span className="ml-auto shrink-0 text-[11.5px] text-muted">{item.sublabel}</span>
             ) : null}
             {submenuOpen && at != null && host != null
                 ? createPortal(

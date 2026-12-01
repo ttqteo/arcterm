@@ -104,7 +104,7 @@ export function ChatDocReviewCard({
                 <div
                     data-chat-drcard-path
                     title={fields.fullPath}
-                    className="break-all font-mono text-[15px] font-semibold leading-[1.45] text-primary"
+                    className="break-all text-[15px] font-semibold leading-[1.45] text-primary"
                 >
                     {fields.path}
                 </div>

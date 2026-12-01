@@ -144,9 +144,7 @@ export function CodeReviewBar({ model }: { model: AgentsViewModel }) {
                                     onClick={() => openRow(row.path, row.line)}
                                     className="flex min-w-0 flex-1 cursor-pointer flex-col items-start px-2 py-1 text-left"
                                 >
-                                    <span className="max-w-full truncate font-mono text-[10.5px] text-muted">
-                                        {row.label}
-                                    </span>
+                                    <span className="max-w-full truncate text-[10.5px] text-muted">{row.label}</span>
                                     <span className="max-w-full truncate text-[11.5px] text-secondary">{row.note}</span>
                                 </button>
                                 <button

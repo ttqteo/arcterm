@@ -665,6 +665,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   the terminal" card while it retries and while Opus 4.8 answers. Then search `waveapp.log` for `now asking` /
   `now waiting` lines around that time: each names the hook and notification type that put the agent there (the
   judge read asking through the retry on 2026-11-27); bring that line back so the state itself gets fixed.
+- [ ] (arcterm) **Labels and counts left the code font** (branch `fix/mono-font-audit`). Typecheck and lint only, no
+  dev app was up. Check these are sans now: a context menu's grey description (the agent header's `…` menu), the image
+  zoom percentage, the Code surface's peek card (`File` eyebrow, path, commit message, diff stat), the Changes rail's
+  totals bar, folder and file rows, a Chat chunk chip ("Chunk 3"), the doc-review card's path, and the Workflow lens's
+  meta lines and tags. Hashes, run ids, `$ commands` and keycaps are still mono. Nothing shifts width when a count
+  updates (`tabular-nums`).
 - [ ] (arcterm) **Work on this under a long chunk title** (`railinitiativepane.tsx` rowView `under`). Lint only, no dev
   app was up. On an agent with an initiative, open the rail's Initiative tab and move the cursor (arrows) onto a
   chunk with a long title: the title wraps across the full row width and Work on this `w` sits on the next line,
