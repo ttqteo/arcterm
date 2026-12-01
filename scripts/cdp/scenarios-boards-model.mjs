@@ -74,7 +74,8 @@ const sigOf = (elements) =>
 export default function (kit) {
     const { waveService, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.gridSizes", "agent.tree.folded", "agent.rail.visible"];
+    // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.gridSizes", "agent.tree.folded", "agent.rail.visible", "board.bubbles"];
 
     const scenario = {
         name: NAME,
@@ -90,6 +91,7 @@ export default function (kit) {
                 await h.ev(`localStorage.setItem(${q(GRID_KEY)}, ${q(JSON.stringify(GRID_EMPTY))})`);
                 await h.ev(`localStorage.removeItem("agent.chatmode")`);
                 await h.ev(`localStorage.removeItem("agent.openboards")`);
+                await h.ev(`localStorage.removeItem("board.bubbles")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
 
@@ -159,10 +161,11 @@ export default function (kit) {
             };
             await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
 
-            const SPLIT = `[data-board-cell-of] [data-board-cell="${BOARD_ID}"]`;
-            const CANVAS = `${SPLIT} [data-board-canvas="${BOARD_ID}"]`;
-            const TOGGLE = `${SPLIT} [data-board-model-toggle]`;
-            const chip = (id) => `${SPLIT} [data-board-drawings] [data-board-drawing="${id}"]`;
+            // the board's cell on the stage: the board is the one cell of the terminal grid, `[data-board-stage]` its wrapper
+            const STAGE = `[data-board-stage="${PROJECT}/${BOARD_ID}"] [data-board-cell="${BOARD_ID}"]`;
+            const CANVAS = `${STAGE} [data-board-canvas="${BOARD_ID}"]`;
+            const TOGGLE = `${STAGE} [data-board-model-toggle]`;
+            const chip = (id) => `${STAGE} [data-board-drawings] [data-board-drawing="${id}"]`;
             const count = (sel) => h.ev(`document.querySelectorAll(${q(sel)}).length`);
             const click = (sel) => h.ev(`(() => { const el = document.querySelector(${q(sel)}); if (!el) return false; el.click(); return true; })()`);
             const attr = (sel, name) => h.ev(`document.querySelector(${q(sel)})?.getAttribute(${q(name)}) ?? null`);
@@ -170,6 +173,7 @@ export default function (kit) {
             const toasts = () =>
                 h.ev(`[...document.querySelectorAll(${q(TOAST)})].map((t) => (t.textContent ?? "").replace(/\\s+/g, " ").trim())`);
 
+            // the board on the stage, as the tree's row opens it: its tie (A) becomes its bubble and the focus
             const openBoardOn = () =>
                 AC.agentPage(
                     h,
@@ -217,11 +221,11 @@ export default function (kit) {
             // the History menu of the board's cell: opened, and Undo on the turn's row pressed (a click in the page, so it works
             // on a cell another surface hides)
             const openHistory = async () => {
-                if ((await count(`${SPLIT} [data-board-history-menu]`)) === 0) await click(`${SPLIT} [data-board-history]`);
-                return until(async () => (await count(`${SPLIT} [data-board-history-menu]`)) > 0, 4000);
+                if ((await count(`${STAGE} [data-board-history-menu]`)) === 0) await click(`${STAGE} [data-board-history]`);
+                return until(async () => (await count(`${STAGE} [data-board-history-menu]`)) > 0, 4000);
             };
-            const undoRow = (turnId) => `${SPLIT} [data-board-undo="${turnId}"]`;
-            const rowOf = (turnId) => `${SPLIT} [data-board-history-row="${turnId}"]`;
+            const undoRow = (turnId) => `${STAGE} [data-board-undo="${turnId}"]`;
+            const rowOf = (turnId) => `${STAGE} [data-board-history-row="${turnId}"]`;
 
             // --- 1. the toggle ---
             await run("1. Model frame on the drawing in view marks it main in the saved file and shows pressed; on the other drawing it moves the mark", async (name) => {
@@ -327,9 +331,9 @@ export default function (kit) {
 
             // --- 4. the same with the board closed: no canvas, the file is what lands and what is undone ---
             await run("4. with the board closed the answer lands in the file, and Undo from History takes it back in the file under the rev it read", async (name) => {
-                // another surface showing unmounts the canvas; the cell and its History stay in the page
+                // another surface showing unmounts the canvas; the stage's cell and its History stay in the page
                 await h.goto("cockpit");
-                const unmounted = await until(async () => (await count(CANVAS)) === 0 && (await count(SPLIT)) > 0);
+                const unmounted = await until(async () => (await count(CANVAS)) === 0 && (await count(STAGE)) > 0);
                 const before = sigOf(await fileElements());
                 const reads0 = (await boardCalls(h, "BoardReadCommand")).length;
                 const saves0 = (await boardCalls(h, "BoardSaveCommand")).length;

@@ -99,7 +99,6 @@ import {
     councilRowsByProject,
     folderCounts,
     HOME_PROJECT,
-    isBoardSplitCell,
     jarvisCountsByProject,
     liveBranches,
     notableBranch,
@@ -3059,14 +3058,11 @@ function SplitRow({
             )}
             style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: `repeat(${rows}, auto)` }}
         >
-            {/* a board is no cell of a split any more (the grid holds tabs only), so a cell here is always a tab's */}
-            {row.cells.map((c) =>
-                isBoardSplitCell(c) ? null : (
-                    <div key={c.id} style={placementStyle(c.place)} className="min-w-0 bg-surface">
-                        <SplitCell model={model} cell={c} navDigit={digits.get(c.id)} tools={tools} />
-                    </div>
-                )
-            )}
+            {row.cells.map((c) => (
+                <div key={c.id} style={placementStyle(c.place)} className="min-w-0 bg-surface">
+                    <SplitCell model={model} cell={c} navDigit={digits.get(c.id)} tools={tools} />
+                </div>
+            ))}
         </div>
     );
 }

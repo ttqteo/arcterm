@@ -376,16 +376,16 @@ export type ProjectTreeRow =
     | { kind: "parked"; project: string; parked: ParkedLaunch }
     // a project's split (2+ cells) as one row, where the topmost of its cells' rows was: each cell its tab and its place
     // in the 2x2 the surface draws. `shown` is the split on screen; another project's saved split is drawn too.
-    | { kind: "split"; project: string; shown: boolean; cells: SplitRowCell[] }
-    // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A split that holds
-    // its cell folds it in like a tab (rowTabId gives its cell id); it is no focus target (treeNavIds skips it).
+    | { kind: "split"; project: string; shown: boolean; cells: TabSplitCell[] }
+    // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A click opens it on
+    // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only).
     | ({ kind: "board"; project: string } & TreeBoard)
     // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, `ids` theirs (the
     // folded row adds up their unread turns), and `open` while they show under it. No focus target.
     | { kind: "asleep"; project: string; count: number; ids: string[]; open: boolean }
     | AgentBodyRow;
 
-// A board the tree lists: an open one (a cell, shown or not), or a live chat's latest. `chatId` is the chat it reads
+// A board the tree lists: an open one, or a live chat's latest. `chatId` is the chat it reads
 // ("" for none), `chat` that chat's name.
 export interface TreeBoard {
     boardProject: string;
@@ -406,32 +406,10 @@ export interface TabSplitCell {
     run?: RunInfo;
 }
 
-// A board's cell of a split row: its id is the grid's `board:<project>/<boardId>`.
-export interface BoardSplitCell {
-    id: string;
-    place: CellPlacement;
-    board: TreeBoard;
-}
-
-export type SplitRowCell = TabSplitCell | BoardSplitCell;
-
-export function isBoardSplitCell(c: SplitRowCell): c is BoardSplitCell {
-    return "board" in c;
-}
-
-// a board's cell id in the grid (boards/boardcell.ts boardCellId, spelled here so the model imports no store)
-export function treeBoardCellId(b: Pick<TreeBoard, "boardProject" | "boardId">): string {
-    return `board:${b.boardProject}/${b.boardId}`;
-}
-
-// the tab a row stands for, when it is one a split cell can hold (a brainstorm's check and judge rows are tabs too),
-// and a board row's cell
+// the tab a row stands for, when it is one a split cell can hold (a brainstorm's check and judge rows are tabs too)
 function rowTabId(r: ProjectTreeRow): string | undefined {
     if (r.kind === "terminal") {
         return r.terminal.id;
-    }
-    if (r.kind === "board") {
-        return treeBoardCellId(r);
     }
     if (r.kind === "parent" || r.kind === "lead" || r.kind === "stage" || r.kind === "check" || r.kind === "worker") {
         return r.agent?.id;
@@ -472,13 +450,9 @@ function foldSplit(
             rowOf.set(id, r);
         }
     }
-    const cells: SplitRowCell[] = grid.ids.flatMap((id, i): SplitRowCell[] => {
+    const cells: TabSplitCell[] = grid.ids.flatMap((id, i): TabSplitCell[] => {
         const vm = byId.get(id);
-        if (vm != null) {
-            return [{ id, vm, place: places[i], ...cellMenu(vm, rowOf.get(id)) }];
-        }
-        const row = rowOf.get(id);
-        return row?.kind === "board" ? [{ id, place: places[i], board: boardOfRow(row) }] : [];
+        return vm != null ? [{ id, vm, place: places[i], ...cellMenu(vm, rowOf.get(id)) }] : [];
     });
     if (cells.length < 2) {
         return body;
@@ -610,17 +584,6 @@ export function treeBoards(
         });
     }
     return out;
-}
-
-function boardOfRow(r: Extract<ProjectTreeRow, { kind: "board" }>): TreeBoard {
-    return {
-        boardProject: r.boardProject,
-        boardId: r.boardId,
-        name: r.name,
-        chatId: r.chatId,
-        chat: r.chat,
-        activets: r.activets,
-    };
 }
 
 /** Pure: the root a council opened with no project named (the palette's New council…, `wsh ui do new-council`) starts
@@ -1072,8 +1035,7 @@ export function treeNavIds(rows: ProjectTreeRow[]): string[] {
                 ids.push(r.tabId);
             }
         } else if (r.kind === "split") {
-            // a board cell is no focus target
-            ids.push(...r.cells.flatMap((c) => (isBoardSplitCell(c) ? [] : [c.id])));
+            ids.push(...r.cells.map((c) => c.id));
         } else if (
             (r.kind === "parent" ||
                 r.kind === "lead" ||

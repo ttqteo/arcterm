@@ -1,19 +1,19 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The chip under the chat box, left of the model, while a board sits in the agent's split (chatboardref.ts): dashed,
+// The chip under the chat box, left of the model, while the agent is a bubble of an open board (chatboardref.ts): dashed,
 // it offers the board; a click attaches it to the next message (solid, with an ×), which then ends with
 // `board:<id>`. It lets go once that message is sent, so a message that says nothing of the board carries none. The
-// pick is per agent and per board: another board put beside the chat starts unpicked.
+// pick is per agent and per board: the agent moved to another board starts unpicked.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { Plus, Shapes, X } from "lucide-react";
+import { boardBubblesAtom } from "../boards/boardbubblesstore";
 import { boardKey, openBoardsAtom, type BoardSplit } from "../boards/boardentries";
 import { useBoardList } from "../boards/boardstore";
 import { besideBoard } from "./chatboardref";
-import { projectGridsAtom } from "./gridstore";
 
 // agent id -> the key of the board picked for its next message
 const pickedAtom = atom<Record<string, string>>({}) as PrimitiveAtom<Record<string, string>>;
@@ -24,12 +24,12 @@ export interface ChatBoard {
     picked: boolean;
 }
 
-// The board beside the agent's Chat, its name and whether it rides the next message; null with none beside it.
+// The open board the agent is a bubble of, its name and whether it rides the next message; null with none.
 export function useChatBoard(agentId: string): ChatBoard | null {
-    const grids = useAtomValue(projectGridsAtom);
+    const bubbles = useAtomValue(boardBubblesAtom);
     const open = useAtomValue(openBoardsAtom);
     const picked = useAtomValue(pickedAtom)[agentId];
-    const board = besideBoard(grids, agentId, open);
+    const board = besideBoard(bubbles, agentId, open);
     // the every-project list the `@` picker reads too: the board's own project would be a second read of the same files
     const list = useBoardList("");
     if (board == null) {

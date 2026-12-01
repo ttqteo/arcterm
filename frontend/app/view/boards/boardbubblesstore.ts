@@ -92,15 +92,26 @@ export function detachFromBoard(agentId: string, roster: readonly BubbleTab[]): 
     syncBoardReaders(roster);
 }
 
+// The agents wavesrv's roster holds (the surface sets it from model.baseRosterAtom on every roster change): the ones whose
+// reporter has registered them. The board a reader moves to is checked against that roster ("that agent is not running"
+// for a tab that has not reported in yet), while the app's own roster (model.agentsAtom) holds a booting agent from the
+// moment its tab exists. null until the surface has read it: every agent counts as reported then.
+export const reportedAgentsAtom = atom<ReadonlySet<string> | null>(null) as PrimitiveAtom<ReadonlySet<string> | null>;
+
+export function setReportedAgents(roster: ReadonlyArray<{ id: string }>): void {
+    globalStore.set(reportedAgentsAtom, new Set(roster.map((a) => a.id)));
+}
+
 // What each board was last asked to read, by board: its reader and the tie it had then. A board is moved once for each
 // such pair, so a refused move is not sent again on every roster change, and one still in flight is not sent twice.
 const attempts = new Map<string, string>();
 
 // Keeps each board's tie (BoardInfo.agenttabid, the chat its drawer reads) on its reader (boardbubbles.ts boardReader):
 // a board whose loaded list says another chat is moved with moveBoardToChat. Nothing is moved while the project's list is
-// not loaded (the tie is not known), nor for a board with no reader (it keeps the chat it has). A refused move (an ended
-// agent, a busy drawer) shows a toast and is left until the reader or the tie changes. Run after every attach, detach and
-// roster change.
+// not loaded (the tie is not known), nor for a board with no reader (it keeps the chat it has), nor to a reader that has
+// not reported in yet (wavesrv would refuse it as not running, and that pair is never tried again): that board waits, with
+// no attempt recorded, for the roster change that brings the reader in. A refused move (an ended agent, a busy drawer)
+// shows a toast and is left until the reader or the tie changes. Run after every attach, detach and roster change.
 export function syncBoardReaders(roster: readonly BubbleTab[]): void {
     const bubbles = globalStore.get(boardBubblesAtom);
     for (const key of [...attempts.keys()]) {
@@ -108,10 +119,14 @@ export function syncBoardReaders(roster: readonly BubbleTab[]): void {
             attempts.delete(key);
         }
     }
+    const reported = globalStore.get(reportedAgentsAtom);
     for (const key of Object.keys(bubbles)) {
         const reader = boardReader(bubbles, key, roster);
         if (reader == null) {
             attempts.delete(key);
+            continue;
+        }
+        if (reported != null && !reported.has(reader)) {
             continue;
         }
         const ref = parseBoardKey(key);

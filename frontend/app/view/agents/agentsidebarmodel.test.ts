@@ -15,7 +15,6 @@ import {
     folderCounts,
     gatherSleepers,
     HOME_PROJECT,
-    isBoardSplitCell,
     jarvisCountsByProject,
     liveBranches,
     newCouncilRoot,
@@ -954,7 +953,7 @@ describe("projectTree", () => {
             expect(shape(rows)).toEqual(["a:a", "board:b1:name-a"]);
         });
 
-        it("folds a board whose cell is in a split into the split row, beside the agents", () => {
+        it("is no cell of a split: a grid holds tabs only, so a stray board id in one folds into no split row", () => {
             const rows = withSplits(
                 [agent("a"), agent("b")],
                 [],
@@ -963,38 +962,22 @@ describe("projectTree", () => {
             );
             expect(shape(rows)).toEqual([
                 "group:waveterm:2a:0t",
-                "split:waveterm:shown:a,b,board:waveterm/b1",
+                "split:waveterm:shown:a,b",
+                "board:b1:name-a",
                 "board:b9:name-a",
             ]);
-            const split = rows.find((r) => r.kind === "split");
-            const cell = split?.kind === "split" ? split.cells.find((c) => isBoardSplitCell(c)) : undefined;
-            expect(cell).toMatchObject({ id: "board:waveterm/b1", board: { boardId: "b1", chat: "name-a" } });
-        });
-
-        it("makes [agent | board] a split of its own", () => {
-            const rows = withSplits(
+            const alone = withSplits(
                 [agent("a"), agent("b")],
                 [],
                 grids("waveterm", { waveterm: ["a", "board:waveterm/b1"] }),
-                {
-                    boards: [tb("b1")],
-                }
+                { boards: [tb("b1")] }
             );
-            expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "split:waveterm:shown:a,board:waveterm/b1", "a:b"]);
+            expect(shape(alone)).toEqual(["group:waveterm:2a:0t", "a:a", "a:b", "board:b1:name-a"]);
         });
 
-        it("is no nav id, in a split or not: j/k and Ctrl+Tab step over it", () => {
+        it("is no nav id: j/k and Ctrl+Tab step over it", () => {
             const rows = build([agent("a"), agent("b")], [term("t1")], { boards: [tb("b1")] });
             expect(treeNavIds(rows)).toEqual(["a", "b", "t1"]);
-            const split = withSplits(
-                [agent("a"), agent("b")],
-                [],
-                grids("waveterm", { waveterm: ["a", "board:waveterm/b1"] }),
-                {
-                    boards: [tb("b1")],
-                }
-            );
-            expect(treeNavIds(split)).toEqual(["a", "b"]);
         });
     });
 
@@ -1124,7 +1107,7 @@ describe("projectTree", () => {
             const menus = (rows: ProjectTreeRow[]) => {
                 const split = rows.find((r) => r.kind === "split");
                 return split?.kind === "split"
-                    ? split.cells.map((c) => (isBoardSplitCell(c) ? c.id : `${c.id}:${c.menu}:${c.run?.runId ?? "-"}`))
+                    ? split.cells.map((c) => `${c.id}:${c.menu}:${c.run?.runId ?? "-"}`)
                     : null;
             };
 
@@ -1162,11 +1145,10 @@ describe("projectTree", () => {
             );
             expect(shape(rows)).toEqual(["group:waveterm:3a:0t", "a:bs", "split:waveterm:shown:a,rv"]);
             const split = rows.find((r) => r.kind === "split");
-            expect(
-                split?.kind === "split"
-                    ? split.cells.map((c) => (isBoardSplitCell(c) ? c.id : `${c.id}:${c.menu}`))
-                    : null
-            ).toEqual(["a:agent", "rv:task"]);
+            expect(split?.kind === "split" ? split.cells.map((c) => `${c.id}:${c.menu}`) : null).toEqual([
+                "a:agent",
+                "rv:task",
+            ]);
         });
     });
 });
