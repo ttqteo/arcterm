@@ -73,7 +73,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boardBubblesAtom, stageShownAtom } from "../boards/boardbubblesstore";
+import { boardBubblesAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { boardOpenAtom, closeBoard, hiddenBoardsAtom, openBoard, removeBoardFromList } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
@@ -331,6 +331,8 @@ export const rowSelectionAtom = atom<RowSelection>(NO_ROW_SELECTION) as Primitiv
 // with focus read takes the keyboard in its conversation, so J/K step its blocks without a click there first (the
 // arrows in the tree do not come through here, so they still move from agent to agent), unless the pick is to type into it
 export function selectAgentRow(model: AgentsViewModel, id: string): void {
+    // a board's bubble shows alone unless its board is the one in front (pickFromTree)
+    pickFromTree(model, id);
     globalStore.set(rowSelectionAtom, selectOnly(id));
     globalStore.set(model.focusIdAtom, id);
     globalStore.set(model.focusReplyAtom, false);

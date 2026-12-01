@@ -157,15 +157,20 @@ export interface Stage {
 // The board in front, as a boardKey, or null: the agent grid shows. A board shows only while it is open. (a) The stage an
 // explicit open set, while the focus is its holder or one of the board's live bubbles; else (b) the board the focused
 // agent is a live bubble of. (b) is what makes focusing a bubble from anywhere show its board; (a) is only for a board
-// with no live bubble, which still shows alone.
+// with no live bubble, which still shows alone. Neither while the focus is `alone`: a bubble picked in the tree while its
+// board was not in front shows alone, as any agent does (boardbubblesstore.ts bubbleAloneAtom).
 export function stageOnScreen(input: {
     focusId: string | undefined;
     bubbles: Bubbles;
     stage: Stage | null;
     openBoards: ReadonlySet<string>;
     roster: readonly BubbleTab[];
+    alone?: string | null;
 }): string | null {
     const { focusId, bubbles, stage, openBoards, roster } = input;
+    if (focusId != null && focusId === input.alone) {
+        return null;
+    }
     if (stage != null && openBoards.has(stage.board)) {
         if (
             focusId === stage.holder ||

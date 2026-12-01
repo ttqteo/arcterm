@@ -14,6 +14,7 @@ import { atomWithStorage } from "jotai/utils";
 import { moveBoardToChat } from "./boardactions";
 import {
     attachBubble,
+    boardOfBubble,
     boardReader,
     detachBubble,
     parseBubbles,
@@ -42,6 +43,11 @@ export const boardBubblesAtom = atom(
 // The board an explicit open put in front (boardbubbles.ts Stage). In memory: a launch shows what the focus shows.
 export const boardStageAtom = atom<Stage | null>(null) as PrimitiveAtom<Stage | null>;
 
+// The bubble the tree showed alone: picked from its row while its board was not in front, it shows as any agent does, not
+// over its board (boardbubbles.ts stageOnScreen `alone`). It lapses once the focus leaves it (the Agent surface clears it)
+// and when a board opens (openBoard). In memory.
+export const bubbleAloneAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
 // What stageShownAtom needs of AgentsViewModel (and GridModel); spelled out so it can be tested without one.
 export interface StageModel {
     focusIdAtom: Atom<string | undefined>;
@@ -69,11 +75,21 @@ export function stageShownAtom(model: StageModel): Atom<string | null> {
                 stage: get(boardStageAtom),
                 openBoards: new Set(get(openBoardsAtom).keys()),
                 roster: get(model.agentsAtom),
+                alone: get(bubbleAloneAtom),
             })
         );
         byAgents.set(model.agentsAtom, shown);
     }
     return shown;
+}
+
+// A tree row picked `id`: a bubble whose board is not the one in front shows alone (bubbleAloneAtom); one of the board in
+// front stays its bubble, its window opening over the board. Read before the focus moves, while the board in front is
+// still the one the person saw.
+export function pickFromTree(model: StageModel, id: string): void {
+    const board = boardOfBubble(globalStore.get(boardBubblesAtom), id);
+    const front = globalStore.get(stageShownAtom(model));
+    globalStore.set(bubbleAloneAtom, board != null && board !== front ? id : null);
 }
 
 // `agentId` becomes `ref`'s last bubble (it leaves the board it was on), then the board follows its bubbles.

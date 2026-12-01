@@ -320,6 +320,43 @@ describe("pruneBoardBubbles", () => {
     });
 });
 
+describe("pickFromTree", () => {
+    async function setup() {
+        const f = await fresh();
+        const focusIdAtom = f.atom<string | undefined>("a");
+        const agentsAtom = f.atom<ReadonlyArray<BubbleTab>>([tab("a"), tab("b"), tab("c")]);
+        const model = { focusIdAtom, agentsAtom };
+        f.globalStore.set(f.store.boardBubblesAtom, { "arcterm/b1": ["b", "c"] });
+        f.globalStore.set(f.boardEntriesAtom, [B1]);
+        return { ...f, model, focusIdAtom };
+    }
+
+    it("shows a bubble alone when its board is not in front", async () => {
+        const { globalStore, store, model, focusIdAtom } = await setup();
+        store.pickFromTree(model, "b");
+        globalStore.set(focusIdAtom, "b");
+        expect(globalStore.get(store.bubbleAloneAtom)).toBe("b");
+        expect(globalStore.get(store.stageShownAtom(model))).toBeNull();
+    });
+
+    it("keeps a bubble of the board in front its bubble", async () => {
+        const { globalStore, store, model, focusIdAtom } = await setup();
+        globalStore.set(focusIdAtom, "b");
+        expect(globalStore.get(store.stageShownAtom(model))).toBe("arcterm/b1");
+        store.pickFromTree(model, "c");
+        globalStore.set(focusIdAtom, "c");
+        expect(globalStore.get(store.bubbleAloneAtom)).toBeNull();
+        expect(globalStore.get(store.stageShownAtom(model))).toBe("arcterm/b1");
+    });
+
+    it("clears what an earlier pick showed alone when the agent picked is no bubble", async () => {
+        const { globalStore, store, model } = await setup();
+        globalStore.set(store.bubbleAloneAtom, "b");
+        store.pickFromTree(model, "a");
+        expect(globalStore.get(store.bubbleAloneAtom)).toBeNull();
+    });
+});
+
 describe("stageShownAtom", () => {
     async function setup() {
         const f = await fresh();
