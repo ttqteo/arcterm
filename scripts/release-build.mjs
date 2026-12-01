@@ -12,6 +12,8 @@
 //   node scripts/release-build.mjs [--bump none|patch|minor|major|auto] [--force] [--from <commit>|tree] [--fast] [--dry-run]
 //
 // --bump    bumps package.json in the main checkout (commit the bump after) and builds the commit at that version.
+//           A bump also closes CHANGELOG.md's Unreleased section under the new version and today's date, in the build
+//           and in the checkout (closeChangelog), so the lines that made this release do not make the next build one.
 //           `auto` picks it from the built commit's CHANGELOG.md Unreleased lines (release-bump.mjs: MIN_RELEASE_LINES
 //           lines, or MAX_BIG_LINES big ones -> minor, else none, the lines waiting for the next minor). A bump passed by hand that is smaller than those lines call for
 //           stops the build before anything is written, unless --force. A bumped build of a commit is tagged
@@ -27,7 +29,7 @@ import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, re
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_BIG_LINES, MIN_RELEASE_LINES, bumpTooSmall, describeCounts, suggestBump } from "./release-bump.mjs";
+import { MAX_BIG_LINES, MIN_RELEASE_LINES, bumpTooSmall, closeUnreleased, describeCounts, suggestBump } from "./release-bump.mjs";
 import { KEEP_RELEASES, pruneReleases } from "./release-prune.mjs";
 import { SHARE_DIRS, linkShared, unlinkShared } from "./worktree-junctions.mjs";
 
@@ -223,11 +225,28 @@ function cleanOldAppBuilds() {
     }
 }
 
+// Dates the Unreleased section of the CHANGELOG.md in `dir` as `version`, under a new empty one. In the checkout the
+// file is closed as it stands: a line an agent has added there and not committed is dated with this release too, one
+// version early, which costs less than leaving the section open.
+function closeChangelog(dir, version) {
+    const file = join(dir, "CHANGELOG.md");
+    const now = new Date();
+    const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const closed = closeUnreleased(readFileSync(file, "utf8"), version, day);
+    if (closed == null) {
+        return false;
+    }
+    writeFileSync(file, closed);
+    return true;
+}
+
+let closedChangelog = false;
 if (bump !== "none" && !dryRun) {
     cleanOldAppBuilds();
     // the bump is written to the main checkout, where it gets committed; the snapshot is given the same version below
     run("node", ["version.cjs", bump], ROOT);
     run("node", ["scripts/sync-tauri-version.mjs"], ROOT);
+    closedChangelog = closeChangelog(ROOT, readVersion(ROOT));
 }
 
 let buildDir = ROOT;
@@ -240,6 +259,10 @@ try {
         buildDir = SNAPSHOT;
         if (bump !== "none") {
             writeVersion(SNAPSHOT, readVersion(ROOT));
+            if (!dryRun) {
+                // What's new shows dated releases only: the build carries its own lines under its version
+                closeChangelog(SNAPSHOT, readVersion(ROOT));
+            }
         }
     }
     version = readVersion(buildDir);
@@ -297,5 +320,7 @@ if (!fromTree && dirty.length > 0) {
 }
 if (bump !== "none" && !dryRun) {
     console.log(`
-commit the bump to ${version}: package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock`);
+commit the bump to ${version}: package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock${
+        closedChangelog ? `, CHANGELOG.md (its Unreleased lines are now ${version})` : ""
+    }`);
 }

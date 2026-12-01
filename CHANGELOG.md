@@ -4,9 +4,9 @@ What changed in arcterm for the person using it, newest first. Internals (tests,
 scripts) stay in `git log`.
 
 Add one line in the same commit as any change a user would notice, under `Added`, `Changed` or
-`Fixed` in the top section. The top section stays `Unreleased` until its build: on a bump, replace
-`Unreleased` with the build date. If the top section already has a date, open a new
-`## Unreleased` above it, and give it a version number at the bump.
+`Fixed` in the top section. The top section stays `Unreleased` until its build: a build that bumps
+the version dates it as that version and opens a new, empty `## Unreleased` above it
+(`scripts/release-build.mjs`); commit that with the bump.
 
 The section decides the version: `task tauri:build BUMP=auto` makes a minor release when it holds 60 lines or more,
 of any section, or 5 `<!-- big -->` lines; with fewer it builds without a bump and the lines, big ones too, wait in
@@ -31,6 +31,8 @@ in the dev app: `node scripts/whatsnew-shot.mjs <topic> [--selector <css>]` writ
 and a picture given to a line that is not big.
 
 ## Unreleased
+
+## 1.14.0 — 2026-12-01
 
 ### Added
 
