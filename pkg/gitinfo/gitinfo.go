@@ -1309,27 +1309,82 @@ func commitBase(ctx context.Context, cwd, hash string) (string, error) {
 // CommitChanges lists the per-file changes one commit introduced, as name-status + numstat in the
 // same shape GetChanges and GetRangeChanges produce. Unlike GetChanges it never consults the working
 // tree, so selecting a commit in the history shows that commit and not "everything since it".
-// Paths are cwd-relative (--relative), matching the rest of the package.
+// Paths are cwd-relative, but unlike --relative a file outside cwd is kept, climbing out with "../":
+// the history lists every commit in the repo, so a subdirectory checkout must still show what a commit
+// outside it changed. FileAtRef's "./" rev spec resolves those paths unchanged.
 func CommitChanges(ctx context.Context, cwd, hash string) (*Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	inside, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	if err != nil || strings.TrimSpace(inside) != "true" {
+	// lines are is-inside-work-tree, prefix (blank at the root)
+	where, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree", "--show-prefix")
+	lines := strings.Split(where, "\n")
+	if err != nil || len(lines) < 2 || strings.TrimSpace(lines[0]) != "true" {
 		return &Changes{IsRepo: false}, nil
 	}
+	prefix := strings.TrimRight(lines[1], "\r")
 	base, err := commitBase(ctx, cwd, hash)
 	if err != nil {
 		return nil, err
 	}
-	nameStatus, err := run(ctx, cwd, "diff", "--name-status", "-z", "--relative", base, hash)
+	nameStatus, err := run(ctx, cwd, "diff", "--name-status", "-z", base, hash)
 	if err != nil {
 		return nil, err
 	}
-	numstat, err := run(ctx, cwd, "diff", "--numstat", "--relative", base, hash)
+	numstatZ, err := run(ctx, cwd, "diff", "--numstat", "-z", base, hash)
 	if err != nil {
 		return nil, err
 	}
-	return &Changes{StatusZ: nameStatusToStatusZ(nameStatus), Numstat: numstat, IsRepo: true}, nil
+	var statusZ strings.Builder
+	toks := strings.Split(nameStatus, "\x00")
+	for i := 0; i < len(toks); i++ {
+		if toks[i] == "" {
+			continue
+		}
+		paths := 1
+		if toks[i][0] == 'R' || toks[i][0] == 'C' {
+			paths = 2
+		}
+		statusZ.WriteString(toks[i])
+		for ; paths > 0 && i+1 < len(toks); paths-- {
+			i++
+			statusZ.WriteString("\x00")
+			statusZ.WriteString(cwdRelPath(prefix, toks[i]))
+		}
+		statusZ.WriteString("\x00")
+	}
+	var numstat strings.Builder
+	toks = strings.Split(numstatZ, "\x00")
+	for i := 0; i < len(toks); i++ {
+		cols := strings.SplitN(toks[i], "\t", 3)
+		if len(cols) != 3 {
+			continue
+		}
+		path := cols[2]
+		if path == "" { // a rename: "add\tdel\t" \0 old \0 new
+			if i+2 >= len(toks) {
+				break
+			}
+			path = toks[i+2]
+			i += 2
+		}
+		fmt.Fprintf(&numstat, "%s\t%s\t%s\n", cols[0], cols[1], cwdRelPath(prefix, path))
+	}
+	return &Changes{StatusZ: nameStatusToStatusZ(statusZ.String()), Numstat: numstat.String(), IsRepo: true}, nil
+}
+
+// cwdRelPath turns a repo-root path into one relative to the directory at prefix ("" or "dir/"),
+// climbing out with "../" only as far as the deepest directory the two share.
+func cwdRelPath(prefix, p string) string {
+	if strings.HasPrefix(p, prefix) {
+		return p[len(prefix):]
+	}
+	dirs := strings.Split(strings.TrimSuffix(prefix, "/"), "/")
+	parts := strings.Split(p, "/")
+	shared := 0
+	for shared < len(dirs) && shared < len(parts)-1 && dirs[shared] == parts[shared] {
+		shared++
+	}
+	return strings.Repeat("../", len(dirs)-shared) + strings.Join(parts[shared:], "/")
 }
 
 // rangeSep picks the range form. Two dots is the full tip-to-tip difference; three dots is anchored

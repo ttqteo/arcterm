@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In a project that is a subfolder of its repo, Diff history now lists the files a commit changed elsewhere in the
+  repo, instead of showing 0 files for it.
 - The ⚖ Judge this reply menu no longer runs off the top of the window when the project has many agents: it fits the
   room it has and the list of live agents scrolls. It also stops listing earlier judges that sleep out of sight in the
   tree; the newest one of this conversation is still offered first, as Wake.
