@@ -10,12 +10,12 @@ describe("boardFocusTarget", () => {
         expect(boardFocusTarget({ ids: [], focused: null })).toBeNull();
     });
 
-    it("gives the board 7 of 10 of the width beside the chat, on either side", () => {
-        expect(boardFocusTarget({ ids: ["a", BOARD], focused: "a" })).toEqual({ axis: "col", share: 0.3 });
-        expect(boardFocusTarget({ ids: [BOARD, "a"], focused: "a" })).toEqual({ axis: "col", share: 0.7 });
+    it("names the board's cell beside the chat, on either side", () => {
+        expect(boardFocusTarget({ ids: ["a", BOARD], focused: "a" })).toEqual({ cell: BOARD });
+        expect(boardFocusTarget({ ids: [BOARD, "a"], focused: "a" })).toEqual({ cell: BOARD });
     });
 
-    it("takes the row when the board spans the width below or above another cell", () => {
+    it("names the board's cell whether it spans the width below or above another cell", () => {
         const below = {
             ids: ["a", BOARD],
             focused: "a",
@@ -24,44 +24,59 @@ describe("boardFocusTarget", () => {
                 { row: 2, col: 1, rowSpan: 1, colSpan: 2 },
             ],
         };
-        expect(boardFocusTarget(below)).toEqual({ axis: "row", share: 0.3 });
+        expect(boardFocusTarget(below)).toEqual({ cell: BOARD });
         const above = { ...below, ids: [BOARD, "a"] };
-        expect(boardFocusTarget(above)).toEqual({ axis: "row", share: 0.7 });
+        expect(boardFocusTarget(above)).toEqual({ cell: BOARD });
     });
 
-    it("acts on the board's column in a three-cell grid", () => {
-        // default 3-cell placement: two on top, the third across the bottom
-        expect(boardFocusTarget({ ids: ["a", BOARD, "c"], focused: "a" })).toEqual({ axis: "col", share: 0.3 });
-        expect(boardFocusTarget({ ids: ["a", "b", BOARD], focused: "a" })).toEqual({ axis: "row", share: 0.3 });
+    it("names the board's cell in a three-cell grid", () => {
+        expect(boardFocusTarget({ ids: ["a", BOARD, "c"], focused: "a" })).toEqual({ cell: BOARD });
+        expect(boardFocusTarget({ ids: ["a", "b", BOARD], focused: "a" })).toEqual({ cell: BOARD });
+    });
+
+    it("names the first board cell when the grid has two", () => {
+        const other = "board:proj\u0000b2";
+        expect(boardFocusTarget({ ids: ["a", BOARD, other], focused: "a" })).toEqual({ cell: BOARD });
+        expect(boardFocusTarget({ ids: ["a", other, BOARD], focused: "a" })).toEqual({ cell: other });
     });
 });
 
 describe("focus and back", () => {
-    const before: FocusLayout = { treeFolded: false, railVisible: true, sizes: { col: 0.55, row: 0.4 } };
+    const before: FocusLayout = { treeFolded: false, railVisible: true, boardMax: false };
 
-    it("folds the tree, hides the rail and moves only the target's axis", () => {
-        expect(focusedLayout(before, "col", 0.3)).toEqual({
-            treeFolded: true,
-            railVisible: false,
-            sizes: { col: 0.3, row: 0.4 },
-        });
+    it("folds the tree, hides the rail and expands the board", () => {
+        expect(focusedLayout(before)).toEqual({ treeFolded: true, railVisible: false, boardMax: true });
     });
 
-    it("reads as focused only while every part is as the press left it", () => {
-        const on = focusedLayout(before, "col", 0.3);
-        expect(isBoardFocused(on, "col", 0.3)).toBe(true);
-        expect(isBoardFocused({ ...on, railVisible: true }, "col", 0.3)).toBe(false);
-        expect(isBoardFocused({ ...on, treeFolded: false }, "col", 0.3)).toBe(false);
-        expect(isBoardFocused({ ...on, sizes: { col: 0.42, row: 0.4 } }, "col", 0.3)).toBe(false);
+    it("reads as focused while the board is expanded, whatever the tree and the rail do", () => {
+        const on = focusedLayout(before);
+        expect(isBoardFocused(on)).toBe(true);
+        // a file link opens the rail, and the tree can be opened by hand: still the bubble state
+        expect(isBoardFocused({ ...on, railVisible: true })).toBe(true);
+        expect(isBoardFocused({ ...on, treeFolded: false })).toBe(true);
+        expect(isBoardFocused({ treeFolded: false, railVisible: true, boardMax: true })).toBe(true);
+        expect(isBoardFocused({ ...on, boardMax: false })).toBe(false);
+        expect(isBoardFocused(before)).toBe(false);
     });
 
-    it("puts back what the press found, or the defaults with nothing kept", () => {
-        const on = focusedLayout(before, "col", 0.3);
-        expect(unfocusedLayout(on, before, "col")).toEqual(before);
-        expect(unfocusedLayout(on, null, "col")).toEqual({
+    it("puts back what the press found, the Expand off", () => {
+        const on = focusedLayout(before);
+        expect(unfocusedLayout(on, before)).toEqual(before);
+        // a press found the board already expanded: the Expand still goes off
+        const found: FocusLayout = { treeFolded: false, railVisible: true, boardMax: true };
+        expect(unfocusedLayout(on, found)).toEqual({ treeFolded: false, railVisible: true, boardMax: false });
+    });
+
+    it("with nothing kept, turns the Expand off and leaves the tree and the rail as they are", () => {
+        expect(unfocusedLayout({ treeFolded: false, railVisible: true, boardMax: true }, null)).toEqual({
             treeFolded: false,
             railVisible: true,
-            sizes: { col: 0.5, row: 0.4 },
+            boardMax: false,
+        });
+        expect(unfocusedLayout({ treeFolded: true, railVisible: false, boardMax: true }, null)).toEqual({
+            treeFolded: true,
+            railVisible: false,
+            boardMax: false,
         });
     });
 });
