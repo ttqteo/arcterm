@@ -20,6 +20,7 @@
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { KeyCap } from "@/app/element/keycap";
 import { layerFade, MOTION, sentRise, springPop } from "@/app/element/motiontokens";
+import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadEffortDetail } from "@/app/view/jarvis/effortstore";
@@ -158,9 +159,10 @@ import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { ChatHeldAnswer, useHeldAnswer } from "./sleepheldview";
 import { useStickToBottom } from "./sticktobottom";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { leftAtEnd } from "./transcriptplace";
 import { runningBackgroundTasks, turnStats, type TurnStats } from "./transcriptprojection";
 import { TranscriptSkeleton } from "./transcriptskeleton";
-import { unreadAgentsAtom, useAgentOnScreen } from "./unreadagentsstore";
+import { readTurns, unreadAgentsAtom, unreadHoldAtom, useAgentOnScreen } from "./unreadagentsstore";
 import { useWaking } from "./wakingstore";
 import { WorkingGlyph } from "./workingglyph";
 
@@ -829,6 +831,20 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     if (onScreen.shown !== screen.shown) {
         setOnScreen({ shown: screen.shown, count: screen.shown ? unreadCount : 0, seq: onScreen.seq + 1 });
     }
+    // Leaving the screen with its Chat at the end (leftAtEnd), the agent's unread turns are read: they ended while the
+    // reader followed the tail with the window's focus elsewhere (a turn that ends unfocused stays unread,
+    // unreadagentsstore.ts), so coming back by way of another view does not jump up to them. Turns that end once it is
+    // off screen still count, and Chat opens at the first of them. Not while marked unread (unreadHoldAtom)
+    useEffect(() => {
+        if (!screen.shown) {
+            return;
+        }
+        return () => {
+            if (leftAtEnd(placeId) && !globalStore.get(unreadHoldAtom).has(agent.id)) {
+                readTurns(agent.id, 0);
+            }
+        };
+    }, [screen.shown, placeId, agent.id]);
     const unreadOpen = useMemo(
         () => (onScreen.count > 0 ? { count: onScreen.count, seq: onScreen.seq } : null),
         [onScreen]

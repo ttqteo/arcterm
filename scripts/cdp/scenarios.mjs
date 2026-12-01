@@ -76,6 +76,7 @@ import asleepGroupScenarios from "./scenarios-asleep-group.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
 import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
+import chatUnreadUnfocusedScenarios from "./scenarios-chat-unread-unfocused.mjs";
 import chatStepsScenarios from "./scenarios-chat-steps.mjs";
 import chatPairBlocksScenarios from "./scenarios-chat-pair-blocks.mjs";
 import chatPairRelayScenarios from "./scenarios-chat-pair-relay.mjs";
@@ -77862,6 +77863,7 @@ export const SCENARIOS = [
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
     ...chatUnreadTurnsScenarios(RT_KIT),
+    ...chatUnreadUnfocusedScenarios(RT_KIT),
     ...chatStepsScenarios(RT_KIT),
     ...chatPairBlocksScenarios(RT_KIT),
     ...chatPairRelayScenarios(RT_KIT),

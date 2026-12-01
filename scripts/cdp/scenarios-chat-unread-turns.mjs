@@ -32,6 +32,7 @@ const seen = (id) => `(async () => {
     const after = rule?.nextElementSibling;
     const s = scroller?.getBoundingClientRect();
     const row = document.querySelector('[data-agent-row="${id}"] [data-agent-unread]');
+    const band = layer?.querySelector("[data-chat-conversation] > [data-pinned-prompt] > *");
     return {
         count: globalStore.get(U.unreadAgentsAtom).get(${JSON.stringify(id)}) ?? 0,
         row: row != null ? Number(row.getAttribute("data-agent-unread")) : 0,
@@ -39,6 +40,8 @@ const seen = (id) => `(async () => {
         rule: rule != null ? Number(rule.getAttribute("data-chat-unread-rule")) : null,
         label: flat(rule),
         ruleTop: rule != null && s != null ? Math.round(rule.getBoundingClientRect().top - s.top) : null,
+        // where the pinned prompt's band ends below the scroller's top: the rule must sit below it, not under it
+        bandBottom: band != null && s != null ? Math.round(band.getBoundingClientRect().bottom - s.top) : null,
         after: flat(after).slice(0, 40),
         atEnd: scroller != null && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24,
     };
@@ -133,12 +136,12 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await h.shot("cdp-shots/chat-unread-turns-1-open.png");
                     rec(
-                        `${name}: Chat opens with the "${UNREAD} new turns" rule at the top of the view, over turn ${TURNS - UNREAD + 1}; the count stays ${UNREAD} (its long reply's end is below)`,
+                        `${name}: Chat opens with the "${UNREAD} new turns" rule at the top of the view, just below the pinned prompt's band, over turn ${TURNS - UNREAD + 1}; the count stays ${UNREAD} (its long reply's end is below)`,
                         s.rule === UNREAD &&
                             s.label === `${UNREAD} new turns` &&
                             s.ruleTop != null &&
-                            s.ruleTop >= 0 &&
-                            s.ruleTop <= 80 &&
+                            s.ruleTop >= (s.bandBottom ?? 0) &&
+                            s.ruleTop <= (s.bandBottom ?? 0) + 40 &&
                             s.after.startsWith(`Question ${TURNS - UNREAD + 1}`) &&
                             s.count === UNREAD &&
                             !s.atEnd,
