@@ -401,11 +401,12 @@ Once there are two cells, each has a bar you can drag to rearrange it; the `×` 
 the grid and leaves it running. The header and the details rail follow the focused cell (a terminal's header is its slim
 one, with **Move to the panel** and **Close**); click a cell to focus it.
 
-The header's layout button (on a board split it is Focus board, whose press stays its own) opens the snap layouts when
-the pointer rests on it, as Windows does on its maximize button: 1 | 1, 7 | 3 and 3 | 7 for two cells, one beside two
-stacked for three, 2 × 2 for four; the others are dimmed. A click on a zone puts the cell in focus there, the other
-cells filling the rest in their order, and each zone names the cell it would hold. `Esc` closes it. The palette has
-the same rows by name, with no chord: **Layout: 1 | 1**, **Layout: 7 | 3**, **Layout: 3 | 7**, **Layout: 1 | 2
+The header's layout button (on a board split it is **Fold chat into a bubble**, whose press stays its own: the board
+takes the whole grid and the agent shows as a bubble in its corner, a second press puts the split back) opens the snap
+layouts when the pointer rests on it, as Windows does on its maximize button: 1 | 1, 7 | 3 and 3 | 7 for two cells, one
+beside two stacked for three, 2 × 2 for four; the others are dimmed. A click on a zone puts the cell in focus there, the
+other cells filling the rest in their order, and each zone names the cell it would hold. `Esc` closes it. The palette
+has the same rows by name, with no chord: **Layout: 1 | 1**, **Layout: 7 | 3**, **Layout: 3 | 7**, **Layout: 1 | 2
 stacked** and **Layout: 2 × 2** (the cell in focus keeps its place, only the shares change), and **Swap cells** for a
 split of two.
 
