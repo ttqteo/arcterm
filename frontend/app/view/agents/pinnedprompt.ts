@@ -21,8 +21,19 @@ export function pinnedPromptIndex(anchors: PromptAnchor[], viewTop: number): num
     return at >= 0 && anchors[at].bottom <= viewTop ? at : -1;
 }
 
-/** How close to the end of the transcript (px) counts as at its end, where Chat hides the pinned prompt: the reader is
- *  following the newest reply, and the band would only cover its first lines. */
+/** Pure: the prompt Chat pins, which stays up as you read: the turn at the top of the view, its prompt still in view or
+ *  not, and -1 only above the first prompt (where that prompt, and the Show earlier button above it, are right there)
+ *  or with no prompts. */
+export function topTurnPromptIndex(anchors: PromptAnchor[], viewTop: number): number {
+    let at = -1;
+    for (let i = 0; i < anchors.length && anchors[i].top <= viewTop; i++) {
+        at = i;
+    }
+    return at;
+}
+
+/** How close to the end of the transcript (px) counts as at its end, where a pair's conversation hides the pinned
+ *  prompt: the reader is following the newest reply, and the band would only cover its first lines. */
 export const PINNED_END_SLACK = 8;
 
 /** Pure: whether the scroller shows the end of its content, within PINNED_END_SLACK. */

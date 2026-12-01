@@ -47270,9 +47270,9 @@ const agentChat = {
                 { stretchUp, runningUp, running26, settledUp, idleOpacity, hovered, code26 }
             );
 
-            // 27. your message pins to the top of the chat once it scrolls off it: with the first prompt just above the top the bar
-            // shows its text, and the first item stays where it was (the bar is a zero-height sticky row); a click on the bar
-            // scrolls back to the prompt
+            // 27. the prompt of the turn at the top of the chat stays pinned there: above the first prompt there is no bar, with
+            // its top just past the top of the view (its bubble still showing) the bar shows its text, and the first item
+            // stays where it was (the bar is a zero-height sticky row); a click on the bar scrolls back to the prompt
             await showAgent(A);
             await polishWaitFor(h, `!!${acLayer(A)}?.querySelector("[data-chat-conversation] [data-user-prompt]") && !!${acScroller(A)}`, AC_WAIT_MS);
             const pin27 = await h.ev(`(async () => {
@@ -47291,12 +47291,13 @@ const agentChat = {
                 const item = conv?.querySelector("[data-chat-item]");
                 if (!sc || !conv || !first || !item) return { ok: false, why: "no scroller, conversation, prompt or item" };
                 const content = (el) => Math.round(el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop);
-                const bottom = Math.round(first.getBoundingClientRect().bottom - sc.getBoundingClientRect().top + sc.scrollTop);
-                sc.scrollTop = Math.max(0, bottom - 6);
+                const top = content(first);
+                if (top < 8) return { ok: false, why: "the first prompt starts too near the top to scroll above it", top };
+                sc.scrollTop = top - 6;
                 const bareBefore = await until(() => !conv.querySelector("[data-pinned-prompt]"));
                 await wait(100);
                 const before = content(item);
-                const want = bottom + 6;
+                const want = top + 6;
                 sc.scrollTop = want;
                 const barUp = await until(() => !!conv.querySelector("[data-pinned-prompt]"));
                 await wait(100);
@@ -47332,7 +47333,7 @@ const agentChat = {
             })()`);
             await h.shot("cdp-shots/agent-chat-27-pinned-back.png");
             rec(
-                "27. with the first prompt scrolled just above the top, the pinned bar shows its text and the first item does not move when it appears; a click on the bar scrolls back so the prompt is in view",
+                "27. no bar above the first prompt; with its top just past the top of the view, its bubble still showing, the pinned bar shows its text and the first item does not move when it appears; a click on the bar scrolls back so the prompt is in view",
                 pin27?.ok === true && pin27.bareBefore && pin27.barUp && Math.abs(pin27.reached - pin27.want) <= 1 &&
                     pin27.text === AC_USER_TEXT && Math.abs(pin27.after - pin27.before) <= 1 && pin27.barHeight === 0 &&
                     back27?.ok === true && back27.inView,

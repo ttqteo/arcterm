@@ -45,6 +45,8 @@ and a picture given to a line that is not big.
   Dock in a bubble's window shows that agent alone again. A board no longer splits beside an agent, and the Focus board
   button is gone from the agent header.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
+- The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no
+  longer goes away while that message is still on screen or when you reach the end of the conversation.
 - Open in a session's Quick look on a project Overview now puts the session back in the sidebar as an asleep agent, with its conversation and a box to wake it, instead of opening its transcript in Library. A session that cannot sleep still opens in Library, and Open transcript in the row's menu still does.
 - arcterm reads less at launch when a project has thousands of runs: the run lists behind History, the `@` list and
   `wsh runs` leave out each run's report and the sections of its sealed record, which open with the run itself (on
