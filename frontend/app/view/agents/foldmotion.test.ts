@@ -3,7 +3,15 @@
 
 import { cardVariants, MOTION } from "@/app/element/motiontokens";
 import { describe, expect, it } from "vitest";
-import { FOLD_IN_DELAY, foldVariants, newlyOpened, rowProjects } from "./foldmotion";
+import {
+    asleepFoldKey,
+    FOLD_IN_DELAY,
+    foldedKeys,
+    foldVariants,
+    newlyOpened,
+    rowFolds,
+    rowProjects,
+} from "./foldmotion";
 
 type Resolver = (custom: unknown) => Record<string, unknown>;
 const resolve = (v: unknown, custom: unknown) => (typeof v === "function" ? (v as Resolver)(custom) : v);
@@ -20,6 +28,30 @@ describe("rowProjects", () => {
             { kind: "terminal" },
         ];
         expect(rowProjects(rows)).toEqual([undefined, "thesis", "thesis", "thesis", "thesis", "vietvan", "vietvan"]);
+    });
+});
+
+describe("the asleep group's fold", () => {
+    it("moves a sleeper inside an open group with its group, every other row with its folder", () => {
+        const rows = [
+            { kind: "group", project: "thesis" },
+            { kind: "parent", project: "thesis" },
+            { kind: "asleep", project: "thesis" },
+            { kind: "parent", project: "thesis", asleep: true as const },
+        ];
+        expect(rowFolds(rows)).toEqual(["thesis", "thesis", "thesis", asleepFoldKey("thesis")]);
+    });
+    it("folds a group whose row reads folded, and every group of a folded folder", () => {
+        const rows = [
+            { kind: "group", project: "a", open: true },
+            { kind: "asleep", project: "a", open: false },
+            { kind: "group", project: "b", open: false },
+            { kind: "group", project: "c", open: true },
+            { kind: "asleep", project: "c", open: true },
+        ];
+        expect(foldedKeys(rows, ["b"])).toEqual(["b", asleepFoldKey("a"), asleepFoldKey("b")]);
+        // a group opening is newly opened, as a folder is
+        expect(newlyOpened(foldedKeys(rows, ["b"]), ["b", asleepFoldKey("b")])).toEqual([asleepFoldKey("a")]);
     });
 });
 

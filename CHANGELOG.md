@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Sleeping agents fold away: each folder of the Agent tree gathers its sleepers into one "N asleep" row at its foot,
+  folded at first and remembered per project. Click a sleeper inside to open its Chat as before; one still asking you
+  or whose wake failed stays in the folder.
 - Links in the message box: a web address typed or pasted in Chat's box or the New agent Task box shows as a link, and
   Ctrl+click (Cmd+click on a Mac) opens it in the browser; the text sent to the agent is unchanged.
 - The app bar's RAM chip shows the machine's CPU beside the free RAM ("3.8 GB free · 30% CPU"), amber from 90%; Float's

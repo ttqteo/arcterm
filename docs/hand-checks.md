@@ -24,6 +24,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **A folder's "N asleep" group folds with a project folder's motion** (`agenttree.tsx` AsleepGroupRow,
+  `foldmotion.ts` rowFolds / foldedKeys). Written in an Arc run, which runs no CDP: the `asleep-group` scenario checks
+  the end states, nobody watched it move. With two sleeping agents in a folder: a click on the "2 asleep" row at the
+  folder's foot fades its sleepers in one level under it after the rows below slide down, and a second click fades them
+  out together before the rows below slide up; folding the whole folder with the group open fades the sleepers with the
+  rest; opening a sleeper, then folding its group, slides its row to just above the group row, lit, with no flash.
 - [ ] (arcterm) **Ctrl+click a link in the message box opens it** (`chateditorurls.tsx`): type a URL in Chat's box and
   in the New agent Task box; Ctrl+click (Cmd+click on a Mac) opens the browser, a plain click only places the caret, and
   in a `!` bash command the URL stays in the shell colours. The `composer-links` scenario checks the paint and the
