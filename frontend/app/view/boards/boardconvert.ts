@@ -5,17 +5,19 @@
 // applier's tests and the app's boot do not load the Excalidraw runtime: the applier and the canvas import it
 // dynamically, the first time an answer arrives or a board shows.
 
-import { convertToExcalidrawElements, exportToSvg, FONT_FAMILY, restoreElements } from "@excalidraw/excalidraw";
+import { convertToExcalidrawElements, exportToCanvas, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/transform";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import { crowdedCaptionWidths, fitContainers, unwrapped } from "./boardfit";
 import {
     applyAnswer,
+    facesToLoad,
     liveTextFaces,
     withReadableFont,
     type AnswerResult,
     type BoardScene,
+    type FaceNeed,
     type MeasureText,
 } from "./boardmodel";
 
@@ -133,34 +135,64 @@ export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number):
     return { ...result, textIds: [...new Set([...result.textIds, ...fontChanged])] };
 }
 
-const MAX_FONT_SAMPLE = 4000;
+// how long a landing waits on its faces before it measures anyway (refitText fixes the text once they have loaded)
+const FACE_LOAD_MS = 5000;
 
-const FACE_NAMES = new Map(Object.entries(FONT_FAMILY).map(([name, n]) => [n, name]));
+/** Load the faces `need` names, with the subsets its letters fall in, so the text measured next is measured in the face
+ *  it will show in. Excalidraw measures in whatever face the document holds: before its face has loaded, a text gets
+ *  the fallback font's width, narrower than Excalifont, and the canvas clips the words to it. Its faces are registered
+ *  and fetched only when a canvas draws them (Fonts.loadSceneFonts) or a scene is exported (Fonts.loadElementsFonts),
+ *  and an answer can land with no board open (boardapplier.ts): exportToCanvas, the one public call that loads them
+ *  without a canvas, draws a line of the letters in each face onto a 1px canvas. True once loaded; false when the faces
+ *  failed or took past FACE_LOAD_MS, and the measuring goes on in what the document has. */
+export async function loadFaces(need: FaceNeed): Promise<boolean> {
+    if (need.families.length === 0 || need.chars === "") {
+        return true;
+    }
+    const sample = convertToExcalidrawElements(
+        need.families.map((fontFamily, i) => ({ type: "text", x: 0, y: i * 40, text: need.chars, fontFamily })),
+        { regenerateIds: true }
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), FACE_LOAD_MS);
+    });
+    const loaded = exportToCanvas({
+        elements: sample,
+        appState: { exportBackground: false } as Partial<AppState>,
+        files: null,
+        maxWidthOrHeight: 1,
+    }).then(
+        () => true,
+        (e) => {
+            console.warn("boards: the faces did not load", need.families, e);
+            return false;
+        }
+    );
+    try {
+        return await Promise.race([loaded, late]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
-// The board's text measured again once its faces have loaded: Excalidraw loads a face only when a canvas shows text in it,
-// so a box measured before then (an answer landed on a board whose canvas had not drawn that face yet, a board turned to
-// Nunito on opening) has the fallback font's width, and the canvas clips the words to it. The new elements with each
-// moved text's version bumped, or null when nothing moved. Call it on an open canvas, whose Excalidraw has registered
-// its faces.
+/** landAnswer once the faces the answer is measured in have loaded (facesToLoad, loadFaces): the drawing lands at the
+ *  size its text shows at, open board or not. A face that would not load does not hold the answer back. */
+export async function landAnswerInFaces(scene: BoardScene, answer: BoardAnswer, now: number): Promise<AnswerResult> {
+    await loadFaces(facesToLoad(scene.elements, answer.add));
+    return landAnswer(scene, answer, now);
+}
+
+// The board's text measured again once its faces have loaded: a board saved before its text was measured in its face (a
+// drawing landed before this measured in faces, a face that would not load in time, a board turned to Nunito on
+// opening) has the fallback font's width, and the canvas clips the words to it. The new elements with each moved text's
+// version bumped, or null when nothing moved, or the faces did not load.
 export async function refitText(
     elements: readonly ExcalidrawElement[],
     now: number
 ): Promise<ExcalidrawElement[] | null> {
-    const { ids, families } = liveTextFaces(elements);
-    if (ids.length === 0) {
-        return null;
-    }
-    const wanted = new Set(ids);
-    const sample = elements
-        .filter((el) => wanted.has(el.id))
-        .map((el) => (el as { text?: string }).text ?? "")
-        .join(" ")
-        .slice(0, MAX_FONT_SAMPLE);
-    const faces = families.flatMap((n) => FACE_NAMES.get(n) ?? []);
-    try {
-        await Promise.all(faces.map((name) => document.fonts.load(`20px "${name}"`, sample)));
-    } catch (e) {
-        console.warn("boards: a face did not load", faces, e);
+    const { ids } = liveTextFaces(elements);
+    if (ids.length === 0 || !(await loadFaces(facesToLoad(elements)))) {
         return null;
     }
     const measured = measure(elements, ids);

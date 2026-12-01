@@ -46,13 +46,14 @@ function errorText(e: unknown): string {
 async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
     const ref = { project: answer.project, boardid: answer.boardid };
     // loaded on the first answer: the shell mounts this at boot, and Excalidraw's runtime is ~2 MB
-    const { landAnswer } = await loadBoardConvert();
+    const { landAnswerInFaces } = await loadBoardConvert();
     for (let i = 0; i < SAVE_TRIES; i++) {
         const read = await RpcApi.BoardReadCommand(TabRpcClient, ref);
         if (read?.info?.loaderror) {
             throw new BoardFileError(`the board's file won't open: ${read.info.loaderror}`);
         }
-        const { scene, shapeIds, undo } = landAnswer(parseBoardFile(read.data), answer, Date.now());
+        // no canvas has loaded the board's faces here: measured before they load, its text would clip once drawn
+        const { scene, shapeIds, undo } = await landAnswerInFaces(parseBoardFile(read.data), answer, Date.now());
         const saved = await RpcApi.BoardSaveCommand(TabRpcClient, {
             ...ref,
             data: serializeBoard(scene),

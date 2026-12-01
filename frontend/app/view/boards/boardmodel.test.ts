@@ -4,6 +4,7 @@ import {
     BoardFileError,
     NUNITO,
     applyAnswer,
+    facesToLoad,
     liveTextFaces,
     needsNunito,
     parseBoardFile,
@@ -902,5 +903,30 @@ describe("the board's face", () => {
         expect(elements).toEqual(els);
         // still measured again once Excalifont loads: a label landed before the face had loaded clips its words
         expect(liveTextFaces(elements)).toEqual({ ids: ["a-label"], families: [5] });
+    });
+});
+
+describe("the faces an answer is measured in (facesToLoad)", () => {
+    it("names the board's faces and the answer's, labels' text included, with each letter once", () => {
+        const els = [text("t", 0, 0, "ab b"), text("code", 0, 100, "npm", { fontFamily: 3 })];
+        const skeleton = JSON.stringify([
+            { type: "rectangle", x: 0, y: 0, label: { text: "box" } },
+            { type: "text", x: 0, y: 0, text: "cap", fontFamily: 8 },
+        ]);
+        const need = facesToLoad(els, skeleton);
+        expect(need.families).toEqual([3, 5, 8]);
+        expect([...need.chars].sort().join("")).toBe("abcmnopx");
+    });
+
+    it("adds Nunito when the answer's text has a letter the hand-drawn faces lack, as the board will turn to it", () => {
+        const need = facesToLoad([text("t", 0, 0, "API")], JSON.stringify([{ type: "text", text: "Bài toán ở đây" }]));
+        expect(need.families).toEqual([5, NUNITO]);
+        expect(need.chars).toContain("ở");
+    });
+
+    it("leaves out deleted text and a skeleton that does not parse", () => {
+        const els = [text("gone", 0, 0, "zz", { isDeleted: true }), text("t", 0, 0, "ok")];
+        expect(facesToLoad(els, "not json")).toEqual({ families: [5], chars: "ok" });
+        expect(facesToLoad([])).toEqual({ families: [], chars: "" });
     });
 });
