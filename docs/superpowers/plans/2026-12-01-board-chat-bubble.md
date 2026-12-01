@@ -202,7 +202,7 @@ it, the classes are today's. On open from any PathLink (click, Enter/Space, the 
 
 ### Task 5: Scenario steps, docs and changelog
 
-**Depends on:** none (the scenario's attribute and function names are fixed in this plan)
+**Depends on:** none
 **Files:** `scripts/cdp/scenarios-boards-chat.mjs`, `CHANGELOG.md`, `docs/keyboard-shortcuts.md`, `docs/hand-checks.md`, `docs/hand-checks-11.md`
 
 **Step 1: Scenario `boards-chat`** (`scripts/cdp/scenarios-boards-chat.mjs`; read its header comment and step 7b at
