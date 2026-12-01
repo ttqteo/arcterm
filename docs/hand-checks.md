@@ -22,6 +22,16 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-01
+
+- [ ] (arcterm) **A launch's tabs and blocks land together** (`stormbatch.ts`, `wos.ts` `landLoads`,
+  `agentstatusstore.ts` `settledReads`). Measured only in vitest, on a copy of a 1,670-tab workspace: 67 s of main
+  thread until the roster is read became 0.4 s, the sidebar model computed 3 times, not 3,292. Never run in the app.
+  Open the installed arcterm with the many finished-run sessions still in the tree: "Setting up arcterm" gives way to
+  the agents within a few seconds of the window showing, and its figure moves without stuttering; the tree lists every
+  agent and terminal it did before, none missing or stuck loading. Then open a new agent, close one and switch tabs:
+  each shows at once, as before (a single load is not held back).
+
 ## 2026-11-30
 
 - [ ] (arcterm) **An agent that did not change keeps its row** (`rostershare.ts`; the tree and the Agent surface read

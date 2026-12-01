@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { makeStormBatcher } from "@/app/store/stormbatch";
 import * as WOS from "@/app/store/wos";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -99,7 +100,20 @@ let seedStatus: ((oref: string, statusAtom: PrimitiveAtom<AgentStatusData>) => v
 // first-load gate (liveagents.ts) waits on these, so a failed read has to settle too.
 export const seededOrefsAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
+// A launch reads every terminal's retained status at once: the reads that settle together are added in one set, since
+// each set makes the roster's first-load gate compute again over every terminal (stormbatch.ts).
+const settledReads = makeStormBatcher<string>((orefs) =>
+    globalStore.set(seededOrefsAtom, (prev) => {
+        const next = new Set(prev);
+        for (const oref of orefs) {
+            next.add(oref);
+        }
+        return next;
+    })
+);
+
 function readRetainedStatus(oref: string, statusAtom: PrimitiveAtom<AgentStatusData>) {
+    settledReads.begin();
     fireAndForget(async () => {
         try {
             const events = await RpcApi.EventReadHistoryCommand(TabRpcClient, {
@@ -112,7 +126,7 @@ function readRetainedStatus(oref: string, statusAtom: PrimitiveAtom<AgentStatusD
         } catch (err) {
             console.warn(`reading the retained agent:status of ${oref} failed`, err);
         } finally {
-            globalStore.set(seededOrefsAtom, (prev) => new Set(prev).add(oref));
+            settledReads.land(oref);
         }
     });
 }
