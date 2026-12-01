@@ -22,7 +22,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronDown, PenTool, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, RefreshCw, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentsViewModel } from "../agents/agents";
@@ -147,7 +147,7 @@ function OpenButton({ model, row, variant }: { model: AgentsViewModel; row: Boar
                 aria-label={`Open ${row.name}`}
                 className="flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-[7px] border border-edge-strong bg-surface-raised text-muted hover:border-ink-faint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50 disabled:hover:border-edge-strong disabled:hover:text-muted"
             >
-                <PenTool size={13} aria-hidden />
+                <ArrowUpRight size={13} aria-hidden />
             </button>
         );
     }
@@ -160,8 +160,8 @@ function OpenButton({ model, row, variant }: { model: AgentsViewModel; row: Boar
             title={title}
             className="flex flex-none cursor-pointer items-center gap-1 text-[12px] text-accent hover:text-accenthover disabled:cursor-default disabled:text-muted"
         >
-            <PenTool size={12} strokeWidth={2} aria-hidden />
             Open
+            <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
         </button>
     );
 }
