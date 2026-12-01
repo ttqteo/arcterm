@@ -112,46 +112,32 @@ describe("newBubbleAgent", () => {
         expect(opts.startupCommand).toContain("--dangerously-skip-permissions");
     });
 
-    it("holds the board in front for the new tab at once, and attaches it only when it reports in", async () => {
+    it("holds the board in front for the new tab and attaches it at once, while it still boots", async () => {
         const c = await fresh();
+        // the pending row is on the app's roster; the reporter has not registered it yet
         const m = modelOf(c, [tab("new1")], []);
-        const done = c.S.newBubbleAgent(m as never, B1);
-        await settle();
-        expect(stage(c)).toEqual({ board: "arcterm/b1", holder: "new1" });
-        expect(board(c)).toEqual({});
-        // its reporter registers it: the live roster has its row
-        c.globalStore.set(m.baseRosterAtom, [tab("new1")]);
-        await done;
-        expect(board(c)).toEqual({ "arcterm/b1": ["new1"] });
-        expect(stage(c)).toEqual({ board: "arcterm/b1", holder: "new1" });
-    });
-
-    it("attaches at once an agent that has reported in already", async () => {
-        const c = await fresh();
-        const m = modelOf(c, [tab("new1")]);
         await c.S.newBubbleAgent(m as never, B1);
+        expect(stage(c)).toEqual({ board: "arcterm/b1", holder: "new1" });
         expect(board(c)).toEqual({ "arcterm/b1": ["new1"] });
     });
 
-    it("attaches an agent that never reports in once the wait is over, so its state can be seen", async () => {
+    it("waits for a tab that is not on the app's roster yet, and attaches it when it shows", async () => {
         const c = await fresh();
-        const m = modelOf(c, [tab("new1")], []);
+        const m = modelOf(c, [], []);
         const done = c.S.newBubbleAgent(m as never, B1);
         await settle();
-        await vi.advanceTimersByTimeAsync(59_000);
         expect(board(c)).toEqual({});
-        await vi.advanceTimersByTimeAsync(2_000);
+        c.globalStore.set(m.agentsAtom, [tab("new1")]);
         await done;
         expect(board(c)).toEqual({ "arcterm/b1": ["new1"] });
     });
 
-    it("attaches nothing for a tab that was closed before it reported in", async () => {
+    it("attaches nothing for a tab that never shows on the app's roster", async () => {
         const c = await fresh();
-        const m = modelOf(c, [tab("new1")], []);
+        const m = modelOf(c, [], []);
         const done = c.S.newBubbleAgent(m as never, B1);
         await settle();
-        c.globalStore.set(m.agentsAtom, []);
-        await vi.advanceTimersByTimeAsync(61_000);
+        await vi.advanceTimersByTimeAsync(11_000);
         await done;
         expect(board(c)).toEqual({});
     });
@@ -162,11 +148,14 @@ describe("newBubbleAgent", () => {
             { id: "b1", name: "b1", project: "arcterm", path: "/b1", createdts: 1, activets: 1, agenttabid: "old" },
         ] as never);
         const m = modelOf(c, [tab("old"), tab("new1")], [tab("old")]);
-        const done = c.S.newBubbleAgent(m as never, B1);
-        await settle();
+        c.BB.setReportedAgents([tab("old")]);
+        await c.S.newBubbleAgent(m as never, B1);
+        // a bubble at once, but the board's chat stays on the old one
+        expect(board(c)).toEqual({ "arcterm/b1": ["new1"] });
         expect(moveBoardToChat).not.toHaveBeenCalled();
-        c.globalStore.set(m.baseRosterAtom, [tab("old"), tab("new1")]);
-        await done;
+        // it reports in: the surface reads the live roster and syncs the readers again
+        c.BB.setReportedAgents([tab("old"), tab("new1")]);
+        c.BB.syncBoardReaders(c.globalStore.get(m.agentsAtom));
         expect(moveBoardToChat).toHaveBeenCalledWith(B1, "new1");
     });
 
