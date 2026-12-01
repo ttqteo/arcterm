@@ -119,6 +119,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent whose process crashes (the machine running out of memory, for one) no longer vanishes from the Agent tree
+  with its tab: it stays, asleep, reading "Crashed at …", outside the "N asleep" group, and Wake resumes its
+  conversation, telling it to carry on when the crash cut its work short. Switching the Claude account no longer fails
+  a run whose lead it restarts while the lead is still writing its plan.
 - `wsh runs show`, `land`, `cancel` and the other commands that name a run find it by the 8-character id a run's
   notice gives, and answer at once: each one used to read every project's whole run list, up to 30 MB a call, which
   slowed the app while an agent kept checking on a run.

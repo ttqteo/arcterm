@@ -43,11 +43,13 @@ export function sleepingOf(meta: Record<string, unknown> | undefined | null): Ag
     }
     const freed = meta?.["agent:sleepfreed"];
     const failed = meta?.["agent:wakefailed"];
+    const crashed = meta?.["agent:crashed"];
     return {
         since,
         freedBytes: typeof freed === "number" && freed > 0 ? freed : 0,
         ...(typeof failed === "string" && failed !== "" ? { wakeFailed: failed } : {}),
         ...(meta?.["agent:sleepasking"] === true ? { asking: true } : {}),
+        ...(typeof crashed === "number" ? { crashed } : {}),
     };
 }
 
@@ -173,8 +175,17 @@ export function sleptAt(since: number, now = Date.now()): string {
 /** Pure: the line that says a sleeping agent sleeps, `lead` ("Sleeping", "Asleep") then since when and what it freed:
  *  "Asleep since 16:52 · freed 503 MB"; the size is left out when nothing was measured. */
 export function sleepingLine(lead: string, sleeping: NonNullable<AgentVM["sleeping"]>, now = Date.now()): string {
+    if (sleeping.crashed != null) {
+        return `Crashed at ${sleptAt(sleeping.since, now)} (exit ${exitCodeLabel(sleeping.crashed)}) · Wake resumes it`;
+    }
     const freed = sleeping.freedBytes > 0 ? ` · freed ${ramLabel(sleeping.freedBytes)}` : "";
     return `${lead} since ${sleptAt(sleeping.since, now)}${freed}`;
+}
+
+/** Pure: an exit code as a person reads it: a Windows status code (0xC0000409, a process that failed fast, as one out of
+ *  memory does) in hex, any other as it is. */
+function exitCodeLabel(code: number): string {
+    return code > 0xffff ? `0x${code.toString(16).toUpperCase()}` : String(code);
 }
 
 /** Pure: the toast after a sleep: "Put Lumen to sleep · freed 330 MB"; the size is left out when it was not measured. */

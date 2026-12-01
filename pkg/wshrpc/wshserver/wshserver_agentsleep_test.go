@@ -20,6 +20,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 	"github.com/wavetermdev/waveterm/pkg/agentsleep"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/memusage"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -1479,6 +1480,59 @@ func TestWakeWithoutTheAskingMarkDeliversOnlyTheMessage(t *testing.T) {
 	}
 	if left := agentask.TakeHeldAnswers(oref); len(left) != 1 {
 		t.Errorf("held answers = %+v, want the one still held: no nudge carried it", left)
+	}
+}
+
+// an agent whose process crashed mid-turn was put to sleep by its exit (blockcontroller sleepCrashed): its wake tells it
+// to carry on, with the person's message after, and the crash marks go with the sleep marks
+func TestWakeOfASleeperThatCrashedMidTurnDeliversTheCrashNudge(t *testing.T) {
+	meta := sleepingMeta(time.Now())
+	meta[blockcontroller.MetaKey_AgentCrashed] = float64(3221226505)
+	meta[blockcontroller.MetaKey_AgentCrashedInTurn] = true
+	w := newSleepWorld(t, meta)
+	installSleeping(w)
+	w.status = func(int) baseds.AgentStatusData { return readyStatus() }
+	swap(t, &agentask.GlobalRegistry, agentask.MakeRegistry())
+
+	if err := (&WshServer{}).AgentsWakeCommand(context.Background(), wshrpc.CommandAgentsWakeData{Tab: agentsTabA, Message: "go on"}); err != nil {
+		t.Fatal(err)
+	}
+	want := blockcontroller.CrashNudge(3221226505) + "\n\ngo on"
+	if got := w.deliveries(); len(got) != 1 || got[0].text != want {
+		t.Fatalf("delivered %+v, want the crash nudge and the message as one: %q", got, want)
+	}
+	for _, key := range []string{blockcontroller.MetaKey_AgentCrashed, blockcontroller.MetaKey_AgentCrashedInTurn} {
+		if v := w.metaValue(key); v != nil {
+			t.Errorf("%s = %v, want it deleted with the sleep marks", key, v)
+		}
+	}
+}
+
+// a crash while idle cut no turn short: the wake sends only the message, and Start fresh never carries a nudge
+func TestWakeOfASleeperThatCrashedIdleOrFreshSendsNoCrashNudge(t *testing.T) {
+	idle := sleepingMeta(time.Now())
+	idle[blockcontroller.MetaKey_AgentCrashed] = float64(1)
+	w := newSleepWorld(t, idle)
+	installSleeping(w)
+	w.status = func(int) baseds.AgentStatusData { return readyStatus() }
+	if err := (&WshServer{}).AgentsWakeCommand(context.Background(), wshrpc.CommandAgentsWakeData{Tab: agentsTabA, Message: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.deliveries(); len(got) != 1 || got[0].text != "hi" {
+		t.Fatalf("delivered %+v, want the message alone", got)
+	}
+
+	midTurn := sleepingMeta(time.Now())
+	midTurn[blockcontroller.MetaKey_AgentCrashed] = float64(1)
+	midTurn[blockcontroller.MetaKey_AgentCrashedInTurn] = true
+	w = newSleepWorld(t, midTurn)
+	installSleeping(w)
+	w.status = func(int) baseds.AgentStatusData { return readyStatus() }
+	if err := (&WshServer{}).AgentsWakeCommand(context.Background(), wshrpc.CommandAgentsWakeData{Tab: agentsTabA, Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.deliveries(); len(got) != 0 {
+		t.Errorf("delivered %+v, want nothing for a Start fresh with no message", got)
 	}
 }
 
