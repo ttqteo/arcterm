@@ -22,6 +22,13 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-01
+
+- [ ] (arcterm) **A running stretch of tools opens on its own, folds when the turn moves on** (`chatconversation.tsx`
+  drawPart `work`). In a working agent's Chat the live stretch shows its rows under the spinner line as calls land; once
+  the agent writes its next paragraph, the stretch folds to its line on the spring with no jump of the text below.
+  Fold it while it runs: it stays folded. Open a finished one: it stays open.
+
 ## 2026-11-30
 
 - [ ] (arcterm) **An agent that did not change keeps its row** (`rostershare.ts`; the tree and the Agent surface read

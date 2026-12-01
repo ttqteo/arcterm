@@ -47014,28 +47014,27 @@ const agentChat = {
             await AC.setRoster(h, acRoster(ctx, workingA));
             const lastFold = `[...(${acLayer(A)}?.querySelectorAll("[data-chat-work]") ?? [])].pop()?.querySelector("[data-fold]")`;
             const stretchUp = await polishWaitFor(h, `${lastFold}?.getAttribute("data-fold-state") === "running"`, 15000);
-            // States.dc.html / Calm.dc.html: the running stretch stays one folded line (spinner, the call's words, its time
-            // counting) and does not open on its own
+            // the running stretch opens on its own (spinner, the call's words, its time counting over its rows), so the
+            // person sees the agent at work
             const timeUp26 = await polishWaitFor(h, `/^· \\d+s$/.test(${lastFold}?.querySelector("[data-fold-time]")?.textContent.trim() ?? "")`, 5000);
             await polishNap(600);
             const folded26 = await h.ev(`(() => {
                 const f = ${lastFold};
                 return {
                     expanded: f?.getAttribute("aria-expanded") ?? null,
-                    rows: f?.parentElement?.querySelectorAll("[data-chat-step]").length ?? null,
+                    rows: f?.closest("[data-chat-work]")?.querySelectorAll("[data-chat-step]").length ?? null,
                     time: f?.querySelector("[data-fold-time]")?.textContent.trim() ?? null,
                     sentence: f?.querySelector("[data-fold-sentence]")?.textContent.trim() ?? null,
                 };
             })()`);
             await h.ev(`${lastFold}?.scrollIntoView({ block: "center" })`);
             await polishNap(200);
-            await h.shot("cdp-shots/agent-chat-26-running-folded.png");
+            await h.shot("cdp-shots/agent-chat-26-running-open.png");
             rec(
-                "26a. a running stretch stays folded on its one line reading Reading client.ts, its time counting (· Ns), with no row shown until it is clicked",
-                stretchUp && timeUp26 && folded26.expanded === "false" && folded26.rows === 0 && folded26.sentence === "Reading client.ts",
+                "26a. a running stretch opens on its own: its line reads Reading client.ts, its time counting (· Ns), with its row shown under it and no click",
+                stretchUp && timeUp26 && folded26.expanded === "true" && folded26.rows >= 1 && folded26.sentence === "Reading client.ts",
                 { stretchUp, timeUp26, folded26 }
             );
-            await h.ev(`${lastFold}?.click()`);
             const runningUp = await polishWaitFor(h, `!!${acLayer(A)}?.querySelector("[data-tool-running]")`, 5000);
             const running26 = await h.ev(`(() => {
                 const row = ${acLayer(A)}?.querySelector("[data-tool-running]");

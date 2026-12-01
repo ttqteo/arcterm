@@ -60,6 +60,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In Chat, the tool calls an agent is running show open under their line, so you see it at work without a click; they
+  fold back to one line once the agent moves on, and a click either way keeps your choice.
+- New run's Orchestrate band has two columns: Start from on the left, Workers at once and When on the right.
 - New agent is smaller: the agents are chips under the Task box (Alt+1–3), the projects are chips too (the nine last
   used, the rest behind "+N more" or `/`, each with a count of agents running there), and the Start and Session columns
   are gone. Resume… (Alt+R) opens the past sessions on the latest one, and the footer's one line holds Quick run,
