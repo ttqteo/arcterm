@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { firstItemBelow, keepTranscriptPlace, PLACE_CAP, transcriptPlace } from "./transcriptplace";
+import { firstItemBelow, keepTranscriptPlace, leftAtEnd, PLACE_CAP, transcriptPlace } from "./transcriptplace";
 
 describe("transcript places", () => {
     it("keeps where a transcript was left, by its id", () => {
@@ -15,6 +15,15 @@ describe("transcript places", () => {
         keepTranscriptPlace("read-to-end", { key: 3, offset: 0 });
         keepTranscriptPlace("read-to-end", null);
         expect(transcriptPlace("read-to-end")).toBeUndefined();
+    });
+
+    it("tells a transcript left at its end from one never kept, and forgets it once a place is kept", () => {
+        expect(leftAtEnd("end-never")).toBe(false);
+        keepTranscriptPlace("end-left", null);
+        expect(leftAtEnd("end-left")).toBe(true);
+        expect(transcriptPlace("end-left")).toBeUndefined();
+        keepTranscriptPlace("end-left", { key: 4, offset: 2 });
+        expect(leftAtEnd("end-left")).toBe(false);
     });
 
     it("keeps at most PLACE_CAP places, dropping the one kept longest ago", () => {

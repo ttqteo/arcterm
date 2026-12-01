@@ -5,7 +5,8 @@
 // when another agent takes the view, an ended session's when another one opens) comes back to it instead of the end.
 // A place is the item at the top of the view and how far into it, not a scrollTop: a transcript draws only its last
 // items when it mounts (compactwindow.ts), so a pixel offset would land on another message. A transcript read to its
-// end has no place and opens at the end, as before. The caller picks the id; CompactTranscript keeps and restores.
+// end has no place and opens at the end, as before, and is remembered as left at its end (leftAtEnd): Chat leaving the
+// screen there reads the turns its reader saw arrive. The caller picks the id; CompactTranscript keeps and restores.
 
 export interface TranscriptPlace {
     key: number; // the key of the item at the top of the view (compactwindow.ts keyFor)
@@ -14,18 +15,22 @@ export interface TranscriptPlace {
 
 export const PLACE_CAP = 100;
 
-const places = new Map<string, TranscriptPlace>();
+// null: the transcript was last seen at its end
+const places = new Map<string, TranscriptPlace | null>();
 
 export function transcriptPlace(id: string): TranscriptPlace | undefined {
-    return places.get(id);
+    return places.get(id) ?? undefined;
 }
 
-// null forgets it. The map keeps the order places were kept in, so past the cap the one kept longest ago goes.
+/** Whether the transcript was last seen at its end (kept with a null place), not merely never kept. */
+export function leftAtEnd(id: string): boolean {
+    return places.has(id) && places.get(id) === null;
+}
+
+// null forgets the place and notes the transcript left at its end. The map keeps the order places were kept in, so past
+// the cap the one kept longest ago goes.
 export function keepTranscriptPlace(id: string, place: TranscriptPlace | null): void {
     places.delete(id);
-    if (place == null) {
-        return;
-    }
     places.set(id, place);
     if (places.size > PLACE_CAP) {
         places.delete(places.keys().next().value);

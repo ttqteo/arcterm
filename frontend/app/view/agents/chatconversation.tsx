@@ -1073,8 +1073,21 @@ function UnreadRule({ n, vi }: { n: number; vi: boolean }) {
     );
 }
 
-// how far below the view's top the rule sits once Chat jumps to it (px): the column's own top padding
+// how far below the view's top the rule sits once Chat jumps to it (px): the column's own top padding, below the pinned
+// prompt's band, which stays up over the turn before the rule and would cover it
 const UNREAD_JUMP_MARGIN = 16;
+// the band's height when it is not drawn yet (a conversation that mounts at the jump): a one-line card and its padding
+const PINNED_BAND_EST = 48;
+
+// how far the pinned prompt's band reaches below the scroller's top (px): its own height less the scroller's top padding
+// it covers (PinnedPromptBar's sticky row sits that padding above the top)
+function pinnedBandReach(root: HTMLElement, scroller: HTMLElement): number {
+    const band = root.querySelector<HTMLElement>(":scope > [data-pinned-prompt] > *");
+    if (band == null) {
+        return PINNED_BAND_EST;
+    }
+    return Math.max(0, band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top);
+}
 
 function SwitchNoteRow({ n }: { n: number }) {
     return (
@@ -1680,7 +1693,10 @@ export function ChatConversation({
             return;
         }
         scroller.scrollTop +=
-            el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - UNREAD_JUMP_MARGIN;
+            el.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top -
+            pinnedBandReach(root, scroller) -
+            UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
     }, [rule, jumpedSeq, items, visible.length, placeId]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
