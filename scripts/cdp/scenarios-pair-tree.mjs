@@ -16,7 +16,8 @@
 // pair's line says why in the pause card's words, and its Judge again and Resume show on hover; docs/superpowers/specs/
 // 2026-11-26-pair-judge-round-design.md), line-asking (a judge that asks is the line in the warning tone, and a click opens
 // the judge's own view), round-ended (with no active pair a resting judge that sleeps has no row and the worker's row no line,
-// and a woken judge is a plain row again), then the line's buttons in detail (pausedPairView): row-resume (Resume is faded
+// and a woken judge is a plain row again), line-starting (a judge being launched is "judge starting…" in the worker's row with
+// no row of its own, the pair takes the line over in place, and a failed launch gives the judge its row back), then the line's buttons in detail (pausedPairView): row-resume (Resume is faded
 // out until the pointer is on the row, a press calls PairResumeCommand once and the button leaves, the line stays and the
 // conversation does not open), row-resume-fails (the line's error text and the button's tooltip), row-judge-again (a pair
 // stopped on no new points offers Judge again, a press opens the conversation with `@judge ` in the composer), row-relaying (a
@@ -610,7 +611,8 @@ export default function (kit) {
                 const withJudge = (change) => ctx.roster.map((a) => (a.id === PAIR.judge ? { ...a, ...change } : a));
 
                 // 5. line-live: a relaying pair is a ⚖ line inside its working agent's row, under the name: "judge reviewing" with the
-                // judges' tokens (1.2M) and the 5 messages not read yet; the judge has no row of its own. A click on the line opens the
+                // judges' tokens (1.2M) and the judge's 2 messages not read yet (the worker's are read in its own Chat, so the count
+                // leaves them out: pairmodel.ts newCount); the judge has no row of its own. A click on the line opens the
                 // conversation (the centre on the pair, the working agent chosen, the rail on Decided) and the line reads selected, with
                 // no new count; a click on the row's name line opens the working agent's terminal again
                 await seedPair(h, [pairView(ctx.now, { judges: 1 })]);
@@ -631,14 +633,14 @@ export default function (kit) {
                 const back5 = await until(h, `!document.querySelector("[data-pair-pane]")`);
                 const centre5 = await readCentre();
                 rec(
-                    "line-live: a relaying pair is one [data-pair-judge-line] inside its working agent's row, saying \"judge reviewing\" with the judges' 1.2M tokens and 5 new messages in the normal tone, and the judge has no agent row of its own; a click on the line opens the conversation (centre on the pair, the working agent chosen, the rail on Decided) and the line reads selected with no new count, and a click on the row's name line opens the working agent's terminal again",
+                    "line-live: a relaying pair is one [data-pair-judge-line] inside its working agent's row, saying \"judge reviewing\" with the judges' 1.2M tokens and the judge's 2 new messages in the normal tone, and the judge has no agent row of its own; a click on the line opens the conversation (centre on the pair, the working agent chosen, the rail on Decided) and the line reads selected with no new count, and a click on the row's name line opens the working agent's terminal again",
                     there5 &&
                         live5.row &&
                         live5.line &&
                         live5.lines === 1 &&
                         live5.words === "judge reviewing" &&
                         live5.tokens === "1.2M" &&
-                        live5.fresh === "5" &&
+                        live5.fresh === "2" &&
                         live5.tone === "normal" &&
                         live5.selected === false &&
                         live5.order.includes(PAIR.worker) &&
@@ -856,6 +858,79 @@ export default function (kit) {
                         after8.line === false &&
                         after8.order.includes(PAIR.judge),
                     { during8, gone8, ended8, woken8, after8 }
+                );
+
+                // 8b. line-starting: a judge arcterm launches for the worker (pairlaunch.ts, seeded here in startingJudgesAtom: no
+                // agent runs) is "judge starting…" in the line's place from the click, with no row of its own before its tab exists,
+                // while it boots or once it reported in; the pair, listed before the entry goes, takes the line over in place; a
+                // launch that failed leaves no line and gives the judge's tab its row back. The focus never moves
+                const setStarting = (list) =>
+                    AC.agentPage(
+                        h,
+                        `const { startingJudgesAtom } = await mod("app/view/agents/pairstore.ts");
+                        globalStore.set(startingJudgesAtom, ${JSON.stringify(list)});
+                        return true;`
+                    );
+                const STARTING = `${WORKER_ROW} [data-pair-judge-starting]`;
+                const readStarting = `(() => {
+                    const el = document.querySelector('${STARTING}');
+                    return { starting: el != null, text: el ? el.innerText.trim() : null, title: el?.getAttribute("title") ?? null,
+                        line: !!document.querySelector('${LINE}'), order: [...document.querySelectorAll("[data-agent-tree] [data-agent-row]")].map((e) => e.getAttribute("data-agent-row")) };
+                })()`;
+                const focusNow = () => readCentre().then(({ focus, mode }) => ({ focus, mode }));
+                await seedPair(h, []);
+                await AC.setRoster(h, ctx.roster.filter((a) => a.id !== PAIR.judge));
+                await AC.focusAgent(h, PAIR.other);
+                await leaveTree(h);
+                const centre8b = await focusNow();
+                await setStarting([{ key: 1, worker: PAIR.worker }]);
+                const there8b = await until(h, `!!document.querySelector('${STARTING}')`);
+                await polishNap(500); // the line has grown in
+                const before8b = await h.ev(readStarting);
+                await shot(h, "8b-line-starting");
+                await AC.setRoster(h, ctx.roster);
+                await setStarting([{ key: 1, worker: PAIR.worker, judge: PAIR.judge }]);
+                await polishNap(400);
+                const booting8b = await h.ev(readStarting);
+                await seedPair(h, [pairView(ctx.now, { judges: 1 })]);
+                await setStarting([]);
+                const paired8b = await until(h, `!!document.querySelector('${LINE}') && !document.querySelector('${STARTING}')`);
+                await polishNap(400);
+                const after8b = await h.ev(readStarting);
+                await shot(h, "8b-line-starting-paired");
+                // a second launch fails: its entry is there before the pair goes, as a launch's is from the click
+                await setStarting([{ key: 2, worker: PAIR.worker, judge: PAIR.judge }]);
+                await seedPair(h, []);
+                await until(h, `!!document.querySelector('${STARTING}') && !document.querySelector('${LINE}')`);
+                await polishNap(400);
+                const hidden8b = await h.ev(readStarting);
+                await setStarting([]);
+                const failed8b = await until(h, `!document.querySelector('${STARTING}') && !!document.querySelector('${rowOf(PAIR.judge)}')`);
+                await polishNap(500);
+                const back8b = await h.ev(readStarting);
+                await shot(h, "8b-line-starting-failed");
+                const focus8b = await focusNow();
+                rec(
+                    "line-starting: a judge being launched is \"judge starting…\" in the worker's row with no row of its own (before its tab exists, while it boots, once it reported in); the pair listed before the entry goes takes the line over with no starting line left; a launch that failed leaves no line and the judge's row back; the focus and the centre stay as they were",
+                    there8b &&
+                        before8b.text === "judge starting…" &&
+                        before8b.line === false &&
+                        !before8b.order.includes(PAIR.judge) &&
+                        booting8b.starting === true &&
+                        !booting8b.order.includes(PAIR.judge) &&
+                        paired8b &&
+                        after8b.line === true &&
+                        after8b.starting === false &&
+                        !after8b.order.includes(PAIR.judge) &&
+                        hidden8b.starting === true &&
+                        !hidden8b.order.includes(PAIR.judge) &&
+                        failed8b &&
+                        back8b.starting === false &&
+                        back8b.line === false &&
+                        back8b.order.includes(PAIR.judge) &&
+                        focus8b.focus === PAIR.other &&
+                        focus8b.mode === centre8b.mode,
+                    { centre8b, there8b, before8b, booting8b, paired8b, after8b, hidden8b, failed8b, back8b, focus8b }
                 );
 
                 // 9. row-resume: a pair stopped at the token cap with something queued has Resume on its line, level with the words, faded
