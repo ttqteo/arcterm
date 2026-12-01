@@ -604,3 +604,8 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   install: `waveapp.log` has a `webgl:` line after `init:`; if it says `(software: …)` Sprout sits in the corner and
   the WebView processes in Task Manager stay well under the 2 to 3 cores the hologram took there; Settings → Jarvis →
   Form → Hologram still shows the hologram. On this machine the line names the Intel GPU and the hologram stays.
+- [ ] (arcterm) **A board's Excalifont labels are measured again once the face loads**
+  (`frontend/app/view/boards/boardconvert.ts` `refitText`). Unit tests only; no dev app was up to watch it. Open board
+  `mit-thesis/252731ac` (stored with fallback-font widths, e.g. "3 Edit boundary: the only fork" 263px wide): every
+  label reads whole, boxes grown to hold them. Then ask a drawer to draw on a board just after launch, before any board
+  was shown: the new labels are not clipped.

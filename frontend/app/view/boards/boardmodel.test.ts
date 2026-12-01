@@ -4,8 +4,8 @@ import {
     BoardFileError,
     NUNITO,
     applyAnswer,
+    liveTextFaces,
     needsNunito,
-    nunitoTextIds,
     parseBoardFile,
     serializeBoard,
     shapeCount,
@@ -892,7 +892,7 @@ describe("the board's face", () => {
         expect(byId.get("code").fontFamily).toBe(3); // a code font is not hand-drawn: it stays
         expect(byId.get("gone").fontFamily).toBe(5); // a deleted text neither counts nor turns
         expect(byId.get("a")).toBe(els[0]);
-        expect(nunitoTextIds(elements)).toEqual(["a-label", "t1", "t2"]);
+        expect(liveTextFaces(elements)).toEqual({ ids: ["a-label", "t1", "t2", "code"], families: [NUNITO, 3] });
     });
 
     it("leaves a board whose text the hand-drawn fonts can show as it is", () => {
@@ -900,6 +900,7 @@ describe("the board's face", () => {
         const { elements, changed } = withReadableFont(els, NOW);
         expect(changed).toEqual([]);
         expect(elements).toEqual(els);
-        expect(nunitoTextIds(elements)).toEqual([]);
+        // still measured again once Excalifont loads: a label landed before the face had loaded clips its words
+        expect(liveTextFaces(elements)).toEqual({ ids: ["a-label"], families: [5] });
     });
 });

@@ -105,6 +105,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board's hand-drawn labels no longer lose their ends ("the only f", "6 Fitness" cut to "5 Fitness"): text drawn
+  before the board had loaded its font is measured again once it has, and a board already clipped fixes itself when
+  opened.
 - On a machine whose window draws without a graphics card (an old or blocked driver, a virtual machine, a remote
   session), Jarvis now starts as the Character instead of the hologram, which alone kept 2 to 3 CPU cores busy there
   and made arcterm lag from the first agent. Settings → Jarvis → Form still offers the hologram.

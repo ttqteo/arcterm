@@ -312,15 +312,15 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         return run;
     }
 
-    // the Nunito text measured again once its face has loaded (refitNunitoText), not as a step of its own to undo; the
+    // the text measured again once its faces have loaded (boardconvert's refitText), not as a step of its own to undo; the
     // version bump makes onChange save it. turnedOnOpen: the file was opened in another face, so save it either way.
     async function refitText(turnedOnOpen: boolean): Promise<void> {
         const api = apiRef.current;
         if (api == null || excalidraw == null) {
             return;
         }
-        const { refitNunitoText } = await loadBoardConvert();
-        const next = await refitNunitoText(api.getSceneElementsIncludingDeleted(), Date.now());
+        const convert = await loadBoardConvert();
+        const next = await convert.refitText(api.getSceneElementsIncludingDeleted(), Date.now());
         if (apiRef.current !== api) {
             return;
         }
