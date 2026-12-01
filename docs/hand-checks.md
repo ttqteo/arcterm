@@ -52,24 +52,39 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   every live and sleeping agent and the runs of the last day, and the launch's `[stall]` lines at `stormbatch` are
   gone or far shorter (they were 3.4 + 1.5 + 4.0 s on 2026-12-01). `wsh agents unpark` prints the count;
   `wsh agents unpark --run <oid>` puts one old run's sessions back in the tree at once, without a restart.
-- [ ] (arcterm) **An expanded board shows its agent as a bubble, and the bubble opens a chat window**
-  (`agentsurface.tsx`, `chatbubbleview.tsx`, `chatbubble.ts`, `.bubble-window-in` in `tailwindsetup.css`). Typecheck
-  only; no dev app was run. Open a board beside an agent and press the board's Expand: the board takes the whole grid
-  and one round 48 px bubble sits in its bottom-right corner (provider mark, state dot, a blue count of unread turns or
-  an amber "?" while the agent asks). Click it: the agent's cell opens as a 400 px wide window left of the bubble, its
-  bottom level with the bubble's, fading and growing from 94% out of the bubble's corner in about 0.3 s (the terminal
-  or Chat inside is not redrawn, and nothing resizes while it moves; with reduced motion it appears at once). Fold (the
-  bar's `-`) and a second click on the bubble close it at once, and Fold leaves the keyboard on the bubble. With a
-  long agent or project name the bar cuts it with a title; with a narrow window the window narrows to fit left of the
-  bubble. Press Expand again: the split is back and no window is left open for the next Expand.
+- [ ] (arcterm) **A board on the stage shows its agents as bubbles, and a bubble opens a chat window**
+  (`agentsurface.tsx`, `chatbubbleview.tsx`, `chatbubble.ts`, `.bubble-window-in` in `tailwindsetup.css`). Typecheck,
+  unit tests and `task verify:ui -- boards-chat` steps 7-7l, which see end states only. Open a board from a chat's
+  card: it stands alone over the whole grid (no split beside the agent, no Expand, no Focus board in the header) and
+  the agent's round 48 px bubble sits in its bottom-right corner (provider mark, state dot, a blue count of unread turns
+  or an amber "?" while the agent asks) with a dashed + under it. The agent's chat window is already open: a 400 px
+  window left of the bubbles, its bottom level with the lowest, fading and growing from 94% out of the corner in about
+  0.3 s (the terminal or Chat inside is not redrawn, and nothing resizes while it moves; with reduced motion it appears
+  at once). Fold (the bar's `-`) and a second click on the bubble close it at once, and Fold leaves the keyboard on the
+  bubble. With a long agent or project name the bar cuts it with a title; with a narrow window the window narrows to
+  fit left of the bubbles. Dock (the bar's panel icon) shows the agent alone: the board is gone and the agent's own
+  header is back; open the board again and the agent is no bubble of it, the others still are.
 - [ ] (arcterm) **The bubble's chat window opens and folds with no size animation** (`agentsurface.tsx` cell looks,
-  `chatbubbleview.tsx`). Typecheck, unit tests and `task verify:ui -- boards-chat` steps 7c-7d, which see the end
-  states only. On a board split, press Focus board, then click the bubble: the agent's chat appears as a 400-wide window
-  over the board, left of the bubble, with only the short fade-and-scale out of the bubble's corner (its layout size is
-  final from the first frame: nothing slides from the agent's old column, and the cell never flashes at its place in
-  the grid); click the bubble or Fold: it is gone at once and the bubble
-  stays. The terminal under it does not redraw or replay when the window opens and folds (watch it with the agent
-  working in Terminal). Dock puts the split back with no jump of the chat's text.
+  `chatbubbleview.tsx`). Typecheck, unit tests and `task verify:ui -- boards-chat` steps 7e and 7g, which see the end
+  states only. On a board with a bubble, click the bubble: the agent's chat appears as a 400-wide window over the board,
+  left of the bubbles, with only the short fade-and-scale out of the bubble's corner (its layout size is final from the
+  first frame: nothing slides from the agent's old column, and the cell never flashes at its place in the grid); click
+  the bubble or Fold: it is gone at once and the bubble stays. The terminal under it does not redraw or replay when the
+  window opens and folds (watch it with the agent working in Terminal). Dock hands the screen from the board to the
+  agent in one step, with no flash of the board and no jump of the chat's text.
+- [ ] (arcterm) **A new agent's window opens as it goes live** (`chatbubblestore.ts` newBubbleAgent, `agentsurface.tsx`).
+  `task verify:ui -- boards-chat` step 7k runs it against a stubbed launch (a fixture tab joins the roster); the real
+  launch and the timing are not seen. On a board, press the + in the corner: the board stays in front while the new tab
+  starts (no bubble yet, the + still there), then the new agent's bubble arrives in the column, the + moves down one
+  place without a jump, and the agent's chat window opens at once with the window's own entrance, the terminal not
+  redrawn. With the agent slow to report in (a busy machine) the bubble comes late, up to a minute, and its window
+  opens then; a launch that fails shows a toast and leaves the board as it was.
+- [ ] (arcterm) **An agent dropped on a board becomes its bubble with no jump** (`griddropoverlay.tsx`,
+  `boardbubblesstore.ts`). `task verify:ui -- boards-chat` step 7c drops a synthetic drag and reads the end state only.
+  Drag an agent's row from the tree over a board: the whole board dims with one dashed zone labelled Add as bubble
+  (the same wherever the pointer is, it does not glide to an edge), and fades out on the drop; the agent's bubble
+  appears in the column with nothing else moving (the board, the focus and an open window stay as they were). Drag the
+  same row over an agent's cell: the usual Replace / Place zones, as before.
 - [ ] (arcterm) **A crashed agent stays asleep instead of losing its tab** (`pkg/blockcontroller/agentcrash.go`,
   `checkCloseOnExit`; wake nudge in `wshserver_agentsleep.go` runWake). Unit tests only. In the dev app, start a Claude
   agent, give it a long task, and kill its `claude.exe` from Task Manager mid-turn: within ~2 s its row reads

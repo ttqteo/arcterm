@@ -1,36 +1,25 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The board beside a Chat: a board cell in the same split as the agent (any board, another agent's too). The chat box
+// The board an agent is a bubble of: the open board the agent is attached to on the stage (boardbubbles.ts). The chat box
 // offers it as a dashed chip under the box (chatboardchip.tsx); a click attaches it to the next message only, which
 // then ends with `board:<id>`, the reference the `@` picker writes (refmention.ts) and the arc mod's prompt hook tells
 // the agent to draw on (claude/arc-mod/hooks/refs-core.ts). Nothing rides unless the person picks it: a message that
 // says nothing of the board carries none. Pure.
 
-import { boardCellRef } from "../boards/boardcell";
-import { boardKey, type BoardSplit } from "../boards/boardentries";
-import type { ProjectGrids } from "./agentgrid";
+import { boardOfBubble, type Bubbles } from "../boards/boardbubbles";
+import type { BoardSplit } from "../boards/boardentries";
 import { refSpans } from "./refbadge";
 
-// The open board in a split with `agentId`: the first board cell of the grid that holds the agent, in reading order.
-// Undefined when the agent is in no split, or its split holds no open board.
+// The open board `agentId` is a bubble of (an agent is the bubble of one board at most). Undefined when the agent is a
+// bubble of no board, or of one that is closed: a closed board shows no stage, so there is no board beside the chat.
 export function besideBoard(
-    grids: ProjectGrids,
+    bubbles: Bubbles,
     agentId: string,
     open: ReadonlyMap<string, BoardSplit>
 ): BoardSplit | undefined {
-    for (const grid of Object.values(grids.grids)) {
-        if (grid.ids.length < 2 || !grid.ids.includes(agentId)) {
-            continue;
-        }
-        for (const id of grid.ids) {
-            const ref = boardCellRef(id);
-            if (ref != null && open.has(boardKey(ref))) {
-                return ref;
-            }
-        }
-    }
-    return undefined;
+    const key = boardOfBubble(bubbles, agentId);
+    return key == null ? undefined : open.get(key);
 }
 
 // The message with the board's reference at its end: left as it is when there is no board, nothing typed, a

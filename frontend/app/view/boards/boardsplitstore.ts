@@ -1,21 +1,25 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// The open board cells (boardentries.ts holds the persisted list; boardcell.ts the cell's rules and gridstore.ts the
-// grid). Module-level, like the chat mode, because any opener (the board card, the toast, Library, `wsh ui`, the tree's
-// board row) opens one without holding a cell.
+// The open boards (boardentries.ts holds the persisted list; boardbubbles.ts the stage rule that puts one in front and
+// boardbubblesstore.ts the bubbles). An open board shows alone on the Agent surface, its bubbles in its corner. Module-level,
+// like the chat mode, because any opener (the board card, the toast, Library, `wsh ui`, the tree's board row) opens one
+// without holding a cell.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import { setAgentView } from "../agents/agentview";
 import { setChatMode } from "../agents/chatmodestore";
-import { openBoardCell, removeBoardCell, replaceBoardCell, type GridModel } from "../agents/gridstore";
+import type { GridModel } from "../agents/gridstore";
+import { boardOfBubble, boardReader, canBeBubble, liveBubbles } from "./boardbubbles";
+import { attachToBoard, boardBubblesAtom, boardStageAtom, detachFromBoard } from "./boardbubblesstore";
 import { boardEntriesAtom, boardKey, openBoardsAtom, parseBoardEntries, type BoardSplit } from "./boardentries";
+import { boardListAtom } from "./boardstore";
 
 export type { BoardSplit } from "./boardentries";
 
-// Whether a board is open as a cell.
+// Whether a board is open.
 export const boardOpenAtom = atomFamily((key: string) => atom((get) => get(openBoardsAtom).has(key)));
 
 function setOpen(ref: BoardSplit, open: boolean): void {
@@ -39,7 +43,7 @@ export function unhide(ref: BoardSplit): void {
     }
 }
 
-// Remove from list: the board closes (its cell goes) and its tree row with it until it is active again.
+// Remove from list: the board closes and its tree row with it until it is active again.
 export function removeBoardFromList(model: GridModel, ref: BoardSplit, activets: number): void {
     if (globalStore.get(openBoardsAtom).has(boardKey(ref))) {
         closeBoard(model, ref);
@@ -47,62 +51,84 @@ export function removeBoardFromList(model: GridModel, ref: BoardSplit, activets:
     globalStore.set(hiddenBoardsAtom, { ...(globalStore.get(hiddenBoardsAtom) ?? {}), [boardKey(ref)]: activets });
 }
 
-// Opens a board without placing its cell: a drop places it (griddropoverlay.tsx), and a board cell is eligible only
-// while its board is open.
-export function ensureBoardOpen(ref: BoardSplit): void {
-    unhide(ref);
-    if (!globalStore.get(openBoardsAtom).has(boardKey(ref))) {
-        setOpen(ref, true);
-    }
-}
-
-// Expand: the board cell fills the whole grid, the others hidden under it. Per board and not persisted, so a launch
-// opens a split as it was saved, not covered.
-export const boardMaxAtom = atomFamily((_key: string) => atom(false) as PrimitiveAtom<boolean>);
-
-export function setBoardMax(ref: BoardSplit, on: boolean): void {
-    globalStore.set(boardMaxAtom(boardKey(ref)), on);
-}
-
 // what openBoard needs of AgentsViewModel; spelled out so it can be tested without one
 export interface BoardOpenModel extends GridModel {
     openTerminal(agentId: string): void;
 }
 
-// Open a board as a cell of its own beside the chat it was opened from (`agentId`): focus that agent on the Agent
-// surface, put its terminal slot back (closing a Review, Brainstorm or Canvas pane) and its chat mode on Chat, then
-// open the board and give it a cell right of the agent's. A board already on screen stays where it is.
-export function openBoard(model: BoardOpenModel, agentId: string, project: string, boardId: string): void {
+// The chat a board is tied to (BoardInfo.agenttabid), from the project's list when it is loaded; undefined when the list
+// is not read yet, the board is not in it or it has no chat.
+export function boardTie(ref: BoardSplit): string | undefined {
+    const info = globalStore.get(boardListAtom(ref.project))?.find((b) => b.id === ref.boardId);
+    return info?.agenttabid || undefined;
+}
+
+// Open a board on the stage: it shows alone on the Agent surface with its bubbles in its corner. The one opener: the board
+// card, the drawer's toast, Library, `wsh ui` and the tree's board row all come here and pass the tie they have (`chat`,
+// the board's tied chat, BoardInfo.agenttabid; undefined when the caller cannot know it), never the agent the board was
+// opened beside.
+//   - the board opens (and leaves the tree's hidden list);
+//   - the tied chat becomes the board's last bubble when it can be one (canBeBubble) and is not yet; it leaves the board it
+//     was on, if another;
+//   - the focus goes to the board's reader (its last live Claude bubble), else its last live bubble: its terminal slot and
+//     Chat come back (closing a Review, Brainstorm or Canvas pane), and the stage is held by it. A bubble in focus shows its
+//     board, and the surface opens that bubble's window (D7);
+//   - with no live bubble the stage holds the agent in focus, which stays where it is (the first live agent when none is
+//     in focus yet, so the Agent surface has an agent to stand the board over).
+export function openBoard(model: BoardOpenModel, chat: string | undefined, project: string, boardId: string): void {
     const ref = { project, boardId };
-    model.openTerminal(agentId);
-    setAgentView(agentId, "terminal", Date.now());
-    setChatMode(agentId, "chat");
+    const key = boardKey(ref);
     unhide(ref);
     setOpen(ref, true);
-    openBoardCell(model, ref, agentId);
+    const agents = globalStore.get(model.agentsAtom);
+    if (
+        chat != null &&
+        chat !== "" &&
+        boardOfBubble(globalStore.get(boardBubblesAtom), chat) !== key &&
+        canBeBubble(
+            agents.find((a) => a.id === chat),
+            project
+        )
+    ) {
+        attachToBoard(ref, chat, agents);
+    }
+    const bubbles = globalStore.get(boardBubblesAtom);
+    const target = boardReader(bubbles, key, agents) ?? liveBubbles(bubbles, key, agents).at(-1);
+    const holder = target ?? globalStore.get(model.focusIdAtom) ?? agents.find((a) => a.blockId != null)?.id;
+    globalStore.set(boardStageAtom, { board: key, holder });
+    if (holder != null) {
+        model.openTerminal(holder);
+        setAgentView(holder, "terminal", Date.now());
+        setChatMode(holder, "chat");
+    }
 }
 
-// The board closes and Expand with it; its cell leaves the grid.
-export function closeBoard(model: GridModel, ref: BoardSplit): void {
-    removeBoardCell(model, ref);
+// Dock (a bubble's chat window): the agent is no bubble of the board any more and shows alone. The stage clears before the
+// focus moves, so the focus on the agent does not read as a bubble in front of its board.
+export function dockBubble(model: BoardOpenModel, agentId: string): void {
+    detachFromBoard(agentId, globalStore.get(model.agentsAtom));
+    globalStore.set(boardStageAtom, null);
+    model.openTerminal(agentId);
+}
+
+// Close (the board header's ×): the board leaves the open list and the stage clears, so the agent in focus shows alone.
+// The bubbles stay the board's and show again when it opens. `_model` keeps the signature its callers have.
+export function closeBoard(_model: GridModel, ref: BoardSplit): void {
     setOpen(ref, false);
-    setBoardMax(ref, false);
+    if (globalStore.get(boardStageAtom)?.board === boardKey(ref)) {
+        globalStore.set(boardStageAtom, null);
+    }
 }
 
-// The header's switcher: another board in the same cell, in its square. The new board opens before the cell changes
-// (a board that is not open is no cell to put there), the old one closes after.
-export function switchBoard(model: GridModel, from: BoardSplit, boardId: string): void {
+// The header's switcher: the other board opens on the stage as any opener opens it (openBoard, with its own tie), then the
+// board left closes.
+export function switchBoard(model: BoardOpenModel, from: BoardSplit, boardId: string): void {
     const to = { project: from.project, boardId };
     if (boardKey(to) === boardKey(from)) {
         return;
     }
-    // the cell stays as it was: an expanded cell stays expanded on the other board
-    const max = globalStore.get(boardMaxAtom(boardKey(from)));
-    setOpen(to, true);
-    setBoardMax(to, max);
-    replaceBoardCell(model, from, to);
-    setOpen(from, false);
-    setBoardMax(from, false);
+    openBoard(model, boardTie(to), to.project, to.boardId);
+    closeBoard(model, from);
 }
 
 // The Agent tree's own fold, chosen by hand and kept across launches.

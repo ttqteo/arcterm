@@ -29,21 +29,30 @@ import { useKeybindings } from "@/app/store/keybindings/store";
 import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
-import { boardCellRef } from "@/app/view/boards/boardcell";
-import { boardKey, openBoardsAtom, type BoardSplit } from "@/app/view/boards/boardentries";
+import { liveBubbles } from "@/app/view/boards/boardbubbles";
+import {
+    boardBubblesAtom,
+    boardStageAtom,
+    pruneBoardBubbles,
+    setReportedAgents,
+    stageShownAtom,
+    syncBoardReaders,
+} from "@/app/view/boards/boardbubblesstore";
+import { boardCellId } from "@/app/view/boards/boardcell";
+import { boardKey, parseBoardKey, type BoardSplit } from "@/app/view/boards/boardentries";
 import { BoardCell } from "@/app/view/boards/boardsplit";
-import { boardMaxAtom, closeBoard } from "@/app/view/boards/boardsplitstore";
+import { closeBoard, dockBubble } from "@/app/view/boards/boardsplitstore";
 import { useBoardList } from "@/app/view/boards/boardstore";
 import { CodePeekContext } from "@/app/view/code/codepeekhost";
 import { dismissRouteBand } from "@/app/view/jarvis/jarvisroutestore";
 import { getLastCommandAtom, setLastCommand } from "@/app/view/term/lastcommand";
 import { cn, fireAndForget } from "@/util/util";
-import { atom, useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { activeNavOrder } from "./activenav";
-import { boardAloneAtom, centerModeAtom, leaveCenter, showTerminal, type CenterMode } from "./agentcenter";
+import { centerModeAtom, showTerminal, type CenterMode } from "./agentcenter";
 import { AgentDetailsRail } from "./agentdetailsrail";
 import {
     onScreenGrid,
@@ -62,8 +71,6 @@ import { AgentTreeSlot } from "./agenttreeslot";
 import { appShows } from "./appmodel";
 import { AppPane } from "./apppane";
 import { appStatesAtom } from "./appstore";
-import { boardFocusTarget } from "./boardfocus";
-import { toggleBoardFocus } from "./boardfocusstore";
 import { ChatBoardDialog } from "./brainstormbandview";
 import { compactedSummary } from "./brainstormmodel";
 import { BrainstormPane } from "./brainstormpane";
@@ -74,8 +81,8 @@ import { useCanvasPoller } from "./canvaspoller";
 import { canvasStateAtom } from "./canvasstore";
 import { cellInputOf } from "./cellinput";
 import { nextCellOrder } from "./cellorder";
-import { bubbleIds, cellLook } from "./chatbubble";
-import { bubbleOpenAtom, foldBubble } from "./chatbubblestore";
+import { bubbleIds, cellLook, windowToOpen } from "./chatbubble";
+import { bubbleOpenAtom, foldBubble, toggleBubble } from "./chatbubblestore";
 import { BubbleStack, BubbleWindowBar } from "./chatbubbleview";
 import { insertIntoChatBox } from "./chatinsert";
 import { chatCapable, shownChatMode } from "./chatmode";
@@ -178,7 +185,27 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const ended = useAtomValue(model.endedWorkerAtom);
     const stage = useAtomValue(model.finalStageAtom);
     const seeded = useAtomValue(rosterSeededAtom);
+    // which agents wavesrv's roster holds (the base roster: a booting agent is in `agents` before it is in this one), as a
+    // string so the surface is drawn again only when an agent reports in or leaves, not on every status event
+    const reportedKey = useAtomValue(
+        useMemo(
+            () =>
+                selectAtom(model.baseRosterAtom, (list) =>
+                    list
+                        .map((a) => a.id)
+                        .sort()
+                        .join("\n")
+                ),
+            [model]
+        )
+    );
     const gridState = useAtomValue(agentGridAtom);
+    // The board in front, if any (boardbubbles.ts stageOnScreen): it shows alone in the grid below, the agents attached to it
+    // as bubbles in its corner. A board is no cell of a grid, so the grid state above never holds it.
+    const stageKey = useAtomValue(stageShownAtom(model));
+    const stageBoard = useMemo(() => (stageKey != null ? (parseBoardKey(stageKey) ?? null) : null), [stageKey]);
+    const boardBubbles = useAtomValue(boardBubblesAtom);
+    const stageSet = useAtomValue(boardStageAtom);
     // what the centre column shows: the terminal, a council, a project's Overview or a held agent (agentcenter.ts).
     // The terminal stack below stays mounted, hidden, in the others.
     const centerMode = useAtomValue(centerModeAtom);
@@ -210,19 +237,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // The grid's cells are live agents and terminals with a terminal, but not the one in the panel (it has its own
     // place; a stored cell it held is pruned). A done worker's transcript replaces the grid (terminalShown), which leaves
     // the saved grid as it was.
-    // `eligible` is the tabs only (what focus, the fallback and the neighbour choose among); `gridEligible` adds the open
-    // boards' cells, which is what the grids reconcile against.
-    const openBoards = useAtomValue(openBoardsAtom);
+    // `eligible` is the tabs only (what focus, the fallback and the neighbour choose among); `gridEligible` is the same set
+    // spelled for the grids, which is what they reconcile against.
     const gridTabs = useMemo(
         () => [...agents, ...terminals.filter((t) => t.id !== dock.dockedId)],
         [agents, terminals, dock.dockedId]
     );
     const eligible = useMemo(() => eligibleIds(gridTabs), [gridTabs]);
-    const {
-        eligible: gridEligible,
-        projectOf: tabProjects,
-        isRider,
-    } = useMemo(() => gridEligibility(gridTabs, openBoards), [gridTabs, openBoards]);
+    const { eligible: gridEligible, projectOf: tabProjects } = useMemo(() => gridEligibility(gridTabs), [gridTabs]);
     // the tree's nav order while the chosen item is live, so when it closes its place goes to the row beside it
     // rather than the top of the roster
     const navOrderRef = useRef<string[]>([]);
@@ -304,15 +326,19 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                 focusId: agent?.id,
                 eligible: gridEligible,
                 projectOf: tabProjects,
-                isRider,
                 seeded,
             }),
-        [projectGrids, agent?.id, gridEligible, tabProjects, isRider, seeded]
+        [projectGrids, agent?.id, gridEligible, tabProjects, seeded]
     );
     const reconciled = shownGrid(reconciledGrids);
     // what the cells on screen are a grid of: the split, or the focused tab alone while it is no cell of the split (the
-    // split is kept aside); a drop is an index into it
-    const onScreen = onScreenGrid(reconciled, agent?.id, gridEligible);
+    // split is kept aside), or the board alone while one stands on the stage (the id gridstore.ts currentGrid names it by); a
+    // drop is an index into it
+    const stageCellId = stageBoard != null ? boardCellId(stageBoard) : null;
+    const onScreen: GridState =
+        stageCellId != null
+            ? { ids: [stageCellId], focused: stageCellId }
+            : onScreenGrid(reconciled, agent?.id, gridEligible);
     useEffect(() => {
         if (!projectGridsEquals(globalStore.get(projectGridsAtom), projectGrids)) {
             return;
@@ -335,27 +361,17 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // Until the roster is seeded the saved cells are not pruned, so a cell whose agent has not arrived yet still holds
     // its slot (deliberate: showing the arrived ones full-size first would redraw their TUIs twice). It has no pane, so
     // it draws as an empty slot, and the count can then read 1 or more while the grid itself is hidden (gridShown).
-    const cells = terminalShown ? visibleCells(reconciled, { focusId: agent?.id, collapsed: fullscreen }) : [];
+    // While a board stands on the stage its cell is the grid's only one, over the whole area: every agent's wrapper below has
+    // no cell, so it stays hidden (mounted), except the attached agents' (a bubble, or a window over the board).
+    const cells =
+        terminalShown && stageCellId != null
+            ? visibleCells({ ids: [stageCellId], focused: stageCellId }, { focusId: stageCellId, collapsed: false })
+            : terminalShown
+              ? visibleCells(reconciled, { focusId: agent?.id, collapsed: fullscreen })
+              : [];
+    const onStage = stageBoard != null && cells.length > 0;
     const cellOf = new Map(cells.map((cell, index) => [cell.id, { cell, index }] as const));
     const multi = cells.length > 1;
-    // Expand: a board cell on screen that has it on takes the whole grid and the other cells hide under it, still
-    // mounted. The panel's maximize (dockMax, below) wins over it.
-    const boardCellKey = cells
-        .filter((cell) => boardCellRef(cell.id) != null)
-        .map((cell) => cell.id)
-        .join("\n");
-    const maxedBoardAtom = useMemo(
-        () =>
-            atom(
-                (get) =>
-                    (boardCellKey === "" ? [] : boardCellKey.split("\n")).find((id) => {
-                        const ref = boardCellRef(id);
-                        return ref != null && get(boardMaxAtom(boardKey(ref)));
-                    }) ?? null
-            ),
-        [boardCellKey]
-    );
-    const maxedBoard = useAtomValue(maxedBoardAtom);
     // whose header, ask bar and rail show: a terminal focused in a split keeps the split's agent's, so moving between
     // the cells never swaps the header or drops the rail (which would also resize every cell)
     const recent = useAtomValue(recentTabsAtom);
@@ -368,8 +384,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                   mountable
               )
             : undefined;
-    // a visible cell with no pane (a launch with no terminal yet) leaves the grid hidden so the fallback below shows
-    const gridShown = mountable.some((a) => a.blockId != null && cellOf.has(a.id));
+    // a visible cell with no pane (a launch with no terminal yet) leaves the grid hidden so the fallback below shows. The
+    // board on the stage is a cell that needs no pane, so a board whose agent is still starting shows all the same.
+    const gridShown = onStage || mountable.some((a) => a.blockId != null && cellOf.has(a.id));
     // The docked terminal is a third grid row under the cells, spanning both columns, so its pane stays under the same
     // parent as every other (no remount). Folded (terminalDockFoldedAtom) the row is the strip and the pane is hidden
     // under it, still mounted. Maximized (dockMax) it spans all three rows and the agents' cells hide under it;
@@ -384,17 +401,22 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const docked = !fullscreen || dockMax ? dockable : undefined;
     // the cells' tiled look (gaps, borders, bars) is off while the dock covers them
     const tiled = multi && !dockMax;
-    const boardMax = maxedBoard != null && !dockMax ? maxedBoard : null;
+    // Chat bubble (chatbubble.ts): the agents attached to the board on the stage, in attach order, each a bubble in the
+    // board's corner, or a chat window over the board while its bubble is open. Only live ones (boardbubbles.ts
+    // liveBubbles: in the roster, with a terminal), so each has a wrapper below to restyle. None while the panel's maximize
+    // covers the board.
+    const stageShown = onStage && !dockMax && stageKey != null;
+    const bubbles = bubbleIds(
+        stageShown ? stageKey : null,
+        stageShown ? liveBubbles(boardBubbles, stageKey, agents) : []
+    );
     // In a tiled split the agent's header is its cell's bar, not a row over the whole grid: one line in the subject's
     // cell, so the split names each agent once (agentheader.tsx `cell`). Not in float mode (no header at all), not for a
-    // terminal (its head stays on top), and not while an expanded board hides the agent's cell.
-    const headInCell =
-        tiled &&
-        !floating &&
-        boardMax == null &&
-        subject != null &&
-        subject.kind !== "terminal" &&
-        cellOf.has(subject.id);
+    // terminal (its head stays on top). A board on the stage is no tiled split, so it never has one.
+    const headInCell = tiled && !floating && subject != null && subject.kind !== "terminal" && cellOf.has(subject.id);
+    // Over a board on the stage the header is the focused bubble's. With the focus on none (a board with no live bubble: the
+    // agent in focus is not on screen) no agent header is drawn: it would name something the board does not show.
+    const headerHidden = stageShown && subject != null && !bubbles.includes(subject.id);
     // A terminal whose folder was removed (a worktree that went when its branch landed) shows a card over its pane
     // (worktreegonecard.tsx). The folders are read as the terminals change and as a pane is shown (worktreegonestore.ts).
     const goneIds = useAtomValue(goneTerminalIdsAtom);
@@ -405,7 +427,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const [storedMounts, setPaneMounts] = useState(NO_PANES);
     const paneMounts = nextPaneMounts(storedMounts, {
         live: mountable.filter((a) => a.blockId != null).map((a) => a.id),
-        shown: [...(dockMax ? [] : cells.map((cell) => cell.id)), ...(docked != null ? [docked.id] : [])],
+        // a bubble's pane is shown with its board: its agent runs behind it, whether or not its window is open
+        shown: [
+            ...(dockMax ? [] : [...cells.map((cell) => cell.id), ...bubbles]),
+            ...(docked != null ? [docked.id] : []),
+        ],
         seeded,
     });
     if (paneMounts !== storedMounts) {
@@ -424,19 +450,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         setCellOrder(cellOrder);
     }
     const cellTabById = new Map(cellTabs.map((a) => [a.id, a] as const));
-    // Chat bubble (chatbubble.ts): an expanded board covers the agent cells beside it, and each shows as a bubble in the
-    // board's corner, or as a chat window over the board while its bubble is open. Built from the cells on screen, and only
-    // those with a tab (a saved cell whose agent has not arrived has no wrapper to restyle).
-    const bubbles = bubbleIds(
-        cells.flatMap((cell) => {
-            const tab = cellTabById.get(cell.id);
-            return tab != null ? [{ id: cell.id, kind: tab.kind }] : [];
-        }),
-        boardMax
-    );
     const bubbleOpen = useAtomValue(bubbleOpenAtom);
-    // a window stays open only while its cell is a bubble: the Expand turned off, or another agent chosen, folds it, so the
-    // next Expand starts from the bubbles
+    // a window stays open only while its agent is a bubble on the stage: the board leaving it, the agent docked or ended or
+    // another board in front folds it, so the next time the board shows it starts from the bubbles
     const bubbleKey = bubbles.join("\n");
     useEffect(() => {
         const now = bubbleKey === "" ? [] : bubbleKey.split("\n");
@@ -446,20 +462,46 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
             }
         }
     }, [bubbleKey, bubbleOpen]);
+    // The focus moves onto a bubble of the board in front (the tree, a notification, a cockpit key, + New agent going live):
+    // its chat window opens, one at a time. Keyed on the board and on whether the focus is a bubble, not on the open set, so a
+    // window the person folded stays folded while the focus stays; read the open set when it runs.
+    const focusedBubble = agent != null && bubbles.includes(agent.id);
+    useEffect(() => {
+        const id = windowToOpen(agent?.id, bubbles, globalStore.get(bubbleOpenAtom));
+        if (id != null) {
+            toggleBubble(id);
+        }
+    }, [stageKey, agent?.id, focusedBubble]);
     // Fold: the window goes, and the keyboard goes to its bubble (the button that held it is hidden now)
     const foldToBubble = (id: string) => {
         foldBubble(id);
         gridRef.current?.querySelector<HTMLElement>(`[data-chat-bubble="${CSS.escape(id)}"]`)?.focus();
     };
-    // Dock: the split back, as the header's second press does (boardfocusstore.ts); a kept layout is put back, else only
-    // the Expand turns off. The window folds first, so the board is not left with one open for the next Expand.
-    const dockBubble = (id: string) => {
-        const target = boardFocusTarget(onScreen);
+    // Dock: the agent is no bubble of the board any more and shows alone (boardsplitstore.ts dockBubble). The window folds
+    // first, so no window is left open for the agent's next bubble.
+    const dockToAlone = (id: string) => {
         foldBubble(id);
-        if (target != null) {
-            toggleBoardFocus(projectGrids.project ?? "", target);
-        }
+        dockBubble(model, id);
     };
+    // The roster moved: the agents that ended leave their boards, then each board reads the Claude bubble it should
+    // (boardbubblesstore.ts). Not before the roster is seeded: a roster still loading would wipe the saved bubbles, and a
+    // board's reader read from half of it would move the board to the wrong chat and back as the rest arrives. A reader that
+    // has not reported in to wavesrv yet (an agent dragged onto the board while it boots) is waited for: the base roster is
+    // read first, so the sync that follows its report moves the board.
+    useEffect(() => {
+        setReportedAgents(globalStore.get(model.baseRosterAtom));
+        pruneBoardBubbles(agents, seeded);
+        if (seeded) {
+            syncBoardReaders(agents);
+        }
+    }, [agents, seeded, reportedKey, model]);
+    // A stage that no longer shows is cleared, so the agent that held it shows alone when the focus returns to it, not the
+    // board again. Never one whose holder is the focus: that is the board being opened for it.
+    useEffect(() => {
+        if (stageSet != null && stageKey !== stageSet.board && focusId !== stageSet.holder) {
+            globalStore.set(boardStageAtom, null);
+        }
+    }, [stageSet, stageKey, focusId]);
     // a terminal whose pane has not mounted is still named by its last command in the tree
     useEffect(() => {
         for (const t of terminals) {
@@ -489,7 +531,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const gridProject = reconciledGrids.project ?? "";
     const gridSizes = sizesOf(useAtomValue(gridSizesAtom), gridProject);
     const rowsAfter = docked != null ? `${dockRowPx}px` : "";
-    const sashes = gridShown && tiled && boardMax == null;
+    const sashes = gridShown && tiled;
 
     // the stage's row becomes its verifier's session once that is in the roster, and the focus goes with the row
     const stageFocusId = stage ? finalRowFocusId(stage.run, agents) : undefined;
@@ -805,7 +847,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         const wrap = wrapRef.current;
         (cellInputOf(wrap, globalStore.get(model.focusIdAtom) ?? "") ?? wrap)?.focus({ preventScroll: true });
     }, [removals]);
-    // a board cell's x: the board closes and the cell goes at once; the other cells stay and focus with them
+    // the board header's x: the board closes and leaves the stage (closeBoard), and the agent in focus shows alone
     const onRemoveBoard = (ref: BoardSplit) => {
         closeBoard(model, ref);
         setRemovals((n) => n + 1);
@@ -907,7 +949,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             would name an agent that is not on screen */}
                         {dockMax ? null : (
                             <>
-                                {floating || headInCell ? null : subject!.kind === "terminal" ? (
+                                {floating || headInCell || headerHidden ? null : subject!.kind === "terminal" ? (
                                     <TerminalPaneHead model={model} terminal={subject!} />
                                 ) : (
                                     // the split's agent's header stays while its terminal has the focus: a press on it
@@ -1002,10 +1044,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     // never re-parented); clicking it does not select it, the agent above stays selected
                                     const isDock = a.id === docked?.id;
                                     const stripped = isDock && dockFolded && !dockMax;
-                                    // under an expanded board the agent's cell is a bubble (hidden, still mounted) or, while
+                                    // an agent attached to the board on the stage is a bubble (hidden, still mounted) or, while
                                     // its window is open, floats over the board at a fixed size: the same wrapper, key and
                                     // children, only its style, class and bar change, so the pane is never re-parented
                                     const look = cellLook(a.id, bubbles, bubbleOpen);
+                                    // it has Chat drawn in it (hidden as a bubble) though it is no cell of the grid
+                                    const drawn = cell != null || look !== "cell";
+                                    // the bar over Chat: a tiled cell's, or the window's
+                                    const barred = multi || look === "window";
                                     return (
                                         <div
                                             key={a.id}
@@ -1049,8 +1095,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                 "isolate min-h-0 min-w-0",
                                                 // a window is `absolute` (last below); `relative` would fight it
                                                 look !== "window" && "relative",
-                                                (cell != null && !dockMax && (boardMax == null || look === "window")) ||
-                                                    isDock
+                                                // a cell of the grid, or a bubble's open window; a bubble itself, and every agent
+                                                // under the board, is hidden (still mounted)
+                                                (cell != null && !dockMax) || look === "window" || isDock
                                                     ? "flex flex-col"
                                                     : "hidden",
                                                 (cell != null || isDock) &&
@@ -1089,7 +1136,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     {(live) => (
                                                         <BubbleWindowBar
                                                             agent={live}
-                                                            onDock={() => dockBubble(a.id)}
+                                                            onDock={() => dockToAlone(a.id)}
                                                             onFold={() => foldToBubble(a.id)}
                                                         />
                                                     )}
@@ -1137,24 +1184,29 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                 default) and asleep alike (its terminal holds only the kill): the box
                                                 is never remounted, so its parts fold as the agent sleeps and wakes; in
                                                 Terminal, awake, nothing covers it. Another harness asleep gets its
-                                                compact transcript. Never on the docked terminal (no cell). */}
-                                            {cell != null && a.sleeping != null && !chatCapable(a) ? (
+                                                compact transcript. Never on the docked terminal (no cell). A bubble has it
+                                                too (`drawn`), hidden with its wrapper until its window opens. */}
+                                            {drawn && a.sleeping != null && !chatCapable(a) ? (
                                                 <LiveAgent model={model} agent={a}>
                                                     {(live) => (
-                                                        <SleepingTranscript agent={live} barred={multi} model={model} />
+                                                        <SleepingTranscript
+                                                            agent={live}
+                                                            barred={barred}
+                                                            model={model}
+                                                        />
                                                     )}
                                                 </LiveAgent>
-                                            ) : cell != null ? (
+                                            ) : drawn ? (
                                                 <LiveAgent model={model} agent={a}>
-                                                    {(live) => <ChatLayer model={model} agent={live} barred={multi} />}
+                                                    {(live) => <ChatLayer model={model} agent={live} barred={barred} />}
                                                 </LiveAgent>
                                             ) : null}
                                             {/* the board dialog of the agent's brainstorm: over the whole cell, so a board
                                                 opened from the rail's Brainstorm tab or the question card shows the same
                                                 over Chat and over the terminal. A layer after the panes, never around them */}
-                                            {cell != null ? (
+                                            {drawn ? (
                                                 <LiveAgent model={model} agent={a}>
-                                                    {(live) => <ChatBoardDialog agent={live} barred={multi} />}
+                                                    {(live) => <ChatBoardDialog agent={live} barred={barred} />}
                                                 </LiveAgent>
                                             ) : null}
                                             {/* a terminal whose folder is gone: the card over its dimmed last screen, the
@@ -1178,41 +1230,31 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     id={a.id}
                                                     grid={onScreen}
                                                     mentionTo={mentionTarget(a)}
-                                                    cell={a}
                                                 />
                                             ) : null}
                                         </div>
                                     );
                                 })}
-                            {/* A board is a cell of its own, drawn after the tab cells in this same grid (never inside
-                                one, so Chat keeps its whole cell). It mounts only while shown, so a hidden split or another
-                                project costs no canvas; the panel's maximize hides it. It is never the focused cell: no
-                                focus handler, so a press or a key inside leaves the focused cell in focus. */}
-                            {dockMax
-                                ? null
-                                : cells.map((cell) => {
-                                      const ref = boardCellRef(cell.id);
-                                      if (ref == null) {
-                                          return null;
-                                      }
-                                      return (
-                                          <BoardGridCell
-                                              key={cell.id}
-                                              model={model}
-                                              board={ref}
-                                              id={cell.id}
-                                              style={
-                                                  boardMax === cell.id
-                                                      ? { gridRow: "1 / span 2", gridColumn: "1 / span 2" }
-                                                      : placementStyle(cell.placement)
-                                              }
-                                              index={cellOf.get(cell.id)?.index}
-                                              onRemove={() => onRemoveBoard(ref)}
-                                              dropGrid={seeded && onScreen.ids.includes(cell.id) ? onScreen : null}
-                                          />
-                                      );
-                                  })}
-                            {bubbles.length > 0 ? <BubbleStack model={model} ids={bubbles} /> : null}
+                            {/* The board on the stage is the grid's one cell, drawn after the tab cells in this same grid
+                                (never inside one, so Chat keeps its whole cell). It mounts only while it is in front, so
+                                a board that is not costs no canvas; the panel's maximize hides it. It is never the
+                                focused cell: no focus handler, so a press or a key inside leaves the focus where it is. */}
+                            {stageShown && stageBoard != null && stageCellId != null ? (
+                                <BoardGridCell
+                                    key={stageCellId}
+                                    model={model}
+                                    board={stageBoard}
+                                    id={stageCellId}
+                                    style={placementStyle(cells[0].placement)}
+                                    index={cellOf.get(stageCellId)?.index}
+                                    onRemove={() => onRemoveBoard(stageBoard)}
+                                    dropGrid={seeded ? onScreen : null}
+                                />
+                            ) : null}
+                            {/* its bubbles, and the + that starts a new agent on it: on every stage, a board with no bubble too */}
+                            {stageShown && stageBoard != null ? (
+                                <BubbleStack model={model} board={stageBoard} ids={bubbles} />
+                            ) : null}
                             {sashes ? (
                                 <GridSashes
                                     gridRef={gridRef}
@@ -1245,7 +1287,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             </LiveAgent>
                         ) : appMode ? (
                             <AppPane tabId={agent.id} state={app!} active={surface === "agent"} />
-                        ) : agent.blockId == null ? (
+                        ) : agent.blockId == null && !onStage ? (
                             <div className="flex flex-1 items-center justify-center text-[13px] text-muted">
                                 No live terminal for this agent.
                             </div>
@@ -1289,21 +1331,8 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     );
 }
 
-// A board alone over the centre (agentcenter.ts's board mode): its Close goes back to the agent in focus.
-function BoardAlone({ model }: { model: AgentsViewModel }) {
-    const board = useAtomValue(boardAloneAtom);
-    if (board == null) {
-        return null;
-    }
-    return (
-        <div data-board-alone={boardKey(board)} className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <BoardCell model={model} board={board} alone onClose={leaveCenter} />
-        </div>
-    );
-}
-
-// One board cell's wrapper: the board (its header is the cell's bar: the drag handle and the one x), and the drop zones
-// as a tab's cell has.
+// The board on the stage: its wrapper in the grid (its header is the cell's bar, with the one x), and the one drop zone, "Add
+// as bubble". `data-board-stage` names the board in front, `data-board-cell-of` the cell it fills.
 function BoardGridCell({
     model,
     board,
@@ -1323,16 +1352,25 @@ function BoardGridCell({
 }) {
     const list = useBoardList(board.project);
     const name = list?.find((b) => b.id === board.boardId)?.name ?? "Board";
+    // The board's chat follows its bubbles (boardbubblesstore.ts syncBoardReaders), which compares the reader with the tie in
+    // the project's list, and only when that list is loaded. The roster effect cannot know when it loads, so this does: a
+    // list that arrives (or changes its tie) after the bubbles were read is settled here, once the roster is complete.
+    useEffect(() => {
+        if (list != null && globalStore.get(rosterSeededAtom)) {
+            syncBoardReaders(globalStore.get(model.agentsAtom));
+        }
+    }, [list, model]);
     return (
         <div
             role="group"
             aria-label={name}
             data-agent-cell={index}
             data-board-cell-of={boardKey(board)}
+            data-board-stage={boardKey(board)}
             style={style}
             className="relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[8px] border border-edge-mid"
         >
-            <BoardCell model={model} board={board} onClose={onRemove} dragId={id} />
+            <BoardCell model={model} board={board} onClose={onRemove} />
             {dropGrid != null ? <GridDropOverlay model={model} id={id} grid={dropGrid} mentionTo={null} /> : null}
         </div>
     );
@@ -1362,7 +1400,7 @@ function seedTerminalName(blockId: string) {
     });
 }
 
-// A council, a project's Overview, one board, a pair's conversation and a held agent take the centre column; the terminal
+// A council, a project's Overview, a pair's conversation and a held agent take the centre column; the terminal
 // stack stays mounted beside them
 function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclude<CenterMode, "terminal"> }) {
     return (
@@ -1371,8 +1409,6 @@ function AgentCenterPane({ model, mode }: { model: AgentsViewModel; mode: Exclud
                 <CouncilPane model={model} />
             ) : mode === "project" ? (
                 <ProjectOverview model={model} />
-            ) : mode === "board" ? (
-                <BoardAlone model={model} />
             ) : mode === "pair" ? (
                 <PairPane model={model} />
             ) : (

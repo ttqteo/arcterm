@@ -2,22 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The zones that appear over a grid cell while an agent is being dragged: centre swaps (or replaces), an edge
-// splits the cell along it (only the edges the cell can be split along are offered), and with Alt (Option) held the whole cell types the dragged agent's @mention at its prompt. A board dropped on the centre of a Claude agent's cell
-// reads that agent's chat from then on (tiesBoard), and takes a cell right of it when it had none. One overlay per
-// cell, a child of the cell, so it is exactly the cell's size; it renders nothing at all unless an agent drag is
-// active, and never over the cell being dragged.
+// splits the cell along it (only the edges the cell can be split along are offered), and with Alt (Option) held the
+// whole cell types the dragged agent's @mention at its prompt. Over a board's cell the one zone is the whole cell, "Add as
+// bubble", wherever the pointer is: the drop attaches the agent to the board (boardbubblesstore.ts attachToBoard) and
+// moves neither the focus nor the grid. A cell that takes no drop (a board being dragged, or a board over which the
+// agent cannot be a bubble) has no overlay at all. One overlay per cell, a child of the cell, so it is exactly the
+// cell's size; it renders nothing at all unless an agent drag is active, and never over the cell being dragged.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { MOTION } from "@/app/element/motiontokens";
+import { globalStore } from "@/app/store/jotaiStore";
 import { focusTerm, pasteIntoTerm } from "@/app/view/term/termpaste";
 import { isMacOS } from "@/util/platformutil";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import { moveBoardToChat } from "../boards/boardactions";
+import { canBeBubble } from "../boards/boardbubbles";
+import { attachToBoard } from "../boards/boardbubblesstore";
 import { boardCellRef } from "../boards/boardcell";
-import { ensureBoardOpen } from "../boards/boardsplitstore";
 import { agentDragAtom, endAgentDrag } from "./agentdragstore";
 import type { DropZone, GridState } from "./agentgrid";
 import { mentionToken } from "./agentrowmodel";
@@ -29,8 +32,6 @@ import {
     isAgentDrag,
     mentionDropText,
     resolveDrop,
-    tiedBoardZone,
-    tiesBoard,
     zoneBox,
     zoneFromPoint,
     zoneLabel,
@@ -39,10 +40,9 @@ import { currentGrid, dropAgentOnGrid, type GridModel } from "./gridstore";
 
 interface OverlayProps {
     model: GridModel;
-    id: string; // the cell's agent
+    id: string; // the cell's agent, or its board cell's id
     grid: GridState; // the grid the surface drew (what the overlay shows; a drop re-reads the grid)
     mentionTo: string | null; // the cell's terminal block when its prompt takes an @mention (griddrop.ts mentionTarget)
-    cell?: { agent?: string; kind?: string }; // the cell's tab, so a board dropped on its centre can tie to its chat
 }
 
 // read per render: at module load setPlatform has not run yet, so the platform still reads as macOS
@@ -64,15 +64,22 @@ export function GridDropOverlay(props: OverlayProps) {
     return <ActiveOverlay {...props} dragId={drag.id} />;
 }
 
-function ActiveOverlay({ model, id, grid, mentionTo: tabMention, cell, dragId }: OverlayProps & { dragId: string }) {
+function ActiveOverlay({ model, id, grid, mentionTo, dragId }: OverlayProps & { dragId: string }) {
     const [zone, setZone] = useState<DropZone | null>(null);
     const [mention, setMention] = useState(false);
-    const zones = allowedZones(grid, id, dragId);
+    // The roster is read here, not at the drop: the zone must follow it (an agent that ends mid-drag stops being offered
+    // the board). Only agents are read: a terminal is no bubble, and is not in this list.
+    const agents = useAtomValue(model.agentsAtom);
+    // the board this cell shows, when it is one: the drop makes the dragged agent its bubble
+    const onBoard = boardCellRef(id);
+    const dragged = agents.find((a) => a.id === dragId);
+    const bubble = onBoard != null && canBeBubble(dragged, onBoard.project);
+    const zones = allowedZones(grid, id, dragId, { bubble });
     const moving = grid.ids.includes(dragId);
-    // a board is no agent to @mention, and its centre drop on a Claude agent ties it to that chat
-    const board = boardCellRef(dragId);
-    const mentionTo = board != null ? null : tabMention;
-    const ties = tiesBoard(dragId, cell);
+    if (zones.length === 0) {
+        // a board being dragged, or an agent that cannot be this board's bubble: nothing here takes the drop
+        return null;
+    }
 
     const zoneAt = (e: React.DragEvent<HTMLDivElement>): DropZone => {
         const z = zoneFromPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
@@ -119,26 +126,10 @@ function ActiveOverlay({ model, id, grid, mentionTo: tabMention, cell, dragId }:
             focusTerm(mentionTo);
             return;
         }
-        // a board dragged from its tree row may not be open yet: open it, so it can be a cell
-        if (board != null) {
-            ensureBoardOpen(board);
-        }
-        if (board != null && ties && picked === "center") {
-            // the board reads this chat from now on, and sits right of it when it had no cell
-            const place = tiedBoardZone(currentGrid(model), id, dropped);
-            if (place != null) {
-                const at = resolveDrop(currentGrid(model), id, dropped, place);
-                if (at != null) {
-                    dropAgentOnGrid(model, dropped, at.index, at.zone);
-                }
-            }
-            moveBoardToChat(board, id).catch((err: unknown) =>
-                pushToast({
-                    title: "The board kept its chat",
-                    message: err instanceof Error ? err.message : String(err),
-                    level: "warn",
-                })
-            );
+        if (onBoard != null) {
+            // The agent becomes the board's last bubble (and so the chat it reads). Nothing else moves: not the focus, not
+            // the grid. The roster is read now, not at render, so the reader sync sees the tabs as they are at the drop.
+            attachToBoard(onBoard, dropped, globalStore.get(model.agentsAtom));
             return;
         }
         // dropAgentOnGrid's index is a position in the grid it reads now (currentGrid), which can have moved on since
@@ -151,7 +142,8 @@ function ActiveOverlay({ model, id, grid, mentionTo: tabMention, cell, dragId }:
         focusCellSoon(dropped);
     };
 
-    const box = mention ? FULL_BOX : zone != null ? zoneBox(zone) : null;
+    // a board takes the whole cell whatever the pointer's zone; an agent's cell previews the half it will take
+    const box = mention || (onBoard != null && zone != null) ? FULL_BOX : zone != null ? zoneBox(zone) : null;
     return (
         <motion.div
             aria-hidden="true"
@@ -173,7 +165,7 @@ function ActiveOverlay({ model, id, grid, mentionTo: tabMention, cell, dragId }:
             <ZoneHighlight box={box}>
                 {box != null && zone != null ? (
                     <span className="flex flex-col items-center gap-[2px] text-[12px] font-semibold text-accent-soft">
-                        {mention ? `Mention ${mentionToken(dragId)}` : zoneLabel(zone, moving, ties)}
+                        {mention ? `Mention ${mentionToken(dragId)}` : zoneLabel(zone, moving, onBoard != null)}
                         {mentionTo != null && !mention ? (
                             <span className="text-[10.5px] font-medium text-muted">hold {mentionKey()} to mention</span>
                         ) : null}

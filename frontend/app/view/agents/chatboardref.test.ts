@@ -4,22 +4,32 @@ import { besideBoard, withBoardRef } from "./chatboardref";
 
 const board: BoardSplit = { project: "thesis", boardId: "4e0f9655" };
 const open = new Map([["thesis/4e0f9655", board]]);
-const cell = "board:thesis/4e0f9655";
+// the attachments (boardbubbles.ts): board key -> the agents that are its bubbles
+const bubbles = { "thesis/4e0f9655": ["a1", "a3"], "thesis/aaaa1111": ["a4"] };
 
 describe("besideBoard", () => {
-    it("finds the open board in the agent's split, on either side", () => {
-        const grids = { project: "thesis", grids: { thesis: { ids: [cell, "a1"], focused: "a1" } } };
-        expect(besideBoard(grids, "a1", open)).toEqual(board);
+    it("gives an agent that is a bubble of an open board that board, whatever its place among the bubbles", () => {
+        expect(besideBoard(bubbles, "a1", open)).toEqual(board);
+        expect(besideBoard(bubbles, "a3", open)).toEqual(board);
     });
 
-    it("is undefined for an agent alone, in a split with no board, or beside a closed board", () => {
-        expect(besideBoard({ project: "p", grids: { p: { ids: ["a1"], focused: "a1" } } }, "a1", open)).toBeUndefined();
-        expect(
-            besideBoard({ project: "p", grids: { p: { ids: ["a1", "a2"], focused: "a1" } } }, "a1", open)
-        ).toBeUndefined();
-        const grids = { project: "thesis", grids: { thesis: { ids: ["a1", cell], focused: "a1" } } };
-        expect(besideBoard(grids, "a1", new Map())).toBeUndefined();
-        expect(besideBoard(grids, "a2", open)).toBeUndefined();
+    it("is undefined for an agent on no board, a bubble of a closed board, or a board that is not in the open list", () => {
+        expect(besideBoard(bubbles, "a2", open)).toBeUndefined();
+        expect(besideBoard({}, "a1", open)).toBeUndefined();
+        // a1 is the board's bubble, but the board is closed: it keeps its bubbles and shows no stage
+        expect(besideBoard(bubbles, "a1", new Map())).toBeUndefined();
+        // a4 is a bubble of another board, which is not open
+        expect(besideBoard(bubbles, "a4", open)).toBeUndefined();
+    });
+
+    it("follows the agent when it moves to another board", () => {
+        const other: BoardSplit = { project: "thesis", boardId: "aaaa1111" };
+        const both = new Map<string, BoardSplit>([
+            ["thesis/4e0f9655", board],
+            ["thesis/aaaa1111", other],
+        ]);
+        const moved = { "thesis/4e0f9655": ["a3"], "thesis/aaaa1111": ["a4", "a1"] };
+        expect(besideBoard(moved, "a1", both)).toEqual(other);
     });
 });
 

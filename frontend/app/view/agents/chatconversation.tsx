@@ -2156,7 +2156,6 @@ export function ChatConversation({
                                       <ChatBoardCard
                                           board={board}
                                           project={boardsOf.project}
-                                          agent={boardsOf.agent}
                                           model={boardsOf.model}
                                       />
                                   </Arriving>

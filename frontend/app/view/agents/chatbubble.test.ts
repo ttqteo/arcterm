@@ -1,34 +1,59 @@
 import { describe, expect, it } from "vitest";
-import { bubbleBadge, bubbleIds, cellLook, toggleOpen } from "./chatbubble";
+import { liveBubbles, type BubbleTab, type Bubbles } from "../boards/boardbubbles";
+import { bubbleBadge, bubbleIds, cellLook, toggleOpen, windowToOpen } from "./chatbubble";
 import { unreadLabel } from "./unreadagents";
 
-const BOARD = "board:proj\u0000b1";
+const BOARD = "proj/b1";
+const OTHER = "proj/b2";
 
 describe("bubbleIds", () => {
-    it("is empty with no expanded board", () => {
-        expect(bubbleIds([{ id: "a" }, { id: BOARD }], null)).toEqual([]);
+    it("is empty with no board on the stage", () => {
+        expect(bubbleIds(null, ["a", "b"])).toEqual([]);
     });
 
-    it("turns each agent cell under the expanded board into a bubble, in grid order", () => {
-        expect(bubbleIds([{ id: "a" }, { id: BOARD }, { id: "b", kind: "agent" }], BOARD)).toEqual(["a", "b"]);
+    it("is the board's live attached agents, in attach order", () => {
+        expect(bubbleIds(BOARD, ["b", "a", "c"])).toEqual(["b", "a", "c"]);
     });
 
-    it("never makes a bubble of a board cell", () => {
-        expect(bubbleIds([{ id: BOARD }, { id: "board:proj\u0000b2" }], BOARD)).toEqual([]);
+    it("is empty for a board with no live bubble", () => {
+        expect(bubbleIds(BOARD, [])).toEqual([]);
     });
 
-    it("never makes a bubble of a terminal or a background agent", () => {
-        const cells = [
-            { id: "t", kind: "terminal" as const },
-            { id: "g", kind: "background" as const },
-            { id: "a" },
-            { id: BOARD },
+    it("hands back a copy, so the store's list is never shared with the surface", () => {
+        const live = ["a"];
+        const out = bubbleIds(BOARD, live);
+        expect(out).not.toBe(live);
+        expect(out).toEqual(live);
+    });
+
+    // what the surface passes: boardbubbles.ts liveBubbles over the attachments and the roster
+    describe("from the attachments", () => {
+        const roster: BubbleTab[] = [
+            { id: "a", kind: "agent", blockId: "ba", agent: "claude" },
+            { id: "b", blockId: "bb", agent: "codex" },
+            { id: "pending" }, // no terminal yet
+            { id: "t", kind: "terminal", blockId: "bt" },
+            { id: "g", kind: "background", blockId: "bg" },
+            { id: "x", kind: "agent", blockId: "bx" },
         ];
-        expect(bubbleIds(cells, BOARD)).toEqual(["a"]);
-    });
+        const attached: Bubbles = { [BOARD]: ["b", "gone", "a", "pending", "t", "g"], [OTHER]: ["x"] };
 
-    it("is empty for a grid with no agent cell", () => {
-        expect(bubbleIds([], BOARD)).toEqual([]);
+        it("keeps attach order, not the roster's", () => {
+            expect(bubbleIds(BOARD, liveBubbles(attached, BOARD, roster))).toEqual(["b", "a"]);
+        });
+
+        it("leaves out ended agents, tabs with no terminal, terminals and background agents", () => {
+            const ids = bubbleIds(BOARD, liveBubbles(attached, BOARD, roster));
+            expect(ids).not.toContain("gone");
+            expect(ids).not.toContain("pending");
+            expect(ids).not.toContain("t");
+            expect(ids).not.toContain("g");
+        });
+
+        it("never takes an agent attached to another board", () => {
+            expect(bubbleIds(BOARD, liveBubbles(attached, BOARD, roster))).not.toContain("x");
+            expect(bubbleIds(OTHER, liveBubbles(attached, OTHER, roster))).toEqual(["x"]);
+        });
     });
 });
 
@@ -62,6 +87,23 @@ describe("toggleOpen", () => {
         const open: ReadonlySet<string> = new Set(["a"]);
         toggleOpen(open, "b");
         expect(open).toEqual(new Set(["a"]));
+    });
+});
+
+describe("windowToOpen", () => {
+    it("is the focused agent when it is a bubble whose window is shut", () => {
+        expect(windowToOpen("a", ["a", "b"], new Set())).toBe("a");
+        expect(windowToOpen("b", ["a", "b"], new Set(["a"]))).toBe("b");
+    });
+
+    it("is nothing when its window is open already", () => {
+        expect(windowToOpen("a", ["a"], new Set(["a"]))).toBeUndefined();
+    });
+
+    it("is nothing for an agent that is no bubble, or with no focus", () => {
+        expect(windowToOpen("z", ["a"], new Set())).toBeUndefined();
+        expect(windowToOpen(undefined, ["a"], new Set())).toBeUndefined();
+        expect(windowToOpen("a", [], new Set())).toBeUndefined();
     });
 });
 

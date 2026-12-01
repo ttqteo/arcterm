@@ -1,12 +1,16 @@
 // Scenario `chat-board-ref`: a board named in Chat by the `@` picker (refmention.ts boardRefs, refbadge.ts, chatrefbadge.tsx).
 // One fixture claude agent over a real tab, in a mock roster, with a transcript whose first message names a board as
 // `board:<id>`; two fixture boards of its project (the board commands stubbed in the page, boards-fixtures.mjs), the older one
-// open beside Chat.
+// open on the stage (`[data-board-stage="<project>/<board>"]`, boardsplitstore.ts openBoard) with the agent as its bubble:
+// the agent's Chat is the bubble's window, which opens as the board shows.
 //
-//   1. the bubble draws `board:<id>` as a badge: resolved, the Shapes mark, the board's name
-//   2. `@draw` in the box lists both boards, the one open beside Chat first
+//   1. the message draws `board:<id>` as a badge: resolved, the Shapes mark, the board's name
+//   1b. the bubble in focus shows the board's chip under its box (`[data-chat-board-chip]`, chatboardchip.tsx): a click
+//       attaches it to the next message and a second takes it off
+//   2. `@draw` in the box lists both boards, the one open on the stage first
 //   3. Enter picks it: the box holds `board:<id> ` as text and draws it as the same badge
-//   4. a click on the bubble's badge opens that board beside the agent's Chat
+//   4. with the board closed the box has no chip; a click on the message's badge opens that board on the stage, the agent a
+//      bubble of it, and the chip is back
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,7 +73,8 @@ const ENTER = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
 export default function (kit) {
     const { waveService, polishWaitFor, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards"];
+    // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "board.bubbles"];
 
     const scenario = {
         name: NAME,
@@ -92,13 +97,16 @@ export default function (kit) {
                 at = "resetting the grid";
                 await h.ev(`localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))})`);
                 await h.ev(`localStorage.removeItem("agent.chatmode")`);
+                await h.ev(`localStorage.removeItem("board.bubbles")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
 
                 at = "making the tab";
+                // cmd:cwd gives the chat a folder: its `@` list opens only for a chat with one (useFileMention shuts with no base),
+                // and the fixture's project is not registered, so the block's own folder is the only one it can have
                 ctx.agent = await makeTab(h, ctx, {
                     label: PROJECT,
-                    blockMeta: { view: "term", "agent:transcriptpath": ctx.transcript },
+                    blockMeta: { view: "term", "cmd:cwd": ctx.dir, "agent:transcriptpath": ctx.transcript },
                 });
 
                 at = "setting the roster";
@@ -123,18 +131,13 @@ export default function (kit) {
                 // the open board is the older one, so only its being open puts it first
                 await putBoard(h, { id: OPEN_ID, name: OPEN_NAME, project: PROJECT, agent, createdts: Date.now() - 7_200_000 });
                 await putBoard(h, { id: OTHER_ID, name: OTHER_NAME, project: PROJECT, agent, createdts: Date.now() - 60_000 });
+                await AC.focusAgent(h, ctx.agent.tabId);
+                // the board is open on the stage and reads this Chat: its tie (the agent) becomes its bubble and the focus, and
+                // the bubble's window (Chat) opens over it
                 await AC.agentPage(
                     h,
                     `const S = await mod("app/view/boards/boardsplitstore.ts");
-                    globalStore.set((await mod("app/view/boards/boardentries.ts")).boardEntriesAtom, [{ project: ${JSON.stringify(PROJECT)}, boardId: ${JSON.stringify(OPEN_ID)} }]);
-                    return true;`
-                );
-                await AC.focusAgent(h, ctx.agent.tabId);
-                // the board is open and reads this Chat; its cell joins the agent's grid so it shows as well
-                await AC.agentPage(
-                    h,
-                    `const G = await mod("app/view/agents/gridstore.ts");
-                    G.openBoardCell(agentsModel(), { project: ${JSON.stringify(PROJECT)}, boardId: ${JSON.stringify(OPEN_ID)} }, ${JSON.stringify(ctx.agent.tabId)});
+                    S.openBoard(agentsModel(), ${JSON.stringify(ctx.agent.tabId)}, ${JSON.stringify(PROJECT)}, ${JSON.stringify(OPEN_ID)});
                     return true;`
                 );
             } catch (e) {
@@ -160,7 +163,7 @@ export default function (kit) {
             };
             const token = `board:${OPEN_ID}`;
 
-            await run("1. the bubble draws board:<id> as a resolved badge with the Shapes mark and the board's name", async (name) => {
+            await run("1. the message draws board:<id> as a resolved badge with the Shapes mark and the board's name", async (name) => {
                 const seen = await polishWaitFor(h, `${bubbleBadge(A, token)}?.getAttribute("data-ref-state") === "resolved"`, WAIT_MS);
                 const badge = await readBadge(h, bubbleBadge(A, token));
                 await polishNap(300);
@@ -168,7 +171,51 @@ export default function (kit) {
                 rec(name, seen && badge?.mark === "board" && badge?.name === OPEN_NAME, { seen, badge });
             });
 
-            await run("2. `@draw` lists both boards, the one open beside Chat first", async (name) => {
+            // the chip under the agent's chat box (chatboardchip.tsx): there while the agent is a bubble of an open board
+            const CHIP = `[data-agent-chat="${A}"] [data-chat-board-chip]`;
+            const readChip = () =>
+                h.ev(`(() => {
+                    const el = document.querySelector(${JSON.stringify(CHIP)});
+                    if (!el) return null;
+                    const b = el.getBoundingClientRect();
+                    return { state: el.getAttribute("data-chat-board-chip"), pressed: el.getAttribute("aria-pressed"), name: (el.textContent ?? "").trim(), shown: b.width > 0 && b.height > 0 };
+                })()`);
+
+            await run("1b. the board's bubble, in focus, shows the board's chip in its window: dashed with the board's name; a click picks it (solid) and a second takes it off", async (name) => {
+                const windowed = await polishWaitFor(h, `document.querySelector('[data-agent-terminal="${A}"]')?.getAttribute("data-cell-look") === "window"`, WAIT_MS);
+                const seen = await polishWaitFor(h, `document.querySelectorAll(${JSON.stringify(CHIP)}).length === 1`, WAIT_MS);
+                const off = await readChip();
+                await polishNap(300);
+                await h.shot(`cdp-shots/${NAME}-chip.png`);
+                await h.ev(`document.querySelector(${JSON.stringify(CHIP)})?.click()`);
+                const pickedUp = await polishWaitFor(h, `document.querySelector(${JSON.stringify(CHIP)})?.getAttribute("data-chat-board-chip") === "on"`, WAIT_MS);
+                const on = await readChip();
+                await h.ev(`document.querySelector(${JSON.stringify(CHIP)})?.click()`);
+                const takenOff = await polishWaitFor(h, `document.querySelector(${JSON.stringify(CHIP)})?.getAttribute("data-chat-board-chip") === "off"`, WAIT_MS);
+                rec(
+                    name,
+                    windowed &&
+                        seen &&
+                        off?.state === "off" &&
+                        off.pressed === "false" &&
+                        off.shown &&
+                        off.name === OPEN_NAME &&
+                        pickedUp &&
+                        on?.pressed === "true" &&
+                        takenOff,
+                    { windowed, seen, off, on, pickedUp, takenOff }
+                );
+            });
+
+            await run("2. `@draw` lists both boards, the one open on the stage first", async (name) => {
+                // the box's chat has a folder (its block's cmd:cwd, which arrange set) before anything is typed: a chat with none
+                // opens no `@` list, and the page reads the block's meta a moment after the server wrote it
+                const folder = await AC.agentPage(
+                    h,
+                    `const atom = WOS.getWaveObjectAtom(WOS.makeORef("block", ${JSON.stringify(ctx.agent.blockId)}));
+                    return await until(() => !!globalStore.get(atom)?.meta?.["cmd:cwd"], ${WAIT_MS});`
+                );
+                const composer = await polishWaitFor(h, `!!${box(A)}`, WAIT_MS);
                 await h.ev(`${box(A)}?.focus()`);
                 await h.cdp("Input.insertText", { text: "vẽ thêm @draw" });
                 const listed = await polishWaitFor(
@@ -183,7 +230,7 @@ export default function (kit) {
                 rec(
                     name,
                     listed && boards[0]?.key === `ref:board:${OPEN_ID}` && boards[0].text.includes(OPEN_NAME) && boards[1]?.key === `ref:board:${OTHER_ID}`,
-                    { listed, rows }
+                    { folder, composer, listed, rows }
                 );
             });
 
@@ -197,13 +244,15 @@ export default function (kit) {
                 rec(name, drawn && text === `vẽ thêm ${token} ` && badge?.mark === "board" && badge?.name === OPEN_NAME, { drawn, text, badge });
             });
 
-            await run("4. a click on the bubble's badge opens that board beside the agent's Chat", async (name) => {
+            await run("4. a click on the message's badge opens that board on the stage, the agent a bubble of it", async (name) => {
                 await AC.agentPage(
                     h,
                     `const S = await mod("app/view/boards/boardsplitstore.ts");
                     for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b);
                     return true;`
                 );
+                // a bubble of a closed board is offered none: with the board closed the agent shows alone and its box has no chip
+                const chipGone = await polishWaitFor(h, `document.querySelectorAll(${JSON.stringify(CHIP)}).length === 0`, WAIT_MS);
                 await polishNap(300);
                 const opened = await h.ev(`(() => { const b = ${bubbleBadge(A, token)}?.closest('[role="button"]'); b?.click(); return !!b; })()`);
                 const split = await (async () => {
@@ -220,11 +269,20 @@ export default function (kit) {
                     }
                     return s;
                 })();
-                // the click is openBoard: the board is a cell beside the agent's Chat
-                const cell = await polishWaitFor(h, `document.querySelectorAll('[data-board-cell="${OPEN_ID}"]').length === 1`, WAIT_MS);
+                // the click is openBoard: the board is on the stage, the grid's one cell, and the agent that wrote the message
+                // (the board's tie) is a bubble of it
+                const cell = await polishWaitFor(h, `document.querySelectorAll('[data-board-stage="${PROJECT}/${OPEN_ID}"] [data-board-cell="${OPEN_ID}"]').length === 1`, WAIT_MS);
+                const bubble = await polishWaitFor(h, `document.querySelectorAll('[data-chat-bubbles] [data-chat-bubble="${A}"]').length === 1`, WAIT_MS);
+                const cells = await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount ?? null`);
+                // the board is open again, so its bubble's box offers the chip again
+                const chipBack = await polishWaitFor(h, `document.querySelectorAll(${JSON.stringify(CHIP)}).length === 1`, WAIT_MS);
                 await polishNap(600);
                 await h.shot(`cdp-shots/${NAME}-opened.png`);
-                rec(name, opened && cell && split?.boardId === OPEN_ID && split?.project === PROJECT, { split, cell });
+                rec(
+                    name,
+                    chipGone && opened && cell && bubble && chipBack && cells === "1" && split?.boardId === OPEN_ID && split?.project === PROJECT,
+                    { chipGone, split, cell, bubble, chipBack, cells }
+                );
             });
 
             return steps;

@@ -6,8 +6,6 @@
 // palette's Layout rows both come here.
 
 import { globalStore } from "@/app/store/jotaiStore";
-import { boardCellRef } from "../boards/boardcell";
-import { setBoardMax } from "../boards/boardsplitstore";
 import { swapCells } from "./agentgrid";
 import { gridLayout, layoutFits, layoutGrid, layoutSizes, type GridLayoutId } from "./gridlayouts";
 import { gridSizesAtom, sizesOf } from "./gridsash";
@@ -47,14 +45,6 @@ export function applyGridLayout(model: GridModel, id: GridLayoutId, zone?: numbe
     const at = zone ?? Math.max(0, grid.ids.indexOf(grid.focused));
     if (!relayoutGrid(model, (g) => layoutGrid(g, layout, at))) {
         return false;
-    }
-    // a board's Expand covers the grid and would hide the layout just picked (Focus board: the chat folded into a bubble
-    // over an expanded board); the tree and the rail stay as they are
-    for (const id of grid.ids) {
-        const ref = boardCellRef(id);
-        if (ref != null) {
-            setBoardMax(ref, false);
-        }
     }
     const project = globalStore.get(projectGridsAtom).project ?? "";
     const next = layoutSizes(sizesOf(globalStore.get(gridSizesAtom), project), layout);

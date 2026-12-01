@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Delete a board from Library → Boards: wavesrv moves its drawing, talk and answers into ~/.arc/trash, purged after 7
-// days (BoardDeleteCommand), and refuses while a turn is drawing on it. Whatever showed the board lets it go: its cell
-// in the split, the Agent centre showing it alone, Library's open board, the tree's hidden entry. The lists reload on
-// the board:update the delete sends.
+// days (BoardDeleteCommand), and refuses while a turn is drawing on it. Whatever showed the board lets it go: the stage
+// it stood on, Library's open board, the tree's hidden entry. The lists reload on the board:update the delete sends.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -12,7 +11,6 @@ import { modalsModel } from "@/app/store/modalmodel";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
-import { boardAloneAtom, centerModeAtom, leaveCenter } from "../agents/agentcenter";
 import type { GridModel } from "../agents/gridstore";
 import { boardKey, openBoardsAtom, type BoardSplit } from "../boards/boardentries";
 import { closeBoard, unhide } from "../boards/boardsplitstore";
@@ -42,15 +40,9 @@ export async function deleteBoard(model: GridModel, ref: BoardSplit): Promise<bo
 // the board is gone: nothing may keep showing it
 export function letGo(model: GridModel, ref: BoardSplit): void {
     const key = boardKey(ref);
+    // closing clears the stage when it is this board's; a board that is not open stands on no stage
     if (globalStore.get(openBoardsAtom).has(key)) {
         closeBoard(model, ref);
-    }
-    const alone = globalStore.get(boardAloneAtom);
-    if (alone != null && boardKey(alone) === key) {
-        if (globalStore.get(centerModeAtom) === "board") {
-            leaveCenter();
-        }
-        globalStore.set(boardAloneAtom, null);
     }
     const sel = globalStore.get(libraryBoardSelAtom);
     if (sel != null && boardKey(sel) === key) {
