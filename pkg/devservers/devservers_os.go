@@ -67,17 +67,14 @@ func List(ctx context.Context, cwd, blockId string, agentPid int32, holders map[
 
 // OSProcProbe is the machine's process list for ListDetached, read once: pids come from one memusage table, and the
 // creation time is asked of gopsutil only for a pid the table has (a table per pid would snapshot every process each
-// time). When the table can't be read the probe says every pid runs and none has a readable creation time, so nothing
-// stops on a bad read, and the error is returned for the caller to log.
-func OSProcProbe(ctx context.Context) (ProcProbe, error) {
+// time). When the table can't be read there is no probe: it returns nil and the error, and the caller passes the nil
+// to ListDetached, which then stops nothing and migrates nothing.
+func OSProcProbe(ctx context.Context) (*ProcProbe, error) {
 	table, err := memusage.ReadTable()
 	if err != nil {
-		return ProcProbe{
-			Alive:    func(int32) bool { return true },
-			CreateMs: func(int32) (int64, bool) { return 0, false },
-		}, err
+		return nil, err
 	}
-	return ProcProbe{
+	return &ProcProbe{
 		Alive: table.Has,
 		CreateMs: func(pid int32) (int64, bool) {
 			if !table.Has(pid) {

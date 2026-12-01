@@ -27,8 +27,8 @@ func scriptDetached(t *testing.T, facts *agentRosterFacts, runs map[int32]int64)
 	}
 	path := filepath.Join(t.TempDir(), "detached.json")
 	detachedPath = func() string { return path }
-	detachedProbe = func(context.Context) (devservers.ProcProbe, error) {
-		return devservers.ProcProbe{
+	detachedProbe = func(context.Context) (*devservers.ProcProbe, error) {
+		return &devservers.ProcProbe{
 			Alive:    func(pid int32) bool { _, ok := runs[pid]; return ok },
 			CreateMs: func(pid int32) (int64, bool) { ct, ok := runs[pid]; return ct, ok },
 		}, nil
@@ -86,6 +86,24 @@ func TestListDetachedCommandKeepsTheStoredOwnersWhenTheRosterCannotBeRead(t *tes
 	}
 	if len(rtn.Launches) != 1 || rtn.Launches[0].Owner.Name != "as recorded" {
 		t.Fatalf("launches = %+v; want the launch under the stored owner", rtn.Launches)
+	}
+}
+
+func TestListDetachedCommandStillListsTheStoredLaunchesWhenTheProcessListCannotBeRead(t *testing.T) {
+	// no process runs in the script, so a launch would read stopped if the process list had been read
+	path := scriptDetached(t, &agentRosterFacts{}, nil)
+	detachedProbe = func(context.Context) (*devservers.ProcProbe, error) {
+		return nil, errors.New("process table unavailable")
+	}
+	if err := devservers.RecordDetached(path, devservers.DetachedLaunch{Pid: 300, StartMs: 1000, Cmd: "curl big"}); err != nil {
+		t.Fatal(err)
+	}
+	rtn, err := (&WshServer{}).ListDetachedCommand(context.Background())
+	if err != nil {
+		t.Fatalf("list returned %v; a failed process read is logged, not returned", err)
+	}
+	if len(rtn.Launches) != 1 || rtn.Launches[0].Pid != 300 || rtn.Launches[0].StopMs != 0 {
+		t.Fatalf("launches = %+v; want the stored launch, not marked stopped", rtn.Launches)
 	}
 }
 

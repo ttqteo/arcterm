@@ -43,9 +43,10 @@ func TestOwnerOfDetachedLaunchPassesOverAReusedPid(t *testing.T) {
 }
 
 // probeOf is a process list for a test: the pids that run, with the creation time read for each (a pid in `created`
-// with a value below 0 runs but its creation time can't be read)
-func probeOf(created map[int32]int64) ProcProbe {
-	return ProcProbe{
+// with a value below 0 runs but its creation time can't be read). probeOf(nil) is a list that was read and holds no
+// process; a list that could not be read is a nil probe.
+func probeOf(created map[int32]int64) *ProcProbe {
+	return &ProcProbe{
 		Alive: func(pid int32) bool { _, ok := created[pid]; return ok },
 		CreateMs: func(pid int32) (int64, bool) {
 			ct, ok := created[pid]
@@ -482,5 +483,82 @@ func TestListDetachedMigratesAVersionOneFileOnce(t *testing.T) {
 	// both readers still work on the new format
 	if ls, err := DetachedLaunches(path); err != nil || len(ls) != 3 {
 		t.Fatalf("DetachedLaunches on a version-2 file = %+v, %v; want all three", ls, err)
+	}
+}
+
+func TestListDetachedWithoutAProcessListLeavesAVersionOneFileForTheNextList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "detached.json")
+	old := `[{"pid":100,"startms":1000,"cmd":"gone","owner":{"kind":"agent"}},{"pid":101,"startms":2000,"cmd":"still","owner":{"kind":"agent"}}]`
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// the process list could not be read: nothing is known to have stopped, so nothing migrates
+	got, err := ListDetached(path, nil, 90_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int32{100, 101}; !reflect.DeepEqual(pidsOf(got), want) {
+		t.Fatalf("list = %v; want both launches as stored %v", pidsOf(got), want)
+	}
+	for _, l := range got {
+		if l.StopMs != 0 || l.Dismissed {
+			t.Fatalf("launch %+v; a failed process read marks none stopped", l)
+		}
+	}
+	if data, _ := os.ReadFile(path); string(data) != old {
+		t.Fatalf("file after the list = %s; want it byte-identical, still a version-1 array", data)
+	}
+	// the next list with a real process list migrates: the launch whose pid is gone is written dismissed
+	got, err = ListDetached(path, probeOf(map[int32]int64{101: 2000}), 120_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int32{101}; !reflect.DeepEqual(pidsOf(got), want) {
+		t.Fatalf("list with a process list = %v; want only the running launch %v", pidsOf(got), want)
+	}
+	var file struct {
+		V        int              `json:"v"`
+		Launches []DetachedLaunch `json:"launches"`
+	}
+	data, _ := os.ReadFile(path)
+	if err := json.Unmarshal(data, &file); err != nil || file.V != 2 || len(file.Launches) != 2 {
+		t.Fatalf("file after the list = %s (%v); want version 2 with both launches", data, err)
+	}
+	if l := file.Launches[0]; l.Pid != 100 || !l.Dismissed || l.StopMs != 120_000 {
+		t.Fatalf("migrated launch = %+v; want the stopped one written dismissed at now", l)
+	}
+}
+
+func TestListDetachedWithoutAProcessListMarksNoRunningLaunchStopped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "detached.json")
+	seed(t, path,
+		DetachedLaunch{Pid: 100, StartMs: 1000},
+		DetachedLaunch{Pid: 101, StartMs: 2000, StopMs: 5000, Tail: []string{"done"}},
+		DetachedLaunch{Pid: 102, StartMs: 3000, StopMs: 6000, Dismissed: true},
+	)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ListDetached(path, nil, 90_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int32{100, 101}; !reflect.DeepEqual(pidsOf(got), want) {
+		t.Fatalf("list = %v; want %v (the dismissed launch stays hidden)", pidsOf(got), want)
+	}
+	if got[0].StopMs != 0 || got[1].StopMs != 5000 || !reflect.DeepEqual(got[1].Tail, []string{"done"}) {
+		t.Fatalf("list = %+v; want 100 still running and 101 as it was stored", got)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatalf("a failed process read rewrote the file:\n%s\nwas\n%s", after, before)
+	}
+	// the next list with a real process list does stop the one whose pid is gone
+	got, err = ListDetached(path, probeOf(nil), 120_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].StopMs != 120_000 {
+		t.Fatalf("list = %+v; want pid 100 stopped at 120000 once the process list reads", got)
 	}
 }

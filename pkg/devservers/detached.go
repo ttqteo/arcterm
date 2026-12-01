@@ -58,7 +58,8 @@ type DetachedLaunch struct {
 }
 
 // ProcProbe is what ListDetached asks the process list: whether a pid runs, and when its process was created (false
-// when that can't be read). A nil func reads as "runs" and "can't be read", so a half-built probe stops nothing.
+// when that can't be read). A nil func reads as "runs" and "can't be read", so a half-built probe stops nothing. A
+// process list that could not be read at all is no probe: ListDetached takes a nil *ProcProbe for it.
 type ProcProbe struct {
 	Alive    func(int32) bool
 	CreateMs func(int32) (int64, bool)
@@ -206,7 +207,11 @@ func stoppedDetached(l DetachedLaunch, probe ProcProbe) bool {
 // as written, so a launch never reads running again. A version-1 file migrates here, once: the launches already
 // stopped are written dismissed (they were done with before this existed), the rest list as usual, and the file
 // becomes version 2. The file is written only when something changed.
-func ListDetached(path string, probe ProcProbe, nowMs int64) ([]DetachedLaunch, error) {
+//
+// A nil probe means the process list could not be read, so nothing is known to have stopped: no launch is marked
+// stopped, a version-1 file is neither migrated nor written, and the launches list as stored. The next list with a
+// real probe does that work.
+func ListDetached(path string, probe *ProcProbe, nowMs int64) ([]DetachedLaunch, error) {
 	detachedMu.Lock()
 	defer detachedMu.Unlock()
 	version, cur, err := readDetached(path)
@@ -214,16 +219,16 @@ func ListDetached(path string, probe ProcProbe, nowMs int64) ([]DetachedLaunch, 
 		return nil, err
 	}
 	changed := false
-	if version < detachedVersion {
+	if probe != nil && version < detachedVersion {
 		for i := range cur {
-			if stoppedDetached(cur[i], probe) {
+			if stoppedDetached(cur[i], *probe) {
 				cur[i].StopMs, cur[i].Dismissed = nowMs, true
 			}
 		}
 		version, changed = detachedVersion, true
-	} else {
+	} else if probe != nil {
 		for i := range cur {
-			if cur[i].StopMs == 0 && !cur[i].Dismissed && stoppedDetached(cur[i], probe) {
+			if cur[i].StopMs == 0 && !cur[i].Dismissed && stoppedDetached(cur[i], *probe) {
 				cur[i].StopMs, cur[i].Tail = nowMs, readLogTail(cur[i].Log)
 				changed = true
 			}

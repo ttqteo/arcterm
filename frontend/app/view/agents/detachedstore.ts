@@ -30,9 +30,10 @@ type LaunchId = Pick<DetachedLaunch, "pid" | "startms">;
 // a launch's identity: a pid alone can be reused (treedetached.ts keys its rows the same way)
 const launchId = (l: LaunchId) => `${l.pid}:${l.startms}`;
 
-// the launches whose dismiss call has not come back: a reading that lands meanwhile still lists them, and must not
-// bring their rows back for the moment before the next poll
-const dismissing = new Set<string>();
+// the launches the person dismissed this session. wavesrv never lists a dismissed launch again, but a reading taken
+// before it wrote the dismiss can land after the call returns, and must not bring the row back for the moment before
+// the next poll. The set only grows by the person's dismisses.
+const dismissed = new Set<string>();
 
 let inflight = false;
 
@@ -45,7 +46,7 @@ export async function loadDetached(
     inflight = true;
     try {
         const rtn = await read();
-        const launches = (rtn.launches ?? []).filter((l) => !dismissing.has(launchId(l)));
+        const launches = (rtn.launches ?? []).filter((l) => !dismissed.has(launchId(l)));
         globalStore.set(detachedReadingAtom, { launches, failed: false });
     } catch {
         globalStore.set(detachedReadingAtom, (prev) => ({ ...prev, failed: true }));
@@ -68,21 +69,21 @@ export function useDetachedPoll(): void {
     }, []);
 }
 
-/** Dismisses a stopped launch: its row goes at once and wavesrv is told, so it does not come back. A failed call is
+/** Dismisses a stopped launch: its row goes at once and wavesrv is told, so it does not come back; the id stays in
+ *  `dismissed` after the call returns, so a reading that was taken earlier cannot put the row back. A failed call is
  *  logged and the list read again, which puts the row back rather than leave it hidden for a launch still kept. */
 export async function dismissDetached(launch: LaunchId): Promise<void> {
     const id = launchId(launch);
-    dismissing.add(id);
+    dismissed.add(id);
     globalStore.set(detachedReadingAtom, (prev) => ({
         ...prev,
         launches: prev.launches?.filter((l) => launchId(l) !== id) ?? null,
     }));
     try {
         await RpcApi.DismissDetachedCommand(TabRpcClient, { pid: launch.pid, startms: launch.startms });
-        dismissing.delete(id);
     } catch (e) {
         console.warn(`dismissing detached command ${launch.pid} failed`, e);
-        dismissing.delete(id);
+        dismissed.delete(id);
         await loadDetached();
     }
 }
