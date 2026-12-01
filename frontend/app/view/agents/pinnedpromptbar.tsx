@@ -337,14 +337,24 @@ function scrollToPrompt(root: HTMLElement | null, index: number, smooth: boolean
 /** The reply a judge session started from: its row's data-chat-item key, and its first line. */
 export type RoundRoot = { key: string; text: string };
 
-// root's row [data-chat-item=key] (a reply a judge round started from), scrolled to the top the same way
-function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean) {
+// root's row [data-chat-item=key] (a reply a judge round started from), scrolled up to `margin` px (as the screen draws
+// them) below the scroller's top, so the band pinned over it then does not cover its first line. Placed by hand, in the
+// screen's px turned into the scroller's: the page may run zoomed (cockpit.zoom), where a rect is drawn px and scrollTop
+// is layout px
+function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean, margin: number) {
     const target = root?.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
-    if (root == null || target == null) {
+    const scroller = scrollParent(root);
+    if (root == null || target == null || scroller == null) {
         return;
     }
     root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
-    target.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+    const box = target.getBoundingClientRect();
+    const zoom = target.offsetHeight > 0 && box.height > 0 ? box.height / target.offsetHeight : 1;
+    const drawn = box.top - scroller.getBoundingClientRect().top - Math.max(0, margin);
+    scroller.scrollTo({
+        top: Math.max(0, Math.round(scroller.scrollTop + drawn / zoom)),
+        behavior: smooth ? "smooth" : "auto",
+    });
 }
 
 // the band of one pinned prompt: it follows the prompt after it (pinnedPromptPush) for as long as it is drawn, its
@@ -504,10 +514,19 @@ function PinnedBand({
         };
     }, [rootRef, index, push, pad, present]);
     const jump = () => scrollToPrompt(rootRef.current, index, !reduce);
+    // the root reply lands under the band that pins over it there: a one-row band (the ask before the root is outside the
+    // session), as tall as this band's reach below the scroller's top less its root row, and a gap. The reach is the
+    // band's at rest: the prompt after it may be shoving it up (push), which the next band will not be
+    const rootRowRef = useRef<HTMLButtonElement>(null);
     const jumpToRoot = () => {
-        if (root != null) {
-            scrollToItem(rootRef.current, root.key, !reduce);
+        const scroller = scrollParent(rootRef.current);
+        const band = bandRef.current;
+        if (root == null || scroller == null || band == null) {
+            return;
         }
+        const reach = band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - push.get();
+        const rootRow = rootRowRef.current?.getBoundingClientRect().height ?? 0;
+        scrollToItem(rootRef.current, root.key, !reduce, reach - rootRow + 8);
     };
     const pick = (i: number) => {
         setOpen(false);
@@ -586,6 +605,7 @@ function PinnedBand({
                         {/* the judge session's root over the entry: what the judge judges, a press away */}
                         {root != null ? (
                             <button
+                                ref={rootRowRef}
                                 type="button"
                                 data-prompt-round-root={root.key}
                                 onClick={jumpToRoot}
