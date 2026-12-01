@@ -4129,6 +4129,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         focusId,
         waking,
         pinnedAgents,
+        // the minute clock again: a sleeper joins its folder's asleep group 15 minutes after it fell asleep
+        now: minute * 60_000,
     });
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);

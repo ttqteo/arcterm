@@ -15,7 +15,8 @@ const PROJECT = "arc-verify-asleep";
 const WAIT_MS = 15_000;
 // the fold's motion (foldmotion.ts: the short exit, then the fade in after FOLD_IN_DELAY) is well over before this
 const SETTLE_MS = 700;
-const SLEPT_FOR_MS = 10 * 60_000;
+// past ASLEEP_GATHER_MS (15 minutes): one asleep for less stays a row of its folder
+const SLEPT_FOR_MS = 30 * 60_000;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
 const GROUP = `[data-agent-tree] [data-asleep-group="${PROJECT}"]`;

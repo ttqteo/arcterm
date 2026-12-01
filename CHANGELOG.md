@@ -35,8 +35,9 @@ and a picture given to a line that is not big.
 ### Added
 
 - Sleeping agents fold away: each folder of the Agent tree gathers its sleepers into one "N asleep" row at its foot,
-  folded at first and remembered per project. Click a sleeper inside to open its Chat as before; one still asking you
-  or whose wake failed stays in the folder.
+  folded at first and remembered per project. An agent joins it 15 minutes after it falls asleep, so the one you just
+  put to sleep stays in sight. Click a sleeper inside to open its Chat as before; one still asking you or whose wake
+  failed stays in the folder.
 - Pin to top, in an agent's right-click menu: a pinned agent stands at the top of its folder, under the pinned councils,
   and stays in sight when it falls asleep instead of folding into "N asleep". It keeps its pin when its session is
   resumed.

@@ -497,15 +497,21 @@ function foldSplit(
     return kept.filter((r, i) => r.kind !== "divider" || (i > 0 && i < kept.length - 1));
 }
 
+/** How long an agent sleeps before its folder gathers it into the asleep group (sleeperIds). */
+export const ASLEEP_GATHER_MS = 15 * 60_000;
+
 /** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
  *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
  *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, or that is waking
  *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
- *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. */
+ *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
+ *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 15 minutes after it fell asleep,
+ *  so the agent just put to sleep keeps its row in sight. Without `now`, every sleeper is gathered. */
 export function sleeperIds(
     body: readonly ProjectTreeRow[],
     waking: Pick<ReadonlySet<string>, "has">,
-    pinned: Pick<ReadonlySet<string>, "has"> = new Set<string>()
+    pinned: Pick<ReadonlySet<string>, "has"> = new Set<string>(),
+    now?: number
 ): Set<string> {
     const ids = new Set<string>();
     body.forEach((r, i) => {
@@ -514,6 +520,9 @@ export function sleeperIds(
         }
         const s = r.agent.sleeping;
         if (s == null || s.asking === true || s.wakeFailed || waking.has(r.agent.id) || pinned.has(r.agent.id)) {
+            return;
+        }
+        if (now != null && now - s.since < ASLEEP_GATHER_MS) {
             return;
         }
         // a waiter or a run its session started follows its row one level in (its check rows come with `checks`)
@@ -685,6 +694,7 @@ export function projectTree(input: {
     focusId?: string | null; // the agent open on the surface
     waking?: Pick<ReadonlySet<string>, "has">; // the agents a wake is relaunching (wakingAtom)
     pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top, never asleep-gathered
+    now?: number; // the clock a sleeper's age is read on: asleep under ASLEEP_GATHER_MS, it is not gathered yet
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -771,7 +781,7 @@ export function projectTree(input: {
     const fold = (project: string, body: ProjectTreeRow[]) => {
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
-        const ids = sleeperIds(body, waking, pinnedAgents);
+        const ids = sleeperIds(body, waking, pinnedAgents, input.now);
         return gatherSleepers(folded, ids, project, asleepOpen.has(project), input.focusId);
     };
 

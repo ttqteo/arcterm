@@ -8,6 +8,7 @@ import {
     agentExited,
     agentsElsewhere,
     ALL_PROJECTS,
+    ASLEEP_GATHER_MS,
     canResumeCouncil,
     councilInTree,
     councilRowsByProject,
@@ -2334,6 +2335,19 @@ describe("the asleep group (gatherSleepers)", () => {
             asleep("s"),
         ];
         expect(shape(rowsOf(agents, { waking: new Set(["w"]) }))).toEqual(["group", "ask", "failed", "w", "asleep 1"]);
+    });
+    it("gathers a sleeper only once it has slept ASLEEP_GATHER_MS, so one just put to sleep keeps its row", () => {
+        const now = 10 * ASLEEP_GATHER_MS;
+        const agents = [
+            agent("a"),
+            asleep("fresh", { since: now - ASLEEP_GATHER_MS + 60_000 }),
+            asleep("old", { since: now - ASLEEP_GATHER_MS }),
+        ];
+        expect(shape(rowsOf(agents, { now }))).toEqual(["group", "a", "fresh", "asleep 1"]);
+        // a minute on, it joins the group
+        expect(shape(rowsOf(agents, { now: now + 60_000 }))).toEqual(["group", "a", "asleep 2"]);
+        // a folder of fresh sleepers only draws them as rows, with no asleep row
+        expect(shape(rowsOf([asleep("fresh", { since: now - 60_000 })], { now }))).toEqual(["group", "fresh"]);
     });
     it("has no group row in a folder with no sleeper", () => {
         expect(shape(rowsOf([agent("a")]))).toEqual(["group", "a"]);
