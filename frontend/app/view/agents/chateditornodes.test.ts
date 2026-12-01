@@ -257,3 +257,14 @@ describe("adjacentPill", () => {
         expect(adjacentPill(mixed, 3, 1, false)).toBe(4); // after a ref, a pill next
     });
 });
+
+describe("buildLine and quotes", () => {
+    it("keeps a quote whole, its line breaks inside it, and writes it back", () => {
+        const q: Segment = { kind: "quote", text: "> a\n> b" };
+        const line = buildLine([q, text("\n\nwhy?")]);
+        expect(line).toEqual([q, BR, BR, text("why?")]);
+        expect(linesText([line])).toBe("> a\n> b\n\nwhy?");
+        expect(placeOf([line], 7)).toEqual({ line: 0, index: 0, offset: 1 });
+        expect(adjacentPill(line, 1, 0, true)).toBe(0);
+    });
+});

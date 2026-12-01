@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+    accelKeyItem,
     closeContextMenu,
     closeSubmenu,
     ContextMenuModel,
@@ -133,5 +134,26 @@ describe("hasLeadingColumn", () => {
     it("ignores separators and headers, and hidden items", () => {
         expect(hasLeadingColumn([{ type: "separator" }, { type: "header", label: "H" }, { label: "A" }])).toBe(false);
         expect(hasLeadingColumn([{ type: "checkbox", label: "hid", visible: false }, { label: "A" }])).toBe(false);
+    });
+});
+
+describe("accelKeyItem", () => {
+    const reply = { label: "Reply", accel: "q" };
+    const copy = { label: "Copy", accel: "c" };
+    it("finds the item whose plain one-key accel is the key pressed, either case", () => {
+        expect(accelKeyItem([reply, copy], "c")).toBe(copy);
+        expect(accelKeyItem([reply, copy], "Q")).toBe(reply);
+    });
+    it("leaves a chord with a modifier to its own binding", () => {
+        expect(accelKeyItem([{ label: "New", accel: "Cmd:t" }], "t")).toBeUndefined();
+    });
+    it("skips a disabled or hidden item, and a submenu row", () => {
+        expect(accelKeyItem([{ label: "R", accel: "q", enabled: false }], "q")).toBeUndefined();
+        expect(accelKeyItem([{ label: "R", accel: "q", visible: false }], "q")).toBeUndefined();
+        expect(accelKeyItem([{ label: "S", accel: "q", submenu: [] }], "q")).toBeUndefined();
+    });
+    it("answers nothing for a key no item names", () => {
+        expect(accelKeyItem([reply, copy], "x")).toBeUndefined();
+        expect(accelKeyItem([reply, copy], "Enter")).toBeUndefined();
     });
 });

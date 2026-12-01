@@ -435,3 +435,47 @@ describe("command badge", () => {
         expect(segmentLength(runs[0].seg)).toBe(8);
     });
 });
+
+describe("quote pills", () => {
+    const quote = (t: string): Segment => ({ kind: "quote", text: t });
+    const box = "> a passage\n> on two lines\n\nwhy? @src/a.ts\n\n> second\n\n";
+
+    it("folds each quote block into a quote segment where it stands, when asked", () => {
+        expect(segmentsOf(box, undefined, { quotes: true })).toEqual([
+            quote("> a passage\n> on two lines"),
+            text("\n\nwhy? "),
+            pill("src/a.ts"),
+            text("\n\n"),
+            quote("> second"),
+            text("\n\n"),
+        ]);
+    });
+
+    it("writes back the text it came from", () => {
+        expect(join(segmentsOf(box, undefined, { quotes: true }))).toBe(box);
+        expect(segmentLength(quote("> a\n> b"))).toBe(7);
+    });
+
+    it("makes no quote unless asked, so typed text and a bash command keep their `>` lines", () => {
+        expect(segmentsOf("> a\n\nq").some((s) => s.kind === "quote")).toBe(false);
+        expect(segmentsOf("> a\n\nq", undefined, { quotes: true, pills: false })).toEqual([text("> a\n\nq")]);
+    });
+
+    it("keeps a mention or a reference inside a quote as part of the quote", () => {
+        expect(segmentsOf("> see @src/a.ts and agent:7cd99627\n\nq", undefined, { quotes: true })).toEqual([
+            quote("> see @src/a.ts and agent:7cd99627"),
+            text("\n\nq"),
+        ]);
+    });
+
+    it("leaves a block the caret is in as text", () => {
+        expect(segmentsOf("> a\n> b", 5, { quotes: true })).toEqual([text("> a\n> b")]);
+    });
+
+    it("is an atom, located and offset like a pill", () => {
+        const segs = [quote("> a\n> b"), text("\n\nq")];
+        expect(isAtom(segs[0])).toBe(true);
+        expect(plainOffset(segs, 0, 1)).toBe(7);
+        expect(locate(segs, 3)).toEqual({ index: 0, offset: 1 });
+    });
+});
