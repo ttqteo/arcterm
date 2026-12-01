@@ -138,9 +138,7 @@ describe("the row's words", () => {
     });
 
     it("tells the launcher that Launch agent holds it", () => {
-        expect(busyLine("Memory pressure is high")).toBe(
-            "Memory pressure is high: arcterm will hold this agent until you start it from its row."
-        );
+        expect(busyLine("Memory pressure is high")).toBe("Memory pressure is high · held until you start it");
     });
 });
 
