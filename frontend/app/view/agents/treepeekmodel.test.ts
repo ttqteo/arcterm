@@ -162,36 +162,33 @@ describe("peekGroups", () => {
 
 describe("peekGroups with a split", () => {
     const place = { row: 1, col: 1, rowSpan: 1, colSpan: 1 };
-    const board = { boardProject: "p", boardId: "x", name: "the board", chatId: "b", chat: "", activets: 0 };
-    function splitRow(cells: AgentVM[], shown: boolean, withBoard: boolean): ProjectTreeRow {
+    function splitRow(cells: AgentVM[], shown: boolean): ProjectTreeRow {
         return {
             kind: "split",
             project: "p",
             shown,
-            cells: [
-                ...(withBoard ? [{ id: "board:p/x", place, board }] : []),
-                ...cells.map((v) => ({ id: v.id, vm: v, place, menu: "agent" as const })),
-            ],
+            cells: cells.map((v) => ({ id: v.id, vm: v, place, menu: "agent" as const })),
         } as ProjectTreeRow;
     }
 
-    it("lists a split's cells together in grid order, a board's cell among them with no digit", () => {
+    it("lists a split's cells together in grid order", () => {
         const a = vm("a");
         const b = vm("b", { state: "working" });
+        const d = vm("d");
         const c = vm("c");
-        const rows = [group("p"), parent(a, "p"), splitRow([b], true, true), parent(c, "p")];
+        const rows = [group("p"), parent(a, "p"), splitRow([b, d], true), parent(c, "p")];
         const split = { key: "p", shown: true };
-        expect(peekGroups(rows, byIdOf([a, b, c]), nameOf)[0].rows).toEqual([
+        expect(peekGroups(rows, byIdOf([a, b, c, d]), nameOf)[0].rows).toEqual([
             { id: "a", name: "name a", dot: "idle", terminal: false, digit: 1 },
-            { id: "board:p/x", name: "the board", dot: "idle", terminal: false, split, board: { pick: "b" } },
             { id: "b", name: "name b", dot: "working", terminal: false, digit: 2, split },
-            { id: "c", name: "name c", dot: "idle", terminal: false, digit: 3 },
+            { id: "d", name: "name d", dot: "idle", terminal: false, digit: 3, split },
+            { id: "c", name: "name c", dot: "idle", terminal: false, digit: 4 },
         ]);
     });
 
     it("frames no split whose other cells the roster does not know", () => {
         const b = vm("b");
-        const rows = [group("p"), splitRow([b, vm("gone")], false, false)];
+        const rows = [group("p"), splitRow([b, vm("gone")], false)];
         expect(peekGroups(rows, byIdOf([b]), nameOf)[0].rows).toEqual([
             { id: "b", name: "name b", dot: "idle", terminal: false, digit: 1 },
         ]);
@@ -212,13 +209,13 @@ describe("peekStripItems", () => {
             },
         ];
         expect(peekStripItems(groups)).toEqual([
-            { key: "1", gapBefore: false, dots: [{ id: "1", dot: "idle", gapBefore: false, board: false }] },
-            { key: "2", gapBefore: true, dots: [{ id: "2", dot: "asking", gapBefore: true, board: false }] },
-            { key: "3", gapBefore: false, dots: [{ id: "3", dot: "working", gapBefore: false, board: false }] },
+            { key: "1", gapBefore: false, dots: [{ id: "1", dot: "idle", gapBefore: false }] },
+            { key: "2", gapBefore: true, dots: [{ id: "2", dot: "asking", gapBefore: true }] },
+            { key: "3", gapBefore: false, dots: [{ id: "3", dot: "working", gapBefore: false }] },
         ]);
     });
 
-    it("runs a split's dots together, its board as a square", () => {
+    it("runs a split's dots together", () => {
         const split = { key: "p", shown: true };
         const groups = [
             {
@@ -227,19 +224,19 @@ describe("peekStripItems", () => {
                 rows: [
                     { id: "a", name: "", dot: "idle" as const, terminal: false },
                     { id: "b", name: "", dot: "working" as const, terminal: false, split },
-                    { id: "board:p/x", name: "", dot: "idle" as const, terminal: false, split, board: { pick: "b" } },
+                    { id: "c", name: "", dot: "idle" as const, terminal: false, split },
                 ],
             },
         ];
         expect(peekStripItems(groups)).toEqual([
-            { key: "a", gapBefore: false, dots: [{ id: "a", dot: "idle", gapBefore: false, board: false }] },
+            { key: "a", gapBefore: false, dots: [{ id: "a", dot: "idle", gapBefore: false }] },
             {
                 key: "split:p:p",
                 split,
                 gapBefore: false,
                 dots: [
-                    { id: "b", dot: "working", gapBefore: false, board: false },
-                    { id: "board:p/x", dot: "idle", gapBefore: false, board: true },
+                    { id: "b", dot: "working", gapBefore: false },
+                    { id: "c", dot: "idle", gapBefore: false },
                 ],
             },
         ]);

@@ -237,6 +237,59 @@ describe("syncBoardReaders", () => {
         store.syncBoardReaders(roster);
         expect(moveBoardToChat).toHaveBeenCalledTimes(2);
     });
+
+    describe("a reader that has not reported in to wavesrv yet", () => {
+        const roster = [tab("a"), tab("b")];
+
+        it("is not asked for, and no attempt is spent on it: the board moves once it has reported in", async () => {
+            const { globalStore, store, boardListAtom } = await fresh();
+            globalStore.set(boardListAtom("arcterm"), [board("b1", { agenttabid: "a" })]);
+            globalStore.set(store.boardBubblesAtom, attached);
+            // b is in the app's roster (a booting agent) but wavesrv's does not hold it yet
+            store.setReportedAgents([tab("a")]);
+            store.syncBoardReaders(roster);
+            store.syncBoardReaders(roster);
+            expect(moveBoardToChat).not.toHaveBeenCalled();
+            // b reports in: the sync that follows moves the board, once, as if it had never been tried
+            store.setReportedAgents(roster);
+            store.syncBoardReaders(roster);
+            store.syncBoardReaders(roster);
+            expect(moveBoardToChat).toHaveBeenCalledExactlyOnceWith(B1, "b");
+        });
+
+        it("is waited for when the agent is dragged onto the board while it boots", async () => {
+            const { globalStore, store, boardListAtom } = await fresh();
+            globalStore.set(boardListAtom("arcterm"), [board("b1", { agenttabid: "a" })]);
+            store.setReportedAgents([tab("a")]);
+            store.attachToBoard(B1, "b", roster);
+            expect(globalStore.get(store.boardBubblesAtom)).toEqual({ "arcterm/b1": ["b"] });
+            expect(moveBoardToChat).not.toHaveBeenCalled();
+            store.setReportedAgents(roster);
+            store.syncBoardReaders(roster);
+            expect(moveBoardToChat).toHaveBeenCalledExactlyOnceWith(B1, "b");
+        });
+
+        it("counts every agent as reported until the surface has read wavesrv's roster", async () => {
+            const { globalStore, store, boardListAtom } = await fresh();
+            globalStore.set(boardListAtom("arcterm"), [board("b1", { agenttabid: "a" })]);
+            globalStore.set(store.boardBubblesAtom, attached);
+            expect(globalStore.get(store.reportedAgentsAtom)).toBeNull();
+            store.syncBoardReaders(roster);
+            expect(moveBoardToChat).toHaveBeenCalledExactlyOnceWith(B1, "b");
+        });
+
+        it("leaves a board it waits on alone while another board's reader has reported in", async () => {
+            const { globalStore, store, boardListAtom } = await fresh();
+            globalStore.set(boardListAtom("arcterm"), [
+                board("b1", { agenttabid: "x" }),
+                board("b2", { agenttabid: "x" }),
+            ]);
+            globalStore.set(store.boardBubblesAtom, { "arcterm/b1": ["a"], "arcterm/b2": ["b"] });
+            store.setReportedAgents([tab("a")]);
+            store.syncBoardReaders(roster);
+            expect(moveBoardToChat).toHaveBeenCalledExactlyOnceWith(B1, "a");
+        });
+    });
 });
 
 describe("pruneBoardBubbles", () => {

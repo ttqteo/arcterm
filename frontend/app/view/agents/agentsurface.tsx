@@ -34,6 +34,7 @@ import {
     boardBubblesAtom,
     boardStageAtom,
     pruneBoardBubbles,
+    setReportedAgents,
     stageShownAtom,
     syncBoardReaders,
 } from "@/app/view/boards/boardbubblesstore";
@@ -184,6 +185,20 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const ended = useAtomValue(model.endedWorkerAtom);
     const stage = useAtomValue(model.finalStageAtom);
     const seeded = useAtomValue(rosterSeededAtom);
+    // which agents wavesrv's roster holds (the base roster: a booting agent is in `agents` before it is in this one), as a
+    // string so the surface is drawn again only when an agent reports in or leaves, not on every status event
+    const reportedKey = useAtomValue(
+        useMemo(
+            () =>
+                selectAtom(model.baseRosterAtom, (list) =>
+                    list
+                        .map((a) => a.id)
+                        .sort()
+                        .join("\n")
+                ),
+            [model]
+        )
+    );
     const gridState = useAtomValue(agentGridAtom);
     // The board in front, if any (boardbubbles.ts stageOnScreen): it shows alone in the grid below, the agents attached to it
     // as bubbles in its corner. A board is no cell of a grid, so the grid state above never holds it.
@@ -470,13 +485,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     };
     // The roster moved: the agents that ended leave their boards, then each board reads the Claude bubble it should
     // (boardbubblesstore.ts). Not before the roster is seeded: a roster still loading would wipe the saved bubbles, and a
-    // board's reader read from half of it would move the board to the wrong chat and back as the rest arrives.
+    // board's reader read from half of it would move the board to the wrong chat and back as the rest arrives. A reader that
+    // has not reported in to wavesrv yet (an agent dragged onto the board while it boots) is waited for: the base roster is
+    // read first, so the sync that follows its report moves the board.
     useEffect(() => {
+        setReportedAgents(globalStore.get(model.baseRosterAtom));
         pruneBoardBubbles(agents, seeded);
         if (seeded) {
             syncBoardReaders(agents);
         }
-    }, [agents, seeded]);
+    }, [agents, seeded, reportedKey, model]);
     // A stage that no longer shows is cleared, so the agent that held it shows alone when the focus returns to it, not the
     // board again. Never one whose holder is the focus: that is the board being opened for it.
     useEffect(() => {

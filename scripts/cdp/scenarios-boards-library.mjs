@@ -1,7 +1,8 @@
 // Scenario `boards-library`: Library → Boards (docs/superpowers/specs/2026-11-19-kael-boards-design.md, plan
 // 2026-11-19-kael-boards.md Task 9). The list of the boards agents drew, with a thumbnail each, and what a row opens:
-// the open board of an ended agent in Library (canvas, status line, Open conversation), a live agent's board beside its
-// Chat on the Agent surface. There is no turns column and no ask box: questions about a board go through Chat's `@board`.
+// the open board of an ended agent in Library (canvas, status line, Open conversation), a live agent's board alone on the
+// Agent surface's stage with that agent as a bubble in its corner (`[data-board-stage="<project>/<board>"]`, the one cell of
+// the terminal grid). There is no turns column and no ask box: questions about a board go through Chat's `@board`.
 //
 // One fixture claude agent over a real tab (no controller, so nothing runs) is the live one; the other boards belong to
 // agents that are not in the roster, which is how an ended agent reads. The board commands are stubbed in the page
@@ -68,7 +69,8 @@ const ELEMENTS_OTHER = filled(boxElements("retro", 40, 40, "retro"), "#c3fae8");
 export default function (kit) {
     const { waveService, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards"];
+    // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "board.bubbles"];
 
     const scenario = {
         name: NAME,
@@ -92,6 +94,7 @@ export default function (kit) {
                 at = "resetting the grid";
                 await h.ev(`localStorage.setItem(${q(GRID_KEY)}, ${q(JSON.stringify(GRID_EMPTY))})`);
                 await h.ev(`localStorage.removeItem("agent.chatmode")`);
+                await h.ev(`localStorage.removeItem("board.bubbles")`);
                 if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
                 await h.goto("agent");
 
@@ -479,7 +482,7 @@ export default function (kit) {
                         lines === 0 &&
                         ended === ENDED_LINE &&
                         conversation === "Open conversation" &&
-                        // one canvas of this board in the page: the Agent surface's split has none while Library shows
+                        // one canvas of this board in the page: the Agent surface's stage has none while Library shows
                         canvases === 1,
                     { st, selectedRow, title, state, lines, ended, conversation, canvases }
                 );
@@ -685,40 +688,58 @@ export default function (kit) {
                 );
             });
 
-            // --- 9. a live agent's board opens beside its Chat on the Agent surface ---
-            await run("9. selecting the live agent's board shows it alone over the Agent surface's centre, the split left as it was", async (name) => {
+            // --- 9. a live agent's board opens on the Agent surface's stage ---
+            await run("9. selecting the live agent's board puts it alone on the Agent surface's stage, its agent a bubble in the corner, the grid's one cell", async (name) => {
                 await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
                 await until(async () => (await count(`[data-library-board="${B_LIVE}"]`)) === 1);
                 const gridBefore = await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount ?? null`);
                 const clicked = await click(`[data-library-board="${B_LIVE}"]`);
-                const ALONE = `[data-board-alone="${PROJECT}/${B_LIVE}"]`;
-                const alone = await until(async () => (await count(ALONE)) === 1);
+                const KEY = `${PROJECT}/${B_LIVE}`;
+                const STAGE = `[data-board-stage="${KEY}"]`;
+                const alone = await until(async () => (await count(STAGE)) === 1);
                 const st = await boardPage(
                     h,
-                    `return {
+                    `const BB = await mod("app/view/boards/boardbubblesstore.ts");
+                    return {
                         open: [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).keys()],
                         surface: globalStore.get(agentsModel().surfaceAtom),
+                        stage: globalStore.get(BB.stageShownAtom(agentsModel())),
+                        bubbles: globalStore.get(BB.boardBubblesAtom),
                     };`
                 );
-                const ready = await until(() => h.ev(`document.querySelector(${q(`${ALONE} [data-board-canvas="${B_LIVE}"]`)})?.dataset.boardReady === "true"`));
-                // no cell of it in the split: a pick shows alone, only Open in split or a drop reshapes a split.
-                // data-board-cell is on BoardCell's root, which the alone view draws too; a cell in the split is wrapped
-                // by BoardGridCell, which carries data-board-cell-of={boardKey} (the key ALONE uses).
-                const noCell = (await count(`[data-board-cell-of="${PROJECT}/${B_LIVE}"]`)) === 0;
+                const ready = await until(() => h.ev(`document.querySelector(${q(`${STAGE} [data-board-canvas="${B_LIVE}"]`)})?.dataset.boardReady === "true"`));
+                // the board is the grid's one cell, the stage's own wrapper, with the agent's cell no longer a cell beside it
+                const cells = await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount ?? null`);
+                const oneCell = (await count(`${STAGE} [data-board-cell="${B_LIVE}"]`)) === 1 && cells === "1";
+                const bubble = await count(`[data-chat-bubbles] [data-chat-bubble="${A}"]`);
                 const libraryOpen = await count(`[data-library-board-open]`);
                 await polishNap(400);
                 await shot("9-live-agent");
                 rec(
                     name,
-                    clicked && alone && ready && noCell && st.surface === "agent" && st.open.length === 0 && libraryOpen === 0,
-                    { clicked, alone, ready, st, gridBefore, noCell, libraryOpen }
+                    clicked &&
+                        alone &&
+                        ready &&
+                        oneCell &&
+                        bubble === 1 &&
+                        st.surface === "agent" &&
+                        st.open.join() === KEY &&
+                        st.stage === KEY &&
+                        (st.bubbles[KEY] ?? []).join() === A &&
+                        libraryOpen === 0,
+                    { clicked, alone, ready, st, gridBefore, cells, oneCell, bubble, libraryOpen }
                 );
-                // back to the agent, as Close on the alone board does
-                await boardPage(h, `(await mod("app/view/agents/agentcenter.ts")).leaveCenter(); return true;`);
+                // back to the agent, as the board header's x does
+                await boardPage(
+                    h,
+                    `const S = await mod("app/view/boards/boardsplitstore.ts");
+                    for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b);
+                    return true;`
+                );
             });
 
-            // --- 9b. an ended agent's board goes to a live agent of its project and opens beside its Chat ---
-            await run("9b. Open beside Chat… on an ended board lists the project's live agent; picking it takes the board over and opens it beside that agent's Chat, its header reading that chat", async (name) => {
+            // --- 9b. an ended agent's board goes to a live agent of its project and opens on the stage with it as a bubble ---
+            await run("9b. Open beside Chat… on an ended board lists the project's live agent; picking it takes the board over and opens it on the stage with that agent as its bubble, its header reading that chat", async (name) => {
                 await boardPage(h, `const S = await mod("app/view/boards/boardsplitstore.ts"); for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b); return true;`);
                 await h.goto("library");
                 await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
@@ -733,19 +754,27 @@ export default function (kit) {
                 await polishNap(300);
                 await shot("9b-takeover-menu");
                 const chose = await click(`${OPEN(B_OLD)} [data-library-board-takeover-agent="${A}"]`);
-                const SPLIT = `[data-board-cell="${B_OLD}"]`;
-                const split = await until(async () => (await count(SPLIT)) === 1);
-                const beside = await until(async () => (await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount`)) === "2" && (await count(`[data-agent-terminal="${A}"]`)) === 1);
+                const KEY = `${PROJECT}/${B_OLD}`;
+                const STAGE = `[data-board-stage="${KEY}"]`;
+                const CELL_ON = `${STAGE} [data-board-cell="${B_OLD}"]`;
+                const onStage = await until(async () => (await count(CELL_ON)) === 1);
+                // the board is the grid's one cell, the picked agent's cell no longer one: its bubble in the corner instead
+                const bubbled = await until(async () => (await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount`)) === "1" && (await count(`[data-chat-bubbles] [data-chat-bubble="${A}"]`)) === 1);
                 const calls = await boardCalls(h, "BoardTakeOverCommand");
                 const st = await boardPage(
                     h,
-                    `const S = await mod("app/view/boards/boardsplitstore.ts");
-                    return { split: ([...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()][0] ?? null), surface: globalStore.get(agentsModel().surfaceAtom) };`
+                    `const BB = await mod("app/view/boards/boardbubblesstore.ts");
+                    return {
+                        split: ([...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()][0] ?? null),
+                        surface: globalStore.get(agentsModel().surfaceAtom),
+                        stage: globalStore.get(BB.stageShownAtom(agentsModel())),
+                        bubbles: globalStore.get(BB.boardBubblesAtom),
+                    };`
                 );
                 // the cell's header names the agent just picked as the chat the board reads
-                const tied = await until(async () => (await h.ev(`document.querySelector(${q(`${SPLIT} [data-board-chat]`)})?.getAttribute("data-board-chat") ?? null`)) === A);
+                const tied = await until(async () => (await h.ev(`document.querySelector(${q(`${CELL_ON} [data-board-chat]`)})?.getAttribute("data-board-chat") ?? null`)) === A);
                 await polishNap(400);
-                await shot("9b-beside-chat");
+                await shot("9b-on-stage");
                 rec(
                     name,
                     picked &&
@@ -756,16 +785,18 @@ export default function (kit) {
                         items[0].id === A &&
                         items[0].name === "claude · jobqueue" &&
                         chose &&
-                        split &&
-                        beside &&
-                        calls.length === 1 &&
-                        calls[0].project === PROJECT &&
-                        calls[0].boardid === B_OLD &&
-                        calls[0].tabid === A &&
+                        onStage &&
+                        bubbled &&
+                        // the take-over is asked of wavesrv for the picked agent (the board's reader sync may repeat it
+                        // while the list still names the old chat, so at least once, never for another agent)
+                        calls.length >= 1 &&
+                        calls.every((c) => c.project === PROJECT && c.boardid === B_OLD && c.tabid === A) &&
                         st.surface === "agent" &&
                         st.split?.boardId === B_OLD &&
+                        st.stage === KEY &&
+                        (st.bubbles[KEY] ?? []).join() === A &&
                         tied,
-                    { items, calls, st, tied, beside }
+                    { items, calls, st, tied, bubbled }
                 );
             });
 
@@ -845,14 +876,12 @@ export default function (kit) {
                     console.error(`boards-library teardown: ${what} failed: ${e?.message ?? e}`);
                 }
             };
-            await step("close the board split and put the app bar's project back", () =>
+            await step("close the boards and put the app bar's project back", () =>
                 AC.agentPage(
                     h,
                     `const S = await mod("app/view/boards/boardsplitstore.ts");
                     for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b);
                     globalStore.set(agentsModel().projectFilterAtom, ${q(ctx.prevFilter ?? "all")});
-                    const G = await mod("app/view/agents/gridstore.ts");
-                    G.endSplit(agentsModel());
                     return true;`
                 )
             );

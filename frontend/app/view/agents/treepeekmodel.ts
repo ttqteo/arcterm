@@ -6,7 +6,7 @@
 // one without unfolding the tree. Rows and digits follow the tree's own order (activeNavRows), so the card's numbers are
 // the Alt+1..9 the tree shows. No React, no Wave runtime imports.
 
-import { AGENT_DIGITS, isBoardSplitCell, projectLabel, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
+import { AGENT_DIGITS, projectLabel, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
 
 // a pause on the strip before the card opens, so a pointer crossing from the rail to the terminal never opens it
@@ -27,9 +27,6 @@ export interface PeekRow {
     // the split it is a cell of (the split's project), with whether that split is the one on screen: the card frames a
     // split's rows together and the strip joins its dots, as the tree draws a split as one row
     split?: { key: string; shown: boolean };
-    // a board's cell of a split: no agent, so no digit; a click picks the split's first agent (`pick`), which brings the
-    // split up, as the tree's board cell does for a split off screen
-    board?: { pick: string };
 }
 
 export interface PeekGroup {
@@ -121,22 +118,10 @@ export function peekGroups(
             treeNavIds([r]).forEach((id) => (helper ? skipRow(id) : tabRow(id)));
             continue;
         }
-        // a split's cells in its grid's order, a board's among them; the board takes no place in the digit count
+        // a split's cells in its grid's order
         const split = { key: r.project, shown: r.shown };
-        const pick = r.cells.find((c) => !isBoardSplitCell(c))?.id;
         for (const c of r.cells) {
-            if (!isBoardSplitCell(c)) {
-                tabRow(c.id, split);
-            } else if (current != null && pick != null) {
-                current.rows.push({
-                    id: c.id,
-                    name: c.board.name,
-                    dot: "idle",
-                    terminal: false,
-                    split,
-                    board: { pick },
-                });
-            }
+            tabRow(c.id, split);
         }
     }
     // a split left with one row (its other cells unknown to the roster) is no split to frame
@@ -146,9 +131,6 @@ export function peekGroups(
         g.rows = g.rows.flatMap((row) => {
             if (row.split == null || (count.get(row.split.key) ?? 0) > 1) {
                 return [row];
-            }
-            if (row.board != null) {
-                return [];
             }
             const { split: _split, ...alone } = row;
             return [alone];
@@ -161,7 +143,6 @@ export interface PeekStripDot {
     id: string;
     dot: PeekDot;
     gapBefore: boolean;
-    board: boolean; // a board's cell: a small square, not a status dot
 }
 
 // the strip's dots, grouped: one dot alone, or a split's dots together, which the strip draws joined
@@ -179,7 +160,7 @@ export function peekStripItems(groups: readonly PeekGroup[]): PeekStripItem[] {
     groups.forEach((g) =>
         g.rows.forEach((r, ri) => {
             // a folded group before this one drew no dots, so the gap is only between dots
-            const dot = { id: r.id, dot: r.dot, gapBefore: out.length > 0 && ri === 0, board: r.board != null };
+            const dot = { id: r.id, dot: r.dot, gapBefore: out.length > 0 && ri === 0 };
             const last = out[out.length - 1];
             if (r.split != null && ri > 0 && last?.split?.key === r.split.key) {
                 last.dots.push(dot);
