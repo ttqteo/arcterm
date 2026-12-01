@@ -68,6 +68,13 @@ cuối Chat khi vòng còn sống:
   đó thì mở trang của pair trong Library.
 - Thẻ trả lời của judge luôn có nền xanh dương nhạt và ⚖ xanh dương. Tin của bạn từ câu vòng bắt đầu xuống tới tin cuối
   của judge cũng có nền xanh dương nhạt thay cho nền xám; tin bạn gửi sau tin cuối đó chuyển màu khi judge trả lời tiếp.
+- **Wake** một judge cũ (cùng agent judge) cho một vòng sau thì vòng đó **nối** vào khối của vòng trước: thanh và nền xanh
+  chạy liền từ câu đầu của vòng trước, qua các lượt ở giữa, xuống vòng mới, cả khối theo màu của vòng mới nhất. Mỗi vòng
+  vẫn có dòng ⚖ của nó. Mở một judge **mới** (agent khác) thì là một khối riêng.
+- Thanh tin ghim ở đầu Chat (tin đang đọc, `↑`, số `26/29`): khi tin đó nằm trong một khối judge, cạnh `↑` có nút
+  **⤒** xanh đưa về câu đầu của khối (câu có dòng ⚖ đầu tiên). Danh sách **Judge & you** (bấm số đếm) xếp mỗi trả lời
+  của judge thụt vào dưới tin của bạn ngay trước nó; tin của bạn có mũi tên gập/mở các trả lời đó (hoặc `→` / `←` trên
+  dòng của nó), một nhóm đang gập ghi số trả lời. Danh sách mở ra với chỉ nhóm chứa tin đang đọc là mở.
 - Một câu đã bắt đầu hai vòng thì có cả hai dòng, vòng cũ ở trên. Chỗ hai thanh chồng lên nhau chỉ vẽ thanh của vòng mới.
 - Chat tìm câu của vòng bằng nội dung tin đầu của pair; tin đó không có trong Chat đã tải (câu của một session trước)
   thì vòng không có dấu, và không có lỗi nào.

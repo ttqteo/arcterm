@@ -89,6 +89,49 @@ export function stepPromptMenu(at: number, key: string, count: number): number |
     return null;
 }
 
+/** The tag of your own entries in a list that names who wrote each (a pair's "Judge & you"). */
+export const YOU_TAG = "You";
+
+/** Pure: where each entry of a tagged list sits: under the nearest entry of yours before it (its index), or at the top
+ *  (-1) for an entry of yours and for one with none of yours before it. A list with no tags, or none of yours, is flat. */
+export function promptParents(count: number, tags: readonly string[] | undefined): number[] {
+    const parents = new Array<number>(count).fill(-1);
+    if (tags == null) {
+        return parents;
+    }
+    let you = -1;
+    for (let i = 0; i < count; i++) {
+        if (tags[i] === YOU_TAG) {
+            you = i;
+        } else {
+            parents[i] = you;
+        }
+    }
+    return parents;
+}
+
+/** Pure: how many entries sit under each entry that has any. */
+export function promptChildCounts(parents: readonly number[]): Map<number, number> {
+    const counts = new Map<number, number>();
+    for (const p of parents) {
+        if (p >= 0) {
+            counts.set(p, (counts.get(p) ?? 0) + 1);
+        }
+    }
+    return counts;
+}
+
+/** Pure: the groups open when the list opens: only the one that holds the entry you are reading, so the list starts
+ *  short and the reading row still shows. */
+export function initialOpenGroups(parents: readonly number[], index: number): Set<number> {
+    const open = new Set<number>();
+    const p = parents[index];
+    if (p != null && p >= 0) {
+        open.add(p);
+    }
+    return open;
+}
+
 // fired (bubbling) on a transcript's root as its pinned prompt starts the scroll back, so a feed that sticks to its tail
 // (sticktobottom.tsx) lets go first: a smooth scroll starts at the bottom, and a re-pin on the next streamed entry would
 // snap it back down, over and over while the agent writes

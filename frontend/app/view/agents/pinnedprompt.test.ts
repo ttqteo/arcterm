@@ -4,12 +4,15 @@
 import { describe, expect, it } from "vitest";
 import {
     atScrollEnd,
+    initialOpenGroups,
     PINNED_END_SLACK,
     pinnedPromptIndex,
     pinnedPromptPush,
     PROMPT_MENU_MAX_W,
+    promptChildCounts,
     promptCounter,
     promptMenuWidth,
+    promptParents,
     stepPromptMenu,
     topTurnPromptIndex,
 } from "./pinnedprompt";
@@ -124,5 +127,30 @@ describe("atScrollEnd", () => {
 
     it("is false once scrolled up past the slack", () => {
         expect(atScrollEnd(600 - PINNED_END_SLACK - 1, 1000, 400)).toBe(false);
+    });
+});
+
+describe("the judge & you list's levels", () => {
+    // a judge reply before any of yours, then two prompts of yours with the judge's replies after each
+    const TAGS = ["Judge", "You", "Judge", "Judge", "You", "You", "Judge"];
+    const parents = promptParents(TAGS.length, TAGS);
+
+    it("puts each judge reply under your prompt before it, and one with none before it at the top", () => {
+        expect(parents).toEqual([-1, -1, 1, 1, -1, -1, 5]);
+        expect([...promptChildCounts(parents)]).toEqual([
+            [1, 2],
+            [5, 1],
+        ]);
+    });
+
+    it("is flat with no tags", () => {
+        expect(promptParents(3, undefined)).toEqual([-1, -1, -1]);
+        expect(promptChildCounts(promptParents(3, undefined)).size).toBe(0);
+    });
+
+    it("opens only the group of the entry you are reading", () => {
+        expect([...initialOpenGroups(parents, 3)]).toEqual([1]);
+        expect([...initialOpenGroups(parents, 4)]).toEqual([]);
+        expect([...initialOpenGroups(parents, 0)]).toEqual([]);
     });
 });
