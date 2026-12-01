@@ -56,8 +56,8 @@ function namedKey(token: string): string | undefined {
     return (isMacOS() ? NAMED_MAC : NAMED_WIN)[token.toLowerCase()];
 }
 
-// One chord token -> display glyph. Modifier tokens branch on platform; a letter is upper-case beside the
-// Mac glyphs, and as typed alone on Windows (formatChord upper-cases it inside a modifier chord).
+// One chord token -> display glyph. Modifier tokens branch on platform; a lone letter is kept as typed on every
+// platform (formatChord upper-cases it inside a modifier chord: ⌘⇧P, Ctrl+P).
 export function modSymbol(token: string): string {
     switch (token) {
         case "Cmd":
@@ -77,9 +77,6 @@ export function modSymbol(token: string): string {
     const named = namedKey(token);
     if (named != null) {
         return named;
-    }
-    if (token.length === 1) {
-        return isMacOS() ? token.toUpperCase() : token;
     }
     return token;
 }

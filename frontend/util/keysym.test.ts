@@ -51,6 +51,9 @@ describe("keysym", () => {
         expect(formatChordString("r")).toBe("r");
         expect(formatChord("g p")).toEqual(["g", "p"]);
         expect(formatChordString("g p")).toBe("g p");
+        setPlatform("darwin");
+        expect(formatChordString("q")).toBe("q");
+        expect(modSymbol("c")).toBe("c");
     });
     it("names several chords together, one part each", () => {
         setPlatform("win32");
