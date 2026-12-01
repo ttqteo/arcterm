@@ -158,7 +158,7 @@ function LandPeek({
                                 {run.runId.slice(0, 8)}
                             </span>
                             <span aria-hidden>→</span>
-                            <span className="truncate font-mono text-secondary">{progress.base}</span>
+                            <span className="truncate text-secondary">{progress.base}</span>
                         </div>
                     </div>
                 </div>

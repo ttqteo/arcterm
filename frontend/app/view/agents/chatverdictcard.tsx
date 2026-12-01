@@ -49,7 +49,7 @@ const locOf = (f: VerdictFinding): string => (f.line !== undefined ? `${f.file}:
 // `file:line` opens the file the way Chat's file pill does (the agent's path link); with no agent around it reads as text
 function Loc({ f }: { f: VerdictFinding }) {
     const opener = usePathOpener();
-    const cls = "min-w-0 truncate text-left font-mono text-[12px] text-accent-soft";
+    const cls = "min-w-0 truncate text-left text-[12px] text-accent-soft";
     if (opener == null) {
         return (
             <span data-chat-vcard-loc className={cls}>

@@ -56,10 +56,10 @@ const CANVAS_PRIMARY_BTN =
 const SELECT =
     "h-8 max-w-[240px] cursor-pointer rounded-[8px] border border-edge-mid bg-surface-raised px-2.5 text-[12.5px] font-semibold text-primary hover:border-edge-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50";
 
-const MONO_META = "font-mono text-[11px] text-muted";
+const META = "text-[11px] tabular-nums text-muted";
 const TEXT_LINK =
     "cursor-pointer border-0 bg-transparent p-0 font-mono text-[12px] text-accent-soft hover:text-accenthover hover:underline";
-const TAG = "justify-self-start rounded-[4px] px-[7px] py-px font-mono text-[10.5px] font-bold";
+const TAG = "justify-self-start rounded-[4px] px-[7px] py-px text-[10.5px] font-bold";
 const TAG_STYLE: Record<FiledRow["tag"] | DoneRow["tag"], string> = {
     covered: "bg-surface-hover text-success",
     suggested: "bg-surface-hover text-accent-soft",
@@ -145,7 +145,7 @@ function StageList({ stages }: { stages: StageRow[] }) {
                         ) : null}
                     </div>
                     <span className={cn("pb-4 text-[13.5px]", STAGE_LABEL[s.phase])}>{s.label}</span>
-                    <span data-workflow-stage-fact className="pt-0.5 font-mono text-[11px] text-ink-mid">
+                    <span data-workflow-stage-fact className="pt-0.5 text-[11px] tabular-nums text-ink-mid">
                         {s.fact}
                     </span>
                 </div>
@@ -191,7 +191,7 @@ function KeptRows({
                             className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-5 border-b border-edge-faint py-[9px]"
                         >
                             <span className="text-[13px] text-secondary">{k.title}</span>
-                            <span className="whitespace-nowrap font-mono text-[11px] text-muted">
+                            <span className="whitespace-nowrap text-[11px] tabular-nums text-muted">
                                 <b className="text-primary">{k.runs}</b> runs · {k.days} days
                                 {k.where ? ` · ${k.where}` : ""}
                             </span>
@@ -200,7 +200,7 @@ function KeptRows({
                 </div>
             ) : null}
             {underFloor > 0 ? (
-                <span className={MONO_META}>
+                <span className={META}>
                     {underFloor} under {RUN_FLOOR} runs set aside
                 </span>
             ) : null}
@@ -260,7 +260,7 @@ function Elapsed({ startedTs }: { startedTs: number }) {
     return <span data-workflow-elapsed>{fmtDuration(now - startedTs)}</span>;
 }
 
-const HEAD_STATUS = "flex items-center gap-[7px] font-mono text-[11px]";
+const HEAD_STATUS = "flex items-center gap-[7px] text-[11px] tabular-nums";
 
 function HeadStatus({ view }: { view: Exclude<WorkflowView, { kind: "idle" }> }) {
     switch (view.kind) {
@@ -304,9 +304,9 @@ function TaggedRows({ rows, attr }: { rows: (FiledRow | DoneRow)[]; attr: string
                     <span className="flex flex-col gap-0.5">
                         <span className="text-[13px] text-secondary">{r.title}</span>
                         {"file" in r ? (
-                            <span className="font-mono text-[11px] text-accent-soft">{r.file}</span>
+                            <span className="text-[11px] text-accent-soft">{r.file}</span>
                         ) : (
-                            <span className={MONO_META}>{r.fact}</span>
+                            <span className={META}>{r.fact}</span>
                         )}
                     </span>
                 </div>
@@ -340,9 +340,9 @@ function Idle({
             >
                 Scan workflow
             </button>
-            <span className={MONO_META}>last {SCAN_WINDOW_DAYS} days · every project</span>
+            <span className={META}>last {SCAN_WINDOW_DAYS} days · every project</span>
             {last != null ? (
-                <span data-workflow-last={last.outcome} className="font-mono text-[11px] text-ink-mid">
+                <span data-workflow-last={last.outcome} className="text-[11px] tabular-nums text-ink-mid">
                     last: {last.date} ·{" "}
                     <span className={last.outcome === "failed" ? "text-error" : "text-warning"}>{last.outcome}</span>
                     {last.error ? <span className="text-error"> · {last.error}</span> : null}
@@ -385,7 +385,7 @@ function Quotes({ model, card }: { model: AgentsViewModel; card: WorkflowCard })
                     data-workflow-more
                     aria-expanded={open}
                     onClick={() => setOpen(!open)}
-                    className="ml-[76px] cursor-pointer self-start border-0 bg-transparent p-0 font-mono text-[11px] text-muted hover:text-secondary"
+                    className="ml-[76px] cursor-pointer self-start border-0 bg-transparent p-0 text-[11px] text-muted hover:text-secondary"
                 >
                     {open ? "fewer" : `+ ${card.more.length} more`}
                 </button>
@@ -397,7 +397,7 @@ function Quotes({ model, card }: { model: AgentsViewModel; card: WorkflowCard })
 function EditBlock({ card }: { card: WorkflowCard }) {
     return (
         <div className="overflow-hidden rounded-[8px] border border-border bg-surface-code">
-            <div className="border-b border-edge-faint px-3 py-1.5 font-mono text-[11px] text-accent-soft">
+            <div className="border-b border-edge-faint px-3 py-1.5 text-[11px] text-accent-soft">
                 {card.where ? `${card.file} · ${card.where}` : card.file}
             </div>
             <div className="py-2 pr-3">
@@ -470,7 +470,7 @@ function Card({ model, card }: { model: AgentsViewModel; card: WorkflowCard }) {
                         ) : null}
                         <h4 className="m-0 text-[15px] font-semibold text-primary">{card.title}</h4>
                     </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1.5 font-mono text-[11px] text-muted">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[11px] tabular-nums text-muted">
                         <span>
                             <b className="text-primary">{card.runs}</b> runs ·{" "}
                             <b className="text-primary">{card.days}</b> days
@@ -508,7 +508,7 @@ function FiledToggle({ label, rows, attr }: { label: string; rows: FiledRow[]; a
                 {...{ [attr]: "" }}
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
-                className="cursor-pointer self-start border-0 bg-transparent p-0 font-mono text-[11px] text-muted hover:text-secondary"
+                className="cursor-pointer self-start border-0 bg-transparent p-0 text-[11px] text-muted hover:text-secondary"
             >
                 {rows.length} {label} {open ? "⌄" : "›"}
             </button>
@@ -535,7 +535,7 @@ function Head({
     return (
         <div data-workflow-head className="flex items-baseline gap-4">
             <h2 className="m-0 text-[14px] font-semibold text-primary">{head.title}</h2>
-            <span className={MONO_META}>{head.span}</span>
+            <span className={META}>{head.span}</span>
             <HeadStatus view={view} />
             <span className="flex-1" />
             <button
@@ -625,7 +625,7 @@ function Nothing({ view }: { view: Extract<WorkflowView, { kind: "nothing" }> })
             <div className="flex items-center gap-2.5">
                 <Check size={18} strokeWidth={2.4} aria-hidden="true" className="text-success" />
                 <span className="text-[15px] font-semibold text-primary">Nothing to suggest</span>
-                {facts.length > 0 ? <span className={MONO_META}>{facts.join(" · ")}</span> : null}
+                {facts.length > 0 ? <span className={META}>{facts.join(" · ")}</span> : null}
             </div>
             {notRaised.length > 0 ? (
                 <div className="flex flex-col gap-3 border-t border-edge-faint pt-3.5">

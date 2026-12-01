@@ -95,7 +95,7 @@ function FocusReadSteps({ readerId, scrollRef }: { readerId: string; scrollRef: 
                     setSize(next);
                     scrollRef.current?.focus({ preventScroll: true });
                 }}
-                className="flex h-[24px] cursor-pointer items-center justify-center border-b border-edge-mid font-mono text-[10.5px] font-semibold text-secondary hover:bg-surface-hover hover:text-primary"
+                className="flex h-[24px] cursor-pointer items-center justify-center border-b border-edge-mid text-[10.5px] font-semibold tabular-nums text-secondary hover:bg-surface-hover hover:text-primary"
             >
                 ×{size}
             </button>

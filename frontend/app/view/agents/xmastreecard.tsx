@@ -99,7 +99,7 @@ export function XmasTreeCard({ view, state, onSpot, className }: XmasTreeCardPro
         >
             <div className="flex items-center justify-between gap-4 border-b border-edge-faint px-5 py-3">
                 <div className="text-[16px] font-semibold text-primary">The lobby tree</div>
-                <div className="font-mono text-[12px] text-muted">Season 1/11 → 1/1</div>
+                <div className="text-[12px] tabular-nums text-muted">Season 1/11 → 1/1</div>
             </div>
 
             <div className="flex gap-7 px-5 py-5">
@@ -186,7 +186,7 @@ export function XmasTreeCard({ view, state, onSpot, className }: XmasTreeCardPro
                     {ring && lifted && (
                         <div
                             data-xmas-put-here
-                            className="pointer-events-none absolute whitespace-nowrap font-mono text-[12px] text-primary"
+                            className="pointer-events-none absolute whitespace-nowrap text-[12px] text-primary"
                             style={{ left: (ring.x + 1.7) * CELL, top: (ring.y - 1) * CELL }}
                         >
                             ▶ put here
@@ -234,7 +234,7 @@ export function XmasTreeCard({ view, state, onSpot, className }: XmasTreeCardPro
                 </div>
             </div>
 
-            <div className="flex flex-wrap gap-[18px] border-t border-edge-faint px-5 py-2.5 font-mono text-[12px] text-muted">
+            <div className="flex flex-wrap gap-[18px] border-t border-edge-faint px-5 py-2.5 text-[12px] tabular-nums text-muted">
                 <span>
                     <b className="text-primary">←↑→↓</b> pick
                 </span>
