@@ -20,9 +20,11 @@ board 7). A file link clicked in that chat makes it worse: `openFileInPanel` (`a
    A second press puts back the layout the first press found (the same `keptAtom` mechanism, per project). The 3 : 7
    layout stays reachable from snap layouts (3 | 7), so dropping Focus board's own press loses nothing.
 3. **The bubble.** A 48 px round button with the agent's provider mark, a state dot (working / idle / asking colours
-   as the sidebar) and the unread count badge (`--color-unread`); an asking agent shows the amber count instead. A
-   click opens the **chat window**; a click on the bubble again folds it.
-4. **The chat window.** About 400 × 620, floating over the board above the bubble, border `edge-strong`, raised
+   as the sidebar) and the unread count badge (`--color-unread`); an asking agent shows an amber `?` badge instead
+   (one bubble is one agent, so there is no count of askers to show). A click opens the **chat window**; a click on
+   the bubble again folds it.
+4. **The chat window.** About 400 × 620, floating over the board left of the bubble column, its bottom level with the
+   bubble's, border `edge-strong`, raised
    surface. Its header: the agent's name, state and project, a **Dock** button (puts back the split: same as the
    header's second press) and a **Fold** button (back to the bubble). Its body is the agent cell as it is today (Chat
    or Terminal, whichever the cell shows).
@@ -53,7 +55,10 @@ animates the cell's size (the terminal refits through `term.tsx`'s ResizeObserve
   (decision 6 opens the rail without leaving the bubble state).
 - One bubble per agent cell in the split (a board split has one agent today, so one bubble); other agents are not
   shown as bubbles.
-- The window does not drag or resize in this version; it sits above the bubble.
+- The window does not drag or resize in this version; it sits left of the bubble.
+- With nothing kept (the board was expanded from its own header, not by the press), Dock and the press's undo only
+  turn the Expand off: the tree and the rail stay as they are.
+- Picking a snap layout (3 | 7 included) while the board is expanded turns the Expand off, so the layout shows.
 - Esc inside the chat box keeps its current meaning; it does not fold the window.
 - The bubble state lives in memory per project, like Focus board's kept layout; an app restart shows the split.
 
