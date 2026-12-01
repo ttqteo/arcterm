@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
     easeMix,
     HOLOGRAM_AMBIENT_FPS,
+    HOLOGRAM_STILL_T,
     hologramFps,
     hologramPace,
     hologramWaitMs,
@@ -26,9 +27,6 @@ import {
 } from "./hologrammodel";
 import type { HologramScene, HudFrame } from "./hologramscene";
 import { closePeek } from "./peekstore";
-
-// Reduced motion holds the forms at this moment rather than at 0, where every ring starts aligned
-const STILL_T = 12;
 
 // Shown (a mount, or back from a hide) the projection switches on: a thin bright line opens out sideways, then up into
 // the form, the glare settling as it does. Hidden it powers down the other way: the form draws into a line that flares,
@@ -151,14 +149,14 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                 const key = `${p.sphere}|${p.quiet}`;
                 if (key !== stillKey) {
                     stillKey = key;
-                    scene.draw(STILL_T, hudFrame(p, true), mix);
+                    scene.draw(HOLOGRAM_STILL_T, hudFrame(p, true), mix);
                 }
                 next(hologramWaitMs("still", 0, 0));
                 return;
             }
             const pace = hologramPace(p, mix, live.current.watched ?? true);
             if (pace === "frozen") {
-                // held where it stands, not snapped to STILL_T: a switch off Jarvis must not make it jump. The clock
+                // held where it stands, not snapped to HOLOGRAM_STILL_T: a switch off Jarvis must not make it jump. The clock
                 // follows, so it moves on from here, not from a 100 ms step, when it draws again.
                 lastDraw = now;
                 const key = `frozen|${p.sphere}|${p.quiet}`;

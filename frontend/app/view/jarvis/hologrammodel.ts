@@ -156,6 +156,9 @@ export function assembleReveal(t: number, part: number): number {
     return p >= 1 ? 1 : 1 - (1 - p) ** 3;
 }
 
+// Reduced motion holds the forms at this moment rather than at 0, where every ring starts aligned
+export const HOLOGRAM_STILL_T = 12;
+
 // Frames a second: a calm HUD (a slow sway and breath) needs few; the sphere's pulses, a HUD at work and a crossfade
 // need more
 export const HOLOGRAM_IDLE_FPS = 15;
