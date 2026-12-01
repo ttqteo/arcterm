@@ -58,15 +58,15 @@ async function newAgentFolder(model: AgentsViewModel, board: BoardSplit): Promis
     return "";
 }
 
-// How long a new agent is given to report in before it is attached anyway, as a bubble to look at (its state says what is
-// wrong). A Claude agent reports within seconds of its terminal mounting; a busy machine can take far longer.
-const REPORT_IN_MS = 60_000;
+// How long a new agent's tab is given to show on the app's roster (model.agentsAtom) before it is left off the board. A
+// launch puts its pending row there before launchAgent returns, so this is only a guard for a roster that lags.
+const IN_ROSTER_MS = 10_000;
 
-// Resolves once `id` has a real roster row (its reporter registered it: the pending launch that stood for it is gone), or
-// after `timeoutMs`. wavesrv's roster, which the board's reader move is checked against, holds only agents that reported.
-function reportedIn(model: AgentsViewModel, id: string, timeoutMs: number): Promise<void> {
+// Resolves once `id` has a row on the app's roster (a booting agent has one from the moment its tab exists), or after
+// `timeoutMs`.
+function onRoster(model: AgentsViewModel, id: string, timeoutMs: number): Promise<void> {
     return new Promise((resolve) => {
-        const has = () => globalStore.get(model.baseRosterAtom).some((a) => a.id === id);
+        const has = () => globalStore.get(model.agentsAtom).some((a) => a.id === id);
         if (has()) {
             resolve();
             return;
@@ -76,7 +76,7 @@ function reportedIn(model: AgentsViewModel, id: string, timeoutMs: number): Prom
             unsub();
             resolve();
         }, timeoutMs);
-        unsub = globalStore.sub(model.baseRosterAtom, () => {
+        unsub = globalStore.sub(model.agentsAtom, () => {
             if (has()) {
                 clearTimeout(timer);
                 unsub();
@@ -88,10 +88,11 @@ function reportedIn(model: AgentsViewModel, id: string, timeoutMs: number): Prom
 
 /** The + at the end of the bubble stack: a Claude agent starts at once in the board's project with the launcher's defaults
  *  (no branch, no task, the flags New agent remembers; Ctrl+N only opens the launcher). The board is held in front for it
- *  at once (launchAgent has moved the focus to its tab), and the agent becomes the board's last bubble when it reports in:
- *  attached earlier, the board's reader move would be refused by wavesrv ("that agent is not running", it has no roster
- *  row yet) and never tried again. Its window opens as it becomes a bubble (the surface, chatbubble.ts windowToOpen). A
- *  failure shows a toast and leaves the board as it was. */
+ *  at once (launchAgent has moved the focus to its tab), and the agent becomes the board's last bubble as soon as its tab
+ *  is on the app's roster, booting: its window opens then (the surface, chatbubble.ts windowToOpen) on the conversation
+ *  starting, so the person can type while Claude loads. The board's reader move waits for its report in on its own
+ *  (boardbubblesstore.ts syncBoardReaders: wavesrv refuses a reader that has not reported). A failure shows a toast and
+ *  leaves the board as it was. */
 export async function newBubbleAgent(model: AgentsViewModel, board: BoardSplit): Promise<void> {
     try {
         const projectPath = await newAgentFolder(model, board);
@@ -117,8 +118,8 @@ export async function newBubbleAgent(model: AgentsViewModel, board: BoardSplit):
         });
         // launchAgent moved the focus to the new tab: the board stays in front for it while it starts
         globalStore.set(boardStageAtom, { board: boardKey(board), holder: id });
-        await reportedIn(model, id, REPORT_IN_MS);
-        // closed before it reported in: nothing to attach
+        await onRoster(model, id, IN_ROSTER_MS);
+        // closed before it showed: nothing to attach
         const roster = globalStore.get(model.agentsAtom);
         if (roster.some((a) => a.id === id)) {
             attachToBoard(board, id, roster);

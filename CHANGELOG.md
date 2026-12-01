@@ -50,9 +50,9 @@ and a picture given to a line that is not big.
 - The hologram on the "Setting up arcterm" screen keeps moving while arcterm loads. It used to freeze and jump, because it was drawn by the same thread that was busy loading your agents.
 - arcterm opens faster when many runs have ended. A day after a run is done or cancelled, the next launch parks the sessions it left open: they stay stored with their conversations, but the Agent tree no longer loads them (on one machine 1,517 of 1,679 sessions were such leftovers, and the window stood still for about 12 seconds of each launch). `wsh agents unpark --run <id>` or `--all` brings them back.
 - Drag an agent from the tree onto a board to make it a bubble of that board: the board shows alone, its agents are round
-  bubbles in its corner (click one to chat in a window over the board), and the + after them starts a new agent there.
-  Dock in a bubble's window shows that agent alone again. A board no longer splits beside an agent, and the Focus board
-  button is gone from the agent header.
+  bubbles in its corner (click one to chat in a window over the board), and the + after them starts a new agent there,
+  its chat window open at once so you can type while it starts. Dock in a bubble's window shows that agent alone again.
+  A board no longer splits beside an agent, and the Focus board button is gone from the agent header.
 - In the Agent tree, the agents that are bubbles of a board sit under that board's row, one level in, with their judge
   and check rows. A bubble that is asleep stays there instead of going into the folder's asleep group. Clicking such an
   agent shows it full size when its board is not on screen; with the board on screen it opens as the board's bubble.

@@ -1467,7 +1467,7 @@ export default function (kit) {
                     globalStore.set(model.pendingLaunchesAtom, globalStore.get(model.pendingLaunchesAtom).filter((p) => p.tabId !== ${JSON.stringify(ctx.fresh.tabId)}));
                     return true;`
                 );
-            await run("7k. the + on the board starts a new agent that becomes its bubble with its window open", async (name) => {
+            await run("7k. the + on the board starts a new agent that is its bubble with its window open at once, while it boots", async (name) => {
                 await stubLaunch();
                 try {
                     const FRESH = ctx.fresh.tabId;
@@ -1476,13 +1476,17 @@ export default function (kit) {
                     const takeOvers = (await boardCalls(h, "BoardTakeOverCommand")).length;
                     const pressed = await click(NEW_BUBBLE);
                     const created = await until(async () => ((await launchCalls())?.creates.length ?? 0) === 1);
-                    await polishNap(300);
-                    // the new tab is still pending (no roster row, so no bubble yet): the board stays in front for it
-                    const pending = await state();
-                    // it reports in: its row is on the roster, as wavesrv's is once its reporter registers
-                    await AC.setRoster(h, rosterRows(ctx, "idle", true));
+                    // still booting (only its pending row, nothing reported to wavesrv): it is the board's bubble at once,
+                    // its window open on the starting conversation, and the board still reads the chat it had
                     const arrived = await until(async () => (await state()).bubbles.includes(FRESH));
                     await until(async () => (await layout(FRESH)).look === "window");
+                    await polishNap(300);
+                    const pending = await state();
+                    const pendingWin = await layout(FRESH);
+                    const pendingTakes = (await boardCalls(h, "BoardTakeOverCommand")).length;
+                    // it reports in: its row is on the roster, as wavesrv's is once its reporter registers
+                    await AC.setRoster(h, rosterRows(ctx, "idle", true));
+                    await until(async () => (await boardCalls(h, "BoardTakeOverCommand")).length > takeOvers);
                     await polishNap(300);
                     const after = await state();
                     const win = await layout(FRESH);
@@ -1499,10 +1503,13 @@ export default function (kit) {
                             created &&
                             // a Claude agent in the board's project, started through the launcher's path (a tab named for the project)
                             launched?.creates[0]?.tabName === PROJECT &&
+                            arrived &&
                             pending.stage === STAGE_KEY &&
                             pending.count === "1" &&
-                            pending.bubbles.length === 0 &&
-                            arrived &&
+                            JSON.stringify(pending.bubbles) === JSON.stringify([FRESH]) &&
+                            pendingWin.look === "window" &&
+                            pendingWin.bubblePressed === "true" &&
+                            pendingTakes === takeOvers &&
                             // its bubble, the board's only one, with its window open over the board; the board is still alone
                             JSON.stringify(after.bubbles) === JSON.stringify([FRESH]) &&
                             after.stage === STAGE_KEY &&
@@ -1517,7 +1524,7 @@ export default function (kit) {
                             // the board reads the new chat
                             takeCalls.length === takeOvers + 1 &&
                             takeCalls.at(-1)?.tabid === FRESH,
-                        { before, pending, after, win, stored, launched, takeCalls: takeCalls.slice(takeOvers), toasts: await toasts() }
+                        { before, pending, pendingWin, pendingTakes, after, win, stored, launched, takeCalls: takeCalls.slice(takeOvers), toasts: await toasts() }
                     );
                 } finally {
                     await AC.setRoster(h, rosterRows(ctx));
