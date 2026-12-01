@@ -4,7 +4,8 @@
 import { atom, type PrimitiveAtom } from "jotai";
 import { globalStore } from "./jotaiStore";
 
-export type ContextMenuState = { items: ContextMenuItem[]; x: number; y: number };
+// `compact`: shorter rows and a narrower floor width, for a menu opened over text the person is reading (Chat's selection)
+export type ContextMenuState = { items: ContextMenuItem[]; x: number; y: number; compact?: boolean };
 
 // null when no menu is open; <ContextMenuHost> renders <ContextMenu> when non-null.
 export const contextMenuAtom = atom<ContextMenuState | null>(null) as PrimitiveAtom<ContextMenuState | null>;
@@ -53,6 +54,19 @@ export function focusedItem(root: ContextMenuItem[], path: MenuPath): ContextMen
         return undefined;
     }
     return siblingsAt(root, path)[path[path.length - 1]];
+}
+
+// The top-level item a key press runs while the menu is open: one whose accel is that one plain key (`q`, either case), so a
+// key the row shows on its right works in the menu as it does outside it. A chord with a modifier (`Cmd:t`) is a global
+// binding the row only names, and is left to it.
+export function accelKeyItem(items: ContextMenuItem[], key: string): ContextMenuItem | undefined {
+    if (key.length !== 1) {
+        return undefined;
+    }
+    const k = key.toLowerCase();
+    return visibleItems(items).find(
+        (it) => isActionable(it) && it.submenu == null && it.accel != null && it.accel.toLowerCase() === k
+    );
 }
 
 export function firstActionable(items: ContextMenuItem[]): number {

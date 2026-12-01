@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+    accelKeyItem,
     closeContextMenu,
     closeSubmenu,
     firstActionable,
@@ -28,13 +29,18 @@ import { PopoverReveal } from "./popoverreveal";
 // (MenuHost), and each level frosts what is behind it.
 // The width is capped: a row's label is one line, cut with an ellipsis, so a long one (a run's goal) no longer stretches
 // the panel across the window and pushes its sublabel off the edge.
-const PANEL =
-    "min-w-[200px] max-w-[min(520px,calc(100vw-16px))] rounded-[8px] border border-edge-strong frost p-1 shadow-popover-md";
+const PANEL = "max-w-[min(520px,calc(100vw-16px))] rounded-[8px] border border-edge-strong frost p-1 shadow-popover-md";
+// the floor width: a compact menu (ContextMenuState.compact) is as narrow as its rows need, down to 160px
+const PANEL_MIN = "min-w-[200px]";
+const PANEL_MIN_COMPACT = "min-w-[160px]";
 
 // the menu's floating element (data-context-menu): where a submenu is drawn, as the root panel's sibling
 const MenuHost = createContext<HTMLElement | null>(null);
-const ITEM =
-    "relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[12.5px] text-secondary";
+// the menu is compact (ContextMenuState.compact): its rows, submenus' too, stand shorter
+const Compact = createContext(false);
+const ITEM = "relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[12.5px] text-secondary";
+const ITEM_HEIGHT = "py-1.5";
+const ITEM_HEIGHT_COMPACT = "py-1";
 const ITEM_ACTIVE = "bg-accent/12 text-primary";
 const ITEM_DANGER = "text-error";
 const ITEM_DANGER_ACTIVE = "bg-error/10 text-error";
@@ -157,6 +163,7 @@ function MenuRow({
     const [flipLeft, setFlipLeft] = useState(false);
     const hasSub = item.submenu != null;
     const host = useContext(MenuHost);
+    const compact = useContext(Compact);
     // where the open submenu stands in the host: `top` 5px above the row (the panel's border and padding, so its first row
     // lines up with this one) and `edge` 4px off the row's near side, measured when it opens
     const [at, setAt] = useState<{ top: number; edge: number } | null>(null);
@@ -205,7 +212,13 @@ function MenuRow({
             data-menu-item={item.label}
             aria-disabled={disabled || undefined}
             title={item.title}
-            className={cn(ITEM, danger && !highlighted && ITEM_DANGER, highlighted && activeCls, disabled && ITEM_DISABLED)}
+            className={cn(
+                ITEM,
+                compact ? ITEM_HEIGHT_COMPACT : ITEM_HEIGHT,
+                danger && !highlighted && ITEM_DANGER,
+                highlighted && activeCls,
+                disabled && ITEM_DISABLED
+            )}
             onMouseEnter={onEnter}
             onClick={() => (hasSub ? undefined : runClick(item))}
         >
@@ -223,7 +236,7 @@ function MenuRow({
                       <div
                           data-context-submenu=""
                           style={{ top: at.top, ...(flipLeft ? { right: at.edge } : { left: at.edge }) }}
-                          className={cn(PANEL, "absolute z-[1000]")}
+                          className={cn(PANEL, compact ? PANEL_MIN_COMPACT : PANEL_MIN, "absolute z-[1000]")}
                       >
                           <MenuLevel items={item.submenu!} basePath={rowPath} active={active} setActive={setActive} />
                       </div>,
@@ -242,7 +255,7 @@ function revealOrigin(placement: string): string {
 }
 
 export function ContextMenu({ state }: { state: ContextMenuState }) {
-    const { items, x, y } = state;
+    const { items, x, y, compact = false } = state;
     const [active, setActive] = useState<MenuPath>(() => initialPath(items));
     const { refs, floatingStyles, context, placement } = useFloating({
         open: true,
@@ -342,6 +355,14 @@ export function ContextMenu({ state }: { state: ContextMenuState }) {
                 e.preventDefault();
                 closeContextMenu();
                 break;
+            default: {
+                // a row's one-key accel (Chat's Reply `q`) runs it from the open menu
+                const hit = e.ctrlKey || e.metaKey || e.altKey ? undefined : accelKeyItem(items, e.key);
+                if (hit != null) {
+                    e.preventDefault();
+                    runClick(hit);
+                }
+            }
         }
     };
 
@@ -358,11 +379,17 @@ export function ContextMenu({ state }: { state: ContextMenuState }) {
                 {...getFloatingProps({ onKeyDown })}
             >
                 <MenuHost.Provider value={host}>
-                    {/* the reveal sits inside: floating-ui positions the outer element with a transform of its own. It is the
-                        root panel, so it carries the frost itself: its own fade is not an ancestor of the blur. */}
-                    <PopoverReveal open origin={revealOrigin(placement)} className={PANEL}>
-                        <MenuLevel items={items} basePath={[]} active={active} setActive={setActive} />
-                    </PopoverReveal>
+                    <Compact.Provider value={compact}>
+                        {/* the reveal sits inside: floating-ui positions the outer element with a transform of its own. It is the
+                            root panel, so it carries the frost itself: its own fade is not an ancestor of the blur. */}
+                        <PopoverReveal
+                            open
+                            origin={revealOrigin(placement)}
+                            className={cn(PANEL, compact ? PANEL_MIN_COMPACT : PANEL_MIN)}
+                        >
+                            <MenuLevel items={items} basePath={[]} active={active} setActive={setActive} />
+                        </PopoverReveal>
+                    </Compact.Provider>
                 </MenuHost.Provider>
             </div>
         </FloatingPortal>

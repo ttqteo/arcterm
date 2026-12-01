@@ -150,6 +150,15 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   second, you should see that board small above the chip with its name and "Click to open large", fading in; moving
   away removes it at once, and a click still opens the board large over Chat. Tab onto a chip shows it too, Esc hides
   it. The `rail-brainstorm-tab` scenario's peek step checks the end states, not the fade.
+- [ ] (arcterm) **A Reply's quote is one pill in Chat's box** (`chateditorquotepill.tsx`, `quotespans.ts`): select a long
+  passage in Chat, press `q`, type a question, Reply to a second passage, type again. Each quote shows as one line (quote
+  mark, first words, "N lines") above its question; hover shows the passage; ← or a double-click opens it into `>` lines;
+  Backspace beside it selects it, the next one deletes it; typing right before a quote at the box's start puts the text
+  on its own line. The sent bubble still shows blockquotes. Branch `feat/quote-pill`.
+- [ ] (arcterm) **The selection's right-click menu is compact, `q`/`c` work in it** (`chatquotemenu.tsx`,
+  `contextmenu.tsx` `compact`, `accelKeyItem`): right-click selected text in Chat. Rows are shorter, Reply and Copy show
+  `q` and `c`, no grey sublabels but Save for later's initiative; pressing `q` with the menu open quotes and closes it.
+  Branch `feat/quote-pill`.
 
 - [ ] (arcterm) **A folder's "N asleep" group folds with a project folder's motion** (`agenttree.tsx` AsleepGroupRow,
   `foldmotion.ts` rowFolds / foldedKeys). Written in an Arc run, which runs no CDP: the `asleep-group` scenario checks

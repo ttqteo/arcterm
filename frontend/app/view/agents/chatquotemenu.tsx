@@ -457,13 +457,14 @@ export function QuoteMenu({
                 items: [
                     {
                         label: "Reply",
-                        sublabel: "quote it in the box",
+                        accel: "q",
                         icon: <Reply size={15} />,
                         click: () => reply(target, p),
                         attrs: { "data-chat-quote": "" },
                     },
                     {
                         label: "Copy",
+                        accel: "c",
                         icon: <Copy size={15} />,
                         click: () => void navigator.clipboard.writeText(p.text),
                     },
@@ -473,7 +474,6 @@ export function QuoteMenu({
                               { type: "separator" as const },
                               {
                                   label: "Save as idea",
-                                  sublabel: "to Jarvis's Ideas",
                                   icon: <Lightbulb size={15} />,
                                   click: () => void saveIdea(p.text, save),
                                   attrs: { "data-chat-save-idea": "" },
@@ -500,6 +500,7 @@ export function QuoteMenu({
                 ],
                 x: e.clientX,
                 y: e.clientY,
+                compact: true,
             });
         };
         document.addEventListener("mousedown", onDown, true);
@@ -554,7 +555,9 @@ export function QuoteMenu({
                 e.metaKey ||
                 e.altKey ||
                 e.repeat ||
-                editable(e.target as Node | null)
+                editable(e.target as Node | null) ||
+                // the right-click menu is open: its rows take q and c (their accel), and close it
+                globalStore.get(contextMenuAtom) != null
             ) {
                 return;
             }
