@@ -14,7 +14,7 @@
 
 import { placesOf, splitGrids, type CellPlacement, type GridState, type ProjectGrids } from "./agentgrid";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
-import { UNGROUPED_PROJECT, type AgentTreeRow } from "./agenttreemodel";
+import { rowDepth, UNGROUPED_PROJECT, type AgentTreeRow } from "./agenttreemodel";
 import { avatarTone, isLit, seatInitials, type AvatarTone } from "./councildiscussionmodel";
 import {
     canRemoveCouncil,
@@ -373,6 +373,9 @@ export type ProjectTreeRow =
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A split that holds
     // its cell folds it in like a tab (rowTabId gives its cell id); it is no focus target (treeNavIds skips it).
     | ({ kind: "board"; project: string } & TreeBoard)
+    // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, and `open` while
+    // they show under it. No focus target.
+    | { kind: "asleep"; project: string; count: number; open: boolean }
     | AgentBodyRow;
 
 // A board the tree lists: an open one (a cell, shown or not), or a live chat's latest. `chatId` is the chat it reads
@@ -490,6 +493,57 @@ function foldSplit(
     return kept.filter((r, i) => r.kind !== "divider" || (i > 0 && i < kept.length - 1));
 }
 
+/** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
+ *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
+ *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, or that is waking
+ *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. */
+export function sleeperIds(body: readonly ProjectTreeRow[], waking: Pick<ReadonlySet<string>, "has">): Set<string> {
+    const ids = new Set<string>();
+    body.forEach((r, i) => {
+        if (r.kind !== "parent" || rowDepth(r) > 0 || r.pair != null || r.checks != null) {
+            return;
+        }
+        const s = r.agent.sleeping;
+        if (s == null || s.asking === true || s.wakeFailed || waking.has(r.agent.id)) {
+            return;
+        }
+        // a waiter or a run its session started follows its row one level in (its check rows come with `checks`)
+        const next = body[i + 1];
+        if (next?.kind === "parent" && rowDepth(next) > 0) {
+            return;
+        }
+        ids.add(r.agent.id);
+    });
+    return ids;
+}
+
+/** Pure: a folder's body (after foldSplit, so a sleeper in a split stays in its split row) with its sleepers (`ids`,
+ *  sleeperIds) gathered into one asleep row at its foot: after the councils, ahead of the divider that leads its services
+ *  and terminals. Open, the sleepers follow the row one level in (`asleep`); folded, only the one open on the surface
+ *  (`focusId`) shows, just above the row. No sleeper, no row. The count is every sleeper gathered. */
+export function gatherSleepers(
+    body: ProjectTreeRow[],
+    ids: ReadonlySet<string>,
+    project: string,
+    open: boolean,
+    focusId?: string | null
+): ProjectTreeRow[] {
+    const sleepers = body.flatMap((r) => (r.kind === "parent" && ids.has(r.agent.id) ? [r] : []));
+    if (sleepers.length === 0) {
+        return body;
+    }
+    const rest = body.filter((r) => !(r.kind === "parent" && ids.has(r.agent.id)));
+    const outside = open ? undefined : sleepers.find((r) => r.agent.id === focusId);
+    const group: ProjectTreeRow[] = [
+        ...(outside != null ? [outside] : []),
+        { kind: "asleep", project, count: sleepers.length, open },
+        ...(open ? sleepers.map((r): ProjectTreeRow => ({ ...r, asleep: true })) : []),
+    ];
+    const at = rest.findIndex((r) => r.kind === "divider");
+    rest.splice(at < 0 ? rest.length : at, 0, ...group);
+    return rest;
+}
+
 /** Pure: the boards the tree lists, in `list`'s order (most recently active first): every open board (`open`, its
  *  `<project>/<boardId>` keys), and each live chat's latest board, so a board just drawn shows without opening it. The
  *  rest are Library's. `chat` names the chat it reads, from the roster or the board's own title. `hidden` holds the
@@ -584,8 +638,14 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  folder of its own, `empty`, after the others and ahead of Home; one that holds rows stays where it is. Both say
  *  `pinned`. Home is never pinned.
  *
+ *  Each folder gathers its sleepers into one asleep row at its foot (sleeperIds, gatherSleepers), ahead of the divider,
+ *  after its split is folded in. `asleepOpen` names the folders whose group is open (a group starts folded); `focusId`
+ *  is the agent open on the surface, shown above its folded group; `waking` the agents a wake is relaunching. The
+ *  folder's group row still counts the gathered sleepers.
+ *
  *  Filtered to a project (the app bar's switcher), no folder and no fold: that project's agent rows, its queued plans, a
- *  divider and its terminals together with those that name no project, as the Terminals section filtered before. */
+ *  divider and its terminals together with those that name no project, as the Terminals section filtered before. Its
+ *  sleepers are gathered the same way, the group's fold kept under the project's name. */
 export function projectTree(input: {
     tree: AgentTreeRow[];
     terminals: AgentVM[];
@@ -607,6 +667,9 @@ export function projectTree(input: {
     roster?: readonly AgentVM[];
     councils?: ReadonlyMap<string, CouncilRowVM[]>; // by project name
     pinned?: readonly string[];
+    asleepOpen?: readonly string[]; // the folders whose asleep group is open (openAsleepAtom)
+    focusId?: string | null; // the agent open on the surface
+    waking?: Pick<ReadonlySet<string>, "has">; // the agents a wake is relaunching (wakingAtom)
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -686,9 +749,13 @@ export function projectTree(input: {
         (input.boards ?? [])
             .filter((b) => treeFolder(b.boardProject, roots) === project)
             .map((b) => ({ kind: "board", project, ...b }));
+    const asleepOpen = new Set(input.asleepOpen ?? []);
+    const waking = input.waking ?? new Set<string>();
+    // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
     const fold = (project: string, body: ProjectTreeRow[]) => {
         const split = splits.get(project);
-        return split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
+        const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
+        return gatherSleepers(folded, sleeperIds(body, waking), project, asleepOpen.has(project), input.focusId);
     };
 
     if (filter !== ALL_PROJECTS) {

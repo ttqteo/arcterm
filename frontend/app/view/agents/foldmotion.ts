@@ -37,6 +37,29 @@ export function rowProjects(rows: readonly { kind: string; project?: string }[])
     });
 }
 
+/** Pure: the fold key of a folder's asleep group (projectTree's `asleep` row), apart from every project name. */
+export function asleepFoldKey(project: string): string {
+    return `asleep:\u0000${project}`;
+}
+
+type FoldRow = { kind: string; project?: string; asleep?: true };
+
+/** Pure: the fold each row moves with: a sleeper inside an open asleep group (`asleep`) its group's (asleepFoldKey),
+ *  every other row its project folder's (rowProjects). */
+export function rowFolds(rows: readonly FoldRow[]): (string | undefined)[] {
+    const projects = rowProjects(rows);
+    return rows.map((r, i) => (r.asleep && r.project != null ? asleepFoldKey(r.project) : projects[i]));
+}
+
+/** Pure: the folds folded now: the project folders `collapsed`, and the asleep group of each folder that is folded
+ *  (its group row reads closed) or whose group row reads folded, so a group's sleepers fade with their folder too. */
+export function foldedKeys(rows: readonly (FoldRow & { open?: boolean })[], collapsed: readonly string[]): string[] {
+    const groups = rows.flatMap((r) =>
+        (r.kind === "group" || r.kind === "asleep") && !r.open && r.project != null ? [asleepFoldKey(r.project)] : []
+    );
+    return [...collapsed, ...new Set(groups)];
+}
+
 /** Pure: the folders folded in `prev` that `next` has open. */
 export function newlyOpened(prev: readonly string[], next: readonly string[]): string[] {
     return prev.filter((p) => !next.includes(p));
