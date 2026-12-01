@@ -81,6 +81,25 @@ func (ws *WshServer) GetChannelRunsCommand(ctx context.Context, data wshrpc.Comm
 	return &wshrpc.CommandGetChannelRunsRtnData{Runs: listedRuns(runs, data.OriginOnly, data.GoalMax)}, nil
 }
 
+// GetRunCommand reads one run and its channel. A brainstorm session's run is not found, as no run list holds it.
+func (ws *WshServer) GetRunCommand(ctx context.Context, data wshrpc.CommandGetRunData) (*wshrpc.CommandGetRunRtnData, error) {
+	run, err := wstore.FindRun(ctx, strings.TrimSpace(data.RunId))
+	if err != nil {
+		return nil, fmt.Errorf("reading run: %w", err)
+	}
+	if run == nil || jarvis.IsBrainstormSession(run) {
+		return &wshrpc.CommandGetRunRtnData{}, nil
+	}
+	ch, err := wstore.DBGet[*waveobj.Channel](ctx, run.ChannelOID)
+	if err != nil {
+		return nil, fmt.Errorf("reading run %s's channel: %w", run.ID, err)
+	}
+	if ch == nil {
+		return &wshrpc.CommandGetRunRtnData{}, nil
+	}
+	return &wshrpc.CommandGetRunRtnData{Run: run, Channel: ch}, nil
+}
+
 // listedRuns is runs as a list asks for them: only the ones a session started when originOnly, each goal cut to goalMax
 // runes when goalMax > 0. A cut run is a copy, so the store's own is never changed.
 func listedRuns(runs []*waveobj.Run, originOnly bool, goalMax int) []*waveobj.Run {

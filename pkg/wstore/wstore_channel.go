@@ -288,6 +288,35 @@ func GetRun(ctx context.Context, channelId, runId string) (*waveobj.Run, error) 
 	return run, nil
 }
 
+// runIdPrefixMin is the shortest id start FindRun matches: the 8 characters `wsh runs` prints a run by
+const runIdPrefixMin = 8
+
+// FindRun reads one run by its id, or by the start of it (at least runIdPrefixMin characters) when no run has that
+// exact id, whatever channel holds it. Nil with no error when none matches; an error when a start matches several.
+// Pure read (read pool).
+func FindRun(ctx context.Context, id string) (*waveobj.Run, error) {
+	run, err := DBGet[*waveobj.Run](ctx, id)
+	if err != nil || run != nil || len(id) < runIdPrefixMin {
+		return run, err
+	}
+	// oids are lowercase hex and dashes, so LIKE's own characters never appear in one
+	if strings.ContainsAny(id, `%_\`) {
+		return nil, nil
+	}
+	oids, err := WithReadTxRtn(ctx, func(tx *TxWrap) ([]string, error) {
+		var rows []string
+		tx.Select(&rows, `SELECT oid FROM db_run WHERE oid LIKE ? LIMIT 2`, strings.ToLower(id)+"%")
+		return rows, nil
+	})
+	if err != nil || len(oids) == 0 {
+		return nil, err
+	}
+	if len(oids) > 1 {
+		return nil, fmt.Errorf("run id %s matches more than one run: give more of it", id)
+	}
+	return DBGet[*waveobj.Run](ctx, oids[0])
+}
+
 // GetChannelRuns returns the db_run rows for a channel (indexed on channeloid), in createdts order.
 // Pure read (read pool).
 func GetChannelRuns(ctx context.Context, channelId string) ([]*waveobj.Run, error) {

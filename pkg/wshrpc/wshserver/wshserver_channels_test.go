@@ -267,3 +267,31 @@ func TestListedRunsOriginOnlyAndGoalMax(t *testing.T) {
 		t.Fatalf("a goal shorter than the cut is the same run: %+v", got)
 	}
 }
+
+// GetRunCommand reads one run with its channel; a brainstorm session's run, which no run list shows, is not found.
+func TestGetRunCommand(t *testing.T) {
+	ctx := context.Background()
+	ws := &WshServer{}
+	ch, err := wstore.CreateChannel(ctx, "getrun", "/p")
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	for _, run := range []waveobj.Run{
+		{ID: "9e7a11aa-0001", Goal: "build it", Status: "planning"},
+		{ID: "9e7a11aa-0002", Goal: "check", Status: "planning", StageRole: jarvis.UsageRole_BuilderCheck},
+	} {
+		if err := wstore.AppendRun(ctx, ch.OID, run); err != nil {
+			t.Fatalf("append %s: %v", run.ID, err)
+		}
+	}
+	rtn, err := ws.GetRunCommand(ctx, wshrpc.CommandGetRunData{RunId: " 9e7a11aa-0001 "})
+	if err != nil || rtn.Run == nil || rtn.Run.Goal != "build it" || rtn.Channel == nil || rtn.Channel.OID != ch.OID {
+		t.Fatalf("GetRun = %+v err=%v, want the run with its channel", rtn, err)
+	}
+	for _, id := range []string{"9e7a11aa-0002", "nope-nope-nope"} {
+		rtn, err := ws.GetRunCommand(ctx, wshrpc.CommandGetRunData{RunId: id})
+		if err != nil || rtn.Run != nil || rtn.Channel != nil {
+			t.Errorf("GetRun(%s) = %+v err=%v, want nothing found", id, rtn, err)
+		}
+	}
+}
