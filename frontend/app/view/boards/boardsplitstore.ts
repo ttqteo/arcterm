@@ -113,6 +113,15 @@ export function dockBubble(model: BoardOpenModel, agentId: string): void {
     model.openTerminal(agentId);
 }
 
+// Remove from board (a bubble's row menu in the tree): the agent is no bubble of its board any more, and the focus stays
+// where it is. A stage the agent held clears, so with the focus on it, it shows alone, not over a board it has left.
+export function removeFromBoard(model: GridModel, agentId: string): void {
+    detachFromBoard(agentId, globalStore.get(model.agentsAtom));
+    if (globalStore.get(boardStageAtom)?.holder === agentId) {
+        globalStore.set(boardStageAtom, null);
+    }
+}
+
 // Close (the board header's ×): the board leaves the open list and the stage clears, so the agent in focus shows alone.
 // The bubbles stay the board's and show again when it opens. `_model` keeps the signature its callers have.
 export function closeBoard(_model: GridModel, ref: BoardSplit): void {

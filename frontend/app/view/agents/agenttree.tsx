@@ -67,15 +67,24 @@ import {
     Sun,
     Terminal,
     Trash2,
+    Unlink,
     Users,
     Workflow,
     X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { boardOfBubble } from "../boards/boardbubbles";
 import { boardBubblesAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
-import { boardOpenAtom, closeBoard, hiddenBoardsAtom, openBoard, removeBoardFromList } from "../boards/boardsplitstore";
+import {
+    boardOpenAtom,
+    closeBoard,
+    hiddenBoardsAtom,
+    openBoard,
+    removeBoardFromList,
+    removeFromBoard,
+} from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import {
@@ -505,6 +514,14 @@ function sleepMenuItems(agent: AgentVM): ContextMenuItem[] {
     return [{ label: "Sleep", icon: <Moon size={15} />, click: () => fireAndForget(() => sleepWithConfirm(agent)) }];
 }
 
+// A board's bubble: Remove from board, which leaves it in the tree as a plain agent of its folder (removeFromBoard).
+function boardMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
+    if (boardOfBubble(globalStore.get(boardBubblesAtom), agent.id) == null) {
+        return [];
+    }
+    return [{ label: "Remove from board", icon: <Unlink size={15} />, click: () => removeFromBoard(model, agent.id) }];
+}
+
 // An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share. A lead's row is also its
 // run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Close agent. The lead's terminal is
 // the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers for
@@ -532,6 +549,7 @@ function agentRowMenuItems(
         ...(lead == null ? [pinMenuItem(agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
         ...sleepMenuItems(agent),
+        ...boardMenuItems(model, agent),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
         { type: "separator" },
         ...(runMenu?.danger ?? []),
