@@ -10,8 +10,6 @@ import {
     mentionDropText,
     mentionTarget,
     resolveDrop,
-    tiedBoardZone,
-    tiesBoard,
     zoneBox,
     zoneFromPoint,
     zoneLabel,
@@ -105,6 +103,28 @@ describe("allowedZones", () => {
         expect(allowedZones(g(["a", "b", "c"]), "a", "x")).toEqual(["center"]);
         expect(allowedZones(g(["a", "b", "c", "d"]), "a", "x")).toEqual(["center"]);
     });
+    it("offers an agent that can be a bubble the one zone of a board cell, whatever the grid around it", () => {
+        expect(allowedZones(g(["board:p/x"]), "board:p/x", "a", { bubble: true })).toEqual(["center"]);
+        // the cells around the board (a stage grid holds the board alone; a grid saved with a split holds more) change nothing
+        expect(allowedZones(g(["board:p/x", "a"]), "board:p/x", "a", { bubble: true })).toEqual(["center"]);
+        expect(allowedZones(g(["board:p/x", "b", "c", "d"]), "board:p/x", "x", { bubble: true })).toEqual(["center"]);
+    });
+    it("offers an agent that cannot be a bubble (a terminal, another project's agent) no zone on a board cell", () => {
+        expect(allowedZones(g(["board:p/x"]), "board:p/x", "t1", { bubble: false })).toEqual([]);
+        expect(allowedZones(g(["board:p/x"]), "board:p/x", "t1", {})).toEqual([]);
+        expect(allowedZones(g(["board:p/x"]), "board:p/x", "t1")).toEqual([]);
+    });
+    it("offers a dragged board no zone: not over an agent cell, not over a board cell", () => {
+        expect(allowedZones(g(["a"]), "a", "board:p/x")).toEqual([]);
+        expect(allowedZones(g(["a", "b"]), "b", "board:p/x", { bubble: true })).toEqual([]);
+        expect(allowedZones(g(["board:p/y"]), "board:p/y", "board:p/x")).toEqual([]);
+        expect(allowedZones(g(["board:p/y"]), "board:p/y", "board:p/x", { bubble: true })).toEqual([]);
+    });
+    it("leaves the zones of an agent dropped on an agent as they were, bubble or not", () => {
+        const every = ["center", "left", "right", "top", "bottom"];
+        expect(allowedZones(g(["a"]), "a", "x", { bubble: true })).toEqual(every);
+        expect(allowedZones(g(["a", "b"]), "b", "x", { bubble: false })).toEqual(["center", "top", "bottom"]);
+    });
 });
 
 describe("resolveDrop", () => {
@@ -159,24 +179,9 @@ describe("zoneLabel", () => {
         expect(zoneLabel("right", false)).toBe("Place right");
         expect(zoneLabel("bottom", true)).toBe("Place below");
     });
-    it("says a board dropped on a chat's centre reads that chat; an edge still places it", () => {
-        expect(zoneLabel("center", true, true)).toBe("Read this chat");
-        expect(zoneLabel("right", true, true)).toBe("Place right");
-    });
-});
-
-describe("a board dropped on a chat", () => {
-    it("ties to a Claude agent's chat only", () => {
-        expect(tiesBoard("board:p/x", { agent: "claude", kind: "agent" })).toBe(true);
-        expect(tiesBoard("board:p/x", { agent: "pi" })).toBe(false);
-        expect(tiesBoard("board:p/x", { agent: "claude", kind: "terminal" })).toBe(false);
-        expect(tiesBoard("a1", { agent: "claude" })).toBe(false);
-        expect(tiesBoard("board:p/x", null)).toBe(false);
-    });
-    it("takes a cell right of the chat when it had none, and keeps its own otherwise", () => {
-        expect(tiedBoardZone({ ids: ["a"], focused: "a" }, "a", "board:p/x")).toBe("right");
-        expect(tiedBoardZone({ ids: ["a", "board:p/x"], focused: "a" }, "a", "board:p/x")).toBeNull();
-        expect(tiedBoardZone({ ids: ["a", "b", "c", "d"], focused: "a" }, "a", "board:p/x")).toBeNull();
+    it("says an agent dropped on a board becomes its bubble, whether or not it has a cell", () => {
+        expect(zoneLabel("center", false, true)).toBe("Add as bubble");
+        expect(zoneLabel("center", true, true)).toBe("Add as bubble");
     });
 });
 

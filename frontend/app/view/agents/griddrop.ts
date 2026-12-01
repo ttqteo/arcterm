@@ -4,6 +4,7 @@
 // The pure half of dropping an agent on the grid: which drags count, which zone of a cell a point is in, which
 // zones a cell offers, and what to say about the zone. The overlay (griddropoverlay.tsx) only draws it.
 
+import { isBoardCell } from "../boards/boardcell";
 import { removeCell, splitZones, type DropZone, type GridState } from "./agentgrid";
 import { mentionToken } from "./agentrowmodel";
 import type { AgentVM } from "./agentsviewmodel";
@@ -56,11 +57,25 @@ export function zoneFromPoint(rect: Rect, x: number, y: number): DropZone {
     return "bottom";
 }
 
-// The zones a drop of `dragId` on the cell `targetId` offers: the centre always, and the edges along which the
-// target can be split (agentgrid.ts splitZones), judged in the grid as it is once the dragged cell, when it is one,
-// has left it. So the overlay shows only what the drop does: a cell side by side with another has no left or right
-// edge, and a full grid offers only the swap.
-export function allowedZones(state: GridState, targetId: string, dragId: string): DropZone[] {
+export interface ZoneOptions {
+    // The dragged tab can be a bubble of the board `targetId` (boardbubbles.ts canBeBubble: a live agent of the board's
+    // project). Only read when the target is a board cell; the caller knows the roster, this file does not.
+    bubble?: boolean;
+}
+
+// The zones a drop of `dragId` on the cell `targetId` offers. A board is dragged nowhere, so it gets none, and a board
+// cell takes an agent as its bubble, one zone for the whole cell, only when `opts.bubble` says the agent can be one (a
+// terminal, a background agent or another project's agent gets none). On an agent's cell: the centre always, and the
+// edges along which the target can be split (agentgrid.ts splitZones), judged in the grid as it is once the dragged
+// cell, when it is one, has left it. So the overlay shows only what the drop does: a cell side by side with another has
+// no left or right edge, and a full grid offers only the swap.
+export function allowedZones(state: GridState, targetId: string, dragId: string, opts: ZoneOptions = {}): DropZone[] {
+    if (isBoardCell(dragId)) {
+        return [];
+    }
+    if (isBoardCell(targetId)) {
+        return opts.bubble === true ? ["center"] : [];
+    }
     const grid = state.ids.includes(dragId) ? removeCell(state, dragId) : state;
     return ["center", ...splitZones(grid, grid.ids.indexOf(targetId))];
 }
@@ -105,28 +120,18 @@ const ZONE_LABEL: Record<Exclude<DropZone, "center">, string> = {
     bottom: "Place below",
 };
 
-// `moving`: the dragged agent already has a cell, so the centre swaps instead of replacing. `ties`: a board dropped on
-// the centre of a cell that can be its chat (tiesBoard), which reads that chat from then on.
-export function zoneLabel(zone: DropZone, moving: boolean, ties = false): string {
+export const BUBBLE_LABEL = "Add as bubble";
+
+// `moving`: the dragged agent already has a cell, so the centre swaps instead of replacing. `onBoard`: the target is a
+// board cell, which takes the agent as a bubble whichever way it already sits (allowedZones offers it the one zone).
+export function zoneLabel(zone: DropZone, moving: boolean, onBoard = false): string {
+    if (onBoard) {
+        return BUBBLE_LABEL;
+    }
     if (zone === "center") {
-        return ties ? "Read this chat" : moving ? "Swap" : "Replace";
+        return moving ? "Swap" : "Replace";
     }
     return ZONE_LABEL[zone];
-}
-
-// Whether dropping `dragId` on the centre of a cell ties a board to that cell's chat: the dragged item is a board
-// (`board:<project>/<id>`) and the cell a Claude agent's (a board reads a Claude chat). An edge still only places it.
-export function tiesBoard(dragId: string, cell: { agent?: string; kind?: string } | null | undefined): boolean {
-    return dragId.startsWith("board:") && cell?.agent === "claude" && cell.kind !== "terminal";
-}
-
-// Where a board tied by a centre drop goes: right of the cell it was dropped on when it has no cell yet and the grid
-// has room there, else it keeps its place (null).
-export function tiedBoardZone(state: GridState, targetId: string, dragId: string): DropZone | null {
-    if (state.ids.includes(dragId)) {
-        return null;
-    }
-    return allowedZones(state, targetId, dragId).includes("right") ? "right" : null;
 }
 
 // A drop with Alt (Option on a Mac) held types the dragged agent's @mention at the cell's prompt instead of placing it,
