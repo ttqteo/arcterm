@@ -105,9 +105,12 @@ func (ws *WshServer) RecordDetachedCommand(ctx context.Context, data wshrpc.Comm
 
 func (ws *WshServer) ListDetachedCommand(ctx context.Context) (*wshrpc.CommandListDetachedRtnData, error) {
 	probe, err := detachedProbe(ctx)
-	if err != nil && ctx.Err() == nil {
-		// the probe then says every launch runs: a bad read of the process list stops none
-		log.Printf("devservers: reading the process list for the detached launches: %v", err)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("devservers: reading the process list for the detached launches: %v", err)
+		}
+		// a nil probe: the process list could not be read, so no launch is marked stopped and no file migrates
+		probe = nil
 	}
 	launches, err := devservers.ListDetached(detachedPath(), probe, time.Now().UnixMilli())
 	if err != nil {
