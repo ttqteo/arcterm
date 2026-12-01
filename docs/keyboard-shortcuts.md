@@ -88,6 +88,7 @@ brings the columns back.
 | `↑` / `↓` | Move in the focused column |
 | `→` / `←` | Step Start, Project, then the Session or Tool column, and back. In the resume step, `←` from the Session list goes back to the columns |
 | `Alt`+`←` | In the resume step, from anywhere (the Task box too): Back to the columns |
+| `Alt`+`M` | With Claude Code picked, the resume step included: cycle the Model menu in the title row, Default → Opus → Sonnet → Haiku → Fable → Default. The pick runs this launch only (`--model <alias>`); each open starts on Default, and a `--model` typed in the Command field wins |
 | letters | In the Start, Project or Session column, start typing the task (or a run's goal): focus moves to that box with the letter in it. A pick with no such box (a terminal, a tool, a council, a run from a plan file) filters the Project column by name instead; `Backspace` shortens the filter |
 | `/` | In the Project column, or the Session column of Claude Code or Pi: open the column's search box in place of its header (the magnifier at the header's right does the same). The Project box filters by name; the Session box filters by title at once, then adds the sessions whose conversation holds the words under "Matched by content", each with its snippet. The digits number across both groups |
 | `↓` / `Esc` in the search box | `↓` goes to the column's first row. `Esc` (or the box's ×) closes the box, clears its filter and puts focus back on the column; `Esc` again closes the dialog |
@@ -290,6 +291,7 @@ A link inside an item view does a full open, even with `Mod` held.
 | `c` | In the File tab's Preview of a markdown file, comment on the selected text |
 | `q` | In the File tab's Preview of a markdown file, quote the selected text into the agent's chat box under its file and lines (`path:N-M`, the lines of the blocks it touches), the caret under it. Only while the agent shows Chat |
 | `q` | In Chat (an agent's or a council's), with text selected in the conversation and its ↩ Reply button up: quote the selection into the chat box, as the button does. Not while typing in a box |
+| `c` | In Chat (an agent's or a council's), with text selected in the conversation and its Copy button up (beside ↩ Reply): copy the selection, as the button does. Not while typing in a box |
 | `Alt`+`Q` | In the File tab's Source, quote the selection into the agent's chat box under its file and lines, the caret under it; also "Quote in chat" in the editor's right-click menu. Only while the agent shows Chat |
 | `Mod`+`Enter` | In the File tab: add the comment being written; outside a comment box, send the comments to the agent |
 | `Ctrl`+`Shift`+click on a file path in an agent's terminal (`Cmd`+`Shift`+click on a Mac) | Peek at the file: a read-only card unfolds under the line with Preview (markdown), Source, Diff against HEAD and Open in Code. A plain `Ctrl`+click on the same path still opens it (the agent's panel, else Code). Only in an agent's terminal, not a plain one |

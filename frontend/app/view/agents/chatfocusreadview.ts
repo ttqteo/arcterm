@@ -61,8 +61,8 @@ export interface FocusBlock {
 // never a block, never walked into: the pinned prompt, Show earlier, the selection's ↩, the selection paint, a copy
 // button, and in a markdown Preview a comment card's slot and the overlay of marks and buttons
 const SKIP =
-    "[data-pinned-prompt],[data-chat-earlier],[data-chat-quote-button],[data-md-selection-layer],[data-chat-copy]," +
-    "[data-md-slot],[data-md-overlay]";
+    "[data-pinned-prompt],[data-chat-earlier],[data-chat-quote-bar],[data-chat-quote-button]," +
+    "[data-md-selection-layer],[data-chat-copy],[data-md-slot],[data-md-overlay]";
 // what waits on you, never dimmed
 const WAITS = "[data-chat-brainstorm-row],[data-chat-ccard],[data-chat-hcard-title]";
 const LIVE = "[data-chat-live]";
