@@ -228,6 +228,10 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
 
 - **Enable:** `src-tauri/src/main.rs` sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, gated by
   `#[cfg(debug_assertions)]` (compiled out of `cargo tauri build`, never ships).
+- **The installed app, to profile its renderer under real load:** write a port number into
+  `%LOCALAPPDATA%\dev.arc.app\data\debug-port` (`src-tauri/src/debugport.rs`) and open arcterm again; it then answers CDP
+  on `127.0.0.1:<port>` and says so in `waveapp.log`. A file, not an env var, because the installer opens arcterm on its
+  own. Delete the file when the measuring is done: while the port is open, any local process can drive the app.
 - **Capture:** `node scripts/cdp-shot.mjs [out.png] [port]` discovers the page target (port defaults to `9222`; it
   ignores `CDP_PORT`) and writes a PNG (the page is the Vite app inside WebView2, `http://localhost:5174/`). The same
   attach pattern drives full CDP (`Runtime.evaluate` to read the DOM / jotai atoms, `Input.dispatchKeyEvent` for keys).
