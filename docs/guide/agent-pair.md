@@ -73,8 +73,9 @@ cuối Chat khi vòng còn sống:
 - **Wake** một judge cũ (cùng agent judge) cho một vòng sau thì vòng đó **nối** vào khối của vòng trước: thanh và nền xanh
   chạy liền từ câu đầu của vòng trước, qua các lượt ở giữa, xuống vòng mới, cả khối theo màu của vòng mới nhất. Mỗi vòng
   vẫn có dòng ⚖ của nó. Mở một judge **mới** (agent khác) thì là một khối riêng.
-- Thanh tin ghim ở đầu Chat (tin đang đọc, `↑`, số `26/29`): khi tin đó nằm trong một khối judge, cạnh `↑` có nút
-  **⤒** xanh đưa về câu đầu của khối (câu có dòng ⚖ đầu tiên). Danh sách **Judge & you** (bấm số đếm) xếp mỗi trả lời
+- Thanh tin ghim ở đầu Chat (tin đang đọc, `↑`, số `26/29`): khi tin đó nằm trong một session judge, thanh có thêm một
+  hàng ở trên: **⚖** và dòng đầu của câu mà session bắt đầu từ đó (câu đang được judge). Bấm hàng đó thì Chat cuộn về câu
+  ấy, đặt ngay dưới thanh. Danh sách **Judge & you** (bấm số đếm) xếp mỗi trả lời
   của judge thụt vào dưới tin của bạn ngay trước nó; tin của bạn có mũi tên gập/mở các trả lời đó (hoặc `→` / `←` trên
   dòng của nó), một nhóm đang gập ghi số trả lời. Danh sách mở ra với chỉ nhóm chứa tin đang đọc là mở.
 - Một câu đã bắt đầu hai vòng thì có cả hai dòng, vòng cũ ở trên. Chỗ hai thanh chồng lên nhau chỉ vẽ thanh của vòng mới.
