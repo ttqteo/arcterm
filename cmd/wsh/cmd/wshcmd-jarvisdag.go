@@ -1383,7 +1383,8 @@ func dagReportText(summary, section string) (string, error) {
 }
 
 // dagReportSummary finds the sealed report of a task's worker among the channel's runs. taskArg is `3` or `t-3`.
-func dagReportSummary(g *waveobj.TaskGroup, runs []*waveobj.Run, taskArg string) (string, error) {
+// dagReportTask is the task a `dag report` argument names, with or without its t- prefix, or nil.
+func dagReportTask(g *waveobj.TaskGroup, taskArg string) *waveobj.TaskNode {
 	id := strings.TrimSpace(taskArg)
 	if !strings.HasPrefix(id, "t-") {
 		id = "t-" + id
@@ -1394,6 +1395,15 @@ func dagReportSummary(g *waveobj.TaskGroup, runs []*waveobj.Run, taskArg string)
 			task = &g.Tasks[i]
 		}
 	}
+	return task
+}
+
+func dagReportSummary(g *waveobj.TaskGroup, runs []*waveobj.Run, taskArg string) (string, error) {
+	id := strings.TrimSpace(taskArg)
+	if !strings.HasPrefix(id, "t-") {
+		id = "t-" + id
+	}
+	task := dagReportTask(g, taskArg)
 	if task == nil {
 		return "", fmt.Errorf("the dag has no task %s", id)
 	}
@@ -1430,11 +1440,18 @@ var dagReportCmd = &cobra.Command{
 		if st.Group == nil {
 			return fmt.Errorf("this run holds no dag")
 		}
-		rtn, err := wshclient.GetChannelRunsCommand(RpcClient, wshrpc.CommandGetChannelRunsData{ChannelId: channelId}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
-		if err != nil {
-			return fmt.Errorf("listing runs: %w", err)
+		// the task's worker run alone, not the channel's whole run list
+		var runs []*waveobj.Run
+		if task := dagReportTask(st.Group, args[0]); task != nil && task.RunID != "" {
+			rtn, err := wshclient.GetRunCommand(RpcClient, wshrpc.CommandGetRunData{RunId: task.RunID}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+			if err != nil {
+				return fmt.Errorf("reading task %s's worker run: %w", task.ID, err)
+			}
+			if rtn.Run != nil {
+				runs = []*waveobj.Run{rtn.Run}
+			}
 		}
-		summary, err := dagReportSummary(st.Group, rtn.Runs, args[0])
+		summary, err := dagReportSummary(st.Group, runs, args[0])
 		if err != nil {
 			return err
 		}
