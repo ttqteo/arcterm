@@ -215,6 +215,8 @@ import { usePairs, useRestingJudges } from "./pairstore";
 import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
 import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
+import { pinnedAgentIds } from "./pinmodel";
+import { pinMarksAtom, setPinned } from "./pinstore";
 import { collapsedProjectsAtom, openAsleepAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import { dockedTerminalAtom } from "./railstore";
@@ -522,6 +524,7 @@ function agentRowMenuItems(
     agent: AgentVM,
     lead: RunInfo | undefined,
     later: boolean,
+    pinned: boolean,
     selection: ContextMenuItem[] = []
 ): ContextMenuItem[] {
     const runMenu = lead != null ? runMenuItems(model, lead.runId, ["run:lead-terminal"]) : null;
@@ -536,6 +539,7 @@ function agentRowMenuItems(
             click: () => void navigator.clipboard.writeText(agent.name),
         },
         idMenuItem(agent),
+        ...(lead == null ? [pinMenuItem(agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
         ...sleepMenuItems(agent),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
@@ -1455,6 +1459,7 @@ function ParentRow({
     const renaming = useAtomValue(renamingRowAtom) === agent.id;
     const digit = useHeldDigit(navDigit);
     const laterAt = laterSince(useAtomValue(laterMarksAtom), agent.transcriptPath);
+    const pinned = laterSince(useAtomValue(pinMarksAtom), agent.transcriptPath) != null;
 
     const select = () => selectAgentRow(model, agent.id);
     // Ctrl/Cmd+click toggles the row in the multi-selection and Shift+click ranges to it; neither moves focus. Any other
@@ -1468,7 +1473,7 @@ function ParentRow({
     };
     const onContextMenu = (e: React.MouseEvent) => {
         ContextMenuModel.getInstance().showContextMenu(
-            agentRowMenuItems(model, agent, lead?.run, laterAt != null, picks?.menu()),
+            agentRowMenuItems(model, agent, lead?.run, laterAt != null, pinned, picks?.menu()),
             e
         );
     };
@@ -1712,6 +1717,7 @@ function ParentRow({
                             {agent.name}
                         </span>
                         <PaneTag model={model} id={agent.id} />
+                        {pinned && lead == null ? <PinMark /> : null}
                         {laterAt != null ? <LaterMark title={laterTitle(laterAt, now, formatAgeShort)} /> : null}
                         {/* a lead's second line already holds its workers chip, progress and badges */}
                         {lead ? subsChip : null}
@@ -2518,6 +2524,28 @@ function idMenuItem(agent: AgentVM): ContextMenuItem {
     };
 }
 
+// A plain agent's Pin item (pinmodel.ts): Pin to top, or Unpin once pinned. A pinned agent stands at the top of its
+// folder and is never gathered into the asleep group. Disabled for a session with no transcript yet, which has no id.
+function pinMenuItem(transcriptPath: string | undefined, pinned: boolean): ContextMenuItem {
+    return pinned
+        ? { label: "Unpin", icon: <PinOff size={15} />, click: () => setPinned(transcriptPath, false) }
+        : {
+              label: "Pin to top",
+              icon: <Pin size={15} />,
+              enabled: !!transcriptPath,
+              click: () => setPinned(transcriptPath, true),
+          };
+}
+
+// The mark after a pinned agent's name: why it sits at the folder's top, and asleep outside the asleep group.
+function PinMark() {
+    return (
+        <span role="img" aria-label="Pinned" title="Pinned" data-agent-pinned className="flex flex-none text-ink-faint">
+            <Pin size={11} aria-hidden />
+        </span>
+    );
+}
+
 // A row menu's later item (latermodel.ts): Mark for later, or Done once marked. Disabled for a session with no
 // transcript yet, which has no id to file the mark under.
 function laterMenuItem(transcriptPath: string | undefined, marked: boolean): ContextMenuItem {
@@ -2999,6 +3027,7 @@ function SplitCell({
     const bgTasks = useAtomValue(backgroundTasksByIdAtom)[vm.id];
     const machineServers = useAtomValue(machineServersReadingAtom).servers;
     const laterAt = laterSince(useAtomValue(laterMarksAtom), vm.transcriptPath);
+    const pinned = laterSince(useAtomValue(pinMarksAtom), vm.transcriptPath) != null;
     const terminal = vm.kind === "terminal";
     const name = terminal ? toolTerminalName(vm, tools) : vm.name;
     const asking = vm.state === "asking";
@@ -3010,7 +3039,7 @@ function SplitCell({
         const items =
             cell.menu === "task"
                 ? taskRowMenuItems(model, vm)
-                : agentRowMenuItems(model, vm, cell.menu === "lead" ? cell.run : undefined, laterAt != null);
+                : agentRowMenuItems(model, vm, cell.menu === "lead" ? cell.run : undefined, laterAt != null, pinned);
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
     return (
@@ -4029,6 +4058,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         () => councilRowsByProject(councilList, roots, councilOpened, minute * 60_000, councilUnread),
         [councilList, roots, councilOpened, minute, councilUnread]
     );
+    const pinMarks = useAtomValue(pinMarksAtom);
+    const pinnedAgents = useMemo(() => pinnedAgentIds(pinMarks, agents), [pinMarks, agents]);
     const rows = projectTree({
         tree,
         terminals,
@@ -4048,6 +4079,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         asleepOpen,
         focusId,
         waking,
+        pinnedAgents,
     });
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
