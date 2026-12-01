@@ -8,10 +8,12 @@ import { ContextMenuModel } from "@/app/store/contextmenu";
 import { getApi } from "@/app/store/global";
 import { revealLabel } from "@/app/view/code/pathactions";
 import { cn, fireAndForget } from "@/util/util";
+import { useAtomValue, useSetAtom } from "jotai";
 import { Copy, FileText, FolderOpen } from "lucide-react";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { AgentVM } from "./agentsviewmodel";
 import { openAgentPath, revealAgentPath } from "./pathlinkroute";
+import { lastOpenedPathAtom, linkLook } from "./pathlinkstate";
 
 export interface PathOpener {
     open: (path: string, line?: number) => void;
@@ -52,6 +54,7 @@ export function PathLink({
     line,
     className,
     wrap,
+    showAtRest,
     children,
 }: {
     path: string;
@@ -59,30 +62,41 @@ export function PathLink({
     className?: string;
     // flow inline and wrap with the text around it, in place of one line cut to an ellipsis
     wrap?: boolean;
+    // a dotted underline before hover, so inline code that opens a file looks different from code that does not; the
+    // path opened last turns solid accent. Only the inline-code links in a message ask for it
+    showAtRest?: boolean;
     children: ReactNode;
 }) {
     const opener = usePathOpener();
+    const lastOpened = useAtomValue(lastOpenedPathAtom);
+    const setLastOpened = useSetAtom(lastOpenedPathAtom);
     if (opener == null) {
         return <span className={className}>{children}</span>;
     }
+    const openPath = () => {
+        setLastOpened(path);
+        opener.open(path, line);
+    };
+    const look = linkLook(path, lastOpened);
     return (
         <span
             role="button"
             tabIndex={0}
             data-path-link={path}
+            data-path-link-look={showAtRest ? look : undefined}
             title={`Open ${path}${line != null ? `:${line}` : ""} beside the agent`}
             onClick={(e) => {
                 // the row around it opens the tool detail
                 e.stopPropagation();
                 if (!selectingInto(e.currentTarget)) {
-                    opener.open(path, line);
+                    openPath();
                 }
             }}
             onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     e.stopPropagation();
-                    opener.open(path, line);
+                    openPath();
                 }
             }}
             onContextMenu={(e) =>
@@ -91,7 +105,7 @@ export function PathLink({
                         {
                             label: "Open beside the agent",
                             icon: <FileText size={15} />,
-                            click: () => opener.open(path, line),
+                            click: openPath,
                         },
                         {
                             label: revealLabel(getApi().getPlatform()),
@@ -111,7 +125,12 @@ export function PathLink({
             // inline-block as the <button> was, so `truncate` still cuts a long path to an ellipsis; `wrap` flows it inline
             className={cn(
                 wrap ? "inline" : "inline-block min-w-0 truncate",
-                "cursor-pointer select-text hover:text-accent-soft hover:underline",
+                "cursor-pointer select-text hover:text-accent-soft",
+                showAtRest
+                    ? look === "opened"
+                        ? "underline decoration-solid decoration-accent underline-offset-[3px]"
+                        : "underline decoration-dotted decoration-muted underline-offset-[3px]"
+                    : "hover:underline",
                 className
             )}
         >

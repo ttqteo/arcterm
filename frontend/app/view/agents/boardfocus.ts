@@ -1,74 +1,52 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Focus board: one press of the agent header's button gives a board split the room. The agent tree folds, the rail
-// hides, and the board's track of the split takes 7 parts of 10 (chat 3 : board 7). A second press puts back the
-// layout the first one found. The button shows only while the grid on screen is a board split (boardFocusTarget).
+// Focus board: one press of the agent header's button folds the chat into a bubble over its board. The board expands
+// over the whole grid (the board's Expand, boardsplitstore.boardMaxAtom), the agent shows as a bubble in its corner,
+// the agent tree folds and the rail hides. A second press puts back the layout the first one found. The button shows
+// only while the grid on screen is a board split (boardFocusTarget).
 
-import { placesOf, type GridState } from "./agentgrid";
-import type { GridSizes } from "./gridsplit";
+import type { GridState } from "./agentgrid";
 
 // the board cells' id prefix (boardcell.BOARD_CELL_PREFIX), kept here so this module stays free of the board stores
 const BOARD_CELL_PREFIX = "board:";
 
-// the share of the track beside the board: chat 3 : board 7
-export const BOARD_FOCUS_OTHER_SHARE = 0.3;
-
-// The sash the focus moves and the first track's share it sets.
+// The board the focus acts on: the id of its cell.
 export interface BoardFocusTarget {
-    axis: "col" | "row";
-    share: number;
+    cell: string;
 }
 
 // What the button changes, as it was before the press or as the press leaves it.
 export interface FocusLayout {
     treeFolded: boolean;
     railVisible: boolean;
-    sizes: GridSizes;
+    boardMax: boolean;
 }
 
-// Where the focus would act on a grid: its first board cell's column when the board is beside another cell, else its
-// row when the board is above or below one; null when no board shares the grid with another cell.
+// Where the focus would act on a grid: its first board cell, when it shares the grid with another cell; null when no
+// board does.
 export function boardFocusTarget(grid: GridState): BoardFocusTarget | null {
     if (grid.ids.length < 2) {
         return null;
     }
-    const places = placesOf(grid);
-    const i = grid.ids.findIndex((id) => id.startsWith(BOARD_CELL_PREFIX));
-    if (i < 0) {
-        return null;
-    }
-    const p = places[i];
-    const boardShare = 1 - BOARD_FOCUS_OTHER_SHARE;
-    if (p.colSpan === 1) {
-        return { axis: "col", share: p.col === 1 ? boardShare : BOARD_FOCUS_OTHER_SHARE };
-    }
-    if (p.rowSpan === 1) {
-        return { axis: "row", share: p.row === 1 ? boardShare : BOARD_FOCUS_OTHER_SHARE };
-    }
-    return null;
+    const cell = grid.ids.find((id) => id.startsWith(BOARD_CELL_PREFIX));
+    return cell != null ? { cell } : null;
 }
 
-// The layout a press leaves: the tree folded, the rail hidden, the target's share on its axis (the other axis as it was).
-export function focusedLayout(before: FocusLayout, axis: BoardFocusTarget["axis"], share: number): FocusLayout {
-    return { treeFolded: true, railVisible: false, sizes: { ...before.sizes, [axis]: share } };
+// The layout a press leaves: the tree folded, the rail hidden, the board expanded.
+export function focusedLayout(_before: FocusLayout): FocusLayout {
+    return { treeFolded: true, railVisible: false, boardMax: true };
 }
 
-// Whether the layout is the focused one: tree folded, rail hidden and the share where the press put it. A sash moved
-// or the tree or rail opened by hand since then reads as not focused, so the next press focuses again.
-export function isBoardFocused(now: FocusLayout, axis: BoardFocusTarget["axis"], share: number): boolean {
-    return now.treeFolded && !now.railVisible && Math.abs(now.sizes[axis] - share) < 0.005;
+// Whether the layout is the focused one: the board is expanded. The tree and the rail do not count: a file link opens
+// the rail, and the tree can be opened by hand, without the chat leaving its bubble.
+export function isBoardFocused(now: FocusLayout): boolean {
+    return now.boardMax;
 }
 
-// What a second press puts back: the layout the first press found, or, with none kept (the app restarted while
-// focused), the defaults of each part: tree open, rail shown, the split even.
-export function unfocusedLayout(
-    now: FocusLayout,
-    before: FocusLayout | null,
-    axis: BoardFocusTarget["axis"]
-): FocusLayout {
-    if (before != null) {
-        return before;
-    }
-    return { treeFolded: false, railVisible: true, sizes: { ...now.sizes, [axis]: 0.5 } };
+// What a second press puts back: the layout the first press found, or, with none kept (the board was expanded from its
+// own header, or the app restarted while focused), the layout as it is, the Expand off: the tree and the rail stay. The
+// Expand is never kept on: it is not persisted, and this press ends it.
+export function unfocusedLayout(now: FocusLayout, before: FocusLayout | null): FocusLayout {
+    return { ...(before ?? now), boardMax: false };
 }

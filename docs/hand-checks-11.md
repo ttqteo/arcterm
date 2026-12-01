@@ -212,13 +212,13 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   the new row reads "Fork: <title>", loses "resuming…" within a few seconds of the TUI loading, and shows in
   `wsh agents list`. Fork that fork: its name is still one "Fork: ".
 
-- [ ] (arcterm) **Focus board in the agent header** (`boardfocusstore.ts`, `agentheader.tsx`). Typecheck, unit tests and
-  a new step 7b in `task verify:ui -- boards-chat`, not run live. Open a board beside an agent (the board card's Open):
-  a ⛶ Focus board button shows in the header left of More; with no board split it is gone. Press it: the agent tree
-  folds on its slide, the rail goes, the chat takes 3 parts of 10 and the board 7 (the split's line jumps, as a sash
-  drag does), the button lights. Press again: tree, rail and split come back as they were. Drag the sash or press `d`
-  while focused: the button goes unlit, and a press focuses again. Press twice fast mid-fold: the tree ends folded or
-  open, never stuck half-way.
+- [ ] (arcterm) **Focus board in the agent header folds the chat into a bubble** (`boardfocusstore.ts`,
+  `agentheader.tsx`, `agentsurface.tsx`). Typecheck, unit tests and steps 7b-7f in `task verify:ui -- boards-chat`, not
+  run live. Open a board beside an agent (the board card's Open): a ⛶ Focus board button shows in the header left of
+  More; with no board split it is gone. Press it: the agent tree folds on its slide, the rail goes, the board takes the
+  whole grid and the agent shows as a round bubble in the board's bottom-right corner (its provider mark, a state dot,
+  a count of unread turns or an amber ? while it asks), the button lights. Press again: the bubble goes and tree, rail
+  and split come back as they were. Press twice fast mid-fold: the tree ends folded or open, never stuck half-way.
 
 - [ ] (arcterm) **Long chunk titles show whole** (`railinitiativepane.tsx`, `planreviewsection.tsx`). Typecheck only.
   On an agent linked to an initiative with a long title and long chunk labels, open the Initiative tab (◇ or `i`): the
