@@ -47,6 +47,7 @@ and a picture given to a line that is not big.
 - In the Agent tree, the agents that are bubbles of a board sit under that board's row, one level in, with their judge
   and check rows. A bubble that is asleep stays there instead of going into the folder's asleep group.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
+- The ⚖ beside Send in a paired agent's Chat is green while the judge reads its replies, not the accent color.
 - The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no
   longer goes away while that message is still on screen or when you reach the end of the conversation.
 - Open in a session's Quick look on a project Overview now puts the session back in the sidebar as an asleep agent, with its conversation and a box to wake it, instead of opening its transcript in Library. A session that cannot sleep still opens in Library, and Open transcript in the row's menu still does.
