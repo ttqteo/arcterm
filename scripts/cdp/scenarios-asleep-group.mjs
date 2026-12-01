@@ -6,7 +6,10 @@
 // wakes one. A third tab, an awake agent, keeps the folder from being sleepers only until step 5 closes it: a folder of
 // sleepers only draws no asleep row, its folder row carries the count and folds as the group does. The group's fold
 // (openAsleepAtom) is set folded for the folder before the steps and put back after.
-// Nothing is written to disk. kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
+// The second sleeper carries a transcript path (agent:transcriptpath, which a sleeping block's status reads) and is marked
+// for later in step 1b, as its row menu marks it: the folded group and, in step 5, the folded folder count the mark. The
+// mark is cleared in teardown. Nothing is written to disk. kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor,
+// polishNap).
 
 import { agentPage, focusAgent, tabFixtures } from "./agent-page-fixtures.mjs";
 
@@ -18,6 +21,9 @@ const SETTLE_MS = 700;
 // past ASLEEP_GATHER_MS (15 minutes): one asleep for less stays a row of its folder
 const SLEPT_FOR_MS = 30 * 60_000;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
+
+// the transcript the marked sleeper writes: its file name is the session id the mark is filed under
+const LATER_TRANSCRIPT = "C:/arc-verify/arc-verify-asleep-two.jsonl";
 
 const GROUP = `[data-agent-tree] [data-asleep-group="${PROJECT}"]`;
 const FOLDER = `[data-agent-tree] [data-agent-folder="${PROJECT}"]`;
@@ -31,6 +37,18 @@ const asleepOpen = (h, next) =>
         if (next != null) globalStore.set(openAsleepAtom, next);
         return globalStore.get(openAsleepAtom);`
   );
+
+// mark the sleeper for later, or clear it, as its row menu does (laterstore.ts); the write lands a round trip later
+const markLater = (h, on) =>
+  agentPage(
+    h,
+    `const { setLater } = await mod("app/view/agents/laterstore.ts");
+        setLater(${JSON.stringify(LATER_TRANSCRIPT)}, ${on});
+        return true;`
+  );
+// how many marks for later a fold shows inside `selector`, or null when it shows none
+const foldedLater = (selector) =>
+  `document.querySelector(${JSON.stringify(selector)})?.querySelector("[data-folded-later]")?.getAttribute("data-folded-later") ?? null`;
 
 // what the tree draws of the folder's group and the two sleepers: the group row, and each sleeper's row with its level,
 // whether it is lit as the selected row, and where it stands against the group row (above or below it)
@@ -103,6 +121,7 @@ export default function (kit) {
                 "cmd:args": ["--resume", `arc-verify-${label}`],
                 "agent:sleeping": since,
                 "agent:sleepfreed": 200 * 2 ** 20,
+                ...(label === "asleep-two" ? { "agent:transcriptpath": LATER_TRANSCRIPT } : {}),
               },
               tabMeta: { "session:project": PROJECT },
             });
@@ -154,6 +173,17 @@ export default function (kit) {
             JSON.stringify({ ...s1, focus1 })
           );
 
+          // 1b. the second sleeper marked for later: the folded group shows the amber ribbon and 1; open, the mark is
+          //     its row's own and the group shows none
+          ctx.marked = await markLater(h, true);
+          const later1 = await polishWaitFor(h, `${foldedLater(GROUP)} === "1"`, WAIT_MS);
+          await shot(h, "1b-folded-later");
+          rec(
+            "1b. A sleeper marked for later puts the ribbon and 1 on its folded `2 asleep` row",
+            ctx.marked && later1,
+            JSON.stringify({ marked: ctx.marked, later: await h.ev(foldedLater(GROUP)) })
+          );
+
           // 2. a click on the row unfolds it: both sleepers one level in under it, each with its moon
           const clicked2 = await mouse(h, GROUP);
           await polishWaitFor(
@@ -164,16 +194,22 @@ export default function (kit) {
           await polishNap(SETTLE_MS);
           const s2 = await read();
           const open2 = await asleepOpen(h);
+          const later2 = await h.ev(`({
+            group: ${foldedLater(GROUP)},
+            row: !!document.querySelector('[data-agent-tree] [data-agent-row="${two}"] [data-agent-later]'),
+          })`);
           await shot(h, "2-open");
           rec(
-            "2. A click on the row unfolds it: both sleepers show under it one level in with their moon, and the folder is remembered as open",
+            "2. A click on the row unfolds it: both sleepers show under it one level in with their moon, the marked one with its own ribbon and the group with none, and the folder is remembered as open",
             clicked2 &&
               s2.open === true &&
               ctx.ids.every(
                 (id) => s2.rows[id]?.where === "below" && s2.rows[id]?.depth === "1" && s2.rows[id]?.moon
               ) &&
+              later2.group == null &&
+              later2.row &&
               open2.includes(PROJECT),
-            JSON.stringify({ ...s2, open2 })
+            JSON.stringify({ ...s2, open2, later2 })
           );
 
           // 3. a sleeper clicked opens its Chat (no resume: it stays asleep); the group folded again keeps that
@@ -222,15 +258,17 @@ export default function (kit) {
             const f = document.querySelector(${JSON.stringify(FOLDER)});
             return f == null ? null : {
                 count: f.querySelector("[data-folder-asleep]")?.getAttribute("data-folder-asleep") ?? null,
+                later: f.querySelector("[data-folded-later]")?.getAttribute("data-folded-later") ?? null,
                 open: f.getAttribute("aria-expanded") ?? f.querySelector("[aria-expanded]")?.getAttribute("aria-expanded") ?? null,
             };
           })()`);
           const focus5 = await agentPage(h, `return globalStore.get(agentsModel().focusIdAtom) ?? null;`);
           await shot(h, "5-sleepers-only");
           rec(
-            "5. A folder of sleepers only draws no asleep row: its folder row shows the moon and 2, folded, its sleepers hidden save the one open on the surface",
+            "5. A folder of sleepers only draws no asleep row: its folder row shows the moon and 2 and the marked one's ribbon and 1, folded, its sleepers hidden save the one open on the surface",
             !s5.group &&
               folder5?.count === "2" &&
+              folder5?.later === "1" &&
               folder5?.open === "false" &&
               ctx.ids.every((id) => id === focus5 || s5.rows[id] == null),
             JSON.stringify({ ...s5, folder5, focus5 })
@@ -249,6 +287,7 @@ export default function (kit) {
             console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
           }
         };
+        if (ctx.marked) await step("clear the mark for later", () => markLater(h, false));
         if (ctx.openBefore != null) await step("put the group's fold back", () => asleepOpen(h, ctx.openBefore));
         if (ctx.focusBefore != null) await step("give the focus back", () => focusAgent(h, ctx.focusBefore));
         await step("close the fixture tabs", () => closeTabs(h, ctx));
