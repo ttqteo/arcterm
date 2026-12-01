@@ -68,7 +68,14 @@ import {
 } from "./boarddrawings";
 import { BoardBack } from "./boardhistory";
 import { linkAt, linkDrawing, linkHoverAt, linkTarget, sceneAt, type BackSpot } from "./boardlinks";
-import { parseBoardFile, serializeBoard, withReadableFont, wrapEarlier, type BoardScene } from "./boardmodel";
+import {
+    facesToLoad,
+    parseBoardFile,
+    serializeBoard,
+    withReadableFont,
+    wrapEarlier,
+    type BoardScene,
+} from "./boardmodel";
 import {
     boardParts,
     lerpViewport,
@@ -697,7 +704,13 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
                 if (api == null || excalidraw == null) {
                     throw new Error("the board is not open");
                 }
-                const { landAnswer } = await loadBoardConvert();
+                const { landAnswer, loadFaces } = await loadBoardConvert();
+                // the faces it is measured in loaded first, so it lands at the size its text shows at; the scene is read
+                // after, so an edit made meanwhile is landed on
+                await loadFaces(facesToLoad(current().elements, answer.add));
+                if (apiRef.current !== api) {
+                    throw new Error("the board closed");
+                }
                 const before = current();
                 // as the person left the view: landing a drawing changes which one is newest
                 const beforeIds = drawingsOf(before.elements).map((d) => d.id);

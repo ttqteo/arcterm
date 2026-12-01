@@ -23,12 +23,13 @@ vi.mock("@/app/store/wps", () => ({
 }));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: (...a: unknown[]) => pushToast(...a) }));
 vi.mock("./boardsplitstore", () => ({ openBoard: (...a: unknown[]) => openBoard(...a) }));
-// the real landAnswer converts through Excalidraw; this one converts to one stub rectangle per answer (the drawer's
-// shapes are in its own coordinates), lands it with the real applyAnswer, and refuses a bad skeleton
+// the real landAnswerInFaces loads the faces and converts through Excalidraw; this one converts to one stub rectangle
+// per answer (the drawer's shapes are in its own coordinates), lands it with the real applyAnswer, and refuses a bad
+// skeleton
 vi.mock("./boardconvert", async () => {
     const { applyAnswer } = await import("./boardmodel");
     return {
-        landAnswer: (scene: BoardScene, answer: BoardAnswer, now: number) => {
+        landAnswerInFaces: async (scene: BoardScene, answer: BoardAnswer, now: number) => {
             if (answer.add === "not json") {
                 throw new Error("the skeleton is not a list of elements");
             }
