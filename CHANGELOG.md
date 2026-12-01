@@ -89,6 +89,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- "Setting up arcterm" no longer stands for half a minute, stuttering, when the Agent tree holds many sessions (every
+  finished run leaves its own): the tree was worked out again for each session as it loaded, and is now worked out
+  once for all that load together.
 - arcterm no longer rebuilds a working agent’s change list every few seconds: an agent with a file that something
   else also edited had its whole list rebuilt each time it wrote a line, and a card now reads its count at most every
   30 seconds while its agent works.
