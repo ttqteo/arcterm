@@ -40,6 +40,9 @@ and a picture given to a line that is not big.
   grid; click the bubble to chat in a window over the board, Dock to put the split back. The 3 | 7 layout is still in
   the snap layouts.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
+- arcterm reads less at launch when a project has thousands of runs: the run lists behind History, the `@` list and
+  `wsh runs` leave out each run's report and the sections of its sealed record, which open with the run itself (on
+  one machine a launch read 6 MB of run lists instead of 32 MB).
 
 ### Fixed
 
