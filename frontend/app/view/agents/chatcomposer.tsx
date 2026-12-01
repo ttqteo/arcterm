@@ -1486,7 +1486,7 @@ function ComposerBox({
                                 {/* bash mode, as Claude Desktop marks its shell: a pill naming the shell beside Send. The
                                 `!` before the command stays (Backspace at its start leaves bash mode); the pill's title says
                                 where the command runs and how to take the ghost */}
-                                {/* the judge's switch (chatjudgepause.ts): one ⚖, bright while the agent's pair relays (a
+                                {/* the judge's switch (chatjudgepause.ts): one ⚖, green (not the accent) while the agent's pair relays (a
                                 press pauses the judge) and grey once the pair is stopped (a press resumes it). The title says
                                 that a message sent while it is grey ends the round */}
                                 <AnimatePresence initial={false}>
@@ -1509,7 +1509,7 @@ function ComposerBox({
                                                     "flex h-[28px] w-[28px] flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent transition-[background-color,color,opacity] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none",
                                                     judgePause.paused
                                                         ? "text-ink-faint hover:text-muted"
-                                                        : "text-primary",
+                                                        : "text-success",
                                                     judgePauseBusy && "cursor-default opacity-60"
                                                 )}
                                             >
