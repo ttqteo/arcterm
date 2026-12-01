@@ -45,6 +45,12 @@ animates the cell's size (the terminal refits through `term.tsx`'s ResizeObserve
 
 ## Agent's calls
 
+- **The bubble is built on the board's Expand.** `boardMaxAtom` (`boards/boardsplitstore.ts:61`) already gives a board
+  cell the whole grid and hides the other cells under it, still mounted (`agentsurface.tsx:996`). The bubble state is
+  that Expand: whenever an expanded board covers an agent cell, the agent shows as a bubble. So the board header's own
+  Expand also gives a bubble, and the header button's press is Expand plus the tree folded and the rail hidden. The
+  press no longer changes the split's shares; "focused" means the board is expanded, whatever the rail does since
+  (decision 6 opens the rail without leaving the bubble state).
 - One bubble per agent cell in the split (a board split has one agent today, so one bubble); other agents are not
   shown as bubbles.
 - The window does not drag or resize in this version; it sits above the bubble.
