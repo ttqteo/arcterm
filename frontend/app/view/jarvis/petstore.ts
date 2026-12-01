@@ -13,7 +13,8 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { attentionAtom } from "@/app/view/agents/attentionstore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
-import { DEFAULT_HOLOGRAM_SIZE, DEFAULT_PET_FORM, type HologramSize, type PetForm } from "./hologrammodel";
+import { probeWebGL } from "./glprobe";
+import { DEFAULT_HOLOGRAM_SIZE, defaultPetForm, type HologramSize, type PetForm } from "./hologrammodel";
 import type { RouteChoice } from "./jarvisroute";
 import type { PetActState } from "./petacts";
 import { DEFAULT_PET_CHARACTER } from "./petcharacter";
@@ -137,14 +138,20 @@ export const petCharacterAtom = atomWithStorage<PetCharacter>(
 
 // How Jarvis shows (Settings → Jarvis → Form): the hologram (hologramview.tsx), the default, fixed in the full window's
 // bottom-right corner, at Sprout's home on the float bar in Float and in Sprout's box in the fold; or Sprout. Read
-// through petForm, which turns a value that is not one of the two into the hologram.
+// through petForm, which turns a value that is not one of the two into the hologram. A window whose WebGL draws on the
+// CPU starts on Sprout instead (glprobe.ts); the hologram picked in Settings still shows there.
 // Float's place for the hologram: a fixed box at the ledge's right end (float-ledge.tsx), which PetView draws the
 // hologram into, so it keeps one small size in one spot whatever the ledge holds
 export const floatJarvisSlotAtom = atom<HTMLDivElement | null>(null) as PrimitiveAtom<HTMLDivElement | null>;
 
-export const petFormAtom = atomWithStorage<PetForm>("jarvis.pet.form", DEFAULT_PET_FORM, undefined, {
-    getOnInit: true,
-}) as PrimitiveAtom<PetForm>;
+export const petFormAtom = atomWithStorage<PetForm>(
+    "jarvis.pet.form",
+    defaultPetForm(probeWebGL().software),
+    undefined,
+    {
+        getOnInit: true,
+    }
+) as PrimitiveAtom<PetForm>;
 
 // The hologram's size, S / M / L (hologrammodel.ts), read through hologramSize
 export const petHologramSizeAtom = atomWithStorage<HologramSize>(
