@@ -228,6 +228,65 @@ export function liveTextFaces(elements: readonly ExcalidrawElement[]): { ids: st
     return { ids: live.map((el) => el.id), families: [...families] };
 }
 
+/** The faces a measuring needs loaded first: each font family, and every letter its text holds (Excalidraw's faces come
+ *  in subsets by letter range, and a face counts as loaded only for the letters asked for). */
+export interface FaceNeed {
+    families: number[];
+    chars: string;
+}
+
+// a skeleton's text sits under "text" at any depth (a label's included); its face under "fontFamily"
+function skeletonText(node: unknown, texts: string[], families: Set<number>): void {
+    if (Array.isArray(node)) {
+        node.forEach((n) => skeletonText(n, texts, families));
+        return;
+    }
+    if (node == null || typeof node !== "object") {
+        return;
+    }
+    for (const [k, v] of Object.entries(node)) {
+        if (k === "text" && typeof v === "string") {
+            texts.push(v);
+        } else if (k === "fontFamily" && typeof v === "number") {
+            families.add(v);
+        } else {
+            skeletonText(v, texts, families);
+        }
+    }
+}
+
+/** Pure: the faces landing an answer measures in, to load before it does: the faces of the board's live text and of the
+ *  answer's (`skeleton`, its `add`, when it has one; a text that names no face takes Excalidraw's default), Nunito too
+ *  when any of that text needs it (withReadableFont turns the board to it), each with every letter of that text. A
+ *  skeleton that does not parse adds nothing: converting it throws, and the turn fails there. */
+export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: string): FaceNeed {
+    const texts: string[] = [];
+    const families = new Set<number>();
+    for (const el of elements) {
+        if (!el.isDeleted && el.type === "text") {
+            texts.push((el as { text?: string }).text ?? "");
+            families.add((el as { fontFamily?: number }).fontFamily ?? LABEL_FONT_FAMILY);
+        }
+    }
+    if (skeleton) {
+        try {
+            const before = texts.length;
+            skeletonText(JSON.parse(skeleton), texts, families);
+            if (texts.length > before) {
+                families.add(LABEL_FONT_FAMILY);
+            }
+        } catch {
+            // left to convertSkeleton to throw
+        }
+    }
+    const all = texts.join("");
+    if (needsNunito(all)) {
+        families.add(NUNITO);
+    }
+    const chars = [...new Set(Array.from(all.replace(/\s/g, "")))].join("");
+    return { families: [...families].sort((a, b) => a - b), chars };
+}
+
 function isBoundText(el: ExcalidrawElement): boolean {
     return el.type === "text" && el.containerId != null;
 }
