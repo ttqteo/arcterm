@@ -5,14 +5,14 @@
 // applier's tests and the app's boot do not load the Excalidraw runtime: the applier and the canvas import it
 // dynamically, the first time an answer arrives or a board shows.
 
-import { convertToExcalidrawElements, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
+import { convertToExcalidrawElements, exportToSvg, FONT_FAMILY, restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/transform";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import { crowdedCaptionWidths, fitContainers, unwrapped } from "./boardfit";
 import {
     applyAnswer,
-    nunitoTextIds,
+    liveTextFaces,
     withReadableFont,
     type AnswerResult,
     type BoardScene,
@@ -135,15 +135,18 @@ export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number):
 
 const MAX_FONT_SAMPLE = 4000;
 
-// The board's Nunito text measured again once the face has loaded: Excalidraw loads a face only when a canvas shows text in
-// it, so a box measured before then (an answer that turned the board to Nunito, a board turned on opening) has the
-// fallback font's width and clips the words. The new elements with each moved text's version bumped, or null when nothing
-// moved. Call it on an open canvas, whose Excalidraw has registered its faces.
-export async function refitNunitoText(
+const FACE_NAMES = new Map(Object.entries(FONT_FAMILY).map(([name, n]) => [n, name]));
+
+// The board's text measured again once its faces have loaded: Excalidraw loads a face only when a canvas shows text in it,
+// so a box measured before then (an answer landed on a board whose canvas had not drawn that face yet, a board turned to
+// Nunito on opening) has the fallback font's width, and the canvas clips the words to it. The new elements with each
+// moved text's version bumped, or null when nothing moved. Call it on an open canvas, whose Excalidraw has registered
+// its faces.
+export async function refitText(
     elements: readonly ExcalidrawElement[],
     now: number
 ): Promise<ExcalidrawElement[] | null> {
-    const ids = nunitoTextIds(elements);
+    const { ids, families } = liveTextFaces(elements);
     if (ids.length === 0) {
         return null;
     }
@@ -153,10 +156,11 @@ export async function refitNunitoText(
         .map((el) => (el as { text?: string }).text ?? "")
         .join(" ")
         .slice(0, MAX_FONT_SAMPLE);
+    const faces = families.flatMap((n) => FACE_NAMES.get(n) ?? []);
     try {
-        await document.fonts.load("20px Nunito", sample);
+        await Promise.all(faces.map((name) => document.fonts.load(`20px "${name}"`, sample)));
     } catch (e) {
-        console.warn("boards: the Nunito face did not load", e);
+        console.warn("boards: a face did not load", faces, e);
         return null;
     }
     const measured = measure(elements, ids);

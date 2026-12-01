@@ -125,7 +125,7 @@ function byId(elements: readonly ExcalidrawElement[], id: string): any {
     return elements.find((el) => el.id === id);
 }
 
-// What refitNunitoText does to the turn's two boxes after a landing, with no hand edit: each label's `text` wrapped anew
+// What refitText does to the turn's two boxes after a landing, with no hand edit: each label's `text` wrapped anew
 // (its `originalText` the same), its box grown to hold it, and both versions bumped.
 function refitted(elements: readonly ExcalidrawElement[]): ExcalidrawElement[] {
     const wrapped: Record<string, string> = { z: "ca\nche", box: "wavesrv\n(Go)" };
@@ -325,7 +325,7 @@ describe("undoTurn", () => {
 
     it("does not count a text the canvas measured again with the same words", () => {
         const { before, after, undo } = landTurn();
-        // refitNunitoText: a new width and a bumped version, no hand edit
+        // refitText: a new width and a bumped version, no hand edit
         const refit = edited(after, "box-label", { width: 333 });
         const { elements, kept } = undoTurn(refit, undo, LATER);
         expect(kept).toBe(0);

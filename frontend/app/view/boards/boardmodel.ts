@@ -219,11 +219,13 @@ export function withReadableFont(
     return { elements: out, changed };
 }
 
-/** Pure: the ids of the live text in Nunito, which Excalidraw measured right only if the face had loaded. */
-export function nunitoTextIds(elements: readonly ExcalidrawElement[]): string[] {
-    return elements
-        .filter((el) => !el.isDeleted && el.type === "text" && (el as { fontFamily?: number }).fontFamily === NUNITO)
-        .map((el) => el.id);
+/** Pure: the ids of the live text and the font families it is in. Excalidraw measures a text right only once its face has
+ *  loaded, and loads a face only when a canvas draws text in it, so text in any face (Excalifont as much as Nunito) may
+ *  have been measured in a narrower fallback, and clips. */
+export function liveTextFaces(elements: readonly ExcalidrawElement[]): { ids: string[]; families: number[] } {
+    const live = elements.filter((el) => !el.isDeleted && el.type === "text");
+    const families = new Set(live.map((el) => (el as { fontFamily?: number }).fontFamily ?? LABEL_FONT_FAMILY));
+    return { ids: live.map((el) => el.id), families: [...families] };
 }
 
 function isBoundText(el: ExcalidrawElement): boolean {

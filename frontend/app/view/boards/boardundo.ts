@@ -11,7 +11,7 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
 /** What a shape that holds a bound text was when the turn left it, to tell a hand edit from the canvas fitting the shape
- *  to its label again (refitNunitoText raises its height and bumps its version): its `height`, and `same`, every other
+ *  to its label again (refitText raises its height and bumps its version): its `height`, and `same`, every other
  *  thing a person can change on it. Only a shape that holds a text has one, so a snapshot stays small. Plain JSON. */
 interface Fit {
     height: number;
@@ -19,7 +19,7 @@ interface Fit {
 }
 
 /** What an element was when the turn left it: enough to tell later whether it was edited by hand. Text is judged by its
- *  words (`originalText`), not its version or its `text`: the open canvas measures Nunito text again after a landing,
+ *  words (`originalText`), not its version or its `text`: the open canvas measures the text again after a landing,
  *  which bumps the version and wraps `text` anew with no hand edit. A shape that holds a text is judged by its version
  *  unless `fit` says it only grew taller. */
 interface Landed {
