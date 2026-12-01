@@ -765,6 +765,14 @@ func main() {
 	// each agent's CDP scenario results (the rail's Verify tile): sweeps old files, publishes verify:changed, forgets a closed block's
 	wshserver.StartVerify()
 	boot.mark("verify")
+	// before the listeners, so the cockpit's first read of the workspace is the short list; an agent the last server
+	// left running still carries agent:live here, so its tab stays for RestoreLiveAgents
+	if parked, err := wcore.ParkEndedRunTabs(context.Background(), time.Now()); err != nil {
+		log.Printf("parking ended runs' tabs: %v\n", err)
+	} else if parked > 0 {
+		log.Printf("parked %d tabs of runs that ended more than %s ago (wsh agents unpark brings them back)\n", parked, wcore.ParkAfter)
+	}
+	boot.mark("parktabs")
 	blockcontroller.RestoreLiveAgents(context.Background()) // an update or a crash kills every agent, and nothing else restarts one; a snapshot store's relaunch is refused by ResyncController outside its scratch dir
 	boot.mark("restoreagents")
 	if !snapshotSkips("services.Init") {

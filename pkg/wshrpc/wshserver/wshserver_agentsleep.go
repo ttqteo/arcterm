@@ -768,6 +768,27 @@ var (
 	viewing   viewingPush
 )
 
+func (ws *WshServer) AgentsUnparkCommand(ctx context.Context, data wshrpc.CommandAgentsUnparkData) (*wshrpc.CommandAgentsUnparkRtnData, error) {
+	rtn := &wshrpc.CommandAgentsUnparkRtnData{}
+	if data.All || data.RunOid != "" {
+		runOid := strings.TrimPrefix(data.RunOid, waveobj.OType_Run+":")
+		if data.All {
+			runOid = ""
+		}
+		n, err := wcore.UnparkTabs(ctx, runOid)
+		if err != nil {
+			return nil, err
+		}
+		rtn.Unparked = n
+	}
+	parked, err := wcore.ParkedTabCount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rtn.Parked = parked
+	return rtn, nil
+}
+
 func (ws *WshServer) AgentsSetViewingCommand(ctx context.Context, data wshrpc.CommandAgentsSetViewingData) error {
 	viewingMu.Lock()
 	defer viewingMu.Unlock()

@@ -980,6 +980,18 @@ declare global {
         compacting?: boolean;
     };
 
+    // wshrpc.CommandAgentsUnparkData
+    type CommandAgentsUnparkData = {
+        runoid?: string;
+        all?: boolean;
+    };
+
+    // wshrpc.CommandAgentsUnparkRtnData
+    type CommandAgentsUnparkRtnData = {
+        unparked: number;
+        parked: number;
+    };
+
     // wshrpc.CommandAgentsWakeData
     type CommandAgentsWakeData = {
         tab: string;
@@ -6954,6 +6966,7 @@ declare global {
         icon?: string;
         color?: string;
         tabids: string[];
+        parkedtabids?: string[];
         activetabid: string;
     };
 

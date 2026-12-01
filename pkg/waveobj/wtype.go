@@ -153,14 +153,16 @@ type WorkspaceListEntry struct {
 type WorkspaceList []*WorkspaceListEntry
 
 type Workspace struct {
-	OID         string      `json:"oid"`
-	Version     int         `json:"version"`
-	Name        string      `json:"name,omitempty"`
-	Icon        string      `json:"icon,omitempty"`
-	Color       string      `json:"color,omitempty"`
-	TabIds      []string    `json:"tabids"`
-	ActiveTabId string      `json:"activetabid"`
-	Meta        MetaMapType `json:"meta"`
+	OID     string   `json:"oid"`
+	Version int      `json:"version"`
+	Name    string   `json:"name,omitempty"`
+	Icon    string   `json:"icon,omitempty"`
+	Color   string   `json:"color,omitempty"`
+	TabIds  []string `json:"tabids"`
+	// the sessions of runs that ended, kept in the store and out of the cockpit's roster (wcore/parktabs.go)
+	ParkedTabIds []string    `json:"parkedtabids,omitempty"`
+	ActiveTabId  string      `json:"activetabid"`
+	Meta         MetaMapType `json:"meta"`
 }
 
 func (*Workspace) GetOType() string {

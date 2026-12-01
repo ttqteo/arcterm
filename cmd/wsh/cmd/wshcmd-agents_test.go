@@ -478,3 +478,21 @@ func TestAgentsWaitForTimesOut(t *testing.T) {
 		t.Errorf("lists = %d, want 4 (one at the start, one per poll until the timeout)", n)
 	}
 }
+
+func TestAgentsUnparkLine(t *testing.T) {
+	cases := []struct {
+		asked            bool
+		unparked, parked int
+		want             string
+	}{
+		{false, 0, 0, "no sessions are parked"},
+		{false, 0, 1517, "1517 sessions of ended runs are parked (--run <oid> or --all brings them back)"},
+		{true, 12, 1505, "brought back 12 sessions, 1505 still parked"},
+		{true, 0, 0, "brought back 0 sessions, 0 still parked"},
+	}
+	for _, c := range cases {
+		if got := agentsUnparkLine(c.asked, c.unparked, c.parked); got != c.want {
+			t.Errorf("agentsUnparkLine(%v, %d, %d) = %q, want %q", c.asked, c.unparked, c.parked, got, c.want)
+		}
+	}
+}

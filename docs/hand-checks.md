@@ -24,6 +24,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **A launch parks the sessions of runs that ended a day ago** (`pkg/wcore/parktabs.go`, called from
+  `cmd/server/main-server.go` before the listeners). After installing: `waveapp.log` has a line
+  `parked N tabs of runs that ended more than 24h0m0s ago` (about 1,500 on the first launch), the Agent tree still shows
+  every live and sleeping agent and the runs of the last day, and the launch's `[stall]` lines at `stormbatch` are
+  gone or far shorter (they were 3.4 + 1.5 + 4.0 s on 2026-12-01). `wsh agents unpark` prints the count;
+  `wsh agents unpark --run <oid>` puts one old run's sessions back in the tree at once, without a restart.
 - [ ] (arcterm) **An expanded board shows its agent as a bubble, and the bubble opens a chat window**
   (`agentsurface.tsx`, `chatbubbleview.tsx`, `chatbubble.ts`, `.bubble-window-in` in `tailwindsetup.css`). Typecheck
   only; no dev app was run. Open a board beside an agent and press the board's Expand: the board takes the whole grid

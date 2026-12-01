@@ -11,7 +11,6 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
-	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
@@ -269,12 +268,11 @@ func DeleteTab(ctx context.Context, workspaceId string, tabId string, recursive 
 		return "", fmt.Errorf("workspace not found: %q", workspaceId)
 	}
 
-	// ensure tab is in workspace
-	tabIdx := utilfn.FindStringInSlice(ws.TabIds, tabId)
-	if tabIdx == -1 {
+	// ensure tab is in workspace: on its roster, or parked (parktabs.go)
+	tabIdx, found := takeTabId(ws, tabId)
+	if !found {
 		return "", fmt.Errorf("tab %s not found in workspace %s", tabId, workspaceId)
 	}
-	ws.TabIds = append(ws.TabIds[:tabIdx], ws.TabIds[tabIdx+1:]...)
 
 	// close blocks (sends events + stops block controllers)
 	tab, _ := wstore.DBGet[*waveobj.Tab](ctx, tabId)

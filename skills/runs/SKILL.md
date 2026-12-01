@@ -61,6 +61,9 @@ Message a live agent (claude or pi) with `wsh agents`:
 - `wsh agents wait <tab>` blocks until the agent stops working (its turn ends, it asks the user, it sleeps or its tab
   closes). To carry on once another agent is done, run it as a background command instead of writing a polling loop:
   you are told when it ends, and the cockpit nests your row under that agent.
+- `wsh agents unpark` says how many sessions are parked: a day after a run is done or cancelled, the next launch takes
+  the sessions it left open off the roster (they stay stored, with their conversations) so the cockpit does not load
+  them. `--run <oid>` brings one run's sessions back, `--all` every one. Only when the person asks for them.
 
 Rules:
 - **An id the person names is to read, not to message.** "đọc agent 5065bd8c rồi …", "read run/agent <hash> and …",
