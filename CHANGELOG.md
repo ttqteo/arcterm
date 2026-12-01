@@ -112,6 +112,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Scrolling a Chat past your prompts no longer stutters, and with Focus read on a mouse wheel steps one block per
+  notch instead of one block for the whole spin. The app also stays lighter when idle: the Jarvis hologram slows down
+  or holds still while you are on another view, and Library's All activity draws its events as you scroll.
 - A board's hand-drawn labels no longer lose their ends ("the only f", "6 Fitness" cut to "5 Fitness"): a drawing now
   waits for the board's font before it is sized, also when it lands on a board that is not open, and a board already
   clipped fixes itself when opened.
