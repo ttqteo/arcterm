@@ -26,9 +26,10 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 - [ ] (arcterm) **Judge rounds in a worker's Chat: blue tint, woken-judge blocks, ⤒ jump, nested Judge & you list**
   (`pairmark.ts`, `chatpairrelay.tsx`, `chatpairmark.tsx` `pairTintClass`, `pinnedpromptbar.tsx`; fdfc78ca6, 5a8adbc58).
-  Unit tests and the typecheck only. In a paired agent's Chat: the judge's cards have a light blue fill and a blue ⚖;
-  your bubbles from the round's reply down to the judge's last card are light blue (one sent after it turns blue,
-  easing, when the judge answers); the ⚖ beside Send is blue while relaying. End the round, then Wake the same judge
+  Unit tests and the typecheck only. In a paired agent's Chat: the round's session (its reply down to its last turn,
+  the agent's answer to the judge included) is one light blue band, unbroken over the gaps, the ⚖ line and withheld
+  cards, its left edge on the bar; your bubbles and the judge's cards read a shade stronger on it; a turn after the
+  judge was paused stays plain; the ⚖ beside Send is blue while relaying. End the round, then Wake the same judge
   from a later reply: the bar and tint run on unbroken from the first round, through the turns between. Open a new
   judge instead: its block starts apart. Scroll so a message in the block pins: ⤒ beside ↑ scrolls to the block's first
   reply. Open the counter's list: judge rows sit one level in under your message, only the reading group open; the

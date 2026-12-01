@@ -2358,7 +2358,8 @@ export function ChatConversation({
         const bar = marks.bars.get(item.key);
         const markLines = marks.lines.get(item.key);
         const withheld = marks.withheld.get(item.key);
-        // and whether the round tints your messages here, the same way: the row's class, so the kept element stays
+        // and whether the row is in a round's session, whose band it carries the same way: the row's class, so the kept
+        // element stays
         const tinted = marks.tinted.has(item.key);
         const row = (
             <Arriving
@@ -2410,6 +2411,7 @@ export function ChatConversation({
                           gap={ITEM_GAP}
                           arrive={!still && drawnBefore.has(item.key) && !lastDrawn.current.marks.has(line.pairId)}
                           bar={bar}
+                          tinted={tinted}
                           foldable={roundFold.foldable.get(line.pairId) ?? 0}
                           folded={foldedRounds.has(line.pairId)}
                       />
@@ -2420,7 +2422,7 @@ export function ChatConversation({
             ...(withheld ?? []).map((reply) => (
                 <div
                     key={`withheld:${reply.pairId}:${reply.message.id}`}
-                    className={cn("flex flex-col", pairBarClass(bar))}
+                    className={cn("flex flex-col", pairBarClass(bar), pairTintClass(tinted))}
                     {...pairBarAttrs(bar)}
                 >
                     <WithheldReplyCard

@@ -93,14 +93,22 @@ export function pairBarClass(owner: PairBar | undefined): string | undefined {
     );
 }
 
-/** The class of a row whose messages of yours a judge round tints (pairmark.ts `tinted`): your bubble
- *  ([data-chat-you-box], here and as the pair relayed it) takes the accent's soft fill in place of its grey. It is the row's
- *  class, never part of the item's kept element, so a judge's next answer only recolours the rows it reaches. */
-export function pairTintClass(tinted: boolean): string | undefined {
+/** The class of a row in a judge round's session (pairmark.ts `tinted`): the accent's soft fill behind the whole row, from
+ *  the bar's line to as far out on the right and down over the 16px gap under it, so the session's rows read as one band;
+ *  and your bubble ([data-chat-you-box], here and as the pair relayed it) takes the same fill over its grey, so it still
+ *  stands out on the band. The fill is the row's `::after` under its content (`isolate` keeps it above the page), and it is
+ *  the row's class, never part of the item's kept element, so the session growing only recolours the rows it reaches.
+ *  `underMessage`: the row is a ⚖ line, which sits UNDER_MESSAGE px under its message, inside the gap the message's row
+ *  already fills, so its fill starts that far down. */
+export function pairTintClass(tinted: boolean, underMessage = false): string | undefined {
     if (!tinted) {
         return undefined;
     }
-    return "[&_[data-chat-you-box]]:bg-accentbg motion-safe:[&_[data-chat-you-box]]:transition-colors motion-safe:[&_[data-chat-you-box]]:duration-[360ms]";
+    return cn(
+        "relative isolate after:pointer-events-none after:absolute after:-inset-x-3 after:-bottom-4 after:-z-10 after:bg-accentbg",
+        underMessage ? "after:top-2" : "after:top-0",
+        "[&_[data-chat-you-box]]:bg-accentbg"
+    );
 }
 
 /** The markers the scenarios read on a covered row (see pairBarClass); nothing for a row the bar does not cover. */
@@ -130,6 +138,7 @@ export function ChatPairMarkLine({
     gap,
     arrive,
     bar,
+    tinted = false,
     foldable = 0,
     folded = false,
 }: {
@@ -140,6 +149,8 @@ export function ChatPairMarkLine({
     gap: number;
     arrive: boolean;
     bar?: PairBar;
+    /** the line sits in its round's session (pairmark.ts `tinted`): it carries the session's band */
+    tinted?: boolean;
     /** how many rows folding the round would hide (judgefold.ts roundFolds); 0, the line offers no fold */
     foldable?: number;
     /** the person folded the round: its rows are out of sight, and its card (FoldedRoundCard) stands in for the line */
@@ -198,7 +209,12 @@ export function ChatPairMarkLine({
                 onAnimationComplete={() => setSettled(true)}
                 // the line is one row under its message, and its focus ring is drawn inside the button, so a row at rest
                 // needs no clip
-                className={cn("min-w-0", settled ? undefined : "overflow-hidden", pairBarClass(bar))}
+                className={cn(
+                    "min-w-0",
+                    settled ? undefined : "overflow-hidden",
+                    pairBarClass(bar),
+                    pairTintClass(tinted, true)
+                )}
                 {...pairBarAttrs(bar)}
             >
                 <div

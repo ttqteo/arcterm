@@ -204,6 +204,24 @@ describe("pairMarks", () => {
             expect([...pairMarks(chat, [live]).tinted]).toEqual(["agent:3", "you:4", "agent:5", "sent:6"]);
         });
 
+        it("reaches the working agent's answer to the judge's last reply, once the pair took it", () => {
+            const answered = view("p1", {
+                createdts: at(13, 41),
+                messages: [
+                    msg("m1", "worker", B, at(13, 40)),
+                    msg("m2", "judge", "reopen O2", at(13, 44)),
+                    msg("m3", "worker", D, at(13, 50)),
+                ],
+            });
+            expect([...pairMarks(chat, [answered]).tinted]).toEqual([
+                "agent:3",
+                "you:4",
+                "agent:5",
+                "sent:6",
+                "agent:7",
+            ]);
+        });
+
         it("is empty before the judge has answered in Chat", () => {
             const reading = view("p1", { createdts: at(13, 41), messages: [msg("m1", "worker", B, at(13, 40))] });
             expect(pairMarks(chat.slice(0, 5), [reading]).tinted.size).toBe(0);
