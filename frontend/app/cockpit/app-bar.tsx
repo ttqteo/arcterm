@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ArctermMark } from "@/app/element/arctermmark";
+import { springFoldWidth } from "@/app/element/motiontokens";
 import { ShortcutHint } from "@/app/element/shortcuthint";
+import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { atoms, getSettingsKeyAtom, isDev } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -21,7 +23,7 @@ import { HeaderUsage } from "@/app/view/agents/usagemeters";
 import { autoSproutOn, minimizeChoice } from "@/app/view/agents/windowsize";
 import { petForm } from "@/app/view/jarvis/hologrammodel";
 import { PET_CHARACTER_NAME, petCharacter } from "@/app/view/jarvis/petcharacter";
-import { petCharacterAtom, petFormAtom } from "@/app/view/jarvis/petstore";
+import { appBarJarvisSlotAtom, jarvisInAppBarAtom, petCharacterAtom, petFormAtom } from "@/app/view/jarvis/petstore";
 import { formatChordString } from "@/util/keysym";
 import { isMacOS } from "@/util/platformutil";
 import { fireAndForget } from "@/util/util";
@@ -29,7 +31,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
 import { useAtomValue } from "jotai";
 import { MonitorUp, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useState } from "react";
 import { debounce } from "throttle-debounce";
 import { JobQueueChip } from "./jobqueuechip";
 import { openSidecar } from "./sidecaropen";
@@ -105,6 +108,9 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     const spider = useSpiderDecor();
     // the Christmas theme swags lights in the gaps between the bar's boxes, behind them (christmaslights.tsx)
     const christmas = useChristmasDecor();
+    const jarvisHere = useAtomValue(jarvisInAppBarAtom);
+    const jarvisFold = usePartMotion(springFoldWidth);
+    const setJarvisSlot = useCallback((el: HTMLDivElement | null) => globalStore.set(appBarJarvisSlotAtom, el), []);
     return (
         <div
             data-app-bar
@@ -199,6 +205,22 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 >
                     <MonitorUp size={14} strokeWidth={1.8} aria-hidden />
                 </button>
+                {/* Jarvis, while a board shows: out of the window's corner, where it covered the board, into this slot,
+                    which PetView draws its button into (appBarJarvisSlotAtom). It folds open on the spring, so New and
+                    Sidecar slide aside rather than jump; the bar's gap rides inside the fold (-ml/pl), so a closed slot
+                    takes no room at all. */}
+                <AnimatePresence initial={false}>
+                    {jarvisHere ? (
+                        <motion.div
+                            key="jarvis"
+                            data-app-jarvis-fold
+                            className="-ml-2.5 flex h-[26px] flex-none pl-2.5"
+                            {...jarvisFold}
+                        >
+                            <div ref={setJarvisSlot} data-app-jarvis-slot className="relative h-[26px] w-[26px]" />
+                        </motion.div>
+                    ) : null}
+                </AnimatePresence>
 
                 {mac ? null : <WindowControls />}
             </div>

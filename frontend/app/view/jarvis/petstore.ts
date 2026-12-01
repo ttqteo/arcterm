@@ -144,6 +144,14 @@ export const petCharacterAtom = atomWithStorage<PetCharacter>(
 // hologram into, so it keeps one small size in one spot whatever the ledge holds
 export const floatJarvisSlotAtom = atom<HTMLDivElement | null>(null) as PrimitiveAtom<HTMLDivElement | null>;
 
+// How many board canvases (boards/boardcanvas.tsx) are on screen now. While one is, Jarvis leaves the window's corner,
+// where it covered the board and its controls, for a button on the app bar beside Sidecar (PetView's inAppBar).
+export const boardCanvasesShownAtom = atom(0) as PrimitiveAtom<number>;
+// Whether PetView wants that app bar button now: the app bar draws the slot only then, so a hidden Jarvis leaves no gap
+export const jarvisInAppBarAtom = atom(false) as PrimitiveAtom<boolean>;
+// The app bar's slot, which PetView draws the button into, as Float's hologram is drawn into floatJarvisSlotAtom
+export const appBarJarvisSlotAtom = atom<HTMLDivElement | null>(null) as PrimitiveAtom<HTMLDivElement | null>;
+
 export const petFormAtom = atomWithStorage<PetForm>(
     "jarvis.pet.form",
     defaultPetForm(probeWebGL().software),
