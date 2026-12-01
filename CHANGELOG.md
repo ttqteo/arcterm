@@ -38,6 +38,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Closing the agent you are on now goes back to the agent you were on before it, instead of the row below it in the sidebar, which could be an agent asleep. With no earlier agent to go back to, it still takes the row beside it.
 - The hologram on the "Setting up arcterm" screen keeps moving while arcterm loads. It used to freeze and jump, because it was drawn by the same thread that was busy loading your agents.
 - arcterm opens faster when many runs have ended. A day after a run is done or cancelled, the next launch parks the sessions it left open: they stay stored with their conversations, but the Agent tree no longer loads them (on one machine 1,517 of 1,679 sessions were such leftovers, and the window stood still for about 12 seconds of each launch). `wsh agents unpark --run <id>` or `--all` brings them back.
 - Drag an agent from the tree onto a board to make it a bubble of that board: the board shows alone, its agents are round

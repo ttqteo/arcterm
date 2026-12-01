@@ -43,7 +43,7 @@ export interface ShownAgentInput<T extends { id: string }> {
     grid: GridState; // the saved grid, as stored
     eligible: ReadonlySet<string>; // live agents and terminals that have a terminal (gridstore eligibleIds)
     seeded: boolean; // the roster has been read once (rosterSeededAtom)
-    neighbour?: string; // the row beside the focused item that just closed (closedNeighbour)
+    neighbour?: string; // where the focused item that just closed hands its place (closedSuccessor)
 }
 
 export interface ShownAgent<T> {
@@ -53,12 +53,12 @@ export interface ShownAgent<T> {
 
 // The agent the Agent surface shows. The focused one wins, a plain terminal included even while agents exist (picking
 // one takes the centre, terminaldock.ts). With nothing in focus (a launch, or the focused tab just exited) it is, in
-// order: the grid's focused cell, else the grid's first live cell (an agent or a terminal), then the tree row beside
-// a focused item that just closed, then the roster's first agent in order, then agents[0], then terminals[0] (a plain
-// terminal only when there is no agent). The grid comes before the roster so the surface resumes on a saved cell
+// order: the grid's focused cell, else the grid's first live cell (an agent or a terminal), then, for a focused item
+// that just closed, the tab in view before it or the tree row beside it (closedSuccessor), then the roster's first
+// agent in order, then agents[0], then terminals[0] (a plain terminal only when there is no agent). The grid comes before the roster so the surface resumes on a saved cell
 // rather than on an agent the focus rule would then swap into one. Once the roster is read the grid is pruned first,
 // so a cell whose tab exited hands over to its neighbour; before that the raw grid is used, since pruning it would
-// drop cells that have not arrived yet. In one pane the pruned grid is empty, so a close falls to the tree's neighbour
+// drop cells that have not arrived yet. In one pane the pruned grid is empty, so a close falls to closedSuccessor
 // instead of jumping to the top of the roster.
 export function resolveShownAgent<T extends { id: string }>(input: ShownAgentInput<T>): ShownAgent<T> {
     const { focused, agents, terminals, firstInOrder, grid, eligible, seeded, neighbour } = input;
@@ -94,6 +94,20 @@ export function keepFocused<T extends { id: string }>(
         return found;
     }
     return lastShown?.id === focusId && tabOpen(focusId) ? lastShown : undefined;
+}
+
+// Where a closed item's place goes: the tab most recently in view before it (`recent`, newest first, the Ctrl+Tab
+// history) that is still live and still a row of the tree's nav order from before the close, so a close returns to the
+// agent the person came from, never to a row the tree hides (another project under the filter). With no such tab, the
+// row beside it (closedNeighbour).
+export function closedSuccessor(
+    recent: readonly string[],
+    order: readonly string[],
+    goneId: string,
+    live: ReadonlySet<string>
+): string | undefined {
+    const shown = new Set(order);
+    return recent.find((id) => id !== goneId && live.has(id) && shown.has(id)) ?? closedNeighbour(order, goneId, live);
 }
 
 // Where a closed item's place goes, as a closed browser tab hands it to the one beside it: the first live id below
