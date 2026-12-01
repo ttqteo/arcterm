@@ -610,3 +610,11 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   clipped width the board saved) and 298px after; not yet watched in the app. Open board `mit-thesis/252731ac`: every
   label reads whole, boxes grown to hold them. Then, just after launch and with no board shown, ask a drawer to draw on
   a closed board, and open it: the new labels are not clipped and nothing shifts as it opens.
+- [ ] (arcterm) **Pin to top keeps an agent at its folder's top and out of "N asleep"**
+  (`frontend/app/view/agents/pinmodel.ts`, `pinstore.ts`, `agentsidebarmodel.ts` `sleeperIds`, `agenttree.tsx`
+  `pinMenuItem`). Unit tests only; no dev app was up, and the asleep-group scenario's fixture agents have no
+  transcript, so none can be pinned there. Right-click a plain agent → Pin to top: its row slides to the top of its
+  folder (the rows' `layout="position"` motion, not a jump) under any pinned council, with a small pin after its name.
+  Let it fall asleep (or Sleep it): it stays there, dimmed, not in the folded "N asleep" row. Unpin: it goes back to its
+  place, and into the group if asleep. Close it and resume its session from History: still pinned. Alt+digits follow the
+  new order. A run's lead offers no Pin.

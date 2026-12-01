@@ -16,6 +16,8 @@ import { waitMap } from "./agentwaits";
 import { projectGridsAtom, treeSplits } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
+import { pinnedAgentIds } from "./pinmodel";
+import { pinMarksAtom } from "./pinstore";
 import { collapsedProjectsAtom, openAsleepAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import { dockedTerminalAtom } from "./railstore";
@@ -60,6 +62,8 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
         asleepOpen: globalStore.get(openAsleepAtom),
         focusId,
         waking: globalStore.get(wakingAtom),
+        // a pinned agent stands at its folder's top, so it takes its digit there
+        pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
         splits: treeSplits(globalStore.get(projectGridsAtom), {
             focusId,
             agents,

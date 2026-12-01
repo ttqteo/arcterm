@@ -28,6 +28,7 @@ import {
 } from "./councilmodel";
 import { isClosedCouncil, isUnreadCouncil, keptSince, type CouncilOpenedMap } from "./councilopened";
 import { HOME_NAME } from "./launcher";
+import { pinAgentRows } from "./pinmodel";
 import type { Lineage, RunInfo } from "./runlineage";
 import type { QueuedRow } from "./runqueuemodel";
 import { overlayLive } from "./sessionsarchivestore";
@@ -496,15 +497,20 @@ function foldSplit(
 /** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
  *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
  *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, or that is waking
- *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. */
-export function sleeperIds(body: readonly ProjectTreeRow[], waking: Pick<ReadonlySet<string>, "has">): Set<string> {
+ *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
+ *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. */
+export function sleeperIds(
+    body: readonly ProjectTreeRow[],
+    waking: Pick<ReadonlySet<string>, "has">,
+    pinned: Pick<ReadonlySet<string>, "has"> = new Set<string>()
+): Set<string> {
     const ids = new Set<string>();
     body.forEach((r, i) => {
         if (r.kind !== "parent" || rowDepth(r) > 0 || r.pair != null || r.checks != null) {
             return;
         }
         const s = r.agent.sleeping;
-        if (s == null || s.asking === true || s.wakeFailed || waking.has(r.agent.id)) {
+        if (s == null || s.asking === true || s.wakeFailed || waking.has(r.agent.id) || pinned.has(r.agent.id)) {
             return;
         }
         // a waiter or a run its session started follows its row one level in (its check rows come with `checks`)
@@ -643,6 +649,9 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  is the agent open on the surface, shown above its folded group; `waking` the agents a wake is relaunching. The
  *  folder's group row still counts the gathered sleepers.
  *
+ *  `pinnedAgents` (pinnedAgentIds) are the agents the person pinned: each moves to the top of its folder's agents, under
+ *  the pinned councils, with what nests under it (pinAgentRows), and is never gathered into the asleep group.
+ *
  *  Filtered to a project (the app bar's switcher), no folder and no fold: that project's agent rows, its queued plans, a
  *  divider and its terminals together with those that name no project, as the Terminals section filtered before. Its
  *  sleepers are gathered the same way, the group's fold kept under the project's name. */
@@ -670,6 +679,7 @@ export function projectTree(input: {
     asleepOpen?: readonly string[]; // the folders whose asleep group is open (openAsleepAtom)
     focusId?: string | null; // the agent open on the surface
     waking?: Pick<ReadonlySet<string>, "has">; // the agents a wake is relaunching (wakingAtom)
+    pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top, never asleep-gathered
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -751,11 +761,13 @@ export function projectTree(input: {
             .map((b) => ({ kind: "board", project, ...b }));
     const asleepOpen = new Set(input.asleepOpen ?? []);
     const waking = input.waking ?? new Set<string>();
+    const pinnedAgents = input.pinnedAgents ?? new Set<string>();
     // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
     const fold = (project: string, body: ProjectTreeRow[]) => {
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
-        return gatherSleepers(folded, sleeperIds(body, waking), project, asleepOpen.has(project), input.focusId);
+        const ids = sleeperIds(body, waking, pinnedAgents);
+        return gatherSleepers(folded, ids, project, asleepOpen.has(project), input.focusId);
     };
 
     if (filter !== ALL_PROJECTS) {
@@ -769,7 +781,7 @@ export function projectTree(input: {
                 agentRows.push(r);
             }
         }
-        out.push(...agentRows, ...boardRowsOf(filter));
+        out.push(...pinAgentRows(agentRows, pinnedAgents), ...boardRowsOf(filter));
         out.push(...parkedRowsOf(filter), ...queuedRowsOf(filter), ...councilRowsOf(filter));
         // a shell attributed to no project shows under every one
         const mine = terminals.filter((t) => projectOf(t) === "" || projectOf(t) === filter);
@@ -842,7 +854,7 @@ export function projectTree(input: {
         const folder = bodies.get(project);
         const list = byProject.get(project) ?? [];
         const open = !collapsed.has(project);
-        const agentRows = folder?.body ?? [];
+        const agentRows = pinAgentRows(folder?.body ?? [], pinnedAgents);
         const waiting = queuedRowsOf(project);
         const held = serviceRowsOf(project);
         const body: ProjectTreeRow[] = [
