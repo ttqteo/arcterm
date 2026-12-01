@@ -53,6 +53,11 @@ func (l *Latest) Get() (float64, bool) {
 
 var cpuLatest Latest
 
+// CPU is RunCPU's last reading of the machine's busy percent; false before the first.
+func CPU() (float64, bool) {
+	return cpuLatest.Get()
+}
+
 // WatchCPU stores read's value every interval until ctx ends. The first call's value is dropped: read is a busy
 // percent since the call before it, and before the first call that is gopsutil's init.
 func WatchCPU(ctx context.Context, read func() float64, interval time.Duration, store func(float64)) {
