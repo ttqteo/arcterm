@@ -2428,7 +2428,8 @@ export function ChatConversation({
             ...(withheld ?? []).map((reply) => (
                 <div
                     key={`withheld:${reply.pairId}:${reply.message.id}`}
-                    className={cn("flex flex-col", pairBarClass(bar), pairTintClass(tinted))}
+                    // a judge's reply, so always on the judge's tint
+                    className={cn("flex flex-col", pairBarClass(bar), pairTintClass(true))}
                     {...pairBarAttrs(bar)}
                 >
                     <WithheldReplyCard
