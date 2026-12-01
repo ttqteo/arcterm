@@ -27,7 +27,9 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 - [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
   "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when
-  an agent fell asleep before, and Alt+digit stops reaching it while the group is folded.
+  an agent fell asleep before, and Alt+digit stops reaching it while the group is folded. Also rerun
+  `task verify:ui -- asleep-group` off-hours: on 2026-12-01 it stopped at arrange (its awake fixture agent never got a
+  row while wavesrv logged critical paging); the shot showed the two 30-minute sleepers gathered.
 - [ ] (arcterm) **Chat scrolls past your prompts without a hitch** (`pinnedpromptbar.tsx`, a74387093). Measured before
   the change only (the dev app was stopped for low memory): a smooth-paced scroll had 23% of frames over 20 ms. In a
   Chat with several prompts, wheel up and down through them: the pinned band pops in and is shoved out by the next
