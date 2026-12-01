@@ -7,6 +7,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import {
     cardHasContent,
     closedNeighbour,
+    closedSuccessor,
     dismissKey,
     hiddenAgentIds,
     keepFocused,
@@ -256,5 +257,21 @@ describe("closedNeighbour", () => {
     it("has none when the closed id was not in the order or nothing is left", () => {
         expect(closedNeighbour(["a", "b"], "x", live("a", "b"))).toBeUndefined();
         expect(closedNeighbour(["a"], "a", live())).toBeUndefined();
+    });
+});
+
+describe("closedSuccessor", () => {
+    const live = (...ids: string[]) => new Set(ids);
+    const order = ["a", "b", "c", "d"];
+
+    it("returns to the tab in view before the closed one, not the row below it", () => {
+        expect(closedSuccessor(["c", "a", "d"], order, "c", live("a", "b", "d"))).toBe("a");
+    });
+    it("passes over recent tabs that closed too or the tree no longer shows", () => {
+        expect(closedSuccessor(["c", "x", "b", "a"], order, "c", live("a", "x", "d"))).toBe("a");
+    });
+    it("falls to the row beside it with no usable history", () => {
+        expect(closedSuccessor([], order, "b", live("a", "c", "d"))).toBe("c");
+        expect(closedSuccessor(["b"], order, "b", live("a", "c", "d"))).toBe("c");
     });
 });

@@ -90,7 +90,7 @@ import { chatModeAtom } from "./chatmodestore";
 import { ChatLayer } from "./chatpane";
 import { typedIntoChat } from "./chattypeinto";
 import { chatTypingAgent } from "./chattypingtarget";
-import { closedNeighbour, keepFocused, resolveShownAgent, rosterLoadPhase } from "./cockpitsurfacemodel";
+import { closedSuccessor, keepFocused, resolveShownAgent, rosterLoadPhase } from "./cockpitsurfacemodel";
 import { CouncilPane } from "./councilpane";
 import { DivergenceBanner } from "./divergencebanner";
 import { autoOpenedAskIdsAtom, shouldAutoOpen } from "./docreview";
@@ -253,8 +253,10 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
             navOrderRef.current = activeNavOrder(model);
         }
     }, [chosen?.id, agents, terminals, model]);
+    // when it closes, its place goes to the tab in view before it (Ctrl+Tab's history), else the row beside it
+    const recent = useAtomValue(recentTabsAtom);
     const neighbour =
-        focusId != null && chosen == null ? closedNeighbour(navOrderRef.current, focusId, eligible) : undefined;
+        focusId != null && chosen == null ? closedSuccessor(recent, navOrderRef.current, focusId, eligible) : undefined;
     const { agent, hold: holdForGrid } = resolveShownAgent({
         focused,
         agents,
@@ -374,7 +376,6 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const multi = cells.length > 1;
     // whose header, ask bar and rail show: a terminal focused in a split keeps the split's agent's, so moving between
     // the cells never swaps the header or drops the rail (which would also resize every cell)
-    const recent = useAtomValue(recentTabsAtom);
     const subject =
         agent != null
             ? headSubject(
