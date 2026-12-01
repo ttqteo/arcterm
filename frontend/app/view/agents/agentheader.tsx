@@ -39,7 +39,6 @@ import {
     Diamond,
     Ellipsis,
     FileCheck,
-    Focus,
     Folder,
     GitCommitHorizontal,
     GitFork,
@@ -64,7 +63,6 @@ import {
 import { motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { boardCellRef } from "../boards/boardcell";
-import { openBoardsAtom } from "../boards/boardentries";
 import { closeAgentChord, confirmCloseAgents, confirmCloseSession, interruptAgent } from "./agentactions";
 import { centerModeAtom, pairSelAtom, showTerminal } from "./agentcenter";
 import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
@@ -75,8 +73,6 @@ import type { AgentsViewModel } from "./agents";
 import { askingLabel, askSentKey, formatTokens, projectOf, type AgentVM } from "./agentsviewmodel";
 import { setAgentView, type AgentView } from "./agentview";
 import { backgroundActivity, launchedServers, shownState, type ShownState } from "./bgactivity";
-import { boardFocusTarget } from "./boardfocus";
-import { boardFocusedAtom, toggleBoardFocus } from "./boardfocusstore";
 import { brainstormTabDot } from "./brainstormband";
 import { waitsOnUser } from "./brainstormmodel";
 import { closeBrainstorm } from "./brainstormsend";
@@ -100,7 +96,7 @@ import { gridSizesAtom, sizesOf } from "./gridsash";
 import {
     agentGridAtom,
     currentGrid,
-    gridEligibility,
+    eligibleIds,
     gridProjects,
     openInSplit,
     projectGridsAtom,
@@ -638,25 +634,19 @@ export function AgentHeader({
     const viewOptions = cellViewOptions(chatShown, hasCanvas, docReview != null, brainstorm != null);
 
     // The grid's cells, to tell the Split button whether a split is showing. Only agents and terminals with a terminal
-    // can be cells (gridstore.eligibleIds), and the open boards' cells: a board beside the agent is a second cell, so
-    // [agent, board] is a split.
+    // can be cells (gridstore.eligibleIds).
     const gridState = useAtomValue(agentGridAtom);
     const rosterSeeded = useAtomValue(rosterSeededAtom);
     const rosterAgents = useAtomValue(model.agentsAtom);
     const rosterTerminals = useAtomValue(model.terminalsAtom);
-    const openBoards = useAtomValue(openBoardsAtom);
-    const cellIds = gridEligibility([...rosterAgents, ...rosterTerminals], openBoards).eligible;
+    const cellIds = eligibleIds([...rosterAgents, ...rosterTerminals]);
     // a split this agent is no cell of is kept aside while it shows alone (agentgrid.reconcileGrid)
     const cellCount = gridState.ids.includes(agent.id) ? gridState.ids.filter((id) => cellIds.has(id)).length : 1;
     const splitShown = cellCount > 1;
     const canSplit = blockId != null && !ended;
-    // Focus board (boardfocus.ts): shown only while the grid on screen is a board split, and acts on that split
+    // the layout menu (gridlayoutmenu.tsx), on any split: its thumbnails name the cells
     const gridsProject = useAtomValue(projectGridsAtom).project ?? "";
     const splitGrid = splitShown && !fullscreen ? pruneMissing(gridState, cellIds) : null;
-    const focusTarget = splitGrid != null ? boardFocusTarget(splitGrid) : null;
-    const boardFocused = useAtomValue(boardFocusedAtom);
-    const boardFocusOn = focusTarget != null && boardFocused(gridsProject, focusTarget);
-    // the layout menu (gridlayoutmenu.tsx) on the same button, on any split: its thumbnails name the cells
     const gridSizes = sizesOf(useAtomValue(gridSizesAtom), gridsProject);
     const cellName = (id: string): string =>
         rosterAgents.find((a) => a.id === id)?.name ??
@@ -1263,26 +1253,11 @@ export function AgentHeader({
                         grid={splitGrid}
                         sizes={gridSizes}
                         nameOf={cellName}
-                        onPress={focusTarget != null ? () => toggleBoardFocus(gridsProject, focusTarget) : undefined}
-                        pressed={focusTarget != null ? boardFocusOn : undefined}
-                        boardFocus={focusTarget != null ? (boardFocusOn ? "on" : "off") : undefined}
-                        ariaLabel={
-                            focusTarget == null ? "Layout" : boardFocusOn ? "Restore layout" : "Fold chat into a bubble"
-                        }
-                        title={
-                            focusTarget == null
-                                ? "Layout: pick where the cells go"
-                                : boardFocusOn
-                                  ? "Restore layout: the chat back beside the board, the sidebar and the rail as they were"
-                                  : "Fold chat into a bubble: the board takes the whole grid (rest the pointer here for layouts)"
-                        }
-                        className={cn(ICON_BTN, boardFocusOn && ICON_BTN_ON)}
+                        ariaLabel="Layout"
+                        title="Layout: pick where the cells go"
+                        className={ICON_BTN}
                     >
-                        {focusTarget != null ? (
-                            <Focus size={15} strokeWidth={1.8} aria-hidden />
-                        ) : (
-                            <LayoutPanelLeft size={15} strokeWidth={1.8} aria-hidden />
-                        )}
+                        <LayoutPanelLeft size={15} strokeWidth={1.8} aria-hidden />
                     </GridLayoutButton>
                 ) : null}
                 {blockId != null ? (
