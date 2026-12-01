@@ -148,6 +148,7 @@ import kael1125LabelScenarios from "./scenarios-kael1125-label.mjs";
 import kael1125ViewsScenarios from "./scenarios-kael1125-views.mjs";
 import modalFocusHomeScenarios from "./scenarios-modal-focus-home.mjs";
 import parkedLaunchScenarios from "./scenarios-parked-launch.mjs";
+import detachedTreeScenarios from "./scenarios-detached-tree.mjs";
 import monitorTasksScenarios from "./scenarios-monitor-tasks.mjs";
 import runNestingScenarios from "./scenarios-run-nesting.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
@@ -77742,6 +77743,7 @@ export const SCENARIOS = [
     ...railCouncilScenarios(RC_KIT),
     ...xmasTreeScenarios(XMAS_TREE_KIT),
     ...monitorTasksScenarios(RT_KIT),
+    ...detachedTreeScenarios(RT_KIT),
     ...runNestingScenarios(RT_KIT),
     ...kael1113DagScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113TimelineScenarios({ ...KAEL_KITS, run: RUN_KIT }),
