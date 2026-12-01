@@ -10,7 +10,7 @@
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { Minus, PanelRight, Plus } from "lucide-react";
+import { Minus, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
@@ -61,7 +61,7 @@ export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onD
                 onClick={onDock}
                 className={BAR_BUTTON}
             >
-                <PanelRight size={14} aria-hidden />
+                <SquareArrowOutUpRight size={14} aria-hidden />
             </button>
             <button
                 type="button"
