@@ -19,6 +19,21 @@ type DevServerCommands interface {
 	// RecordDetachedCommand is `wsh detach` telling wavesrv what it started and from which block, so the server it
 	// runs is that block's rather than no one's (devservers/detached.go)
 	RecordDetachedCommand(ctx context.Context, data CommandRecordDetachedData) error
+	// ListDetachedCommand is every `wsh detach` launch not dismissed, oldest first, each under its block's current
+	// name and marked stopped (with its stop time and the end of its log) once its process is gone: the Agent tree's
+	// rows for what an agent detached
+	ListDetachedCommand(ctx context.Context) (*CommandListDetachedRtnData, error)
+	// DismissDetachedCommand hides a stopped launch for good; a launch that still runs is refused
+	DismissDetachedCommand(ctx context.Context, data CommandDismissDetachedData) error
+}
+
+type CommandListDetachedRtnData struct {
+	Launches []devservers.DetachedLaunch `json:"launches"`
+}
+
+type CommandDismissDetachedData struct {
+	Pid     int32 `json:"pid"`
+	StartMs int64 `json:"startms"`
 }
 
 type CommandRecordDetachedData struct {

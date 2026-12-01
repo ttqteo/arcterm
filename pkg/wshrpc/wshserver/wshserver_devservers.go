@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/devservers"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -20,6 +21,17 @@ var machineHolders = readMachineHolders
 
 // detachedPath is where wavesrv keeps the `wsh detach` launches. A var so tests write to their own dir.
 var detachedPath = func() string { return filepath.Join(wavebase.GetWaveDataDir(), "detached.json") }
+
+// detachedProbe is the process list ListDetachedCommand asks which launches still run. A var so tests script it.
+var detachedProbe = devservers.OSProcProbe
+
+// ownerNow is o as its block is named now, or as it was recorded when arcterm no longer has that block
+func ownerNow(owners map[string]devservers.ServerOwner, o devservers.ServerOwner) devservers.ServerOwner {
+	if cur, ok := owners[o.BlockId]; ok && o.BlockId != "" {
+		return cur
+	}
+	return o
+}
 
 // blockOwners names every arcterm block with a tab: an agent (with its harness) or a terminal, by block id
 func blockOwners(facts *agentRosterFacts) map[string]devservers.ServerOwner {
@@ -52,11 +64,7 @@ func readMachineHolders(ctx context.Context) (map[int32]devservers.ServerOwner, 
 		log.Printf("devservers: reading the detached launches: %v", err)
 	}
 	for _, l := range launches {
-		o := l.Owner
-		if cur, ok := owners[o.BlockId]; ok && o.BlockId != "" {
-			o = cur
-		}
-		holders[l.Pid] = devservers.DetachedHolder(o, l.StartMs)
+		holders[l.Pid] = devservers.DetachedHolder(ownerNow(owners, l.Owner), l.StartMs)
 	}
 	for _, tf := range facts.Tabs {
 		if !tf.ShellRunning {
@@ -93,6 +101,36 @@ func (ws *WshServer) RecordDetachedCommand(ctx context.Context, data wshrpc.Comm
 		Log:     data.Log,
 		Owner:   owner,
 	})
+}
+
+func (ws *WshServer) ListDetachedCommand(ctx context.Context) (*wshrpc.CommandListDetachedRtnData, error) {
+	probe, err := detachedProbe(ctx)
+	if err != nil && ctx.Err() == nil {
+		// the probe then says every launch runs: a bad read of the process list stops none
+		log.Printf("devservers: reading the process list for the detached launches: %v", err)
+	}
+	launches, err := devservers.ListDetached(detachedPath(), probe, time.Now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	facts, err := loadAgentRosterFacts(ctx)
+	if err != nil {
+		// without the roster the launches keep the owners stored with them
+		logHoldersErr(ctx, err)
+	} else {
+		owners := blockOwners(facts)
+		for i := range launches {
+			launches[i].Owner = ownerNow(owners, launches[i].Owner)
+		}
+	}
+	return &wshrpc.CommandListDetachedRtnData{Launches: launches}, nil
+}
+
+func (ws *WshServer) DismissDetachedCommand(ctx context.Context, data wshrpc.CommandDismissDetachedData) error {
+	if data.Pid <= 0 || data.StartMs <= 0 {
+		return fmt.Errorf("dismiss detached: pid and start time are required")
+	}
+	return devservers.DismissDetached(detachedPath(), data.Pid, data.StartMs)
 }
 
 // logHoldersErr logs a failed roster read, unless the call itself ended: the caller gave up on the answer

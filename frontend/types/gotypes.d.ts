@@ -1726,6 +1726,12 @@ declare global {
         name: string;
     };
 
+    // wshrpc.CommandDismissDetachedData
+    type CommandDismissDetachedData = {
+        pid: number;
+        startms: number;
+    };
+
     // wshrpc.CommandDocCompileData
     type CommandDocCompileData = {
         path: string;
@@ -2748,6 +2754,11 @@ declare global {
     type CommandListDetachedEdgesRtnData = {
         tasks: AmbientTask[];
         edges: AmbientEdge[];
+    };
+
+    // wshrpc.CommandListDetachedRtnData
+    type CommandListDetachedRtnData = {
+        launches: DetachedLaunch[];
     };
 
     // wshrpc.CommandListDevServersData
@@ -4269,6 +4280,19 @@ declare global {
         links: string[];
         rationale: string;
         summary: string;
+    };
+
+    // devservers.DetachedLaunch
+    type DetachedLaunch = {
+        pid: number;
+        startms: number;
+        cmd?: string;
+        cwd?: string;
+        log?: string;
+        owner: ServerOwner;
+        stopms?: number;
+        tail?: string[];
+        dismissed?: boolean;
     };
 
     // wshrpc.DossierDetail
