@@ -351,7 +351,7 @@ func readText(cmd *cobra.Command, h readHit, turns int) (string, error) {
 		return head + readTurnsText(s.Runtime, s.TranscriptPath, answer, turns), nil
 	case readKindRun:
 		d, _ := h.data.(readRunData)
-		// the candidates came with their goals cut: the run shown is read whole
+		// the candidates came cut (goal, report, evidence sections): the run shown is read whole
 		if _, whole, err := runsFind(cmd, d.run.ID); err == nil {
 			d.run = whole
 		}

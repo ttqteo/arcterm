@@ -268,6 +268,45 @@ func TestListedRunsOriginOnlyAndGoalMax(t *testing.T) {
 	}
 }
 
+// a cut list leaves out the report and the evidence's sections, which a list row never shows (a project of a few
+// thousand runs is 30 MB with them); it keeps the verification History counts and the evidence's totals
+func TestListedRunsCutLeavesOutReportAndEvidenceSections(t *testing.T) {
+	ev := &waveobj.RunEvidence{
+		Hash: "h", Summary: "long summary", AddTotal: 3, DelTotal: 1, Model: "m",
+		Files:        []waveobj.EvidenceFile{{}},
+		Verifs:       []waveobj.EvidenceVerif{{}},
+		Artifacts:    []waveobj.EvidenceArtifact{{}},
+		Usage:        []waveobj.UsageRow{{}},
+		Dag:          &waveobj.EvidenceDag{Answered: 2},
+		Verification: &waveobj.RunVerification{State: "unverified", Reasons: []string{"no test"}},
+	}
+	runs := []*waveobj.Run{{ID: "a", Goal: "g", Report: "# report", Evidence: ev}}
+	got := listedRuns(runs, false, 300)
+	if len(got) != 1 {
+		t.Fatalf("got %d runs", len(got))
+	}
+	r := got[0]
+	if r.Report != "" {
+		t.Errorf("report kept: %q", r.Report)
+	}
+	if r.Evidence == nil {
+		t.Fatal("evidence dropped whole; History reads its verification")
+	}
+	if r.Evidence.Summary != "" || r.Evidence.Files != nil || r.Evidence.Verifs != nil || r.Evidence.Artifacts != nil ||
+		r.Evidence.Usage != nil || r.Evidence.Dag != nil {
+		t.Errorf("evidence sections kept: %+v", r.Evidence)
+	}
+	if r.Evidence.Verification != ev.Verification || r.Evidence.Hash != "h" || r.Evidence.AddTotal != 3 || r.Evidence.Model != "m" {
+		t.Errorf("evidence totals or verification lost: %+v", r.Evidence)
+	}
+	if runs[0].Report != "# report" || runs[0].Evidence != ev || ev.Summary != "long summary" || ev.Dag == nil {
+		t.Fatal("leaving them out changed the stored run")
+	}
+	if whole := listedRuns(runs, false, 0); whole[0] != runs[0] {
+		t.Fatal("a list with no cut must carry the run whole")
+	}
+}
+
 // GetRunCommand reads one run with its channel; a brainstorm session's run, which no run list shows, is not found.
 func TestGetRunCommand(t *testing.T) {
 	ctx := context.Background()
