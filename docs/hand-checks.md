@@ -28,6 +28,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   amber ribbon hangs from the row's top-right corner, in the right padding, over neither the unread badge nor the
   meta line, on a selected row, a hovered one, an asking one (amber wash) and a nested one; the hover says since when.
   No CDP was reachable when it landed.
+- [ ] (arcterm) **A Board chip on a brainstorm question card peeks at its board** (`chatboardpeek.tsx`). With a
+  question waiting whose options each have a board: rest the pointer on an option's Board chip for about a third of a
+  second, you should see that board small above the chip with its name and "Click to open large", fading in; moving
+  away removes it at once, and a click still opens the board large over Chat. Tab onto a chip shows it too, Esc hides
+  it. The `rail-brainstorm-tab` scenario's peek step checks the end states, not the fade.
+
 - [ ] (arcterm) **A folder's "N asleep" group folds with a project folder's motion** (`agenttree.tsx` AsleepGroupRow,
   `foldmotion.ts` rowFolds / foldedKeys). Written in an Arc run, which runs no CDP: the `asleep-group` scenario checks
   the end states, nobody watched it move. With two sleeping agents in a folder: a click on the "2 asleep" row at the

@@ -4,7 +4,8 @@
 // The board dialog of the brainstorm attached to an agent (docs/superpowers/specs/2026-11-20-agent-rail-brainstorm-initiative-tabs-design.md;
 // the Chat band that held the brainstorm's line and body is gone, the rail's Brainstorm tab has them, railbrainstormpane.tsx).
 // A click on a board opens that board large in a dialog over the agent's cell (ChatBoardDialog, BoardPreview), whose page
-// loads only while it is open (no thumbnail, so it costs no RAM in any number of cells), and takes that one board as seen;
+// loads only while it is open (no thumbnail, so it costs no RAM in any number of cells; the question card's chips peek
+// at a board only while the pointer rests on one, chatboardpeek.tsx), and takes that one board as seen;
 // the Brainstorm view takes them all as seen. The dialog is the cell's (agentsurface.tsx), so it opens over Chat and over the
 // terminal alike, from the Brainstorm tab of the rail or the question card, and owns its keys.
 
