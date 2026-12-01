@@ -41,6 +41,31 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   and the cell never flashes at its place in the grid); click the bubble or Fold: it is gone at once and the bubble
   stays. The terminal under it does not redraw or replay when the window opens and folds (watch it with the agent
   working in Terminal). Dock puts the split back with no jump of the chat's text.
+- [ ] (arcterm) **A crashed agent stays asleep instead of losing its tab** (`pkg/blockcontroller/agentcrash.go`,
+  `checkCloseOnExit`; wake nudge in `wshserver_agentsleep.go` runWake). Unit tests only. In the dev app, start a Claude
+  agent, give it a long task, and kill its `claude.exe` from Task Manager mid-turn: within ~2 s its row reads
+  "Crashed at HH:MM (exit 1) · Wake resumes it", stays out of "N asleep", and waveapp.log has `agent crash: block …
+  kept asleep`. Wake: it resumes the same conversation and its first turn is the "Your process crashed…" nudge. Kill one
+  idle: Wake sends no nudge. `/exit` in an agent still closes its tab.
+- [ ] (arcterm) **A Claude account switch no longer fails a run mid-plan** (`shellcontroller.go`, `stopRequested`).
+  Unit tests cover the pieces, not the path. Start an orchestrator run, and while its lead is still planning switch the
+  Claude account and restart the lead from the dialog: `wsh runs show <run>` stays executing, with no "lead exited
+  before submitting a plan".
+
+- [ ] (arcterm) **Copy on a board in Chat's board viewer** (`canvasthumb.ts` boardRect, `data-board-clip`): open a
+  pick card's or Canvas card's boards from Chat, show one board, press Copy above its right edge: it turns to "Copied"
+  and a paste gives the board. Same on the brainstorm band's board.
+- [ ] (arcterm) **A toast shows over an open dialog** (`notificationtoasts.tsx` z-[72]): with a dialog open (Chat's board
+  viewer), make an error toast: it draws above the scrim, a click on it leaves the dialog open, and with Jarvis's pet
+  peek open the toast now sits over the peek too.
+
+- [ ] (arcterm) **A folded folder counts its sessions marked for later** (`agentsidebarmodel.ts` projectTree `later`,
+  `agenttree.tsx` `FoldedLater`). Unit tests only: the `asleep-group` scenario's new steps 1b, 2 and 5 check it but have
+  not run: on 2026-12-01 16:27 its app never booted (wavesrv took 66 s to listen, db open 26 s, "memory is tight at
+  startup"; the page timed out first). Rerun it off-hours. Mark an agent for later, fold its folder: the folder row shows a small amber
+  ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. In a folder whose agents all sleep
+  (e.g. SIEM-parser) the folder row shows it beside the moon; a marked sleeper inside a folded "N asleep" row puts it
+  on that row, before the unread count. It appears and leaves with the fold, at once, as the folder's other counts do.
 - [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
   "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when

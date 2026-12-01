@@ -402,7 +402,7 @@ export function MachineServersPanel({ model }: { model: AgentsViewModel }) {
                 open={open}
                 origin="bottom right"
                 // its chip sits at the footer's right end, so it rises from just above it. z-[63]: over Jarvis's corner
-                // hologram (z-[60]), its bubble (z-[61]) and the toasts (z-[62]), under the peek (z-[64]) and modals
+                // hologram (z-[60]) and its bubble (z-[61]), under the peek (z-[64]), the toasts (z-[72]) and modals
                 className="fixed bottom-[42px] right-4 z-[63] w-[520px] max-h-[60vh] overflow-y-auto rounded-lg border border-edge-strong frost shadow-popover"
             >
                 <div data-machine-servers-panel role="dialog" aria-label="Servers on this machine">
