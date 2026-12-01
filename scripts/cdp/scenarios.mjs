@@ -76382,13 +76382,27 @@ const projectOverviewHistory = {
             await shot("7-quicklook");
             const peekFork7 = await h.ev(`!!document.querySelector("[data-session-peek] [data-session-fork]")`);
             rec("7b. Quick look of a Claude session has Fork beside Resume", quick7 && peekFork7 === true, JSON.stringify({ quick7, peekFork7 }));
+            // a session that can sleep (this one: ended, resumable, Claude) opens asleep from Open: the dialog closes and the
+            // session is back on the roster in a tab of its own, its row's moon in the sidebar, no process started. The tab is
+            // closed again at once, so the later steps see the roster they had (and teardown closes it if this throws first).
+            const peekTask7 = String(await h.ev(`document.querySelector("[data-session-peek] h2")?.textContent ?? ""`)).trim();
+            const openAsleep7 = await h.ev(`document.querySelector("[data-session-peek-open]")?.hasAttribute("data-session-peek-asleep") ?? false`);
             await h.ev(`document.querySelector("[data-session-peek-open]")?.click()`);
-            // the session view is Library's: its full-width pane, on the Library surface, with the Overview still behind it on the
-            // Agent surface (which Back returns to)
+            const asleepCover7 = `[...document.querySelectorAll('[data-sleeping-transcript]')].find((c) => (c.textContent ?? '').includes(${JSON.stringify(peekTask7)}))`;
+            const coverUp7 = peekTask7 !== "" && (await polishWaitFor(h, `!!(${asleepCover7}) && !document.querySelector("[data-session-peek]")`, 30000));
+            const asleepTab7 = coverUp7 ? await h.ev(`(${asleepCover7})?.getAttribute('data-sleeping-transcript') ?? null`) : null;
+            if (asleepTab7) ctx.tabs.push(asleepTab7);
             const session7 =
                 quick7 &&
-                (await polishWaitFor(h, ovHas("[data-library] [data-agent-session]"), 5000)) &&
-                (await h.activeSurfaceLabel()) === "Library";
+                openAsleep7 === true &&
+                !!asleepTab7 &&
+                (await polishWaitFor(h, `!!document.querySelector('[data-agent-row="${asleepTab7}"] [data-agent-sleeping]')`, 15000));
+            await shot("7-open-asleep");
+            if (asleepTab7) {
+                await waveService(h, "workspace", "CloseTab", [ctx.workspaceId, asleepTab7, false]);
+                ctx.tabs = ctx.tabs.filter((t) => t !== asleepTab7);
+                await polishWaitFor(h, `!document.querySelector('[data-agent-row="${asleepTab7}"]')`, 10000);
+            }
             await h.goto("agent");
             const reopen7b = await ovhOpen(h, OVH_A);
             // a council opens in two steps: its row unfolds in place (the answer, its directions by rank, Open council), and
@@ -76427,9 +76441,9 @@ const projectOverviewHistory = {
                 (await h.activeSurfaceLabel()) === "Library";
             await shot("7");
             rec(
-                "7. a session row opens Quick look over the Overview and its Open opens the session view in Library; the nested council row unfolds in place (`Keep it short.`, then its directions by rank) and its Open council opens the council view; the nested run row opens the run's sheet, and Older: Conversation History opens Conversation History in Library",
+                "7. a session row opens Quick look over the Overview and its Open puts the session back on the roster asleep (a new row with the moon in the sidebar, the dialog closed); the nested council row unfolds in place (`Keep it short.`, then its directions by rank) and its Open council opens the council view; the nested run row opens the run's sheet, and Older: Conversation History opens Conversation History in Library",
                 session7 && reopen7b && council7 && reopen7c && run7 && reopen7d && history7,
-                JSON.stringify({ quick7, session7, reopen7b, peek7, peekText7, council7, reopen7c, run7, sheet7, surface7, sheetGone, reopen7d, history7 })
+                JSON.stringify({ quick7, openAsleep7, asleepTab7, session7, reopen7b, peek7, peekText7, council7, reopen7c, run7, sheet7, surface7, sheetGone, reopen7d, history7 })
             );
 
             // 8. a failed runs read: the error line with Retry first in the list, the sessions and their councils still listed (no
