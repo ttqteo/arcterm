@@ -39,6 +39,7 @@ import {
     FolderMinus,
     Network,
     SquareTerminal,
+    TriangleAlert,
     Users,
     Wrench,
     X,
@@ -637,15 +638,17 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     // fallback route is a fresh object each call
     const profileRoute = useMemo(() => leadRouteSeed(rawRoute, harnesses), [rawRoute, harnesses]);
     // While the machine reads busy (memory pressure high, or the CPU pegged), Launch agent holds a new agent instead
-    // of starting it (parkedmodel.ts), a resume of a past session too; the dialog itself is the same, only its warning
-    // line says so. A plain terminal is light, so it is never held; the machine is read only while the dialog is open on
-    // an agent that would be.
+    // of starting it (parkedmodel.ts), a resume of a past session too; the dialog itself is the same, only amber words in
+    // its footer, beside the button, say so. A plain terminal is light, so it is never held; the machine is read only
+    // while the dialog is open on an agent that would be.
     const holdable = isAgent && runtimeShowsTask(runtime);
     const machineBusy = useMachine(open && holdable).busy;
     const holds = holdable && machineBusy != null;
     // a tool is a terminal running one program, and a council's Setup starts nothing: neither asks for room
+    // a held launch says so in the footer, beside the button that holds it; the body keeps only the capacity line
+    const heldWarning = holds ? busyLine(machineBusy) : null;
     const ramWarning = holds
-        ? busyLine(machineBusy)
+        ? null
         : isTool || isCouncil
           ? null
           : isRun
@@ -1967,16 +1970,27 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     </button>
                                 ))}
                         </div>
-                        <span
-                            data-launcher-footer={error != null ? "error" : "line"}
-                            title={error ?? where?.path ?? undefined}
-                            className={cn(
-                                "min-w-0 flex-1 truncate text-right text-[12px]",
-                                error != null ? "text-error" : footer.blocked ? "text-ink-mid" : "text-muted"
-                            )}
-                        >
-                            {footerText}
-                        </span>
+                        {heldWarning != null && error == null && !footer.blocked ? (
+                            <span
+                                data-launcher-footer="held"
+                                title={heldWarning.full}
+                                className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-[12px] text-warning"
+                            >
+                                <TriangleAlert size={12} className="shrink-0" />
+                                <span className="truncate">{heldWarning.short}</span>
+                            </span>
+                        ) : (
+                            <span
+                                data-launcher-footer={error != null ? "error" : "line"}
+                                title={error ?? where?.path ?? undefined}
+                                className={cn(
+                                    "min-w-0 flex-1 truncate text-right text-[12px]",
+                                    error != null ? "text-error" : footer.blocked ? "text-ink-mid" : "text-muted"
+                                )}
+                            >
+                                {footerText}
+                            </span>
+                        )}
                         {stepShown && resume != null ? (
                             // the step's way back for the pointer; the keyboard has Alt+← from anywhere in the dialog (←
                             // from the sessions), so it is no Tab stop
@@ -1994,7 +2008,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             </DialogButton>
                         ) : null}
                         {/* Enter launches from every zone, the Task box included, where Shift+Enter is the newline. While
-                            the machine is busy the same button holds the agent (the warning line says so). Esc, the ×
+                            the machine is busy the same button holds the agent (the footer's amber words say so). Esc, the ×
                             or a click outside closes, keeping the draft */}
                         <DialogButton
                             variant="primary"

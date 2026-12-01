@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In New agent, when the machine is busy the warning is a short amber note beside Launch agent ("RAM high · will be
+  held"), the full reason on hover, instead of a line in the middle of the dialog.
 - On a Mac, a single-key shortcut hint now shows the key in lower case, as you press it (`q` and `c` on the reply and copy buttons over selected Chat text). Shortcuts with ⌘, ⌃, ⌥ or ⇧ still show the letter as a capital.
 - Closing the agent you are on now goes back to the agent you were on before it, instead of the row below it in the sidebar, which could be an agent asleep. With no earlier agent to go back to, it still takes the row beside it.
 - The hologram on the "Setting up arcterm" screen keeps moving while arcterm loads. It used to freeze and jump, because it was drawn by the same thread that was busy loading your agents.
