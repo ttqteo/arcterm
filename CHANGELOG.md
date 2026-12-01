@@ -4,9 +4,9 @@ What changed in arcterm for the person using it, newest first. Internals (tests,
 scripts) stay in `git log`.
 
 Add one line in the same commit as any change a user would notice, under `Added`, `Changed` or
-`Fixed` in the top section. The top section stays `Unreleased` until its build: on a bump, replace
-`Unreleased` with the build date. If the top section already has a date, open a new
-`## Unreleased` above it, and give it a version number at the bump.
+`Fixed` in the top section. The top section stays `Unreleased` until its build: a build that bumps
+the version dates it as that version and opens a new, empty `## Unreleased` above it
+(`scripts/release-build.mjs`); commit that with the bump.
 
 The section decides the version: `task tauri:build BUMP=auto` makes a minor release when it holds 60 lines or more,
 of any section, or 5 `<!-- big -->` lines; with fewer it builds without a bump and the lines, big ones too, wait in
@@ -32,8 +32,19 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- Focus board on a board split now folds the chat into a bubble in the board's corner and gives the board the whole
+  grid; click the bubble to chat in a window over the board, Dock to put the split back. The 3 | 7 layout is still in
+  the snap layouts.
+- A file path in Chat that opens a file shows a dotted underline before you hover it.
+
+## 1.14.0 — 2026-12-01
+
 ### Added
 
+- A folded folder in the Agent tree, and a folded "N asleep" row, show how many sessions in it you marked for later,
+  with the same amber ribbon, so folding no longer hides a mark.
 - Sleeping agents fold away: each folder of the Agent tree gathers its sleepers into one "N asleep" row at its foot,
   folded at first and remembered per project. An agent joins it 15 minutes after it falls asleep, so the one you just
   put to sleep stays in sight. Click a sleeper inside to open its Chat as before; one still asking you or whose wake
@@ -74,10 +85,6 @@ and a picture given to a line that is not big.
 
 ### Changed
 
-- Focus board on a board split now folds the chat into a bubble in the board's corner and gives the board the whole
-  grid; click the bubble to chat in a window over the board, Dock to put the split back. The 3 | 7 layout is still in
-  the snap layouts.
-- A file path in Chat that opens a file shows a dotted underline before you hover it.
 - An agent marked for later shows a small amber ribbon hanging from its row's top-right corner, in place of the grey
   bookmark after its name.
 - Rest the pointer on a Board chip of a brainstorm question in Chat to see that board small above it, so the options
@@ -121,6 +128,16 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent whose process crashes (the machine running out of memory, for one) no longer vanishes from the Agent tree
+  with its tab: it stays, asleep, reading "Crashed at …", outside the "N asleep" group, and Wake resumes its
+  conversation, telling it to carry on when the crash cut its work short. Switching the Claude account no longer fails
+  a run whose lead it restarts while the lead is still writing its plan.
+- `wsh runs show`, `land`, `cancel` and the other commands that name a run find it by the 8-character id a run's
+  notice gives, and answer at once: each one used to read every project's whole run list, up to 30 MB a call, which
+  slowed the app while an agent kept checking on a run.
+- A board's Copy button works in the board viewer Chat opens from a pick card or a Canvas card, and on the brainstorm
+  band's board: it did nothing there before.
+- Notifications show over an open dialog: an error raised from inside one used to hide behind it.
 - Scrolling a Chat past your prompts no longer stutters, and with Focus read on a mouse wheel steps one block per
   notch instead of one block for the whole spin. The app also stays lighter when idle: the Jarvis hologram slows down
   or holds still while you are on another view, and Library's All activity draws its events as you scroll.

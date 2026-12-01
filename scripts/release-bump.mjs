@@ -37,6 +37,20 @@ export function unreleasedSection(changelog) {
     return (end < 0 ? rest : rest.slice(0, end)).join("\n");
 }
 
+// The changelog once a bump took its Unreleased lines: the top `## Unreleased` heading becomes `## <version> — <day>`
+// under a new, empty Unreleased. Left open, the same lines made every later build a release of its own (1.14.0 to
+// 1.22.0 on 2026-12-01, one per build). Null when the top section is not Unreleased. The file's line endings are kept.
+export function closeUnreleased(changelog, version, day) {
+    const eol = changelog.includes("\r\n") ? "\r\n" : "\n";
+    const lines = changelog.split(eol);
+    const start = lines.findIndex((l) => l.startsWith("## "));
+    if (start < 0 || lines[start].trim() !== "## Unreleased") {
+        return null;
+    }
+    lines.splice(start, 1, "## Unreleased", "", `## ${version} — ${day}`);
+    return lines.join(eol);
+}
+
 // The bump the Unreleased lines call for, with the counts behind it and their total.
 export function suggestBump(changelog) {
     const section = unreleasedSection(changelog);

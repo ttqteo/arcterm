@@ -80,7 +80,9 @@ export const tauriThumbIO: ThumbIO = {
         return info == null || info.notfound ? 0 : (info.modtime ?? 0);
     },
     boardRect(el) {
-        const clip = el.closest("[data-canvas-scroll], [data-canvas-viewer-scroll]");
+        // the pane that clips the board: the Canvas pane, the gallery viewer, or any other view drawing a BoardFrameView
+        // (Chat's board modal, the brainstorm band's board), which marks its scroll data-board-clip
+        const clip = el.closest("[data-canvas-scroll], [data-canvas-viewer-scroll], [data-board-clip]");
         return clip == null ? null : visibleRect(el.getBoundingClientRect(), clip.getBoundingClientRect());
     },
     hideOverlays: withOverlaysHidden,

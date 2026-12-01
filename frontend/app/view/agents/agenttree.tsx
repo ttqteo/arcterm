@@ -199,7 +199,7 @@ import { foldedKeys, foldVariants, newlyOpened, rowFolds, type FoldCustom } from
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
 import { LandedClose } from "./landedclose";
 import { LandLine } from "./landprogressview";
-import { laterSince, laterTitle } from "./latermodel";
+import { laterSince, laterTitle, markedAgentIds } from "./latermodel";
 import { laterMarksAtom, setLater } from "./laterstore";
 import { openLauncher } from "./launcherstore";
 import { LEAD_MARK_CLASS, leadMark } from "./leadcardmodel";
@@ -804,6 +804,26 @@ function RunningBadge({ n }: { n: number }) {
             className="flex flex-none items-center gap-[4px] whitespace-nowrap text-[11px] tabular-nums text-muted"
         >
             <StatusDot state="working" pulse className="!h-[6px] !w-[6px]" />
+            {n}
+        </span>
+    );
+}
+
+// The sessions marked for later that a fold hides (a folded folder, a folded asleep group): the amber ribbon a marked
+// row hangs (LaterMark), standing on the line here, and how many, as RunningBadge draws its dot and number
+function FoldedLater({ n }: { n: number }) {
+    const label = `${n} marked for later`;
+    return (
+        <span
+            data-folded-later={n}
+            title={label}
+            aria-label={label}
+            className="flex h-[14px] flex-none items-center gap-[3px] whitespace-nowrap text-[11px] tabular-nums text-muted"
+        >
+            <span
+                aria-hidden
+                className="h-[10px] w-[7px] flex-none rounded-t-[1px] bg-warning [clip-path:polygon(0_0,100%_0,100%_100%,50%_70%,0_100%)]"
+            />
             {n}
         </span>
     );
@@ -2396,17 +2416,19 @@ function AsleepGroupRow({
     project,
     count,
     ids,
+    later,
     open,
     onToggle,
 }: {
     project: string;
     count: number;
     ids: readonly string[];
+    later: number; // its sleepers marked for later
     open: boolean;
     onToggle: () => void;
 }) {
     // folded, the turns its sleepers finished that you have not read, added up, as each of their rows shows its own;
-    // open, the rows show theirs
+    // open, the rows show theirs. The marks for later likewise.
     const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
     return (
         <div
@@ -2421,16 +2443,25 @@ function AsleepGroupRow({
                 <Moon size={11} strokeWidth={2} aria-hidden />
             </span>
             <span className="min-w-0 truncate">{count} asleep</span>
+            {/* the first mark at the far end takes the free room, so the marks and the chevron sit together */}
+            {!open && later > 0 ? (
+                <span className="ml-auto flex">
+                    <FoldedLater n={later} />
+                </span>
+            ) : null}
             {!open && unread > 0 ? (
                 <span
                     data-asleep-unread={unread}
                     aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
-                    className="ml-auto flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
+                    className={cn(
+                        "flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background",
+                        later === 0 && "ml-auto"
+                    )}
                 >
                     {unreadLabel(unread)}
                 </span>
             ) : null}
-            <span className={cn("flex", (open || unread === 0) && "ml-auto")}>
+            <span className={cn("flex", (open || (unread === 0 && later === 0)) && "ml-auto")}>
                 {open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
             </span>
         </div>
@@ -4109,6 +4140,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     );
     const pinMarks = useAtomValue(pinMarksAtom);
     const pinnedAgents = useMemo(() => pinnedAgentIds(pinMarks, agents), [pinMarks, agents]);
+    const laterMarks = useAtomValue(laterMarksAtom);
+    const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
     const rows = projectTree({
         tree,
         terminals,
@@ -4129,6 +4162,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         focusId,
         waking,
         pinnedAgents,
+        laterAgents,
         // the minute clock again: a sleeper joins its folder's asleep group 15 minutes after it fell asleep
         now: minute * 60_000,
     });
@@ -4360,6 +4394,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                                         />
                                                         {r.running > 0 ? <RunningBadge n={r.running} /> : null}
                                                         {r.attn > 0 ? <AskingBadge n={r.attn} /> : null}
+                                                        {!r.open && r.later != null ? (
+                                                            <FoldedLater n={r.later} />
+                                                        ) : null}
                                                         {r.sleepers != null ? (
                                                             <FolderAsleep
                                                                 count={r.sleepers.count}
@@ -4446,6 +4483,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                             project={r.project}
                                             count={r.count}
                                             ids={r.ids}
+                                            later={r.ids.filter((id) => laterAgents.has(id)).length}
                                             open={r.open}
                                             onToggle={() =>
                                                 globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))

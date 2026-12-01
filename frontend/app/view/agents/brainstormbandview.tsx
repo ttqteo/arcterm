@@ -133,6 +133,7 @@ export function BoardPreview({
                 disappear again (CanvasPane's reason too) */}
             <div
                 ref={measureRef}
+                data-board-clip
                 className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[16px] pb-[16px] [scrollbar-gutter:stable]"
                 style={{ paddingTop: CANVAS_TOP_PAD }}
             >

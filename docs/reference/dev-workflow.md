@@ -58,8 +58,11 @@ commit the bump. An agent that builds for the person to install passes `BUMP=aut
   `node scripts/changelog-split.mjs` (`--dry-run` to preview) cuts its lines by when each landed into dated minor
   releases of at least 60, leaves the newest part Unreleased and moves `package.json` and its sites to the last version
   it wrote; commit `CHANGELOG.md` and those files, then build with `BUMP=auto`.
-- After a bump, commit it (`package.json`, `package-lock.json`, the synced version sites, `CHANGELOG.md`'s dated
-  heading) before the install line. A bumped build tags its commit `v<version>` (local, never pushed).
+- A bump closes `CHANGELOG.md`'s Unreleased section itself: the build writes `## <version> — <today>` over its lines
+  and a new, empty `## Unreleased` above, in the build and in the checkout. Left open, the same lines made every later
+  build a release (1.14.0 to 1.22.0 on 2026-12-01, one per build).
+- After a bump, commit it (`package.json`, `package-lock.json`, the synced version sites, `CHANGELOG.md`) before the
+  install line. A bumped build tags its commit `v<version>` (local, never pushed).
 
 Task resolves the global `VERSION` var once per `task` process: bumping and building in the same invocation would stamp
 the Go binaries (and the `wsh-<version>-*` filenames) with the pre-bump version. That is why `tauri:build` shells out to
@@ -228,6 +231,10 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
 
 - **Enable:** `src-tauri/src/main.rs` sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, gated by
   `#[cfg(debug_assertions)]` (compiled out of `cargo tauri build`, never ships).
+- **The installed app, to profile its renderer under real load:** write a port number into
+  `%LOCALAPPDATA%\dev.arc.app\data\debug-port` (`src-tauri/src/debugport.rs`) and open arcterm again; it then answers CDP
+  on `127.0.0.1:<port>` and says so in `waveapp.log`. A file, not an env var, because the installer opens arcterm on its
+  own. Delete the file when the measuring is done: while the port is open, any local process can drive the app.
 - **Capture:** `node scripts/cdp-shot.mjs [out.png] [port]` discovers the page target (port defaults to `9222`; it
   ignores `CDP_PORT`) and writes a PNG (the page is the Vite app inside WebView2, `http://localhost:5174/`). The same
   attach pattern drives full CDP (`Runtime.evaluate` to read the DOM / jotai atoms, `Input.dispatchKeyEvent` for keys).

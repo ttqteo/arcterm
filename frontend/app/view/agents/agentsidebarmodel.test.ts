@@ -2336,6 +2336,10 @@ describe("the asleep group (gatherSleepers)", () => {
         ];
         expect(shape(rowsOf(agents, { waking: new Set(["w"]) }))).toEqual(["group", "ask", "failed", "w", "asleep 1"]);
     });
+    it("leaves out a sleeper its crash put to sleep: work it was doing stopped, and the group must not hide it", () => {
+        const agents = [asleep("crashed", { crashed: 3221226505 }), asleep("s")];
+        expect(shape(rowsOf(agents))).toEqual(["group", "crashed", "asleep 1"]);
+    });
     it("gathers a sleeper only once it has slept ASLEEP_GATHER_MS, so one just put to sleep keeps its row", () => {
         const now = 10 * ASLEEP_GATHER_MS;
         const agents = [
@@ -2425,5 +2429,26 @@ describe("the asleep group (gatherSleepers)", () => {
         const pinnedAgents = new Set(["s2", "b"]);
         expect(shape(rowsOf(agents, { pinnedAgents }))).toEqual(["group", "s2", "b", "a", "asleep 1"]);
         expect(shape(rowsOf(agents, { pinnedAgents, filter: "waveterm" }))).toEqual(["s2", "b", "a", "asleep 1"]);
+    });
+    it("counts a folder's agents marked for later, the gathered sleepers too, folded or open", () => {
+        const agents = [agent("a"), agent("b"), asleep("s1"), asleep("s2"), agent("c", undefined, "other")];
+        const laterAgents = new Set(["a", "s1", "c"]);
+        const [folded] = rowsOf(agents, { laterAgents, collapsed: ["waveterm"] });
+        expect(folded).toMatchObject({ kind: "group", project: "waveterm", open: false, later: 2 });
+        const open = rowsOf(agents, { laterAgents }).filter((r) => r.kind === "group");
+        expect(open).toEqual([
+            expect.objectContaining({ project: "waveterm", open: true, later: 2 }),
+            expect.objectContaining({ project: "other", later: 1 }),
+        ]);
+        // none marked: left out
+        expect(rowsOf(agents)[0]).not.toHaveProperty("later");
+    });
+    it("counts the marked sleepers of a folder of sleepers only on its folder row", () => {
+        const sleepers = [asleep("s1", {}, "solo"), asleep("s2", {}, "solo")];
+        expect(rowsOf(sleepers, { laterAgents: new Set(["s2"]) })[0]).toMatchObject({
+            kind: "group",
+            sleepers: { count: 2 },
+            later: 1,
+        });
     });
 });

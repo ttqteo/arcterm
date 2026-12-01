@@ -66,6 +66,9 @@ type ShellController struct {
 	// the last resize sent while no input channel was attached: a terminal mounted while the process starts
 	// sends its size once, and the process has already read its start size by then
 	pendingTermSize *waveobj.TermSize
+	// stopRequested is set when Stop ends a running process: a sleep, a restart (a wake, a Claude account switch's
+	// resume), a close. Its exit is then no crash and no agent ending its work.
+	stopRequested bool
 }
 
 // Constructor that returns the Controller interface
@@ -108,6 +111,7 @@ func (sc *ShellController) Stop(graceful bool, newStatus string, destroy bool) {
 		return
 	}
 
+	sc.stopRequested = true
 	sc.ShellProc.Close()
 	if graceful {
 		doneCh := sc.ShellProc.DoneCh
@@ -611,10 +615,21 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 			msg = fmt.Sprintf("%s (exit code %d)", baseMsg, exitCode)
 		}
 		bc.writeMutedMessageToTerminal("[" + msg + "]")
-		go clearAgentLive(bc.BlockId, liveToken)
-		go checkCloseOnExit(bc.BlockId, exitCode, bc)
+		var stopped bool
+		bc.WithLock(func() { stopped = bc.stopRequested })
+		go func() {
+			defer func() {
+				panichandler.PanicHandler("blockcontroller:settle-exit", recover())
+			}()
+			// read before clearAgentLive drops the mark: a crash mid-turn wakes with a nudge to carry on
+			inTurn := !stopped && inTurnAtExit(bc.BlockId)
+			clearAgentLive(bc.BlockId, liveToken)
+			checkCloseOnExit(bc.BlockId, exitCode, bc, stopped, inTurn)
+		}()
 		go emitAgentIdleOnExit(bc.BlockId)
-		if hook := exitHook(); hook != nil {
+		// a process stopped on purpose is no worker ending: a Claude account switch's resume restarted a run's lead
+		// mid-plan, and its exit failed the run ("lead exited before submitting a plan") while the lead ran on
+		if hook := exitHook(); hook != nil && !stopped {
 			go hook(bc.BlockId, exitCode)
 		}
 		if hook := serviceExitHook(); hook != nil {
@@ -693,7 +708,10 @@ func stoppedOnPurpose(blockId string, exited Controller) bool {
 	return getController(blockId) != exited
 }
 
-func checkCloseOnExit(blockId string, exitCode int, exited Controller) {
+// checkCloseOnExit closes a block whose process exited when its meta says so. stopped is an exit Stop asked for;
+// inTurn is whether the agent was mid-turn when it exited. A tracked agent that crashed (any other non-zero exit) is put
+// to sleep on its session instead (sleepCrashed), so its row stays for a Wake.
+func checkCloseOnExit(blockId string, exitCode int, exited Controller, stopped, inTurn bool) {
 	ctx, cancelFn := context.WithTimeout(context.Background(), DefaultTimeout)
 	defer cancelFn()
 	blockData, err := wstore.DBMustGet[*waveobj.Block](ctx, blockId)
@@ -718,6 +736,14 @@ func checkCloseOnExit(blockId string, exitCode int, exited Controller) {
 	time.Sleep(time.Duration(delayMs) * time.Millisecond)
 	if stoppedOnPurpose(blockId, exited) {
 		return
+	}
+	// a quit's kills are the next boot's to restore (agent:live stays), and a forced close means close
+	if !stopped && !shuttingDown.Load() && !blockData.Meta.GetBool(waveobj.MetaKey_CmdCloseOnExitForce, false) {
+		// read again: the delay is long enough for a sleep or a close to have changed the block
+		if block, err := wstore.DBGet[*waveobj.Block](context.Background(), blockId); err == nil && block != nil &&
+			sleepCrashed(blockId, block.Meta, exitCode, inTurn) {
+			return
+		}
 	}
 	rpcClient := wshclient.GetBareRpcClient()
 	err = wshclient.DeleteBlockCommand(rpcClient, wshrpc.CommandDeleteBlockData{BlockId: blockId}, nil)

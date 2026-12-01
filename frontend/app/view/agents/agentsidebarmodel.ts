@@ -352,6 +352,9 @@ export type ProjectTreeRow =
           // the folder holds nothing but sleepers: no "N asleep" row of its own, the folder row is it. `count` and `ids` as
           // that row has them; `open` is then the asleep group's fold (openAsleepAtom), and the sleepers are its rows
           sleepers?: { count: number; ids: string[] };
+          // how many of its agents are marked for later (`laterAgents`), the gathered sleepers too, so a folded folder
+          // still says it holds one; left out at none
+          later?: number;
       }
     // the thin line between a project's agents and its terminals
     | { kind: "divider"; project: string }
@@ -502,7 +505,8 @@ export const ASLEEP_GATHER_MS = 15 * 60_000;
 
 /** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
  *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
- *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, or that is waking
+ *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, that a crash put to
+ *  sleep (`sleeping.crashed`: the work it was doing stopped), or that is waking
  *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
  *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
  *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 15 minutes after it fell asleep,
@@ -519,7 +523,14 @@ export function sleeperIds(
             return;
         }
         const s = r.agent.sleeping;
-        if (s == null || s.asking === true || s.wakeFailed || waking.has(r.agent.id) || pinned.has(r.agent.id)) {
+        if (
+            s == null ||
+            s.asking === true ||
+            s.wakeFailed ||
+            s.crashed != null ||
+            waking.has(r.agent.id) ||
+            pinned.has(r.agent.id)
+        ) {
             return;
         }
         if (now != null && now - s.since < ASLEEP_GATHER_MS) {
@@ -694,6 +705,7 @@ export function projectTree(input: {
     focusId?: string | null; // the agent open on the surface
     waking?: Pick<ReadonlySet<string>, "has">; // the agents a wake is relaunching (wakingAtom)
     pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top, never asleep-gathered
+    laterAgents?: ReadonlySet<string>; // the agents marked for later (markedAgentIds): counted on their folder's row
     now?: number; // the clock a sleeper's age is read on: asleep under ASLEEP_GATHER_MS, it is not gathered yet
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
@@ -777,6 +789,18 @@ export function projectTree(input: {
     const asleepOpen = new Set(input.asleepOpen ?? []);
     const waking = input.waking ?? new Set<string>();
     const pinnedAgents = input.pinnedAgents ?? new Set<string>();
+    const laterAgents = input.laterAgents ?? new Set<string>();
+    // a folder's agents marked for later, each once, read before the fold so a gathered sleeper counts
+    const laterOf = (body: readonly AgentBodyRow[]): { later?: number } => {
+        const ids = new Set<string>();
+        for (const r of body) {
+            const id = "agent" in r ? r.agent?.id : undefined;
+            if (id != null && laterAgents.has(id)) {
+                ids.add(id);
+            }
+        }
+        return ids.size > 0 ? { later: ids.size } : {};
+    };
     // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
     const fold = (project: string, body: ProjectTreeRow[]) => {
         const split = splits.get(project);
@@ -900,6 +924,7 @@ export function projectTree(input: {
                 open: group.open,
                 ...(pin ? { pinned: true as const } : {}),
                 sleepers: { count: group.count, ids: group.ids },
+                ...laterOf(folder?.body ?? []),
             });
             out.push(...rows.flatMap((r) => (r.kind === "parent" ? [{ ...r, asleep: undefined }] : [])));
             continue;
@@ -915,6 +940,7 @@ export function projectTree(input: {
             open,
             ...(pin ? { pinned: true as const } : {}),
             ...(pin && folder == null && body.length === 0 ? { empty: true as const } : {}),
+            ...laterOf(folder?.body ?? []),
         });
         if (open) {
             out.push(...rows);
