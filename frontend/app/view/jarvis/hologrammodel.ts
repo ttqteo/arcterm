@@ -21,6 +21,12 @@ export const PET_FORM_NAME: Record<PetForm, string> = {
     hologram: "Hologram",
 };
 
+/** The form a window starts on before one is picked: Sprout where WebGL draws on the CPU (glprobe.ts), since the
+ *  hologram took 2 to 3 cores there. */
+export function defaultPetForm(softwareGl: boolean): PetForm {
+    return softwareGl ? "sprout" : DEFAULT_PET_FORM;
+}
+
 /** A stored choice, or the hologram (the default) for anything that is not one of the two (a hand-edited value). */
 export function petForm(value: unknown): PetForm {
     return value === "sprout" || value === "hologram" ? value : DEFAULT_PET_FORM;

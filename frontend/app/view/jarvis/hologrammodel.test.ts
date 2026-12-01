@@ -7,6 +7,7 @@ import {
     ASSEMBLE_PARTS,
     assembleReveal,
     DEFAULT_PET_FORM,
+    defaultPetForm,
     easeMix,
     HOLOGRAM_BOTTOM_PX,
     HOLOGRAM_FAIL_WINDOW_MS,
@@ -35,6 +36,11 @@ describe("petForm", () => {
         expect(petForm("sprout")).toBe("sprout");
         expect(petForm("orb")).toBe("hologram");
         expect(petForm(undefined)).toBe("hologram");
+    });
+
+    it("starts a window whose WebGL draws on the CPU on Sprout", () => {
+        expect(defaultPetForm(true)).toBe("sprout");
+        expect(defaultPetForm(false)).toBe("hologram");
     });
 });
 

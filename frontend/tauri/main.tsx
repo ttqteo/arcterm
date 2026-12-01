@@ -27,6 +27,7 @@ import {
 } from "./launchmarks";
 import { trafficLine, wsLabel, type TrafficRecord } from "./launchtraffic";
 import { installStallWatch, type LongFrame } from "./stallwatch";
+import { probeWebGL } from "@/app/view/jarvis/glprobe";
 import { loadFonts } from "@/util/fontutil";
 
 // WebKit (the macOS webview) has no requestIdleCallback; termwrap's terminal-state cache runs on it.
@@ -180,6 +181,9 @@ async function boot() {
         installChromeListeners();
         loadFonts(); // register the bundled fonts (fonts swap in on load)
         hlog("init: ws=" + init.wsEndpoint + " web=" + init.webEndpoint + " version=" + init.version);
+        // a slow machine's report says from this line whether its webview draws on a GPU (glprobe.ts)
+        const gl = probeWebGL();
+        hlog(`webgl: ${gl.renderer || "(name withheld)"}${gl.software ? " (software: Jarvis starts as Sprout)" : ""}`);
 
         const version = deriveVersionInfo(init.appVersion, init.version, init.buildTime, init.platform, BUILD_COMMIT);
         globalStore.set(versionInfoAtom, version);

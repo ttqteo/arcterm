@@ -560,3 +560,9 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   transcript read `cache=reuse` while it only talks, and `cache=miss` after that file is saved again; a working agent’s
   card count follows a new Write within about 30 s, also when the agent stops right after it; `wavesrv` stays under the 55 to
   90% of a core measured on `f39c11dee` (2026-12-01) with as many agents working.
+- [ ] (arcterm) **A window whose WebGL draws on the CPU starts Jarvis as Sprout**
+  (`frontend/app/view/jarvis/glprobe.ts`, `petstore.ts`, `frontend/tauri/main.tsx`). Unit tests for the name match only;
+  measured in headless Chrome, not in the app. On the Windows 10 machine that lagged with one agent, after a fresh
+  install: `waveapp.log` has a `webgl:` line after `init:`; if it says `(software: …)` Sprout sits in the corner and
+  the WebView processes in Task Manager stay well under the 2 to 3 cores the hologram took there; Settings → Jarvis →
+  Form → Hologram still shows the hologram. On this machine the line names the Intel GPU and the hologram stays.
