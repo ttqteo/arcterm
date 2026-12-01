@@ -116,9 +116,14 @@ Made by the lead of an autonomous run (nobody at the cockpit); each says why.
 3. **Process probe.** `ListDetached` takes a `ProcProbe{Alive func(int32) bool; CreateMs func(int32) (int64, bool)}`
    so tests inject the process list. The OS probe (`devservers_os.go`) reads one `memusage` table per call and asks
    gopsutil for the creation time only of pids the table has. Why: one process snapshot per poll, as `machineLister`
-   does; a table per pid would cost a snapshot of every process each time.
+   does; a table per pid would cost a snapshot of every process each time. (Round 2:) `ListDetached` takes
+   `*ProcProbe`; nil means the process list could not be read, and then no launch stops, a version-1 file does not
+   migrate and nothing is written. Why: a failed read must not pass for "every launch runs" during the one-time
+   migration.
 4. **Stop rule.** Exactly the spec's: absent from the table, or a creation time that was read and lies outside
-   `detachStartSlackMs`. An unread creation time changes nothing. Once `stopms` is set it never clears.
+   `detachStartSlackMs`. An unread creation time changes nothing. Once `stopms` is set it never clears. Known limit:
+   only the root pid `wsh detach` started is judged, so a launcher that hands its work to a child and exits reads
+   stopped while the child still runs.
 5. **Tail.** On the first stop, `ListDetached` reads at most the last 64 KB of the log, keeps the last 20 non-empty
    lines, each cut to 500 characters, and saves them in `tail`. A missing or unreadable log saves no tail; the stop is
    still written. Why: enough for the row's last line and a peek on a log the temp cleanup removed, while the file
