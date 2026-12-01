@@ -736,6 +736,8 @@ export default function (kit) {
                 const drawn = (el) => el != null && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
             `;
             const near = (a, b, tol) => a != null && b != null && Math.abs(a - b) <= tol;
+            // the rail shown as the docked panel; a hidden rail still draws its aside as the 44 px tab strip, so the aside's presence says nothing
+            const railOpen = (l) => l.rail === true && l.railBox != null && l.railBox.width > 60;
             const boxIs = (box, want, tol) =>
                 box != null &&
                 want != null &&
@@ -1133,13 +1135,13 @@ export default function (kit) {
                     return true;`
                 );
                 // the click opens the file in the rail (a path nothing holds toasts File not found and leaves it shut)
-                const railUp = await until(async () => (await layout()).railBox != null);
+                const railUp = await until(async () => railOpen(await layout()));
                 await polishNap(500);
                 const open = await layout();
                 const opened = await links();
                 await shot("bubble-link-rail");
                 await AC.agentPage(h, `const R = await mod("app/view/agents/railstore.ts"); globalStore.set(R.railVisibleAtom, false); return true;`);
-                await until(async () => (await layout()).railBox == null);
+                await until(async () => !railOpen(await layout()));
                 await polishNap(500);
                 const closed = await layout();
                 rec(
@@ -1154,7 +1156,7 @@ export default function (kit) {
                         rest.plain >= 1 &&
                         rest.plainLinked === 0 &&
                         beforeOpen.rail === false &&
-                        beforeOpen.railBox == null &&
+                        !railOpen(beforeOpen) &&
                         clicked &&
                         railUp &&
                         open.rail === true &&
@@ -1166,11 +1168,12 @@ export default function (kit) {
                         open.look === "window" &&
                         open.bubbles === 1 &&
                         open.cell != null &&
-                        open.railBox != null &&
+                        railOpen(open) &&
                         open.cell.right <= open.railBox.left + 1 &&
                         opened.look === "opened" &&
                         // the rail closed: the board has its width back, the bubble stays as it was
                         closed.rail === false &&
+                        !railOpen(closed) &&
                         closed.max === true &&
                         closed.bubbles === 1 &&
                         closed.board != null &&
