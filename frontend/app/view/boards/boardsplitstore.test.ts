@@ -265,6 +265,33 @@ describe("dockBubble", () => {
     });
 });
 
+describe("removeFromBoard", () => {
+    it("detaches the agent and leaves the focus where it is", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1", "a2", "a3"], "a3");
+        c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["a1", "a2"] });
+        calls.length = 0;
+        c.S.removeFromBoard(m, "a1");
+        expect(c.globalStore.get(c.BB.boardBubblesAtom)).toEqual({ "arcterm/b1": ["a2"] });
+        expect(calls).toEqual([]);
+        expect(c.globalStore.get(m.focusIdAtom)).toBe("a3");
+    });
+
+    it("clears a stage the agent held, so in focus it shows alone, not the board it left", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1", "a2"], "a1");
+        // a1, the last bubble, is the board's reader: the open puts it in focus, holding the stage
+        c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["a2", "a1"] });
+        c.S.openBoard(m, undefined, "arcterm", "b1");
+        expect(c.globalStore.get(c.BB.boardStageAtom)).toEqual({ board: "arcterm/b1", holder: "a1" });
+        c.S.removeFromBoard(m, "a1");
+        expect(c.globalStore.get(c.BB.boardStageAtom)).toBeNull();
+        expect(c.globalStore.get(c.BB.stageShownAtom(m))).toBeNull();
+        // the board stays open, with its other bubble
+        expect(open(c)).toEqual(["arcterm/b1"]);
+    });
+});
+
 describe("closeBoard", () => {
     it("takes the board off the open list and clears its stage, the bubbles staying its own", async () => {
         const c = await fresh();
