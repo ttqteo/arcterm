@@ -384,6 +384,12 @@ func sleepAgent(ctx context.Context, row *agentRow, force bool) (*wshrpc.Command
 	if !ok {
 		return nil, fmt.Errorf("agent %q runs %s, which cannot resume a conversation; it cannot sleep", row.Name, row.Harness)
 	}
+	// a session the safeguards moved to Opus 4.8 wakes on it: resumed on its launch model, it was flagged again at once
+	if row.Harness == "claude" {
+		if model := safeguardFallbackModel(tpath); model != "" {
+			args = blockcontroller.WithModelArg(args, model)
+		}
+	}
 
 	pids := treePids(row.blockId)
 	freed := treeBytes(pids)

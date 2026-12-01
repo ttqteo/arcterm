@@ -40,6 +40,43 @@ export function screenCardOf(lines: string[] | null, state: string | undefined):
     return rows.length > 0 ? { kind: "terminal", rows } : null;
 }
 
+// how many of the screen's last non-blank rows the foot log line carries, and how much of each
+const FOOT_LOG_ROWS = 24;
+const FOOT_LOG_COLS = 160;
+
+/** Pure: the waveapp.log line for a read that fell back to the foot of the screen while the agent asks. Twice (11-20 and
+ *  11-30) the safeguards' "Session paused" menu showed in the Terminal while Chat drew the foot of the screen, which held
+ *  the prompt's text and no menu; tuiDialog reads the menu off a screen built from the Terminal's screenshot, so the
+ *  rows Chat read are what is unknown. The line says how far from the bottom the read found the last solid rule, the
+ *  "Session paused" title and a numbered option with the cursor (-1: none), the shape of each terminal mounted on the
+ *  block (Chat reads the newest), and the read's last rows. */
+export function footLogLine(
+    blockId: string,
+    state: string | undefined,
+    lines: readonly string[],
+    shapes: readonly unknown[]
+): string {
+    const fromBottom = (test: (row: string) => boolean): number => {
+        for (let i = lines.length - 1; i >= 0; i--) {
+            if (test(lines[i])) {
+                return lines.length - 1 - i;
+            }
+        }
+        return -1;
+    };
+    const rule = fromBottom((row) => /^\s*─{8,}/.test(row));
+    const paused = fromBottom((row) => row.includes("Session paused"));
+    const option = fromBottom((row) => /^\s*❯\s*1\.\s/.test(row));
+    const tail = lines
+        .filter((row) => row.trim() !== "")
+        .slice(-FOOT_LOG_ROWS)
+        .map((row) => row.trimEnd().slice(0, FOOT_LOG_COLS));
+    return (
+        `[screen-card] foot block=${blockId.slice(0, 8)} state=${state ?? ""} read=${lines.length} rule=${rule} ` +
+        `paused=${paused} option=${option} terms=${JSON.stringify(shapes)} tail=${JSON.stringify(tail)}`
+    );
+}
+
 /** Pure: whether two reads call for the same card. The card draws once two reads a second apart agree, so the permission
  *  dialog that shows a moment before its request reaches the queue never flashes up as a card of its own. The foot of
  *  the screen counts as the same while it shows at all: a spinner or a typed field changes it every read. */

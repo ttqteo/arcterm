@@ -3,6 +3,7 @@ import type { AgentEntry } from "./agentsviewmodel";
 import {
     dialogPickKeys,
     editsPrompt,
+    footLogLine,
     lastPromptText,
     sameCard,
     sameDialog,
@@ -140,5 +141,23 @@ describe("lastPromptText", () => {
     });
     it("is null with no message", () => {
         expect(lastPromptText([])).toBeNull();
+    });
+});
+
+describe("footLogLine", () => {
+    it("says where the rule, the title and the cursor sat from the bottom, the terminals, and the read's last rows", () => {
+        const line = footLogLine("abcdef0123456789", "asking", ["pasted text", ...paused, ""], [{ rows: 40 }]);
+        expect(line).toContain("[screen-card] foot block=abcdef01 state=asking read=8 rule=6 paused=6 option=2 ");
+        expect(line).toContain('terms=[{"rows":40}]');
+        expect(line).toContain('tail=["pasted text","' + RULE + ' Session paused"," Text."');
+    });
+    it("reads -1 for what the screen does not show, and keeps the last rows only, each cut short", () => {
+        const rows = Array.from({ length: 30 }, (_, i) => `row ${i} ` + "x".repeat(200));
+        const line = footLogLine("b", undefined, rows, []);
+        expect(line).toContain("state= read=30 rule=-1 paused=-1 option=-1 terms=[] ");
+        const tail = JSON.parse(line.slice(line.indexOf("tail=") + 5));
+        expect(tail).toHaveLength(24);
+        expect(tail[0]).toMatch(/^row 6 /);
+        expect(tail[0]).toHaveLength(160);
     });
 });

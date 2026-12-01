@@ -130,6 +130,25 @@ func TestStripSessionArgs(t *testing.T) {
 	}
 }
 
+func TestWithModelArg(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"none named", []string{"--resume", "s"}, []string{"--resume", "s", "--model", "m"}},
+		{"a spaced one", []string{"--resume", "s", "--model", "opus", "-v"}, []string{"--resume", "s", "-v", "--model", "m"}},
+		{"an = one", []string{"--model=opus", "--resume", "s"}, []string{"--resume", "s", "--model", "m"}},
+		{"a bare one at the end", []string{"--resume", "s", "--model"}, []string{"--resume", "s", "--model", "m"}},
+		{"nothing", nil, []string{"--model", "m"}},
+	}
+	for _, c := range cases {
+		if got := WithModelArg(c.args, "m"); !slices.Equal(got, c.want) {
+			t.Errorf("%s: WithModelArg = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // a woken agent must come back after a crash or an update: shouldRestoreAgent wants the flag and the session first
 func TestShouldRestoreAgentAcceptsResumeArgs(t *testing.T) {
 	for _, harness := range []string{"claude", "pi", "agy", "opencode"} {

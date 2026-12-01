@@ -11,7 +11,8 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
 import { useEffect, useRef, useState } from "react";
-import { readTermLines } from "../term/termpaste";
+import { readTermLines, readTermShapes } from "../term/termpaste";
+import { logLine } from "./agentsubmit";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { chatBoxText, focusChatBox, replaceChatBox } from "./chatinsert";
 import { mergeTaken, takenBackOf } from "./chattakeback";
@@ -21,6 +22,7 @@ import { usePermission } from "./permissionstore";
 import {
     dialogPickKeys,
     editsPrompt,
+    footLogLine,
     lastPromptText,
     sameCard,
     sameDialog,
@@ -56,8 +58,17 @@ function useScreenCard(blockId: string | undefined, watch: boolean, state: strin
             return;
         }
         let last: ScreenCard | null = null;
+        // the foot of the screen is logged once each time it starts showing, not every read (footLogLine)
+        let footLogged = false;
         const read = () => {
-            const now = screenCardOf(readTermLines(blockId, DIALOG_SCREEN_ROWS), stateRef.current);
+            const lines = readTermLines(blockId, DIALOG_SCREEN_ROWS);
+            const now = screenCardOf(lines, stateRef.current);
+            if (now?.kind !== "terminal") {
+                footLogged = false;
+            } else if (!footLogged && lines != null) {
+                footLogged = true;
+                logLine(footLogLine(blockId, stateRef.current, lines, readTermShapes(blockId)));
+            }
             setCard(sameCard(last, now) ? now : null);
             last = now;
         };
