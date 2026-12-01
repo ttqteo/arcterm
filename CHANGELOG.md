@@ -85,6 +85,9 @@ and a picture given to a line that is not big.
 - Chat no longer jumps up to an earlier turn when you come back to an agent you were following at the end while
   arcterm's window was in the background. When Chat does open at the turns you missed, their "N new turns" line now
   shows below the pinned prompt instead of under it.
+- Closing an agent no longer drops you onto a board when the agent shown next is one of that board's bubbles: it
+  shows on its own, as it does when you pick it in the Agent tree. It still opens over the board when that board was
+  the one in front.
 - A table in a narrow Chat no longer squeezes a column of commit hashes or code into one letter per line: each stays
   whole, and a table too wide for the panel scrolls sideways.
 - A file link in Chat such as `loop.py:273` opens again in a conversation you continued on another machine. The
