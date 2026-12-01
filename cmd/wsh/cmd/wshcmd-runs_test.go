@@ -1120,6 +1120,17 @@ func runsTwoChannelServer(refuse string) func(req wshutil.RpcMessage) (any, stri
 				return wshrpc.CommandGetChannelRunsRtnData{Runs: []*waveobj.Run{{ID: "r-1"}, {ID: "r-2"}}}, ""
 			}
 			return wshrpc.CommandGetChannelRunsRtnData{Runs: []*waveobj.Run{{ID: "r-3"}}}, ""
+		case "getrun":
+			var d wshrpc.CommandGetRunData
+			b, _ := json.Marshal(req.Data)
+			json.Unmarshal(b, &d)
+			switch d.RunId {
+			case "r-1", "r-2":
+				return wshrpc.CommandGetRunRtnData{Run: &waveobj.Run{ID: d.RunId}, Channel: &waveobj.Channel{OID: "ch-1", Name: "waveterm"}}, ""
+			case "r-3":
+				return wshrpc.CommandGetRunRtnData{Run: &waveobj.Run{ID: d.RunId}, Channel: &waveobj.Channel{OID: "ch-2", Name: "other"}}, ""
+			}
+			return wshrpc.CommandGetRunRtnData{}, ""
 		case "pauserun", "resumerun":
 			return nil, refuse
 		}
@@ -1199,7 +1210,7 @@ func TestRunsPauseAndResumeFindTheRunLikeCancel(t *testing.T) {
 			t.Errorf("%s: printed %q, want one line %q", c.name, out.String(), want)
 		}
 
-		// the id is matched whole, as cancel does: a prefix or an unknown id finds no run and sends no pause or resume
+		// an id wavesrv finds no run by (too short a start, or unknown) sends no pause or resume
 		for _, id := range []string{"r-", "r-9"} {
 			cmd, out := runsActionCmd(t, "ch-1")
 			reqs, err := fakeRunsServer(t, func() error { return c.run(cmd, []string{id}) }, runsTwoChannelServer(""))
@@ -1215,6 +1226,52 @@ func TestRunsPauseAndResumeFindTheRunLikeCancel(t *testing.T) {
 				t.Errorf("%s %q: printed %q for a run that was not found", c.name, id, out.String())
 			}
 		}
+	}
+}
+
+func TestRunsFindInReadsTheRunThenItsChannelCut(t *testing.T) {
+	var asked []wshrpc.CommandGetChannelRunsData
+	serve := func(req wshutil.RpcMessage) (any, string) {
+		switch req.Command {
+		case "getrun":
+			return wshrpc.CommandGetRunRtnData{
+				Run:     &waveobj.Run{ID: "r-3", Goal: "the whole goal", Land: &waveobj.RunLand{State: "queued"}},
+				Channel: &waveobj.Channel{OID: "ch-2", Name: "other"},
+			}, ""
+		case "getchannelruns":
+			var d wshrpc.CommandGetChannelRunsData
+			b, _ := json.Marshal(req.Data)
+			json.Unmarshal(b, &d)
+			asked = append(asked, d)
+			return wshrpc.CommandGetChannelRunsRtnData{Runs: []*waveobj.Run{{ID: "r-0", Goal: "cut"}, {ID: "r-3", Goal: "cut"}}}, ""
+		}
+		return nil, "unexpected command " + req.Command
+	}
+	var ch *waveobj.Channel
+	var run *waveobj.Run
+	var runs []*waveobj.Run
+	cmd, _ := runsActionCmd(t, "ch-1")
+	reqs, err := fakeRunsServer(t, func() error {
+		var err error
+		ch, run, runs, err = runsFindIn(cmd, "r-3")
+		return err
+	}, serve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs) != 2 || reqs[0].Command != "getrun" {
+		t.Fatalf("requests = %v, want getrun then one getchannelruns", reqs)
+	}
+	// only the channel the run is in, each goal cut: not every channel's whole list
+	if len(asked) != 1 || asked[0] != (wshrpc.CommandGetChannelRunsData{ChannelId: "ch-2", GoalMax: runsListGoalMax}) {
+		t.Errorf("getchannelruns asked %+v, want ch-2 with goals cut to %d", asked, runsListGoalMax)
+	}
+	if ch.OID != "ch-2" || run.Goal != "the whole goal" {
+		t.Errorf("found %s / %q, want r-3 whole in ch-2", ch.OID, run.Goal)
+	}
+	// the list holds the found run itself, so a land written onto it is the one its place in line is read with
+	if len(runs) != 2 || runs[1] != run || runs[0].ID != "r-0" {
+		t.Errorf("runs = %+v, want r-0 and the found run in its place", runs)
 	}
 }
 

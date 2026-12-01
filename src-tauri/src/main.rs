@@ -4,6 +4,7 @@ mod applog;
 mod bench;
 mod canvas;
 mod clipboard;
+mod debugport;
 mod estart;
 mod foreground;
 mod framestorage;
@@ -488,21 +489,41 @@ fn hook_install_failure(status: std::process::ExitStatus, stderr: &[u8]) -> Opti
 // Clears the webview cache when Settings → Storage asked for it (webcache.rs). Runs before the builder, since the
 // window exists by the time setup runs. Returns the line to log once applog is open.
 fn clear_webview_cache_at_launch(identifier: &str) -> Option<String> {
+    let targets = launch_targets(identifier)?;
+    match webcache::clear_if_marked(&targets.data_home, &targets.cache_dirs) {
+        Ok(true) => Some("[tauri] cleared the webview cache, as Settings → Storage asked".to_string()),
+        Ok(false) => None,
+        Err(e) => Some(format!("[tauri] clearing the webview cache failed: {}", e)),
+    }
+}
+
+// The data dir and cache dirs of this launch, known before the Tauri builder exists (webcache.rs).
+fn launch_targets(identifier: &str) -> Option<webcache::LaunchTargets> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let targets = webcache::launch_targets(
+    webcache::launch_targets(
         paths::Os::current(),
         identifier,
         home.as_deref(),
         local.as_deref(),
         cfg!(debug_assertions),
         std::env::var_os(paths::DEV_DATA_DIR_ENV),
-    )?;
-    match webcache::clear_if_marked(&targets.data_home, &targets.cache_dirs) {
-        Ok(true) => Some("[tauri] cleared the webview cache, as Settings → Storage asked".to_string()),
-        Ok(false) => None,
-        Err(e) => Some(format!("[tauri] clearing the webview cache failed: {}", e)),
-    }
+    )
+}
+
+// Opens the packaged app's CDP port when the data dir's debug-port file asks for one (debugport.rs). Before the
+// builder: WebView2 reads the arguments when the first webview is created. Returns the line to log.
+#[cfg(all(windows, not(debug_assertions)))]
+fn open_debug_port_at_launch(identifier: &str) -> Option<String> {
+    const ARGS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    let port = debugport::marked_port(&launch_targets(identifier)?.data_home)?;
+    let args = debugport::browser_args(std::env::var(ARGS_ENV).ok().as_deref(), port)?;
+    std::env::set_var(ARGS_ENV, args);
+    Some(format!(
+        "[tauri] the data dir's {} file is set: the webview answers the DevTools protocol on 127.0.0.1:{}",
+        debugport::MARKER_NAME,
+        port
+    ))
 }
 
 // WKWebView underlines every word its English checker does not know, so every Vietnamese word typed in the app. Turning
@@ -537,6 +558,13 @@ fn main() {
     if let Some(home) = bench::home() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", bench::webview_dir(home));
     }
+    // a bench launch opens no port: it runs beside the person's arcterm, which may hold it
+    #[cfg(all(windows, not(debug_assertions)))]
+    let debug_port_note = if bench::home().is_some() {
+        None
+    } else {
+        open_debug_port_at_launch(&context.config().identifier)
+    };
     // WebView2 reads these env vars before the webview is created, so they must be set here in
     // main (before the Tauri builder), not in the setup hook. Dev-only: compiled out of packaged.
     #[cfg(debug_assertions)]
@@ -701,6 +729,10 @@ fn main() {
             }
             #[cfg(all(windows, not(debug_assertions)))]
             if let Some(note) = &app_id_note {
+                applog::log_line(note);
+            }
+            #[cfg(all(windows, not(debug_assertions)))]
+            if let Some(note) = &debug_port_note {
                 applog::log_line(note);
             }
             if !scrubbed_env.is_empty() {

@@ -2430,4 +2430,25 @@ describe("the asleep group (gatherSleepers)", () => {
         expect(shape(rowsOf(agents, { pinnedAgents }))).toEqual(["group", "s2", "b", "a", "asleep 1"]);
         expect(shape(rowsOf(agents, { pinnedAgents, filter: "waveterm" }))).toEqual(["s2", "b", "a", "asleep 1"]);
     });
+    it("counts a folder's agents marked for later, the gathered sleepers too, folded or open", () => {
+        const agents = [agent("a"), agent("b"), asleep("s1"), asleep("s2"), agent("c", undefined, "other")];
+        const laterAgents = new Set(["a", "s1", "c"]);
+        const [folded] = rowsOf(agents, { laterAgents, collapsed: ["waveterm"] });
+        expect(folded).toMatchObject({ kind: "group", project: "waveterm", open: false, later: 2 });
+        const open = rowsOf(agents, { laterAgents }).filter((r) => r.kind === "group");
+        expect(open).toEqual([
+            expect.objectContaining({ project: "waveterm", open: true, later: 2 }),
+            expect.objectContaining({ project: "other", later: 1 }),
+        ]);
+        // none marked: left out
+        expect(rowsOf(agents)[0]).not.toHaveProperty("later");
+    });
+    it("counts the marked sleepers of a folder of sleepers only on its folder row", () => {
+        const sleepers = [asleep("s1", {}, "solo"), asleep("s2", {}, "solo")];
+        expect(rowsOf(sleepers, { laterAgents: new Set(["s2"]) })[0]).toMatchObject({
+            kind: "group",
+            sleepers: { count: 2 },
+            later: 1,
+        });
+    });
 });
