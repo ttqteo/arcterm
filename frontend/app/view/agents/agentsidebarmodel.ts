@@ -12,6 +12,8 @@
 // the Library surface's Conversations tab. No React. It imports overlayLive from sessionsarchivestore, which pulls in
 // the RPC client and the store; nothing here calls either.
 
+import type { Bubbles } from "../boards/boardbubbles";
+import { boardKey } from "../boards/boardentries";
 import { placesOf, splitGrids, type CellPlacement, type GridState, type ProjectGrids } from "./agentgrid";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { rowDepth, UNGROUPED_PROJECT, type AgentTreeRow } from "./agenttreemodel";
@@ -378,8 +380,9 @@ export type ProjectTreeRow =
     // in the 2x2 the surface draws. `shown` is the split on screen; another project's saved split is drawn too.
     | { kind: "split"; project: string; shown: boolean; cells: TabSplitCell[] }
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A click opens it on
-    // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only).
-    | ({ kind: "board"; project: string } & TreeBoard)
+    // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). `bubbles`:
+    // how many of its bubbles' rows follow it one level in (nestBubbles), left out at none
+    | ({ kind: "board"; project: string; bubbles?: number } & TreeBoard)
     // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, `ids` theirs (the
     // folded row adds up their unread turns), and `open` while they show under it. No focus target.
     | { kind: "asleep"; project: string; count: number; ids: string[]; open: boolean }
@@ -472,6 +475,59 @@ function foldSplit(
         kept.unshift({ kind: "split", project, shown, cells });
     }
     return kept.filter((r, i) => r.kind !== "divider" || (i > 0 && i < kept.length - 1));
+}
+
+/** Pure: a folder's body with each agent that is a bubble of one of its boards (`bubbles`, boardbubbles.ts) moved under
+ *  that board's row, one level in, with what nests under it (its waiters, the runs it started, its check rows), oldest
+ *  bubble first. Only a plain agent at the top level moves, as pinAgentRows moves one: a bubble nested under another
+ *  agent stays under it, and one whose board this folder does not list stays where it was. A board that took rows
+ *  counts them (`bubbles`). Nested, a sleeping bubble is never gathered into the asleep group: sleeperIds takes top-level
+ *  rows only. */
+export function nestBubbles(body: readonly ProjectTreeRow[], bubbles: Bubbles): ProjectTreeRow[] {
+    const listed = new Set<string>();
+    for (const r of body) {
+        if (r.kind === "board") {
+            for (const id of bubbles[boardKey({ project: r.boardProject, boardId: r.boardId })] ?? []) {
+                listed.add(id);
+            }
+        }
+    }
+    if (listed.size === 0) {
+        return [...body];
+    }
+    // one level further in: an agent's row by its depth, a check row (one level under its agent) by its own
+    const deeper = (r: ProjectTreeRow): ProjectTreeRow =>
+        r.kind === "parent"
+            ? { ...r, depth: rowDepth(r) + 1 }
+            : r.kind === "check"
+              ? { ...r, depth: (r.depth ?? 1) + 1 }
+              : r;
+    const blocks = new Map<string, ProjectTreeRow[]>();
+    const rest: ProjectTreeRow[] = [];
+    let into = rest;
+    for (const r of body) {
+        const nestedUnder = (r.kind === "parent" && rowDepth(r) > 0) || r.kind === "check";
+        if (!nestedUnder) {
+            into = rest;
+            if (r.kind === "parent" && listed.has(r.agent.id) && !blocks.has(r.agent.id)) {
+                into = [];
+                blocks.set(r.agent.id, into);
+            }
+        }
+        into.push(into === rest ? r : deeper(r));
+    }
+    const out: ProjectTreeRow[] = [];
+    for (const r of rest) {
+        if (r.kind !== "board") {
+            out.push(r);
+            continue;
+        }
+        const ids = (bubbles[boardKey({ project: r.boardProject, boardId: r.boardId })] ?? []).filter((id) =>
+            blocks.has(id)
+        );
+        out.push(ids.length > 0 ? { ...r, bubbles: ids.length } : r, ...ids.flatMap((id) => blocks.get(id) ?? []));
+    }
+    return out;
 }
 
 /** How long an agent sleeps before its folder gathers it into the asleep group (sleeperIds). */
@@ -661,6 +717,8 @@ export function projectTree(input: {
     splits?: ProjectGrids; // the grids as the surface reconciles them (gridstore treeSplits)
     // the boards to list (treeBoards), each in the folder of its project after the folder's agents
     boards?: readonly TreeBoard[];
+    // which agent is a bubble of which board (boardBubblesAtom): a listed board's bubbles nest under it (nestBubbles)
+    bubbles?: Bubbles;
     roster?: readonly AgentVM[];
     councils?: ReadonlyMap<string, CouncilRowVM[]>; // by project name
     pinned?: readonly string[];
@@ -744,7 +802,7 @@ export function projectTree(input: {
         }
     }
     const byId = new Map((input.roster ?? []).map((a) => [a.id, a]));
-    // a folder's boards, after its agents: peers of them, not rows under one
+    // a folder's boards, after its agents: peers of them, not rows under one (a board's own bubbles nest under it, nestBubbles)
     const boardRowsOf = (project: string): ProjectTreeRow[] =>
         (input.boards ?? [])
             .filter((b) => treeFolder(b.boardProject, roots) === project)
@@ -765,7 +823,8 @@ export function projectTree(input: {
         return ids.size > 0 ? { later: ids.size } : {};
     };
     // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
-    const fold = (project: string, body: ProjectTreeRow[]) => {
+    const fold = (project: string, unnested: ProjectTreeRow[]) => {
+        const body = nestBubbles(unnested, input.bubbles ?? {});
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
         const ids = sleeperIds(body, waking, pinnedAgents, input.now);

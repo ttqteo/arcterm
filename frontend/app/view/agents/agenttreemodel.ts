@@ -66,8 +66,16 @@ export type AgentTreeRow =
           asleep?: true;
       }
     // a builder check's reviewer or a judge under the brainstorming agent that started it; `stageRole` is which, and
-    // `state` is that agent's record of it
-    | { kind: "check"; agent: AgentVM; project: string; stageRole: string; state: BuilderCheckRecord["state"] }
+    // `state` is that agent's record of it; `depth`: how many levels in (1 when left out), more when its agent nests
+    // under a board (agentsidebarmodel.ts nestBubbles)
+    | {
+          kind: "check";
+          agent: AgentVM;
+          project: string;
+          stageRole: string;
+          state: BuilderCheckRecord["state"];
+          depth?: number;
+      }
     // an orchestrator lead; `live` counts its workers that are not done
     | { kind: "lead"; agent: AgentVM; project: string; run: RunInfo; open: boolean; live: number }
     // a run whose workers are in the roster but whose lead is not: a plan-path run before its first lead
