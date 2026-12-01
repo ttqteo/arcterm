@@ -348,10 +348,175 @@ func readAgentTranscript(data wshrpc.CommandGetAgentTranscriptData) (*wshrpc.Com
 	if len(set) > 1 {
 		return nil, fmt.Errorf("set only one of before, frombyte and fromstart, not %s", strings.Join(set, " and "))
 	}
+	var rtn *wshrpc.CommandGetAgentTranscriptRtnData
+	var err error
 	if data.FromByte > 0 {
-		return readTranscriptFrom(data.Path, data.FromByte)
+		rtn, err = readTranscriptFrom(data.Path, data.FromByte)
+	} else {
+		rtn, err = readTranscriptSlice(data.Path, data.MaxLines, data.Before, data.FromStart)
 	}
-	return readTranscriptSlice(data.Path, data.MaxLines, data.Before, data.FromStart)
+	if err == nil && data.Brief {
+		for i, ln := range rtn.Lines {
+			rtn.Lines[i] = briefLine(ln)
+		}
+	}
+	return rtn, err
+}
+
+// briefStringMax is how much of a tool result's text a brief line keeps, in bytes.
+const briefStringMax = 1024
+
+// briefInputKeys are the tool_use input fields the Agent tree reads (transcriptprojection.ts extractSubagentSpawns
+// and extractBackgroundTasks): a spawn's type and prompt, matched exactly against its subagent file's first prompt
+// (subagentcorrelate.ts); a shell command or Monitor, its label and whether it ran in the background, which Stop
+// matches against the running processes; the task a TaskStop or KillShell ended.
+var briefInputKeys = []string{"subagent_type", "prompt", "command", "description", "run_in_background", "task_id", "shell_id"}
+
+// briefResultKeys are the toolUseResult fields the Agent tree reads: an async spawn's launch, a background command's
+// or Monitor's task id, a Monitor's timeout.
+var briefResultKeys = []string{"isAsync", "status", "taskId", "backgroundTaskId", "timeoutMs", "persistent"}
+
+// briefLine is a transcript line for the Agent tree's parent read (subagentsstore.ts), which looks only for subagent
+// spawns, background tasks and compactions. A line with a <task-notification> or a compaction passes whole (the tree
+// reads a notification's tags, the rail a compaction's summary). Any other record keeps its type and timestamp, its
+// tool_use blocks (id, name and the briefInputKeys of their input), its tool_result blocks (the id, is_error and the
+// start of their text, where a start result's "Command running in background with ID: …" and the async launch receipt
+// sit, plus an output path or Monitor task id further on: briefResultText) and the briefResultKeys of its
+// toolUseResult. The rest (thinking,
+// replies, file contents, edits, usage, attachments, snapshots) is left out; the record stays a line of its own, so
+// the window's line count and byte offsets hold. Whoever makes those extractors read another field adds it here.
+func briefLine(ln string) string {
+	if strings.Contains(ln, "<task-notification>") || strings.Contains(ln, "compact_boundary") ||
+		strings.Contains(ln, "isCompactSummary") || strings.Contains(ln, `"compaction"`) {
+		return ln
+	}
+	var rec map[string]json.RawMessage
+	if json.Unmarshal([]byte(ln), &rec) != nil {
+		return ln
+	}
+	out := make(map[string]any, 4)
+	for _, k := range []string{"type", "timestamp"} {
+		if v, ok := rec[k]; ok {
+			out[k] = v
+		}
+	}
+	if tur := briefPick(rec["toolUseResult"], briefResultKeys); len(tur) > 0 {
+		out["toolUseResult"] = tur
+	}
+	if blocks := briefBlocks(rec["message"]); len(blocks) > 0 {
+		out["message"] = map[string]any{"content": blocks}
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(out) != nil || b.Len() > len(ln) {
+		return ln
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// briefPick is the fields of the JSON object raw named in keys, nil when raw is not an object.
+func briefPick(raw json.RawMessage, keys []string) map[string]json.RawMessage {
+	var obj map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &obj) != nil {
+		return nil
+	}
+	out := make(map[string]json.RawMessage, len(keys))
+	for _, k := range keys {
+		if v, ok := obj[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// briefBlocks is a message's tool_use and tool_result blocks as briefLine keeps them; nil for a message whose content
+// is a string or holds neither.
+func briefBlocks(raw json.RawMessage) []map[string]any {
+	var msg struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &msg) != nil {
+		return nil
+	}
+	var blocks []map[string]json.RawMessage
+	if json.Unmarshal(msg.Content, &blocks) != nil {
+		return nil
+	}
+	var out []map[string]any
+	for _, blk := range blocks {
+		var typ string
+		json.Unmarshal(blk["type"], &typ)
+		switch typ {
+		case "tool_use":
+			b := map[string]any{"type": typ}
+			for _, k := range []string{"id", "name"} {
+				if v, ok := blk[k]; ok {
+					b[k] = v
+				}
+			}
+			if in := briefPick(blk["input"], briefInputKeys); in != nil {
+				b["input"] = in
+			}
+			out = append(out, b)
+		case "tool_result":
+			b := map[string]any{"type": typ, "content": briefResultText(blk["content"])}
+			for _, k := range []string{"tool_use_id", "is_error"} {
+				if v, ok := blk[k]; ok {
+					b[k] = v
+				}
+			}
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// briefResultMarks open the words the Agent tree reads that can sit anywhere in a tool result
+// (transcriptprojection.ts BG_OUTPUT_TEXT, MONITOR_ID_TEXT): a command moved to the background at its timeout prints
+// its output so far before "… Output is being written to: <path>".
+var briefResultMarks = []string{"Output is being written to: ", "Monitor started (task "}
+
+// briefMarkReach is how far past a mark its words run (the path or task id after it), in bytes.
+const briefMarkReach = 600
+
+// briefResultText is the start of a tool result's text, read as tooldetail.ts toolResultText reads it (the string, or
+// its text blocks joined by newlines), and the stretch from the first briefResultMarks mark when that runs past it.
+func briefResultText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		var parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		json.Unmarshal(raw, &parts)
+		var texts []string
+		for _, p := range parts {
+			if p.Type == "text" {
+				texts = append(texts, p.Text)
+			}
+		}
+		text = strings.Join(texts, "\n")
+	}
+	if len(text) <= briefStringMax {
+		return text
+	}
+	mark := -1
+	for _, m := range briefResultMarks {
+		if k := strings.Index(text, m); k >= 0 && k+len(m)+briefMarkReach > briefStringMax && (mark < 0 || k < mark) {
+			mark = k
+		}
+	}
+	switch {
+	case mark < 0:
+		return strings.ToValidUTF8(text[:briefStringMax], "")
+	case mark < briefStringMax:
+		// the mark starts in the start: keep the text whole up to its reach, so no cut copy of it reads first
+		return strings.ToValidUTF8(text[:min(len(text), mark+briefStringMax)], "")
+	default:
+		return strings.ToValidUTF8(text[:briefStringMax], "") + "\n" +
+			strings.ToValidUTF8(text[mark:min(len(text), mark+briefStringMax)], "")
+	}
 }
 
 // readTranscriptTail returns the last maxLines non-empty lines of the transcript at path.

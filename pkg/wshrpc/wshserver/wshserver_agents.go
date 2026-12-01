@@ -59,9 +59,9 @@ func (ws *WshServer) GetAgentTranscriptCommand(ctx context.Context, data wshrpc.
 	return rtn, nil
 }
 
-// transcriptReadName names a transcript read for the launch load's breakdown: the read it asked for, "tasksdir" when it
-// asked for the tasks folder (only the Agent tree's parent read does, subagentsstore.ts), and "again" when the window
-// had already read the same file afresh.
+// transcriptReadName names a transcript read for the launch load's breakdown: the read it asked for, "tasksdir" and
+// "brief" when it asked for them (only the Agent tree's parent read does, subagentsstore.ts), and "again" when the
+// window had already read the same file afresh.
 func transcriptReadName(data wshrpc.CommandGetAgentTranscriptData, again bool) string {
 	var name string
 	switch {
@@ -80,6 +80,9 @@ func transcriptReadName(data wshrpc.CommandGetAgentTranscriptData, again bool) s
 	}
 	if data.TasksDir {
 		name += " tasksdir"
+	}
+	if data.Brief {
+		name += " brief"
 	}
 	if again {
 		name += " again"

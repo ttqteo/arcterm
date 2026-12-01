@@ -18,12 +18,18 @@ describe("parentTailAsk", () => {
             path: "/t.jsonl",
             maxlines: 2000,
             tasksdir: true,
+            brief: true,
         });
     });
 
     it("reads only what was written after the held window", () => {
         const held: ParentTail = { path: "/t.jsonl", win: { lines: ["a"], start: 0, total: 1, end: 2 } };
-        expect(parentTailAsk("/t.jsonl", held, 2000)).toEqual({ path: "/t.jsonl", frombyte: 2, tasksdir: true });
+        expect(parentTailAsk("/t.jsonl", held, 2000)).toEqual({
+            path: "/t.jsonl",
+            frombyte: 2,
+            tasksdir: true,
+            brief: true,
+        });
     });
 
     it("reads the tail again for another path, or a window with no complete line", () => {
