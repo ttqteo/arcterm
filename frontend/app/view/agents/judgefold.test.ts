@@ -86,6 +86,7 @@ describe("roundFolds", () => {
         ]),
         withheld: new Map(),
         tinted: new Set(),
+        blockStarts: new Map(),
     };
     const keys = ["a0", "a1", "a2", "a3", "a4", "a5"];
 

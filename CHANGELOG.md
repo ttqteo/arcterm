@@ -64,6 +64,12 @@ and a picture given to a line that is not big.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
 - In a paired agent's Chat, the judge's replies have a light blue background and a blue ⚖, and so do your messages from
   the reply the judge round started from down to the judge's last reply. The ⚖ beside Send is blue while the judge reads.
+- A judge you wake again for a later round continues the earlier round's bar and blue background in Chat, through the
+  turns between them; a new judge agent starts a block of its own.
+- The pinned message at the top of Chat has a blue ⤒ beside ↑ while it is in a judge round: it takes you back to where
+  that judge block started.
+- In the Judge & you list, each judge reply sits one level in under your message before it, and your message folds
+  them away with its chevron (or → and ←). The list opens with only the group you are reading unfolded.
 - The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no
   longer goes away while that message is still on screen or when you reach the end of the conversation.
 - Open in a session's Quick look on a project Overview now puts the session back in the sidebar as an asleep agent, with its conversation and a box to wake it, instead of opening its transcript in Library. A session that cannot sleep still opens in Library, and Open transcript in the row's menu still does.

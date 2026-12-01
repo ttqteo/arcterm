@@ -10,13 +10,18 @@
 // anywhere on it, opens the list under the bar, and picking one scrolls to it the same way. The list is portalled, so
 // the scroller's overflow does not clip it and its frost blurs the reply rather than the band.
 // A pair's conversation (pairpane.tsx) uses it too, for the judges' and your messages: `tags` names who wrote each one,
-// and `menuTitle` / `itemWord` say "Judge & you" and "message" where Chat says "Your prompts" and "prompt".
+// and `menuTitle` / `itemWord` say "Judge & you" and "message" where Chat says "Your prompts" and "prompt". In such a list
+// each judge reply sits one level in, under your message before it (promptParents), and your message folds its replies
+// away with the chevron at its start, or → and ← on its row. The list opens with only the group you are reading open.
+// Given `roundStarts` (Chat's, for a paired agent), the band also offers ⚖↑ while the pinned entry is in a judge round:
+// it scrolls to the reply that round started from, the row [data-chat-item=<key>] in root.
 // A sticky row sticks below the scroller's top padding, which would leave a gap above the band that content scrolling
 // past shows in. So the bar covers the padding itself: it reads its scroller's padding-top, lifts the row by that much
 // and adds it to the band's top padding, and a scroller that holds it may have any top padding.
 
 import { KeyCap } from "@/app/element/keycap";
-import { springPop } from "@/app/element/motiontokens";
+import { springPop, springReveal, turnTransition } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import { cn } from "@/util/util";
 import {
     autoUpdate,
@@ -29,7 +34,7 @@ import {
     useFloating,
     useInteractions,
 } from "@floating-ui/react";
-import { ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowUp, ArrowUpToLine, ChevronRight, ChevronsUpDown } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig, useIsPresent, useMotionValue, useReducedMotion } from "motion/react";
 import {
     useEffect,
@@ -42,12 +47,15 @@ import {
 } from "react";
 import {
     atScrollEnd,
+    initialOpenGroups,
     pinnedPromptIndex,
     pinnedPromptPush,
     PROMPT_JUMP_EVENT,
     PROMPT_MENU_MIN,
+    promptChildCounts,
     promptCounter,
     promptMenuWidth,
+    promptParents,
     stepPromptMenu,
     topTurnPromptIndex,
 } from "./pinnedprompt";
@@ -255,13 +263,15 @@ function useTextDragPassThrough() {
  *  leaving and the next arriving cross over instead of the text swapping in place.
  *  prompts, when given, is every prompt's text in the order of root's data-user-prompt elements (text is prompts[index]);
  *  with PROMPT_MENU_MIN or more the bar offers the list of them. tags, when given, is who wrote each (tags[i] for
- *  prompts[i]); menuTitle and itemWord rename the list ("Your prompts") and an entry ("prompt"). */
+ *  prompts[i]); menuTitle and itemWord rename the list ("Your prompts") and an entry ("prompt"). roundStarts, when
+ *  given, is for each entry the data-chat-item key of the reply its judge round started from (null outside a round). */
 export function PinnedPromptBar({
     rootRef,
     index,
     text,
     prompts,
     tags,
+    roundStarts,
     menuTitle = MENU_TITLE,
     itemWord = ITEM_WORD,
     bg,
@@ -273,6 +283,7 @@ export function PinnedPromptBar({
     text: string | undefined;
     prompts?: readonly string[];
     tags?: readonly string[];
+    roundStarts?: readonly (string | null)[];
     menuTitle?: string;
     itemWord?: string;
     bg: string;
@@ -299,6 +310,7 @@ export function PinnedPromptBar({
                         text={text}
                         prompts={prompts}
                         tags={tags}
+                        roundStart={roundStarts?.[index] ?? null}
                         menuTitle={menuTitle}
                         itemWord={itemWord}
                         bg={bg}
@@ -321,6 +333,16 @@ function scrollToPrompt(root: HTMLElement | null, index: number, smooth: boolean
     target.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
 }
 
+// root's row [data-chat-item=key] (a reply a judge round started from), scrolled to the top the same way
+function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean) {
+    const target = root?.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
+    if (root == null || target == null) {
+        return;
+    }
+    root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
+    target.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+}
+
 // the band of one pinned prompt: it follows the prompt after it (pinnedPromptPush) for as long as it is drawn, its
 // exit included, so a band on its way out still moves with the scroll
 function PinnedBand({
@@ -329,6 +351,7 @@ function PinnedBand({
     text,
     prompts,
     tags,
+    roundStart,
     menuTitle,
     itemWord,
     bg,
@@ -340,6 +363,7 @@ function PinnedBand({
     text: string;
     prompts?: readonly string[];
     tags?: readonly string[];
+    roundStart: string | null;
     menuTitle: string;
     itemWord: string;
     bg: string;
@@ -354,6 +378,30 @@ function PinnedBand({
     const push = useMotionValue(0);
     const menu = prompts != null && prompts.length >= PROMPT_MENU_MIN ? prompts : null;
     const [open, setOpen] = useState(false);
+    // the list's levels: each judge reply under your message before it, and the groups unfolded, set afresh each time the
+    // list opens (only the group of the entry you are reading)
+    const parents = menu != null ? promptParents(menu.length, tags) : [];
+    const [groupsOpen, setGroupsOpen] = useState<ReadonlySet<number>>(() => new Set());
+    const [wasOpen, setWasOpen] = useState(false);
+    if (open !== wasOpen) {
+        setWasOpen(open);
+        if (open) {
+            setGroupsOpen(initialOpenGroups(parents, index));
+        }
+    }
+    const setGroup = (i: number, on: boolean) =>
+        setGroupsOpen((prev) => {
+            if (prev.has(i) === on) {
+                return prev;
+            }
+            const next = new Set(prev);
+            if (on) {
+                next.add(i);
+            } else {
+                next.delete(i);
+            }
+            return next;
+        });
     // the list's floating box is mounted only from its opening until its exit has played: mounted, floating-ui's
     // autoUpdate placed it again at every scroll frame and rendered the band with the result, though nothing showed
     // (PinnedBand was the largest part of a Chat scroll's script, 2026-12-01)
@@ -452,6 +500,11 @@ function PinnedBand({
         };
     }, [rootRef, index, push, pad, present]);
     const jump = () => scrollToPrompt(rootRef.current, index, !reduce);
+    const jumpToRound = () => {
+        if (roundStart != null) {
+            scrollToItem(rootRef.current, roundStart, !reduce);
+        }
+    };
     const pick = (i: number) => {
         setOpen(false);
         scrollToPrompt(rootRef.current, i, !reduce);
@@ -471,7 +524,22 @@ function PinnedBand({
             return;
         }
         const rows = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("[data-prompt-item]") ?? [])];
-        const next = stepPromptMenu(rows.indexOf(document.activeElement as HTMLButtonElement), e.key, rows.length);
+        const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+        // → unfolds the replies under your message, ← folds them, or from a reply goes back up to the message it sits under
+        if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && at >= 0) {
+            const i = Number(rows[at].dataset.promptItem);
+            const hasChildren = parents.some((p) => p === i);
+            e.preventDefault();
+            if (e.key === "ArrowRight" && hasChildren) {
+                setGroup(i, true);
+            } else if (e.key === "ArrowLeft" && hasChildren && groupsOpen.has(i)) {
+                setGroup(i, false);
+            } else if (e.key === "ArrowLeft" && parents[i] >= 0) {
+                rows.find((r) => Number(r.dataset.promptItem) === parents[i])?.focus();
+            }
+            return;
+        }
+        const next = stepPromptMenu(at, e.key, rows.length);
         if (next == null) {
             return;
         }
@@ -517,13 +585,31 @@ function PinnedBand({
                             title={`Back to this ${itemWord}`}
                             className={cn(
                                 "flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-[5px] text-left hover:bg-surface-hover",
-                                menu != null ? "rounded-l-[7px]" : "rounded-[7px]"
+                                menu != null || roundStart != null ? "rounded-l-[7px]" : "rounded-[7px]"
                             )}
                         >
                             <Tag tag={tags?.[index]} />
                             <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">{text}</span>
                             <ArrowUp size={12} strokeWidth={2.2} aria-hidden className="flex-none text-muted" />
                         </button>
+                        {roundStart != null ? (
+                            <>
+                                <span aria-hidden className="my-[5px] w-px flex-none bg-edge-mid" />
+                                <button
+                                    type="button"
+                                    data-prompt-round-start
+                                    onClick={jumpToRound}
+                                    aria-label="Back to where this judge round started"
+                                    title="Back to where this judge round started"
+                                    className={cn(
+                                        "flex flex-none cursor-pointer items-center px-[9px] text-accent hover:bg-surface-hover",
+                                        menu != null ? undefined : "rounded-r-[7px]"
+                                    )}
+                                >
+                                    <ArrowUpToLine size={12} strokeWidth={2.2} aria-hidden />
+                                </button>
+                            </>
+                        ) : null}
                         {menu != null ? (
                             <>
                                 <span aria-hidden className="my-[5px] w-px flex-none bg-edge-mid" />
@@ -569,6 +655,9 @@ function PinnedBand({
                                             listRef={listRef}
                                             prompts={menu}
                                             tags={tags}
+                                            parents={parents}
+                                            groupsOpen={groupsOpen}
+                                            onGroup={setGroup}
                                             title={menuTitle}
                                             itemWord={itemWord}
                                             index={index}
@@ -587,11 +676,15 @@ function PinnedBand({
 }
 
 // the list of your prompts in conversation order, the one you are reading marked; focus is the cursor, so the pointer
-// moves it too and only one row is ever lifted
+// moves it too and only one row is ever lifted. In a tagged list a judge reply sits one level in under your message
+// before it, and that message's chevron folds them (the replies open and fold on the no-bounce spring)
 function PromptMenuBody({
     listRef,
     prompts,
     tags,
+    parents,
+    groupsOpen,
+    onGroup,
     title,
     itemWord,
     index,
@@ -601,12 +694,80 @@ function PromptMenuBody({
     listRef: RefObject<HTMLDivElement>;
     prompts: readonly string[];
     tags?: readonly string[];
+    parents: readonly number[];
+    groupsOpen: ReadonlySet<number>;
+    onGroup: (i: number, open: boolean) => void;
     title: string;
     itemWord: string;
     index: number;
     onPick: (i: number) => void;
     onKey: (e: KeyboardEvent) => void;
 }) {
+    const reveal = usePartMotion(springReveal);
+    const counts = promptChildCounts(parents);
+    const nested = counts.size > 0;
+    // the top-level rows: a group's replies are drawn inside its fold, not as rows of their own
+    const top = parents.flatMap((p, i) => (p < 0 ? [i] : []));
+    const row = (i: number) => {
+        const children = counts.get(i) ?? 0;
+        const groupOpen = groupsOpen.has(i);
+        // the row you are reading, or the folded message whose replies hold it
+        const reading = i === index || (children > 0 && !groupOpen && parents[index] === i);
+        return (
+            <div key={i} className="flex h-[30px] w-full flex-none items-center">
+                {nested ? (
+                    parents[i] >= 0 ? (
+                        <span aria-hidden className="w-[34px] flex-none" />
+                    ) : children > 0 ? (
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            data-prompt-fold={groupOpen ? "open" : "folded"}
+                            aria-expanded={groupOpen}
+                            aria-label={groupOpen ? "Fold the judge's replies" : "Show the judge's replies"}
+                            title={groupOpen ? "Fold the judge's replies" : "Show the judge's replies"}
+                            onClick={() => onGroup(i, !groupOpen)}
+                            className="flex size-[22px] flex-none cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-muted hover:bg-surface-hover hover:text-primary"
+                        >
+                            <ChevronRight
+                                size={12}
+                                strokeWidth={2}
+                                aria-hidden
+                                style={turnTransition}
+                                className={cn("transition-transform", groupOpen && "rotate-90")}
+                            />
+                        </button>
+                    ) : (
+                        <span aria-hidden className="w-[22px] flex-none" />
+                    )
+                ) : null}
+                <button
+                    type="button"
+                    role="menuitem"
+                    data-prompt-item={i}
+                    data-prompt-level={parents[i] >= 0 ? 1 : 0}
+                    aria-current={i === index || undefined}
+                    aria-expanded={children > 0 ? groupOpen : undefined}
+                    onClick={() => onPick(i)}
+                    onMouseEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
+                    className={cn(
+                        "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[6px] px-2 text-left outline-none focus:bg-surface-hover",
+                        i === index && "bg-surface-selected focus:bg-surface-selected"
+                    )}
+                >
+                    <span className="w-[18px] flex-none text-right text-[11px] tabular-nums text-muted">{i + 1}</span>
+                    <Tag tag={tags?.[i]} />
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">{prompts[i]}</span>
+                    {children > 0 && !groupOpen ? (
+                        <span data-prompt-fold-count className="flex-none text-[11px] tabular-nums text-muted">
+                            {children} judge
+                        </span>
+                    ) : null}
+                    {reading ? <span className="flex-none text-[11px] text-muted">reading</span> : null}
+                </button>
+            </div>
+        );
+    };
     return (
         <>
             <div className="flex flex-none items-baseline justify-between px-3 pb-[5px] pt-[9px]">
@@ -622,28 +783,27 @@ function PromptMenuBody({
                 onKeyDown={onKey}
                 className="sc relative flex min-h-0 flex-col gap-px overflow-y-auto px-1 pb-1"
             >
-                {prompts.map((text, i) => (
-                    <button
-                        key={i}
-                        type="button"
-                        role="menuitem"
-                        data-prompt-item={i}
-                        aria-current={i === index || undefined}
-                        onClick={() => onPick(i)}
-                        onMouseEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
-                        className={cn(
-                            "flex h-[30px] w-full flex-none cursor-pointer items-center gap-2.5 rounded-[6px] px-2 text-left outline-none focus:bg-surface-hover",
-                            i === index && "bg-surface-selected focus:bg-surface-selected"
-                        )}
-                    >
-                        <span className="w-[18px] flex-none text-right text-[11px] tabular-nums text-muted">
-                            {i + 1}
-                        </span>
-                        <Tag tag={tags?.[i]} />
-                        <span className="min-w-0 flex-1 truncate text-[12.5px] text-primary">{text}</span>
-                        {i === index ? <span className="flex-none text-[11px] text-muted">reading</span> : null}
-                    </button>
-                ))}
+                {top.map((i) =>
+                    (counts.get(i) ?? 0) > 0 ? (
+                        <div key={i} className="flex flex-none flex-col gap-px">
+                            {row(i)}
+                            <AnimatePresence initial={false}>
+                                {groupsOpen.has(i) ? (
+                                    <motion.div
+                                        key="replies"
+                                        data-prompt-group={i}
+                                        {...reveal}
+                                        className="flex flex-none flex-col gap-px overflow-hidden"
+                                    >
+                                        {parents.flatMap((p, c) => (p === i ? [row(c)] : []))}
+                                    </motion.div>
+                                ) : null}
+                            </AnimatePresence>
+                        </div>
+                    ) : (
+                        row(i)
+                    )
+                )}
             </div>
             <div className="flex flex-none items-center gap-3 border-t border-edge-mid px-3 py-1.5 text-[11px] text-muted">
                 <span className="flex items-center gap-1">
@@ -655,6 +815,13 @@ function PromptMenuBody({
                     <KeyCap chord="Enter" variant="inline" />
                     go to {itemWord}
                 </span>
+                {nested ? (
+                    <span className="flex items-center gap-1">
+                        <KeyCap chord="ArrowLeft" variant="inline" />
+                        <KeyCap chord="ArrowRight" variant="inline" />
+                        fold
+                    </span>
+                ) : null}
                 <span className="flex items-center gap-1">
                     <KeyCap chord="Esc" variant="inline" />
                     close

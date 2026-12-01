@@ -10,6 +10,7 @@ import {
     markWords,
     pairMarks,
     replyBody,
+    roundStartOf,
     type PairMarkLine,
 } from "./pairmark";
 
@@ -325,7 +326,9 @@ describe("pairMarks", () => {
             createdts: at(13, 0),
             messages: [msg("m1", "worker", A, at(12, 59)), msg("m2", "worker", C, at(13, 30))],
         });
+        // another judge agent: a block of its own
         const newer = view("p2", {
+            judges: [{ tab: "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", name: "Second judge", harness: "claude" }],
             createdts: at(13, 41),
             messages: [msg("m1", "worker", B, at(13, 40)), msg("m2", "judge", "ok", at(13, 44))],
         });
@@ -343,6 +346,46 @@ describe("pairMarks", () => {
                 ["agent:6", "p2", false],
             ]);
         }
+    });
+
+    describe("a judge woken for a later round", () => {
+        // the first round, ended at A's reply; the same judge woken for C, two turns later
+        const first = view("p1", {
+            state: "ended",
+            createdts: at(13, 0),
+            messages: [msg("m1", "worker", A, at(12, 59)), msg("m2", "judge", "ok", at(13, 1))],
+        });
+        const woken = view("p2", {
+            createdts: at(13, 46),
+            messages: [msg("m1", "worker", C, at(13, 45))],
+        });
+
+        it("continues the earlier round's bar through the turns between, in the newest round's colour", () => {
+            const marks = pairMarks(items, [first, woken]);
+            expect([...marks.bars.entries()].map(([key, bar]) => [key, bar.pairId, bar.ended])).toEqual([
+                ["agent:1", "p1", false],
+                ["you:2", "p1", false],
+                ["agent:3", "p1", false],
+                ["sent:4", "p1", false],
+                ["agent:5", "p2", false],
+                ["agent:6", "p2", false],
+            ]);
+            // each round keeps its own line, and both jump to the block's first reply
+            expect([...marks.lines.keys()]).toEqual(["agent:1", "agent:5"]);
+            expect(roundStartOf(marks, "agent:6")).toBe("agent:1");
+            expect(roundStartOf(marks, "you:2")).toBe("agent:1");
+        });
+
+        it("starts a block of its own for another judge agent", () => {
+            const other = {
+                ...woken,
+                judges: [{ tab: "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", name: "Second judge", harness: "claude" }],
+            };
+            const marks = pairMarks(items, [first, other]);
+            expect([...marks.bars.keys()]).toEqual(["agent:1", "agent:5", "agent:6"]);
+            expect(roundStartOf(marks, "agent:6")).toBe("agent:5");
+            expect(roundStartOf(marks, "you:2")).toBeNull();
+        });
     });
 
     it("marks nothing for a pair whose first worker message is not in the items", () => {
