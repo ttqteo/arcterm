@@ -186,7 +186,9 @@ export interface AgentVM {
     // state stays idle; wakeFailed is why the last wake did not come back (the agent stays asleep while it is set).
     // asking (block meta agent:sleepasking): it was asleep while it waited on you, so its question stays on the row
     // (liveAsk) and its permission request on the card (permissionReadOnly); an answer is held for its wake.
-    sleeping?: { since: number; freedBytes: number; wakeFailed?: string; asking?: boolean };
+    // crashed (block meta agent:crashed): its process crashed and wavesrv kept it asleep on its session instead of closing
+    // its tab; the exit code. Wake resumes it, telling it to carry on when the crash cut a turn short.
+    sleeping?: { since: number; freedBytes: number; wakeFailed?: string; asking?: boolean; crashed?: number };
 }
 
 const STATE_RANK: Record<AgentState, number> = { asking: 0, working: 1, idle: 2 };

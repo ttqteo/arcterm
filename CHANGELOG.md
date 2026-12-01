@@ -117,6 +117,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent whose process crashes (the machine running out of memory, for one) no longer vanishes from the Agent tree
+  with its tab: it stays, asleep, reading "Crashed at …", outside the "N asleep" group, and Wake resumes its
+  conversation, telling it to carry on when the crash cut its work short. Switching the Claude account no longer fails
+  a run whose lead it restarts while the lead is still writing its plan.
 - Scrolling a Chat past your prompts no longer stutters, and with Focus read on a mouse wheel steps one block per
   notch instead of one block for the whole spin. The app also stays lighter when idle: the Jarvis hologram slows down
   or holds still while you are on another view, and Library's All activity draws its events as you scroll.
