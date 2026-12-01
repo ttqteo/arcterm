@@ -42,13 +42,21 @@ export function asleepFoldKey(project: string): string {
     return `asleep:\u0000${project}`;
 }
 
-type FoldRow = { kind: string; project?: string; asleep?: true };
+type FoldRow = { kind: string; project?: string; asleep?: true; sleepers?: unknown };
 
-/** Pure: the fold each row moves with: a sleeper inside an open asleep group (`asleep`) its group's (asleepFoldKey),
- *  every other row its project folder's (rowProjects). */
+/** Pure: the fold each row moves with: a sleeper inside an open asleep group (`asleep`), or any row of a folder of
+ *  sleepers only (its folder row carries `sleepers` and folds as the group does), its group's (asleepFoldKey); every
+ *  other row its project folder's (rowProjects). */
 export function rowFolds(rows: readonly FoldRow[]): (string | undefined)[] {
     const projects = rowProjects(rows);
-    return rows.map((r, i) => (r.asleep && r.project != null ? asleepFoldKey(r.project) : projects[i]));
+    let sleepersOnly = false;
+    return rows.map((r, i) => {
+        if (r.kind === "group") {
+            sleepersOnly = r.sleepers != null;
+            return projects[i];
+        }
+        return (r.asleep || sleepersOnly) && projects[i] != null ? asleepFoldKey(projects[i]) : projects[i];
+    });
 }
 
 /** Pure: the folds folded now: the project folders `collapsed`, and the asleep group of each folder that is folded

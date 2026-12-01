@@ -623,3 +623,9 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   sleeper holding unread turns (its row shows e.g. 3), fold the group: the row shows the same blue count before its
   chevron; with two such sleepers, their sum. Open the group: the row's count goes and each sleeper shows its own. Read
   the sleeper's Chat: the count drops to 0 and the badge goes.
+- [ ] (arcterm) **A project of sleepers only is one row**
+  (`frontend/app/view/agents/agentsidebarmodel.ts` `allAsleep`, `agenttree.tsx` `FolderAsleep`, `foldmotion.ts`
+  `rowFolds`). Unit tests only; the `asleep-group` scenario's new step 5 covers it but was not run (no dev app up). A
+  project whose agents all sleep (e.g. SIEM-parser): no "N asleep" row, the project row shows a moon and the count and,
+  folded, the unread total. Click it: the sleepers fade in at the folder's level (not one level in), with the same
+  motion the group had; click again: they fade out together. Wake one: the "N asleep" row comes back under it.
