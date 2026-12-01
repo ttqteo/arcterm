@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { jumpChatToLatest, registerChatJump } from "./chatjump";
+import { jumpChatToLatest, PENDING_JUMP_MS, registerChatJump, requestChatJump, takePendingChatJump } from "./chatjump";
 
 describe("chat jump registry", () => {
     it("runs the agent's jump and answers what it did", () => {
@@ -35,5 +35,27 @@ describe("chat jump registry", () => {
         expect(jumpChatToLatest("a2")).toBe(true);
         offNew();
         expect(jumpChatToLatest("a2")).toBe(false);
+    });
+});
+
+describe("requestChatJump", () => {
+    it("jumps a Chat already showing the agent, and leaves nothing pending", () => {
+        let jumped = 0;
+        const off = registerChatJump("b1", () => {
+            jumped++;
+            return true;
+        });
+        requestChatJump("b1");
+        expect(jumped).toBe(1);
+        expect(takePendingChatJump("b1")).toBe(false);
+        off();
+    });
+
+    it("keeps the jump for the Chat that opens next, once, until it lapses", () => {
+        requestChatJump("b2", 1000);
+        expect(takePendingChatJump("b2", 1000 + PENDING_JUMP_MS)).toBe(true);
+        expect(takePendingChatJump("b2", 1000 + PENDING_JUMP_MS)).toBe(false);
+        requestChatJump("b3", 1000);
+        expect(takePendingChatJump("b3", 1001 + PENDING_JUMP_MS)).toBe(false);
     });
 });
