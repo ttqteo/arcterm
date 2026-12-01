@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MAX_BIG_LINES, MIN_RELEASE_LINES, bumpTooSmall, describeCounts, suggestBump, unreleasedSection } from "./release-bump.mjs";
+import {
+    MAX_BIG_LINES,
+    MIN_RELEASE_LINES,
+    bumpTooSmall,
+    closeUnreleased,
+    describeCounts,
+    suggestBump,
+    unreleasedSection,
+} from "./release-bump.mjs";
 
 const HEADER = "# Changelog\n\nAdd one line under `### Added` in the top section.\n\n";
 
@@ -17,6 +25,32 @@ describe("unreleasedSection", () => {
 
     it("reads CRLF files", () => {
         expect(unreleasedSection("## Unreleased\r\n\r\n- a\r\n")).toBe("\n- a\n");
+    });
+});
+
+describe("closeUnreleased", () => {
+    const md = `${HEADER}## Unreleased\n\n### Fixed\n\n- a fix\n\n## 1.1.3 — 2026-11-14\n\n### Added\n\n- old\n`;
+
+    it("dates the Unreleased lines under a new, empty Unreleased", () => {
+        expect(closeUnreleased(md, "1.2.0", "2026-12-01")).toBe(
+            `${HEADER}## Unreleased\n\n## 1.2.0 — 2026-12-01\n\n### Fixed\n\n- a fix\n\n## 1.1.3 — 2026-11-14\n\n### Added\n\n- old\n`
+        );
+    });
+
+    it("leaves the next build nothing to bump for", () => {
+        const closed = closeUnreleased(`${HEADER}## Unreleased\n\n### Fixed\n\n${Array.from({ length: MIN_RELEASE_LINES }, (_, i) => `- fix ${i}`).join("\n")}\n`, "1.2.0", "2026-12-01");
+        expect(suggestBump(closed).bump).toBe("none");
+        expect(unreleasedSection(closed)).toBe("");
+    });
+
+    it("is null when the top section is already dated", () => {
+        expect(closeUnreleased(`${HEADER}## 1.1.3 — 2026-11-14\n\n- x\n`, "1.2.0", "2026-12-01")).toBeNull();
+    });
+
+    it("keeps CRLF line endings", () => {
+        expect(closeUnreleased("## Unreleased\r\n\r\n- a\r\n", "1.2.0", "2026-12-01")).toBe(
+            "## Unreleased\r\n\r\n## 1.2.0 — 2026-12-01\r\n\r\n- a\r\n"
+        );
     });
 });
 
