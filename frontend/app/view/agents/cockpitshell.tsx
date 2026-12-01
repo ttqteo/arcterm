@@ -34,6 +34,7 @@ import { initHarnessPreference, loadHarnesses } from "./harnessstore";
 import { HeldAskDialog } from "./heldaskdialog";
 import { setupRosterSeededLatch } from "./liveagents";
 import { NavRail } from "./navrail";
+import { NoteRailPanel } from "./notepanel";
 import { NotifySync } from "./notifysync";
 import { agentSurfaceModel } from "./offscreenmodel";
 import { SettingsSurface } from "./settingssurface";
@@ -236,6 +237,8 @@ export function CockpitShell({ model, tabId }: { model: AgentsViewModel; tabId: 
                     not in a surface, so it stays over whichever one shows and keeps its text across a switch. Float hides
                     the rail and shows the same body on its own. */}
                 {floating ? null : <TranslateRailPanel />}
+                {/* the rail's Note panel, in the same corner for the same reasons (quicknote.ts) */}
+                {floating ? null : <NoteRailPanel model={model} />}
             </div>
             {/* outside the surface switch: a lead's review opens over whichever surface is showing */}
             <DocReviewDialog model={model} />

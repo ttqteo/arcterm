@@ -49,7 +49,7 @@ Design spec: [`docs/superpowers/specs/2026-07-03-keyboard-operability-design.md`
 | _(no chord)_ | Open Sidecar: the second window, a wall of every agent for another screen. From Search → "Open Sidecar" (or What's new's Try it). It opens maximized on a screen other than the main window's, centred when there is only one; `F11` or its full-screen button toggles full screen; it closes with the main window, and a main window hidden to the tray icon leaves it open. No chord: it is opened once and left on its screen |
 | `Mod`+`Shift`+`T` | Reopen the agent closed last, as a browser reopens a closed tab: its conversation comes back asleep (codex, which cannot sleep, resumes awake), and starts on Wake or a message. Keeps the last 5 closed agents, until arcterm restarts; older ones open from Conversation History. From inside a terminal too |
 | `Mod`+`Shift`+`O` | Open a tool: the picker for lazygit, yazi, btop and your own tools (see below), opening in the focused agent's folder, else the project root. From inside a terminal too. Not bare `Mod`+`O`: on Windows that is `Ctrl`+`O`, which a TUI or the shell may take |
-| `Mod`+`Shift`+`N` | New note: opens Search straight into a new note's editor, as the nav rail's Note button (above Translate) does. `Mod`+`Enter` saves it (`Ctrl`+`Enter` too on a Mac), `Esc` goes back to the Notes list. From inside a terminal too |
+| `Mod`+`Shift`+`N` | New note: opens the Note panel beside the rail (pressed again, closes it), as the nav rail's Note button (above Translate) does. One box: its first line is the title, and it saves as you type. Click a recent note under the box to edit it there. `Mod`+`Enter` (`Ctrl`+`Enter` too on a Mac) or `Esc` saves and closes. From inside a terminal too. In Float it opens Search's Notes with a new note instead |
 | `Mod`+`Shift`+`D` | Translate: opens the Translate panel beside the nav rail (its button sits above Setup), or closes it if it is open. Type or paste text and the translation shows below, from English to Vietnamese unless you pick other languages (⇄ swaps them); `Esc` or a click outside closes it, and the text stays for next time. From inside a terminal too. In a float, where the rail is hidden, it opens the same panel over the terminal, as the float's Translate tab does, and `Esc` or the same key goes back to the terminal |
 | `Mod`+`Shift`+`Backspace` | Clean Slate: stop every agent. A confirm counts what it will stop first (runs paused, never cancelled; agents put to sleep, a question one is asking kept; services keep running), and `Enter` stops. The report opens after, and a Clean Slate row in Needs you holds Resume until you press it. From inside a terminal too; also Search → Commands → "Clean Slate: stop every agent" |
 | `Mod`+`G` | Go to…: opens the go-to leader (see below) |
@@ -147,11 +147,11 @@ One overlay with scopes: All, Needs you, Go to, Agents, Runs, Sessions, Records,
 | `→` with the caret at the end of the query | Open the selected row's actions (a run, agent, session, record, initiative or project). Mid-query, `→` moves the caret |
 | `←` or `Backspace` on an empty action filter | Leave an action's input, then the action list, back to the results with the query and selection as they were |
 | `1`…`9` in Needs you | Answer the selected ask with that option, in place |
-| `Enter` in Notes | Copy the selected note as markdown and close |
+| `Enter` in Notes | Edit the selected note in the right pane, in place of its preview. It saves as you type |
+| `Mod`+`C` in Notes, nothing selected in the query | Copy the selected note as markdown and close |
 | `Del` twice in Notes, caret at the end of the query | Delete the selected note. Any other key after the first `Del` cancels |
-| `Mod`+`Enter` on a note in Notes | Edit it: the palette becomes the editor |
-| `Enter` on "New note", the last row in Notes | Write a note; the query becomes its title |
-| In the note editor: `Mod`+`Enter` (`Ctrl`+`Enter` too on a Mac) / `Tab` / `Esc` | Save / move between title and body (`Enter` in the title moves to the body) / back to the Notes list, pressed twice when there are unsaved changes. `Ctrl`+`P` and a click outside go back the same way |
+| `Enter` on "New note", the last row in Notes | Write a note in the right pane; the query becomes its first line, the title |
+| In the note editor: `Mod`+`Enter` (`Ctrl`+`Enter` too on a Mac) or `Esc` | Back to the Notes list on that note. The box saves as you type and once more as you leave; closing the palette (`Ctrl`+`P`, a click outside) saves it too |
 | `Mod`+`Enter` | The selected row's alternate action, named in the footer. On the goal block, open an orchestrator run instead of a Quick one |
 | `Backspace` on an empty query | Leave a picker, then drop back to All |
 | `path:123` in Files | Open the file at that line; a bare `:123` on Code moves the open file |

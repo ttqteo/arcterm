@@ -20,7 +20,7 @@
 // picker at the pointer. Its toast offers Open and Move to… (the picker again, at the button pressed).
 
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { saveNoteDraft } from "@/app/cockpit/palette-notesstore";
+import { addNote } from "@/app/cockpit/palette-notesstore";
 import { openNotesList } from "@/app/cockpit/quicknote";
 import { contextMenuAtom } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -267,10 +267,7 @@ async function saveNote(text: string, save: SaveTarget) {
     try {
         // with no conversation id to keep, the tab's address is the only way back, so the body keeps it
         const body = savedBody(text, save.from, new Date(), !save.session);
-        await saveNoteDraft(
-            { id: null, title, body, saved: { title: "", body: "" } },
-            { project: save.project, session: save.session }
-        );
+        await addNote({ title, body }, { project: save.project, session: save.session });
         const model = save.model;
         pushToast({
             title: "Added to Notes",

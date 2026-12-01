@@ -94,6 +94,7 @@ import {
     type ThingKindDef,
     type VerbRow,
 } from "./actions/types";
+import { noteEditorHints, NoteTextEditor } from "./notetexteditor";
 import { openNeedsTarget } from "./openneeds";
 import { runPaletteAction } from "./palette-action";
 import { actionListGroups, bareLabel, resolveActionRow, verbGroupLabel, verbLeads } from "./palette-actionrows";
@@ -138,22 +139,17 @@ import {
     type NeedsRow,
     type NeedsTarget,
 } from "./palette-needs";
-import { PaletteNoteEditor } from "./palette-noteeditor";
 import {
-    draftDirty,
-    draftOf,
     NEW_NOTE_KEY,
-    newDraft,
     noteDayLabel,
     noteKey,
     noteMarkdown,
-    noteTitleError,
+    noteText,
     pressArm,
     selectionAfterDelete,
     type Armed,
-    type NoteDraft,
 } from "./palette-notes";
-import { deletePaletteNote, loadPaletteNotes, paletteNotesAtom, saveNoteDraft } from "./palette-notesstore";
+import { deletePaletteNote, loadPaletteNotes, noteSaveIO, paletteNotesAtom } from "./palette-notesstore";
 import { PaletteNotesView } from "./palette-notesview";
 import { FooterKeyLine, PaletteGroupView, type PaletteItem, type StatusTone } from "./palette-rows";
 import { startWorkflowScan } from "./palette-scan";
@@ -350,8 +346,10 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     // the Resume brainstorm picker's list: read only while that drill is showing
     const brainstorms = usePaletteBrainstorms(open && nav.drill === "brainstorm", projectRows, setPaletteError);
     const [armed, setArmed] = useState<Armed | null>(null);
-    // the note being written: while set, the palette is the editor. dropped with each open
-    const [draft, setDraft] = useState<NoteDraft | null>(null);
+    // the note open in the Notes scope's right pane, in place of its preview: saved as it is typed. dropped with each
+    // open; a new key per open, so the editor starts a fresh saver
+    const [paneEdit, setPaneEdit] = useState<{ key: number; id: string | null; text: string } | null>(null);
+    const paneSeq = useRef(0);
     // Files: the target's listing, re-read each time the scope is shown
     const [loadedFiles, setLoadedFiles] = useState<{ path: string; index?: CodeIndex; error?: string } | null>(null);
     // Canvases: the selected agent's project's, re-read per open
@@ -363,7 +361,6 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     const listRef = useRef<HTMLDivElement>(null);
     const previewRef = useRef<HTMLDivElement>(null);
     const bodyRef = useRef<HTMLTextAreaElement>(null);
-    const savingRef = useRef(false);
     const scanStartingRef = useRef(false);
     const loadedRef = useRef(false);
 
@@ -426,9 +423,11 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
         setNav(newNote || notesList ? pickScope(nav0, "notes") : nav0);
         setSymbolOpen(seed === "@");
         setOpenGen((g) => g + 1);
-        setDraft(newNote ? newDraft("") : null);
+        paneSeq.current += 1;
+        setPaneEdit(newNote ? { key: paneSeq.current, id: null, text: "" } : null);
         setArmed(null);
-        const raf = requestAnimationFrame(() => inputRef.current?.focus());
+        // a new note from Float's Mod+Shift+N keeps the caret in its box
+        const raf = requestAnimationFrame(() => (newNote ? bodyRef.current : inputRef.current)?.focus());
         return () => cancelAnimationFrame(raf);
     }, [open]);
 
@@ -939,28 +938,28 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             search: n.title,
             title: n.title,
             meta: noteDayLabel(n.day, today),
-            verb: "Copy",
-            echo: `Copies “${n.title}”`,
-            alt: { echo: "Edits it", run: () => openDraft(draftOf(n)) },
-            run: () => {
-                setPaletteError(undefined);
-                void runPaletteAction(() => navigator.clipboard.writeText(noteMarkdown(n))).then((result) => {
-                    if ("error" in result) {
-                        setPaletteError(`Copy failed: ${errorText(result.error)}`);
-                        return;
-                    }
-                    close();
-                });
-            },
+            verb: "Edit",
+            echo: `Edits “${n.title}” here, saved as you type`,
+            run: () => openPane(n.id, noteText(n)),
         }));
     }, [notes]);
+    // Mod+C on a note: its markdown to the clipboard, and the palette closes
+    const copyNote = (n: UserNote) => {
+        setPaletteError(undefined);
+        void runPaletteAction(() => navigator.clipboard.writeText(noteMarkdown(n))).then((result) => {
+            if ("error" in result) {
+                setPaletteError(`Copy failed: ${errorText(result.error)}`);
+                return;
+            }
+            close();
+        });
+    };
     // All has no preview pane, so Enter there shows the note where it can be read
     const noteItemsInAll = noteItems.map(
         (it): PaletteItem => ({
             ...it,
             verb: "Show",
             echo: "Shows the note in Notes",
-            alt: undefined, // the editor leaves to the Notes list, so it opens from there
             run: () => {
                 // the scope ranks the same rows by the same text, so this is the note's index there
                 const at = notesFor(noteItems, nav.query).findIndex((row) => row.key === it.key);
@@ -1468,6 +1467,13 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     };
     // the Notes scope: the list beside a preview, instead of the one column
     const notesSplit = nav.scope === "notes" && atTop;
+    const editingPane = notesSplit && paneEdit != null;
+    // leaving the Notes list (another scope, a drill) drops the pane's note; its editor saved as it unmounted
+    useEffect(() => {
+        if (!notesSplit) {
+            setPaneEdit(null);
+        }
+    }, [notesSplit]);
     const newNoteItem: PaletteItem = {
         key: NEW_NOTE_KEY,
         kind: "note",
@@ -1476,7 +1482,7 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
         icon: Plus,
         verb: "Write",
         echo: q === "" ? "Writes a new note" : `Writes a new note titled “${q}”`,
-        run: () => openDraft(newDraft(nav.query)),
+        run: () => openPane(null, q === "" ? "" : `${q}\n`),
     };
     // "New note" joins after the cap, so a long list cannot push it out
     const capped = capGroups(groups, cap).map((g) => ({
@@ -1511,55 +1517,17 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
         });
     };
 
-    // --- Note editor ------------------------------------------------------------------------------
-    function openDraft(d: NoteDraft) {
-        setDraft(d);
+    // --- Note editor, in the Notes scope's right pane --------------------------------------------
+    function openPane(id: string | null, text: string) {
+        paneSeq.current += 1;
+        setPaneEdit({ key: paneSeq.current, id, text });
         setArmed(null);
         setPaletteError(undefined);
     }
-    const editDraft = (patch: { title?: string; body?: string }) => {
-        setDraft((d) => (d == null ? d : { ...d, ...patch }));
-        setArmed(null);
-        setPaletteError(undefined);
-    };
-    // Esc, the chip, a backdrop click and the palette toggle all leave through here, back to the Notes list
-    // and never out of the palette; unsaved changes take a second leave
-    const leaveDraft = () => {
-        if (draft == null) {
-            return;
-        }
-        if (draftDirty(draft)) {
-            const press = pressArm(armed, "esc", "");
-            setArmed(press.armed);
-            if (!press.fire) {
-                return;
-            }
-        }
-        setDraft(null);
-        setPaletteError(undefined);
-    };
-    const saveDraft = () => {
-        if (draft == null || savingRef.current) {
-            return;
-        }
-        const refused = noteTitleError(draft.title);
-        if (refused != null) {
-            setPaletteError(refused);
-            return;
-        }
-        setPaletteError(undefined);
-        savingRef.current = true;
-        let id: string;
-        void runPaletteAction(async () => {
-            id = await saveNoteDraft(draft);
-        }).then((result) => {
-            savingRef.current = false;
-            if ("error" in result) {
-                setPaletteError(`Save failed: ${errorText(result.error)}`);
-                return;
-            }
-            setDraft(null);
-            setArmed(null);
+    // Esc or Mod+Enter in the box, once written: back to the list on the note, the keyboard to the search field
+    const leavePane = (id: string | null) => {
+        setPaneEdit(null);
+        if (id != null) {
             setNav((s) => ({ ...s, query: "" }));
             // with no query the list is the store's own order
             setSel(
@@ -1568,62 +1536,9 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                     (globalStore.get(paletteNotesAtom) ?? []).findIndex((n) => n.id === id)
                 )
             );
-        });
+        }
+        inputRef.current?.focus();
     };
-    const onEditorKeyDown = (e: React.KeyboardEvent) => {
-        if (e.key === "Escape") {
-            // taken here rather than by ModalShell's window listener, which cannot tell a held key: an
-            // auto-repeat must not confirm its own discard
-            e.stopPropagation();
-            if (!e.repeat) {
-                leaveDraft();
-            }
-            return;
-        }
-        setArmed(null);
-        // Mod+Enter, as the Notes list's Edit: Command on a Mac, where Control still works too
-        if (e.key === "Enter" && (e.ctrlKey || (isMacOS() && e.metaKey))) {
-            e.preventDefault();
-            // a held key would add a new note once per repeat
-            if (!e.repeat) {
-                saveDraft();
-            }
-        } else if (e.key === "Tab" || (e.key === "Enter" && e.target === inputRef.current)) {
-            e.preventDefault();
-            (e.target === bodyRef.current ? inputRef : bodyRef).current?.focus();
-        }
-    };
-
-    const editing = draft != null;
-    const leaveRef = useRef(leaveDraft);
-    leaveRef.current = leaveDraft;
-    // Whatever closes the palette while a draft is open (Ctrl+P's toggle is a binding, out of this file's
-    // reach) is taken as a leave: reopened before React sees it closed, so the text is never dropped.
-    useEffect(() => {
-        if (!editing) {
-            return;
-        }
-        return globalStore.sub(model.paletteOpenAtom, () => {
-            if (!globalStore.get(model.paletteOpenAtom)) {
-                globalStore.set(model.paletteOpenAtom, true);
-                leaveRef.current();
-            }
-        });
-    }, [editing, model]);
-    // editing opens with the caret in the body, a new note with no title in the title; leaving hands the
-    // keyboard back to the search field
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-        const body = bodyRef.current;
-        if (draft == null || body == null || (draft.id == null && draft.title === "")) {
-            inputRef.current?.focus();
-            return;
-        }
-        body.focus();
-        body.setSelectionRange(body.value.length, body.value.length);
-    }, [editing]);
 
     // The selected Needs you ask shows its options under it. They join the rows only after the selection is
     // resolved and never the selection order, so showing them cannot move what ↑↓ lands on.
@@ -1650,29 +1565,32 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                       ? g
                       : { ...g, items: [...g.items.slice(0, at + 1), ...answerRows, ...g.items.slice(at + 1)] };
               });
-    const footerExtra: { k: string; text: string; arm?: boolean }[] = [
-        ...(selected?.alt != null ? [{ k: "Mod:Enter", text: selected.alt.echo }] : []),
-        ...(answerRows.length > 0
-            ? [
-                  {
-                      k: answerRows.length === 1 ? "1" : `1–${answerRows.length}`,
-                      text: `Answers ${answering!.agent!.name} here`,
-                  },
-              ]
-            : []),
-        ...(selected?.actions ? [{ k: "→", text: `Its ${selected.actions} actions` }] : []),
-        ...(selectedNote != null
-            ? [
-                  armedDelete
-                      ? {
-                            k: "del",
-                            text: `${formatChordString("del")} again deletes “${selectedNote.title}”`,
-                            arm: true,
-                        }
-                      : { k: "del", text: `Deletes it, after a second ${formatChordString("del")}` },
-              ]
-            : []),
-    ];
+    const footerExtra: { k: string; text: string; arm?: boolean }[] = editingPane
+        ? []
+        : [
+              ...(selected?.alt != null ? [{ k: "Mod:Enter", text: selected.alt.echo }] : []),
+              ...(answerRows.length > 0
+                  ? [
+                        {
+                            k: answerRows.length === 1 ? "1" : `1–${answerRows.length}`,
+                            text: `Answers ${answering!.agent!.name} here`,
+                        },
+                    ]
+                  : []),
+              ...(selected?.actions ? [{ k: "→", text: `Its ${selected.actions} actions` }] : []),
+              ...(selectedNote != null ? [{ k: "Mod:c", text: "Copies it as markdown and closes" }] : []),
+              ...(selectedNote != null
+                  ? [
+                        armedDelete
+                            ? {
+                                  k: "del",
+                                  text: `${formatChordString("del")} again deletes “${selectedNote.title}”`,
+                                  arm: true,
+                              }
+                            : { k: "del", text: `Deletes it, after a second ${formatChordString("del")}` },
+                    ]
+                  : []),
+          ];
 
     // Arrow-keying past the visible rows used to move the selection out of view — the scroll container
     // was never told to follow it.
@@ -1747,6 +1665,17 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
             if (press.fire) {
                 deleteNote(selectedNote);
             }
+        } else if (
+            e.key.toLowerCase() === "c" &&
+            (isMacOS() ? e.metaKey : e.ctrlKey) &&
+            !e.shiftKey &&
+            !e.altKey &&
+            selectedNote != null &&
+            inputRef.current?.selectionStart === inputRef.current?.selectionEnd
+        ) {
+            // a selection in the search field is copied as text, as anywhere
+            e.preventDefault();
+            copyNote(selectedNote);
         } else if ((e.key === "PageDown" || e.key === "PageUp") && selectedNote != null) {
             e.preventDefault();
             const pane = previewRef.current;
@@ -1809,22 +1738,11 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
     return (
         <ModalShell
             open={open}
-            onClose={editing ? leaveDraft : close}
+            onClose={close}
             frosted
             className="flex h-[min(600px,80vh)] w-[min(820px,93vw)] flex-col"
         >
-            {open && draft != null ? (
-                <PaletteNoteEditor
-                    draft={draft}
-                    error={paletteError}
-                    discardArmed={armed?.key === "esc"}
-                    titleRef={inputRef}
-                    bodyRef={bodyRef}
-                    onChange={editDraft}
-                    onKeyDown={onEditorKeyDown}
-                    onLeave={leaveDraft}
-                />
-            ) : open ? (
+            {open ? (
                 <>
                     <div className="flex shrink-0 items-center gap-2.5 px-4 pb-[7px] pt-[13px]">
                         <Search size={15} strokeWidth={2} className="shrink-0 text-muted" />
@@ -1966,9 +1884,32 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                             overflow={capped[0].overflow}
                             listRef={listRef}
                             previewRef={previewRef}
-                            onHover={setSel}
+                            onHover={editingPane ? () => {} : setSel}
                             onFire={fire}
                             onOpenSession={openNoteSession}
+                            editor={
+                                editingPane ? (
+                                    <NoteTextEditor
+                                        key={paneEdit.key}
+                                        io={noteSaveIO}
+                                        noteId={paneEdit.id}
+                                        initialText={paneEdit.text}
+                                        textRef={bodyRef}
+                                        hints={noteEditorHints("back")}
+                                        onLeave={(id) => leavePane(id)}
+                                        onLost={(_text, _id, err) =>
+                                            pushToast({
+                                                title: "Note not saved",
+                                                message: err instanceof Error ? err.message : String(err),
+                                                level: "error",
+                                            })
+                                        }
+                                        className="h-full"
+                                        boxClassName="flex-1"
+                                    />
+                                ) : undefined
+                            }
+                            editingId={editingPane ? paneEdit.id : undefined}
                         />
                     ) : (
                         <div
@@ -2016,10 +1957,12 @@ export function CommandPalette({ model }: { model: AgentsViewModel }) {
                                     footerExtra.length > 0 && "w-[76px]"
                                 )}
                             >
-                                {formatChordString("Enter")}
+                                {formatChordString(editingPane ? "Escape" : "Enter")}
                             </span>
                             <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
-                                {selected?.echo ?? "Nothing to run"}
+                                {editingPane
+                                    ? "Back to the list; the note saves as you type"
+                                    : (selected?.echo ?? "Nothing to run")}
                             </span>
                             <span className="flex shrink-0 items-center gap-3 text-[10.5px] text-muted">
                                 <span>↑↓ move</span>

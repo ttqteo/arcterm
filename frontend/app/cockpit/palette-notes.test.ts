@@ -3,13 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 import {
-    draftDirty,
-    draftOf,
-    newDraft,
     noteDayLabel,
     noteKey,
     noteMarkdown,
-    noteTitleError,
+    noteText,
+    parseNoteText,
     pressArm,
     selectionAfterDelete,
 } from "./palette-notes";
@@ -39,37 +37,30 @@ describe("noteMarkdown", () => {
     });
 });
 
-describe("noteTitleError", () => {
-    it("refuses empty and whitespace-only", () => {
-        expect(noteTitleError("")).not.toBeNull();
-        expect(noteTitleError("   ")).not.toBeNull();
+describe("parseNoteText", () => {
+    it("takes the first line as the title and the rest as the body", () => {
+        expect(parseNoteText("Ship it\n\n- one\n- two\n")).toEqual({ title: "Ship it", body: "- one\n- two" });
+        expect(parseNoteText("only a title")).toEqual({ title: "only a title", body: "" });
     });
-    it("counts bytes: 200 passes, 201 fails, multi-byte counts more", () => {
-        expect(noteTitleError("a".repeat(200))).toBeNull();
-        expect(noteTitleError("a".repeat(201))).not.toBeNull();
-        expect(noteTitleError("é".repeat(100))).toBeNull(); // 200 bytes
-        expect(noteTitleError("é".repeat(101))).not.toBeNull(); // 202 bytes
+    it("skips blank lines above the title and drops a heading's #s", () => {
+        expect(parseNoteText("\n  \n## Plan\nbody")).toEqual({ title: "Plan", body: "body" });
+        expect(parseNoteText("#tag")).toEqual({ title: "#tag", body: "" });
     });
-    it("refuses a newline", () => {
-        expect(noteTitleError("a\nb")).not.toBeNull();
+    it("is null for a blank box", () => {
+        expect(parseNoteText("")).toBeNull();
+        expect(parseNoteText(" \n\t\n")).toBeNull();
     });
-    it("takes a good title", () => {
-        expect(noteTitleError("  ship it  ")).toBeNull();
+    it("cuts a first line past the title limit and keeps it whole in the body", () => {
+        const line = "é".repeat(150); // 300 bytes
+        const r = parseNoteText(`${line}\nmore`)!;
+        expect(new TextEncoder().encode(r.title).length).toBeLessThanOrEqual(200);
+        expect(r.title.endsWith("…")).toBe(true);
+        expect(r.body).toBe(`${line}\nmore`);
     });
-});
-
-describe("draftDirty", () => {
-    it("is false unchanged, true when changed, false when changed back", () => {
-        const d = draftOf(note({ body: "b" }));
-        expect(draftDirty(d)).toBe(false);
-        expect(draftDirty({ ...d, title: "B" })).toBe(true);
-        expect(draftDirty({ ...d, body: "c" })).toBe(true);
-        expect(draftDirty({ ...{ ...d, body: "c" }, body: "b" })).toBe(false);
-    });
-    it("a new draft is dirty only with a title from the query", () => {
-        expect(draftDirty(newDraft("  fix  "))).toBe(true);
-        expect(newDraft("  fix  ").title).toBe("fix");
-        expect(draftDirty(newDraft("  "))).toBe(false);
+    it("reads back what noteText writes", () => {
+        const n = note({ title: "Call back", body: "about the port\n\nand the key" });
+        expect(parseNoteText(noteText(n))).toEqual({ title: "Call back", body: "about the port\n\nand the key" });
+        expect(noteText(note())).toBe("A");
     });
 });
 
@@ -83,12 +74,6 @@ describe("pressArm", () => {
     it("del on another note re-arms on that one", () => {
         const r = pressArm({ key: "del", target: k }, "del", noteKey("b"));
         expect(r).toEqual({ armed: { key: "del", target: noteKey("b") }, fire: false });
-    });
-    it("esc while del is armed arms esc without firing", () => {
-        expect(pressArm({ key: "del", target: k }, "esc", "")).toEqual({
-            armed: { key: "esc", target: "" },
-            fire: false,
-        });
     });
 });
 
