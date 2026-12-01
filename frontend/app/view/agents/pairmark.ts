@@ -11,8 +11,10 @@
 // of `Body` and a reply matches when its body equals the message's text. No stored field, and one rule for both ends. A
 // first message that is not in the loaded Chat (a reply of an earlier session) marks nothing. When two replies match, the
 // later one wins.
-// Your messages from the reply a round started from down to its judge's last message are tinted (`tinted`); the judge's
-// own cards are tinted wherever they are (chatpairrelay.tsx).
+// A round's session is tinted (`tinted`): every turn from the reply it started from down to its last one, the later of
+// the judge's last message and the working agent's last reply the pair took (its answer to the judge). A turn the pair
+// never took, such as one after the judge was paused, is not in it. The judge's own cards are tinted wherever they are
+// (chatpairrelay.tsx).
 // Rounds of the same judge agent are one block: a judge woken for a later round (the ⚖ menu's Wake, a new pair with the
 // same judge tab) continues the earlier one's bar and tint, the turns between the two rounds included, and the whole block
 // takes its newest round's colour. A round with another judge agent is a block of its own. Each round keeps its own line.
@@ -123,9 +125,8 @@ export type WithheldReply = { pairId: string; message: PairMessage; index: numbe
 
 /** What Chat draws for an agent's pairs, all keyed by Chat item key: the lines under an item (an item that started two
  *  rounds has two, the older round first), the owner of an item's bar (the newer round where two cover the item), and the
- *  withheld judge replies under the item each answers, oldest first. `tinted` holds the items whose messages of yours are
- *  tinted: those from the reply a round started from down to the item of its judge's last message (none before a judge
- *  has answered). */
+ *  withheld judge replies under the item each answers, oldest first. `tinted` holds the items of the rounds' sessions:
+ *  from the reply a block started from down to its last turn (its judge's last message or the last reply the pair took). */
 export type PairMarks = {
     lines: Map<string, PairMarkLine[]>;
     bars: Map<string, PairBar>;
@@ -194,7 +195,7 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
     };
 
     // each round found in Chat, oldest first, and the block of rounds of one judge agent it belongs to
-    type Round = { view: PairView; start: number; end: number; ended: boolean; lastJudge: number; block: Round[] };
+    type Round = { view: PairView; start: number; end: number; ended: boolean; lastTurn: number; block: Round[] };
     const rounds: Round[] = [];
     const blocks: Round[][] = [];
     // oldest first: a later round's bar is written over an earlier one's, and its line comes after
@@ -235,12 +236,20 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
         } else {
             marks.lines.set(key, [line]);
         }
-        // the judge's last message: the last prompt from the round's reply on that relayed one of its judges' replies, or
-        // the item a withheld one sits under, whichever is later
-        let lastJudge = -1;
+        // the session's last turn: the last prompt from the round's reply on that relayed one of its judges' replies, the
+        // item a withheld one sits under, or the item of the last worker reply the pair took, whichever is latest
+        let lastTurn = -1;
         for (let i = items.length - 1; i >= start; i--) {
             if (holdsJudgeOf(items[i], view)) {
-                lastJudge = i;
+                lastTurn = i;
+                break;
+            }
+        }
+        for (let n = messages.length - 1; n > firstAt; n--) {
+            const text = messages[n].from === "worker" ? messages[n].text.trim() : "";
+            const at = text === "" ? -1 : indexOfReply(text);
+            if (at >= 0) {
+                lastTurn = Math.max(lastTurn, at);
                 break;
             }
         }
@@ -256,7 +265,7 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
             if (m.from !== "judge" || !m.withheld || anchor < 0) {
                 return;
             }
-            lastJudge = Math.max(lastJudge, anchor);
+            lastTurn = Math.max(lastTurn, anchor);
             let seenThrough = n + 1;
             while (messages[seenThrough]?.from === "system") {
                 seenThrough++;
@@ -282,7 +291,7 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
             block = [];
             blocks.push(block);
         }
-        const round: Round = { view, start, end, ended, lastJudge, block };
+        const round: Round = { view, start, end, ended, lastTurn, block };
         block.push(round);
         rounds.push(round);
     }
@@ -299,10 +308,10 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
         }
         const first = block[0];
         marks.blockStarts.set(round.view.id, items[first.start].key);
-        // the tint runs from the block's first reply down to the last judge message of any of its rounds
+        // the tint runs from the block's first reply down to the last turn of any of its rounds
         if (round === newest) {
-            const lastJudge = Math.max(...block.map((r) => r.lastJudge));
-            for (let i = first.start; i <= lastJudge; i++) {
+            const lastTurn = Math.max(...block.map((r) => r.lastTurn));
+            for (let i = first.start; i <= lastTurn; i++) {
                 marks.tinted.add(items[i].key);
             }
         }
