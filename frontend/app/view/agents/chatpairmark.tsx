@@ -93,6 +93,16 @@ export function pairBarClass(owner: PairBar | undefined): string | undefined {
     );
 }
 
+/** The class of a row whose messages of yours a judge round tints (pairmark.ts `tinted`): your bubble
+ *  ([data-chat-you-box], here and as the pair relayed it) takes the accent's soft fill in place of its grey. It is the row's
+ *  class, never part of the item's kept element, so a judge's next answer only recolours the rows it reaches. */
+export function pairTintClass(tinted: boolean): string | undefined {
+    if (!tinted) {
+        return undefined;
+    }
+    return "[&_[data-chat-you-box]]:bg-accentbg motion-safe:[&_[data-chat-you-box]]:transition-colors motion-safe:[&_[data-chat-you-box]]:duration-[360ms]";
+}
+
 /** The markers the scenarios read on a covered row (see pairBarClass); nothing for a row the bar does not cover. */
 export function pairBarAttrs(owner: PairBar | undefined): Record<string, string> | undefined {
     if (owner == null) {

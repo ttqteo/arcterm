@@ -60,7 +60,8 @@ and a picture given to a line that is not big.
   agent shows it full size when its board is not on screen; with the board on screen it opens as the board's bubble.
   Remove from board in its right-click menu makes it a plain agent again.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
-- The ⚖ beside Send in a paired agent's Chat is green while the judge reads its replies, not the accent color.
+- In a paired agent's Chat, the judge's replies have a light blue background and a blue ⚖, and so do your messages from
+  the reply the judge round started from down to the judge's last reply. The ⚖ beside Send is blue while the judge reads.
 - The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no
   longer goes away while that message is still on screen or when you reach the end of the conversation.
 - Open in a session's Quick look on a project Overview now puts the session back in the sidebar as an asleep agent, with its conversation and a box to wake it, instead of opening its transcript in Library. A session that cannot sleep still opens in Library, and Open transcript in the row's menu still does.

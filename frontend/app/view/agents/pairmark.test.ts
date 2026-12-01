@@ -164,6 +164,74 @@ describe("pairMarks", () => {
         expect(pairMarks(items, [elsewhere]).withheld.size).toBe(0);
     });
 
+    describe("tinted", () => {
+        // a prompt the pair relayed, holding a reply of the judge named `name`
+        const judgeRelay = (key: string, name: string): ChatItem => ({
+            ...(sentItem(key) as Extract<ChatItem, { kind: "sent" }>),
+            relay: {
+                kind: "relay",
+                brief: null,
+                messages: [
+                    {
+                        from: "judge",
+                        name,
+                        time: null,
+                        quote: null,
+                        answers: null,
+                        text: "reopen O2",
+                        raw: "reopen O2",
+                    },
+                ],
+            },
+        });
+        const chat: ChatItem[] = [
+            agentItem("agent:1", A),
+            youItem("you:2", "before the round"),
+            agentItem("agent:3", B),
+            youItem("you:4", "run the tests on Windows?"),
+            agentItem("agent:5", C),
+            judgeRelay("sent:6", "Judge"),
+            agentItem("agent:7", D),
+            youItem("you:8", "after the judge's last reply"),
+        ];
+        const live = view("p1", {
+            createdts: at(13, 41),
+            messages: [msg("m1", "worker", B, at(13, 40)), msg("m2", "judge", "reopen O2", at(13, 44))],
+        });
+
+        it("runs from the round's reply down to the item of its judge's last reply", () => {
+            expect([...pairMarks(chat, [live]).tinted]).toEqual(["agent:3", "you:4", "agent:5", "sent:6"]);
+        });
+
+        it("is empty before the judge has answered in Chat", () => {
+            const reading = view("p1", { createdts: at(13, 41), messages: [msg("m1", "worker", B, at(13, 40))] });
+            expect(pairMarks(chat.slice(0, 5), [reading]).tinted.size).toBe(0);
+        });
+
+        it("takes no reply of another pair's judge", () => {
+            const other = chat.map((item) => (item.key === "sent:6" ? judgeRelay("sent:6", "Someone else") : item));
+            expect(pairMarks(other, [live]).tinted.size).toBe(0);
+        });
+
+        it("reaches the item a withheld judge reply sits under", () => {
+            const stopped = view("p1", {
+                state: "stopped",
+                messages: [
+                    msg("m1", "worker", B, at(13, 40)),
+                    msg("m2", "worker", D, at(13, 45)),
+                    { ...msg("m3", "judge", "Nothing new.", at(13, 46)), withheld: true },
+                ],
+            });
+            expect([...pairMarks(chat, [stopped]).tinted]).toEqual([
+                "agent:3",
+                "you:4",
+                "agent:5",
+                "sent:6",
+                "agent:7",
+            ]);
+        });
+    });
+
     it("marks a live pair on the reply it started from, with its bar down to the last item", () => {
         const live = view("p1", {
             createdts: at(13, 41),
