@@ -336,6 +336,10 @@ export function PetView({ model }: { model: AgentsViewModel }) {
     const waiting = useWaitingCount(model);
     const working = useWorkingCount(model);
     const reduce = useReducedMotion() === true;
+    // the hologram draws at its full rate only while it is looked at: on Jarvis in a window with focus, or with its peek
+    // open; elsewhere it slows or holds still (hologrammodel hologramPace)
+    const windowFocused = useAtomValue(atoms.documentHasFocus);
+    const hologramWatched = peekOpen || (surface === "jarvis" && windowFocused);
     // Session ideas are read here because the pet is always mounted: the scan's end toasts on any surface, and Sprout's popup
     // reads what the feed holds (sessionideasstore.ts). Idempotent.
     useEffect(() => {
@@ -520,6 +524,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
                 unread={unread}
                 peekOpen={peekOpen}
                 reduce={reduce}
+                watched={hologramWatched}
                 setAnchor={holdAnchor}
                 openPeek={openPeek}
                 onFail={onHologramFail}
@@ -559,6 +564,7 @@ export function PetView({ model }: { model: AgentsViewModel }) {
                               unread={unread}
                               peekOpen={peekOpen}
                               reduce={reduce}
+                              watched={hologramWatched}
                               setAnchor={holdAnchor}
                               openPeek={openPeek}
                               onFail={onHologramFail}
