@@ -27,9 +27,11 @@ vi.mock("@/util/fetchutil", () => ({
 vi.mock("@/util/endpoints", () => ({ getWebServerEndpoint: () => "http://wavesrv.test" }));
 vi.mock("@/app/store/windowtype", () => ({ isPreviewWindow: () => false }));
 
+import { atom } from "jotai";
 import { globalStore } from "./jotaiStore";
 import {
     getWaveObjectAtom,
+    getWaveObjectLoadingAtom,
     getWaveObjectValue,
     loadAndPinWaveObject,
     reloadCachedWaveObjects,
@@ -252,5 +254,114 @@ describe("wos failed first load", () => {
         sentFor(oref)[sent]({ otype: "run", oid, version: 1 });
         await tick();
         expect(globalStore.get(wov.dataAtom).value).toMatchObject({ version: 1 });
+    });
+});
+
+// A launch asks for every tab and block of the workspace at once. Each answer used to land on its own, and each made
+// everything derived from them compute again: 3,300 passes over a 1,670-tab Agent tree.
+describe("wos first loads asked for together", () => {
+    beforeEach(() => {
+        inflight.length = 0;
+        vi.useFakeTimers();
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+    const MANY = 40;
+
+    function askMany() {
+        const runs = Array.from({ length: MANY }, freshRun);
+        let computes = 0;
+        const all = atom((get) => {
+            computes++;
+            return runs.map((r) => get(getWaveObjectAtom<WaveObj>(r.oref)));
+        });
+        const unsub = globalStore.sub(all, () => {});
+        return { runs, all, unsub, computes: () => computes };
+    }
+
+    it("lands them together: what is derived from them computes once, not once per object", async () => {
+        const { runs, all, unsub, computes } = askMany();
+        const before = computes();
+        for (const r of runs) {
+            sentFor(r.oref)[0]({ otype: "run", oid: r.oid, version: 1 });
+        }
+        await tick(100);
+        expect(globalStore.get(all).map((v) => v?.version)).toEqual(runs.map(() => 1));
+        expect(runs.every((r) => globalStore.get(getWaveObjectLoadingAtom(r.oref)) === false)).toBe(true);
+        expect(computes() - before).toBeLessThanOrEqual(2);
+        unsub();
+    });
+
+    it("lands the answers that have come when the wait is over, while the rest are still out", async () => {
+        const { runs, all, unsub } = askMany();
+        sentFor(runs[0].oref)[0]({ otype: "run", oid: runs[0].oid, version: 1 });
+        await tick(0);
+        expect(globalStore.get(all)[0]).toBeNull();
+        await tick(100);
+        expect(globalStore.get(all)[0]).toMatchObject({ version: 1 });
+        expect(globalStore.get(all)[1]).toBeNull();
+        unsub();
+    });
+
+    it("answers loadAndPinWaveObject only once the object is in its atom", async () => {
+        const { runs, unsub } = askMany();
+        let seen: unknown = "not yet";
+        void loadAndPinWaveObject(runs[0].oref).then(() => {
+            seen = globalStore.get(getWaveObjectAtom(runs[0].oref));
+        });
+        sentFor(runs[0].oref)[0]({ otype: "run", oid: runs[0].oid, version: 1 });
+        await tick(0);
+        expect(seen).toBe("not yet");
+        await tick(100);
+        expect(seen).toMatchObject({ version: 1 });
+        unsub();
+    });
+
+    it("keeps a pushed update that came while the load's answer was waiting to land", async () => {
+        const { runs, all, unsub } = askMany();
+        const { oref, oid } = runs[0];
+        sentFor(oref)[0]({ otype: "run", oid, version: 1 });
+        await tick(0);
+        const pushed = { otype: "run", oid, version: 2 } as unknown as WaveObj;
+        updateWaveObject({ updatetype: "update", otype: "run", oid, obj: pushed } as WaveObjUpdate);
+        expect(globalStore.get(all)[0]).toBe(pushed);
+        await tick(100);
+        expect(globalStore.get(all)[0]).toBe(pushed);
+        unsub();
+    });
+
+    it("takes a pushed update and a delete after the batch landed", async () => {
+        const { runs, all, unsub } = askMany();
+        for (const r of runs) {
+            sentFor(r.oref)[0]({ otype: "run", oid: r.oid, version: 1 });
+        }
+        await tick(100);
+        const { oid } = runs[3];
+        const pushed = { otype: "run", oid, version: 2 } as unknown as WaveObj;
+        updateWaveObject({ updatetype: "update", otype: "run", oid, obj: pushed } as WaveObjUpdate);
+        expect(globalStore.get(all)[3]).toBe(pushed);
+        updateWaveObject({ updatetype: "delete", otype: "run", oid: runs[4].oid } as WaveObjUpdate);
+        expect(globalStore.get(all)[4]).toBeNull();
+        expect(globalStore.get(all)[5]).toMatchObject({ version: 1 });
+        unsub();
+    });
+
+    it("shows a batch to a reader that was not watching when it landed", async () => {
+        const runs = Array.from({ length: MANY }, freshRun);
+        const wovs = runs.map((r) => getWaveObjectValue(r.oref));
+        expect(globalStore.get(wovs[0].dataAtom).loading).toBe(true);
+        for (const r of runs) {
+            sentFor(r.oref)[0]({ otype: "run", oid: r.oid, version: 1 });
+        }
+        await tick(100);
+        expect(globalStore.get(wovs[0].dataAtom)).toEqual({
+            value: { otype: "run", oid: runs[0].oid, version: 1 },
+            loading: false,
+            error: false,
+        });
+        expect(globalStore.get(getWaveObjectAtom(runs[1].oref))).toMatchObject({ version: 1 });
     });
 });

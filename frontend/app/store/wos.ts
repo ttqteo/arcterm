@@ -8,9 +8,10 @@ import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { getWebServerEndpoint } from "@/util/endpoints";
 import { fetch } from "@/util/fetchutil";
 import { fireAndForget } from "@/util/util";
-import { atom, Atom, Getter, PrimitiveAtom, Setter, useAtomValue } from "jotai";
+import { atom, Atom, Getter, PrimitiveAtom, Setter, useAtomValue, WritableAtom } from "jotai";
 import { globalStore } from "./jotaiStore";
 import { ObjectService } from "./services";
+import { makeStormBatcher } from "./stormbatch";
 import debug from "debug";
 
 const dlog = debug("wave:wos");
@@ -23,8 +24,12 @@ type WaveObjectDataItemType<T extends WaveObj> = {
 
 type WaveObjectValue<T extends WaveObj> = {
     pendingPromise: Promise<T>;
-    dataAtom: PrimitiveAtom<WaveObjectDataItemType<T>>;
+    dataAtom: WritableAtom<WaveObjectDataItemType<T>, [WaveObjectDataItemType<T>], void>;
     retryTimer?: ReturnType<typeof setTimeout>; // the next try of a first load that failed
+    // what a batch of first loads landed (landLoads); it stands until the next write to dataAtom
+    landed?: WaveObjectDataItemType<T>;
+    // dataAtom's own store; only landLoads reads it directly
+    ownAtom?: PrimitiveAtom<WaveObjectDataItemType<T>>;
 };
 
 // How long a failed first load waits before each next try; once they run out, the next reader to ask starts again.
@@ -235,14 +240,72 @@ function reloadCachedWaveObjects(): void {
     }
 }
 
+// Moves once for each batch of first loads that lands. A set makes every atom that reads the object compute again at
+// once (jotai 2.9 does not gather the sets of one write), so a batch that set its objects one by one would cost a pass
+// over everything derived from them per object. An object still loading reads this instead, the batch puts each
+// object's data in its entry (`landed`) and moves this once, and what is derived computes once for the whole batch.
+const loadsLandedAtom = atom(0);
+
 function createWaveValueObject<T extends WaveObj>(oref: string, shouldFetch: boolean): WaveObjectValue<T> {
-    const wov = { pendingPromise: null, dataAtom: null };
-    wov.dataAtom = atom({ value: null, loading: true, error: false });
+    const ownAtom = atom<WaveObjectDataItemType<T>>({ value: null, loading: true, error: false });
+    const wov: WaveObjectValue<T> = { pendingPromise: null, dataAtom: null, ownAtom };
+    wov.dataAtom = atom(
+        (get) => {
+            const own = get(ownAtom);
+            if (wov.landed != null) {
+                return wov.landed;
+            }
+            if (own.loading) {
+                // its first load may land with a batch
+                get(loadsLandedAtom);
+            }
+            return own;
+        },
+        (_get, set, next: WaveObjectDataItemType<T>) => {
+            wov.landed = undefined;
+            set(ownAtom, next);
+        }
+    );
     if (shouldFetch) {
         loadInto(oref, wov, 0);
     }
     return wov;
 }
+
+type LoadedObject = { wov: WaveObjectValue<any>; load: Promise<any>; val: WaveObj; done: () => void };
+
+// Puts loaded objects in their entries. One lands as a plain set; several land together (see loadsLandedAtom).
+function landLoads(loads: LoadedObject[]) {
+    // a pushed change, or a later load, came while the answer waited: that one stands
+    const wanted = loads.filter(({ wov, load }) => wov.pendingPromise === load);
+    let batched = 0;
+    try {
+        for (const { wov, val } of wanted) {
+            wov.pendingPromise = null;
+            const item = { value: val, loading: false, error: false };
+            // only an entry still on its first load reads loadsLandedAtom; any other is set on its own
+            if (wanted.length > 1 && wov.landed == null && globalStore.get(wov.ownAtom).loading) {
+                wov.landed = item;
+                batched++;
+            } else {
+                globalStore.set(wov.dataAtom, item);
+            }
+        }
+    } finally {
+        // also when a set above threw (a derived atom's read can): what was put in the entries must still show
+        try {
+            if (batched > 0) {
+                globalStore.set(loadsLandedAtom, (n) => n + 1);
+            }
+        } finally {
+            for (const { done } of loads) {
+                done();
+            }
+        }
+    }
+}
+
+const firstLoads = makeStormBatcher<LoadedObject>(landLoads);
 
 // A load into an entry that is never replaced: the atoms already handed out for it (getWaveObjectAtom, the loading and
 // error atoms) read its dataAtom, so a failed load is tried again into the same entry, never a new one in its place.
@@ -250,47 +313,54 @@ function createWaveValueObject<T extends WaveObj>(oref: string, shouldFetch: boo
 function loadInto<T extends WaveObj>(oref: string, wov: WaveObjectValue<T>, attempt: number) {
     clearTimeout(wov.retryTimer);
     wov.retryTimer = undefined;
-    const localPromise = GetObject<T>(oref);
-    wov.pendingPromise = localPromise;
-    localPromise
-        .then((val) => {
+    firstLoads.begin();
+    // answered once the object is in its entry, which in a launch's storm of loads is when its batch lands: a caller
+    // that awaits it (loadAndPinWaveObject) then reads the atom
+    const localPromise: Promise<T> = GetObject<T>(oref).then(
+        (val) => {
             if (wov.pendingPromise != localPromise) {
-                return;
+                firstLoads.end();
+                return val;
             }
             const [otype, oid] = splitORef(oref);
-            if (val != null) {
-                if (val["otype"] != otype) {
-                    throw new Error("GetObject returned wrong type");
-                }
-                if (val["oid"] != oid) {
-                    throw new Error("GetObject returned wrong id");
-                }
+            if (val != null && (val["otype"] != otype || val["oid"] != oid)) {
+                firstLoads.end();
+                throw new Error(
+                    val["otype"] != otype ? "GetObject returned wrong type" : "GetObject returned wrong id"
+                );
             }
-            wov.pendingPromise = null;
             dlog("WaveObj resolved", oref);
-            globalStore.set(wov.dataAtom, { value: val, loading: false, error: false });
-        })
-        .catch((err) => {
-            // a transient backend failure must not leave the atom loading forever
-            if (wov.pendingPromise != localPromise) {
+            return new Promise<T>((resolve) =>
+                firstLoads.land({ wov, load: localPromise, val: val as WaveObj, done: () => resolve(val) })
+            );
+        },
+        (err) => {
+            firstLoads.end();
+            throw err;
+        }
+    );
+    wov.pendingPromise = localPromise;
+    localPromise.catch((err) => {
+        // a transient backend failure must not leave the atom loading forever
+        if (wov.pendingPromise != localPromise) {
+            return;
+        }
+        wov.pendingPromise = null;
+        globalStore.set(wov.dataAtom, { value: null, loading: false, error: true });
+        dlog("WaveObj load failed", oref, err);
+        const delay = LOAD_RETRY_MS[attempt];
+        if (delay == null) {
+            return;
+        }
+        wov.retryTimer = setTimeout(() => {
+            wov.retryTimer = undefined;
+            // a push or a socket-back refetch landed it meanwhile, or one is out
+            if (wov.pendingPromise != null || !globalStore.get(wov.dataAtom).error) {
                 return;
             }
-            wov.pendingPromise = null;
-            globalStore.set(wov.dataAtom, { value: null, loading: false, error: true });
-            dlog("WaveObj load failed", oref, err);
-            const delay = LOAD_RETRY_MS[attempt];
-            if (delay == null) {
-                return;
-            }
-            wov.retryTimer = setTimeout(() => {
-                wov.retryTimer = undefined;
-                // a push or a socket-back refetch landed it meanwhile, or one is out
-                if (wov.pendingPromise != null || !globalStore.get(wov.dataAtom).error) {
-                    return;
-                }
-                loadInto(oref, wov, attempt + 1);
-            }, delay);
-        });
+            loadInto(oref, wov, attempt + 1);
+        }, delay);
+    });
 }
 
 function getWaveObjectValue<T extends WaveObj>(oref: string, createIfMissing = true): WaveObjectValue<T> {
