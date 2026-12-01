@@ -3,10 +3,18 @@
 
 import { cn } from "@/util/util";
 import { MemoryStick, TriangleAlert } from "lucide-react";
-import { capacityChipLabel, capacityTitle, formatGB, lowRam, type WorkerCapacity } from "./workercapacity";
+import {
+    capacityChipLabel,
+    capacityTitle,
+    cpuChipLabel,
+    formatGB,
+    hotCpu,
+    lowRam,
+    type WorkerCapacity,
+} from "./workercapacity";
 
-// The RAM half of the app bar's usage button (usagemeters.tsx HeaderUsage): the free RAM, with how many more workers
-// that holds in the tooltip, and where the Resource Manager runs (Windows), what Arc and its agents use. A click on it
+// The RAM half of the app bar's usage button (usagemeters.tsx HeaderUsage): the free RAM and the machine's CPU
+// ("3.8 GB free · 30% CPU", amber from 90%), with how many more workers that holds in the tooltip, and where the Resource Manager runs (Windows), what Arc and its agents use. A click on it
 // opens the Consumers panel sorted by RAM. When the free RAM is low (lowRam) or the Resource Manager reads Arc as busy,
 // it takes the warning tone. Float's ledge has it short: the GB alone, "free" left to the tooltip.
 export function WorkerCapacityChip({
@@ -21,6 +29,7 @@ export function WorkerCapacityChip({
     short?: boolean;
 }) {
     const low = lowRam(cap) || busy != null;
+    const cpu = cpuChipLabel(cap);
     const Icon = low ? TriangleAlert : MemoryStick;
     const title = [
         capacityTitle(cap),
@@ -39,6 +48,16 @@ export function WorkerCapacityChip({
         >
             <Icon size={12} aria-hidden />
             {short ? formatGB(cap.availablebytes) : capacityChipLabel(cap)}
+            {cpu != null ? (
+                <>
+                    <span aria-hidden className="text-muted">
+                        ·
+                    </span>
+                    <span data-machine-cpu className={hotCpu(cap) ? "text-warning" : undefined}>
+                        {short ? cpu : `${cpu} CPU`}
+                    </span>
+                </>
+            ) : null}
         </span>
     );
 }

@@ -1874,7 +1874,11 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             {isRun || isTool ? (
                                 <div
                                     data-launcher-column="third"
-                                    className="relative h-[280px] min-w-0 border-t border-border"
+                                    className={cn(
+                                        "relative min-w-0 border-t border-border",
+                                        // an Orchestrate's two short columns need less than a model list does
+                                        isRun && shape === "orchestrator" ? "h-[200px]" : "h-[280px]"
+                                    )}
                                 >
                                     <div className="absolute inset-0 flex flex-col px-2 py-3">
                                         {isRun ? (

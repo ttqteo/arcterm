@@ -30,6 +30,14 @@ Older parts: [part 11](hand-checks-11.md) · [part 10](hand-checks-10.md) · [pa
   from the button's corner and Esc shrinks it away, the dialog staying; a second click mid-pop leaves it shut, not half
   drawn; `Alt`+`M` steps the label Default → Opus → Sonnet → Haiku → Fable → Default at once; launching on Opus starts
   `claude … --model opus`, and a reopen of that agent keeps it.
+- [ ] (arcterm) **A running stretch of tools opens on its own, folds when the turn moves on** (`chatconversation.tsx`
+  drawPart `work`). In a working agent's Chat the live stretch shows its rows under the spinner line as calls land; once
+  the agent writes its next paragraph, the stretch folds to its line on the spring with no jump of the text below.
+  Fold it while it runs: it stays folded. Open a finished one: it stays open.
+- [ ] (arcterm) **Copy button beside ↩ Reply on a selection, in a council's Discussion** (`chatquotemenu.tsx`; an
+  agent's Chat is covered by the `chat-quote` scenario, step 3c). Select text in a council's channel or thread: ↩ `q`
+  then copy `c` sit off the selection's corner; `c` or a click copies it (paste somewhere to see), the icon turns to
+  a check for about a second, the selection stays. Typing `c` in either box types a letter.
 
 ## 2026-11-30
 

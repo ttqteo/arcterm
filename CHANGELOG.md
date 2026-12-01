@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- The app bar's RAM chip shows the machine's CPU beside the free RAM ("3.8 GB free · 30% CPU"), amber from 90%; Float's
+  ledge shows it short ("3.8 GB · 30%").
+- Text selected in Chat (an agent's or a council's) gets a Copy button beside ↩ Reply, with a `c` hint: pressing `c`
+  copies the selection, and the button shows a check for a moment.
 - Pause the judge: while a judge round runs, ⚖ ⏸ beside Send pauses the judge; once the round is paused it reads ▶
   Resume judge, and a message you send instead ends the round as it reaches the agent.
 - Fold the judge in Chat: the chevron on a round's ⚖ line folds the turns of that round into a card that names the
@@ -61,6 +65,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In Chat, the tool calls an agent is running show open under their line, so you see it at work without a click; they
+  fold back to one line once the agent moves on, and a click either way keeps your choice.
+- New run's Orchestrate band has two columns, Start from on the left and Workers at once and When on the right, so the
+  dialog is shorter.
 - New agent is smaller: the agents are chips under the Task box (Alt+1–3), the projects are chips too (the nine last
   used, the rest behind "+N more" or `/`, each with a count of agents running there), and the Start and Session columns
   are gone. Resume… (Alt+R) opens the past sessions on the latest one, and the footer's one line holds Quick run,

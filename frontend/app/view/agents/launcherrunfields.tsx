@@ -380,8 +380,8 @@ export function RunFields({ projectPath, goalRef, planRef, ramWarning }: RunFiel
     );
 }
 
-// The third column for a run row: a Quick run's lead model; an Orchestrate's start and width, with the capacity line
-// under the stepper (spec, Orchestrate board) spelled out
+// The third column for a run row: a Quick run's lead model; an Orchestrate's start beside its width, with the capacity
+// line under the stepper (spec, Orchestrate board) spelled out
 //
 // The When row closes it (launcherwhenrow.tsx): when the run starts is a setting of the run, and this column has the
 // room the fields above the columns lack. The column scrolls when the After list makes it taller than the band.
@@ -409,22 +409,32 @@ export function RunColumn({ projectPath, channelId }: { projectPath: string; cha
             </div>
         );
     }
+    // two columns: where it starts on the left; how wide and when on the right, each scrolling on its own
     return (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <ColumnLabel label="Start from" focused={false} />
-            <StartRows start={start} />
-            <div aria-hidden className="mx-2 my-2 h-px shrink-0 bg-border" />
-            <div className="flex shrink-0 items-center gap-2 px-2">
-                <span className={cn(LAUNCHER_LABEL, "flex-1")}>Workers at once</span>
-                <WorkerStepper value={parallelism} onStep={stepParallelism} unsetLabel="auto" unsettable warn={over} />
+        <div data-launcher-run-columns className="grid min-h-0 flex-1 grid-cols-2">
+            <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto pr-2">
+                <ColumnLabel label="Start from" focused={false} />
+                <StartRows start={start} />
             </div>
-            {cap != null && over ? (
-                <div className="mt-2 flex shrink-0 items-start gap-1.5 px-2 text-[11.5px] leading-[1.45] text-warning">
-                    <CapacityWarn cap={cap} extra={extra} />
-                    <span>{capacityWarnTitle(cap)}</span>
+            <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto border-l border-border pl-2">
+                <div className="-mt-1 flex shrink-0 items-center gap-2 px-2">
+                    <span className={cn(LAUNCHER_LABEL, "flex-1")}>Workers at once</span>
+                    <WorkerStepper
+                        value={parallelism}
+                        onStep={stepParallelism}
+                        unsetLabel="auto"
+                        unsettable
+                        warn={over}
+                    />
                 </div>
-            ) : null}
-            {when}
+                {cap != null && over ? (
+                    <div className="mt-2 flex shrink-0 items-start gap-1.5 px-2 text-[11.5px] leading-[1.45] text-warning">
+                        <CapacityWarn cap={cap} extra={extra} />
+                        <span>{capacityWarnTitle(cap)}</span>
+                    </div>
+                ) : null}
+                {when}
+            </div>
         </div>
     );
 }

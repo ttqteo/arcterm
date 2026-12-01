@@ -575,9 +575,9 @@ function StepList({ work, live }: { work: WorkItem; live: boolean }) {
 }
 
 // "Edited server.js, ran 2 commands +5 −2 · 38s ›": a stretch of tools as one muted line between the agent's paragraphs,
-// opening to its box of rows on a click; "◌ Run the told tests +2 · 12s ›" while a call in it is in flight. A running
-// stretch stays folded too (Calm.dc.html): its line already names what runs, and a box growing under the paragraphs read
-// as noise. A finished stretch's line shows its time from 10 s up (stretchTime).
+// opening to its box of rows on a click; "◌ Run the told tests +2 · 12s ˅" while a call in it is in flight. The stretch
+// still growing is open unless the person folded it (chatconversation.tsx drawPart), so the rows show the agent at work;
+// it folds to its line once the turn moves past it. A finished stretch's line shows its time from 10 s up (stretchTime).
 // A stretch of one call that can no longer grow is its box alone, the row already open: its line said what the row says
 // ("Check shared registration files…" over "Check shared registration files… ›"). The stretch still growing keeps its
 // line, so a second call landing does not turn a box back into a line.
@@ -589,7 +589,7 @@ export function ChatSteps({
     onToggle,
 }: {
     work: WorkItem;
-    // the person opened it
+    // drawn open: the person's press, or open by default while it grows
     open: boolean;
     // the session is working: a tool with no result is running, and the stretch counts up to now
     live: boolean;

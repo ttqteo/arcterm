@@ -38,6 +38,24 @@ export function capacityChipLabel(cap: WorkerCapacity): string {
     return `${formatGB(cap.availablebytes)} free`;
 }
 
+/** The machine's CPU above this reads hot: the Sidecar strain band's CPU_HOT_PCT. */
+export const HOT_CPU_PCT = 90;
+
+/** The machine's CPU as the chip shows it after the RAM, a whole percent ("42%"); a share above zero never reads 0%.
+ * Null before wavesrv's first CPU reading: no number, no guess. */
+export function cpuChipLabel(cap: WorkerCapacity): string | null {
+    const pct = cap.cpupct;
+    if (pct == null) {
+        return null;
+    }
+    return `${pct > 0 ? Math.max(1, Math.round(pct)) : 0}%`;
+}
+
+/** Whether the CPU figure warns. */
+export function hotCpu(cap: WorkerCapacity): boolean {
+    return cap.cpupct != null && cap.cpupct >= HOT_CPU_PCT;
+}
+
 /** Whether the chip warns: when the free RAM it shows is low, not when one more worker does not fit. That holds
  * back a heavy job's extra (2 GB by default), so on an 8 GB machine it is nearly always true; the steppers and
  * the New agent modal warn about it where a pick adds one. */
@@ -51,7 +69,10 @@ export function capacityTitle(cap: WorkerCapacity): string {
         `${formatGB(cap.availablebytes)} free of ${formatGB(cap.totalbytes)}`,
         `~${formatGB(cap.perworkerbytes)} per worker, ~${formatGB(cap.heavybytes)} for a heavy job (${cap.measured ? "measured" : "default"})`,
         `${cap.liveworkers} running · ${moreFit(cap.moreworkers)}`,
-    ].join("\n");
+        cpuChipLabel(cap) != null ? `CPU ${cpuChipLabel(cap)} (the whole machine)` : null,
+    ]
+        .filter(Boolean)
+        .join("\n");
 }
 
 /** The worker stepper's warning tooltip. */
