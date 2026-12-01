@@ -49,7 +49,8 @@ and a picture given to a line that is not big.
   Dock in a bubble's window shows that agent alone again. A board no longer splits beside an agent, and the Focus board
   button is gone from the agent header.
 - In the Agent tree, the agents that are bubbles of a board sit under that board's row, one level in, with their judge
-  and check rows. A bubble that is asleep stays there instead of going into the folder's asleep group.
+  and check rows. A bubble that is asleep stays there instead of going into the folder's asleep group. Clicking such an
+  agent shows it full size when its board is not on screen; with the board on screen it opens as the board's bubble.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
 - The ⚖ beside Send in a paired agent's Chat is green while the judge reads its replies, not the accent color.
 - The prompt bar at the top of Chat (your message, its counter and the list of prompts) stays up as you read: it no

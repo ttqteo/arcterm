@@ -33,6 +33,7 @@ import { liveBubbles } from "@/app/view/boards/boardbubbles";
 import {
     boardBubblesAtom,
     boardStageAtom,
+    bubbleAloneAtom,
     pruneBoardBubbles,
     setReportedAgents,
     stageShownAtom,
@@ -503,6 +504,13 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
             globalStore.set(boardStageAtom, null);
         }
     }, [stageSet, stageKey, focusId]);
+    // a bubble the tree showed alone lapses once the focus leaves it: focused again from elsewhere, it shows over its board
+    const alone = useAtomValue(bubbleAloneAtom);
+    useEffect(() => {
+        if (alone != null && focusId !== alone) {
+            globalStore.set(bubbleAloneAtom, null);
+        }
+    }, [alone, focusId]);
     // a terminal whose pane has not mounted is still named by its last command in the tree
     useEffect(() => {
         for (const t of terminals) {

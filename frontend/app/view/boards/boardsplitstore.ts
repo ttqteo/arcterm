@@ -13,7 +13,7 @@ import { setAgentView } from "../agents/agentview";
 import { setChatMode } from "../agents/chatmodestore";
 import type { GridModel } from "../agents/gridstore";
 import { boardOfBubble, boardReader, canBeBubble, liveBubbles } from "./boardbubbles";
-import { attachToBoard, boardBubblesAtom, boardStageAtom, detachFromBoard } from "./boardbubblesstore";
+import { attachToBoard, boardBubblesAtom, boardStageAtom, bubbleAloneAtom, detachFromBoard } from "./boardbubblesstore";
 import { boardEntriesAtom, boardKey, openBoardsAtom, parseBoardEntries, type BoardSplit } from "./boardentries";
 import { boardListAtom } from "./boardstore";
 
@@ -78,6 +78,8 @@ export function boardTie(ref: BoardSplit): string | undefined {
 export function openBoard(model: BoardOpenModel, chat: string | undefined, project: string, boardId: string): void {
     const ref = { project, boardId };
     const key = boardKey(ref);
+    // a bubble the tree showed alone shows over its board again
+    globalStore.set(bubbleAloneAtom, null);
     unhide(ref);
     setOpen(ref, true);
     const agents = globalStore.get(model.agentsAtom);

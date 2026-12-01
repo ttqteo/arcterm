@@ -227,6 +227,16 @@ describe("stageOnScreen", () => {
         expect(stageOnScreen(input({ focusId: "b", bubbles: { [B2]: ["a", "b"] } }))).toBe(B2);
     });
 
+    it("shows no board while the focus is the bubble the tree showed alone", () => {
+        const bubbles = { [B1]: ["b"] };
+        expect(stageOnScreen(input({ focusId: "b", bubbles, alone: "b" }))).toBeNull();
+        expect(
+            stageOnScreen(input({ focusId: "b", bubbles, stage: { board: B1, holder: "b" }, alone: "b" }))
+        ).toBeNull();
+        // another agent alone changes nothing for this one
+        expect(stageOnScreen(input({ focusId: "b", bubbles, alone: "c" }))).toBe(B1);
+    });
+
     it("never shows a board that is not open", () => {
         const closed = new Set([B2]);
         expect(stageOnScreen(input({ focusId: "b", bubbles: { [B1]: ["b"] }, openBoards: closed }))).toBeNull();
