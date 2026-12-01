@@ -19,6 +19,7 @@ import {
     addAnswer,
     answersTopic,
     boardChipLabel,
+    boardPeekBox,
     brainstormCard,
     builderAnswerText,
     builderDoneLine,
@@ -751,6 +752,12 @@ describe("brainstormCard: the question", () => {
         expect(boardChipLabel("calendar-beside.dc.html")).toBe("calendar-beside");
         expect(boardChipLabel("b.html")).toBe("b");
         expect(boardChipLabel("plain")).toBe("plain");
+    });
+
+    it("sizes a Board chip's peek to the board's aspect, a tall board cut to its top", () => {
+        expect(boardPeekBox(1440, 900)).toEqual({ width: 320, height: 200, scale: 320 / 1440 });
+        expect(boardPeekBox(1440, 3000).height).toBe(240);
+        expect(boardPeekBox(0, 0)).toEqual(boardPeekBox(1440, 900));
     });
 
     it("gives each option its board only when the part has as many boards as options", () => {
