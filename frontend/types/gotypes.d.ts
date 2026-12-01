@@ -2116,6 +2116,17 @@ declare global {
         nextcursor?: string;
     };
 
+    // wshrpc.CommandGetRunData
+    type CommandGetRunData = {
+        runid: string;
+    };
+
+    // wshrpc.CommandGetRunRtnData
+    type CommandGetRunRtnData = {
+        run?: Run;
+        channel?: Channel;
+    };
+
     // wshrpc.CommandGetSessionBurnData
     type CommandGetSessionBurnData = {
         path?: string;

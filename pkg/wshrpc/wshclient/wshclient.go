@@ -1178,6 +1178,12 @@ func GetRTInfoCommand(w *wshutil.WshRpc, data wshrpc.CommandGetRTInfoData, opts 
 	return resp, err
 }
 
+// command "getrun", wshserver.GetRunCommand
+func GetRunCommand(w *wshutil.WshRpc, data wshrpc.CommandGetRunData, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetRunRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetRunRtnData](w, "getrun", data, opts)
+	return resp, err
+}
+
 // command "getsecretsnames", wshserver.GetSecretsNamesCommand
 func GetSecretsNamesCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) ([]string, error) {
 	resp, err := sendRpcRequestCallHelper[[]string](w, "getsecretsnames", nil, opts)
