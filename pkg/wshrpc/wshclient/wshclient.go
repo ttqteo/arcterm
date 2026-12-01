@@ -860,6 +860,12 @@ func DetachDossierEdgeCommand(w *wshutil.WshRpc, data wshrpc.CommandDossierEdgeD
 	return err
 }
 
+// command "dismissdetached", wshserver.DismissDetachedCommand
+func DismissDetachedCommand(w *wshutil.WshRpc, data wshrpc.CommandDismissDetachedData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "dismissdetached", data, opts)
+	return err
+}
+
 // command "doccompile", wshserver.DocCompileCommand
 func DocCompileCommand(w *wshutil.WshRpc, data wshrpc.CommandDocCompileData, opts *wshrpc.RpcOpts) (*wshrpc.CommandDocCompileRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandDocCompileRtnData](w, "doccompile", data, opts)
@@ -1588,6 +1594,12 @@ func ListCanvasSessionsCommand(w *wshutil.WshRpc, data string, opts *wshrpc.RpcO
 // command "listclaudecommands", wshserver.ListClaudeCommandsCommand
 func ListClaudeCommandsCommand(w *wshutil.WshRpc, data wshrpc.CommandListClaudeCommandsData, opts *wshrpc.RpcOpts) ([]wshrpc.ClaudeCommandInfo, error) {
 	resp, err := sendRpcRequestCallHelper[[]wshrpc.ClaudeCommandInfo](w, "listclaudecommands", data, opts)
+	return resp, err
+}
+
+// command "listdetached", wshserver.ListDetachedCommand
+func ListDetachedCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandListDetachedRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandListDetachedRtnData](w, "listdetached", nil, opts)
 	return resp, err
 }
 

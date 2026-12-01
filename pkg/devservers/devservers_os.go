@@ -65,6 +65,30 @@ func List(ctx context.Context, cwd, blockId string, agentPid int32, holders map[
 	return Select(root, agentPid, procs, listeners, holders), nil
 }
 
+// OSProcProbe is the machine's process list for ListDetached, read once: pids come from one memusage table, and the
+// creation time is asked of gopsutil only for a pid the table has (a table per pid would snapshot every process each
+// time). When the table can't be read the probe says every pid runs and none has a readable creation time, so nothing
+// stops on a bad read, and the error is returned for the caller to log.
+func OSProcProbe(ctx context.Context) (ProcProbe, error) {
+	table, err := memusage.ReadTable()
+	if err != nil {
+		return ProcProbe{
+			Alive:    func(int32) bool { return true },
+			CreateMs: func(int32) (int64, bool) { return 0, false },
+		}, err
+	}
+	return ProcProbe{
+		Alive: table.Has,
+		CreateMs: func(pid int32) (int64, bool) {
+			if !table.Has(pid) {
+				return 0, false
+			}
+			ct, err := (&process.Process{Pid: pid}).CreateTimeWithContext(ctx)
+			return ct, err == nil
+		},
+	}, nil
+}
+
 // readListeners is every listening TCP socket with a known pid.
 func readListeners(ctx context.Context) ([]Listener, error) {
 	conns, err := net.ConnectionsWithContext(ctx, "tcp")
