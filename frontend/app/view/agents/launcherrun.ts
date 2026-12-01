@@ -36,6 +36,9 @@ export interface LauncherRunInput {
     specPath?: string;
     // the To review chunks this start works, ticked in the sheet (launcherstore.ts launcherChunksAtom)
     chunks?: RunEffortRef[];
+    // the brainstorm waiting for the run (its Approve opened the launcher): a start hands it to CreateRun and a queued
+    // start to the queue entry, so wavesrv tells its agent the run's id either way
+    brainstorm?: RunQueueBrainstorm;
 }
 
 // The steps a start and a queued start share: the project's channel, the route the run leads on, and what the run is
@@ -69,7 +72,10 @@ function settleLauncherRun(input: LauncherRunInput, channelId: string): void {
 
 export async function startLauncherRun(input: LauncherRunInput): Promise<{ channelId: string; run: Run }> {
     const { channelId, route, goal, opts } = await prepareLauncherRun(input);
-    const run = await createRun(channelId, goal, route, opts);
+    const run = await createRun(channelId, goal, route, {
+        ...opts,
+        ...(input.brainstorm != null ? { brainstorm: input.brainstorm } : {}),
+    });
     settleLauncherRun(input, channelId);
     return { channelId, run };
 }
@@ -92,7 +98,7 @@ export function queueAddPayload(
  *  comes (the cap has room and every run in `after` has landed). `brainstorm` is the brainstorm waiting for the run, so
  *  wavesrv can tell it the run's id once the entry starts. Resolves to the entry. */
 export async function queueLauncherRun(
-    input: LauncherRunInput & { after: string[]; brainstorm?: RunQueueBrainstorm }
+    input: LauncherRunInput & { after: string[] }
 ): Promise<{ channelId: string; entry: RunQueueEntry }> {
     const { channelId, route, goal, opts } = await prepareLauncherRun(input);
     const entry = await RpcApi.RunQueueAddCommand(

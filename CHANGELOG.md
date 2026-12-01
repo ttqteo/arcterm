@@ -53,6 +53,15 @@ and a picture given to a line that is not big.
 
 - A brainstorm whose run is paused says "paused" in the Agent tree and on its Run step, not "building".
 
+### Fixed
+
+- A brainstorm whose Approve started its run no longer stays on "review builder check" after the run starts:
+  arcterm checks that the agent wrote the run down, tells it once more when it did not, and notes it on the run's
+  timeline if it still does not.
+- A finished orchestrator run no longer sits on "Wrapping up" when its lead writes its final report without
+  completing the run: after 10 minutes at its prompt the lead is reminded to complete, and if it still does not, the
+  run's timeline offers Relaunch lead.
+
 ## 1.14.0 — 2026-12-01
 
 ### Added

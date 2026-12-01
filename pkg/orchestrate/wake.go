@@ -158,6 +158,13 @@ type runWake struct {
 	// passed with the tree idle.
 	heldSince int64
 	heldCPUMs int64
+	// awaitingComplete is a lead sent the run-finished wake whose run has not completed since; wrapIdleSince is the
+	// UnixMilli it was first seen at its prompt after that (0 when not), wrapNudged that checkWrapUpLocked reminded it,
+	// wrapGaveUp that it handed the lead to the person after the reminder went unheeded too.
+	awaitingComplete bool
+	wrapIdleSince    int64
+	wrapNudged       bool
+	wrapGaveUp       bool
 	// hangStopping is a hung lead's stop in flight. The hold pauses meanwhile, so the death the stop causes is
 	// handed over as the hang, not as a lead that happened to exit.
 	hangStopping bool
@@ -351,6 +358,7 @@ func tickWakes(ctx context.Context) {
 		if rw.sentAt == 0 {
 			wakes.flushLocked(ctx, runId, rw)
 			wakes.checkHungLocked(ctx, runId, rw, now)
+			wakes.checkWrapUpLocked(ctx, runId, rw, now)
 			continue
 		}
 		// the process the wake was typed to is the one the pause ended: it is to be sent again to the reopened lead, not
@@ -481,6 +489,7 @@ func (w *waker) flushLocked(ctx context.Context, runId string, rw *runWake) {
 	text := composeWake(rw.lines, questions, rw.caveats, rw.quiet)
 	sendWakeFn(st.BlockId, text)
 	rw.lines, rw.quiet, rw.caveats, rw.sentAt, rw.sent, rw.retried = nil, nil, nil, wakeNow(), text, false
+	rw.noteWrapUpSent(text)
 	for _, p := range asks {
 		rw.told[askTold(p)] = true
 	}

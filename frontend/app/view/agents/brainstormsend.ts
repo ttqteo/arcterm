@@ -34,7 +34,6 @@ export type PromptIO = {
     prompt(blockId: string, text: string): Promise<void>;
     wake(tabId: string, text: string): Promise<void>;
     stopJudge(blockId: string): Promise<void>;
-    sleepAfterRun(tabId: string, runId: string, path: string): Promise<void>;
     // the entries of the agent's loaded transcript, the Chat window's cache: a pane that sends holds none of its own.
     // Absent or null, an answer is recorded as having no same-text message before it (chatbrainstorm.ts SentAnswer.seen)
     entries?(agent: AgentVM): AgentEntry[] | null;
@@ -52,9 +51,6 @@ export const tauriPromptIO: PromptIO = {
     },
     async stopJudge(blockId) {
         await RpcApi.BrainstormJudgeStopCommand(TabRpcClient, { blockid: blockId });
-    },
-    async sleepAfterRun(tabId, runId, path) {
-        await RpcApi.AgentsSleepAfterRunCommand(TabRpcClient, { tab: tabId, runid: runId, path });
     },
     entries: (agent) => cachedTranscriptEntries(agent.transcriptPath, agent.agent),
 };
@@ -142,22 +138,6 @@ export async function closeBrainstorm(
     await dismiss(agent.id);
 }
 
-// the run's id goes back to the agent, which records it in the file: the tree and the pane then show the run. The
-// agent's sleep is armed first, so it is in place before the turn that records the run ends: once that turn ends, the
-// agent sleeps 15 seconds later. A failed arm leaves the agent to the 30-minute rule and still sends the line
-async function notifyRun(agent: AgentVM, runId: string, path: string, io: PromptIO): Promise<void> {
-    try {
-        await io.sleepAfterRun(agent.id, runId, path);
-    } catch (e) {
-        console.warn("brainstorm: arming the agent's sleep after its run failed", agent.id, runId, e);
-    }
-    try {
-        await sendBrainstorm(agent, { kind: "run", runId }, io);
-    } catch (e) {
-        console.warn("brainstorm: telling the agent its run id failed", agent.id, runId, e);
-    }
-}
-
 // The launcher queued the run (After run… or Queue): the agent hears the entry's id, records nothing and waits for the
 // `brainstorm: run <id>` line wavesrv sends when the entry starts (the launcher is closed by then). The mark remembers the
 // entry, so the card reads the queue for it (queuedForBrainstorm) and Approve stays off while it waits. A line that cannot
@@ -185,7 +165,7 @@ export function openRunLauncher(
     const path = s.path;
     openLauncher(model, "run", {
         ...runPrefill(s.file, { projectName: projectOf(agent), cwd: s.cwd }),
-        // a queued start carries who waits for it, so wavesrv can tell the agent the run's id once the entry starts
+        // who waits for the run: wavesrv tells the agent the run's id once the run exists, started now or queued
         brainstorm: { tab: agent.id, path },
         handback: {
             queued: (entryId: string) => {
@@ -193,10 +173,8 @@ export function openRunLauncher(
                 void notifyQueued(agent, entryId, io);
             },
             handedOff: () => setStartingRun(agent.id, path, { runId: null }),
-            started: (runId: string) => {
-                setStartingRun(agent.id, path, { runId });
-                void notifyRun(agent, runId, path, io);
-            },
+            // wavesrv tells the agent the run's id (CreateRun carries the brainstorm) and checks it was recorded
+            started: (runId: string) => setStartingRun(agent.id, path, { runId }),
             stopped: () => setStartingRun(agent.id, path, null),
         },
     });
