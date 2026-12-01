@@ -11,6 +11,8 @@
 // of `Body` and a reply matches when its body equals the message's text. No stored field, and one rule for both ends. A
 // first message that is not in the loaded Chat (a reply of an earlier session) marks nothing. When two replies match, the
 // later one wins.
+// Your messages from the reply a round started from down to its judge's last message are tinted (`tinted`); the judge's
+// own cards are tinted wherever they are (chatpairrelay.tsx).
 // Times in a mark are Unix ms.
 
 import type { ChatItem } from "./chatmodel";
@@ -118,12 +120,25 @@ export type WithheldReply = { pairId: string; message: PairMessage; index: numbe
 
 /** What Chat draws for an agent's pairs, all keyed by Chat item key: the lines under an item (an item that started two
  *  rounds has two, the older round first), the owner of an item's bar (the newer round where two cover the item), and the
- *  withheld judge replies under the item each answers, oldest first. */
+ *  withheld judge replies under the item each answers, oldest first. `tinted` holds the items whose messages of yours are
+ *  tinted: those from the reply a round started from down to the item of its judge's last message (none before a judge
+ *  has answered). */
 export type PairMarks = {
     lines: Map<string, PairMarkLine[]>;
     bars: Map<string, PairBar>;
     withheld: Map<string, WithheldReply[]>;
+    tinted: Set<string>;
 };
+
+/** Pure: whether `item` is a prompt the pair relayed that holds a message of one of `view`'s judges (named as relayHead
+ *  names it: by name, by tab when it has none). */
+function holdsJudgeOf(item: ChatItem, view: PairView): boolean {
+    if (item.kind !== "sent" || item.relay?.kind !== "relay") {
+        return false;
+    }
+    const judges = new Set((view.judges ?? []).map((j) => j.name || j.tab));
+    return item.relay.messages.some((m) => m.from === "judge" && judges.has(m.name));
+}
 
 /** The pairs this agent is the working agent of, by id, among the active ones and the project's history (which holds the
  *  active ones too): each once. */
@@ -147,7 +162,7 @@ export function agentPairIds(
  *  found). Where bars overlap the newer pair (the later `createdts`) owns the item. A pair with no worker message, or whose
  *  first one is not found, marks nothing. */
 export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]): PairMarks {
-    const marks: PairMarks = { lines: new Map(), bars: new Map(), withheld: new Map() };
+    const marks: PairMarks = { lines: new Map(), bars: new Map(), withheld: new Map(), tinted: new Set() };
     if (pairs.length === 0 || items.length === 0) {
         return marks;
     }
@@ -209,6 +224,15 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
         for (let i = start; i <= end; i++) {
             owners[i] = { pairId: view.id, ended };
         }
+        // the judge's last message: the last prompt from the round's reply on that relayed one of its judges' replies, or
+        // the item a withheld one sits under, whichever is later
+        let lastJudge = -1;
+        for (let i = items.length - 1; i >= start; i--) {
+            if (holdsJudgeOf(items[i], view)) {
+                lastJudge = i;
+                break;
+            }
+        }
         // a withheld reply goes under the item of the worker message before it: it answers that one, and the agent never
         // saw it, so nothing of the agent's comes after it in answer
         let anchor = -1;
@@ -221,6 +245,7 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
             if (m.from !== "judge" || !m.withheld || anchor < 0) {
                 return;
             }
+            lastJudge = Math.max(lastJudge, anchor);
             let seenThrough = n + 1;
             while (messages[seenThrough]?.from === "system") {
                 seenThrough++;
@@ -234,6 +259,9 @@ export function pairMarks(items: readonly ChatItem[], pairs: readonly PairView[]
                 marks.withheld.set(key, [reply]);
             }
         });
+        for (let i = start; i <= lastJudge; i++) {
+            marks.tinted.add(items[i].key);
+        }
     }
     // in the order of the conversation, as its rows are drawn
     owners.forEach((owner, i) => {

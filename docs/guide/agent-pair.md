@@ -66,6 +66,8 @@ cuối Chat khi vòng còn sống:
 - Vòng đã kết thúc (cả khi bạn bấm Unpair): dòng thành một nút, "⚖ Judge round 13:40–13:52 · 3 agreed, 0 open" ("⚖ Vòng
   judge 13:40–13:52 · 3 chốt, 0 còn mở"), thanh chuyển **xám** và dừng ở tin cuối của working agent trong pair. Bấm dòng
   đó thì mở trang của pair trong Library.
+- Thẻ trả lời của judge luôn có nền xanh dương nhạt và ⚖ xanh dương. Tin của bạn từ câu vòng bắt đầu xuống tới tin cuối
+  của judge cũng có nền xanh dương nhạt thay cho nền xám; tin bạn gửi sau tin cuối đó chuyển màu khi judge trả lời tiếp.
 - Một câu đã bắt đầu hai vòng thì có cả hai dòng, vòng cũ ở trên. Chỗ hai thanh chồng lên nhau chỉ vẽ thanh của vòng mới.
 - Chat tìm câu của vòng bằng nội dung tin đầu của pair; tin đó không có trong Chat đã tải (câu của một session trước)
   thì vòng không có dấu, và không có lỗi nào.
@@ -114,12 +116,12 @@ trạng thái của bên kia, và nút **Unpair**.
 - Lệnh nặng bị giữ hiện thành một dòng nét đứt trong tin của working agent, kèm **Run now** (xem [Giữ lệnh nặng](#giữ-lệnh-nặng-và-run-now)).
 
 Khi pair đang chuyển tin, **mọi lượt** của working agent đều chuyển sang judge, kể cả lượt bạn bắt đầu ngay trong Chat
-của agent. Cạnh nút gửi trong ô soạn của working agent có nút **⚖** cho cả pair, xanh lá khi judge đang đọc và xám khi
+của agent. Cạnh nút gửi trong ô soạn của working agent có nút **⚖** cho cả pair, xanh dương khi judge đang đọc và xám khi
 judge đã dừng:
 
-- Pair đang chuyển tin: ⚖ xanh lá. Bấm thì **judge dừng**: pair thành `stopped` với dòng "Paused: you paused the
+- Pair đang chuyển tin: ⚖ xanh dương. Bấm thì **judge dừng**: pair thành `stopped` với dòng "Paused: you paused the
   judge", judge không đọc thêm câu trả lời nào, và lệnh nặng không còn bị giữ. Judge đang đọc dở thì vẫn trả lời vào pair.
-- Pair đang dừng (vì bất cứ lý do gì trừ judges gone): ⚖ thành **xám**. Bấm thì ⚖ xanh lá lại, pair
+- Pair đang dừng (vì bất cứ lý do gì trừ judges gone): ⚖ thành **xám**. Bấm thì ⚖ xanh dương lại, pair
   chuyển tin lại ngay, kể cả khi không còn gì trong hàng đợi, và câu trả lời kế tiếp của agent đến judge.
 - Pair đang dừng mà bạn **gửi tin luôn** (không bấm ⚖ xám) thì vòng **kết thúc ngay lúc tin tới agent**, không đợi agent trả
   lời xong (xem [Một vòng kết thúc thế nào](#một-vòng-kết-thúc-thế-nào)). Lệnh `!` và `/` không kết thúc vòng.

@@ -137,7 +137,7 @@ import {
     type ChatMarker,
 } from "./chatmodel";
 import { ChatPairHost } from "./chatpairblock";
-import { ChatPairMarkLine, pairBarAttrs, pairBarClass, useAgentPairViews } from "./chatpairmark";
+import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPairViews } from "./chatpairmark";
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { ChatPlanReview } from "./chatplanreview";
@@ -687,6 +687,7 @@ function YouBubble({
         return (
             <div
                 data-chat-you
+                data-chat-you-box
                 data-chat-command
                 onContextMenu={onContextMenu(item.command)}
                 className="max-w-[75%] self-end rounded-[16px] bg-surface-raised px-[14px] py-[9px] font-mono text-[12.5px] text-primary [overflow-wrap:anywhere]"
@@ -719,7 +720,7 @@ function YouBubble({
         >
             {hasFiles ? <ChatFileCards paths={said.files} /> : null}
             {text !== "" || hasPictures ? (
-                <div className={cn("group relative", youBubbleBox())}>
+                <div data-chat-you-box className={cn("group relative", youBubbleBox())}>
                     {text !== "" ? <TaggedPromptText text={text} /> : null}
                     {hasPictures ? <PromptImages images={item.images} paths={said.images} /> : null}
                     {/* the whole message, files and all, as the context menu copies it */}
@@ -2335,6 +2336,8 @@ export function ChatConversation({
         const bar = marks.bars.get(item.key);
         const markLines = marks.lines.get(item.key);
         const withheld = marks.withheld.get(item.key);
+        // and whether the round tints your messages here, the same way: the row's class, so the kept element stays
+        const tinted = marks.tinted.has(item.key);
         const row = (
             <Arriving
                 key={item.key}
@@ -2344,9 +2347,10 @@ export function ChatConversation({
                 className={cn(
                     "flex flex-col",
                     item.kind === "you" || item.kind === "sent" ? "items-end" : undefined,
-                    pairBarClass(bar)
+                    pairBarClass(bar),
+                    pairTintClass(tinted)
                 )}
-                attrs={pairBarAttrs(bar)}
+                attrs={tinted ? { ...pairBarAttrs(bar), "data-chat-pair-tint": "" } : pairBarAttrs(bar)}
             >
                 {drawn.element}
             </Arriving>

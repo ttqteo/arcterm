@@ -85,6 +85,7 @@ describe("roundFolds", () => {
             ["a5", { pairId: "p2", ended: false }],
         ]),
         withheld: new Map(),
+        tinted: new Set(),
     };
     const keys = ["a0", "a1", "a2", "a3", "a4", "a5"];
 
