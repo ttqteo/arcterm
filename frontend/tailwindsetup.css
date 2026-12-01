@@ -912,6 +912,15 @@ svg [aria-label="tip"] g path {
 ::highlight(session-find-current) {
     background-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
 }
+/* Web links in the message box, Chat's and the launcher's (chateditorurls.tsx); the hand only while Ctrl (Cmd) is held. */
+::highlight(composer-url) {
+    color: var(--color-link);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--color-link) 45%, transparent);
+}
+[data-url-hover] {
+    cursor: pointer;
+}
 /* The finding in focus in the review dialog: the document blocks it names stay, the rest dims. */
 [data-doc-focusing] > * {
     transition: opacity 150ms ease;

@@ -30298,6 +30298,92 @@ const pendingProbeExpr = `(async () => {
     return { bytes: file.size, notPrevented, seen };
 })()`;
 
+// --- composer-links: web links in the message box (chateditorurls.tsx), here the launcher's Task box, which is Chat's
+// editor. They are painted with the CSS highlight `composer-url`, over the text as typed; Ctrl (Cmd) over one shows the
+// hand. The click itself is not pressed: it would open the developer's browser.
+const COMPOSER_LINK_A = "https://arxiv.org/abs/2608.11350";
+const COMPOSER_LINK_B = "https://en.wikipedia.org/wiki/Go_(game)";
+const composerLinksState = `(() => {
+    const box = document.querySelector('#launcher-task');
+    const hl = typeof CSS !== 'undefined' ? CSS.highlights.get('composer-url') : undefined;
+    const ranges = [...(hl ?? [])].filter((r) => box?.contains(r.startContainer));
+    const first = ranges[0]?.getClientRects()[0];
+    return {
+        text: box?.textContent ?? null,
+        links: ranges.map((r) => r.toString()),
+        at: first ? { x: first.left + first.width / 2, y: first.top + first.height / 2 } : null,
+        hover: box?.hasAttribute('data-url-hover') ?? false,
+        title: box?.getAttribute('title') ?? null,
+        color: box ? getComputedStyle(box).color : null,
+    };
+})()`;
+
+const composerLinks = {
+    name: "composer-links",
+    surface: "cockpit",
+    async arrange() {
+        return {};
+    },
+    async assert(h) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const state = () => h.ev(composerLinksState);
+        const mac = await h.ev(`/Mac/.test(navigator.platform)`);
+        await h.cdp("Emulation.setDeviceMetricsOverride", MODELS_VIEWPORT);
+        await h.goto("cockpit");
+        await h.ev(OPEN_NEW_AGENT);
+        if (!(await polishWaitFor(h, `!!document.querySelector('#launcher-task')`, 5000))) {
+            rec("0. the New agent dialog opens with its Task box", false, "no Task box");
+            return steps;
+        }
+        await h.ev(setTaskExpr(""));
+        await polishNap(200);
+        await h.ev(`document.querySelector('#launcher-task')?.focus()`);
+        await polishNap(150);
+        const typed = `xem thử ${COMPOSER_LINK_A}, rồi (${COMPOSER_LINK_B}).`;
+        await h.cdp("Input.insertText", { text: typed });
+        await polishNap(300);
+        let s = await state();
+        await h.shot("cdp-shots/composer-links-1-painted.png");
+        rec(
+            "1. Two links typed in the Task box are painted, each without the comma, bracket or full stop after it, and the text stays as typed",
+            s.text === typed && s.links.join(" ") === `${COMPOSER_LINK_A} ${COMPOSER_LINK_B}`,
+            JSON.stringify(s)
+        );
+
+        if (s.at != null) {
+            const move = (modifiers) =>
+                h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: s.at.x, y: s.at.y, modifiers });
+            await move(0);
+            await polishNap(100);
+            const plain = await state();
+            await move(mac ? 4 : 2);
+            await polishNap(100);
+            const held = await state();
+            await h.shot("cdp-shots/composer-links-2-hover.png");
+            rec(
+                "2. Over a link the box hints the gesture; the hand shows only while Ctrl (Cmd) is held",
+                !plain.hover && plain.title != null && /click to open/.test(plain.title) && held.hover,
+                JSON.stringify({ plain: [plain.hover, plain.title], held: [held.hover, held.title] })
+            );
+            await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5, modifiers: 0 });
+            await polishNap(100);
+            const away = await state();
+            rec("3. Leaving the link drops the hand and the hint", !away.hover && away.title == null, JSON.stringify(away));
+        } else {
+            rec("2. Over a link the box hints the gesture", false, "no painted link to hover");
+        }
+
+        await h.ev(setTaskExpr(""));
+        await polishNap(300);
+        s = await state();
+        rec("4. Clearing the box paints no link", s.links.length === 0, JSON.stringify(s));
+        await launcherPress(h, "Escape");
+        await polishWaitFor(h, `!${LAUNCHER}`, 3000);
+        return steps;
+    },
+};
+
 // the chips' remove buttons, the nth or all
 const removeChipExpr = (nth) =>
     `[...(${LAUNCHER}?.querySelectorAll('[data-launcher-task-row] [data-attachment-chip] button[title="Remove"]') ?? [])]${nth == null ? ".forEach((b) => b.click())" : `[${nth}]?.click()`}`;
@@ -77465,6 +77551,7 @@ export const SCENARIOS = [
     launcherResumeOlder,
     historyOlder,
     launcherImages,
+    composerLinks,
     paletteActions,
     paletteScopeIndicator,
     autonomousRuns,

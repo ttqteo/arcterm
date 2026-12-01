@@ -101,6 +101,7 @@ import {
 } from "./chateditornodes";
 import { $createFileMentionNode, $isFileMentionNode, FileMentionNode } from "./chateditorpill";
 import { $createRefMentionNode, $isRefMentionNode, RefMentionNode } from "./chateditorrefpill";
+import { UrlLinksPlugin } from "./chateditorurls";
 import { codePaste } from "./chatmarks";
 import { foldsPaste } from "./chatpastes";
 import { gapAfterMention, gapBeforeMention } from "./filementiontokens";
@@ -1197,6 +1198,8 @@ export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatE
                     {/* after the layer, so its ref is set when this lays out */}
                     {mirror ? <GhostScroll layer={ghostLayer} text={shown} ghost={ghost} /> : null}
                     <HistoryPlugin />
+                    {/* a bash command's text is drawn by the layer under the editor, so its links stay unpainted */}
+                    <UrlLinksPlugin off={skip > 0} />
                     <Bridge ref={ref} props={props} said={said} />
                 </div>
             </div>
