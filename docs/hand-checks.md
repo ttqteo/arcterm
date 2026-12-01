@@ -24,6 +24,16 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
+- [ ] (arcterm) **An expanded board shows its agent as a bubble, and the bubble opens a chat window**
+  (`agentsurface.tsx`, `chatbubbleview.tsx`, `chatbubble.ts`, `.bubble-window-in` in `tailwindsetup.css`). Typecheck
+  only; no dev app was run. Open a board beside an agent and press the board's Expand: the board takes the whole grid
+  and one round 48 px bubble sits in its bottom-right corner (provider mark, state dot, a blue count of unread turns or
+  an amber "?" while the agent asks). Click it: the agent's cell opens as a 400 px wide window left of the bubble, its
+  bottom level with the bubble's, fading and growing from 94% out of the bubble's corner in about 0.3 s (the terminal
+  or Chat inside is not redrawn, and nothing resizes while it moves; with reduced motion it appears at once). Fold (the
+  bar's `-`) and a second click on the bubble close it at once, and Fold leaves the keyboard on the bubble. With a
+  long agent or project name the bar cuts it with a title; with a narrow window the window narrows to fit left of the
+  bubble. Press Expand again: the split is back and no window is left open for the next Expand.
 - [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
   "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when
