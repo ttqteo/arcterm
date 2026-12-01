@@ -22,7 +22,7 @@ import {
     monitorTimeLeft,
     type BackgroundTaskKind,
 } from "./monitortasks";
-import { canPair, pairOf, restsUnder } from "./pairmodel";
+import { canPair, pairOf, restsUnder, type StartingJudge } from "./pairmodel";
 import {
     BRAINSTORM_JUDGE_ROLE,
     BUILDER_CHECK_ROLE,
@@ -133,17 +133,20 @@ export interface TreeFolds {
 }
 
 // A working agent's pair as its row carries it: the pair's id and the judges of it that are in the roster, which have no
-// rows of their own while the row draws the line
+// rows of their own while the row draws the line. A pair still being made (a judge arcterm launches for an agent in no
+// pair) has pairId "", and the line says the judge is starting.
 export interface TreePair {
     pairId: string;
     judges: AgentVM[];
 }
 
-// What the tree reads of the pairs: the active ones (not ended), whose working agent's row carries the ⚖ line, and the
-// resting judges (a judge arcterm launched whose newest pair has ended), which leave the tree while they sleep
+// What the tree reads of the pairs: the active ones (not ended), whose working agent's row carries the ⚖ line, the
+// resting judges (a judge arcterm launched whose newest pair has ended), which leave the tree while they sleep, and the
+// judges arcterm is launching (`starting`), which have no row from the click on
 export interface TreePairs {
     list: readonly PairInfo[];
     resting: readonly PairResting[];
+    starting?: readonly StartingJudge[];
 }
 
 const NO_PAIRS: TreePairs = { list: [], resting: [] };
@@ -654,6 +657,23 @@ export function buildAgentTree(
         });
         judges.forEach((j) => pairedJudges.add(j.id));
         pairOfWorker.set(worker.id, { pairId: p.id, judges });
+    }
+    // a judge arcterm is launching for a working agent with a plain row: it has no row from the click on. It joins the
+    // worker's pair when there is one (a + beside the Pair button), else the worker's row carries a pair still being made
+    // (pairId ""), whose line says the judge is starting, and which the real pair takes over in place once it is made
+    for (const s of pairs.starting ?? []) {
+        const worker = byTab.get(s.worker);
+        if (!plainAgent(worker) || pairedJudges.has(worker.id)) {
+            continue;
+        }
+        const judge = byTab.get(s.judge ?? "");
+        const joins =
+            plainAgent(judge) && judge.id !== worker.id && !pairedJudges.has(judge.id) && !pairOfWorker.has(judge.id);
+        if (joins) {
+            pairedJudges.add(judge.id);
+        }
+        const pair = pairOfWorker.get(worker.id) ?? { pairId: "", judges: [] };
+        pairOfWorker.set(worker.id, { ...pair, judges: joins ? [...pair.judges, judge] : pair.judges });
     }
     // a resting judge asleep, whose working agent is still in the roster (by its tab, or resumed in a new tab with the same
     // session): nothing of it shows or counts until it wakes

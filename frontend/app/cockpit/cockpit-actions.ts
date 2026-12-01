@@ -66,8 +66,9 @@ export interface LaunchAgentOpts {
     // starts on Wake or a message (asleepLaunchMeta). Its process never starts here.
     asleep?: AsleepLaunch;
     toolId?: string; // a terminal opened from the tool library (block meta tool:id); startupCommand is its command line
-    // false leaves a terminal in the background (a tool opened into the panel under the agent). Every other launch, a
-    // plain terminal's too, takes the Agent surface's focus (see below).
+    // false leaves the launch in the background and the person where they are: a tool opened into the panel under the
+    // agent, or a judge launched for a pair (pairlaunch.ts). Its pane mounts hidden and starts there (panemounts.ts,
+    // hiddenstart.ts). Every other launch, a plain terminal's too, takes the Agent surface's focus (see below).
     focus?: boolean;
     // block meta for the Claude account the New dialog picked for this launch (claudeaccount.ts accountLaunchMeta)
     accountMeta?: Record<string, string>;
@@ -205,10 +206,11 @@ export async function launchAgent(model: AgentsViewModel, opts: LaunchAgentOpts)
             addPending(tabId, first, [], false);
         }
     }
-    // A launch foregrounds into the Agent surface so its booting terminal mounts (which starts the process): an
-    // agent, and a plain terminal too, a peer of the agents in its project's folder that takes the centre as they do.
-    // Only a terminal launched with focus: false (a tool opened into the panel) leaves the user where they are.
-    if (!isTerminal || opts.focus !== false) {
+    // A launch foregrounds into the Agent surface, to show what was asked for: an agent, and a plain terminal too, a
+    // peer of the agents in its project's folder that takes the centre as they do. One launched with focus: false (a
+    // tool opened into the panel, a pair's judge) leaves the user where they are: a pane that opens after the first load
+    // mounts at once, hidden, and starts its process there.
+    if (opts.focus !== false) {
         globalStore.set(model.focusIdAtom, tabId);
         globalStore.set(model.surfaceAtom, "agent");
         // a resumed session opens its new tab over the transcript it was resumed from

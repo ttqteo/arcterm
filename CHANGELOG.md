@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Opening a new judge for an agent no longer jumps to the judge's terminal and back. You stay where you were, the agent's
+  row says "judge starting…" until the judge is ready, and the judge never shows up as a row of its own.
 - Double-clicking an agent in the Agent tree now also takes its Chat to the end of the conversation, as well as putting
   the keyboard in its box. A single click still opens the agent where you were reading.
 - Notes save as you type. The rail's Note button (and `Mod`+`Shift`+`N`) opens a small panel beside the rail, as

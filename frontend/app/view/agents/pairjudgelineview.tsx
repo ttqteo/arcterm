@@ -209,8 +209,24 @@ function PairJudgeLine({
     );
 }
 
+// The line of a pair still being made (pairId ""): a judge arcterm launched for this agent is starting. Nothing to open yet,
+// so it is no button; the pair's line takes its place once the pair is made.
+function StartingJudgeLine() {
+    return (
+        <div
+            data-pair-judge-starting
+            title="A judge is starting. Its pair is made once it has reported in."
+            className="mt-[3px] ml-[19px] flex min-w-0 items-center gap-[6px] rounded-[5px] bg-pill px-[6px] py-[2px] text-[11px] text-muted"
+        >
+            <Scale size={11} strokeWidth={1.9} aria-hidden className="flex-none text-accent-soft" />
+            <span className="min-w-0 flex-1 truncate">judge starting…</span>
+        </div>
+    );
+}
+
 /** The slot under a working agent's name: the line while the agent works in an active pair, which grows in as the pair
- *  starts and folds away as its round ends (springReveal, a change of shape), and nothing otherwise. */
+ *  starts and folds away as its round ends (springReveal, a change of shape), and nothing otherwise. From the click that
+ *  launches a judge for it, the line says the judge is starting, and turns into the pair's line in place. */
 export function PairJudgeLineSlot(props: {
     model: AgentsViewModel;
     workerId: string;
@@ -225,7 +241,7 @@ export function PairJudgeLineSlot(props: {
         <AnimatePresence initial={false}>
             {pair != null ? (
                 <motion.div key="pair-line" {...part} className="overflow-hidden">
-                    <PairJudgeLine {...rest} pair={pair} />
+                    {pair.pairId === "" ? <StartingJudgeLine /> : <PairJudgeLine {...rest} pair={pair} />}
                 </motion.div>
             ) : null}
         </AnimatePresence>

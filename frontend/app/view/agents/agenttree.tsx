@@ -208,7 +208,7 @@ import { PairJudgeLineSlot } from "./pairjudgelineview";
 import { openPairOf } from "./pairopen";
 import { PairSheet } from "./pairsheet";
 import type { PairSheetPick } from "./pairsheetmodel";
-import { usePairs, useRestingJudges } from "./pairstore";
+import { startingJudgesAtom, usePairs, useRestingJudges } from "./pairstore";
 import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
 import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
@@ -4094,12 +4094,14 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const bgTasks = useAtomValue(backgroundTasksByIdAtom);
     const waits = useMemo(() => waitMap(agents, bgTasks), [agents, bgTasks]);
     // the active pairs put a ⚖ line on their working agent's row and leave their judges no row; a resting judge that
-    // sleeps leaves the tree too, till something wakes it
+    // sleeps leaves the tree too, till something wakes it, and a judge being launched has no row from the click on
     const pairList = usePairs();
     const restingJudges = useRestingJudges();
+    const startingJudges = useAtomValue(startingJudgesAtom);
     const tree = buildAgentTree(agents, order, lineage, folds, focusId, waits, {
         list: pairList,
         resting: restingJudges,
+        starting: startingJudges,
     });
     const projectGrids = useAtomValue(projectGridsAtom);
     const seeded = useAtomValue(rosterSeededAtom);

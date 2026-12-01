@@ -30,6 +30,7 @@ import {
 import type { BuilderCheckRecord } from "./brainstormmodel";
 import { seatableAgents } from "./councilsetupmodel";
 import type { DevServerRow } from "./devserversmodel";
+import type { StartingJudge } from "./pairmodel";
 import { endedReviewerId, endedWorkerId, lineageOf, type Lineage, type RunInfo } from "./runlineage";
 import type { BackgroundTask } from "./transcriptprojection";
 
@@ -542,7 +543,7 @@ describe("buildAgentTree with a pair", () => {
         agents: AgentVM[],
         list: PairInfo[],
         rest: PairResting[] = [],
-        opts: { lineage?: Lineage; waits?: ReadonlyMap<string, string> } = {}
+        opts: { lineage?: Lineage; waits?: ReadonlyMap<string, string>; starting?: StartingJudge[] } = {}
     ) =>
         buildAgentTree(
             agents,
@@ -551,7 +552,7 @@ describe("buildAgentTree with a pair", () => {
             undefined,
             undefined,
             opts.waits ?? new Map(),
-            { list, resting: rest }
+            { list, resting: rest, starting: opts.starting }
         );
     // the worker's row carries its pair's judges in brackets; a judge has a row of its own only where it shows
     const shape = (rows: AgentTreeRow[]) =>
@@ -565,6 +566,41 @@ describe("buildAgentTree with a pair", () => {
         const agents = [vm("x", "idle", WAVE), vm("w", "working", WAVE), vm("j", "idle", WAVE), vm("y", "idle", WAVE)];
         const rows = build(agents, [pairInfo(["j"])]);
         expect(shape(rows)).toEqual(["group", "x", "w[p1:j]", "y"]);
+    });
+
+    it("gives a judge being launched no row from the click on, and its worker a pair still being made", () => {
+        // before the launch has made a tab: the worker's line says the judge is starting
+        expect(shape(build([vm("w", "idle", WAVE)], [], [], { starting: [{ key: 1, worker: "w" }] }))).toEqual([
+            "group",
+            "w[:]",
+        ]);
+        // its tab booting, then reported in: still no row of its own, and it counts in the worker's folder
+        const agents = [vm("w", "idle", WAVE), vm("j", "working", WAVE), vm("y", "idle", WAVE)];
+        const rows = build(agents, [], [], { starting: [{ key: 1, worker: "w", judge: "j" }] });
+        expect(shape(rows)).toEqual(["group", "w[:j]", "y"]);
+        expect(rows[0]).toMatchObject({ count: 3, running: 1 });
+    });
+
+    it("lets the real pair take a starting judge's place, and adds a second judge to a worker's pair", () => {
+        const agents = [vm("w", "idle", WAVE), vm("j", "idle", WAVE), vm("k", "idle", WAVE)];
+        // the pair is listed before the starting entry goes: one line, the pair's
+        expect(
+            shape(build(agents, [pairInfo(["j"])], [], { starting: [{ key: 1, worker: "w", judge: "j" }] }))
+        ).toEqual(["group", "w[p1:j]", "k"]);
+        // a + beside the Pair button: the new judge joins the pair's line while it starts
+        expect(
+            shape(build(agents, [pairInfo(["j"])], [], { starting: [{ key: 2, worker: "w", judge: "k" }] }))
+        ).toEqual(["group", "w[p1:j,k]"]);
+    });
+
+    it("leaves a judge being launched a plain row where its worker has none of its own", () => {
+        // an engine run's worker: its row is the run's
+        const lineage: Lineage = { roles: { w: { kind: "worker", leadRunId: "run-l", taskId: "t1" } }, runs: {} };
+        const rows = build([vm("w", "working", WAVE), vm("j", "idle", WAVE)], [], [], {
+            lineage,
+            starting: [{ key: 1, worker: "w", judge: "j" }],
+        });
+        expect(shape(rows)).toContain("j");
     });
 
     it("counts the judges in the working agent's folder: how many, who asks and who works", () => {
