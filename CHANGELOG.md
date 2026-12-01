@@ -36,6 +36,8 @@ and a picture given to a line that is not big.
 
 - The app bar's RAM chip shows the machine's CPU beside the free RAM ("3.8 GB free · 30% CPU"), amber from 90%; Float's
   ledge shows it short ("3.8 GB · 30%").
+- Text selected in Chat (an agent's or a council's) gets a Copy button beside ↩ Reply, with a `c` hint: pressing `c`
+  copies the selection, and the button shows a check for a moment.
 - Pause the judge: while a judge round runs, ⚖ ⏸ beside Send pauses the judge; once the round is paused it reads ▶
   Resume judge, and a message you send instead ends the round as it reaches the agent.
 - Fold the judge in Chat: the chevron on a round's ⚖ line folds the turns of that round into a card that names the
