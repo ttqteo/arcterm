@@ -502,6 +502,21 @@ describe("launcherKey", () => {
         expect(launcherKey({ ...offered, zone: "input" }, altR)).toEqual({ kind: "none" });
         expect(launcherKey({ ...offered, stepShown: true }, altR)).toEqual({ kind: "none" });
     });
+    it("Alt+M cycles a claude launch's model, in the resume step too, and not over a field", () => {
+        const altM = { ...key("µ", { mod: true }), altM: true };
+        const offered: LauncherKeyCtx = { ...at("task"), modelOffered: true };
+        expect(launcherKey(offered, altM)).toEqual({ kind: "cycle-model" });
+        expect(launcherKey({ ...offered, zone: "resume", stepShown: true }, altM)).toEqual({ kind: "cycle-model" });
+        expect(launcherKey(at("task"), altM)).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, zone: "input" }, altM)).toEqual({ kind: "none" });
+        expect(launcherKey({ ...offered, zone: "textarea" }, altM)).toEqual({ kind: "none" });
+    });
+    it("Escape shuts the open model menu before the dialog", () => {
+        expect(launcherKey({ ...at("other"), modelMenuOpen: true }, key("Escape"))).toEqual({
+            kind: "dismiss-inner",
+            what: "model",
+        });
+    });
     it("the Task box takes its own paste", () => {
         expect(launcherKey(at("task"), key("v", { mod: true, paste: true }))).toEqual({ kind: "none" });
     });

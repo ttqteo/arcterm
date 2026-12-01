@@ -31,9 +31,11 @@ import {
 } from "./composerattachments";
 import { runtimeStartupCommand, sessionIdFromTranscript, type Runtime } from "./launch";
 import { HOME_NAME, HOME_PICK } from "./launcher";
+import { launchModelOf } from "./launchermodel";
 import {
     clearLauncherDraft,
     LAUNCHER_DRAFT,
+    launcherModelAtom,
     launcherParkedIdAtom,
     launcherRestoredAtom,
     launcherResumeAtom,
@@ -252,6 +254,8 @@ export function openParked(model: LauncherModel, p: ParkedLaunch): void {
     clearLauncherDraft();
     openAgentLauncher(model, { project: p.project === HOME_NAME ? HOME_PICK : p.project, task: p.task });
     pickLauncherRuntime(p.runtime as Runtime);
+    // the model the held command was picked to run on is picked again (each open starts on Default)
+    globalStore.set(launcherModelAtom, launchModelOf(p.command ?? ""));
     // a held resume picks its session again, once the list has it (launcherresume.ts pickedResume)
     globalStore.set(launcherResumeAtom, p.resumeof ? (sessionIdFromTranscript(p.resumeof) ?? null) : null);
     globalStore.set(launcherParkedIdAtom, p.id);
