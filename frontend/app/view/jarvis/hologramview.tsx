@@ -57,8 +57,8 @@ const POWER_DOWN: TargetAndTransition = {
     },
 };
 
-/** The agents asking you something, as the Cockpit's badge counts them. Only a question turns the hologram to the
- * sphere: gates, runs to land and the rest of Jarvis's queue leave it on the HUD. */
+/** The agents asking you something, as the Cockpit's badge counts them. Only a question puts the marker on the
+ * hologram: gates, runs to land and the rest of Jarvis's queue leave it as it is. */
 export function useAskingCount(model: AgentsViewModel): number {
     const attention = useAtomValue(attentionAtom);
     const agents = useAtomValue(model.agentsAtom);
@@ -69,8 +69,8 @@ export function useAskingCount(model: AgentsViewModel): number {
     }, [attention, agents, messages]);
 }
 
-function hudFrame(pose: HologramPose, still: boolean): HudFrame {
-    return { activity: pose.activity, speaking: pose.speaking, quiet: pose.quiet, still };
+function hudFrame(pose: HologramPose, still: boolean, attention: number): HudFrame {
+    return { activity: pose.activity, speaking: pose.speaking, quiet: pose.quiet, still, attention };
 }
 
 export interface HologramCanvasInputs {
@@ -104,7 +104,7 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
         let timer: ReturnType<typeof setTimeout> | undefined;
         let t = 0;
         let lastDraw = -Infinity;
-        let mix: number = live.current.pose.sphere;
+        let mix: number = live.current.pose.asking;
         let stillKey = "";
         const fail = () => {
             if (!disposed) {
@@ -144,12 +144,12 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
             }
             if (still) {
                 // no motion: the form the pose asks for, drawn once per change
-                mix = p.sphere;
+                mix = p.asking;
                 // the still HUD dims when quiet, so a change of either draws it again
-                const key = `${p.sphere}|${p.quiet}`;
+                const key = `${p.asking}|${p.quiet}`;
                 if (key !== stillKey) {
                     stillKey = key;
-                    scene.draw(HOLOGRAM_STILL_T, hudFrame(p, true), mix);
+                    scene.draw(HOLOGRAM_STILL_T, hudFrame(p, true, mix));
                 }
                 next(hologramWaitMs("still", 0, 0));
                 return;
@@ -159,10 +159,10 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
                 // held where it stands, not snapped to HOLOGRAM_STILL_T: a switch off Jarvis must not make it jump. The clock
                 // follows, so it moves on from here, not from a 100 ms step, when it draws again.
                 lastDraw = now;
-                const key = `frozen|${p.sphere}|${p.quiet}`;
+                const key = `frozen|${p.asking}|${p.quiet}`;
                 if (key !== stillKey) {
                     stillKey = key;
-                    scene.draw(t, hudFrame(p, false), easeMix(mix));
+                    scene.draw(t, hudFrame(p, false, easeMix(mix)));
                 }
                 next(hologramWaitMs("still", 0, 0));
                 return;
@@ -178,8 +178,8 @@ export function useHologramCanvas(canvasRef: RefObject<HTMLCanvasElement | null>
             lastDraw = now;
             const step = Math.min(dt, 1000 / HOLOGRAM_AMBIENT_FPS + 25);
             t += step / 1000;
-            mix = stepMix(mix, p.sphere, step);
-            scene.draw(t, hudFrame(p, false), easeMix(mix));
+            mix = stepMix(mix, p.asking, step);
+            scene.draw(t, hudFrame(p, false, easeMix(mix)));
             next(hologramWaitMs("moving", pace === "full" ? hologramFps(p, mix) : HOLOGRAM_AMBIENT_FPS, 0));
         };
         import("./hologramscene")
