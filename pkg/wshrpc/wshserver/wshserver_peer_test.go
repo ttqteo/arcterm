@@ -76,23 +76,35 @@ func TestPeerSendLockAcrossMachines(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	send := func(tab string) (*wshrpc.CommandAgentsSendRtnData, error) {
+	// peer.List also takes the full DNS name and answers with the short name the receiver records the lock under
+	listByShort := peer.ListFn
+	peer.ListFn = func(ctx context.Context, m string) (wshrpc.PeerAgents, error) {
+		if m == "mac.tail1234.ts.net" {
+			m = "mac"
+		}
+		return listByShort(ctx, m)
+	}
+	sendTo := func(machine, tab string) (*wshrpc.CommandAgentsSendRtnData, error) {
 		return (&WshServer{}).PeerAgentsSendCommand(context.Background(), wshrpc.CommandPeerAgentsSendData{
-			Machine: "mac", Tab: tab, Text: "answer", FromORef: blockORef(agentsBlockB),
+			Machine: machine, Tab: tab, Text: "answer", FromORef: blockORef(agentsBlockB),
 		})
 	}
+	send := func(tab string) (*wshrpc.CommandAgentsSendRtnData, error) { return sendTo("mac", tab) }
 	for _, tab := range []string{peerRemoteTab, "abc1"} {
 		_, err := send(tab)
 		if err == nil || !strings.Contains(err.Error(), "answer in this turn") {
 			t.Errorf("send to %q while locked: err = %v, want the send-back refusal", tab, err)
 		}
 	}
+	if _, err := sendTo("mac.tail1234.ts.net", "abc1"); err == nil || !strings.Contains(err.Error(), "answer in this turn") {
+		t.Errorf("send to the full DNS name while locked: err = %v, want the send-back refusal", err)
+	}
 	if len(*sentOut) != 0 {
 		t.Fatalf("a locked send reached the peer: %+v", *sentOut)
 	}
 	agentmsg.TurnEnded(agentsBlockB)
-	if _, err := send("abc1"); err != nil {
-		t.Fatalf("send after the turn ended: %v", err)
+	if _, err := sendTo("mac.tail1234.ts.net", "abc1"); err != nil {
+		t.Fatalf("send to the full DNS name after the turn ended: %v", err)
 	}
 	if len(*sentOut) != 1 {
 		t.Fatalf("sent %+v, want one", *sentOut)

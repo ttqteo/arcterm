@@ -33,8 +33,9 @@ const (
 	// after the folder name of a session in no project wsh knows
 	agentsNoProjectMark = "(no project)"
 	agentsTitleMax      = 60
-	// a send to an agent on another machine adds the hop to the peer, which waits for the same wake
-	agentsPeerSendTimeoutMs = 80_000
+	// a send to an agent on another machine must outlast the server's worst case: two tailscale status reads (10 s
+	// each), the 4 s list and peer.Send's own 75 s wait for the wake, so 20 + 4 + 75 = 99 s, rounded up
+	agentsPeerSendTimeoutMs = 110_000
 	// a wait on another machine ends as lost once its polls have failed this long in a row
 	agentsPeerLostAfter = 30 * time.Second
 	// the text of the error a peer call returns while this machine's peer port is off (peer.ErrOff)
