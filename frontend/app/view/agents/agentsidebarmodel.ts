@@ -530,6 +530,10 @@ export function nestBubbles(body: readonly ProjectTreeRow[], bubbles: Bubbles): 
     return out;
 }
 
+/** The agents a sleeper's runs keep out of the asleep group (`held`) or gather at once (`running`): runoriginasleep.ts
+ *  RunMarks, as sleeperIds reads them. */
+export type SleeperRuns = { running: Pick<ReadonlySet<string>, "has">; held: Pick<ReadonlySet<string>, "has"> };
+
 /** How long an agent sleeps before its folder gathers it into the asleep group (sleeperIds). */
 export const ASLEEP_GATHER_MS = 5 * 60_000;
 
@@ -540,12 +544,17 @@ export const ASLEEP_GATHER_MS = 5 * 60_000;
  *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
  *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
  *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 5 minutes after it fell asleep,
- *  so the agent just put to sleep keeps its row in sight. Without `now`, every sleeper is gathered. */
+ *  so the agent just put to sleep keeps its row in sight. Without `now`, every sleeper is gathered.
+ *
+ *  `runs` (runoriginasleep.ts runMarks) reads the runs a sleeper handed its work to: one whose run ended after the person
+ *  last opened it (`held`) stays a row until they open it, however long it has slept; one with a run still going
+ *  (`running`) joins the group at once, without waiting ASLEEP_GATHER_MS. Every exception above still wins. */
 export function sleeperIds(
     body: readonly ProjectTreeRow[],
     waking: Pick<ReadonlySet<string>, "has">,
     pinned: Pick<ReadonlySet<string>, "has"> = new Set<string>(),
-    now?: number
+    now?: number,
+    runs?: SleeperRuns
 ): Set<string> {
     const ids = new Set<string>();
     body.forEach((r, i) => {
@@ -563,7 +572,10 @@ export function sleeperIds(
         ) {
             return;
         }
-        if (now != null && now - s.since < ASLEEP_GATHER_MS) {
+        if (runs?.held.has(r.agent.id)) {
+            return;
+        }
+        if (now != null && now - s.since < ASLEEP_GATHER_MS && !runs?.running.has(r.agent.id)) {
             return;
         }
         // a waiter or a run its session started follows its row one level in (its check rows come with `checks`)
@@ -696,6 +708,9 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  `pinnedAgents` (pinnedAgentIds) are the agents the person pinned: each moves to the top of its folder's agents, under
  *  the pinned councils, with what nests under it (pinAgentRows), and is never gathered into the asleep group.
  *
+ *  `runs` (runMarks) gathers a sleeper whose run still goes at once, and keeps one whose run ended since it was last
+ *  opened out of the group (sleeperIds).
+ *
  *  Filtered to a project (the app bar's switcher), no folder and no fold: that project's agent rows, its queued plans, a
  *  divider and its terminals together with those that name no project, as the Terminals section filtered before. Its
  *  sleepers are gathered the same way, the group's fold kept under the project's name. */
@@ -728,6 +743,8 @@ export function projectTree(input: {
     pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top, never asleep-gathered
     laterAgents?: ReadonlySet<string>; // the agents marked for later (markedAgentIds): counted on their folder's row
     now?: number; // the clock a sleeper's age is read on: asleep under ASLEEP_GATHER_MS, it is not gathered yet
+    // the sleepers whose run still goes (gathered at once) and those whose run ended since they were opened (kept out)
+    runs?: SleeperRuns;
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -827,7 +844,7 @@ export function projectTree(input: {
         const body = nestBubbles(unnested, input.bubbles ?? {});
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
-        const ids = sleeperIds(body, waking, pinnedAgents, input.now);
+        const ids = sleeperIds(body, waking, pinnedAgents, input.now, input.runs);
         return gatherSleepers(folded, ids, project, asleepOpen.has(project), input.focusId);
     };
 

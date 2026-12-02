@@ -2405,6 +2405,58 @@ describe("the asleep group (gatherSleepers)", () => {
         // a folder of fresh sleepers only draws them as rows, with no asleep row
         expect(shape(rowsOf([asleep("fresh", { since: now - 60_000 })], { now }))).toEqual(["group", "fresh"]);
     });
+    describe("a sleeper that handed its work to a run (runs)", () => {
+        const now = 10 * ASLEEP_GATHER_MS;
+        const fresh = (id: string, over: Partial<NonNullable<AgentVM["sleeping"]>> = {}) =>
+            asleep(id, { since: now - 60_000, ...over });
+        const marks = (running: string[], held: string[] = []) => ({
+            runs: { running: new Set(running), held: new Set(held) },
+        });
+
+        it("gathers one whose run still goes at once, before ASLEEP_GATHER_MS", () => {
+            const agents = [agent("a"), fresh("r"), fresh("s")];
+            expect(shape(rowsOf(agents, { now }))).toEqual(["group", "a", "r", "s"]);
+            expect(shape(rowsOf(agents, { now, ...marks(["r"]) }))).toEqual(["group", "a", "s", "asleep 1"]);
+        });
+        it("keeps one whose run ended since it was opened out of the group, however long it slept", () => {
+            const agents = [agent("a"), asleep("r", { since: now - 10 * ASLEEP_GATHER_MS }), asleep("s")];
+            expect(shape(rowsOf(agents, { now, ...marks([], ["r"]) }))).toEqual(["group", "a", "r", "asleep 1"]);
+            // a folder of such sleepers draws them as rows, with no group
+            expect(shape(rowsOf([asleep("r")], { now, ...marks([], ["r"]) }))).toEqual(["group", "r"]);
+        });
+        it("leaves an awake agent with a running run where it is: the rule only moves sleepers", () => {
+            expect(shape(rowsOf([agent("a"), agent("b")], { now, ...marks(["a"]) }))).toEqual(["group", "a", "b"]);
+        });
+        it("still keeps out one asking, waking, whose wake failed, crashed or pinned, whatever its run does", () => {
+            const agents = [
+                agent("a"),
+                fresh("ask", { asking: true }),
+                fresh("failed", { wakeFailed: "no session" }),
+                fresh("crashed", { crashed: 1 }),
+                fresh("w"),
+                fresh("p"),
+            ];
+            const ids = agents.slice(1).map((x) => x.id);
+            expect(
+                shape(rowsOf(agents, { now, waking: new Set(["w"]), pinnedAgents: new Set(["p"]), ...marks(ids) }))
+            ).toEqual(["group", "p", "a", "ask", "failed", "crashed", "w"]);
+        });
+        it("keeps a sleeper with a quick run nested under it as that run's parent row", () => {
+            const s = fresh("s");
+            const q: AgentVM = { ...agent("q"), runId: "run-q" };
+            const lineage = { roles: {}, runs: {}, origins: { q: "s" } };
+            const rows = projectTree({
+                tree: buildAgentTree([agent("a"), s, q], ["a", "s", "q"], lineage),
+                terminals: [],
+                filter: ALL_PROJECTS,
+                collapsed: [],
+                roots: new Map(),
+                now,
+                ...marks(["s"]),
+            });
+            expect(shape(rows)).toEqual(["group", "a", "s", "q"]);
+        });
+    });
     it("has no group row in a folder with no sleeper", () => {
         expect(shape(rowsOf([agent("a")]))).toEqual(["group", "a"]);
     });
