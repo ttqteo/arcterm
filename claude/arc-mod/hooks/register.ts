@@ -21,7 +21,18 @@ import { ALL_CATEGORIES, applyEdit, goalpostNote, goalpostRole, inspectChange, i
 import { denial, isEngineTree } from "./guard-core";
 import { heavyArgs, heldInBackground, heldOriginal, jobslotArgs, jobslotLine } from "./jobslot-core";
 import { liveFile, LiveGather, serialWriter } from "./live-core";
-import { lintContext, lintMemory, parseMemory, referencedPaths, shouldReport, taskNames } from "./memlint-core";
+import {
+    lintContext,
+    lintMemory,
+    memlintNotice,
+    parseMemory,
+    referencedPaths,
+    shouldReport,
+    shouldShowCard,
+    snoozesOf,
+    taskNames,
+    unsnoozed,
+} from "./memlint-core";
 import type { Ran } from "./mention-core";
 import { keptHereNotice, leadingMention, mentionRefusal, notAnAgent, sendArgs, sendOutcome } from "./mention-core";
 import { boardShapesContext, promptBoardIds, refsContext } from "./refs-core";
@@ -786,12 +797,31 @@ async function promptStarted($: EngineInterface, originKind: string) {
     }
 }
 
-// lints the project's Claude memory dir at session start, so a memory gone stale on any machine is named there;
-// the person gets a toast, the model the list as a row it reads before the first prompt. silent when the dir
-// is none or holds QUIET_MAX issues or fewer. claude's SessionStart additionalContext or a prompt.compose section would be the
-// natural door, but a managed install's security plugin bypasses both for a user-tier plugin. a reload of the
-// mod (session.start again) appends the row again
+// the snooze file's text (memlint-core.ts), null when there is no home, no file, or it cannot be read: no snoozes. read
+// with $.fs and never through wsh, so a start does not wait on wavesrv
+async function snoozeTextOf($: EngineInterface): Promise<string | null> {
+    try {
+        const home = (await $.env.get("USERPROFILE")) || (await $.env.get("HOME"));
+        return home ? await currentText($, `${home.replace(/[\\/]+$/, "")}/.arc/memlint-snooze.json`) : null;
+    } catch (err) {
+        $.ui.log(`arc: reading the memory lint snoozes failed: ${String(err)}`, { to: "debug" });
+        return null;
+    }
+}
+
+// lints the project's Claude memory dir at session start, so a memory gone stale on any machine is named there.
+// inside arcterm the list is a system notice the model never reads (memlintNotice, as /btw's), which Chat draws as
+// the memory lint card: it holds what the person has not snoozed on that card (the file `snoozeTextOf` reads), shows
+// from one issue, and the person gets a toast that points at it. a non-interactive session there gets none: a
+// `claude -p` an agent runs inherits the block's env, and no Chat draws its transcript. outside arcterm there is no
+// card, so the model gets the list as a row it reads before the first prompt, and snooze does not apply; silent when
+// the dir is none or holds QUIET_MAX issues or fewer. claude's SessionStart additionalContext or a prompt.compose
+// section would be the natural door, but a managed install's security plugin bypasses both for a user-tier plugin. a
+// reload of the mod (session.start again) appends the row or the notice again
 async function lintMemoryDir($: EngineInterface, cwd: string): Promise<void> {
+    if (active && !isInteractive) {
+        return;
+    }
     const configDir = await configDirOf($);
     if (!configDir) {
         return;
@@ -816,16 +846,30 @@ async function lintMemoryDir($: EngineInterface, cwd: string): Promise<void> {
     const tasks = (await $.fs.exists("Taskfile.yml")) ? taskNames(await $.fs.read("Taskfile.yml")) : null;
     const index = await $.fs.read(`${dir}/MEMORY.md`);
     const problems = lintMemory({ index, memories, missingPaths, tasks });
-    if (!shouldReport(problems)) {
+    if (!active) {
+        if (!shouldReport(problems)) {
+            return;
+        }
+        const kept = await $.session.append({
+            message: { type: "user", content: [{ type: "text", text: lintContext(dir, problems) }] },
+        });
+        if (kept.deny !== undefined) {
+            throw new Error(kept.deny);
+        }
+        $.ui.toast(`arc: memory lint found ${problems.length} issue(s); Claude will list them`);
+        return;
+    }
+    const left = unsnoozed(problems, snoozesOf(await snoozeTextOf($), dir), Date.now());
+    if (!shouldShowCard(left)) {
         return;
     }
     const kept = await $.session.append({
-        message: { type: "user", content: [{ type: "text", text: lintContext(dir, problems) }] },
+        message: { type: "system", content: [{ type: "text", text: memlintNotice(dir, left) }] },
     });
     if (kept.deny !== undefined) {
         throw new Error(kept.deny);
     }
-    $.ui.toast(`arc: memory lint found ${problems.length} issue(s); Claude will list them`);
+    $.ui.toast(`arc: memory lint found ${left.length} issue(s); see the card in Chat`);
 }
 
 export const register: Register = (on) => {

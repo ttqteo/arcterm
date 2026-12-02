@@ -89,3 +89,50 @@ Chat vẽ card ở chỗ notice nằm trong transcript (đầu phiên), cùng h�
 
 Thêm một dòng dưới `Changed`: memory lint giờ là card trong Chat, có Sửa và snooze, Claude không còn nhắc lint trong reply
 đầu.
+
+## Builder's calls (plan stage, 2026-12-02)
+
+Decisions the spec left open, made by the planning agent of an autonomous run, each with why.
+
+1. **Labels are English.** Title `Memory lint · N issues` (`1 issue`), buttons **Fix**, **1 day**, **7 days**,
+   **Don't remind again**; collapsed rows `Sent to Claude`, `Snoozed until <date>`, `Silenced for good`, each with
+   **Undo** where the spec allows one. Why: the cockpit's UI is English throughout (no other Chat card is Vietnamese);
+   the spec's Vietnamese labels are the brainstorm's language, not a UI locale.
+2. **Notice format.** A system row (as `/btw`'s): first line `[arc memory lint] <dir>`, then one `- <problem>` line per
+   problem. `parseMemlintNotice` is only run on system records; the outside-arcterm row is a user record that starts with
+   `[arc memory lint] At session start`, so the two never read as each other. Problems are single-line strings
+   (`lintMemory`'s output), so a line per problem round-trips exactly.
+3. **Inside arcterm, a non-interactive session gets no lint.** A `claude -p` an agent runs inherits `WAVETERM_BLOCKID`
+   (register.ts already gates the cockpit stream on `isInteractive` for that reason): no Chat draws its transcript, and
+   today's user row only cost such a run tokens and a stray mention. Outside arcterm nothing changes.
+4. **Snooze file shape.** `~/.arc/memlint-snooze.json` is
+   `{ "<memory dir>": [ { "id": "<hex>", "problems": ["…"], "until": <unix ms> | null, "at": <unix ms> } ] }`.
+   A dir holds several records: a **Don't remind again** on today's issues and a later **7 days** on new ones must both
+   hold, so one record per dir would lose the first. The key is the notice's dir string verbatim (the mod's
+   `memoryDir` spelling): the mod, the card and the file then agree with no path normalization. `until: null` is
+   **Don't remind again**; a record with `until <= now` is expired and dropped when read.
+5. **Matching.** The mod drops every problem that is in any live record, and shows the card when ≥ 1 is left. A card
+   counts as snoozed when every one of its problems is in one live record (the record it collapses to, and the one Undo
+   removes).
+6. **Two wshrpc commands.** `ReadMemlintSnoozeCommand({dir}) → MemlintSnooze[]` (the dir's live records) and
+   `WriteMemlintSnoozeCommand({dir, op: "add"|"remove", problems, until, id}) → MemlintSnooze[]` (the dir's live
+   records after the write). wavesrv assigns the id. A missing or corrupt file reads as empty (a corrupt one is logged
+   and overwritten by the next write); writes are atomic (temp file + rename) behind a mutex.
+7. **Frontend state.** The dir's live records sit in a jotai atom family keyed by dir: loaded by Read when a card of that
+   dir first mounts, replaced by each Write's answer, so every card of the project agrees. "Sent" is an atom family
+   keyed by agent id holding the key of the notice Fix was pressed on, so a newer notice (reload, resume) is not marked
+   sent.
+8. **Live and newest.** A card is actionable when Chat was given a live agent (`agent` and `model` both passed to
+   `ChatConversation`), that agent has neither exited (`ChatConversation`'s existing `exited`) nor gone to sleep (`agent.sleeping == null`:
+   `exited` is false for a sleeping agent by design), and its
+   notice is the last memlint notice of the entries (`chatItems` marks it `newest`, inside the marker's item so the kept
+   drawing of an older card is redrawn when a newer notice lands). Every other card is the read-only collapsed row that expands to its list; a snoozed
+   read-only card shows its "Snoozed until" row without Undo.
+9. **Fix.** The prompt is `memlintFixPrompt(dir, problems)` in `memlint-core.ts`, sharing the list format and the
+   deletion caveat with `lintContext` (one source for both wordings), sent with `submitToAgent(agent.blockId, prompt)`,
+   the one path Chat's cards use to type into an agent. A failed send toasts and leaves the card with its four buttons.
+10. **Snooze lengths.** 1 day = now + 24 h, 7 days = now + 7 × 24 h, Don't remind again = `null`.
+11. **Terminal-side views** (`compacttranscript.tsx`, `narrationtimeline.tsx`) drop the memlint item: Claude Code's TUI
+    draws the notice itself as a dim row, and those views have no card.
+12. **Toast in arcterm:** `arc: memory lint found N issue(s); see the card in Chat`.
+13. **Fold:** more than 5 problems shows the first 5 and a `Show N more` toggle.

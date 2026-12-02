@@ -93,8 +93,13 @@ export type SlashCommandParts = { name: string; args: string; isSkill: boolean }
 /** Who sent a prompt arcterm typed into the session. */
 export type SentFrom = "run" | "cockpit";
 
-/** What stands between two agent groups without being said by either: a compaction, an interruption, a finished task. */
-export type ChatMarker = Extract<CompactItem, { kind: "compaction" | "interrupted" | "notification" }>;
+/** What stands between two agent groups without being said by either: a compaction, an interruption, a finished task, the
+ *  memory lint card. `newest` is on the last memory lint notice of the conversation only (chatItems): the one card that
+ *  can act, and it sits inside the item so a kept drawing of an older card is redrawn when a newer notice lands
+ *  (chatitemeq.ts compares a marker whole). */
+export type ChatMarker =
+    | Extract<CompactItem, { kind: "compaction" | "interrupted" | "notification" }>
+    | (Extract<CompactItem, { kind: "memlint" }> & { newest?: true });
 
 export type ChatItem =
     // a message you typed; `images` is what you pasted with it (data URLs), left off when there were none; `uuid` the
@@ -573,9 +578,18 @@ export function chatItems(entries: AgentEntry[]): ChatItem[] {
             case "compaction":
             case "interrupted":
             case "notification":
+            case "memlint":
                 group = null;
                 out.push({ kind: "marker", key: keyOf("marker", item.index), item });
                 break;
+        }
+    }
+    // the last memory lint notice is the one card that acts (a mod reload or a resume appends the notice again)
+    for (let i = out.length - 1; i >= 0; i--) {
+        const last = out[i];
+        if (last.kind === "marker" && last.item.kind === "memlint") {
+            out[i] = { ...last, item: { ...last.item, newest: true } };
+            break;
         }
     }
     for (const { part, blockIndex, calls: groupCalls } of unpaired) {
