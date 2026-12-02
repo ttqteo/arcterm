@@ -43,7 +43,7 @@ import {
 import { boardCellId } from "@/app/view/boards/boardcell";
 import { boardKey, parseBoardKey, type BoardSplit } from "@/app/view/boards/boardentries";
 import { BoardCell } from "@/app/view/boards/boardsplit";
-import { closeBoard, dockBubble } from "@/app/view/boards/boardsplitstore";
+import { dismissBoard, dockBubble } from "@/app/view/boards/boardsplitstore";
 import { useBoardList } from "@/app/view/boards/boardstore";
 import { CodePeekContext } from "@/app/view/code/codepeekhost";
 import { dismissRouteBand } from "@/app/view/jarvis/jarvisroutestore";
@@ -870,9 +870,10 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
         const wrap = wrapRef.current;
         (cellInputOf(wrap, globalStore.get(model.focusIdAtom) ?? "") ?? wrap)?.focus({ preventScroll: true });
     }, [removals]);
-    // the board header's x: the board closes and leaves the stage (closeBoard), and the agent in focus shows alone
+    // the board header's x: the board closes and leaves the stage, its tree row with it (dismissBoard), and the agent in
+    // focus shows alone
     const onRemoveBoard = (ref: BoardSplit) => {
-        closeBoard(model, ref);
+        dismissBoard(model, ref);
         setRemovals((n) => n + 1);
     };
     const onRemoveCell = (id: string) => {

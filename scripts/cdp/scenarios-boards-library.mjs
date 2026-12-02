@@ -1,8 +1,8 @@
-// Scenario `boards-library`: Library → Boards (docs/superpowers/specs/2026-11-19-kael-boards-design.md, plan
-// 2026-11-19-kael-boards.md Task 9). The list of the boards agents drew, with a thumbnail each, and what a row opens:
-// the open board of an ended agent in Library (canvas, status line, Open conversation), a live agent's board alone on the
-// Agent surface's stage with that agent as a bubble in its corner (`[data-board-stage="<project>/<board>"]`, the one cell of
-// the terminal grid). There is no turns column and no ask box: questions about a board go through Chat's `@board`.
+// Scenario `boards-library`: Library → Boards. The list of the boards agents drew, with a thumbnail each, and what a row
+// opens: the board's overview beside the list, whether its agent runs or not (a large preview, who drew it, its counts,
+// Open conversation, Open on Agent), never a canvas: the canvas is the Agent surface's. Open on Agent puts the board alone
+// on the stage (`[data-board-stage="<project>/<board>"]`, the one cell of the terminal grid), a live agent's with that agent
+// as a bubble in its corner. The stage's own canvas, Edit, status line and chat picker are boards-split's and boards-chat's.
 //
 // One fixture claude agent over a real tab (no controller, so nothing runs) is the live one; the other boards belong to
 // agents that are not in the roster, which is how an ended agent reads. The board commands are stubbed in the page
@@ -11,20 +11,16 @@
 //
 //   list      [data-library-boards-list] > [data-library-board="<id>"] with [data-library-board-name],
 //             [data-library-board-agent-line], [data-library-board-summary], [data-library-board-thumb]
-//   open      [data-library-board-open="<id>"] with [data-library-board-conversation], [data-library-board-ended]
-//   status    [data-board-status="<waiting|answering|slow|failed|error>"] under the open board's canvas, only while the
-//             drawer works or the latest turn failed: [data-board-status-label], [data-board-status-reason], and
-//             [data-board-status-stop] (slow) or [data-board-status-retry] (failed)
+//   open      [data-library-board-open="<id>"]: the overview, with [data-library-board-title], [data-library-board-state],
+//             [data-library-board-conversation], [data-library-board-open-stage] (Open on Agent) and the preview
+//             [data-library-board-preview="ready|none"], or [data-library-board-preview-missing] for a board with no shapes
 //   empty     [data-library-boards-empty]
-//   strip     [data-board-strip] above the open board's canvas: its drawings row ([data-board-drawings] with a
-//             [data-board-drawing="<id>"] chip each) and the Edit switch [data-board-edit] (aria-pressed); a board opens in
-//             view mode (the canvas's data-board-view-mode); [data-board-empty] over the canvas of a board with no shapes
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
-import { boardCalls, boardFile, boardPage, boxElements, installBoardStubs, putBoard, putTurns, rectElement, removeBoardStubs } from "./boards-fixtures.mjs";
+import { boardCalls, boardPage, boxElements, installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
 
 const NAME = "boards-library";
 const PROJECT = "boards-library-fx";
@@ -34,13 +30,12 @@ const SESSION = "boards-library-session";
 const SESSION_ENDED = "boards-library-ended-session";
 const WAIT_MS = 15000;
 const REPLY = "The host makes a fresh key on every launch so no other process can reach the last session's wavesrv.";
-const ENDED_LINE = "Its agent has ended.";
 
 const B_ENDED = "b0b1b001"; // wavesrv-startup: its agent ended; the newest
 const B_LIVE = "b0b1b002"; // jobslot-queue: its agent is in the roster
 const B_OLD = "b0b1b003"; // council-rounds: ended, three days old
 const B_OTHER = "b0b1b004"; // another project's board
-const B_EMPTY = "b0b1b005"; // step 7c's board with nothing drawn on it, there only while that step runs
+const B_EMPTY = "b0b1b005"; // step 6's board with nothing drawn on it, there only while that step runs
 const N_ENDED = "wavesrv-startup";
 const N_LIVE = "jobslot-queue";
 const N_OLD = "council-rounds";
@@ -49,7 +44,6 @@ const N_EMPTY = "empty-notes";
 
 const T_DRAWN = "t-drawn";
 const T_FWD = "t-forwarded";
-const T_FAILED = "t-failed"; // step 6's failed turn, there only while that step runs
 
 const q = JSON.stringify;
 const KEY_3 = { key: "3", code: "Digit3", windowsVirtualKeyCode: 51 };
@@ -294,57 +288,43 @@ export default function (kit) {
                     surface: globalStore.get(agentsModel().surfaceAtom),
                 };`);
             const active = () => h.ev(`document.querySelector("[data-library]")?.getAttribute("data-library-active") ?? null`);
-            // Excalidraw's App instance off the canvas's React fiber
-            const APP = `
-                const app = () => {
-                    const el = document.querySelector('${OPEN(B_ENDED)} [data-board-canvas] .excalidraw');
-                    const key = el && Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
-                    for (let f = key ? el[key] : null; f != null; f = f.return) {
-                        if (typeof f.stateNode?.updateScene === "function" && f.stateNode?.scene != null) return f.stateNode;
-                    }
-                    return null;
-                };
-            `;
-            const canvasReady = (id) => until(() => h.ev(`document.querySelector(${q(`${OPEN(id)} [data-board-canvas="${id}"]`)})?.dataset.boardReady === "true"`));
-            // the open board's Edit switch, set to on or off: pressed only when it reads the other way, then waited for
-            const setEdit = async (id, on) => {
-                const sel = `${OPEN(id)} [data-board-edit]`;
-                const now = await h.ev(`document.querySelector(${q(sel)})?.getAttribute("aria-pressed") ?? null`);
-                if (now == null) return false;
-                if (now !== String(on)) await click(sel);
-                const ok = await until(() => h.ev(`document.querySelector(${q(sel)})?.getAttribute("aria-pressed") === ${q(String(on))}`));
-                await polishNap(300);
-                return ok;
-            };
-            // the board's mode as drawn: the canvas's view mode flag, Excalidraw's drawing toolbar, the Edit switch. The toolbar
-            // is probed by .App-toolbar-container, which both layouts render only while the drawing tools show: the phone
-            // layout's bottom footer.App-toolbar stays in view mode
-            const modeOf = (id) =>
+            // the overview as drawn: its texts, whether a canvas or Edit is in it (never), and its preview
+            const overview = (id) =>
                 h.ev(`(() => {
-                    const c = document.querySelector(${q(`${OPEN(id)} [data-board-canvas="${id}"]`)});
-                    const e = document.querySelector(${q(`${OPEN(id)} [data-board-edit]`)});
+                    const o = document.querySelector(${q(OPEN(id))});
+                    if (o == null) return null;
+                    const t = (sel) => (o.querySelector(sel)?.textContent ?? "").replace(/\\s+/g, " ").trim();
+                    const open = o.querySelector("[data-library-board-open-stage]");
                     return {
-                        view: c?.dataset.boardViewMode ?? null,
-                        toolbar: !!c?.querySelector(".App-toolbar-container"),
-                        edit: e?.getAttribute("aria-pressed") ?? null,
-                        editLabel: (e?.textContent ?? "").trim(),
+                        title: t("[data-library-board-title]"),
+                        state: t("[data-library-board-state]"),
+                        conversation: t("[data-library-board-conversation]"),
+                        open: open == null ? null : { label: t("[data-library-board-open-stage]"), disabled: open.disabled },
+                        preview: o.querySelector("[data-library-board-preview]")?.getAttribute("data-library-board-preview") ?? null,
+                        previewSrc: (o.querySelector("[data-library-board-preview] img")?.getAttribute("src") ?? "").slice(0, 26),
+                        missing: t("[data-library-board-preview-missing]"),
+                        canvases: o.querySelectorAll("[data-board-canvas]").length,
+                        edits: o.querySelectorAll("[data-board-edit], [data-board-strip], [data-board-status]").length,
                     };
                 })()`);
-            // the status line under the open ended board's canvas as it reads, or null when there is none
-            const STATUS = `${OPEN(B_ENDED)} [data-board-status]`;
-            const statusLine = () =>
-                h.ev(`(() => {
-                    const el = document.querySelector(${q(STATUS)});
-                    if (el == null) return null;
-                    const label = el.querySelector("[data-board-status-label]");
+            const closeAll = () =>
+                boardPage(
+                    h,
+                    `const S = await mod("app/view/boards/boardsplitstore.ts");
+                    for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b);
+                    return true;`
+                );
+            const stageState = () =>
+                boardPage(
+                    h,
+                    `const BB = await mod("app/view/boards/boardbubblesstore.ts");
                     return {
-                        state: el.getAttribute("data-board-status"),
-                        turn: el.getAttribute("data-board-status-turn"),
-                        label: (label?.textContent ?? "").trim(),
-                        reason: (el.querySelector("[data-board-status-reason]")?.textContent ?? "").trim(),
-                        buttons: [...el.querySelectorAll("button")].map((b) => b.textContent.trim()),
-                    };
-                })()`);
+                        open: [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).keys()],
+                        surface: globalStore.get(agentsModel().surfaceAtom),
+                        stage: globalStore.get(BB.stageShownAtom(agentsModel())),
+                        bubbles: globalStore.get(BB.boardBubblesAtom),
+                    };`
+                );
 
             // --- 1. the tab strip names 3 in Boards' tooltip (no digit beside a label; the key is the tab's
             // aria-keyshortcuts), and the key 3 opens it ---
@@ -451,21 +431,15 @@ export default function (kit) {
                 );
             });
 
-            // --- 5. an ended agent's board: its canvas, no status line, the ended line ---
-            await run("5. selecting the ended board shows its canvas, no status line (its latest turn is forwarded), the ended line and Open conversation", async (name) => {
+            // --- 5. an ended agent's board: its overview, a preview and no canvas ---
+            await run("5. selecting the ended board shows its overview in Library: a large preview, who drew it and its counts, Open conversation and Open on Agent, and no canvas", async (name) => {
                 const clicked = await click(`[data-library-board="${B_ENDED}"]`);
                 const shown = await until(async () => (await count(OPEN(B_ENDED))) === 1);
-                const ready = await canvasReady(B_ENDED);
-                await polishNap(500);
-                // a forwarded latest turn is answered in Chat: nothing for the line to say
-                const lines = await count(STATUS);
-                const ended = await text(`${OPEN(B_ENDED)} [data-library-board-ended]`);
-                const title = await text(`${OPEN(B_ENDED)} [data-library-board-title]`);
-                const state = await text(`${OPEN(B_ENDED)} [data-library-board-state]`);
-                const conversation = await text(`${OPEN(B_ENDED)} [data-library-board-conversation]`);
-                const canvases = await count(`[data-board-canvas="${B_ENDED}"]`);
+                const ready = await until(async () => (await overview(B_ENDED))?.preview === "ready");
+                const o = await overview(B_ENDED);
                 const st = await libState();
                 const selectedRow = (await rowsNow()).find((r) => r.selected)?.id;
+                await polishNap(300);
                 await shot("5-ended-board");
                 rec(
                     name,
@@ -477,158 +451,22 @@ export default function (kit) {
                         st.sel?.project === PROJECT &&
                         st.surface === "library" &&
                         selectedRow === B_ENDED &&
-                        title === N_ENDED &&
-                        state === "claude · startup · ended · hand edits still save" &&
-                        lines === 0 &&
-                        ended === ENDED_LINE &&
-                        conversation === "Open conversation" &&
-                        // one canvas of this board in the page: the Agent surface's stage has none while Library shows
-                        canvases === 1,
-                    { st, selectedRow, title, state, lines, ended, conversation, canvases }
+                        o.title === N_ENDED &&
+                        /^claude · startup · ended · 2 turns · 3 shapes · drawn /.test(o.state) &&
+                        o.conversation === "Open conversation" &&
+                        o.open?.label === "Open on Agent" &&
+                        o.open.disabled === false &&
+                        o.previewSrc.startsWith("data:image/svg+xml") &&
+                        // the canvas, Edit and the status line are the Agent surface's
+                        o.canvases === 0 &&
+                        o.edits === 0 &&
+                        (await count(`[data-board-canvas="${B_ENDED}"]`)) === 0,
+                    { st, selectedRow, o }
                 );
             });
 
-            // --- 6. the status line under the canvas, for a failed latest turn of the ended board ---
-            await run("6. a failed latest turn puts the status line under the canvas (Couldn't draw, its reason, Retry); Retry calls BoardAskRetryCommand, and a later drawn turn takes the line away", async (name) => {
-                const now = Date.now();
-                const reason = "the drawer could not read the transcript";
-                const talk = await boardPage(h, `return structuredClone(fx.talks[${q(B_ENDED)}].turns);`);
-                const failedTurn = { id: T_FAILED, ts: now - 5000, kind: "request", question: "add the SQLite store", state: "failed", reason, startedts: now - 4000, answeredts: now - 1000 };
-                await putTurns(h, B_ENDED, [...talk, failedTurn]);
-                const shown = await until(async () => (await statusLine())?.state === "failed");
-                const failed = await statusLine();
-                const lines = await count(STATUS);
-                await polishNap(300);
-                await shot("6-status-failed");
-                const clicked = await click(`${STATUS} [data-board-status-retry]`);
-                await until(async () => (await boardCalls(h, "BoardAskRetryCommand")).length === 1);
-                const calls = await boardCalls(h, "BoardAskRetryCommand");
-                const retried = await until(async () => (await statusLine())?.state === "answering");
-                // the board's own talk again: its latest turn is forwarded, so the line goes
-                await putTurns(h, B_ENDED, talk);
-                const gone = await until(async () => (await count(STATUS)) === 0);
-                rec(
-                    name,
-                    shown &&
-                        failed?.turn === T_FAILED &&
-                        failed.label === "Couldn't draw" &&
-                        failed.reason === `${reason} · nothing changed` &&
-                        failed.buttons.join() === "Retry" &&
-                        lines === 1 &&
-                        clicked &&
-                        calls.length === 1 &&
-                        calls[0].project === PROJECT &&
-                        calls[0].boardid === B_ENDED &&
-                        calls[0].turnid === T_FAILED &&
-                        retried &&
-                        gone,
-                    { failed, lines, calls, retried, gone }
-                );
-            });
-
-            // --- 7. a hand edit saves under the rev the canvas read ---
-            // Edit is pressed first: a board opens in view mode, and the strip above Library's canvas holds the switch
-            await run("7. in Edit, a rectangle added on the ended board's canvas is saved: BoardSaveCommand with the board's rev", async (name) => {
-                const editOn = await setEdit(B_ENDED, true);
-                // opening the board wrapped its loose shapes in an Earlier drawings frame and saved that once, at rev-0
-                const wrapped = await until(async () => (await boardFile(h, B_ENDED))?.rev !== "rev-0");
-                const before = await boardCalls(h, "BoardSaveCommand");
-                const revBefore = (await boardFile(h, B_ENDED))?.rev;
-                await boardPage(
-                    h,
-                    `${APP}
-                    const a = app();
-                    if (a == null) throw new Error("no Excalidraw on the open board");
-                    const rect = ${q(rectElement("hand-rect", 420, 260, 140, 70, { backgroundColor: "#ffc9c9" }))};
-                    a.updateScene({ elements: [...a.scene.getElementsIncludingDeleted(), rect] });
-                    return true;`
-                );
-                const saved = await until(async () => (await boardCalls(h, "BoardSaveCommand")).length > before.length);
-                const calls = await boardCalls(h, "BoardSaveCommand");
-                const call = calls.at(-1);
-                const file = await boardFile(h, B_ENDED);
-                await shot("7-hand-edit");
-                const wrapSave = before[0] == null ? null : JSON.parse(before[0].data).elements.filter((e) => e.type === "frame" && !e.isDeleted);
-                rec(
-                    name,
-                    editOn &&
-                        wrapped &&
-                        before.length === 1 &&
-                        before[0].baserev === "rev-0" &&
-                        wrapSave?.length === 1 &&
-                        wrapSave[0].name === "Earlier drawings" &&
-                        saved &&
-                        calls.length === before.length + 1 &&
-                        call.project === PROJECT &&
-                        call.boardid === B_ENDED &&
-                        call.baserev === revBefore &&
-                        String(call.data).includes('"hand-rect"') &&
-                        file?.rev !== revBefore &&
-                        file.elements.some((e) => e.id === "hand-rect") &&
-                        // the drawn shapes are still there, and so is their frame
-                        file.elements.some((e) => e.id === "tauri-host") &&
-                        file.elements.some((e) => e.type === "frame" && !e.isDeleted),
-                    { editOn, before: before.map((c) => ({ baserev: c.baserev, frames: wrapSave?.length })), revBefore, calls: calls.map((c) => ({ boardid: c.boardid, baserev: c.baserev, hasRect: String(c.data).includes("hand-rect") })), rev: file?.rev }
-                );
-            });
-
-            // --- 7b. Library's strip: the Edit switch and the board's drawings row, above a canvas that opens in view mode ---
-            await run("7b. Library's strip shows Edit and the board's chip, and a board opens in view mode there; Edit brings the drawing toolbar back", async (name) => {
-                const chipsOf = () =>
-                    h.ev(`[...document.querySelectorAll(${q(`${OPEN(B_OLD)} [data-board-drawings] [data-board-drawing]`)})].map((b) => {
-                        const clone = b.cloneNode(true);
-                        clone.querySelector("[data-board-drawing-new]")?.remove();
-                        const label = clone.textContent.replace(/\\s+/g, " ").trim();
-                        const m = /^(\\d+)\\s*(.*)$/.exec(label);
-                        return { n: m?.[1] ?? "", title: m?.[2] ?? label, current: b.getAttribute("aria-current") === "true" };
-                    })`);
-                const clicked = await click(`[data-library-board="${B_OLD}"]`);
-                const shown = await until(async () => (await count(OPEN(B_OLD))) === 1);
-                const ready = await canvasReady(B_OLD);
-                await until(async () => (await chipsOf()).length === 1);
-                await polishNap(500);
-                const mode = await modeOf(B_OLD);
-                const chips = await chipsOf();
-                const strip = await h.ev(`(() => {
-                    const s = document.querySelector(${q(`${OPEN(B_OLD)} [data-board-strip]`)})?.getBoundingClientRect();
-                    const c = document.querySelector(${q(`${OPEN(B_OLD)} [data-board-canvas="${B_OLD}"]`)})?.getBoundingClientRect();
-                    return s == null || c == null ? null : { bottom: Math.round(s.bottom), canvasTop: Math.round(c.top), left: Math.round(s.left), canvasLeft: Math.round(c.left) };
-                })()`);
-                await shot("7b-strip");
-                const on = await setEdit(B_OLD, true);
-                const editing = await modeOf(B_OLD);
-                await shot("7b-edit");
-                const off = await setEdit(B_OLD, false);
-                const viewing = await modeOf(B_OLD);
-                rec(
-                    name,
-                    clicked &&
-                        shown &&
-                        ready &&
-                        mode.view === "true" &&
-                        !mode.toolbar &&
-                        mode.edit === "false" &&
-                        mode.editLabel === "Edit" &&
-                        chips.length === 1 &&
-                        chips[0].n === "1" &&
-                        chips[0].title === "Earlier drawings" &&
-                        chips[0].current &&
-                        // above the canvas, in its column
-                        strip != null &&
-                        strip.bottom <= strip.canvasTop + 2 &&
-                        Math.abs(strip.left - strip.canvasLeft) <= 3 &&
-                        on &&
-                        editing.view === "false" &&
-                        editing.toolbar &&
-                        off &&
-                        viewing.view === "true" &&
-                        !viewing.toolbar,
-                    { mode, chips, strip, editing, viewing }
-                );
-            });
-
-            // --- 7c. a board with nothing on it says how to start ---
-            await run("7c. a board with no shapes (its list row has no shapes, as the wire omits 0) shows Nothing drawn yet and names Edit", async (name) => {
+            // --- 6. a board with nothing on it says so in the preview's place ---
+            await run("6. a board with no shapes (its list row has no shapes, as the wire omits 0) shows Nothing drawn yet where the preview would be", async (name) => {
                 const now = Date.now();
                 await putBoard(h, { id: B_EMPTY, name: N_EMPTY, project: PROJECT, agent: { tabid: "boards-library-gone-4", title: "claude · notes" }, createdts: now - 600_000, elements: [], turns: [] });
                 const listed = await until(async () => (await count(`[data-library-board="${B_EMPTY}"]`)) === 1);
@@ -639,15 +477,11 @@ export default function (kit) {
                     return row == null ? null : { hasShapes: "shapes" in row };`
                 );
                 const clicked = await click(`[data-library-board="${B_EMPTY}"]`);
-                const shown = await until(async () => (await count(OPEN(B_EMPTY))) === 1);
-                const ready = await canvasReady(B_EMPTY);
-                const shownEmpty = await until(async () => (await count(`${OPEN(B_EMPTY)} [data-board-empty]`)) === 1);
-                const line = await text(`${OPEN(B_EMPTY)} [data-board-empty]`);
-                const edit = await text(`${OPEN(B_EMPTY)} [data-board-edit]`);
-                await shot("7c-empty-board");
-                // the ended board is open again as steps 8 and 9c expect it, and the fixture goes
+                const shown = await until(async () => (await overview(B_EMPTY))?.missing !== "");
+                const o = await overview(B_EMPTY);
+                await shot("6-empty-board");
+                // the ended board is open again as steps 7 and 10 expect it, and the fixture goes
                 const back = (await click(`[data-library-board="${B_ENDED}"]`)) && (await until(async () => (await count(OPEN(B_ENDED))) === 1));
-                await canvasReady(B_ENDED);
                 await boardPage(
                     h,
                     `delete fx.boards[${q(B_EMPTY)}];
@@ -664,23 +498,21 @@ export default function (kit) {
                         wire?.hasShapes === false &&
                         clicked &&
                         shown &&
-                        ready &&
-                        shownEmpty &&
-                        line === "Nothing drawn yet. Press Edit to draw on it." &&
-                        edit === "Edit" &&
+                        o.missing === "Nothing drawn yet. Open it on Agent to ask with @board or draw." &&
+                        o.preview === null &&
                         gone &&
                         back,
-                    { wire, line, edit, gone, back }
+                    { wire, o, gone, back }
                 );
             });
 
-            // --- 8. Open conversation lands on Conversations with the agent's session ---
-            await run("8. Open conversation opens Library's Conversations tab on the board's agent session", async (name) => {
+            // --- 7. Open conversation lands on Conversations with the agent's session ---
+            await run("7. Open conversation opens Library's Conversations tab on the board's agent session", async (name) => {
                 const clicked = await click(`${OPEN(B_ENDED)} [data-library-board-conversation]`);
                 const landed = await until(async () => (await active()) === "conversations");
                 const st = await libState();
                 await polishNap(500);
-                await shot("8-conversation");
+                await shot("7-conversation");
                 rec(
                     name,
                     clicked && landed && st.tab === "conversations" && st.conv === "session" && st.session === `claude:${SESSION_ENDED}` && st.surface === "library",
@@ -688,36 +520,37 @@ export default function (kit) {
                 );
             });
 
-            // --- 9. a live agent's board opens on the Agent surface's stage ---
-            await run("9. selecting the live agent's board puts it alone on the Agent surface's stage, its agent a bubble in the corner, the grid's one cell", async (name) => {
+            // --- 8. a live agent's board: its overview too, then Open on Agent puts it on the stage with its agent a bubble ---
+            await run("8. selecting the live agent's board shows its overview in Library; Open on Agent puts it alone on the stage, its agent a bubble in the corner, the grid's one cell", async (name) => {
                 await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
                 await until(async () => (await count(`[data-library-board="${B_LIVE}"]`)) === 1);
-                const gridBefore = await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount ?? null`);
                 const clicked = await click(`[data-library-board="${B_LIVE}"]`);
+                const shown = await until(async () => (await overview(B_LIVE))?.preview === "ready");
+                const o = await overview(B_LIVE);
+                const before = await stageState();
+                await shot("8-live-overview");
                 const KEY = `${PROJECT}/${B_LIVE}`;
                 const STAGE = `[data-board-stage="${KEY}"]`;
+                const opened = await click(`${OPEN(B_LIVE)} [data-library-board-open-stage]`);
                 const alone = await until(async () => (await count(STAGE)) === 1);
-                const st = await boardPage(
-                    h,
-                    `const BB = await mod("app/view/boards/boardbubblesstore.ts");
-                    return {
-                        open: [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).keys()],
-                        surface: globalStore.get(agentsModel().surfaceAtom),
-                        stage: globalStore.get(BB.stageShownAtom(agentsModel())),
-                        bubbles: globalStore.get(BB.boardBubblesAtom),
-                    };`
-                );
+                const st = await stageState();
                 const ready = await until(() => h.ev(`document.querySelector(${q(`${STAGE} [data-board-canvas="${B_LIVE}"]`)})?.dataset.boardReady === "true"`));
                 // the board is the grid's one cell, the stage's own wrapper, with the agent's cell no longer a cell beside it
                 const cells = await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount ?? null`);
                 const oneCell = (await count(`${STAGE} [data-board-cell="${B_LIVE}"]`)) === 1 && cells === "1";
                 const bubble = await count(`[data-chat-bubbles] [data-chat-bubble="${A}"]`);
-                const libraryOpen = await count(`[data-library-board-open]`);
                 await polishNap(400);
-                await shot("9-live-agent");
+                await shot("8-live-on-stage");
                 rec(
                     name,
                     clicked &&
+                        shown &&
+                        // the click stayed in Library and opened nothing on the stage
+                        before.surface === "library" &&
+                        !before.open.includes(KEY) &&
+                        /^claude · jobqueue · running · 1 turn · 2 shapes · drawn /.test(o.state) &&
+                        o.canvases === 0 &&
+                        opened &&
                         alone &&
                         ready &&
                         oneCell &&
@@ -725,83 +558,39 @@ export default function (kit) {
                         st.surface === "agent" &&
                         st.open.join() === KEY &&
                         st.stage === KEY &&
-                        (st.bubbles[KEY] ?? []).join() === A &&
-                        libraryOpen === 0,
-                    { clicked, alone, ready, st, gridBefore, cells, oneCell, bubble, libraryOpen }
+                        (st.bubbles[KEY] ?? []).join() === A,
+                    { o, before, st, cells, oneCell, bubble }
                 );
-                // back to the agent, as the board header's x does
-                await boardPage(
-                    h,
-                    `const S = await mod("app/view/boards/boardsplitstore.ts");
-                    for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b);
-                    return true;`
-                );
+                await closeAll();
             });
 
-            // --- 9b. an ended agent's board goes to a live agent of its project and opens on the stage with it as a bubble ---
-            await run("9b. Open beside Chat… on an ended board lists the project's live agent; picking it takes the board over and opens it on the stage with that agent as its bubble, its header reading that chat", async (name) => {
-                await boardPage(h, `const S = await mod("app/view/boards/boardsplitstore.ts"); for (const b of [...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()]) S.closeBoard(agentsModel(), b); return true;`);
+            // --- 9. an ended agent's board opens on the stage too, over the agent in focus ---
+            await run("9. Open on Agent on an ended agent's board puts it on the stage over the agent in focus, its header's chat picker there to hand it to a chat", async (name) => {
+                await closeAll();
                 await h.goto("library");
                 await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
                 await until(async () => (await count(`[data-library-board="${B_OLD}"]`)) === 1);
                 const picked = await click(`[data-library-board="${B_OLD}"]`);
-                const shown = await until(async () => (await count(`${OPEN(B_OLD)} [data-library-board-takeover]`)) === 1);
-                const opened = await click(`${OPEN(B_OLD)} [data-library-board-takeover]`);
-                const listed = await until(async () => (await count(`${OPEN(B_OLD)} [data-library-board-takeover-agent]`)) === 1);
-                const items = await h.ev(`[...document.querySelectorAll(${q(`${OPEN(B_OLD)} [data-library-board-takeover-agent]`)})].map((b) => ({
-                    id: b.getAttribute("data-library-board-takeover-agent"), name: b.textContent.trim(),
-                }))`);
-                await polishNap(300);
-                await shot("9b-takeover-menu");
-                const chose = await click(`${OPEN(B_OLD)} [data-library-board-takeover-agent="${A}"]`);
+                const shown = await until(async () => (await count(`${OPEN(B_OLD)} [data-library-board-open-stage]`)) === 1);
+                // nothing in Library hands the board over: that is the stage header's chat picker
+                const takeover = await count(`[data-library-board-takeover]`);
+                const opened = await click(`${OPEN(B_OLD)} [data-library-board-open-stage]`);
                 const KEY = `${PROJECT}/${B_OLD}`;
-                const STAGE = `[data-board-stage="${KEY}"]`;
-                const CELL_ON = `${STAGE} [data-board-cell="${B_OLD}"]`;
+                const CELL_ON = `[data-board-stage="${KEY}"] [data-board-cell="${B_OLD}"]`;
                 const onStage = await until(async () => (await count(CELL_ON)) === 1);
-                // the board is the grid's one cell, the picked agent's cell no longer one: its bubble in the corner instead
-                const bubbled = await until(async () => (await h.ev(`document.querySelector("[data-agent-grid]")?.dataset.agentGridCount`)) === "1" && (await count(`[data-chat-bubbles] [data-chat-bubble="${A}"]`)) === 1);
-                const calls = await boardCalls(h, "BoardTakeOverCommand");
-                const st = await boardPage(
-                    h,
-                    `const BB = await mod("app/view/boards/boardbubblesstore.ts");
-                    return {
-                        split: ([...globalStore.get((await mod("app/view/boards/boardentries.ts")).openBoardsAtom).values()][0] ?? null),
-                        surface: globalStore.get(agentsModel().surfaceAtom),
-                        stage: globalStore.get(BB.stageShownAtom(agentsModel())),
-                        bubbles: globalStore.get(BB.boardBubblesAtom),
-                    };`
-                );
-                // the cell's header names the agent just picked as the chat the board reads
-                const tied = await until(async () => (await h.ev(`document.querySelector(${q(`${CELL_ON} [data-board-chat]`)})?.getAttribute("data-board-chat") ?? null`)) === A);
+                const st = await stageState();
+                const picker = await until(async () => (await count(`${CELL_ON} [data-board-chat]`)) === 1);
                 await polishNap(400);
-                await shot("9b-on-stage");
+                await shot("9-ended-on-stage");
                 rec(
                     name,
-                    picked &&
-                        shown &&
-                        opened &&
-                        listed &&
-                        items.length === 1 &&
-                        items[0].id === A &&
-                        items[0].name === "claude · jobqueue" &&
-                        chose &&
-                        onStage &&
-                        bubbled &&
-                        // the take-over is asked of wavesrv for the picked agent (the board's reader sync may repeat it
-                        // while the list still names the old chat, so at least once, never for another agent)
-                        calls.length >= 1 &&
-                        calls.every((c) => c.project === PROJECT && c.boardid === B_OLD && c.tabid === A) &&
-                        st.surface === "agent" &&
-                        st.split?.boardId === B_OLD &&
-                        st.stage === KEY &&
-                        (st.bubbles[KEY] ?? []).join() === A &&
-                        tied,
-                    { items, calls, st, tied, bubbled }
+                    picked && shown && takeover === 0 && opened && onStage && st.surface === "agent" && st.stage === KEY && st.open.join() === KEY && picker,
+                    { takeover, st, picker }
                 );
             });
 
-            // --- 9c. Delete board: the header's trash, a confirm, and the board leaves the list ---
-            await run("9c. Delete board in the open board's header asks first, then the board leaves the list and the detail", async (name) => {
+            // --- 10. Delete board: the header's trash, a confirm, and the board leaves the list ---
+            await run("10. Delete board in the overview's header asks first, then the board leaves the list and the overview", async (name) => {
                 await h.goto("library");
                 await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
                 await until(async () => (await count(`[data-library-board="${B_ENDED}"]`)) === 1);
@@ -815,7 +604,7 @@ export default function (kit) {
                 // or a row's Delete button
                 const CONFIRM_DELETE = `[...document.querySelectorAll('[role="dialog"] button')].find((b) => (b.firstChild?.textContent ?? "").trim() === "Delete")`;
                 const asked = await until(() => h.ev(`${CONFIRM_DELETE} != null`));
-                await shot("9c-delete-confirm");
+                await shot("10-delete-confirm");
                 const confirmed = await h.ev(`(() => {
                     const b = ${CONFIRM_DELETE};
                     b?.click();
@@ -825,7 +614,7 @@ export default function (kit) {
                 const calls = await boardCalls(h, "BoardDeleteCommand");
                 const detail = await count(`[data-library-board-open]`);
                 const rowsAfter = await count(`[data-library-board]`);
-                await shot("9c-deleted");
+                await shot("10-deleted");
                 rec(
                     name,
                     clicked &&
@@ -841,8 +630,8 @@ export default function (kit) {
                 );
             });
 
-            // --- 10. a project with no boards says so ---
-            await run("10. a project with no boards reads No boards in <project> yet, and says where boards come from", async (name) => {
+            // --- 11. a project with no boards says so ---
+            await run("11. a project with no boards reads No boards in <project> yet, and says where boards come from", async (name) => {
                 await boardPage(
                     h,
                     `const S = await mod("app/view/boards/boardsplitstore.ts");
@@ -855,7 +644,7 @@ export default function (kit) {
                 const shown = await until(async () => (await count("[data-library-boards-empty]")) === 1);
                 const empty = await text("[data-library-boards-empty]");
                 const rows = await count(`[data-library-board]`);
-                await shot("10-empty");
+                await shot("11-empty");
                 rec(
                     name,
                     shown &&

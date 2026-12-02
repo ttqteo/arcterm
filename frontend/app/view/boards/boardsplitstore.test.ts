@@ -377,17 +377,27 @@ describe("switchBoard", () => {
     });
 });
 
-describe("removeBoardFromList", () => {
+describe("dismissBoard", () => {
     it("closes an open board and clears its stage, hides it with its activets, and opening it again shows it", async () => {
         const c = await fresh();
         const m = modelOf(c, ["a1"]);
         c.S.openBoard(m, "a1", "arcterm", "b1");
-        c.S.removeBoardFromList(m, B1, 42);
+        c.S.dismissBoard(m, B1, 42);
         expect(c.globalStore.get(c.S.boardOpenAtom("arcterm/b1"))).toBe(false);
         expect(c.globalStore.get(c.BB.boardStageAtom)).toBeNull();
         expect(c.globalStore.get(c.S.hiddenBoardsAtom)).toEqual({ "arcterm/b1": 42 });
         c.S.openBoard(m, "a1", "arcterm", "b1");
         expect(c.globalStore.get(c.S.hiddenBoardsAtom)).toEqual({});
+    });
+
+    it("reads the activets from the project's list when the caller has none (the board header's ×)", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1"]);
+        c.globalStore.set(c.L.boardListAtom("arcterm"), [info("b1", { activets: 77 })]);
+        c.S.openBoard(m, "a1", "arcterm", "b1");
+        c.S.dismissBoard(m, B1);
+        expect(c.globalStore.get(c.S.boardOpenAtom("arcterm/b1"))).toBe(false);
+        expect(c.globalStore.get(c.S.hiddenBoardsAtom)).toEqual({ "arcterm/b1": 77 });
     });
 });
 

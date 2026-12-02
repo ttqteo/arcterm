@@ -1,58 +1,29 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Library → Boards: every board agents drew, reopened. A list of the app bar's project (every project when none is picked),
-// newest first, a thumbnail on each row, with the open board beside it.
-//   a live agent's board   its row shows the board on the Agent surface's stage, through the router (openref.ts), as its
-//                          tree row does: alone, its agent a bubble in its corner; Library stays as it was
-//   an ended agent's board its canvas (hand edits still save), the status line under it (boardstatus.tsx), and Open
-//                          conversation, which reads the agent's session.
-//                          Open beside Chat… hands it to a live Claude agent of its project, which takes it over
-//                          (BoardTakeOverCommand), and opens it on the stage with that agent as its bubble
-// Open, on a row's hover and in the open board's header, puts any board on the Agent surface's stage (boardsplitstore.ts
-// openBoard): with its agent as a bubble while it runs, else over the agent in focus, where its header's chat picker hands
-// it to a chat to ask.
-// Delete board, on a row's hover and in the open board's header, moves it to ~/.arc/trash (boarddelete.ts).
-// Only one canvas per board: the stage drops its own while another surface shows, so this one never doubles up with it.
-// Above the canvas sits the board's strip (the drawings row and the Edit switch, the same as on the stage), and an empty
-// board says so. The model is libraryboardsmodel.ts; the board's own parts are boards/.
+// Library → Boards: every board agents drew, as an overview. A list of the app bar's project (every project when none is
+// picked), newest first, a thumbnail on each row; a click on any row shows that board's overview beside the list, never
+// leaving Library: a large preview of the drawing, who drew it and whether that agent runs, its counts, History and Open
+// conversation. The canvas is the Agent surface's alone: Open on Agent, in the overview's header, puts the board
+// on the stage (boardsplitstore.ts openBoard), with its agent as a bubble while it runs, else over the agent in focus, where
+// the board header's chat picker hands it to a chat. Delete board (the header, a row's hover) moves it to ~/.arc/trash
+// (boarddelete.ts). The model is libraryboardsmodel.ts.
 
-import { layerFade } from "@/app/element/motiontokens";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowUpRight, ChevronDown, RefreshCw, Search, Trash2 } from "lucide-react";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { ArrowUpRight, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentsViewModel } from "../agents/agents";
 import { sessionKey } from "../agents/sessionsruns";
-import { retryBoardTurn, stopBoardTurn } from "../boards/boardactions";
-import { BoardCanvas } from "../boards/boardcanvas";
 import { BoardHistory } from "../boards/boardhistory";
 import { parseBoardFile } from "../boards/boardmodel";
 import { openBoard } from "../boards/boardsplitstore";
-import { BoardStatus } from "../boards/boardstatus";
 import { loadBoardConvert, loadBoardList, useBoardList, useBoardTalk } from "../boards/boardstore";
-import { BoardStrip } from "../boards/boardstrip";
-import { openTarget } from "../jarvis/openref";
 import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "./boarddelete";
-import {
-    boardRows,
-    boardsEmptyText,
-    boardsScope,
-    boardsSelectionIn,
-    noTakeoverText,
-    takeoverAgents,
-    type BoardRow,
-} from "./libraryboardsmodel";
+import { boardRows, boardsEmptyText, boardsScope, boardsSelectionIn, type BoardRow } from "./libraryboardsmodel";
 import { libraryBoardSelAtom, showLibraryBoard, showLibrarySession } from "./librarystore";
-
-const ENDED_LINE = "Its agent has ended.";
-
-function errorText(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
-}
 
 // --- thumbnails: Excalidraw's SVG export of the board's file, drawn once per rev and only for rows on screen
 
@@ -74,7 +45,8 @@ async function thumbnailOf(project: string, boardId: string): Promise<string> {
     return url;
 }
 
-function Thumb({ row }: { row: BoardRow }) {
+// the drawing as an image: a row's small one, or the overview's large one (the same cached export, drawn bigger)
+function Thumb({ row, large = false }: { row: BoardRow; large?: boolean }) {
     const box = useRef<HTMLDivElement>(null);
     const [onScreen, setOnScreen] = useState(false);
     const [src, setSrc] = useState<string | null>(() => thumbs.get(row.key)?.url ?? null);
@@ -114,8 +86,11 @@ function Thumb({ row }: { row: BoardRow }) {
     return (
         <div
             ref={box}
-            data-library-board-thumb={src != null ? "ready" : "none"}
-            className="h-[44px] w-[64px] flex-none overflow-hidden rounded-[4px] border border-edge-strong bg-background"
+            {...{ [large ? "data-library-board-preview" : "data-library-board-thumb"]: src != null ? "ready" : "none" }}
+            className={cn(
+                "overflow-hidden border border-edge-strong bg-background",
+                large ? "h-full w-full rounded-[8px] p-4" : "h-[44px] w-[64px] flex-none rounded-[4px]"
+            )}
         >
             {src != null ? <img src={src} alt="" draggable={false} className="h-full w-full object-contain" /> : null}
         </div>
@@ -124,10 +99,9 @@ function Thumb({ row }: { row: BoardRow }) {
 
 // --- the list
 
-// Open: the board on the Agent surface's stage (openBoard), its agent (the tie) a bubble while it runs, and a row of its own
-// in the Agent tree while it stays open. A row's copy is an icon on hover or focus; the open board's is a word in its
-// header. Disabled with no live agent to hold the stage.
-function OpenButton({ model, row, variant }: { model: AgentsViewModel; row: BoardRow; variant: "icon" | "text" }) {
+// Open on Agent: the board on the Agent surface's stage (openBoard), its agent (the tie) a bubble while it runs, and a row
+// of its own in the Agent tree while it stays open. In the overview's header; disabled with no live agent to hold the stage.
+function OpenButton({ model, row }: { model: AgentsViewModel; row: BoardRow }) {
     const roster = useAtomValue(model.agentsAtom);
     const canOpen = roster.some((a) => a.blockId != null);
     const title = !canOpen
@@ -136,21 +110,6 @@ function OpenButton({ model, row, variant }: { model: AgentsViewModel; row: Boar
           ? "Open on the Agent surface, with its agent as a bubble"
           : "Open on the Agent surface (pick a chat in the board's header to ask)";
     const open = () => openBoard(model, row.agentTabId !== "" ? row.agentTabId : undefined, row.project, row.id);
-    if (variant === "icon") {
-        return (
-            <button
-                type="button"
-                data-library-board-stage={row.id}
-                onClick={open}
-                disabled={!canOpen}
-                title={title}
-                aria-label={`Open ${row.name}`}
-                className="flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-[7px] border border-edge-strong bg-surface-raised text-muted hover:border-ink-faint hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50 disabled:hover:border-edge-strong disabled:hover:text-muted"
-            >
-                <ArrowUpRight size={13} aria-hidden />
-            </button>
-        );
-    }
     return (
         <button
             type="button"
@@ -158,15 +117,15 @@ function OpenButton({ model, row, variant }: { model: AgentsViewModel; row: Boar
             onClick={open}
             disabled={!canOpen}
             title={title}
-            className="flex flex-none cursor-pointer items-center gap-1 text-[12px] text-accent hover:text-accenthover disabled:cursor-default disabled:text-muted"
+            className="flex h-7 flex-none cursor-pointer items-center gap-1 rounded-[7px] bg-accent px-2.5 text-[12px] font-medium text-background hover:bg-accenthover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 disabled:cursor-default disabled:bg-surface-raised disabled:text-muted"
         >
-            Open
+            Open on Agent
             <ArrowUpRight size={12} strokeWidth={2} aria-hidden />
         </button>
     );
 }
 
-// Delete board: the confirm, then the trash. A row's copy shows on hover or focus; the open board's sits in its header.
+// Delete board: the confirm, then the trash. A row's copy shows on hover or focus; the overview's sits in its header.
 function DeleteBoardButton({ model, row, className }: { model: AgentsViewModel; row: BoardRow; className?: string }) {
     return (
         <button
@@ -239,50 +198,44 @@ function BoardListRow({
                 </span>
             </button>
             <div className="absolute right-3 top-2.5 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                <OpenButton model={model} row={row} variant="icon" />
                 <DeleteBoardButton model={model} row={row} />
             </div>
         </div>
     );
 }
 
-// --- the open board
+// --- the overview
 
-function BoardDetail({ model, row }: { model: AgentsViewModel; row: BoardRow }) {
-    const talk = useBoardTalk(row.project, row.id);
-    const [error, setError] = useState<string | null>(null);
-    const target = { project: row.project, boardId: row.id };
-    const sessionId = talk?.agent?.sessionid;
-    // nothing drawn and nothing asked (the row's shapes is 0 for the omitted wire field); a file that won't open has the
-    // canvas's own line in its place
-    const empty = row.shapes === 0 && row.loaderror === "" && talk != null && talk.turns.length === 0;
-
-    // a rejection shows on the status line; the next action that goes clears it
-    async function act(fn: () => Promise<void>): Promise<void> {
-        try {
-            await fn();
-            setError(null);
-        } catch (e) {
-            setError(errorText(e));
-        }
+// what the preview's place says when there is no drawing to show: the file that won't open, or a board nothing was drawn on
+function previewText(row: BoardRow): string | null {
+    if (row.loaderror !== "") {
+        return `This board's file does not open: ${row.loaderror}`;
     }
+    return row.shapes === 0 ? "Nothing drawn yet. Open it on Agent to ask with @board or draw." : null;
+}
 
+function BoardOverview({ model, row }: { model: AgentsViewModel; row: BoardRow }) {
+    const talk = useBoardTalk(row.project, row.id);
+    const sessionId = talk?.agent?.sessionid;
+    const missing = previewText(row);
     return (
-        <div data-library-board-open={row.id} data-owns-keys className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="flex h-10 flex-none items-center gap-2.5 border-b border-edge-mid px-4 text-[12px]">
-                <span
-                    data-library-board-title
-                    className="min-w-0 flex-none truncate text-[13px] font-semibold text-primary"
-                >
-                    {row.name}
-                </span>
-                <span data-library-board-state className="min-w-0 truncate text-muted">
-                    {row.agent || "no agent"} · {row.agentState}
-                    {row.alive ? "" : " · hand edits still save"}
+        <div data-library-board-open={row.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex h-12 flex-none items-center gap-3 border-b border-edge-mid px-4 text-[12px]">
+                <span className="flex min-w-0 flex-col">
+                    <span data-library-board-title className="truncate text-[13px] font-semibold text-primary">
+                        {row.name}
+                    </span>
+                    <span data-library-board-state className="flex min-w-0 items-center gap-1.5 text-muted">
+                        {row.alive ? (
+                            <span aria-hidden className="h-[6px] w-[6px] flex-none rounded-full bg-success" />
+                        ) : null}
+                        <span className="truncate">
+                            {row.agent || "no agent"} · {row.agentState} · {row.summary}
+                        </span>
+                    </span>
                 </span>
                 <div className="flex-1" />
                 <BoardHistory boardId={row.id} talk={talk} />
-                <OpenButton model={model} row={row} variant="text" />
                 {sessionId ? (
                     <button
                         type="button"
@@ -293,163 +246,21 @@ function BoardDetail({ model, row }: { model: AgentsViewModel; row: BoardRow }) 
                         Open conversation
                     </button>
                 ) : null}
+                <OpenButton model={model} row={row} />
                 <DeleteBoardButton model={model} row={row} />
             </div>
-            {/* the strip (the drawings row and Edit) directly above the canvas; under it the status line, then the line
-                saying where the board can be asked about */}
-            <BoardStrip boardId={row.id} />
-            <div className="relative min-h-0 min-w-0 flex-1">
-                <BoardCanvas project={row.project} boardId={row.id} />
-                <MotionConfig reducedMotion="user">
-                    <AnimatePresence initial={false}>
-                        {empty ? (
-                            <motion.div
-                                key="empty"
-                                data-board-empty
-                                variants={layerFade}
-                                initial="initial"
-                                animate="animate"
-                                exit="exit"
-                                // over the canvas, which stays under it: a press goes through to draw on it
-                                className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-[13px] leading-[1.5] text-muted"
-                            >
-                                Nothing drawn yet. Press Edit to draw on it.
-                            </motion.div>
-                        ) : null}
-                    </AnimatePresence>
-                </MotionConfig>
-            </div>
-            <BoardStatus
-                talk={talk}
-                error={error}
-                onStop={() => void act(() => stopBoardTurn(target))}
-                onRetry={(turn) => void act(() => retryBoardTurn(target, turn.id))}
-            />
-            <div className="flex-none border-t border-edge-mid">
-                {row.alive ? (
-                    // the roster filled in after the row was picked: the agent is running, so its board opens on the Agent surface
-                    <div className="flex flex-none items-center gap-2 px-3.5 py-2 text-[12px] text-muted">
-                        <span data-library-board-running>The agent is running.</span>
-                        <button
-                            type="button"
-                            data-library-board-open-beside-chat
-                            onClick={() =>
-                                void openTarget(model, { kind: "board", project: row.project, boardId: row.id })
-                            }
-                            className="cursor-pointer text-accent hover:text-accenthover"
-                        >
-                            Open on Agent
-                        </button>
+            <div className="min-h-0 min-w-0 flex-1 p-5">
+                {missing != null ? (
+                    <div
+                        data-library-board-preview-missing
+                        className="flex h-full items-center justify-center rounded-[8px] border border-dashed border-edge-strong px-6 text-center text-[13px] leading-[1.5] text-muted"
+                    >
+                        {missing}
                     </div>
                 ) : (
-                    <div className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2 text-[12px]">
-                        <span data-library-board-ended className="text-ink-faint">
-                            {ENDED_LINE}
-                        </span>
-                        <OpenBesideChat
-                            model={model}
-                            row={row}
-                            onPick={(tabId) =>
-                                void act(async () => {
-                                    await RpcApi.BoardTakeOverCommand(TabRpcClient, {
-                                        project: row.project,
-                                        boardid: row.id,
-                                        tabid: tabId,
-                                    });
-                                    // on the stage with the agent just picked as its bubble, as the button says
-                                    openBoard(model, tabId, row.project, row.id);
-                                })
-                            }
-                        />
-                    </div>
+                    <Thumb row={row} large />
                 )}
             </div>
-        </div>
-    );
-}
-
-// An ended agent's board, handed to a live Claude agent of its project: the menu lists them, and with none it says to
-// start one. The menu opens upward, as the button sits at the foot of the open board.
-function OpenBesideChat({
-    model,
-    row,
-    onPick,
-}: {
-    model: AgentsViewModel;
-    row: BoardRow;
-    onPick: (tabId: string) => void;
-}) {
-    const roster = useAtomValue(model.agentsAtom);
-    const agents = useMemo(() => takeoverAgents(roster, row.project), [roster, row.project]);
-    const [open, setOpen] = useState(false);
-    const root = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-        const onDown = (e: PointerEvent) => {
-            if (!root.current?.contains(e.target as Node)) {
-                setOpen(false);
-            }
-        };
-        document.addEventListener("pointerdown", onDown, true);
-        return () => document.removeEventListener("pointerdown", onDown, true);
-    }, [open]);
-
-    if (agents.length === 0) {
-        return (
-            <span data-library-board-no-takeover className="text-muted">
-                {noTakeoverText(row.project)}
-            </span>
-        );
-    }
-    return (
-        <div
-            ref={root}
-            className="relative self-start"
-            onKeyDown={(e) => {
-                if (open && e.key === "Escape") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setOpen(false);
-                }
-            }}
-        >
-            <button
-                type="button"
-                data-library-board-takeover
-                aria-haspopup="menu"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-                className="flex cursor-pointer items-center gap-1 text-accent hover:text-accenthover"
-            >
-                Open beside Chat…
-                <ChevronDown size={12} strokeWidth={2} aria-hidden />
-            </button>
-            {open ? (
-                <div
-                    role="menu"
-                    aria-label={`Agents of ${row.project}`}
-                    className="absolute bottom-full left-0 z-30 mb-1 flex min-w-[200px] flex-col rounded-[8px] border border-edge-mid bg-surface-raised py-1 shadow-popover-sm"
-                >
-                    <span className="px-3 pb-1 pt-0.5 text-[11.5px] text-muted">The agent you pick takes it over</span>
-                    {agents.map((a) => (
-                        <button
-                            key={a.id}
-                            type="button"
-                            role="menuitem"
-                            data-library-board-takeover-agent={a.id}
-                            onClick={() => {
-                                setOpen(false);
-                                onPick(a.id);
-                            }}
-                            className="flex cursor-pointer items-center px-3 py-1.5 text-left text-[12px] text-secondary hover:bg-surface-hover hover:text-primary"
-                        >
-                            <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                        </button>
-                    ))}
-                </div>
-            ) : null}
         </div>
     );
 }
@@ -485,12 +296,9 @@ export function LibraryBoards({ model }: { model: AgentsViewModel }) {
         [openList, sel, roster]
     );
 
+    // a click shows the board's overview here, whether its agent runs or not; Open on Agent is the way to its canvas
     function select(row: BoardRow): void {
-        if (row.alive) {
-            void openTarget(model, { kind: "board", project: row.project, boardId: row.id });
-        } else {
-            showLibraryBoard(model, row.project, row.id);
-        }
+        showLibraryBoard(model, row.project, row.id);
     }
 
     if (list != null && list.length === 0) {
@@ -556,10 +364,10 @@ export function LibraryBoards({ model }: { model: AgentsViewModel }) {
                 </div>
             </div>
             {open != null ? (
-                <BoardDetail key={open.key} model={model} row={open} />
+                <BoardOverview key={open.key} model={model} row={open} />
             ) : (
                 <div className="flex min-w-0 flex-1 items-center justify-center px-6 text-center text-[13px] text-muted">
-                    Pick a board to read it here.
+                    Pick a board to see it here.
                 </div>
             )}
         </div>
