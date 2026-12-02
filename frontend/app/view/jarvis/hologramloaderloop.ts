@@ -18,7 +18,7 @@ import {
 } from "./hologrammodel";
 
 // the HUD at work, pulses running in along its struts: arcterm is busy, and nothing waits on you yet
-export const LOADING_POSE: HologramPose = { sphere: 0, busy: true, activity: 0.6, speaking: false, quiet: false };
+export const LOADING_POSE: HologramPose = { asking: 0, busy: true, activity: 0.6, speaking: false, quiet: false };
 
 export interface LoaderLoopState {
     // the scene's clock, seconds
@@ -54,7 +54,7 @@ export function loaderTick(state: LoaderLoopState, now: number, shown: boolean, 
         const draw = state.stillDrawn ? null : { t: HOLOGRAM_STILL_T, still: true };
         return { state: { ...state, stillDrawn: true }, draw, waitMs: hologramWaitMs("still", 0, 0) };
     }
-    const fps = hologramFps(LOADING_POSE, LOADING_POSE.sphere);
+    const fps = hologramFps(LOADING_POSE, LOADING_POSE.asking);
     const dt = now - state.lastDraw;
     if (dt < 1000 / fps - 1) {
         // woken a refresh early: the next one is the draw's
@@ -89,4 +89,4 @@ export type LoaderWorkerRequest =
 export type LoaderWorkerReply = { type: "fail" };
 
 /** The custom properties readHologramColours asks for, so the page can read them for the worker, which has no DOM. */
-export const HOLOGRAM_COLOUR_TOKENS = ["--color-conn-1", "--color-conn-6", "--color-warning-soft"] as const;
+export const HOLOGRAM_COLOUR_TOKENS = ["--color-conn-1", "--color-asking"] as const;

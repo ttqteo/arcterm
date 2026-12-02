@@ -15,7 +15,7 @@ const FRAME = 1000 / HOLOGRAM_LIVE_FPS;
 
 describe("loaderTick", () => {
     it("the loading pose draws at the live rate", () => {
-        expect(hologramFps(LOADING_POSE, LOADING_POSE.sphere)).toBe(HOLOGRAM_LIVE_FPS);
+        expect(hologramFps(LOADING_POSE, LOADING_POSE.asking)).toBe(HOLOGRAM_LIVE_FPS);
     });
 
     it("draws the first frame at once, a short step into the build", () => {

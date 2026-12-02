@@ -10,14 +10,16 @@
 // out into a white blob under the bloom. Every primitive here resolves on its own at 132 px.
 //
 // Taken from the fork as it stood on 2026-11-13: the geometry, its stroke ladder, the idle sway, the breath, the inbound
-// pulses along the struts while agents work, and the turn square-on with a sweep while Jarvis speaks. Left out: the
-// fork's moods (tone and plane splay per condition), the bearing marker, the ripple and the jolt. Our hologram says
-// "something waits on you" by turning into the neural sphere, so the HUD only has to be at rest or at work.
+// pulses along the struts while agents work, and the turn square-on with a sweep while Jarvis speaks. Taken on
+// 2026-12-02: the bearing marker, for an agent asking you something (the body dims and turns away, and a filled sector
+// in the asking colour stands on the rim). Until then the hologram turned into a neural sphere for that, a second form
+// that no longer read as Jarvis. Left out: the fork's moods (tone and plane splay per condition), its second marker
+// (an escalation: those wait in Jarvis's queue and badge), the ripple and the jolt.
 
 const TAU = Math.PI * 2;
 
-/** Which of the two resolved colours a primitive wants: the body, or the body lightened (hudColours). */
-export type HudTone = "body" | "hot";
+/** Which resolved colour a primitive wants: the body, the body lightened, or the asking marker's (hudColours). */
+export type HudTone = "body" | "hot" | "marker";
 
 export interface HudSegment {
     ax: number;
@@ -76,6 +78,8 @@ export interface HudInput {
     activity?: number;
     /** accumulated pulse cycles, advanced at pulseRate so a change of load never jumps a pulse */
     pulseClock?: number;
+    /** 0..1, eased: an agent asks you something. The body dims and turns away, and the marker comes up on the rim */
+    attention?: number;
     /** each layer's entrance, 0 not shown yet .. 1 in place (the startup loader); a missing layer is in place */
     reveal?: Partial<Record<HudPart, number>>;
 }
@@ -128,6 +132,17 @@ const SPHERE_FRACTION = 0.19;
 // bounded sway, radians, around the fixed three-quarter attitude
 const ORBIT_SWAY = 0.16;
 
+// The asking marker: a sector of the rim at a fixed bearing (degrees, anticlockwise from the right, before the form's
+// tilt), hung off the root so it turns and sways with the body. Which kind of waiting, never how many: the Cockpit's
+// badge owns the count.
+export const MARKER_BEARING = 152;
+const MARKER_SWEEP = 1.25;
+const MARKER_INNER = 0.98;
+const MARKER_OUTER = 1.46;
+// how much of its glow the body keeps behind the marker: a marker over a fully lit form loses to it
+const ATTENTION_DIM = 0.58;
+const ROOT: Placement = { rx: 0, ry: 0, rz: 0, z: 0, s: 1 };
+
 // polyline and quad-strip density: segments per radian per unit radius
 const ARC_DETAIL = 18;
 const BAND_DETAIL = 10;
@@ -170,14 +185,15 @@ export function buildHudScene(input: HudInput): HudScene {
     const shown = (part: HudPart) => clamp01(input.reveal?.[part] ?? 1);
     const grown = (part: HudPart) => ASSEMBLE_FROM + (1 - ASSEMBLE_FROM) * shown(part);
 
-    // three-quarters on at rest, square-on while speaking
-    const face = utterance;
-    const calm = 1 - face;
+    const attention = clamp01(input.attention ?? 0);
+    // three-quarters on at rest, square-on while speaking, turned further away while an agent waits on you
+    const face = utterance * (1 - attention);
+    const calm = Math.max(0, 1 - Math.max(face, attention));
     const wave = breath * 2 - 1;
 
     const quietDim = input.quiet ? QUIET_DIM : 1;
     const breathDepth = BREATH_DEPTH + BREATH_DEPTH_LOAD * activity;
-    const glow = (1 - breathDepth * calm * (0.5 - 0.5 * wave)) * quietDim;
+    const glow = (1 - breathDepth * calm * (0.5 - 0.5 * wave)) * (1 - attention * ATTENTION_DIM) * quietDim;
 
     // what brightens a layer: the voice lights the centre
     const lift: Record<HudPart, number> = { outer: 1, mid: 1, front: 1, struts: 1, core: 1 };
@@ -190,8 +206,8 @@ export function buildHudScene(input: HudInput): HudScene {
     const centreY = input.size / 2;
     const radius = input.size * SPHERE_FRACTION * (1 + 0.03 * calm * wave);
 
-    const rootRx = 0.2 - face * 0.17 + (still ? 0 : input.pitch);
-    const rootRy = -0.28 + face * 0.24 + (still ? 0 : Math.sin(input.yaw) * ORBIT_SWAY);
+    const rootRx = 0.2 - face * 0.17 + attention * 0.14 + (still ? 0 : input.pitch);
+    const rootRy = -0.28 + face * 0.24 - attention * 0.16 + (still ? 0 : Math.sin(input.yaw) * ORBIT_SWAY);
     const rootRz = -0.06 + face * 0.06;
 
     // a twist while speaking, which returns as the utterance decays: the form working, not drifting
@@ -385,6 +401,25 @@ export function buildHudScene(input: HudInput): HudScene {
         arc(planeMid, 1.11, -0.32 + t * 1.6, 0.64, "hot", STROKE.bold, clamp01(face * glow));
     }
 
+    // the asking marker, drawn last and outside the glow: the body dims behind it, it does not
+    if (attention > 0) {
+        const markerAlpha = (base: number) => clamp01(base * quietDim * attention);
+        const start = (MARKER_BEARING * Math.PI) / 180 - MARKER_SWEEP / 2;
+        band(ROOT, MARKER_INNER, MARKER_OUTER, start, MARKER_SWEEP, "marker", markerAlpha(0.42));
+        arc(ROOT, MARKER_OUTER, start, MARKER_SWEEP, "marker", STROKE.bold, markerAlpha(1));
+        arc(ROOT, MARKER_INNER, start, MARKER_SWEEP, "marker", STROKE.heavy, markerAlpha(0.9));
+        for (const a of [start, start + MARKER_SWEEP]) {
+            line(
+                [Math.cos(a) * MARKER_INNER, Math.sin(a) * MARKER_INNER, 0],
+                [Math.cos(a) * MARKER_OUTER, Math.sin(a) * MARKER_OUTER, 0],
+                ROOT,
+                "marker",
+                STROKE.heavy,
+                markerAlpha(0.9)
+            );
+        }
+    }
+
     return { segments, fills, centreX, centreY, extent, pulses };
 }
 
@@ -492,10 +527,12 @@ export type Rgb = [number, number, number];
 // how far the hot tone lightens the body toward white
 export const HOT_LIGHTEN = 0.62;
 
-/** The body and its lit tone, in display (sRGB) values 0..1. */
-export function hudColours(body: Rgb): { body: Rgb; hot: Rgb } {
+export type HudColours = Record<HudTone, Rgb>;
+
+/** The body, its lit tone and the asking marker's colour, in display (sRGB) values 0..1. */
+export function hudColours(body: Rgb, marker: Rgb): HudColours {
     const hot = body.map((c) => c + (1 - c) * HOT_LIGHTEN) as Rgb;
-    return { body, hot };
+    return { body, hot, marker };
 }
 
 function srgbToLinear(v: number): number {
@@ -511,7 +548,7 @@ function srgbToLinear(v: number): number {
 export function packHudLines(
     segments: readonly HudSegment[],
     size: number,
-    colours: { body: Rgb; hot: Rgb },
+    colours: HudColours,
     positions: Float32Array,
     colors: Float32Array
 ): number {
@@ -547,7 +584,7 @@ export function hudFillTriangles(fills: readonly HudFill[]): number {
 export function packHudFills(
     fills: readonly HudFill[],
     size: number,
-    colours: { body: Rgb; hot: Rgb },
+    colours: HudColours,
     positions: Float32Array,
     colors: Float32Array
 ): number {

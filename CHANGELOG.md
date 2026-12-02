@@ -38,6 +38,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The hologram no longer turns into the amber sphere when an agent asks you something. It stays the same form: it
+  dims and turns away, and a filled marker in the asking colour stands on its upper left rim until the question is
+  answered. Off the Jarvis surface a waiting question no longer keeps it drawing.
 - Opening a new judge for an agent no longer jumps to the judge's terminal and back. You stay where you were, the agent's
   row says "judge starting…" until the judge is ready, and the judge never shows up as a row of its own.
 - Double-clicking an agent in the Agent tree now also takes its Chat to the end of the conversation, as well as putting
