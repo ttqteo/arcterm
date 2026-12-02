@@ -258,6 +258,14 @@ import {
 import { dagProgressLabel, finishedRunLabel, runComplete, runStatusView, splitProgressText } from "./runmodel";
 import { openRunFromAgent } from "./runopen";
 import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
+import { originLitTargets } from "./runoriginasleep";
+import {
+    hoveredOriginAtom,
+    originHoverProps,
+    runOriginStateAtom,
+    setOriginTargets,
+    useOriginLit,
+} from "./runoriginasleepstore";
 import {
     hiddenRunIdsAtom,
     hideStartedRuns,
@@ -800,6 +808,19 @@ function BrainstormTreeLine({
                 <span className={cn("min-w-0 truncate", asking && "text-warning")}>{line.text}</span>
             )}
         </span>
+    );
+}
+
+// The wash a row takes while the pointer is on a run its agent started, or one whose agent its fold hides: the background
+// the tree gives a row under the pointer, behind the row's content (its row turns `isolate` while lit, so the wash stays
+// inside it). It comes and goes with the pointer, with no motion, so moving across runs leaves no trail.
+function OriginLitWash() {
+    return (
+        <span
+            aria-hidden
+            data-origin-lit
+            className="pointer-events-none absolute inset-0 -z-[1] rounded-[6px] bg-surface-hover"
+        />
     );
 }
 
@@ -1566,7 +1587,8 @@ function ParentRow({
     const queued = lead != null ? null : queuedJobFor(jobQueue, agent.blockId);
     // its last turn committed, you have read it and no run it started is still going: the row offers to close it
     // (donesuggest.ts). A sleeping agent offers no Close even when its last turn committed: it is parked, not finished
-    const lineageRuns = useAtomValue(model.lineageAtom).runs;
+    const lineage = useAtomValue(model.lineageAtom);
+    const lineageRuns = lineage.runs;
     // the plans it queued with `wsh runs start --queue` hold Close back while they wait to start; wavesrv's queue is
     // also where the `→ Queued #2` line reads them
     const queue = useAtomValue(runQueueAtom);
@@ -1627,6 +1649,13 @@ function ParentRow({
 
     const renaming = useAtomValue(renamingRowAtom) === agent.id;
     const digit = useHeldDigit(navDigit);
+    // lit while the pointer is on a run it started; a lead's row, or a quick run's, lights the agent that started its run
+    const lit = useOriginLit(`agent:${agent.id}`);
+    const ownRunId = lead != null ? lead.run.runId : agent.runId;
+    const originHover =
+        ownRunId != null
+            ? originHoverProps(model, ownRunId, lead != null ? lead.run.originId : lineage.origins?.[agent.id])
+            : undefined;
     const laterAt = laterSince(useAtomValue(laterMarksAtom), agent.transcriptPath);
     const pinned = laterSince(useAtomValue(pinMarksAtom), agent.transcriptPath) != null;
 
@@ -1845,6 +1874,7 @@ function ParentRow({
                 onDoubleClick={openRow}
                 onMouseDown={keepSelection}
                 onContextMenu={onContextMenu}
+                {...originHover}
                 data-agent-row={agent.id}
                 data-agent-picked={picks?.picked ? "" : undefined}
                 {...dragSource(agent, !renaming)}
@@ -1854,11 +1884,13 @@ function ParentRow({
                     // over it (.asking-tint, driven by pulsedriver), so one waiting on you is seen from across the tree
                     selected ? "bg-surface-selected" : "hover:bg-surface-hover",
                     asking && "asking-tint",
-                    settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none"
+                    settling && "animate-[settle_0.5s_ease-out] motion-reduce:animate-none",
+                    lit && "isolate"
                 )}
                 style={depth > 0 ? { paddingLeft: levelPad(depth) } : undefined}
                 data-tree-depth={depth}
             >
+                {lit ? <OriginLitWash /> : null}
                 <Guides depth={depth} />
                 {renaming ? (
                     <RenameBox tabId={agent.id} shown={agent.name} />
@@ -2133,6 +2165,7 @@ function RunRow({ model, run, open, live }: { model: AgentsViewModel; run: RunIn
                 }
             }}
             onContextMenu={onContextMenu}
+            {...originHoverProps(model, run.runId, run.originId)}
             data-agent-run-row={run.runId}
             title="No lead tab open: a click opens the worker that asks or works"
             className="relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms] hover:bg-surface-hover"
@@ -2557,6 +2590,8 @@ function AsleepGroupRow({
     // folded, the turns its sleepers finished that you have not read, added up, as each of their rows shows its own;
     // open, the rows show theirs. The marks for later likewise.
     const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
+    // folded, it lights for a hovered run one of its sleepers started
+    const lit = useOriginLit(`asleep:${project}`);
     return (
         <div
             onClick={onToggle}
@@ -2564,8 +2599,12 @@ function AsleepGroupRow({
             data-asleep-open={open ? "" : undefined}
             aria-expanded={open}
             title={open ? "Fold the sleeping agents" : "Show the sleeping agents"}
-            className="relative flex cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[6px] text-[11px] tabular-nums text-muted transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary"
+            className={cn(
+                "relative flex cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[6px] text-[11px] tabular-nums text-muted transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary",
+                lit && "isolate"
+            )}
         >
+            {lit ? <OriginLitWash /> : null}
             <span className="flex min-w-[12px] flex-none justify-center">
                 <Moon size={11} strokeWidth={2} aria-hidden />
             </span>
@@ -2893,6 +2932,8 @@ function FolderRow({
 }) {
     const hasOverview = project !== HOME_PROJECT;
     const activate = hasOverview ? () => showProjectOverview(project) : onToggle;
+    // folded, it lights for a hovered run one of its agents started
+    const lit = useOriginLit(`folder:${project}`);
     return (
         <div
             role="button"
@@ -2911,9 +2952,11 @@ function FolderRow({
             data-project-folder={project}
             className={cn(
                 "flex w-full cursor-pointer items-center gap-[7px] overflow-hidden rounded-[6px] px-[8px] py-[6px] text-left outline-none focus-visible:ring-1 focus-visible:ring-accent",
-                selected ? "bg-surface-selected" : "hover:bg-surface-hover"
+                selected ? "bg-surface-selected" : "hover:bg-surface-hover",
+                lit && "relative isolate"
             )}
         >
+            {lit ? <OriginLitWash /> : null}
             <button
                 type="button"
                 data-agent-folder-toggle={project}
@@ -3769,6 +3812,8 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
             <div
                 data-run-queue-row={entry.id}
                 onContextMenu={onContextMenu}
+                // the agent that queued it: its tab (`wsh runs start --queue`), or the brainstorm Approve queued it from
+                {...originHoverProps(model, undefined, entry.data?.origintabid || entry.brainstorm?.tab)}
                 className="group relative flex items-center gap-[9px] rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms] hover:bg-surface-hover"
             >
                 <Slot>
@@ -4186,6 +4231,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pinnedAgents = useMemo(() => pinnedAgentIds(pinMarks, agents), [pinMarks, agents]);
     const laterMarks = useAtomValue(laterMarksAtom);
     const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
+    const runOrigin = useAtomValue(useMemo(() => runOriginStateAtom(model), [model]));
     const rows = projectTree({
         tree,
         terminals,
@@ -4210,7 +4256,12 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         laterAgents,
         // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
         now: minute * 60_000,
+        // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
+        runs: runOrigin.marks,
     });
+    // where each agent's row is, for a hovered run to light its origin's row, or the fold that hides it
+    const originTargets = originLitTargets(rows, tree, roots);
+    useLayoutEffect(() => setOriginTargets(originTargets));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
     useTreeMoveLog(rows, agents, order, waits, pinnedAgents, focusId);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
@@ -4368,6 +4419,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         <div
             ref={treeRef}
             data-agent-tree
+            // a run's row that goes from under the pointer fires no leave of its own: leaving the tree clears its light
+            onPointerLeave={() => globalStore.set(hoveredOriginAtom, null)}
             className={cn(
                 "relative isolate flex shrink-0 select-none flex-col border-r border-border bg-surface",
                 wide ? "w-[280px]" : "w-[248px]"

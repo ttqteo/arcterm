@@ -123,7 +123,8 @@ Decisions the spec left open, made by the planning agent of an autonomous run, e
    keyed by agent id holding the key of the notice Fix was pressed on, so a newer notice (reload, resume) is not marked
    sent.
 8. **Live and newest.** A card is actionable when Chat was given a live agent (`agent` and `model` both passed to
-   `ChatConversation`), that agent has neither exited nor gone to sleep (`ChatConversation`'s existing `exited`), and its
+   `ChatConversation`), that agent has neither exited (`ChatConversation`'s existing `exited`) nor gone to sleep (`agent.sleeping == null`:
+   `exited` is false for a sleeping agent by design), and its
    notice is the last memlint notice of the entries (`chatItems` marks it `newest`, inside the marker's item so the kept
    drawing of an older card is redrawn when a newer notice lands). Every other card is the read-only collapsed row that expands to its list; a snoozed
    read-only card shows its "Snoozed until" row without Undo.

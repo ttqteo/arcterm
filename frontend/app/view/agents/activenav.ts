@@ -23,6 +23,7 @@ import { collapsedProjectsAtom, openAsleepAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
+import { runOriginStateAtom } from "./runoriginasleepstore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
@@ -65,6 +66,8 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
         waking: globalStore.get(wakingAtom),
         // on the tree's minute clock, so a sleeper not gathered yet takes the digit the tree draws on it
         now: Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000,
+        // a sleeper whose run still goes is gathered at once, one whose run ended since it was opened stays out
+        runs: globalStore.get(runOriginStateAtom(model)).marks,
         // a pinned agent stands at its folder's top, so it takes its digit there
         pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
         splits: treeSplits(globalStore.get(projectGridsAtom), {
