@@ -75,6 +75,11 @@ type StorageCategoryReport struct {
 	CleanableBytes int64           `json:"cleanablebytes"` // cleanable and not guarded
 	Items          []StorageItem   `json:"items"`
 	Error          string          `json:"error,omitempty"` // what kept the scan from reading all of it
+	// ItemsRev names Items as they are (WithItemsRevs): it changes whenever an item does. ItemsKept says a storage:scan
+	// event left Items out because the event before it carried the same rev; the page keeps the items it holds, and
+	// reads the whole report when it holds another rev.
+	ItemsRev  string `json:"itemsrev,omitempty"`
+	ItemsKept bool   `json:"itemskept,omitempty"`
 }
 
 type StorageReport struct {

@@ -10,6 +10,7 @@ import {
     formatSize,
     isWalking,
     lastUsedText,
+    mergeScanReport,
     sessionRows,
     shouldNudge,
     sizeAllLabel,
@@ -549,5 +550,65 @@ describe("withoutCleaned", () => {
         expect(after.categories.find((c) => c.category === "sessions")).toBe(
             report.categories.find((c) => c.category === "sessions")
         );
+    });
+    it("drops the rev of the items it changed: an event that keeps that rev must not take these for its own", () => {
+        const revved = { ...report, categories: report.categories.map((c) => ({ ...c, itemsrev: "r1" })) };
+        const after = withoutCleaned(revved, ["a"]);
+        expect(after.categories.find((c) => c.category === "runworktrees")?.itemsrev).toBeUndefined();
+        expect(after.categories.find((c) => c.category === "sessions")?.itemsrev).toBe("r1");
+    });
+});
+
+describe("mergeScanReport", () => {
+    const cat = (category: string, rev: string, ids: string[]): StorageCategoryReport => ({
+        category,
+        bytes: ids.length,
+        cleanablebytes: 0,
+        items: ids.map((id) => item(id)),
+        itemsrev: rev,
+    });
+    const kept = (category: string, rev: string, bytes: number): StorageCategoryReport => ({
+        category,
+        bytes,
+        cleanablebytes: 0,
+        items: null,
+        itemsrev: rev,
+        itemskept: true,
+    });
+    const scan = (...categories: StorageCategoryReport[]): StorageReport => ({
+        scannedts: NOW,
+        scanning: false,
+        storebytes: 0,
+        categories,
+    });
+
+    it("fills kept items from the held report of the same rev and takes the event's totals", () => {
+        const held = scan(cat("sessions", "s1", ["a", "b"]), cat("buildoutput", "b1", ["x"]));
+        const { report: got, stale } = mergeScanReport(
+            held,
+            scan(kept("sessions", "s1", 99), cat("buildoutput", "b2", ["y"]))
+        );
+        expect(stale).toBe(false);
+        expect(got.categories[0]).toEqual({ ...cat("sessions", "s1", ["a", "b"]), bytes: 99 });
+        expect(got.categories[0]).not.toHaveProperty("itemskept");
+        expect(got.categories[1].items.map((i) => i.id)).toEqual(["y"]);
+    });
+    it("is stale when the held rev differs, and keeps the held items and rev until the whole report is read", () => {
+        const held = scan(cat("sessions", "s0", ["a"]));
+        const { report: got, stale } = mergeScanReport(held, scan(kept("sessions", "s1", 5)));
+        expect(stale).toBe(true);
+        expect(got.categories[0].items.map((i) => i.id)).toEqual(["a"]);
+        expect(got.categories[0].itemsrev).toBe("s0");
+        // the next event keeps s1 again: still stale, never taken for s1
+        expect(mergeScanReport(got, scan(kept("sessions", "s1", 5))).stale).toBe(true);
+    });
+    it("is stale with no report held, with empty items meanwhile", () => {
+        const { report: got, stale } = mergeScanReport(null, scan(kept("sessions", "s1", 5)));
+        expect(stale).toBe(true);
+        expect(got.categories[0].items).toEqual([]);
+    });
+    it("takes an event that keeps nothing as it is", () => {
+        const next = scan(cat("sessions", "s1", ["a"]));
+        expect(mergeScanReport(null, next)).toEqual({ report: next, stale: false });
     });
 });
