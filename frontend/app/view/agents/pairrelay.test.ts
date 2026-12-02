@@ -35,15 +35,15 @@ describe("parsePairRelay", () => {
         const r = read("pair-relay-first");
         expect(r?.kind).toBe("relay");
         if (r?.kind !== "relay") return;
-        expect(r.brief).toMatch(/^arcterm has paired you with a judge, "mit-thesis"\./);
+        expect(r.brief).toMatch(/^arcterm has paired you with a judge, "notes"\./);
         expect(r.brief).toContain("```arc-pair");
         expect(r.messages).toHaveLength(1);
         const m = r.messages[0]!;
-        expect(m).toMatchObject({ from: "judge", name: "mit-thesis", time: "14:02", answers: null });
+        expect(m).toMatchObject({ from: "judge", name: "notes", time: "14:02", answers: null });
         expect(m.quote).toBe("then I lock the 0.8 threshold and run the full set");
         expect(m.text).toMatch(/^The pilot measures before the threshold is locked/);
         expect(m.text).toContain("```arc-judge\nreopen D2:");
-        expect(m.raw).toMatch(/^From the judge "mit-thesis", 14:02:\n> then I lock/);
+        expect(m.raw).toMatch(/^From the judge "notes", 14:02:\n> then I lock/);
     });
 
     it("splits a batch: the judge's message, then the person's answer to A3", () => {
@@ -51,7 +51,7 @@ describe("parsePairRelay", () => {
         if (r?.kind !== "relay") throw new Error(`not a relay: ${JSON.stringify(r)}`);
         expect(r.brief).toBeNull();
         expect(r.messages.map((m) => [m.from, m.name, m.time])).toEqual([
-            ["judge", "mit-thesis", "14:09"],
+            ["judge", "notes", "14:09"],
             ["person", "", "14:10"],
         ]);
         expect(r.messages[0]!.text).toContain("- the labelled set in `data/labels-v2.csv`");
@@ -62,32 +62,32 @@ describe("parsePairRelay", () => {
     it("reads the working agent's reply relayed to its judge", () => {
         const r = read("pair-relay-worker");
         if (r?.kind !== "relay") throw new Error("not a relay");
-        expect(r.messages[0]).toMatchObject({ from: "worker", name: "thesis-draft", time: "14:05" });
+        expect(r.messages[0]).toMatchObject({ from: "worker", name: "notes-draft", time: "14:05" });
         expect(r.messages[0]!.text).toContain("```arc-pair\nD1 Pilot on 40 transcripts");
     });
 
     it("folds the first relay of a pair that started from an older reply into one brief, which holds the note", () => {
         const r = read("pair-relay-first-older");
         if (r?.kind !== "relay") throw new Error(`not a relay: ${JSON.stringify(r)}`);
-        expect(r.brief).toMatch(/^arcterm has paired you with a judge, "mit-thesis"\./);
+        expect(r.brief).toMatch(/^arcterm has paired you with a judge, "notes"\./);
         expect(r.brief).toContain("```arc-pair");
         expect(r.brief).toMatch(
             /\n\nThe judge is judging your reply from 13:40; weigh its judgement against what you have done since\.$/
         );
-        expect(briefJudges(r.brief ?? "")).toEqual(["mit-thesis"]);
+        expect(briefJudges(r.brief ?? "")).toEqual(["notes"]);
         // the note is not a message: the judge's reply is still the one card after it
         expect(r.messages).toHaveLength(1);
-        expect(r.messages[0]).toMatchObject({ from: "judge", name: "mit-thesis", time: "14:02" });
+        expect(r.messages[0]).toMatchObject({ from: "judge", name: "notes", time: "14:02" });
     });
 
     it("reads a judge's brief: the working agent, its tab, and the reply it holds as that agent's message", () => {
         const r = read("pair-judge-brief");
         if (r?.kind !== "judgeBrief") throw new Error("not a judge brief");
-        expect(r.workerName).toBe("thesis-draft");
+        expect(r.workerName).toBe("notes-draft");
         expect(r.workerTab).toBe("tab-worker");
         expect(r.brief).toMatch(/^You are the judge of another agent's work\./);
         expect(r.brief).not.toContain("--- the agent's latest reply ---");
-        expect(r.reply).toMatchObject({ from: "worker", name: "thesis-draft", time: null });
+        expect(r.reply).toMatchObject({ from: "worker", name: "notes-draft", time: null });
         expect(r.reply?.quote).toMatch(/^reopen D2:/);
         expect(r.reply?.text).toContain("```arc-pair");
     });
@@ -95,7 +95,7 @@ describe("parsePairRelay", () => {
     it("reads the brief of an older reply: the paragraph stays in the brief, the pasted reply is the working agent's message", () => {
         const r = read("pair-judge-brief-older");
         if (r?.kind !== "judgeBrief") throw new Error("not a judge brief");
-        expect(r.workerName).toBe("thesis-draft");
+        expect(r.workerName).toBe("notes-draft");
         expect(r.workerTab).toBe("tab-worker");
         expect(r.brief).toMatch(/^You are the judge of another agent's work\./);
         expect(r.brief).toContain(
@@ -104,7 +104,7 @@ describe("parsePairRelay", () => {
         expect(r.brief).toContain("9c1d7e52-4b0a-4f6e-8a31-2d5c7e90b4a1");
         expect(r.brief).not.toContain("--- the agent's reply ---");
         expect(r.brief).not.toContain("--- end of the reply ---");
-        expect(r.reply).toMatchObject({ from: "worker", name: "thesis-draft", time: null });
+        expect(r.reply).toMatchObject({ from: "worker", name: "notes-draft", time: null });
         expect(r.reply?.quote).toMatch(/^reopen D2:/);
         expect(r.reply?.text).toContain("```arc-pair");
         // the same reply as the latest one's brief holds: only the delimiters and the paragraph differ
@@ -135,7 +135,7 @@ describe("parsePairRelay", () => {
 describe("briefJudges", () => {
     it("names the judges of the brief's first sentence", () => {
         const r = read("pair-relay-first");
-        expect(r?.kind === "relay" ? briefJudges(r.brief ?? "") : null).toEqual(["mit-thesis"]);
+        expect(r?.kind === "relay" ? briefJudges(r.brief ?? "") : null).toEqual(["notes"]);
         expect(briefJudges('arcterm has paired you with judges, "a", "b" and "c". Every reply "x"')).toEqual([
             "a",
             "b",
@@ -146,19 +146,19 @@ describe("briefJudges", () => {
 
 describe("relaySenderTab", () => {
     const pair = {
-        worker: { name: "thesis-draft", tab: "tab-w" },
+        worker: { name: "notes-draft", tab: "tab-w" },
         judges: [
-            { name: "mit-thesis", tab: "tab-j" },
+            { name: "notes", tab: "tab-j" },
             { name: "twin", tab: "tab-1" },
             { name: "twin", tab: "tab-2" },
         ],
     };
     it("finds the sender's tab in the live pair by name, none for the person or a name two judges share", () => {
-        expect(relaySenderTab(pair, { from: "judge", name: "mit-thesis" })).toBe("tab-j");
-        expect(relaySenderTab(pair, { from: "worker", name: "thesis-draft" })).toBe("tab-w");
+        expect(relaySenderTab(pair, { from: "judge", name: "notes" })).toBe("tab-j");
+        expect(relaySenderTab(pair, { from: "worker", name: "notes-draft" })).toBe("tab-w");
         expect(relaySenderTab(pair, { from: "judge", name: "twin" })).toBeNull();
         expect(relaySenderTab(pair, { from: "person", name: "" })).toBeNull();
-        expect(relaySenderTab(null, { from: "judge", name: "mit-thesis" })).toBeNull();
+        expect(relaySenderTab(null, { from: "judge", name: "notes" })).toBeNull();
     });
 });
 
