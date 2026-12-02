@@ -175,7 +175,7 @@ import { useFoldedRounds } from "./judgefoldstore";
 import { sessionIdFromTranscript } from "./launch";
 import { MemlintCard } from "./memlintcardview";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
-import { placePairLists } from "./pairblocks";
+import { placePairLists, withoutPairBlocks } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
 import { judgeNameOf, pairMarks, replyFirstLine, roundStartOf } from "./pairmark";
 import { canPair } from "./pairmodel";
@@ -2060,10 +2060,12 @@ export function ChatConversation({
                     );
                 }
                 const fork = canFork ? forkPointOfProse(part) : null;
+                // Copy leaves out the pair list and judge marks drawn as cards under the text
+                const copyText = withoutPairBlocks(part.text);
                 return (
                     <div
                         data-chat-prose
-                        onContextMenu={copyMenu(part.text, fork, canAddInitiative ? part.text : null)}
+                        onContextMenu={copyMenu(copyText, fork, canAddInitiative ? part.text : null)}
                         className="group relative mb-3 min-w-0 max-w-full self-stretch"
                     >
                         {inPanel(
@@ -2072,7 +2074,7 @@ export function ChatConversation({
                             </StepsPart>
                         )}
                         <BubbleCopy
-                            text={part.text}
+                            text={copyText}
                             align="left"
                             onFork={fork != null ? () => forkRef.current?.(fork) : undefined}
                             onAddInitiative={canAddInitiative ? () => addToInitiative(part.text) : undefined}

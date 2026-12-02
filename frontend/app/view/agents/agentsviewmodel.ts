@@ -4,6 +4,7 @@ import { modelLabel } from "@/app/view/agents/session-models/sessionviewmodel";
 import type { BuilderCheckRecord } from "./brainstormmodel";
 import { stripResultLines } from "./chatinitiative";
 import { sessionIdFromTranscript } from "./launch";
+import { withoutPairBlocks } from "./pairblocks";
 import { projectNameFromTranscriptPath } from "./projectname";
 import type { WebLink } from "./webresult";
 
@@ -455,12 +456,16 @@ export function burstRenderMode(o: {
 }
 
 // Joins the prose (message + user) entries of a transcript into one copyable string. Tool actions
-// are omitted — they are not conversational content.
+// are omitted — they are not conversational content, nor are a pair's arc-pair / arc-judge cards.
 export function conversationText(entries: AgentEntry[]): string {
     const out: string[] = [];
     for (const e of entries) {
         if (e.kind === "message") {
-            out.push(e.text);
+            // the pair list and judge marks Chat draws as cards stay out; a reply that was only one adds nothing
+            const text = withoutPairBlocks(e.text);
+            if (text !== "") {
+                out.push(text);
+            }
         } else if (e.kind === "user") {
             out.push(stripResultLines(e.text));
         } else if (e.kind === "command") {

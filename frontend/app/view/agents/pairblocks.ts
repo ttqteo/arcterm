@@ -8,12 +8,17 @@
 // (PairView.decided) on the list it was computed from. No React: the view is chatpairblock.tsx.
 
 import type { ChatItem } from "./chatmodel";
-import { stepsPartKey, topFencesOf } from "./chatsteplist";
+import { stepsPartKey, topFencesOf, withoutFences } from "./chatsteplist";
 import { relayWorkerTexts } from "./pairrelay";
 import { openReason } from "./raildecided";
 
 export const PAIR_LANG = "arc-pair";
 export const JUDGE_LANG = "arc-judge";
+
+/** Pure: what Copy takes from a reply: its text without the arc-pair list and arc-judge marks Chat draws as cards. */
+export function withoutPairBlocks(text: string): string {
+    return withoutFences(text, [PAIR_LANG, JUDGE_LANG]);
+}
 
 /** An item's section, as pkg/agentpair names it (KindAgreed, KindOpen, KindAsks) and PairItem.kind carries it. */
 export type PairKind = "agreed" | "open" | "asks";
