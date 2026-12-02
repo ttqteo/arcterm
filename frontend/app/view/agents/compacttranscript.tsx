@@ -614,6 +614,9 @@ export function CompactTranscript({
                 return <TaskNotificationRow summary={item.summary} status={item.status} result={item.result} />;
             case "interrupted":
                 return <InterruptedDivider dropped={item.dropped} />;
+            // the memory lint notice is Chat's card; Claude Code's own screen draws it as a dim row, and this view has no card
+            case "memlint":
+                return null;
         }
     };
 

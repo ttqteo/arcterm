@@ -93,6 +93,9 @@ export type AgentEntry =
     // lands (a slash command that printed nothing has none); `btw` a /btw's side answer
     | { kind: "command"; name: string; args?: string; isSkill?: boolean; shell?: ShellResult; btw?: BtwAnswer }
     | { kind: "compaction"; trigger?: string; preTokens?: number; postTokens?: number; summary?: string }
+    // the arc mod's memory lint notice (memlint-core.ts memlintNotice), a system row the model never reads: the memory dir
+    // it linted and the problems it found. Chat draws it as the memory lint card; the Terminal-side views drop it
+    | { kind: "memlint"; dir: string; problems: string[] }
     // a background Task/subagent finished (Claude's <task-notification>): summary + optional full result, and the
     // tool-use id of the call it names when it carries one
     | { kind: "notification"; summary: string; status?: string; result?: string; toolUseId?: string }
@@ -328,6 +331,7 @@ export type TimelineItem =
           index: number;
       }
     | { kind: "compaction"; trigger?: string; preTokens?: number; postTokens?: number; summary?: string; index: number }
+    | { kind: "memlint"; dir: string; problems: string[]; index: number }
     | { kind: "notification"; summary: string; status?: string; result?: string; toolUseId?: string; index: number }
     | { kind: "interrupted"; dropped?: string; index: number }
     | { kind: "action"; action: AgentActionEntry; index: number }
@@ -411,6 +415,8 @@ export function groupTimeline(entries: AgentEntry[], threshold = CollapseRunThre
                 summary: e.summary,
                 index: i,
             });
+        } else if (e.kind === "memlint") {
+            items.push({ kind: "memlint", dir: e.dir, problems: e.problems, index: i });
         } else if (e.kind === "notification") {
             items.push({
                 kind: "notification",

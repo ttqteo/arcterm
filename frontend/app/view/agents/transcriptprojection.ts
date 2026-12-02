@@ -5,6 +5,7 @@
 // No React, no Wave runtime imports. Deterministic; no LLM (spec §5.3).
 
 import { parseBtwNotice } from "../../../../claude/arc-mod/hooks/btw-core";
+import { parseMemlintNotice } from "../../../../claude/arc-mod/hooks/memlint-core";
 import type { AgentEntry, CardTask, ReportedFinding, SubagentCall } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
 import { lastStepsOf } from "./chatsteplist";
@@ -724,6 +725,14 @@ export function projectTranscript(lines: string[]): AgentEntry[] {
         if (btw != null) {
             const { question, ...answer } = btw;
             entries.push({ kind: "command", name: "/btw", args: question, btw: answer });
+            continue;
+        }
+        // the memory lint notice the arc mod writes inside arcterm, stored the same way: a system row the model never reads,
+        // which Chat draws as the memory lint card. Only a system record is read: the outside-arcterm lint row is a user one
+        const memlint =
+            rec.type === "system" && typeof rec.content === "string" ? parseMemlintNotice(rec.content) : null;
+        if (memlint != null) {
+            entries.push({ kind: "memlint", ...memlint });
             continue;
         }
         // a prompt a hook dropped before it reached the model (an arc @mention that went nowhere, another plugin's
