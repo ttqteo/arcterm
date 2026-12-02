@@ -672,9 +672,17 @@ export default function (kit) {
                 const mouseTo = (x, y) => h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x), y: Math.round(y), button: "none", buttons: 0 });
                 const PEEK = `document.querySelector('[data-chat-bscard-peek]')`;
                 const restFrames = await h.ev(`${CARD}?.querySelectorAll("iframe").length ?? -1`);
-                const chipA = await h.ev(`(() => { const r = ${CARD}?.querySelectorAll("[data-chat-bscard-board]")[0]?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
-                if (chipA) await mouseTo(chipA.x, chipA.y);
-                const peekUp = chipA != null && (await polishWaitFor(h, `${PEEK}?.getAttribute("data-chat-bscard-peek") === ${JSON.stringify(BOARDS[0])} && !!${PEEK}?.querySelector("iframe")`, SHORT_MS));
+                // the card can still move after it is drawn (the terminal's ask card lands under it and pushes it up), so
+                // the chip is measured again and the pointer moved onto it until the peek shows
+                const chipAt = () => h.ev(`(() => { const r = ${CARD}?.querySelectorAll("[data-chat-bscard-board]")[0]?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+                let chipA = null;
+                let peekUp = false;
+                for (let tries = 0; tries < 4 && !peekUp; tries++) {
+                    chipA = await chipAt();
+                    if (chipA == null) break;
+                    await mouseTo(chipA.x, chipA.y);
+                    peekUp = await polishWaitFor(h, `${PEEK}?.getAttribute("data-chat-bscard-peek") === ${JSON.stringify(BOARDS[0])} && !!${PEEK}?.querySelector("iframe")`, 1500);
+                }
                 await polishNap(700);
                 await shot("6-option-board-peek");
                 if (chipA) await mouseTo(chipA.x - 260, chipA.y - 160);
