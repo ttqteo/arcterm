@@ -102,7 +102,7 @@ function reportBandBottom(scroller: HTMLElement, band: object, bottom: number | 
     } else {
         bands.set(band, bottom);
     }
-    const next = bands.size === 0 ? "" : `${Math.max(0, Math.round(Math.max(...bands.values())))}px`;
+    const next = bands.size === 0 ? "" : `${Math.max(0, Math.floor(Math.max(...bands.values())))}px`;
     if (scroller.style.getPropertyValue(PINNED_PROMPT_HEIGHT_VAR) !== next) {
         if (next === "") {
             scroller.style.removeProperty(PINNED_PROMPT_HEIGHT_VAR);
@@ -491,8 +491,11 @@ function PinnedBand({
             // the band's resting bottom, not the shoved one: the property is inherited by the whole transcript, and
             // writing it at each frame of a shove restyled all of it every frame (half a Chat scroll's style time). A
             // shove lasts the band's height of scroll, while the next prompt comes up, and what sticks under the band
-            // then holds the band's height down for those few px
-            reportBandBottom(scroller, band, band.offsetHeight - pad);
+            // then holds the band's height down for those few px.
+            // 1px short of it: offsetHeight rounds the band's fractional height, up to a px over under page zoom, and a
+            // head stuck that far below the band showed a device-px sliver of the lines scrolling past (2026-12-02,
+            // WebKit at zoom 1.1). The head sits under the band (z-[5] < z-10), so tucking it 1px up shows nothing
+            reportBandBottom(scroller, band, band.offsetHeight - pad - 1);
         };
         const schedule = () => {
             if (frame === 0) {
