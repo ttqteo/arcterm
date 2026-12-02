@@ -854,8 +854,41 @@ svg [aria-label="tip"] g path {
     animation: bubbleWindowIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* the strip that stands in a tucked chat window's place (chatbubbleview.tsx BubbleStrip): it rises a little into place */
+@keyframes bubbleStripIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.bubble-strip-in {
+    animation: bubbleStripIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* a chat window as a split column beside the board: it fades in, its size set at once (never animated, so its terminal
+   refits once) */
+@keyframes bubbleColumnIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.bubble-column-in {
+    animation: bubbleColumnIn 0.16s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .bubble-window-in {
+    .bubble-window-in,
+    .bubble-strip-in,
+    .bubble-column-in {
         animation: none;
     }
 }
