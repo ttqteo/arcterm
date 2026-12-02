@@ -98,6 +98,7 @@ and a picture given to a line that is not big.
   descriptions, the image zoom figure, the Code peek card's header and commit message, the Changes rail's file rows and
   totals, chunk numbers, the doc-review card's path, the Workflow lens's facts and tags, and a few more. The code font
   is kept for code, commands, keys and ids.
+- An agent that falls asleep joins its folder's "N asleep" group after 5 minutes instead of 15.
 
 ### Fixed
 

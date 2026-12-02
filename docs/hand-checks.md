@@ -144,9 +144,9 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. In a folder whose agents all sleep
   (e.g. SIEM-parser) the folder row shows it beside the moon; a marked sleeper inside a folded "N asleep" row puts it
   on that row, before the unread count. It appears and leaves with the fold, at once, as the folder's other counts do.
-- [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
+- [ ] (arcterm) **A sleeper joins "N asleep" only 5 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
-  "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when
+  "N asleep" row. Within a minute after it has slept 5 minutes it folds into the group, with the same motion as when
   an agent fell asleep before, and Alt+digit stops reaching it while the group is folded. Also rerun
   `task verify:ui -- asleep-group` off-hours: on 2026-12-01 it stopped at arrange (its awake fixture agent never got a
   row while wavesrv logged critical paging); the shot showed the two 30-minute sleepers gathered.
