@@ -24,6 +24,17 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A chat window over a board tucks into its strip on canvas work, and Split moves it beside the board,
+  each without a jump** (`chatbubble.ts` `tuckOnCanvas`, `agentsurface.tsx` `useCanvasWork`, `chatbubbleview.tsx`
+  `BubbleStrip`). The `boards-chat` scenario step 7e2 checks the end states (the box kept at 360×470 and invisible while
+  tucked, the strip at the + button's height, the 340 px column, the board narrowed beside it, the same xterm node
+  throughout); the motion was not traced. On a board with a bubble's window open: a plain click on the canvas leaves
+  it; a drag, a wheel or a tool key hides it at once and the strip rises a few px into place, showing the name and
+  state only; the strip or the bubble brings the window back with its usual entrance. The Split button in the bar
+  fades the column in while the board narrows in one step (no animated width), and the terminal under Chat refits
+  once; Float puts it back over the board. Also check: Excalidraw's zoom buttons when the board is narrow in split,
+  and a tool key typed into a shape's text.
+
 - [ ] (arcterm) **The memory lint card shows at the top of a session in Chat, Claude does not mention lint, a snooze
   holds across sessions, and the card's collapse and fold move without a jump** (`memlintcardview.tsx`,
   `claude/arc-mod/hooks/register.ts` `lintMemoryDir`). Unit tests and the `chat-memlint-card` scenario (a fixture

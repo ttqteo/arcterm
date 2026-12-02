@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A chat window open over a board now steps aside while you work on the board: drag, scroll or press a tool key on the
+  canvas and the window tucks into a slim strip beside the + button that shows the agent's name and state, never its
+  messages. Click the strip or the bubble to bring the window back. The new Split button in the window's bar puts the
+  chat in a column beside the board instead, so it covers nothing; the board keeps your choice. <!-- big --> <!-- shot: none -->
 - A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
 - When a builder check changed two or more decisions you had confirmed, its card in Chat has Keep all N changes beside
   Approve, as the Brainstorm tab's review does, so you no longer keep them one at a time.

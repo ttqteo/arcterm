@@ -5,19 +5,20 @@
 // attached to the board on the stage, in the board's bottom-right corner, each with the provider's mark, a state dot and a
 // badge (unread, or "?" while the agent asks), and last a + that starts a new agent on the board. The window bar: the 36 px
 // bar the agent's cell wears while its chat window is open over the board (agentsurface.tsx restyles the cell in place; this
-// bar stands where the grid's cell bar would).
+// bar stands where the grid's cell bar would). The strip: what stands in the window's place, at the + button's height,
+// while the window is tucked away for work on the board; it names the agent and its state, never the conversation.
 
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { Minus, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { Minus, PanelRight, PictureInPicture2, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
-import { bubbleBadge } from "./chatbubble";
+import { bubbleBadge, stripStatus } from "./chatbubble";
 import { bubbleOpenAtom, newBubbleAgent, setBubbleBarTools, toggleBubble } from "./chatbubblestore";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
@@ -37,10 +38,22 @@ function useShownState(agent: AgentVM): ShownState {
 }
 
 /** The bar over an open chat window: the agent's state dot, name, state and project, then the box where its Chat draws
- *  the Skim and Focus read toggles (bubbleBarToolsAtom; empty while it shows the terminal), Dock (the agent is no bubble
- *  of the board any more and shows alone) and Fold (back to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer
- *  sits right under it. */
-export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onDock: () => void; onFold: () => void }) {
+ *  the Skim and Focus read toggles (bubbleBarToolsAtom; empty while it shows the terminal), Split (the window as a column
+ *  beside the board, or back over it), Dock (the agent is no bubble of the board any more and shows alone) and Fold (back
+ *  to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer sits right under it. */
+export function BubbleWindowBar({
+    agent,
+    split,
+    onSplit,
+    onDock,
+    onFold,
+}: {
+    agent: AgentVM;
+    split: boolean;
+    onSplit: () => void;
+    onDock: () => void;
+    onFold: () => void;
+}) {
     const shown = useShownState(agent);
     const setTools = useCallback((el: HTMLDivElement | null) => setBubbleBarTools(agent.id, el), [agent.id]);
     return (
@@ -64,6 +77,16 @@ export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onD
             />
             <button
                 type="button"
+                data-bubble-split={split ? "column" : "window"}
+                aria-label={split ? "Float the chat over the board" : "Split: chat beside the board"}
+                title={split ? "Float the chat over the board" : "Split: chat beside the board"}
+                onClick={onSplit}
+                className={BAR_BUTTON}
+            >
+                {split ? <PictureInPicture2 size={14} aria-hidden /> : <PanelRight size={14} aria-hidden />}
+            </button>
+            <button
+                type="button"
                 aria-label="Dock: show the agent alone"
                 title="Dock: show the agent alone, no longer a bubble of the board"
                 onClick={onDock}
@@ -81,6 +104,52 @@ export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onD
                 <Minus size={14} aria-hidden />
             </button>
         </div>
+    );
+}
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** The strip in a tucked window's place: same right edge and width as the window, 48 px at the + button's height. It
+ *  names the agent and its state (stripStatus: never the conversation's words); a press brings the window back. */
+export function BubbleStrip({ agent, onOpen }: { agent: AgentVM; onOpen: () => void }) {
+    const shown = useShownState(agent);
+    const unread = useAtomValue(unreadAgentsAtom).get(agent.id) ?? 0;
+    const badge = bubbleBadge(agent.state, unread);
+    const line = stripStatus(shown, agent.activity, agent.idleSince, clock);
+    return (
+        <button
+            type="button"
+            data-bubble-strip={agent.id}
+            aria-label={`Open the chat with ${agent.name}, ${line}`}
+            title={`${agent.name} · ${line}: open the chat`}
+            onClick={onOpen}
+            className={cn(
+                "bubble-strip-in absolute bottom-[16px] right-[72px] z-[30] flex h-[48px] w-[360px] max-w-[calc(100%-88px)] cursor-pointer items-center gap-[10px] rounded-[14px] border border-edge-strong bg-surface-raised px-[14px] text-left hover:border-accent",
+                FOCUS_RING
+            )}
+        >
+            <StatusDot state={shown} pulse={shown !== "idle"} className="!h-[8px] !w-[8px] flex-none" />
+            <span className="min-w-0 max-w-[45%] flex-none truncate text-[12.5px] font-medium text-primary">
+                {agent.name}
+            </span>
+            <span
+                data-bubble-strip-state={shown}
+                className={cn(
+                    "min-w-0 flex-1 truncate text-[12px]",
+                    shown === "asking" ? "text-warning" : "text-muted"
+                )}
+            >
+                {line}
+            </span>
+            {badge?.kind === "unread" ? (
+                <span
+                    aria-hidden
+                    className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-unread px-[4px] text-[10px] font-semibold leading-none text-background"
+                >
+                    {badge.label}
+                </span>
+            ) : null}
+        </button>
     );
 }
 
@@ -176,20 +245,23 @@ function NewBubbleButton({ model, board }: { model: AgentsViewModel; board: Boar
     );
 }
 
-/** The bubbles of the board on the stage, a column in the grid's bottom-right corner, over the board (the grid parent is
+/** The bubbles of the board on the stage, a column in the board's bottom-right corner, over the board (the grid parent is
  *  `relative`), then the + that starts a new agent on it. A click on a bubble toggles its chat window. Drawn on every stage:
- *  a board with no bubble has the + alone. */
+ *  a board with no bubble has the + alone. `right` is its distance from the grid's right edge: more while a split column
+ *  stands beside the board, so the stack stays in the board's corner. */
 export function BubbleStack({
     model,
     board,
     ids,
+    right = 16,
 }: {
     model: AgentsViewModel;
     board: BoardSplit;
     ids: readonly string[];
+    right?: number;
 }) {
     return (
-        <div data-chat-bubbles className="absolute bottom-[16px] right-[16px] z-[31] flex flex-col gap-[12px]">
+        <div data-chat-bubbles style={{ right }} className="absolute bottom-[16px] z-[31] flex flex-col gap-[12px]">
             {ids.map((id) => (
                 <Bubble key={id} model={model} id={id} />
             ))}

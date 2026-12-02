@@ -138,7 +138,8 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
                     />
                 }
             />
-            <div className="relative min-h-0 min-w-0 flex-1">
+            {/* data-board-canvas-area: work in here tucks a floating chat window (agentsurface.tsx useCanvasWork) */}
+            <div data-board-canvas-area className="relative min-h-0 min-w-0 flex-1">
                 {onAgentSurface ? (
                     <BoardCanvas project={project} boardId={boardId} part={part} onPart={setPart} onParts={setParts} />
                 ) : null}

@@ -6,7 +6,8 @@
 // window open); 7b reads the bubble's badge (unread count, an asking agent's ?); 7c drags the other agent from the tree onto
 // it ("Add as bubble"); 7d checks nothing drags a board (no tree-row drag, no zone over the board for a board); 7e folds and
 // reopens a window; 7f clicks a file link in an open window (a dotted underline at rest, the rail docked beside the board);
-// 7g Docks (the agent shows alone, the board keeps its other bubble); 7h drags a board over an agent's cell (no zone); 7i
+// 7e2 tucks the window into its strip on a drag over the canvas (a click leaves it), brings it back from the strip, and shows it
+// as a split column beside the board, which a drag never tucks; 7g Docks (the agent shows alone, the board keeps its other bubble); 7h drags a board over an agent's cell (no zone); 7i
 // opens the board from its tree row (one remaining bubble) and focuses that bubble from the tree; 7j opens it with no
 // bubble (the + alone, no agent header); 7k presses + (a stubbed launch becomes a bubble with an open window); 7l opens the
 // snap layouts from the layout button of a plain two-agent split and picks 3 | 7. Each step reads the agent cell's xterm node
@@ -20,9 +21,11 @@
 //   bubble       [data-chat-bubble="<agent id>"] in [data-chat-bubbles] in the grid's corner, [aria-pressed] while its window is
 //                open, with [data-bubble-state] (the agent's shown state) and [data-bubble-badge="unread|asking"]; the + after
 //                the last is [data-bubble-new]
-//   agent cell   [data-agent-terminal="<agent id>"][data-cell-look="cell|bubble|window"]; a window's bar is
-//                [data-bubble-window-bar] with [aria-label="Dock: show the agent alone"] and [aria-label="Fold to bubble"], and
-//                [data-bubble-window-tools] holding Chat's [data-chat-skim-toggle] and Focus read
+//   agent cell   [data-agent-terminal="<agent id>"][data-cell-look="cell|bubble|window|tucked|column"]; a window's bar is
+//                [data-bubble-window-bar] with [data-bubble-split="window|column"] (Split / Float), [aria-label="Dock: show
+//                the agent alone"] and [aria-label="Fold to bubble"], and [data-bubble-window-tools] holding Chat's
+//                [data-chat-skim-toggle] and Focus read; a tucked window's strip is [data-bubble-strip="<agent id>"] with
+//                [data-bubble-strip-state], and the canvas the drag runs on is [data-board-canvas-area]
 //   Jarvis       [data-app-jarvis="rail"] in the agent rail's [data-rail-jarvis-slot] while a board shows ("app-bar" with no rail)
 //   file link    [data-path-link][data-path-link-look="rest|opened"] (inline code in Chat that opens a file)
 //
@@ -828,6 +831,8 @@ export default function (kit) {
                     const S = await mod("app/view/agents/gridsash.tsx");
                     const O = await mod("app/view/agents/chatbubblestore.ts");
                     globalStore.set(O.bubbleOpenAtom, new Set());
+                    globalStore.set(O.bubbleTuckedAtom, null);
+                    globalStore.set(O.bubbleSplitAtom, false);
                     globalStore.set(B.treeFoldedAtom, false);
                     globalStore.set(R.railVisibleAtom, ${rail});
                     globalStore.set(S.gridSizesAtom, globalStore.get(G.projectGridsAtom).project ?? "", { col: 0.5, row: 0.5 });
@@ -1153,6 +1158,145 @@ export default function (kit) {
                         shut.bubblePressed !== "true" &&
                         xtermEnd,
                     { folded, win, afterFold, again, shut, xterm: { win: xtermWin, fold: xtermFold, end: xtermEnd } }
+                );
+            });
+
+            await run("7e2. a drag on the canvas tucks the window into a strip at the + button's height (a click leaves it open), the strip brings it back, and Split shows it as a 340 px column beside the board that a drag never tucks", async (name) => {
+                await tidy(false);
+                await openStage();
+                const held = await rememberXterm();
+                // the canvas, the strip, the + and the cell's visibility, as drawn
+                const parts = () =>
+                    AC.agentPage(
+                        h,
+                        `${GEOM}
+                        const cell = document.querySelector(${JSON.stringify(CELL)});
+                        const strip = document.querySelector('[data-bubble-strip="' + ${JSON.stringify(A)} + '"]');
+                        return {
+                            canvas: rect(document.querySelector("[data-board-canvas-area]")),
+                            strip: drawn(strip) ? rect(strip) : null,
+                            stripText: (strip?.textContent ?? "").trim(),
+                            stripState: strip?.querySelector("[data-bubble-strip-state]")?.getAttribute("data-bubble-strip-state") ?? null,
+                            plus: rect(document.querySelector(${JSON.stringify(NEW_BUBBLE)})),
+                            stack: rect(document.querySelector("[data-chat-bubbles]")),
+                            hidden: cell ? getComputedStyle(cell).visibility === "hidden" : null,
+                            split: document.querySelector("[data-bubble-window-bar] [data-bubble-split]")?.getAttribute("data-bubble-split") ?? null,
+                        };`
+                    );
+                // a real press on the canvas's left part (the window stands in the right): `dx` px of travel, 0 for a click
+                const press = async (dx) => {
+                    const c = (await parts()).canvas;
+                    const x = Math.round(c.left + 60);
+                    const y = Math.round(c.top + c.height / 2);
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+                    for (let i = 1; i <= 4 && dx > 0; i++) {
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + Math.round((dx * i) / 4), y: y + i * 3, button: "left", buttons: 1 });
+                    }
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + (dx > 0 ? 12 : 0), button: "left", buttons: 0, clickCount: 1 });
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 38, y: 600 });
+                };
+                const open = await layout();
+                // a plain click on the canvas leaves the window open
+                await press(0);
+                await polishNap(300);
+                const clicked = await layout();
+                // a drag tucks it: the box stays where it was at its size, invisible, and the strip stands at the +'s height
+                await press(40);
+                const tucked = await until(async () => (await layout()).look === "tucked");
+                await polishNap(300);
+                const tuckL = await layout();
+                const tuckP = await parts();
+                const xtermTuck = await sameXterm();
+                await shot("bubble-strip");
+                // the strip brings the window back
+                const stripClicked = await click(`[data-bubble-strip="${A}"]`);
+                const back = await until(async () => (await layout()).look === "window");
+                await polishNap(300);
+                const backL = await layout();
+                const backP = await parts();
+                // Split: a column beside the board, the full height of the board's area, the board narrowed and the bubbles in its corner
+                const splitClicked = await click('[data-bubble-window-bar] [data-bubble-split="window"]');
+                const columned = await until(async () => (await layout()).look === "column");
+                await polishNap(300);
+                const colL = await layout();
+                const colP = await parts();
+                const xtermCol = await sameXterm();
+                await shot("bubble-column");
+                // a drag in split mode tucks nothing
+                await press(40);
+                await polishNap(300);
+                const colDrag = await layout();
+                // Fold: the board takes the whole area again; the bubble opens the column again (split is kept)
+                await click(FOLD);
+                const foldedCol = await until(async () => (await layout()).look === "bubble");
+                await polishNap(300);
+                const fullAgain = await layout();
+                await click(BUBBLE_OF(A));
+                const colAgain = await until(async () => (await layout()).look === "column");
+                // Float: back over the board
+                const floatClicked = await click('[data-bubble-window-bar] [data-bubble-split="column"]');
+                const floated = await until(async () => (await layout()).look === "window");
+                await polishNap(300);
+                const floatL = await layout();
+                const xtermEnd = await sameXterm();
+                await tidy(false);
+                const cellOk = (l) => l.cell != null && open.cell != null && boxIs(l.cell, open.cell, 1);
+                rec(
+                    name,
+                    held &&
+                        windowAt(open) &&
+                        clicked.look === "window" &&
+                        tucked &&
+                        // the box kept, invisible, so its terminal never refits
+                        cellOk(tuckL) &&
+                        tuckP.hidden === true &&
+                        tuckL.bubblePressed === "true" &&
+                        tuckP.strip != null &&
+                        near(tuckP.strip.height, 48, 1) &&
+                        near(tuckP.strip.width, 360, 2) &&
+                        near(tuckP.strip.right, open.cell.right, 1) &&
+                        near(tuckP.strip.bottom, tuckP.plus.bottom, 1) &&
+                        tuckP.stripState != null &&
+                        tuckP.stripText.length > 0 &&
+                        xtermTuck &&
+                        stripClicked &&
+                        back &&
+                        windowAt(backL) &&
+                        backP.strip == null &&
+                        backP.hidden === false &&
+                        splitClicked &&
+                        columned &&
+                        colL.cell != null &&
+                        near(colL.cell.width, 340, 2) &&
+                        near(colL.cell.right, colL.content.right, 1) &&
+                        near(colL.cell.top, colL.content.top, 1) &&
+                        near(colL.cell.bottom, colL.content.bottom, 1) &&
+                        colL.board != null &&
+                        near(colL.board.right, colL.cell.left - 6, 1) &&
+                        near(colL.board.left, colL.content.left, 1) &&
+                        colP.split === "column" &&
+                        near(colP.stack.right, colL.board.right - 16, 1) &&
+                        xtermCol &&
+                        colDrag.look === "column" &&
+                        foldedCol &&
+                        boxIs(fullAgain.board, fullAgain.content, 1) &&
+                        colAgain &&
+                        floatClicked &&
+                        floated &&
+                        windowAt(floatL) &&
+                        xtermEnd,
+                    {
+                        open: open.cell,
+                        clicked: clicked.look,
+                        tuck: { look: tuckL.look, cell: tuckL.cell, ...tuckP },
+                        back: { look: backL.look, strip: backP.strip, hidden: backP.hidden },
+                        column: { cell: colL.cell, board: colL.board, content: colL.content, stack: colP.stack, split: colP.split },
+                        colDrag: colDrag.look,
+                        fullAgain: { board: fullAgain.board, content: fullAgain.content },
+                        float: floatL.cell,
+                        xterm: { tuck: xtermTuck, col: xtermCol, end: xtermEnd },
+                    }
                 );
             });
 

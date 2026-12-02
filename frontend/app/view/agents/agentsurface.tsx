@@ -83,9 +83,18 @@ import { useCanvasPoller } from "./canvaspoller";
 import { canvasStateAtom } from "./canvasstore";
 import { cellInputOf } from "./cellinput";
 import { nextCellOrder } from "./cellorder";
-import { bubbleIds, cellLook, windowToOpen } from "./chatbubble";
-import { bubbleOpenAtom, foldBubble, toggleBubble } from "./chatbubblestore";
-import { BubbleStack, BubbleWindowBar } from "./chatbubbleview";
+import { bubbleIds, cellLook, draggedPast, isCanvasKey, windowToOpen } from "./chatbubble";
+import {
+    bubbleOpenAtom,
+    bubbleSplitAtom,
+    bubbleTuckedAtom,
+    foldBubble,
+    toggleBubble,
+    toggleBubbleSplit,
+    tuckBubble,
+    untuckBubble,
+} from "./chatbubblestore";
+import { BubbleStack, BubbleStrip, BubbleWindowBar } from "./chatbubbleview";
 import { insertIntoChatBox } from "./chatinsert";
 import { chatCapable, shownChatMode } from "./chatmode";
 import { chatModeAtom } from "./chatmodestore";
@@ -467,6 +476,17 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     }
     const cellTabById = new Map(cellTabs.map((a) => [a.id, a] as const));
     const bubbleOpen = useAtomValue(bubbleOpenAtom);
+    // the open window tucked into the strip while the person works on the board, and split mode (the window as a column
+    // beside the board), chatbubble.ts cellLook
+    const bubbleTucked = useAtomValue(bubbleTuckedAtom);
+    const bubbleSplit = useAtomValue(bubbleSplitAtom);
+    // the agent whose window is open as a split column, and the one whose window is tucked (its strip shows)
+    const columnId = bubbleSplit ? bubbles.find((id) => bubbleOpen.has(id)) : undefined;
+    const tuckedId =
+        !bubbleSplit && bubbleTucked != null && bubbles.includes(bubbleTucked) && bubbleOpen.has(bubbleTucked)
+            ? bubbleTucked
+            : undefined;
+    const tuckedAgent = tuckedId != null ? cellTabById.get(tuckedId) : undefined;
     // a window stays open only while its agent is a bubble on the stage: the board leaving it, the agent docked or ended or
     // another board in front folds it, so the next time the board shows it starts from the bubbles
     const bubbleKey = bubbles.join("\n");
@@ -482,10 +502,13 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     // its chat window opens, one at a time. Keyed on the board and on whether the focus is a bubble, not on the open set, so a
     // window the person folded stays folded while the focus stays; read the open set when it runs.
     const focusedBubble = agent != null && bubbles.includes(agent.id);
+    // A focus that moves onto the agent of a tucked window brings the window back.
     useEffect(() => {
         const id = windowToOpen(agent?.id, bubbles, globalStore.get(bubbleOpenAtom));
         if (id != null) {
             toggleBubble(id);
+        } else if (agent != null) {
+            untuckBubble(agent.id);
         }
     }, [stageKey, agent?.id, focusedBubble]);
     // Fold: the window goes, and the keyboard goes to its bubble (the button that held it is hidden now)
@@ -1070,11 +1093,20 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     // an agent attached to the board on the stage is a bubble (hidden, still mounted) or, while
                                     // its window is open, floats over the board at a fixed size: the same wrapper, key and
                                     // children, only its style, class and bar change, so the pane is never re-parented
-                                    const look = cellLook(a.id, bubbles, bubbleOpen);
+                                    // (chatbubble.ts cellLook). Tucked, the window keeps its place and size, only
+                                    // invisible, so its terminal never refits; as a split column it stands in the
+                                    // board's grid area at its right edge, the board narrowed beside it (one resize,
+                                    // never animated).
+                                    const look = cellLook(a.id, bubbles, bubbleOpen, {
+                                        tucked: bubbleTucked,
+                                        split: bubbleSplit,
+                                    });
+                                    const floats = look === "window" || look === "tucked";
+                                    const windowed = floats || look === "column";
                                     // it has Chat drawn in it (hidden as a bubble) though it is no cell of the grid
                                     const drawn = cell != null || look !== "cell";
                                     // the bar over Chat: a tiled cell's, or the window's
-                                    const barred = multi || look === "window";
+                                    const barred = multi || windowed;
                                     return (
                                         <div
                                             key={a.id}
@@ -1094,16 +1126,25 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                           // the panel's bar (terminaldockbar.tsx) is the slimmer one
                                                           "--cell-bar-h": "26px",
                                                       } as React.CSSProperties)
-                                                    : look === "window"
+                                                    : floats
                                                       ? // not placementStyle: an absolute grid child with a row and
                                                         // column is placed in that grid area, the agent's old track
                                                         ({
                                                             gridArea: "auto",
                                                             "--cell-bar-h": "36px",
                                                         } as React.CSSProperties)
-                                                      : cell != null
-                                                        ? placementStyle(cell.placement)
-                                                        : undefined
+                                                      : look === "column" && cells[0] != null
+                                                        ? // the board's own grid area, at its right edge: the two
+                                                          // overlap in one area, the board's margin leaving the room
+                                                          ({
+                                                              ...placementStyle(cells[0].placement),
+                                                              justifySelf: "end",
+                                                              width: `${SPLIT_COLUMN_PX}px`,
+                                                              "--cell-bar-h": "36px",
+                                                          } as React.CSSProperties)
+                                                        : cell != null
+                                                          ? placementStyle(cell.placement)
+                                                          : undefined
                                             }
                                             onMouseDownCapture={isDock ? undefined : (e) => focusCell(a.id, e)}
                                             onFocus={isDock ? undefined : (e) => focusCell(a.id, e, true)}
@@ -1117,10 +1158,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                             className={cn(
                                                 "isolate min-h-0 min-w-0",
                                                 // a window is `absolute` (last below); `relative` would fight it
-                                                look !== "window" && "relative",
-                                                // a cell of the grid, or a bubble's open window; a bubble itself, and every agent
-                                                // under the board, is hidden (still mounted)
-                                                (cell != null && !dockMax) || look === "window" || isDock
+                                                !floats && "relative",
+                                                // a cell of the grid, or a bubble's open window (tucked too: it keeps
+                                                // its box); a bubble itself, and every agent under the board, is hidden
+                                                // (still mounted)
+                                                (cell != null && !dockMax) || windowed || isDock
                                                     ? "flex flex-col"
                                                     : "hidden",
                                                 (cell != null || isDock) &&
@@ -1138,8 +1180,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                 // last, so it wins over the tiled cell's radius and border colours above
                                                 // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once). 360×470:
                                                 // the board keeps most of the stage beside it (it was 400×620)
-                                                look === "window" &&
-                                                    "bubble-window-in absolute bottom-[16px] right-[72px] z-[30] flex h-[470px] w-[360px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised"
+                                                floats &&
+                                                    "absolute bottom-[16px] right-[72px] z-[30] flex h-[470px] w-[360px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised",
+                                                look === "window" && "bubble-window-in",
+                                                // tucked: the strip stands in its place (BubbleStrip below); the box
+                                                // stays, so the canvas under it takes the presses
+                                                look === "tucked" && "pointer-events-none invisible",
+                                                look === "column" &&
+                                                    "bubble-column-in z-[30] overflow-hidden rounded-[8px] border border-edge-mid bg-surface-raised"
                                             )}
                                         >
                                             {stripped ? (
@@ -1155,11 +1203,13 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     onFold={foldDock}
                                                     onOpenSplit={() => openDockInSplit(a.id)}
                                                 />
-                                            ) : look === "window" ? (
+                                            ) : windowed ? (
                                                 <LiveAgent model={model} agent={a}>
                                                     {(live) => (
                                                         <BubbleWindowBar
                                                             agent={live}
+                                                            split={look === "column"}
+                                                            onSplit={toggleBubbleSplit}
                                                             onDock={() => dockToAlone(a.id)}
                                                             onFold={() => foldToBubble(a.id)}
                                                         />
@@ -1269,7 +1319,14 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     model={model}
                                     board={stageBoard}
                                     id={stageCellId}
-                                    style={placementStyle(cells[0].placement)}
+                                    style={
+                                        columnId != null
+                                            ? {
+                                                  ...placementStyle(cells[0].placement),
+                                                  marginRight: SPLIT_COLUMN_PX + SPLIT_GAP_PX,
+                                              }
+                                            : placementStyle(cells[0].placement)
+                                    }
                                     index={cellOf.get(stageCellId)?.index}
                                     onRemove={() => onRemoveBoard(stageBoard)}
                                     dropGrid={seeded ? onScreen : null}
@@ -1277,7 +1334,18 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                             ) : null}
                             {/* its bubbles, and the + that starts a new agent on it: on every stage, a board with no bubble too */}
                             {stageShown && stageBoard != null ? (
-                                <BubbleStack model={model} board={stageBoard} ids={bubbles} />
+                                <BubbleStack
+                                    model={model}
+                                    board={stageBoard}
+                                    ids={bubbles}
+                                    right={columnId != null ? 16 + SPLIT_COLUMN_PX + SPLIT_GAP_PX : 16}
+                                />
+                            ) : null}
+                            {/* a tucked window's strip, at the + button's height: a press brings the window back */}
+                            {stageShown && tuckedAgent != null ? (
+                                <LiveAgent model={model} agent={tuckedAgent}>
+                                    {(live) => <BubbleStrip agent={live} onOpen={() => toggleBubble(live.id)} />}
+                                </LiveAgent>
                             ) : null}
                             {sashes ? (
                                 <GridSashes
@@ -1376,6 +1444,8 @@ function BoardGridCell({
 }) {
     const list = useBoardList(board.project);
     const name = list?.find((b) => b.id === board.boardId)?.name ?? "Board";
+    const cellRef = useRef<HTMLDivElement>(null);
+    useCanvasWork(cellRef);
     // The board's chat follows its bubbles (boardbubblesstore.ts syncBoardReaders), which compares the reader with the tie in
     // the project's list, and only when that list is loaded. The roster effect cannot know when it loads, so this does: a
     // list that arrives (or changes its tie) after the bubbles were read is settled here, once the roster is complete.
@@ -1391,6 +1461,7 @@ function BoardGridCell({
             data-agent-cell={index}
             data-board-cell-of={boardKey(board)}
             data-board-stage={boardKey(board)}
+            ref={cellRef}
             style={style}
             className="relative isolate flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[8px] border border-edge-mid"
         >
@@ -1398,6 +1469,62 @@ function BoardGridCell({
             {dropGrid != null ? <GridDropOverlay model={model} id={id} grid={dropGrid} mentionTo={null} /> : null}
         </div>
     );
+}
+
+// A chat window open as a split column beside the board: its width, and the gap between it and the board.
+const SPLIT_COLUMN_PX = 340;
+const SPLIT_GAP_PX = 6;
+
+// Work on the board's canvas tucks a floating chat window into its strip (chatbubblestore.ts tuckBubble): a press that
+// drags past a click (draggedPast), a wheel (pan or zoom), or a key that works on the canvas (isCanvasKey). A plain click
+// leaves it open. Only inside the canvas (data-board-canvas-area): the board's header and strip are not the canvas.
+// Capture listeners, since Excalidraw stops some events it handles.
+function useCanvasWork(ref: React.RefObject<HTMLDivElement>) {
+    useEffect(() => {
+        const el = ref.current;
+        if (el == null) {
+            return;
+        }
+        const onCanvas = (e: Event) =>
+            e.target instanceof Element && e.target.closest("[data-board-canvas-area]") != null;
+        let from: { x: number; y: number } | null = null;
+        const down = (e: PointerEvent) => {
+            from = onCanvas(e) ? { x: e.clientX, y: e.clientY } : null;
+        };
+        const move = (e: PointerEvent) => {
+            if (from != null && e.buttons !== 0 && draggedPast(from, { x: e.clientX, y: e.clientY })) {
+                from = null;
+                tuckBubble();
+            }
+        };
+        const up = () => {
+            from = null;
+        };
+        const wheel = (e: WheelEvent) => {
+            if (onCanvas(e)) {
+                tuckBubble();
+            }
+        };
+        const key = (e: KeyboardEvent) => {
+            if (onCanvas(e) && isCanvasKey(e.key)) {
+                tuckBubble();
+            }
+        };
+        el.addEventListener("pointerdown", down, true);
+        el.addEventListener("pointermove", move, true);
+        el.addEventListener("pointerup", up, true);
+        el.addEventListener("pointercancel", up, true);
+        el.addEventListener("wheel", wheel, { capture: true, passive: true });
+        el.addEventListener("keydown", key, true);
+        return () => {
+            el.removeEventListener("pointerdown", down, true);
+            el.removeEventListener("pointermove", move, true);
+            el.removeEventListener("pointerup", up, true);
+            el.removeEventListener("pointercancel", up, true);
+            el.removeEventListener("wheel", wheel, { capture: true });
+            el.removeEventListener("keydown", key, true);
+        };
+    }, [ref]);
 }
 
 // The details rail's place while the agent shows its brainstorm: an empty column the brainstorm's rail is portaled into
