@@ -98,6 +98,9 @@ and a picture given to a line that is not big.
 - An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
   answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
 
+- Coming back to an agent that replied while you were in another view, Chat opens at the message you sent with the new
+  reply under it, and never higher up than your own last message.
+
 - Chat no longer jumps up to an earlier turn when you come back to an agent you were following at the end while
   arcterm's window was in the background. When Chat does open at the turns you missed, their "N new turns" line now
   shows below the pinned prompt instead of under it.
