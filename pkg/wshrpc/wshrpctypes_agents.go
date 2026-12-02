@@ -76,8 +76,10 @@ type AgentInfo struct {
 	State       string `json:"state"`
 	SleptAt     int64  `json:"sleptat,omitempty"`
 	FreedBytes  uint64 `json:"freedbytes,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`   // the session's own directory: a worktree's, when it works in one
-	Title       string `json:"title,omitempty"` // the harness's summary of the session's task, the cockpit's label
+	Cwd         string `json:"cwd,omitempty"`     // the session's own directory: a worktree's, when it works in one
+	Title       string `json:"title,omitempty"`   // the harness's summary of the session's task, the cockpit's label
+	Machine     string `json:"machine,omitempty"` // the machine the agent runs on, set only on another machine's rows
+	Origin      string `json:"origin,omitempty"`  // the project's normalized git origin, set by the peer that serves the row
 }
 
 type CommandAgentsListRtnData struct {

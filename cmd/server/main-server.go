@@ -38,6 +38,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/memhygiene"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
+	"github.com/wavetermdev/waveterm/pkg/peer"
 	"github.com/wavetermdev/waveterm/pkg/projectactivity"
 	"github.com/wavetermdev/waveterm/pkg/remote/fileshare/wshfs"
 	"github.com/wavetermdev/waveterm/pkg/remotemode"
@@ -117,6 +118,7 @@ var snapshotBootSkips = []string{
 	"wshserver.StartRunQueue",
 	"wshserver.StartDumeLoop",
 	"remotemode.Restore",
+	"peer.Restore",
 }
 
 // snapshotSkips is whether the boot call name stays off: only in a snapshot store, and only for a name in
@@ -688,6 +690,17 @@ func main() {
 				panichandler.PanicHandler("remotemode.Restore", recover())
 			}()
 			remotemode.Restore()
+		}()
+	}
+	peer.ListHook = wshserver.PeerAgents // wshserver imports peer, so peer reads the roster and delivers a peer's send through these; before Restore
+	peer.ReadHook = wshserver.PeerRead
+	peer.ReceiveHook = wshserver.PeerReceive
+	if !snapshotSkips("peer.Restore") { // the copied store may hold the peer port on, which would start a tailnet serve
+		go func() {
+			defer func() {
+				panichandler.PanicHandler("peer.Restore", recover())
+			}()
+			peer.Restore()
 		}()
 	}
 	// after the config watcher: each run resolves the vault path from config

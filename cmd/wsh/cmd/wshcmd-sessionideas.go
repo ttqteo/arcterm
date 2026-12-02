@@ -49,8 +49,16 @@ func ideasForProject(ideas []wshrpc.SessionIdea, dir string) []wshrpc.SessionIde
 	return out
 }
 
+// sameDir compares two folders after resolving symlinks: on macOS a temp or home path can come as /var/... from one
+// side and /private/var/... from git. A path that does not resolve (a folder since removed) is compared as given.
 func sameDir(a, b string) bool {
-	return strings.EqualFold(filepath.ToSlash(filepath.Clean(a)), filepath.ToSlash(filepath.Clean(b)))
+	norm := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		return filepath.ToSlash(filepath.Clean(p))
+	}
+	return strings.EqualFold(norm(a), norm(b))
 }
 
 var sessionIdeasListCmd = &cobra.Command{

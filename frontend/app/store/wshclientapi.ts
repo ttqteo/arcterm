@@ -1770,6 +1770,42 @@ export class RpcApiType {
         return client.wshRpcCall("pauserun", data, opts);
     }
 
+    // command "peeragentslist" [call]
+    PeerAgentsListCommand(client: WshClient, data: CommandPeerAgentsListData, opts?: RpcOpts): Promise<CommandPeerAgentsListRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentslist", data, opts);
+        return client.wshRpcCall("peeragentslist", data, opts);
+    }
+
+    // command "peeragentsread" [call]
+    PeerAgentsReadCommand(client: WshClient, data: CommandPeerAgentsReadData, opts?: RpcOpts): Promise<CommandAgentsReadRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentsread", data, opts);
+        return client.wshRpcCall("peeragentsread", data, opts);
+    }
+
+    // command "peeragentssend" [call]
+    PeerAgentsSendCommand(client: WshClient, data: CommandPeerAgentsSendData, opts?: RpcOpts): Promise<CommandAgentsSendRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeragentssend", data, opts);
+        return client.wshRpcCall("peeragentssend", data, opts);
+    }
+
+    // command "peeroff" [call]
+    PeerOffCommand(client: WshClient, opts?: RpcOpts): Promise<PeerStatusData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeroff", null, opts);
+        return client.wshRpcCall("peeroff", null, opts);
+    }
+
+    // command "peeron" [call]
+    PeerOnCommand(client: WshClient, opts?: RpcOpts): Promise<PeerStatusData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peeron", null, opts);
+        return client.wshRpcCall("peeron", null, opts);
+    }
+
+    // command "peerstatus" [call]
+    PeerStatusCommand(client: WshClient, opts?: RpcOpts): Promise<PeerStatusData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "peerstatus", null, opts);
+        return client.wshRpcCall("peerstatus", null, opts);
+    }
+
     // command "postchannelmessage" [call]
     PostChannelMessageCommand(client: WshClient, data: CommandPostChannelMessageData, opts?: RpcOpts): Promise<ChannelMessage> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "postchannelmessage", data, opts);

@@ -185,6 +185,8 @@ const port = Number(process.argv.find((a) => a.startsWith("--remote-debugging-po
 require("http").createServer((q, s) => s.end("{}")).listen(port, "127.0.0.1");
 `
     );
+    // findChrome takes only an executable file (isExecutableFile); the mode is ignored on Windows.
+    chmodSync(chrome, 0o755);
     return { wavesrv, vite, chrome };
 }
 

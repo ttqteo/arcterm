@@ -310,9 +310,21 @@ func ownerRun(runs []*waveobj.Run, tabId string) *waveobj.Run {
 
 // resolveAgentTab finds the row a caller named by its tab id or a unique prefix of one.
 func resolveAgentTab(rows []agentRow, tab string) (*agentRow, error) {
+	return resolveAgentTabOn(rows, "", tab)
+}
+
+// resolveAgentTabOn is resolveAgentTab for the rows of another machine: its errors name the agent as
+// "<machine>:<tab>", as the caller typed it. machine "" is this machine.
+func resolveAgentTabOn(rows []agentRow, machine, tab string) (*agentRow, error) {
 	tab = strings.TrimSpace(tab)
 	if tab == "" {
 		return nil, fmt.Errorf("a tab id is required; wsh agents list shows the live agents")
+	}
+	addr := func(id string) string {
+		if machine == "" {
+			return id
+		}
+		return machine + ":" + id
 	}
 	var matches []*agentRow
 	for i := range rows {
@@ -325,15 +337,15 @@ func resolveAgentTab(rows []agentRow, tab string) (*agentRow, error) {
 	}
 	switch len(matches) {
 	case 0:
-		return nil, fmt.Errorf("tab %q is not a live agent session; wsh agents list shows the live agents", tab)
+		return nil, fmt.Errorf("tab %q is not a live agent session; wsh agents list shows the live agents", addr(tab))
 	case 1:
 		return matches[0], nil
 	}
 	names := make([]string, len(matches))
 	for i, m := range matches {
-		names[i] = fmt.Sprintf("%s (%s)", m.TabId, m.Name)
+		names[i] = fmt.Sprintf("%s (%s)", addr(m.TabId), m.Name)
 	}
-	return nil, fmt.Errorf("tab %q matches several live agents: %s; use more of the id", tab, strings.Join(names, ", "))
+	return nil, fmt.Errorf("tab %q matches several live agents: %s; use more of the id", addr(tab), strings.Join(names, ", "))
 }
 
 // senderTab resolves who is sending from the block wsh runs in, so the caller cannot name itself. The block
@@ -381,16 +393,28 @@ func (ws *WshServer) AgentsSendCommand(ctx context.Context, data wshrpc.CommandA
 		return nil, fmt.Errorf("tab %s is your own session; an agent cannot message itself", target.TabId)
 	}
 	if agentmsg.SendBackLocked(senderBlock, target.blockId) {
-		return nil, fmt.Errorf("agent %q messaged you this turn and reads your reply with wsh agents read, so answer in this turn instead of sending one back", target.Name)
+		return nil, errors.New(sendLockedText(target.Name))
 	}
-	text := strings.TrimSpace(data.Text)
+	return sendEnvelope(ctx, rows, target, senderBlock, sender.OID, sender.Name, data.Text)
+}
+
+// sendLockedText is the refusal for a send to an agent that messaged the sender this turn.
+func sendLockedText(targetName string) string {
+	return fmt.Sprintf("agent %q messaged you this turn and reads your reply with wsh agents read, so answer in this turn instead of sending one back", targetName)
+}
+
+// sendEnvelope is the half of a send both paths share, after the target and the lock are checked: it wraps text in
+// the envelope from the sender (envelopeId is the tab id the envelope names, lockKey what the send-back lock knows the
+// sender by: the sender's block here, "<machine>:<tab>" for an agent on another machine) and delivers it.
+func sendEnvelope(ctx context.Context, rows []agentRow, target *agentRow, lockKey, envelopeId, senderName, text string) (*wshrpc.CommandAgentsSendRtnData, error) {
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, fmt.Errorf("the message is empty")
 	}
 	// the envelope's header is one line, and a tab name is whatever the user typed
-	senderName := strings.Join(strings.Fields(sender.Name), " ")
-	envelope := agentmsg.Envelope(senderName, sender.OID, text)
-	noteSent := func() { agentmsg.NoteSent(senderBlock, target.blockId) }
+	senderName = strings.Join(strings.Fields(senderName), " ")
+	envelope := agentmsg.Envelope(senderName, envelopeId, text)
+	noteSent := func() { agentmsg.NoteSent(lockKey, target.blockId) }
 	if err := deliverToAgent(ctx, rows, target, envelope, noteSent); err != nil {
 		return nil, err
 	}
@@ -515,11 +539,17 @@ func agentGoneText(blockId string) string {
 }
 
 func (ws *WshServer) AgentsReadCommand(ctx context.Context, data wshrpc.CommandAgentsReadData) (*wshrpc.CommandAgentsReadRtnData, error) {
+	return PeerRead(ctx, data.Tab)
+}
+
+// PeerRead is what AgentsReadCommand returns, for the peer listener to serve: one live agent by tab id or unique
+// prefix, with its state and last answer.
+func PeerRead(ctx context.Context, tab string) (*wshrpc.CommandAgentsReadRtnData, error) {
 	facts, err := loadAgentRosterFacts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	target, err := resolveAgentTab(buildAgentRoster(facts), data.Tab)
+	target, err := resolveAgentTab(buildAgentRoster(facts), tab)
 	if err != nil {
 		return nil, err
 	}

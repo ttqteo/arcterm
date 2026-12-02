@@ -1,0 +1,68 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+// Package peer lets this machine's agents list, read and send to the agents on the person's other machines on the same
+// tailnet. This file holds the names the parts share: the wire types, the hooks wavesrv fills, and the entry points.
+// pkg/peer must not import pkg/wshrpc/wshserver (wshserver imports it): it reaches the roster through the hooks.
+package peer
+
+import (
+	"context"
+	"errors"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
+
+// TailnetPort is the HTTPS port `tailscale serve` puts the peer listener on; remote mode's serve owns 443.
+const TailnetPort = 47822
+
+const (
+	PathAgents = "/peer/v1/agents" // GET: ListResponse
+	PathRead   = "/peer/v1/read"   // POST ReadRequest: wshrpc.CommandAgentsReadRtnData
+	PathSend   = "/peer/v1/send"   // POST SendRequest: wshrpc.CommandAgentsSendRtnData
+)
+
+// Sender is the agent a send came from: its machine's name, its tab, and its display name.
+type Sender struct {
+	Machine string `json:"machine"`
+	Tab     string `json:"tab"`
+	Name    string `json:"name"`
+}
+
+type SendRequest struct {
+	Tab  string `json:"tab"`
+	Text string `json:"text"`
+	From Sender `json:"from"`
+}
+
+type ReadRequest struct {
+	Tab string `json:"tab"`
+}
+
+// ListResponse is this machine's live agents, each row carrying its project's Origin.
+type ListResponse struct {
+	Machine string             `json:"machine"`
+	Agents  []wshrpc.AgentInfo `json:"agents"`
+}
+
+// The hooks wavesrv sets at start; the peer listener serves from them.
+var (
+	// ListHook returns this machine's live agent roster.
+	ListHook func(ctx context.Context) ([]wshrpc.AgentInfo, error)
+	// ReadHook reads one live agent by tab id or unique prefix.
+	ReadHook func(ctx context.Context, tab string) (*wshrpc.CommandAgentsReadRtnData, error)
+	// ReceiveHook hands a prompt that arrived from another machine to the target agent.
+	ReceiveHook func(ctx context.Context, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error)
+)
+
+// ErrOff is what an outgoing call returns while this machine's peer port is off.
+var ErrOff = errors.New("the peer port is off on this machine: turn it on with wsh peer on")
+
+// Callers outside pkg/peer go through these, so a test replaces them.
+var (
+	ListFn        = List
+	ReadFn        = Read
+	SendFn        = Send
+	SelfMachineFn = SelfMachine
+	ListAllFn     = ListAll
+)

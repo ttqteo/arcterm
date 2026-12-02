@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
+	"github.com/wavetermdev/waveterm/pkg/peerid"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc/wshclient"
 )
@@ -31,6 +33,13 @@ const (
 	// after the folder name of a session in no project wsh knows
 	agentsNoProjectMark = "(no project)"
 	agentsTitleMax      = 60
+	// a send to an agent on another machine must outlast the server's worst case: two tailscale status reads (10 s
+	// each), the 4 s list and peer.Send's own 75 s wait for the wake, so 20 + 4 + 75 = 99 s, rounded up
+	agentsPeerSendTimeoutMs = 110_000
+	// a wait on another machine ends as lost once its polls have failed this long in a row
+	agentsPeerLostAfter = 30 * time.Second
+	// the text of the error a peer call returns while this machine's peer port is off (peer.ErrOff)
+	agentsPeerOffText = "the peer port is off on this machine"
 )
 
 var agentsCmd = &cobra.Command{
@@ -53,7 +62,8 @@ var agentsSendCmd = &cobra.Command{
 	Short: "hand a prompt to a live agent's session; it joins the turn the agent is running, if any",
 	Long: `Hand a prompt to a live agent's session, so follow-up work goes to the session that already holds
 the context instead of a new run. <tab> is a tab id or a unique prefix of one, as 'wsh agents list'
-prints it. The text is the argument or the contents of --file, never both.
+prints it; an agent on your other machine is <machine>:<tab> (open it with 'wsh peer on'). The text is the
+argument or the contents of --file, never both.
 
 The message arrives marked as sent by this agent, not typed by the user. The target cannot send one
 back in the same turn: read its reply with 'wsh agents read <tab>', or pass --wait to have this
@@ -153,13 +163,138 @@ func agentsListRun(cmd *cobra.Command, args []string) error {
 		projectPath = ""
 	}
 	rows, hidden := agentsInProject(rtn.Agents, projectPath, projects)
+	peerRows, peerHidden, peerLines := agentsListPeers(all, projectPath)
+	rows = append(rows, peerRows...)
+	hidden += peerHidden
 	if isJSON(cmd) {
+		// the rows are the JSON; what could not be listed goes to stderr
+		for _, line := range peerLines {
+			fmt.Fprintln(os.Stderr, line)
+		}
 		return jsonOut(rows)
 	}
 	for _, line := range agentsListLines(rows, projectPath != "", getTabIdFromEnv(), hidden, projects) {
 		fmt.Println(line)
 	}
+	for _, line := range peerLines {
+		fmt.Println(line)
+	}
 	return nil
+}
+
+// agentsListPeers asks this machine's wavesrv for the other machines' agents and keeps the rows agentsPeerRows keeps
+// for the caller's project. A peer port that is off adds nothing; any other failure is one line to print.
+func agentsListPeers(all bool, projectPath string) (rows []wshrpc.AgentInfo, hidden int, lines []string) {
+	rtn, err := wshclient.PeerAgentsListCommand(RpcClient, wshrpc.CommandPeerAgentsListData{}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	if err != nil {
+		if agentsPeerIsOff(err) {
+			return nil, 0, nil
+		}
+		return nil, 0, []string{"could not list the agents on other machines: " + err.Error()}
+	}
+	origin := ""
+	if projectPath != "" {
+		origin = peerid.ReadOrigin(projectPath)
+	}
+	return agentsPeerRows(rtn.Peers, all, origin)
+}
+
+// agentsPeerIsOff says err is the peer port being off on this machine, which is no failure of a list
+func agentsPeerIsOff(err error) bool {
+	return err != nil && strings.Contains(err.Error(), agentsPeerOffText)
+}
+
+// agentsPeerRows flattens the peers' answers: a row stays when all is set, or when its origin is the caller project's
+// (origin) and that is not ""; the others are counted as hidden. A peer that could not be reached is one line in errs.
+// Every row carries its machine.
+func agentsPeerRows(peers []wshrpc.PeerAgents, all bool, origin string) (rows []wshrpc.AgentInfo, hidden int, errs []string) {
+	for _, p := range peers {
+		if p.Err != "" {
+			errs = append(errs, p.Err)
+		}
+		for _, row := range p.Agents {
+			if row.Machine == "" {
+				row.Machine = p.Machine
+			}
+			if all || (origin != "" && row.Origin == origin) {
+				rows = append(rows, row)
+			} else {
+				hidden++
+			}
+		}
+	}
+	return rows, hidden, errs
+}
+
+// agentsPeerTarget reads a send, read or wait target: machine is "" for a tab on this machine
+func agentsPeerTarget(arg string) (machine, tab string, err error) {
+	addr, err := peerid.ParseAddr(arg)
+	if err != nil {
+		return "", "", err
+	}
+	return addr.Machine, addr.Tab, nil
+}
+
+// agentsPeerId is how a row on another machine is named: <machine>:<short tab>
+func agentsPeerId(machine, tab string) string {
+	if machine == "" {
+		return agentsShort(tab)
+	}
+	return machine + ":" + agentsShort(tab)
+}
+
+// agentsRowId is the id column of a row: the short tab, with its machine in front on another machine's row
+func agentsRowId(r wshrpc.AgentInfo) string {
+	return agentsPeerId(r.Machine, r.TabId)
+}
+
+// agentsPeerRoster is one named machine's rows from a peer list, for a wait: its error line, or no answer from it at
+// all, is a failed poll
+func agentsPeerRoster(machine string, rtn *wshrpc.CommandPeerAgentsListRtnData) ([]wshrpc.AgentInfo, error) {
+	rows := []wshrpc.AgentInfo{}
+	for _, p := range rtn.Peers {
+		if p.Err != "" {
+			return nil, errors.New(p.Err)
+		}
+		for _, row := range p.Agents {
+			if row.Machine == "" {
+				row.Machine = p.Machine
+			}
+			rows = append(rows, row)
+		}
+	}
+	if len(rtn.Peers) == 0 {
+		return nil, fmt.Errorf("%s did not answer: it is not a machine whose agents arcterm can list", machine)
+	}
+	return rows, nil
+}
+
+// agentsRetryPeer wraps a poll of another machine so a failure is retried every poll until the calls have failed for
+// agentsPeerLostAfter in a row, then it fails with the text of a wait that lost the machine. The off error is returned
+// as it came: that is nothing to wait out. sleep and now are parameters so a test scripts them.
+func agentsRetryPeer[T any](call func() (T, error), sleep func(time.Duration), now func() time.Time, poll time.Duration,
+	machine, id string) func() (T, error) {
+	return func() (T, error) {
+		var failedSince time.Time
+		for {
+			v, err := call()
+			if err == nil {
+				return v, nil
+			}
+			if agentsPeerIsOff(err) {
+				return v, err
+			}
+			if failedSince.IsZero() {
+				failedSince = now()
+			}
+			if now().Sub(failedSince) >= agentsPeerLostAfter {
+				var zero T
+				return zero, fmt.Errorf("lost %s while waiting: %v; the turn on %s may still be running: run 'wsh agents read %s' once it is back",
+					machine, err, machine, id)
+			}
+			sleep(poll)
+		}
+	}
 }
 
 // agentsCallerProject is the path of the project holding the current directory ("" when none does) and the path of
@@ -189,9 +324,10 @@ func agentsCallerProject() (string, []string, error) {
 }
 
 // agentsOutside says a row's session works in no project wsh knows (projects): no project's list would show it. nil
-// projects (--all, when they could not be read) are unknown, and say no.
+// projects (--all, when they could not be read) are unknown, and say no. A row on another machine works in a folder
+// this machine's projects say nothing about, so it is never outside.
 func agentsOutside(row wshrpc.AgentInfo, projects []string) bool {
-	return projects != nil && !slices.ContainsFunc(projects, func(p string) bool { return runsPathWithin(row.ProjectPath, p) })
+	return row.Machine == "" && projects != nil && !slices.ContainsFunc(projects, func(p string) bool { return runsPathWithin(row.ProjectPath, p) })
 }
 
 // agentsInProject keeps the rows inside projectPath, and those of sessions in no project (agentsOutside), which no
@@ -236,14 +372,14 @@ func agentsListLines(rows []wshrpc.AgentInfo, filtered bool, selfTab string, hid
 			run = agentsShort(r.RunId)
 		}
 		about := agentsTitle(r.Title)
-		if r.TabId == selfTab {
+		if r.Machine == "" && r.TabId == selfTab {
 			about = strings.TrimSpace(agentsSelfMark + " " + about)
 		}
 		project := r.Project
 		if agentsOutside(r, projects) {
 			project = strings.TrimSpace(project + " " + agentsNoProjectMark)
 		}
-		fmt.Fprintln(w, strings.Join([]string{agentsShort(r.TabId), r.Name, project, run, r.Harness, r.State, agentsWhere(r), about}, "\t"))
+		fmt.Fprintln(w, strings.Join([]string{agentsRowId(r), r.Name, project, run, r.Harness, r.State, agentsWhere(r), about}, "\t"))
 	}
 	w.Flush()
 	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
@@ -284,16 +420,26 @@ func agentsSendRun(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	machine, tab, err := agentsPeerTarget(args[0])
+	if err != nil {
+		return err
+	}
 	from, err := resolveBlockArg()
 	if err != nil {
 		return err
 	}
-	sent, err := wshclient.AgentsSendCommand(RpcClient, wshrpc.CommandAgentsSendData{Tab: args[0], Text: text, FromORef: from.String()},
-		&wshrpc.RpcOpts{Timeout: agentsSendTimeoutMs})
+	var sent *wshrpc.CommandAgentsSendRtnData
+	if machine == "" {
+		sent, err = wshclient.AgentsSendCommand(RpcClient, wshrpc.CommandAgentsSendData{Tab: args[0], Text: text, FromORef: from.String()},
+			&wshrpc.RpcOpts{Timeout: agentsSendTimeoutMs})
+	} else {
+		sent, err = wshclient.PeerAgentsSendCommand(RpcClient, wshrpc.CommandPeerAgentsSendData{Machine: machine, Tab: tab, Text: text, FromORef: from.String()},
+			&wshrpc.RpcOpts{Timeout: agentsPeerSendTimeoutMs})
+	}
 	if err != nil {
 		return err
 	}
-	for _, line := range agentsSendLines(sent) {
+	for _, line := range agentsSendLinesFor(machine, sent) {
 		fmt.Println(line)
 	}
 	if wait, _ := cmd.Flags().GetBool("wait"); !wait {
@@ -303,11 +449,16 @@ func agentsSendRun(cmd *cobra.Command, args []string) error {
 	read := func() (*wshrpc.CommandAgentsReadRtnData, error) {
 		return wshclient.AgentsReadCommand(RpcClient, wshrpc.CommandAgentsReadData{Tab: sent.TabId}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 	}
-	answer, err := agentsWait(read, time.Sleep, time.Now, sent, timeout)
+	if machine != "" {
+		read = agentsRetryPeer(func() (*wshrpc.CommandAgentsReadRtnData, error) {
+			return wshclient.PeerAgentsReadCommand(RpcClient, wshrpc.CommandPeerAgentsReadData{Machine: machine, Tab: sent.TabId}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+		}, time.Sleep, time.Now, agentsWaitPoll, machine, agentsPeerId(machine, sent.TabId))
+	}
+	answer, err := agentsWaitMachine(machine, read, time.Sleep, time.Now, sent, timeout)
 	if err != nil {
 		return err
 	}
-	for _, line := range agentsWaitLines(answer) {
+	for _, line := range agentsWaitLinesFor(machine, answer) {
 		fmt.Println(line)
 	}
 	return nil
@@ -335,11 +486,16 @@ func agentsSendText(textArgs []string, file string) (string, error) {
 }
 
 func agentsSendLines(sent *wshrpc.CommandAgentsSendRtnData) []string {
+	return agentsSendLinesFor("", sent)
+}
+
+// agentsSendLinesFor is agentsSendLines for a target on machine ("" is this one), named <machine>:<short tab>
+func agentsSendLinesFor(machine string, sent *wshrpc.CommandAgentsSendRtnData) []string {
 	how := "it started a turn"
 	if sent.MidTurn {
 		how = "it joined the turn the agent is running"
 	}
-	id := agentsShort(sent.TabId)
+	id := agentsPeerId(machine, sent.TabId)
 	return []string{
 		fmt.Sprintf("sent to %s: %s", id, how),
 		"read the answer with: wsh agents read " + id,
@@ -353,6 +509,13 @@ func agentsSendLines(sent *wshrpc.CommandAgentsSendRtnData) []string {
 // so a test scripts them.
 func agentsWait(read func() (*wshrpc.CommandAgentsReadRtnData, error), sleep func(time.Duration), now func() time.Time,
 	sent *wshrpc.CommandAgentsSendRtnData, timeout time.Duration) (*wshrpc.CommandAgentsReadRtnData, error) {
+	return agentsWaitMachine("", read, sleep, now, sent, timeout)
+}
+
+// agentsWaitMachine is agentsWait on a target on machine ("" is this one); its messages name the target <machine>:<tab>
+func agentsWaitMachine(machine string, read func() (*wshrpc.CommandAgentsReadRtnData, error), sleep func(time.Duration), now func() time.Time,
+	sent *wshrpc.CommandAgentsSendRtnData, timeout time.Duration) (*wshrpc.CommandAgentsReadRtnData, error) {
+	id := agentsPeerId(machine, sent.TabId)
 	start := now()
 	deadline := start.Add(timeout)
 	// a send into a running turn has no start to see, and the target may read idle between its turns
@@ -370,12 +533,10 @@ func agentsWait(read func() (*wshrpc.CommandAgentsReadRtnData, error), sleep fun
 		}
 		started = started || r.State != wshrpc.AgentsState_Idle
 		if !started && now().Sub(start) >= orchestrate.WakeConfirmTimeout {
-			id := agentsShort(sent.TabId)
 			return nil, fmt.Errorf("%s did not start a turn within %s, so the message may not have reached it; look at its terminal, or run 'wsh agents read %s' later",
 				id, orchestrate.WakeConfirmTimeout, id)
 		}
 		if !now().Before(deadline) {
-			id := agentsShort(sent.TabId)
 			if r.State == wshrpc.AgentsState_Working {
 				return nil, fmt.Errorf("%s is still working after %s; run 'wsh agents read %s' later", id, timeout, id)
 			}
@@ -387,15 +548,24 @@ func agentsWait(read func() (*wshrpc.CommandAgentsReadRtnData, error), sleep fun
 }
 
 func agentsWaitLines(r *wshrpc.CommandAgentsReadRtnData) []string {
+	return agentsWaitLinesFor("", r)
+}
+
+// agentsWaitLinesFor is agentsWaitLines for a target on machine ("" is this one)
+func agentsWaitLinesFor(machine string, r *wshrpc.CommandAgentsReadRtnData) []string {
 	if r.State == wshrpc.AgentsState_Asking {
-		id := agentsShort(r.TabId)
+		id := agentsPeerId(machine, r.TabId)
 		return []string{fmt.Sprintf("%s is waiting on the user: it has a question or a permission prompt open. Once it is answered, run 'wsh agents read %s'", id, id)}
 	}
-	return agentsReadLines(r)
+	return agentsReadLinesFor(machine, r)
 }
 
 func agentsWaitRun(cmd *cobra.Command, args []string) error {
 	timeout, _ := cmd.Flags().GetDuration("timeout")
+	machine, tab, err := agentsPeerTarget(args[0])
+	if err != nil {
+		return err
+	}
 	list := func() ([]wshrpc.AgentInfo, error) {
 		rtn, err := wshclient.AgentsListCommand(RpcClient, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 		if err != nil {
@@ -403,7 +573,16 @@ func agentsWaitRun(cmd *cobra.Command, args []string) error {
 		}
 		return rtn.Agents, nil
 	}
-	line, err := agentsWaitFor(list, time.Sleep, time.Now, args[0], timeout)
+	if machine != "" {
+		list = agentsRetryPeer(func() ([]wshrpc.AgentInfo, error) {
+			rtn, err := wshclient.PeerAgentsListCommand(RpcClient, wshrpc.CommandPeerAgentsListData{Machine: machine}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+			if err != nil {
+				return nil, err
+			}
+			return agentsPeerRoster(machine, rtn)
+		}, time.Sleep, time.Now, agentsWaitAgentPoll, machine, agentsPeerId(machine, tab))
+	}
+	line, err := agentsWaitFor(list, time.Sleep, time.Now, tab, timeout)
 	if err != nil {
 		return err
 	}
@@ -424,7 +603,7 @@ func agentsWaitFor(list func() ([]wshrpc.AgentInfo, error), sleep func(time.Dura
 	if err != nil {
 		return "", err
 	}
-	who := fmt.Sprintf("%s (%s)", agentsShort(target.TabId), target.Name)
+	who := fmt.Sprintf("%s (%s)", agentsRowId(*target), target.Name)
 	deadline := now().Add(timeout)
 	for {
 		var row *wshrpc.AgentInfo
@@ -479,22 +658,36 @@ func agentsResolveTab(rows []wshrpc.AgentInfo, tab string) (*wshrpc.AgentInfo, e
 }
 
 func agentsReadRun(cmd *cobra.Command, args []string) error {
-	rtn, err := wshclient.AgentsReadCommand(RpcClient, wshrpc.CommandAgentsReadData{Tab: args[0]}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	machine, tab, err := agentsPeerTarget(args[0])
+	if err != nil {
+		return err
+	}
+	var rtn *wshrpc.CommandAgentsReadRtnData
+	if machine == "" {
+		rtn, err = wshclient.AgentsReadCommand(RpcClient, wshrpc.CommandAgentsReadData{Tab: args[0]}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	} else {
+		rtn, err = wshclient.PeerAgentsReadCommand(RpcClient, wshrpc.CommandPeerAgentsReadData{Machine: machine, Tab: tab}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	}
 	if err != nil {
 		return err
 	}
 	if isJSON(cmd) {
 		return jsonOut(rtn)
 	}
-	for _, line := range agentsReadLines(rtn) {
+	for _, line := range agentsReadLinesFor(machine, rtn) {
 		fmt.Println(line)
 	}
 	return nil
 }
 
 func agentsReadLines(r *wshrpc.CommandAgentsReadRtnData) []string {
+	return agentsReadLinesFor("", r)
+}
+
+// agentsReadLinesFor is agentsReadLines for an agent on machine ("" is this one)
+func agentsReadLinesFor(machine string, r *wshrpc.CommandAgentsReadRtnData) []string {
 	if r.Answer == "" {
-		return []string{fmt.Sprintf("%s has not answered yet (state: %s)", agentsShort(r.TabId), r.State)}
+		return []string{fmt.Sprintf("%s has not answered yet (state: %s)", agentsPeerId(machine, r.TabId), r.State)}
 	}
 	return []string{r.Answer}
 }
