@@ -84,6 +84,8 @@ and a picture given to a line that is not big.
 - arcterm reads less at launch and while agents work: the Agent tree reads each agent's conversation for its
   subagents, background tasks and compactions only, not the whole text (the 40 latest conversations on one machine
   came to 6.5 MB instead of 50 MB).
+- arcterm sends less while Storage scans: each update from a scan or a build-folder sizing carries only the lists
+  that changed, not the whole list of old sessions again (one scan's six updates came to 0.9 MB instead of 4.7 MB).
 - While a board is open, Jarvis moves from the bottom-right corner, where it covered the board and its bubbles' +, to
   a button on the top bar beside Sidecar. Click it for the same panel. It turns amber while an agent asks you
   something, and Jarvis goes back to the corner when you leave the board.

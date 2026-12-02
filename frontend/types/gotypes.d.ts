@@ -6304,6 +6304,8 @@ declare global {
         cleanablebytes: number;
         items: StorageItem[];
         error?: string;
+        itemsrev?: string;
+        itemskept?: boolean;
     };
 
     // storage.StorageCleanResult

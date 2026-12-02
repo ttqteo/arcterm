@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Storage report the page and the nudge share: one atom, loaded on mount and replaced by every storage:scan
+// The Storage report the page and the nudge share: one atom, loaded on mount and updated by every storage:scan
 // event, the reasons the last clean skipped items, by item id, and the items a clean is removing now. Also the two
 // commands that size build output, which the server runs and reports back as the report's `sizing`.
 
@@ -13,7 +13,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { useEffect } from "react";
-import { skippedOf, withoutCleaned } from "./storagemodel";
+import { mergeScanReport, skippedOf, withoutCleaned } from "./storagemodel";
 
 export const storageReportAtom = atom<StorageReport | null>(null) as PrimitiveAtom<StorageReport | null>;
 // a skip reason lasts until the next clean or Rescan, so the map neither grows nor goes stale
@@ -39,6 +39,21 @@ export async function loadStorage(scanIfEmpty: boolean): Promise<void> {
     }
 }
 
+// the whole report read because an event kept items this page does not hold; every mounted hook gets the same event,
+// so they share one read
+let staleRead: Promise<void> | null = null;
+
+/** A storage:scan event's report, merged over the held one (the event leaves out unchanged items). */
+function applyScanEvent(next: StorageReport): void {
+    const { report, stale } = mergeScanReport(globalStore.get(storageReportAtom), next);
+    globalStore.set(storageReportAtom, report);
+    if (stale && staleRead == null) {
+        staleRead = loadStorage(false).finally(() => {
+            staleRead = null;
+        });
+    }
+}
+
 /** Keeps storageReportAtom current while mounted: a load now, then each storage:scan event's report. */
 export function useStorageReport(scanIfEmpty = false): StorageReport | null {
     useEffect(() => {
@@ -47,7 +62,7 @@ export function useStorageReport(scanIfEmpty = false): StorageReport | null {
             eventType: "storage:scan",
             handler: (event) => {
                 if (event?.data != null) {
-                    globalStore.set(storageReportAtom, event.data as StorageReport);
+                    applyScanEvent(event.data as StorageReport);
                 }
             },
         });

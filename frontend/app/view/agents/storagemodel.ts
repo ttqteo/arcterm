@@ -256,9 +256,36 @@ export function withoutCleaned(report: StorageReport, cleaned: string[]): Storag
                 bytes: Math.max(0, c.bytes - sum(taken.map((i) => i.bytes))),
                 cleanablebytes: Math.max(0, c.cleanablebytes - sum(cleanable.map((i) => i.bytes))),
                 items: c.items.filter((i) => !gone.has(i.id)),
+                itemsrev: undefined, // these items are no rev the server sent: an event that keeps them reads the report
             };
         }),
     };
+}
+
+/** A storage:scan event's report over the one held. The event leaves out the items of a category it sent unchanged
+ *  before (`itemskept`, wshserver_storage.go scanItemsSent): those are the held ones when the held rev is the same.
+ *  `stale` when it is not (a page that missed an event, never loaded, or cleaned since): the held items stand in until
+ *  the caller has read the whole report. */
+export function mergeScanReport(
+    held: StorageReport | null,
+    next: StorageReport
+): { report: StorageReport; stale: boolean } {
+    const heldBy = new Map((held?.categories ?? []).map((c) => [c.category, c]));
+    let stale = false;
+    const categories = (next.categories ?? []).map((c) => {
+        if (!c.itemskept) {
+            return c;
+        }
+        const { itemskept: _, ...rest } = c;
+        const h = heldBy.get(c.category);
+        if (h != null && h.itemsrev === c.itemsrev) {
+            return { ...rest, items: h.items };
+        }
+        stale = true;
+        // not the event's rev: a later event that keeps these items again must not take them for its own
+        return { ...rest, items: h?.items ?? [], itemsrev: h?.itemsrev };
+    });
+    return { report: { ...next, categories }, stale };
 }
 
 export function shouldNudge(cleanableBytes: number, nudgeGb: number, lastDay: string | null, today: string): boolean {
