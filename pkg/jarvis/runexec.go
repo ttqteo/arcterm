@@ -37,6 +37,12 @@ type RunWorkerSpec struct {
 	BaseArgs []string
 }
 
+// claudeWorkerSettings goes on every claude worker's command line, over the person's own settings: a worker has no
+// one at its terminal, so when a model's safeguards flag a message (Opus 5.5's often flag security-adjacent work) it
+// goes on on the fallback model. With switchModelsOnFlag false in ~/.claude/settings.json ("Ask each time"), claude
+// would ask in a dialog nobody answers, and the worker would stall there (a builder check waited 9 minutes on one).
+const claudeWorkerSettings = `{"switchModelsOnFlag":true}`
+
 // RunWorkerSpecFor resolves the unattended worker launch form from one validated capability. The
 // capability authority owns runtime/model compatibility and model selection; this adapter only supplies
 // each runtime's unattended base arguments. A non-empty sessionId names the worker's session: claude and pi
@@ -63,7 +69,7 @@ func RunWorkerSpecWithOptions(cap runroute.Capability, opts RunWorkerOptions, pr
 	var promptFlag []string
 	switch cap.Runtime {
 	case "claude":
-		args = []string{"--dangerously-skip-permissions"}
+		args = []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings}
 		if opts.StrictMCP {
 			args = append(args, "--strict-mcp-config")
 		}
