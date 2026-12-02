@@ -433,16 +433,20 @@ func GetRunsByStatus(ctx context.Context, statuses ...string) ([]*waveobj.Run, e
 	return selectRunsWhereIn(ctx, "status", statuses)
 }
 
-// GetStageRunDurations returns how long each finished session of the stage role took, completedts - createdts in
-// ms, across channels. A session that finished with no report failed, so it is left out, as is a lost one, which
-// never finishes. Pure read (read pool).
+// GetStageRunDurations returns how long each finished session of the stage role took, from createdts to its last
+// phase's donets in ms, across channels. Not completedts: that is set when a run's evidence is sealed, and a builder
+// check or a judge is never sealed. A session that finished with no report failed, so it is left out, as is a lost
+// one, which never finishes. Pure read (read pool).
 func GetStageRunDurations(ctx context.Context, role string) ([]int64, error) {
 	return WithReadTxRtn(ctx, func(tx *TxWrap) ([]int64, error) {
 		var rtn []int64
-		tx.Select(&rtn, `SELECT json_extract(data, '$.completedts') - json_extract(data, '$.createdts') FROM db_run
+		tx.Select(&rtn, `SELECT done - created FROM (
+			SELECT json_extract(data, '$.createdts') AS created,
+				(SELECT max(json_extract(p.value, '$.donets')) FROM json_each(db_run.data, '$.phases') AS p) AS done
+			FROM db_run
 			WHERE json_extract(data, '$.stagerole') = ? AND json_extract(data, '$.status') = 'done'
-			AND json_extract(data, '$.completedts') > json_extract(data, '$.createdts')
-			AND trim(coalesce(json_extract(data, '$.report'), '')) <> ''`, role)
+				AND trim(coalesce(json_extract(data, '$.report'), '')) <> ''
+		) WHERE done > created`, role)
 		return rtn, nil
 	})
 }
