@@ -2910,6 +2910,11 @@ declare global {
         data?: string;
     };
 
+    // wshrpc.CommandReadMemlintSnoozeData
+    type CommandReadMemlintSnoozeData = {
+        dir: string;
+    };
+
     // wshrpc.CommandReadVaultNoteData
     type CommandReadVaultNoteData = {
         id: string;
@@ -3475,6 +3480,15 @@ declare global {
     // wshrpc.CommandWorkflowScanStartRtnData
     type CommandWorkflowScanStartRtnData = {
         run: Run;
+    };
+
+    // wshrpc.CommandWriteMemlintSnoozeData
+    type CommandWriteMemlintSnoozeData = {
+        dir: string;
+        op: string;
+        problems?: string[];
+        until?: number;
+        id?: string;
     };
 
     // wshrpc.CommandWriteTempFileData
@@ -5097,6 +5111,14 @@ declare global {
         settingspath: string;
         settingsvalue: string;
         stripharvester: boolean;
+    };
+
+    // wshrpc.MemlintSnooze
+    type MemlintSnooze = {
+        id: string;
+        problems: string[];
+        until: number;
+        at: number;
     };
 
     // wshrpc.MemoryPressureData
