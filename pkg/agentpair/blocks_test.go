@@ -49,6 +49,30 @@ func TestWorkerBlockEachLineForm(t *testing.T) {
 	}
 }
 
+func TestWorkerChangeReadsDropLines(t *testing.T) {
+	raw := "Trimmed.\n" + pairBlock(
+		"D1 kept",
+		"drop D7: moot once D1 holds",
+		"drop 8",
+		"- Drop o9",
+		"drop A10 -- with a dash",
+		"drop the rest", // no number: not a drop
+		"dropD11",       // no space: not a drop
+		"drop 12x",      // not a number: not a drop
+	)
+	items, drops, ok := workerChange(raw)
+	if !ok || len(items) != 1 || !reflect.DeepEqual(drops, []int{7, 8, 9, 10}) {
+		t.Fatalf("items %#v drops %v ok %v", items, drops, ok)
+	}
+	// a block that only drops is a change, but writes no item
+	if _, drops, ok := workerChange(pairBlock("drop 2")); !ok || !reflect.DeepEqual(drops, []int{2}) {
+		t.Fatalf("a drop-only block: drops %v ok %v", drops, ok)
+	}
+	if items, ok := WorkerBlock(pairBlock("drop 2")); ok || items != nil {
+		t.Fatalf("WorkerBlock of a drop-only block = %#v, %v", items, ok)
+	}
+}
+
 func TestWorkerBlockSkipsALineThatDoesNotParse(t *testing.T) {
 	raw := pairBlock(
 		"D1 first",

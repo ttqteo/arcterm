@@ -2839,6 +2839,16 @@ declare global {
         judges: string[];
     };
 
+    // wshrpc.CommandPairContextData
+    type CommandPairContextData = {
+        blockid: string;
+    };
+
+    // wshrpc.CommandPairContextRtnData
+    type CommandPairContextRtnData = {
+        text: string;
+    };
+
     // wshrpc.CommandPairGetData
     type CommandPairGetData = {
         pairid: string;

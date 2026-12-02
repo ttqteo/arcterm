@@ -207,9 +207,11 @@ func TestWorkerBriefHoldsWhatTheSpecSays(t *testing.T) {
 		`a judge, "4c6ba858"`,
 		"relayed",
 		"never with wsh agents send",
-		"End every reply with an `arc-pair` block",
+		"End a reply with a block of what changed in the list since your last block",
 		"never reuse one",
-		"List every item each time",
+		"an item you leave out stays as you last wrote it",
+		"`drop <n>: why` takes an item off the list",
+		"A reply that changes nothing needs no block",
 		"naming its number",
 		"A item does not stop the exchange",
 		"Held:",
@@ -255,6 +257,9 @@ func TestWorkerBriefExampleFenceParses(t *testing.T) {
 	}
 	if items[0].Kind != KindAgreed || items[1].Kind != KindOpen || items[1].Note == "" || items[2].Kind != KindAsks || len(items[2].Chips) != 2 {
 		t.Fatalf("the example fence reads as %#v", items)
+	}
+	if _, drops, _ := workerChange(WorkerBrief([]string{"j"})); !reflect.DeepEqual(drops, []int{4}) {
+		t.Fatalf("the example fence drops %v, want [4]", drops)
 	}
 }
 

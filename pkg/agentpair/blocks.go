@@ -85,7 +85,7 @@ type BlockItem struct {
 	Chips []string // an A item's answer chips: [a | b]
 }
 
-// The line patterns below (itemLine, chipsTail, reopenLine, newLine, summaryLine, noNewLine) are mirrored in
+// The line patterns below (itemLine, chipsTail, dropLine, reopenLine, newLine, summaryLine, noNewLine) are mirrored in
 // frontend/app/view/agents/pairblocks.ts, which draws the blocks as cards in Chat: keep the two sides identical.
 // `D1 text`, `O2: text`, `A3 text`; a Markdown bullet before it is read past, as parseSteps does for arc-steps
 var itemLine = regexp.MustCompile(`^\s*(?:[-*+]\s+)?([DOAdoa])(\d+):?\s+(\S.*?)\s*$`)
@@ -142,16 +142,42 @@ func parseItems(body string) []BlockItem {
 	return items
 }
 
-// WorkerBlock reads the working agent's list from the last top-level arc-pair fence of its reply. ok is false when the
-// reply has no such fence, or the fence lists no item that parses: an empty block is not a list with everything
-// dropped, it is a block that was not written.
+// `drop D7: why`, `drop 7`, `drop O7 — why`: the working agent takes an item off its list
+var dropLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?drop\s+[doa]?(\d+)(?::.*|\s.*)?$`)
+
+// parseDrops reads the numbers a block's drop lines take off the list, in order.
+func parseDrops(body string) []int {
+	var drops []int
+	for line := range strings.SplitSeq(body, "\n") {
+		if m := dropLine.FindStringSubmatch(line); m != nil {
+			if num, err := strconv.Atoi(m[1]); err == nil && num >= 1 {
+				drops = append(drops, num)
+			}
+		}
+	}
+	return drops
+}
+
+// WorkerBlock reads the items the last top-level arc-pair fence of the working agent's reply writes. A block holds what
+// changed since the agent's previous one: an item it leaves out stays as it was (Merged folds the blocks). ok is false
+// when the reply has no such fence, or the fence writes no item that parses.
 func WorkerBlock(raw string) (items []BlockItem, ok bool) {
-	f, found := lastFence(raw, pairLang)
-	if !found {
+	items, _, ok = workerChange(raw)
+	if len(items) == 0 {
 		return nil, false
 	}
-	items = parseItems(f.body)
-	return items, len(items) > 0
+	return items, ok
+}
+
+// workerChange reads the last top-level arc-pair fence of a reply: the items it writes and the numbers it drops. ok is
+// false when there is no such fence, or it neither writes nor drops anything: an empty block is not a change.
+func workerChange(raw string) (items []BlockItem, drops []int, ok bool) {
+	f, found := lastFence(raw, pairLang)
+	if !found {
+		return nil, nil, false
+	}
+	items, drops = parseItems(f.body), parseDrops(f.body)
+	return items, drops, len(items) > 0 || len(drops) > 0
 }
 
 // Reopen is a judge's mark that an agreed item is not agreed.

@@ -31,12 +31,13 @@ import {
     pairCardOf,
     pairCounts,
     parseJudgeMarks,
-    parsePairItems,
+    parsePairChange,
     waitingCount,
     waitingLabel,
     type ItemBadge,
     type JudgeRow,
     type PairBlockItem,
+    type PairChange,
     type PairKind,
     type PairRow,
     type PlacedPair,
@@ -68,19 +69,20 @@ export function ChatPairHost({
     return <PairHostContext.Provider value={host}>{children}</PairHostContext.Provider>;
 }
 
-/** A ```arc-pair block: the newest list in full, an earlier one folded, code outside a host or when nothing parses. */
+/** A ```arc-pair block: the newest list in full, an earlier one folded, code outside a host or when nothing parses. A
+ *  list writes only what changed, so each card shows the lists up to it folded (placePairLists). */
 export function PairBlock({ raw }: { raw: string }) {
     const host = useContext(PairHostContext);
     const part = useChatPartKey();
-    const items = useMemo(() => parsePairItems(raw), [raw]);
-    if (host == null || items.length === 0) {
+    const change = useMemo(() => parsePairChange(raw), [raw]);
+    if (host == null || change == null) {
         return <CodeBlock code={raw} lang={PAIR_LANG} />;
     }
-    const placed = part != null ? host.placed.get(pairBlockKey(part, items)) : undefined;
+    const placed = part != null ? host.placed.get(pairBlockKey(part, change)) : undefined;
     if (placed?.latest) {
-        return <PairListCard items={items} previous={placed.previous} view={host.view} />;
+        return <PairListCard items={placed.merged} change={change} previous={placed.previous} view={host.view} />;
     }
-    return <OlderPairList items={items} />;
+    return <OlderPairList items={placed?.merged ?? change.items} />;
 }
 
 /** A ```arc-judge block: its marks as a card, one ✓ row when they raise nothing, code outside a host. */
@@ -211,14 +213,16 @@ function Section({ id, label, children }: { id: "asks" | "open"; label: string; 
 
 function PairListCard({
     items,
+    change,
     previous,
     view,
 }: {
     items: PairBlockItem[];
+    change: PairChange;
     previous: PairBlockItem[] | null;
     view: PairView | null;
 }) {
-    const card = useMemo(() => pairCardOf(items, view), [items, view]);
+    const card = useMemo(() => pairCardOf(items, change, view), [items, change, view]);
     const { sending, answer } = useChipAnswer(card.current ? (view?.id ?? null) : null);
     const waiting = waitingCount(card);
     const shownAgreed = new Set(card.agreed.map((r) => r.label));
