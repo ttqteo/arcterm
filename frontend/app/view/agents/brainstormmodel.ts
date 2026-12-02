@@ -1438,7 +1438,9 @@ export function leftPanel(f: BrainstormFile): "ready" | "left" | "none" {
 export type SentenceDiff = { kind: "same" | "added" | "removed"; text: string }[];
 
 // a sentence ends at . ! or ? followed by a space and a word that does not start in lowercase, outside parentheses;
-// a line break always ends one. "(/compact, ! lệnh, /btw)" and "v.v. còn" stay inside their sentence
+// a line break always ends one. "(/compact, ! lệnh, /btw)" and "v.v. còn" stay inside their sentence. A stop just
+// inside the bracket that closes back to the top level ends the sentence after that bracket: "(… chưa xác nhận.) Lệnh"
+// is two sentences, so a sentence added after a bracketed one diffs as added, not as the whole paragraph rewritten
 export function sentences(text: string): string[] {
     const out: string[] = [];
     let start = 0;
@@ -1450,21 +1452,28 @@ export function sentences(text: string): string[] {
         }
         start = next;
     };
+    // cut after text[i] when a space and a word that does not start in lowercase follow it
+    const cutBeforeWord = (i: number) => {
+        const gap = /^[ \t]+/.exec(text.slice(i + 1));
+        const next = gap == null ? "" : (text[i + 1 + gap[0].length] ?? "");
+        if (gap != null && next !== "" && next !== "\n" && !/\p{Ll}/u.test(next)) {
+            cut(i + 1, i + 1 + gap[0].length);
+        }
+    };
     for (let i = 0; i < text.length; i++) {
         const c = text[i];
         if (c === "(" || c === "[") {
             depth++;
         } else if ((c === ")" || c === "]") && depth > 0) {
             depth--;
+            if (depth === 0 && i > start && ".!?".includes(text[i - 1])) {
+                cutBeforeWord(i);
+            }
         } else if (c === "\n") {
             depth = 0;
             cut(i, i + 1);
         } else if (".!?".includes(c) && depth === 0 && i > start) {
-            const gap = /^[ \t]+/.exec(text.slice(i + 1));
-            const next = gap == null ? "" : (text[i + 1 + gap[0].length] ?? "");
-            if (gap != null && next !== "" && next !== "\n" && !/\p{Ll}/u.test(next)) {
-                cut(i + 1, i + 1 + gap[0].length);
-            }
+            cutBeforeWord(i);
         }
     }
     cut(text.length, text.length);

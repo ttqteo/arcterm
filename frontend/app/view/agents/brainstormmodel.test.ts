@@ -1399,6 +1399,28 @@ describe("sentences", () => {
         expect(sentences("- first item\n- second item\n\nThird.")).toEqual(["- first item", "- second item", "Third."]);
     });
 
+    it("ends a sentence whose stop sits inside a closing bracket", () => {
+        expect(sentences("(Chưa xác nhận.) Lệnh slash cũng vậy. [Xem board!] Hết.")).toEqual([
+            "(Chưa xác nhận.)",
+            "Lệnh slash cũng vậy.",
+            "[Xem board!]",
+            "Hết.",
+        ]);
+        // a bracket that closes with no stop before it, or before a lowercase word, stays in its sentence
+        expect(sentences("Có pill (22px) Sau đó. Một (ghi chú.) còn nữa.")).toEqual([
+            "Có pill (22px) Sau đó.",
+            "Một (ghi chú.) còn nữa.",
+        ]);
+    });
+
+    it("reads a sentence added after a bracketed one as added, the bracketed one kept", () => {
+        const was = "(Kích thước pill 22px và khoảng cách lấy theo board, chưa xác nhận.)";
+        const now = `${was} Lệnh slash đã in ra output cũng vậy. Copy vẫn là "/name args" cộng output.`;
+        expect(changedSentences(was, now)).toEqual([
+            { kind: "added", text: 'Lệnh slash đã in ra output cũng vậy. Copy vẫn là "/name args" cộng output.' },
+        ]);
+    });
+
     it("draws a sentence edited in a few words as one line, its old words struck before the new ones", () => {
         const was = [
             "Sidebar của Agent bỏ ba nút ở đầu, chỉ còn cây project.",

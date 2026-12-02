@@ -63,6 +63,7 @@ const OTHER_CARDS: ChatCard[] = [
         calls: [],
         spec: [],
         rows: [],
+        keepAll: 0,
         approveBlocker: null,
     },
     { kind: "run", state: "waiting", runId: "run-1" },
