@@ -11,14 +11,14 @@ import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { Minus, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
 import { bubbleBadge } from "./chatbubble";
-import { bubbleOpenAtom, newBubbleAgent, toggleBubble } from "./chatbubblestore";
+import { bubbleOpenAtom, newBubbleAgent, setBubbleBarTools, toggleBubble } from "./chatbubblestore";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
 import { StatusDot } from "./statusdot";
@@ -36,11 +36,13 @@ function useShownState(agent: AgentVM): ShownState {
     return agent.startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
 }
 
-/** The bar over an open chat window: the agent's state dot, name, state and project, then Dock (the agent is no bubble of
- *  the board any more and shows alone) and Fold (back to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer sits
- *  right under it. */
+/** The bar over an open chat window: the agent's state dot, name, state and project, then the box where its Chat draws
+ *  the Skim and Focus read toggles (bubbleBarToolsAtom; empty while it shows the terminal), Dock (the agent is no bubble
+ *  of the board any more and shows alone) and Fold (back to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer
+ *  sits right under it. */
 export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onDock: () => void; onFold: () => void }) {
     const shown = useShownState(agent);
+    const setTools = useCallback((el: HTMLDivElement | null) => setBubbleBarTools(agent.id, el), [agent.id]);
     return (
         <div
             data-bubble-window-bar
@@ -54,6 +56,12 @@ export function BubbleWindowBar({ agent, onDock, onFold }: { agent: AgentVM; onD
             <span title={projectOf(agent)} className="min-w-0 flex-1 truncate text-[11px] text-ink-faint">
                 {projectOf(agent)}
             </span>
+            {/* empty, it takes no room: the gap is the toggles' own (Chat's portal brings both or neither) */}
+            <div
+                ref={setTools}
+                data-bubble-window-tools
+                className="flex flex-none items-center gap-[4px] empty:hidden"
+            />
             <button
                 type="button"
                 aria-label="Dock: show the agent alone"

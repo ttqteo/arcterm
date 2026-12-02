@@ -24,6 +24,18 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A board's chat window is 360×470, its tools in its bar; Jarvis at the foot of the right rail**
+  (branch `feat/board-chat-compact`). Typecheck and unit tests only: the `boards-chat` scenario (7e now checks the size,
+  Skim in the bar and `[data-app-jarvis="rail"]`) was stopped for low memory before it ran. On the Agent surface with a
+  board on the stage, click a bubble: the window opens 360 wide and 470 tall with the same entrance as before. Skim and
+  Focus read sit in its top bar left of Dock, and the conversation has no column of buttons at its right. Turn Focus read
+  on: its ×N/K/J steps hang down from the bar over the conversation and stay clickable. The message box is two rows,
+  with the text on top and the `+ <board>` chip beside `+` under it. On an asleep agent the line under the box is one row,
+  with "Asleep since…" cut and the whole text in its tooltip. Jarvis is a button at the bottom of the right rail. It
+  folds open there on the spring and stays in the same spot when you open or collapse the rail. Its peek and its bubble
+  rise from it. Close the board: Jarvis goes back to the corner. Go fullscreen with a board shown: Jarvis moves to the app
+  bar.
+
 - [ ] (arcterm) **A claude worker goes on with Opus 4.8 when Opus 5.5's safeguards flag it, without a dialog**
   (`claudeWorkerSettings` in `pkg/jarvis/runexec.go`, branch `fix/refusal-switch-workers`). Unit tests only: a flag
   can't be staged on purpose. With `"switchModelsOnFlag": false` still in `~/.claude/settings.json`, the next time a

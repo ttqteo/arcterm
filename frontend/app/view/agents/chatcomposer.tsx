@@ -1139,7 +1139,14 @@ function ComposerBox({
             setWrapped(false);
         }
     }, [text]);
-    const grown = boxLayout({ text, attachments: att.attachments.length, wrapped }) === "grown";
+    // the words at the left of the line under the box while the agent sleeps or is going to sleep
+    const asleepWords = asleep
+        ? sleepingLine("Asleep", agent.sleeping!)
+        : fallingAsleep != null
+          ? fallAsleepLabel(fallingAsleep)
+          : "";
+    const grown =
+        boxLayout({ text, attachments: att.attachments.length, wrapped, board: chatBoard != null }) === "grown";
     return (
         // the chips above the box, the box, the line under it: one wrapper, so the cell's input lookup
         // (cellinput.ts) and the sleeping overlay's attribute reach all three
@@ -1480,6 +1487,16 @@ function ComposerBox({
                                     }}
                                 />
                             </div>
+                            {/* a bubble's board, offered to the next message (chatboardchip.tsx): in the bottom row beside
+                                `+`, the box grown while it shows (boxLayout), so the line under the box keeps to one row in
+                                the bubble's narrow window. It gives way before the text's line does: its name is cut first */}
+                            <AnimatePresence initial={false}>
+                                {chatBoard != null ? (
+                                    <Fold key="board" className="min-w-[56px] flex-[0_1_auto] pl-1.5">
+                                        <ChatBoardChip agentId={agent.id} chat={chatBoard} />
+                                    </Fold>
+                                ) : null}
+                            </AnimatePresence>
                             {/* Send and Stop at the row's right (grown, the bottom row's right): Stop last, at the far right,
                     while the agent works; Send folds out before it with nothing to send */}
                             <div className="ml-auto flex flex-none items-center gap-1.5">
@@ -1659,32 +1676,26 @@ function ComposerBox({
                     >
                         <AnimatePresence initial={false}>
                             {/* one part from the Sleep to the wake, so going to sleep and asleep swap words in place */}
+                            {/* in a bubble's window (the board chip is its sign) the words are cut rather than push the
+                                model and the context to a second line: they keep the line's free width, the whole in
+                                the title */}
                             {asleep || dozing ? (
-                                <Fold key="asleep">
+                                <Fold key="asleep" className={cn(chatBoard != null && "min-w-0 flex-[1_1_0%]")}>
                                     <div
                                         data-chat-asleep={asleep ? "" : undefined}
                                         data-chat-falling-asleep={dozing && !asleep ? fallingAsleep : undefined}
                                         role="status"
-                                        className="flex h-[22px] items-center gap-1.5 whitespace-nowrap text-[12px] text-muted"
+                                        title={chatBoard != null ? asleepWords : undefined}
+                                        className="flex h-[22px] min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-muted"
                                     >
                                         <Moon
                                             size={13}
                                             strokeWidth={1.8}
                                             aria-hidden
-                                            className={cn(!asleep && "pulse-dot")}
+                                            className={cn("flex-none", !asleep && "pulse-dot")}
                                         />
-                                        {asleep
-                                            ? sleepingLine("Asleep", agent.sleeping!)
-                                            : fallAsleepLabel(fallingAsleep!)}
+                                        <span className="min-w-0 truncate">{asleepWords}</span>
                                     </div>
-                                </Fold>
-                            ) : null}
-                        </AnimatePresence>
-                        <AnimatePresence initial={false}>
-                            {chatBoard != null ? (
-                                // the footer's group wraps under it first; only a line narrower than the chip cuts its name
-                                <Fold key="board" className="min-w-[56px] flex-[0_1_auto]">
-                                    <ChatBoardChip agentId={agent.id} chat={chatBoard} />
                                 </Fold>
                             ) : null}
                         </AnimatePresence>

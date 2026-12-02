@@ -23,6 +23,26 @@ import { projectsAtom } from "./projectsstore";
 
 export const bubbleOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
+// agent id -> the box in its open window's bar (chatbubbleview.tsx BubbleWindowBar) where its Chat draws the Skim and Focus
+// read toggles, rather than in a column at the conversation's right edge that a 360px window can ill spare
+export const bubbleBarToolsAtom = atom<Readonly<Record<string, HTMLElement>>>({}) as PrimitiveAtom<
+    Readonly<Record<string, HTMLElement>>
+>;
+
+export function setBubbleBarTools(id: string, el: HTMLElement | null): void {
+    const cur = globalStore.get(bubbleBarToolsAtom);
+    if (el == null) {
+        if (cur[id] == null) {
+            return;
+        }
+        const next = { ...cur };
+        delete next[id];
+        globalStore.set(bubbleBarToolsAtom, next);
+    } else if (cur[id] !== el) {
+        globalStore.set(bubbleBarToolsAtom, { ...cur, [id]: el });
+    }
+}
+
 /** A click on a bubble: its window opens, or folds when it is open; opening one folds any other. */
 export function toggleBubble(id: string): void {
     globalStore.set(bubbleOpenAtom, toggleOpen(globalStore.get(bubbleOpenAtom), id));
