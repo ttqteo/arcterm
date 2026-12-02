@@ -22,7 +22,6 @@ import {
     hologramRetry,
     hologramSize,
     hologramWaitMs,
-    morphPose,
     petForm,
     stepMix,
     toastStackBottom,
@@ -73,20 +72,21 @@ describe("toastStackBottom", () => {
 
 describe("hologramPose", () => {
     it("is the quiet HUD when nothing runs and nothing waits", () => {
-        expect(hologramPose(calm)).toEqual({ sphere: 0, busy: false, activity: 0, speaking: false, quiet: true });
+        expect(hologramPose(calm)).toEqual({ asking: 0, busy: false, activity: 0, speaking: false, quiet: true });
     });
 
-    it("turns to the neural sphere while an agent asks you something", () => {
-        expect(hologramPose({ ...calm, asking: 1 })).toMatchObject({ sphere: 1, busy: false, quiet: true });
+    it("raises the asking marker while an agent asks you something", () => {
+        expect(hologramPose({ ...calm, asking: 1 })).toMatchObject({ asking: 1, busy: false, quiet: true });
+        expect(hologramPose({ ...calm, asking: 4 }).asking).toBe(1);
     });
 
     it("sets the HUD to work while agents work or Jarvis speaks, without leaving the HUD", () => {
         const working = hologramPose({ ...calm, working: 2 });
-        expect(working).toMatchObject({ sphere: 0, busy: true, speaking: false, quiet: true });
+        expect(working).toMatchObject({ asking: 0, busy: true, speaking: false, quiet: true });
         expect(working.activity).toBeGreaterThan(0);
         expect(working.activity).toBeLessThan(1);
         expect(hologramPose({ ...calm, speaking: true })).toEqual({
-            sphere: 0,
+            asking: 0,
             busy: true,
             activity: 0,
             speaking: true,
@@ -94,8 +94,8 @@ describe("hologramPose", () => {
         });
     });
 
-    it("a question outranks work: the sphere shows, and the form still counts as busy", () => {
-        expect(hologramPose({ ...calm, asking: 1, working: 3 })).toMatchObject({ sphere: 1, busy: true, quiet: true });
+    it("a question and work show together: the marker is up and the form still counts as busy", () => {
+        expect(hologramPose({ ...calm, asking: 1, working: 3 })).toMatchObject({ asking: 1, busy: true, quiet: true });
     });
 
     it("stays faint while agents work or ask, and is solid only while the peek is open", () => {
@@ -132,12 +132,14 @@ describe("easeMix", () => {
 });
 
 describe("hologramFps", () => {
-    it("draws slowly only for a settled, calm HUD", () => {
+    it("draws slowly for a settled HUD nobody works in, with the asking marker up or not", () => {
         const pose = hologramPose(calm);
         expect(hologramFps(pose, 0)).toBe(HOLOGRAM_IDLE_FPS);
         expect(hologramFps(pose, 0.4)).toBe(HOLOGRAM_LIVE_FPS);
         expect(hologramFps(hologramPose({ ...calm, working: 1 }), 0)).toBe(HOLOGRAM_LIVE_FPS);
-        expect(hologramFps(hologramPose({ ...calm, asking: 1 }), 1)).toBe(HOLOGRAM_LIVE_FPS);
+        expect(hologramFps(hologramPose({ ...calm, asking: 1 }), 1)).toBe(HOLOGRAM_IDLE_FPS);
+        // the marker coming up
+        expect(hologramFps(hologramPose({ ...calm, asking: 1 }), 0)).toBe(HOLOGRAM_LIVE_FPS);
     });
 });
 
@@ -147,14 +149,15 @@ describe("hologramPace", () => {
         expect(hologramPace(hologramPose({ ...calm, working: 3 }), 0, true)).toBe("full");
     });
 
-    it("unwatched, holds still while nothing works or asks, and slows while something does", () => {
+    it("unwatched, holds still while nothing works, a question waiting or not, and slows while agents work", () => {
         expect(hologramPace(hologramPose(calm), 0, false)).toBe("frozen");
         expect(hologramPace(hologramPose({ ...calm, working: 2 }), 0, false)).toBe("ambient");
-        expect(hologramPace(hologramPose({ ...calm, asking: 1 }), 1, false)).toBe("ambient");
+        expect(hologramPace(hologramPose({ ...calm, asking: 1 }), 1, false)).toBe("frozen");
+        expect(hologramPace(hologramPose({ ...calm, asking: 1, working: 2 }), 1, false)).toBe("ambient");
     });
 
-    it("unwatched, keeps the full rate for a crossfade and a bubble", () => {
-        // asking began: the HUD still folds into the sphere
+    it("unwatched, keeps the full rate for the marker's fade and a bubble", () => {
+        // asking began: the marker is still coming up
         expect(hologramPace(hologramPose({ ...calm, asking: 1 }), 0.3, false)).toBe("full");
         expect(hologramPace(hologramPose({ ...calm, speaking: true }), 0, false)).toBe("full");
     });
@@ -218,27 +221,5 @@ describe("hologramRetry", () => {
     it("forgets losses older than the window, so a loss now and then always comes back", () => {
         const now = 5_000 + HOLOGRAM_FAIL_WINDOW_MS;
         expect(hologramRetry([1_000, 5_000], now)).toEqual({ fails: [now], retry: true });
-    });
-});
-
-describe("morphPose", () => {
-    it("rests at either end: the HUD whole at 0, the sphere whole at 1, no flare", () => {
-        expect(morphPose(0)).toEqual({ hudScale: 1, hudTwist: 0, sphereScale: 0.38, flare: 1 });
-        const end = morphPose(1);
-        expect(end.hudScale).toBeCloseTo(0.38);
-        expect(end.sphereScale).toBeCloseTo(1);
-        expect(end.flare).toBeCloseTo(1);
-    });
-
-    it("flares and overshoots at the crossing", () => {
-        const mid = morphPose(0.5);
-        expect(mid.flare).toBeCloseTo(3.4);
-        expect(mid.sphereScale).toBeGreaterThan(0.38 + 0.62 * 0.5);
-        expect(mid.hudScale).toBeCloseTo(0.69);
-    });
-
-    it("clamps a mix outside 0..1", () => {
-        expect(morphPose(-1)).toEqual(morphPose(0));
-        expect(morphPose(2)).toEqual(morphPose(1));
     });
 });

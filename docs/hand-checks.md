@@ -24,6 +24,14 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **The hologram marks a question on its rim instead of turning into the sphere** (`hologramhud.ts`
+  MARKER_BEARING, `hologrammodel.ts`, branch `feat/asking-marker`; the fork's bearing marker). With Jarvis's form on
+  Hologram, have an agent ask you something: within half a second the HUD dims and turns a little away, and an amber
+  sector stands on its upper left rim; no sphere, no flare. Answer it: the marker fades and the HUD is back. While it
+  asks and other agents work, the pulses still run in along the struts. On another surface than Jarvis the marker still
+  comes up, then the form holds still. At size S the marker still reads. Reduced motion: the marker shows without the
+  fade. Checked only outside the app (the scene drawn in a headless Edge and screenshotted, plus unit tests).
+
 - [ ] (arcterm) **A claude worker goes on with Opus 4.8 when Opus 5.5's safeguards flag it, without a dialog**
   (`claudeWorkerSettings` in `pkg/jarvis/runexec.go`, branch `fix/refusal-switch-workers`). Unit tests only: a flag
   can't be staged on purpose. With `"switchModelsOnFlag": false` still in `~/.claude/settings.json`, the next time a
