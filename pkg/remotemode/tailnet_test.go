@@ -22,7 +22,7 @@ const (
 )
 
 func TestTailnetVerify(t *testing.T) {
-	verify := tailnetVerify(tailnetTestLogin)
+	verify := TailnetVerify(tailnetTestLogin)
 	for _, tc := range []struct {
 		name, login string
 		ok          bool
@@ -44,7 +44,7 @@ func TestTailnetVerify(t *testing.T) {
 	}
 	r, _ := http.NewRequest("GET", "/", nil)
 	r.Header.Set(tailnetLoginHeader, "anyone@example.com")
-	if tailnetVerify("")(r) == nil {
+	if TailnetVerify("")(r) == nil {
 		t.Error("an empty owner let a login in")
 	}
 }
@@ -66,9 +66,12 @@ func TestParseTailscaleSelf(t *testing.T) {
 }
 
 func TestServeKindLines(t *testing.T) {
-	kind := serveKind(47821)
+	kind := serveKind(443, 47821)
 	if got := strings.Join(kind.args, " "); got != "serve --https=443 http://127.0.0.1:47821" {
 		t.Errorf("args %q", got)
+	}
+	if got := strings.Join(serveKind(47822, 5000).args, " "); got != "serve --https=47822 http://127.0.0.1:5000" {
+		t.Errorf("peer args %q", got)
 	}
 	if !kind.isUp("Available within your tailnet:") || !kind.isUp("Press Ctrl+C to exit.") || kind.isUp("Serve is not enabled on your tailnet.") {
 		t.Error("isUp misreads a line")

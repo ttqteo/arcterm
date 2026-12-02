@@ -456,7 +456,7 @@ func remoteSetTunnel(state, lastErr string) {
 }
 
 func remoteDeps(cfg Config, runCtx context.Context) Deps {
-	verify := tailnetVerify(cfg.TSLogin)
+	verify := TailnetVerify(cfg.TSLogin)
 	if cfg.ActiveProvider() == ProviderCloudflare {
 		verify = NewAccessVerifier(TeamCertsURL(cfg.Team), TeamIssuer(cfg.Team), cfg.Aud, cfg.Email, remoteAccessClient).Verify
 	}

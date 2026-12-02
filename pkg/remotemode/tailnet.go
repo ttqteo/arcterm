@@ -14,10 +14,10 @@ import (
 // dropping any copy the client sent; a request from a tagged device or through Funnel carries none.
 const tailnetLoginHeader = "Tailscale-User-Login"
 
-// tailnetVerify lets in only the owner's tailnet login. The listener is bound to loopback, so only
+// TailnetVerify lets in only the owner's tailnet login. The listener is bound to loopback, so only
 // tailscale serve or a program on this machine reaches it, and such a program can already drive Arc
 // through wsh.
-func tailnetVerify(owner string) func(*http.Request) error {
+func TailnetVerify(owner string) func(*http.Request) error {
 	return func(r *http.Request) error {
 		login := strings.TrimSpace(r.Header.Get(tailnetLoginHeader))
 		if login == "" {
