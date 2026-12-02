@@ -24,6 +24,15 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A Reply's quote is a full-width block in Chat's box, and the caret moves around it as it does
+  around any pill** (`chateditorquotepill.tsx`, `chateditor.tsx` `QUOTE_BREAKS`). Unit tests, a headless-Chrome static
+  layout and the `chat-quote-block` scenario (widths, the question's gap, the 200 px scroll) only; none of them presses
+  a key beside the block. Reply to a long passage: the block is the box's width, two lines, "N lines" on the right, the
+  caret on the line under it with no empty line. Try ←/→ and Backspace/Delete just before and after the block. ← or → with
+  the caret right beside the block unfolds it into its `>` lines; the first Backspace under the block removes a hidden
+  blank line, so nothing seems to happen, and the arrow keys may take an extra press across the hidden break; after
+  deleting both line breaks the caret sits at the block's right end and typing goes to the next line. Four quotes scroll
+  inside the 200 px box. Select-all with a quote first still highlights.
 - [ ] (arcterm) **A sent command is the box's pill, and a panel command's waiting copy swaps for its card without a
   jump** (`SlashLine` in `chatconversation.tsx`, `PendingCommand` in `chatpane.tsx`, `slash` on chatmodel's `you` item).
   Unit tests only (the `chat-command-pill` scenario shows the pills but cannot land a panel's row). In an agent's Chat,
