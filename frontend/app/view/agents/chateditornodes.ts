@@ -112,3 +112,50 @@ export function adjacentPill(line: EditorLine, index: number, offset: number, ba
     const atEnd = isAtom(seg) ? offset > 0 : offset >= segmentLength(seg);
     return atEnd && isPill(index + 1) ? index + 1 : null;
 }
+
+/** How many of the line breaks after a quote block it owns: the one that ends its line, and the blank line Reply leaves
+ *  under it. The box draws no line for the second (chateditor.tsx `QUOTE_BREAKS`), so a key that took one of them would
+ *  change the text and nothing on screen; a third breaks a visible line, which a key may take as it takes any. */
+export const QUOTE_BREAKS_OWNED = 2;
+
+/** Pure: how many line breaks, `QUOTE_BREAKS_OWNED` at most, follow the quote at `index` directly. */
+export function breaksAfterQuote(line: EditorLine, index: number): number {
+    let n = 0;
+    while (n < QUOTE_BREAKS_OWNED && line[index + 1 + n] != null && isBreak(line[index + 1 + n])) {
+        n++;
+    }
+    return n;
+}
+
+/** Pure: how many children of the line lie wholly before a place (`index`/`offset` as `adjacentPill` reads them), or null
+ *  when the place is inside a text, with characters on both sides of it. */
+function childrenBefore(line: EditorLine, index: number, offset: number): number | null {
+    const seg = line[index];
+    if (seg == null) {
+        return null;
+    }
+    if (isAtom(seg) || isBreak(seg) || offset <= 0 || offset >= segmentLength(seg)) {
+        return offset > 0 ? index + 1 : index;
+    }
+    return null;
+}
+
+/** Pure: the index of the quote block a Backspace or ← at a collapsed caret is meant for when line breaks lie between them:
+ *  the caret is at the start of the text under the block (or on the blank line Reply leaves, or the line Reply's quote
+ *  leaves empty), and only one or two breaks (`QUOTE_BREAKS_OWNED`), which the box draws no line for, stand between. Those
+ *  keys then reach the block as they do right beside it (`adjacentPill`), where otherwise the first would take a break
+ *  nobody sees. Null when the caret is right after the block (`adjacentPill`'s case), inside a text, or has a visible blank
+ *  line or other text between it and the block. */
+export function quoteAboveCaret(line: EditorLine, index: number, offset: number): number | null {
+    const at = childrenBefore(line, index, offset);
+    if (at == null) {
+        return null;
+    }
+    let i = at - 1;
+    let breaks = 0;
+    while (i >= 0 && breaks < QUOTE_BREAKS_OWNED && isBreak(line[i])) {
+        i--;
+        breaks++;
+    }
+    return breaks > 0 && line[i]?.kind === "quote" ? i : null;
+}

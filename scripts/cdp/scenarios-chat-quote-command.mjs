@@ -16,7 +16,7 @@
 // `<local-command-stdout>` record straight after it) and mocks wavesrv for the agent's block only where a step would otherwise
 // reach it: the live `/` list, the text typed into the block, the disk list.
 
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
@@ -51,6 +51,10 @@ const DRAFT_TWO = `${quoted(LONG)}\n\n${QUESTION}\n${quoted(SHORT)}\n\n`;
 const FIVE = [LONG, SHORT, MID, SHORT, LONG];
 const FIVE_QUESTIONS = ["why is that?", "who checks it?", "how long would that take?", "and the table?"];
 const DRAFT_FIVE = FIVE.map((q, i) => `${quoted(q)}\n\n${i < FIVE_QUESTIONS.length ? `${FIVE_QUESTIONS[i]}\n` : ""}`).join("");
+// what the keys of steps 4-7 work on, in Reply's own shape (chatquote.ts withChatQuote): the `> ` lines, one blank line, and the
+// question typed under them; and a quote with nothing under it, which is what is left when both breaks are deleted
+const DRAFT_ASKED = `${quoted(MID)}\n\n${QUESTION}`;
+const DRAFT_BARE = quoted(SHORT);
 
 // --- chat-command-pill's fixture ------------------------------------------------------------------------------------------
 
@@ -89,9 +93,15 @@ const LOOK = `((b) => {
     return { color: s.color, border: s.borderTopColor, bg: s.backgroundColor };
 })`;
 
+// the editing commands ride along so the caret moves the way the platform's own bindings would, whatever they are
 const KEYS = {
     backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
+    delete: { key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },
     enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 },
+    left: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
+    right: { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
+    lineStart: { key: "Home", code: "Home", windowsVirtualKeyCode: 36, commands: ["moveToBeginningOfLine"] },
+    boxStart: { key: "Home", code: "Home", windowsVirtualKeyCode: 36, commands: ["moveToBeginningOfDocument"] },
 };
 
 export default function (kit) {
@@ -339,6 +349,76 @@ export default function (kit) {
         };
     })()`;
 
+    // Where the caret is and what the block is doing, read after a key press: how many blocks the box draws, whether the block
+    // is selected (its data-selected), and the box's text as the editor reports it. The caret is told as the text before it and
+    // the text after it, in the box's own children: a block counts as "▮", a line break as "\n" (the one the box draws nothing
+    // for too), and the break Lexical adds to a line that ends in one as nothing. So the start of the question under a block is
+    // `before === "▮\n\n"`, and the box's start is `before === ""`.
+    const readCaret = (id) => `(() => {
+        const root = ${inputOf(id)};
+        const sel = getSelection();
+        if (!root || !sel || sel.rangeCount === 0 || !root.contains(sel.anchorNode)) return null;
+        const flat = (frag) => {
+            let out = "";
+            const visit = (n) => {
+                if (n.nodeType === 3) { out += n.data.replace(/[\\u200b\\ufeff]/g, ""); return; }
+                if (n.nodeType !== 1) return;
+                if (n.hasAttribute("data-chat-quote-slot")) { out += "▮"; return; }
+                if (n.nodeName === "BR") { if (!n.hasAttribute("data-lexical-managed-linebreak")) out += "\\n"; return; }
+                n.childNodes.forEach(visit);
+            };
+            frag.childNodes.forEach(visit);
+            return out;
+        };
+        const head = document.createRange();
+        head.setStart(root, 0);
+        head.setEnd(sel.anchorNode, sel.anchorOffset);
+        const tail = document.createRange();
+        tail.setStart(sel.anchorNode, sel.anchorOffset);
+        tail.setEnd(root, root.childNodes.length);
+        return { collapsed: sel.isCollapsed, before: flat(head.cloneContents()), after: flat(tail.cloneContents()).slice(0, 60) };
+    })()`;
+    const readBlock = (id) => `(() => {
+        const root = ${inputOf(id)};
+        const pills = [...(root?.querySelectorAll("[data-chat-quote-pill]") ?? [])];
+        return { pills: pills.length, selected: pills[0]?.getAttribute("data-selected") ?? null };
+    })()`;
+    // the box after a key: its text, how many blocks it draws and whether the first is selected, and the caret
+    async function boxNow(h, id) {
+        const text = await boxText(h, id);
+        const block = await h.ev(readBlock(id));
+        const caret = await h.ev(readCaret(id));
+        return { text, ...block, caret };
+    }
+    // one key press, then what the box looks like once the editor has settled on it
+    async function press(h, id, k) {
+        await key(h, k);
+        await polishNap(150);
+        return boxNow(h, id);
+    }
+    // a character typed with a real key event (the box's text comes from the key, not from a DOM event of ours)
+    async function typeKey(h, id, ch) {
+        const k = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), text: ch };
+        await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", ...k });
+        await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k.key, code: k.code, windowsVirtualKeyCode: k.windowsVirtualKeyCode });
+        await polishNap(150);
+        return boxNow(h, id);
+    }
+    // The box emptied and then filled with `text` as Reply fills it (the quotes fold), the editor focused: two sets with a tick
+    // between, since the editor redraws only for a text it was not already showing, and a quote unfolded by an earlier step is
+    // the same text as the one folded now. Resolves to what the box shows, with `ok` when the block count came out as wanted.
+    async function freshDraft(h, id, text, blocks) {
+        await putInBox(h, id, "");
+        await polishNap(200);
+        const took = await putInBox(h, id, text);
+        const drawn = await polishWaitFor(h, `${inputOf(id)}?.querySelectorAll("[data-chat-quote-pill]").length === ${blocks}`, SHORT_MS);
+        await h.ev(`(() => { const r = ${inputOf(id)}; if (r && document.activeElement !== r) r.focus(); return true; })()`);
+        await polishNap(150);
+        return { ok: took === true && drawn, ...(await boxNow(h, id)) };
+    }
+    // the caret is at the start of the question, under the block (or after unfolding it, under its `> ` lines)
+    const atQuestionStart = (s) => s?.caret?.collapsed === true && s.caret.before.endsWith("\n\n") && s.caret.after.startsWith(QUESTION);
+
     const quoteBlock = {
         name: QUOTE_TAG,
         surface: "agent",
@@ -432,6 +512,121 @@ export default function (kit) {
                         got.moved > 0 &&
                         got.widthOk,
                     { took, drawn, height, ...got }
+                );
+            });
+
+            // Steps 4-7 press real keys (Input.dispatchKeyEvent) beside the block, and after each press read the box's text, the
+            // block's data-selected and where the caret is. A press that takes a line break the box draws nothing for would change
+            // the text and show nothing: each one here has to show (the block selected, unfolded or gone, the caret moved).
+
+            // 4. ← from the question's start reaches the block in one press, → from there puts the caret back
+            await run("4. ← under the block reaches it in one press, → puts the caret back at the question's start", async (name) => {
+                const drawn = await freshDraft(h, A, DRAFT_ASKED, 1);
+                await key(h, KEYS.lineStart);
+                await polishNap(150);
+                const start = await boxNow(h, A);
+                const left = await press(h, A, KEYS.left);
+                await shot(h, "chat-quote-block-4-left");
+                const right = await press(h, A, KEYS.right);
+                rec(
+                    `${name}: the caret starts at the question under the one block; ← selects the block or unfolds it into its \`> \` lines (the text unchanged); → puts the caret back at the question's start`,
+                    drawn.ok &&
+                        drawn.text === DRAFT_ASKED &&
+                        start.pills === 1 &&
+                        start.caret?.before === "▮\n\n" &&
+                        atQuestionStart(start) &&
+                        left.text === DRAFT_ASKED &&
+                        (left.selected === "true" || left.pills === 0) &&
+                        right.text === DRAFT_ASKED &&
+                        atQuestionStart(right) &&
+                        right.selected !== "true",
+                    { drawn: drawn.ok, start, left, right }
+                );
+            });
+
+            // 5. Backspace from the question's start: the first reaches the block, the second deletes it
+            await run("5. Backspace under the block selects it, the next deletes it", async (name) => {
+                const drawn = await freshDraft(h, A, DRAFT_ASKED, 1);
+                await key(h, KEYS.lineStart);
+                await polishNap(150);
+                const start = await boxNow(h, A);
+                const first = await press(h, A, KEYS.backspace);
+                await shot(h, "chat-quote-block-5-selected");
+                const second = await press(h, A, KEYS.backspace);
+                rec(
+                    `${name}: one Backspace at the question's start selects the block (data-selected="true", the text unchanged); the second deletes it: no \`>\` line left, the question intact and at the box's start`,
+                    drawn.ok &&
+                        atQuestionStart(start) &&
+                        first.pills === 1 &&
+                        first.selected === "true" &&
+                        first.text === DRAFT_ASKED &&
+                        second.pills === 0 &&
+                        !/^>/m.test(second.text) &&
+                        second.text === QUESTION &&
+                        second.caret?.collapsed === true &&
+                        second.caret.before === "" &&
+                        second.caret.after.startsWith(QUESTION),
+                    { drawn: drawn.ok, start, first, second }
+                );
+            });
+
+            // 6. Delete from the box's start, before the block: the first reaches it, the second deletes it
+            await run("6. Delete before the block selects it, the next deletes it", async (name) => {
+                const drawn = await freshDraft(h, A, DRAFT_ASKED, 1);
+                await key(h, KEYS.boxStart);
+                await polishNap(150);
+                const start = await boxNow(h, A);
+                const first = await press(h, A, KEYS.delete);
+                const second = await press(h, A, KEYS.delete);
+                rec(
+                    `${name}: from a fresh draft with the caret at the box's start, one Delete selects the block (the text unchanged); the second deletes it: no \`>\` line left, the question intact`,
+                    drawn.ok &&
+                        start.pills === 1 &&
+                        start.caret?.collapsed === true &&
+                        start.caret.before === "" &&
+                        first.pills === 1 &&
+                        first.selected === "true" &&
+                        first.text === DRAFT_ASKED &&
+                        second.pills === 0 &&
+                        !/^>/m.test(second.text) &&
+                        second.text === QUESTION,
+                    { drawn: drawn.ok, start, first, second }
+                );
+            });
+
+            // 7. nothing under the quote: a typed character goes on a line of its own under the block
+            await run("7. text typed under a bare quote lands on its own line under the block", async (name) => {
+                const drawn = await freshDraft(h, A, DRAFT_BARE, 1);
+                const start = await boxNow(h, A);
+                const typed = await typeKey(h, A, "x");
+                const m = await h.ev(`(() => {
+                    const root = ${inputOf(A)};
+                    const pill = root?.querySelector("[data-chat-quote-pill]");
+                    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                    let node = null;
+                    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                        if (n.parentElement?.closest("[data-chat-quote-pill]") == null && n.data === "x") { node = n; break; }
+                    }
+                    if (!pill || !node) return { found: !!node };
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    const x = range.getBoundingClientRect();
+                    const block = pill.getBoundingClientRect();
+                    return { found: true, gap: Math.round((x.top - block.bottom) * 10) / 10, left: Math.round((x.left - root.getBoundingClientRect().left) * 10) / 10 };
+                })()`);
+                await shot(h, "chat-quote-block-7-typed-under");
+                rec(
+                    `${name}: a box holding only a quote, the caret after it: typing x puts x on the line under the block (within 12px of it, at the left edge), the box's text \`> …\\nx\``,
+                    drawn.ok &&
+                        start.text === DRAFT_BARE &&
+                        start.pills === 1 &&
+                        typed.pills === 1 &&
+                        typed.text === `${DRAFT_BARE}\nx` &&
+                        m?.found === true &&
+                        m.gap >= -1 &&
+                        m.gap <= 12 &&
+                        m.left <= 8,
+                    { drawn: drawn.ok, start, typed, ...m }
                 );
             });
 
@@ -620,7 +815,7 @@ export default function (kit) {
                 await polishNap(200);
                 const got = await h.ev(`(() => {
                     const c = ${sentOf(A, PRINTER, true)};
-                    const head = c?.querySelector("[data-chat-slash]");
+                    const head = c?.querySelector("[data-chat-slash-line]");
                     const badge = head?.querySelector("[data-command-badge]");
                     const out = c?.querySelector("[data-chat-shell-output]");
                     const h = head?.getBoundingClientRect();
@@ -636,7 +831,7 @@ export default function (kit) {
                 })()`);
                 await shot(h, "chat-command-pill-4-output-card");
                 rec(
-                    `${name}: the card of /${PRINTER} (it printed) has [data-chat-slash] holding a built-in badge named ${PRINTER} and no args, and its [data-chat-shell-output] under that header behind a rule (border-top), reading "${PRINTED.split("\n")[0].replace(/\s+/g, " ")} …" in mono`,
+                    `${name}: the card of /${PRINTER} (it printed) has [data-chat-slash-line] holding a built-in badge named ${PRINTER} and no args, and its [data-chat-shell-output] under that header behind a rule (border-top), reading "${PRINTED.split("\n")[0].replace(/\s+/g, " ")} …" in mono`,
                     card &&
                         got.skill === "false" &&
                         got.args === false &&
@@ -670,21 +865,92 @@ export default function (kit) {
                         name: badge?.lastElementChild?.textContent.trim() ?? null,
                         skill: badge?.getAttribute("data-command-skill") ?? null,
                         args: p?.querySelector("[data-chat-slash-args]") != null,
+                        line: p?.querySelector("[data-chat-slash-line]") != null,
+                        // the card is up and the box is empty, so the slash menu is closed: nothing may carry the menu's bare
+                        // attribute, which the older agent-chat steps wait on to see the menu go
+                        menuOpen: document.querySelector("[data-chat-slash]") != null,
                         look: (${LOOK})(badge),
                     };
                 })()`);
+                const boxLeft = (await boxText(h, A)).trim();
                 await h.ev(`(${find})?.scrollIntoView({ block: "center" })`);
                 await shot(h, "chat-command-pill-5-pending-panel");
                 const typed = (await typedInto(h)).slice(mark);
                 rec(
-                    `${name}: sending a bare /theme types it into the block and flips the cell to Terminal; back in Chat [data-chat-pending][data-chat-pending-kind="panel"] holds a [data-command-badge] named theme (built-in) and no args`,
+                    `${name}: sending a bare /theme types it into the block and flips the cell to Terminal; back in Chat [data-chat-pending][data-chat-pending-kind="panel"] holds a [data-chat-slash-line] with a [data-command-badge] named theme (built-in) and no args, and with that card up and the box empty document.querySelector("[data-chat-slash]") (the \`/\` menu's list) is null`,
                     flipped &&
                         pending &&
                         got.name === "theme" &&
                         got.skill === "false" &&
                         got.args === false &&
+                        got.line === true &&
+                        boxLeft === "" &&
+                        got.menuOpen === false &&
                         typed[0] === "/theme",
-                    { flipped, pending, typed, ...got }
+                    { flipped, pending, typed, boxLeft, ...got }
+                );
+            });
+
+            // 6. the panel's row lands: the pending card gives way to the sent card, its pill where the pending one stood
+            await run("6. the panel's row lands and the pill stays where it was", async (name) => {
+                const find = `${layerOf(A)}?.querySelector('[data-chat-pending][data-chat-pending-kind="panel"]')`;
+                // where a badge is on screen, once it has stopped moving (a card may rise in, the scroller may follow the end)
+                const badgeAt = async (finder) => {
+                    let last = null;
+                    let still = 0;
+                    for (let i = 0; i < 30 && still < 3; i++) {
+                        const now = await h.ev(`(() => {
+                            const b = (${finder})?.querySelector("[data-command-badge]");
+                            if (!b) return null;
+                            const r = b.getBoundingClientRect();
+                            return {
+                                left: Math.round(r.left * 10) / 10,
+                                top: Math.round(r.top * 10) / 10,
+                                inView: r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight,
+                            };
+                        })()`);
+                        still = now != null && last != null && now.left === last.left && now.top === last.top ? still + 1 : 0;
+                        last = now;
+                        await polishNap(120);
+                    }
+                    return last;
+                };
+                const before = await badgeAt(find);
+                // what Claude Code writes when the picker closes: the command's own record, then its closing line
+                const stamp = { cwd: ctx.dir, ts: new Date().toISOString() };
+                appendFileSync(ctx.transcript, [commandRecord("theme", "", stamp), stdoutRecord("Theme picker dismissed", stamp)].join("\n") + "\n");
+                const landed = await polishWaitFor(h, `!!${sentOf(A, "theme", false)}`, WAIT_MS);
+                const gone = await polishWaitFor(h, `!(${find})`, WAIT_MS);
+                // no scrolling here: the badge is measured where the person's view of the end of Chat leaves it
+                const after = await badgeAt(sentOf(A, "theme", false));
+                const card = await h.ev(`(() => {
+                    const c = ${sentOf(A, "theme", false)};
+                    const badge = c?.querySelector("[data-command-badge]");
+                    return {
+                        name: badge?.lastElementChild?.textContent.trim() ?? null,
+                        skill: badge?.getAttribute("data-command-skill") ?? null,
+                        // the card, not the plain bubble: its terminal row says the panel showed on Claude Code's own screen
+                        terminalRow: c?.querySelector("[data-chat-command-terminal]") != null,
+                        pendingCards: document.querySelectorAll("[data-chat-pending]").length,
+                    };
+                })()`);
+                await polishNap(200);
+                await shot(h, "chat-command-pill-6-landed-panel");
+                const dLeft = before != null && after != null ? Math.round((after.left - before.left) * 10) / 10 : null;
+                const dTop = before != null && after != null ? Math.round((after.top - before.top) * 10) / 10 : null;
+                rec(
+                    `${name}: after /theme's row lands in the transcript, [data-chat-pending-kind="panel"] is gone and a sent [data-chat-command] card holds a [data-command-badge] named theme with its terminal row, whose badge's left and top are within 2px of the pending card's (it did not jump)`,
+                    before?.inView === true &&
+                        after?.inView === true &&
+                        landed &&
+                        gone &&
+                        card.name === "theme" &&
+                        card.skill === "false" &&
+                        card.terminalRow === true &&
+                        dLeft != null &&
+                        Math.abs(dLeft) <= 2 &&
+                        Math.abs(dTop) <= 2,
+                    { before, after, dLeft, dTop, landed, gone, ...card }
                 );
             });
 

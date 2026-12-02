@@ -249,16 +249,20 @@ function useRisesFromBox(sentAt: number): boolean {
 // side answer the arc mod is asking a fork of the session for still to come. The others are the command, dimmed, as its
 // card will draw it, and under it what it waits on: the panel open on Claude Code's own screen (its row lands only once
 // it closes), or the command running (its row and output land only once it finishes, or goes to the background at
-// 120 s), with a way to the terminal
+// 120 s), with a way to the terminal. A panel's copy stands where its card will: mt-2 over the conversation's pb-2 is the
+// conversation's gap-4 above a card (as PendingBubble's), so the pill does not drop 8 px when the row lands; `first` is
+// the conversation's first message, with no conversation above it to stand clear of
 function PendingCommand({
     text,
     kind,
     sentAt,
+    first,
     onOpenTerminal,
 }: {
     text: string;
     kind: PendingKind;
     sentAt: number;
+    first: boolean;
     onOpenTerminal?: () => void;
 }) {
     const rises = useRisesFromBox(sentAt);
@@ -286,7 +290,7 @@ function PendingCommand({
             initial={rises ? "initial" : false}
             animate="animate"
             style={{ transformOrigin: "bottom right" }}
-            className="flex flex-col items-end gap-1"
+            className={cn("flex flex-col items-end gap-1", kind === "panel" && !first && "mt-2")}
         >
             {kind === "panel" ? (
                 // the card's header as the transcript's copy will draw it (CommandCard's SlashLine), so the row landing
@@ -1393,6 +1397,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                         text={p.text}
                                         kind={p.kind}
                                         sentAt={p.sentAt}
+                                        first={opening}
                                         onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
                                     />
                                 ) : (

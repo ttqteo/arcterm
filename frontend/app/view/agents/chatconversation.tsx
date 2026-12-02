@@ -458,11 +458,12 @@ type CopyMenu = (text: string, fork?: ForkPoint | null, initiative?: string | nu
 // a slash command or skill you sent, as the box drew it: its pill (commandbadge.tsx) and its args after it in plain sans text,
 // wrapping when they are long. It is the content of your command bubble, the header of CommandCard, and the header of the
 // pending copy of a panel command (chatpane.tsx PendingCommand), so the three cannot drift: `className` is the padding of
-// the one it sits in. The bubble the pill is on is the caller's.
+// the one it sits in. The bubble the pill is on is the caller's. Its attribute is `data-chat-slash-line`, never the one
+// the `/` menu's list carries (slashmenu.tsx): the older agent-chat steps find that menu by it, unscoped.
 export function SlashLine({ slash, className }: { slash: SlashCommandParts; className?: string }) {
     return (
         <div
-            data-chat-slash
+            data-chat-slash-line
             className={cn("flex flex-wrap items-center gap-2 text-[13.5px] leading-[1.55]", className)}
         >
             <CommandBadge name={slash.name} skill={slash.isSkill} className="h-[22px]" />
