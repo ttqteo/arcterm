@@ -40,6 +40,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Memory lint is now a card in Chat, at the top of a session, with Fix, which sends Claude the list to work through, and snoozes for 1 day, 7 days or for good. Claude no longer mentions lint in its first reply, so a session that finds issues no longer opens with that reminder.
 - A Reply's quote in Chat's message box is now a block as wide as the box, in place of a small chip: a bar on its left, the passage's first two lines, and how many lines it has when there are more. Your question goes on the line under it, and the whole passage still shows when you hover over the block.
 - A slash command or skill you send is now drawn in Chat as the same pill the message box shows, with its arguments after it in plain text, in place of a grey code block, and the pill heads the card of a command that printed something. Skills, plugin commands and your own commands are purple with a ✦, in the box too; Claude Code's built-in commands stay the accent colour.
 - The hologram no longer turns into the amber sphere when an agent asks you something. It stays the same form: it
