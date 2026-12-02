@@ -98,6 +98,22 @@ function parseBtwNotice(text) {
   return { question, answer: body };
 }
 
+// claude/arc-mod/hooks/memlint-core.ts
+var NOTICE_HEAD = "[arc memory lint] ";
+var BULLET = "- ";
+function parseMemlintNotice(text) {
+  if (!text.startsWith(NOTICE_HEAD)) {
+    return null;
+  }
+  const lines = text.trimEnd().split(/\r?\n/);
+  const dir = lines[0].slice(NOTICE_HEAD.length);
+  const rest = lines.slice(1);
+  if (dir === "" || rest.length === 0 || !rest.every((l) => l.startsWith(BULLET))) {
+    return null;
+  }
+  return { dir, problems: rest.map((l) => l.slice(BULLET.length)) };
+}
+
 // frontend/app/view/agents/ansitext.ts
 var SLOTS = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
 function slotColor(n) {
@@ -786,6 +802,11 @@ function projectTranscript(lines) {
     if (btw != null) {
       const { question, ...answer } = btw;
       entries.push({ kind: "command", name: "/btw", args: question, btw: answer });
+      continue;
+    }
+    const memlint = rec.type === "system" && typeof rec.content === "string" ? parseMemlintNotice(rec.content) : null;
+    if (memlint != null) {
+      entries.push({ kind: "memlint", ...memlint });
       continue;
     }
     const dropped = rec.type === "system" ? droppedReason(rec) : null;
