@@ -67,6 +67,24 @@ export function turnsFromItem(items: readonly ChatItem[], turns: readonly ChatTu
     return t < 0 ? null : turns.length - t;
 }
 
+/** Pure: the turns that can be unread: from the turn your last typed message started, since you saw everything before it
+ *  as you sent it. A count too large (a turn read while it never counted down) then can never take Chat above your own
+ *  message; none while that message has no reply yet, every turn when the window holds no message of yours. */
+export function sinceYourLast(items: readonly ChatItem[], turns: readonly ChatTurn[]): readonly ChatTurn[] {
+    let last = -1;
+    items.forEach((item, n) => {
+        if (item.kind === "you" && startsTurn(item)) {
+            last = n;
+        }
+    });
+    if (last < 0) {
+        return turns;
+    }
+    const at = new Map(items.map((item, n) => [item.key, n]));
+    const from = turns.findIndex((turn) => (at.get(turn.start) ?? -1) >= last);
+    return from < 0 ? [] : turns.slice(from);
+}
+
 /** Pure: the unread turns, the last `count` of `turns` (all of them when `count` is larger). */
 export function unreadTurns(turns: readonly ChatTurn[], count: number): ChatTurn[] {
     return count > 0 ? turns.slice(Math.max(0, turns.length - count)) : [];
