@@ -3,14 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentVM } from "../agents/agentsviewmodel";
-import {
-    boardRows,
-    boardsEmptyText,
-    boardsScope,
-    boardsSelectionIn,
-    noTakeoverText,
-    takeoverAgents,
-} from "./libraryboardsmodel";
+import { boardRows, boardsEmptyText, boardsScope, boardsSelectionIn, takeoverAgents } from "./libraryboardsmodel";
 
 const NOW = new Date(2026, 10, 19, 16, 0).getTime();
 const at = (h: number, m: number) => new Date(2026, 10, 19, h, m).getTime();
@@ -49,7 +42,7 @@ const BOARDS: BoardInfo[] = [
     info({
         id: "b3",
         name: "Council-Rounds",
-        project: "mit-thesis",
+        project: "notes",
         turns: 1,
         shapes: 14,
         drawnts: new Date(2026, 10, 17, 10, 0).getTime(),
@@ -139,14 +132,14 @@ describe("boardsSelectionIn", () => {
     const rows = boardRows(BOARDS, { query: "", roster: ROSTER, now: NOW });
 
     it("finds the selected board among the rows", () => {
-        expect(boardsSelectionIn(rows, { project: "mit-thesis", boardId: "b3" })?.name).toBe("Council-Rounds");
+        expect(boardsSelectionIn(rows, { project: "notes", boardId: "b3" })?.name).toBe("Council-Rounds");
     });
 
     it("is null with nothing selected, or a board the list no longer holds", () => {
         expect(boardsSelectionIn(rows, null)).toBeNull();
         expect(boardsSelectionIn(rows, { project: "arcterm", boardId: "gone" })).toBeNull();
         // the same id in another project is another board
-        expect(boardsSelectionIn(rows, { project: "mit-thesis", boardId: "b1" })).toBeNull();
+        expect(boardsSelectionIn(rows, { project: "notes", boardId: "b1" })).toBeNull();
     });
 });
 
@@ -168,17 +161,17 @@ describe("boardsEmptyText", () => {
 
 describe("takeoverAgents", () => {
     const agent = (over: Partial<AgentVM> & Pick<AgentVM, "id" | "name">) =>
-        ({ state: "idle", agent: "claude", project: "mit-thesis", ...over }) as AgentVM;
+        ({ state: "idle", agent: "claude", project: "notes", ...over }) as AgentVM;
 
     it("lists the live Claude agents of the board's project, in the roster's order", () => {
         const roster = [
-            agent({ id: "t1", name: "thesis" }),
+            agent({ id: "t1", name: "notes" }),
             agent({ id: "t2", name: "web", project: "arcterm" }),
             agent({ id: "t3", name: "scout", agent: "pi" }),
             agent({ id: "t4", name: "notes" }),
         ];
-        expect(takeoverAgents(roster, "mit-thesis")).toEqual([
-            { id: "t1", name: "thesis" },
+        expect(takeoverAgents(roster, "notes")).toEqual([
+            { id: "t1", name: "notes" },
             { id: "t4", name: "notes" },
         ]);
     });
@@ -187,18 +180,15 @@ describe("takeoverAgents", () => {
         const roster = [
             agent({
                 id: "t1",
-                name: "thesis",
+                name: "notes",
                 project: undefined,
-                transcriptPath: "/Users/me/.claude/projects/-Users-me-thesis/abc.jsonl",
+                transcriptPath: "/Users/me/.claude/projects/-Users-me-notes/abc.jsonl",
             }),
         ];
-        expect(takeoverAgents(roster, "thesis")).toEqual([{ id: "t1", name: "thesis" }]);
+        expect(takeoverAgents(roster, "notes")).toEqual([{ id: "t1", name: "notes" }]);
     });
 
-    it("is empty when none runs, and says so", () => {
-        expect(takeoverAgents([], "mit-thesis")).toEqual([]);
-        expect(noTakeoverText("mit-thesis")).toBe(
-            "No Claude agent of mit-thesis is running: start one to open this board beside its Chat."
-        );
+    it("is empty when none runs", () => {
+        expect(takeoverAgents([], "notes")).toEqual([]);
     });
 });

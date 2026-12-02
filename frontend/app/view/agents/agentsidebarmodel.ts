@@ -396,7 +396,7 @@ export interface TreeBoard {
     name: string;
     chatId: string;
     chat: string;
-    activets: number; // the board's last turn or answer: Remove from list keeps it out until a later one
+    activets: number; // the board's last turn or answer: Close keeps the row out until a later one
 }
 
 // One cell of a split row. `menu` is the row menu its right-click opens, the one its own row in the tree has: an

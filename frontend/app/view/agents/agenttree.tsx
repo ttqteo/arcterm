@@ -40,7 +40,6 @@ import {
     CopyPlus,
     CornerUpLeft,
     ExternalLink,
-    EyeOff,
     FileDiff,
     Folder,
     FolderOpen,
@@ -78,11 +77,9 @@ import { boardOfBubble } from "../boards/boardbubbles";
 import { boardBubblesAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import {
-    boardOpenAtom,
-    closeBoard,
     hiddenBoardsAtom,
     openBoard,
-    removeBoardFromList,
+    dismissBoard,
     removeFromBoard,
 } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
@@ -3857,26 +3854,18 @@ function QueuedEntryRow({ model, row }: { model: AgentsViewModel; row: QueuedRow
 }
 
 // What a board's row does. A click opens the board on the stage (openBoard): it shows alone, the chat it reads (its tie,
-// from the loaded board list) among its bubbles. Its menu: Open, Close board while it is open, Remove from list. A board
+// from the loaded board list) among its bubbles. Its menu: Open, Close (dismissBoard: the row goes too). A board
 // is no cell of a split and no drag source: an agent is dragged onto it, never the other way.
 function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     const ref = { project: b.boardProject, boardId: b.boardId };
     const key = `${b.boardProject}/${b.boardId}`;
-    const isOpen = useAtomValue(boardOpenAtom(key));
     const onStage = useAtomValue(stageShownAtom(model)) === key;
     const show = () => openBoard(model, b.chatId !== "" ? b.chatId : undefined, ref.project, ref.boardId);
     const onContextMenu = (e: React.MouseEvent) => {
         const items: ContextMenuItem[] = [{ label: "Open", icon: <PenTool size={15} />, click: show }];
         items.push({ type: "separator" });
-        if (isOpen) {
-            items.push({ label: "Close board", icon: <X size={15} />, click: () => closeBoard(model, ref) });
-        }
-        // the row goes too, until the board is drawn on again; the board itself stays, in Library → Boards
-        items.push({
-            label: "Remove from list",
-            icon: <EyeOff size={15} />,
-            click: () => removeBoardFromList(model, ref, b.activets),
-        });
+        // the row goes too, until the board is drawn on again or opened; the board itself stays, in Library → Boards
+        items.push({ label: "Close", icon: <X size={15} />, click: () => dismissBoard(model, ref, b.activets) });
         ContextMenuModel.getInstance().showContextMenu(items, e);
     };
     return { show, onContextMenu, selected: onStage };

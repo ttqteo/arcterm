@@ -69,8 +69,8 @@ export function boardsSelectionIn(rows: readonly BoardRow[], sel: LibraryBoardSe
     return rows.find((r) => r.project === sel.project && r.id === sel.boardId) ?? null;
 }
 
-// An ended agent's board opens on the stage with a live agent as its bubble, the one that takes it over: a Claude agent of
-// the board's project (wavesrv refuses any other), in the roster's order. Empty when none runs.
+// The chats a board on the stage can be handed to (its header's chat picker): a Claude agent of the board's project
+// (wavesrv refuses any other), in the roster's order. Empty when none runs.
 export interface BoardTakeoverAgent {
     id: string;
     name: string;
@@ -80,11 +80,6 @@ export function takeoverAgents(roster: readonly AgentVM[], project: string): Boa
     return roster
         .filter((a) => a.agent === "claude" && projectOf(a) === project)
         .map((a) => ({ id: a.id, name: a.name }));
-}
-
-// what Open beside Chat says when no agent can take the board: start one in its project first
-export function noTakeoverText(project: string): string {
-    return `No Claude agent of ${project} is running: start one to open this board beside its Chat.`;
 }
 
 const HOW_BOARDS_START = "Boards appear when an agent runs wsh board draw.";

@@ -43,12 +43,18 @@ export function unhide(ref: BoardSplit): void {
     }
 }
 
-// Remove from list: the board closes and its tree row with it until it is active again.
-export function removeBoardFromList(model: GridModel, ref: BoardSplit, activets: number): void {
+// Close (the tree row's menu, the board header's ×): the board closes and its tree row goes with it until the board is
+// active again (a later turn or drawing) or opened again. The board itself stays, in Library → Boards. `activets` is the
+// board's then; undefined reads it from the project's loaded list (now when the list is not read).
+export function dismissBoard(model: GridModel, ref: BoardSplit, activets?: number): void {
     if (globalStore.get(openBoardsAtom).has(boardKey(ref))) {
         closeBoard(model, ref);
     }
-    globalStore.set(hiddenBoardsAtom, { ...(globalStore.get(hiddenBoardsAtom) ?? {}), [boardKey(ref)]: activets });
+    const ts = activets ?? globalStore.get(boardListAtom(ref.project))?.find((b) => b.id === ref.boardId)?.activets;
+    globalStore.set(hiddenBoardsAtom, {
+        ...(globalStore.get(hiddenBoardsAtom) ?? {}),
+        [boardKey(ref)]: ts ?? Date.now(),
+    });
 }
 
 // what openBoard needs of AgentsViewModel; spelled out so it can be tested without one
@@ -122,8 +128,9 @@ export function removeFromBoard(model: GridModel, agentId: string): void {
     }
 }
 
-// Close (the board header's ×): the board leaves the open list and the stage clears, so the agent in focus shows alone.
-// The bubbles stay the board's and show again when it opens. `_model` keeps the signature its callers have.
+// The board leaves the open list and the stage clears, so the agent in focus shows alone; its tree row stays (dismissBoard
+// is the person's Close). The bubbles stay the board's and show again when it opens. `_model` keeps the signature its
+// callers have.
 export function closeBoard(_model: GridModel, ref: BoardSplit): void {
     setOpen(ref, false);
     if (globalStore.get(boardStageAtom)?.board === boardKey(ref)) {
