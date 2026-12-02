@@ -81,8 +81,37 @@ func webviewCacheDirsFor(goos string, dev bool, home, dataDir string) []string {
 const storageScanCoalesce = 1500 * time.Millisecond
 
 var storageScanPub = newCoalescer(storageScanCoalesce, func(r storage.StorageReport) {
-	wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_StorageScan, Data: r})
+	storageScanSent.mu.Lock()
+	defer storageScanSent.mu.Unlock()
+	wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_StorageScan, Data: storageScanSent.trim(r)})
 })
+
+// storageScanSent keeps the items rev of each category the last storage:scan event carried. Sessions are almost all
+// of a report (6,571 items, 2.9 MB of 3.0 on 2026-12-02), and every category landing or project sized resent them; an
+// event now carries a category's items only when they changed since the event before. A page that missed that event
+// (opened later, or a reconnect) holds another rev and reads the whole report (storagestore.ts).
+var storageScanSent = &scanItemsSent{}
+
+type scanItemsSent struct {
+	mu   sync.Mutex // held across trim and Publish, so the revs kept are those of the last event out
+	revs map[storage.StorageCategory]string
+}
+
+// trim is r as the event sends it: revs set, and the items left out (ItemsKept) of each category whose rev the last
+// event carried. The caller holds mu.
+func (s *scanItemsSent) trim(r storage.StorageReport) storage.StorageReport {
+	r = storage.WithItemsRevs(r)
+	next := make(map[storage.StorageCategory]string, len(r.Categories))
+	for i, c := range r.Categories {
+		next[c.Category] = c.ItemsRev
+		if c.ItemsRev != "" && s.revs[c.Category] == c.ItemsRev {
+			r.Categories[i].Items = nil
+			r.Categories[i].ItemsKept = true
+		}
+	}
+	s.revs = next
+	return r
+}
 
 func publishStorageScan(r storage.StorageReport) {
 	storageScanPub.send(r)
@@ -224,7 +253,7 @@ func (ws *WshServer) GetStorageCommand(ctx context.Context) (*storage.StorageRep
 	if storageScanner == nil {
 		return nil, errStorageNotStarted
 	}
-	r := storageScanner.Report()
+	r := storage.WithItemsRevs(storageScanner.Report())
 	return &r, nil
 }
 
