@@ -76,6 +76,7 @@ type WshRpcInterface interface {
 	DocCommands
 	ResMonCommands
 	MemHygieneCommands
+	MemlintSnoozeCommands
 	WorkflowScanCommands
 	TranslateCommands
 	ChatSuggestCommands
