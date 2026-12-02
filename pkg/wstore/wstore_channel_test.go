@@ -351,3 +351,75 @@ func TestGetStageRunDurations(t *testing.T) {
 		t.Fatalf("want only the two finished, reported runs of the role, got %v", got)
 	}
 }
+
+func TestGetStageRunDurationsLeavesTheSleepOut(t *testing.T) {
+	ctx := context.Background()
+	ch, err := CreateChannel(ctx, "stage-run-durations-slept", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := "durations-" + uuid.NewString()
+	phase := []waveobj.RunPhase{{State: "done", StartedTs: 1000, DoneTs: 1_201_000}}
+	// 20 minutes open, 17 of them asleep: the builder worked 3
+	for _, r := range []waveobj.Run{
+		{Goal: "slept through", StageRole: role, Status: "done", CreatedTs: 1000, Phases: phase, Report: "q", SleptMs: 1_020_000},
+		{Goal: "slept all of it", StageRole: role, Status: "done", CreatedTs: 1000, Phases: phase, Report: "q", SleptMs: 1_200_000},
+	} {
+		r.ID = uuid.NewString()
+		if err := AppendRun(ctx, ch.OID, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := GetStageRunDurations(ctx, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []int64{180_000}) {
+		t.Fatalf("want the 3 minutes worked, and no run that slept all of its time, got %v", got)
+	}
+}
+
+func TestAddSleepToRuns(t *testing.T) {
+	ctx := context.Background()
+	ch, err := CreateChannel(ctx, "add-sleep-to-runs", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the sleep: 10_000..20_000, reported later
+	const from, to = int64(10_000), int64(20_000)
+	ended := func(ts int64) []waveobj.RunPhase {
+		return []waveobj.RunPhase{{State: "done", StartedTs: 1, DoneTs: ts}}
+	}
+	runs := []struct {
+		run  waveobj.Run
+		want int64
+	}{
+		{waveobj.Run{Goal: "open through it", Status: "executing", CreatedTs: 1000}, 10_000},
+		{waveobj.Run{Goal: "started in it", Status: "executing", CreatedTs: 15_000}, 5000},
+		{waveobj.Run{Goal: "ended in it", Status: "done", CreatedTs: 1000, Phases: ended(12_000)}, 2000},
+		{waveobj.Run{Goal: "ended after it, before the report", Status: "done", CreatedTs: 1000, Phases: ended(25_000)}, 10_000},
+		{waveobj.Run{Goal: "sealed after it", Status: "done", CreatedTs: 1000, CompletedTs: 30_000}, 10_000},
+		{waveobj.Run{Goal: "ended before it", Status: "done", CreatedTs: 1000, Phases: ended(9000)}, 0},
+		{waveobj.Run{Goal: "cancelled before it", Status: "cancelled", CreatedTs: 1000, CancelledTs: 5000}, 0},
+		{waveobj.Run{Goal: "created after it", Status: "executing", CreatedTs: 21_000}, 0},
+		{waveobj.Run{Goal: "already slept once", Status: "executing", CreatedTs: 1000, SleptMs: 7000}, 17_000},
+	}
+	for i := range runs {
+		runs[i].run.ID = uuid.NewString()
+		if err := AppendRun(ctx, ch.OID, runs[i].run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := AddSleepToRuns(ctx, from, to); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs {
+		got, err := GetRun(ctx, ch.OID, r.run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.SleptMs != r.want {
+			t.Errorf("%s: slept %d ms, want %d", r.run.Goal, got.SleptMs, r.want)
+		}
+	}
+}

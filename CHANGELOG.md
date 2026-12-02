@@ -128,6 +128,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A builder check's usual and longest times leave out the time the computer slept while a check ran, so one check
+  left over a closed lid no longer stretches the bar for every check after it.
 - An agent whose pair has ended no longer keeps ending its replies with a pair list after its conversation is compacted,
   nor writes one as a raw `<arc-pair …>` tag in Chat: arcterm tells it the pair is over.
 - Copy under a reply in Chat (and Copy text, Copy conversation) no longer takes a pair's list or a judge's marks, the

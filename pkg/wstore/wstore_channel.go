@@ -434,21 +434,82 @@ func GetRunsByStatus(ctx context.Context, statuses ...string) ([]*waveobj.Run, e
 }
 
 // GetStageRunDurations returns how long each finished session of the stage role took, from createdts to its last
-// phase's donets in ms, across channels. Not completedts: that is set when a run's evidence is sealed, and a builder
-// check or a judge is never sealed. A session that finished with no report failed, so it is left out, as is a lost
-// one, which never finishes. Pure read (read pool).
+// phase's donets in ms, less the time the machine slept in between (Run.SleptMs), across channels. Not completedts:
+// that is set when a run's evidence is sealed, and a builder check or a judge is never sealed. A session that
+// finished with no report failed, so it is left out, as is a lost one, which never finishes. Pure read (read pool).
 func GetStageRunDurations(ctx context.Context, role string) ([]int64, error) {
 	return WithReadTxRtn(ctx, func(tx *TxWrap) ([]int64, error) {
 		var rtn []int64
-		tx.Select(&rtn, `SELECT done - created FROM (
+		tx.Select(&rtn, `SELECT done - created - slept FROM (
 			SELECT json_extract(data, '$.createdts') AS created,
-				(SELECT max(json_extract(p.value, '$.donets')) FROM json_each(db_run.data, '$.phases') AS p) AS done
+				(SELECT max(json_extract(p.value, '$.donets')) FROM json_each(db_run.data, '$.phases') AS p) AS done,
+				coalesce(json_extract(data, '$.sleptms'), 0) AS slept
 			FROM db_run
 			WHERE json_extract(data, '$.stagerole') = ? AND json_extract(data, '$.status') = 'done'
 				AND trim(coalesce(json_extract(data, '$.report'), '')) <> ''
-		) WHERE done > created`, role)
+		) WHERE done - created - slept > 0`, role)
 		return rtn, nil
 	})
+}
+
+// runEndedTs is when a run ended (ms): its seal, its cancel, or else its last phase's end, which is all a stage
+// session (never sealed) has. 0 while it is open: a blocked run counts as ended, since nothing works in it.
+func runEndedTs(run *waveobj.Run) int64 {
+	switch run.Status {
+	case "done", "cancelled", "blocked":
+	default:
+		return 0
+	}
+	end := max(run.CompletedTs, run.CancelledTs)
+	for _, p := range run.Phases {
+		end = max(end, p.DoneTs)
+	}
+	return end
+}
+
+// runSleptMs is how much of the sleep from..to (ms) fell while run was open: from its creation to its end, or to the
+// sleep's end while it is still open.
+func runSleptMs(run *waveobj.Run, from, to int64) int64 {
+	start := max(from, run.CreatedTs)
+	end := to
+	if ended := runEndedTs(run); ended > 0 {
+		end = min(end, ended)
+	}
+	return max(0, end-start)
+}
+
+// AddSleepToRuns adds the sleep from..to (UnixMilli, as pkg/sleepwatch reports it) to the SleptMs of every run open
+// through part of it. A sleep is reported a while after the machine wakes, so a run that ended in between still gets
+// the part it was open for. Returns how many runs it changed.
+func AddSleepToRuns(ctx context.Context, from, to int64) (int, error) {
+	if to <= from {
+		return 0, nil
+	}
+	runs, err := selectRuns(ctx, `SELECT oid, version, data FROM db_run
+		WHERE json_extract(data, '$.createdts') < ? AND (
+			json_extract(data, '$.status') NOT IN ('done', 'cancelled', 'blocked')
+			OR max(coalesce(json_extract(data, '$.completedts'), 0), coalesce(json_extract(data, '$.cancelledts'), 0),
+				coalesce((SELECT max(json_extract(p.value, '$.donets')) FROM json_each(db_run.data, '$.phases') AS p), 0)) > ?)`,
+		to, from)
+	if err != nil {
+		return 0, err
+	}
+	changed := 0
+	for _, r := range runs {
+		if runSleptMs(r, from, to) == 0 {
+			continue
+		}
+		// read again under the write: the run may have ended since the select
+		err := UpdateRun(ctx, r.ChannelOID, r.OID, func(run *waveobj.Run) error {
+			run.SleptMs += runSleptMs(run, from, to)
+			return nil
+		})
+		if err != nil {
+			return changed, fmt.Errorf("adding a sleep to run %s: %w", r.OID, err)
+		}
+		changed++
+	}
+	return changed, nil
 }
 
 // GetRunsByLandState returns the runs whose land (Run.Land.State) is state, across channels. Pure read (read pool).
