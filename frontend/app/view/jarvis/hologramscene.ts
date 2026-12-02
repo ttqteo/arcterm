@@ -1,10 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The hologram's pixels: the HUD (hologramhud.ts's form, the kaeltran16 fork's avatar) and the neural sphere of the
-// 2026-09-11 avatar study (jarvis-avatar-comparison, "A presence, not a mascot"), in one canvas, with a morph between
-// them. What shows and when is hologrammodel.ts's. Loaded lazily by hologramview.tsx, so three.js costs nothing while
-// Jarvis is Sprout.
+// The hologram's pixels: the HUD (hologramhud.ts's form, the kaeltran16 fork's avatar), packed onto the GPU and bloomed.
+// What shows and when is hologrammodel.ts's. Loaded lazily by hologramview.tsx, so three.js costs nothing while Jarvis
+// is Sprout.
 
 import {
     AdditiveBlending,
@@ -12,19 +11,13 @@ import {
     BufferGeometry,
     Color,
     DoubleSide,
-    Float32BufferAttribute,
     Group,
-    IcosahedronGeometry,
     Mesh,
     MeshBasicMaterial,
-    NormalBlending,
     PerspectiveCamera,
-    Points,
     Scene,
-    ShaderMaterial,
     SRGBColorSpace,
     Vector2,
-    Vector3,
     WebGLRenderer,
     type InterleavedBuffer,
     type InterleavedBufferAttribute,
@@ -54,19 +47,18 @@ import {
     STROKE_WIDTHS,
     STUDY_PX,
     utteranceEnvelope,
+    type HudColours,
     type HudMotion,
     type HudPart,
     type Rgb,
 } from "./hologramhud";
-import { assembleReveal, morphPose } from "./hologrammodel";
+import { assembleReveal } from "./hologrammodel";
 
 // The bloom runs on display values, after OutputPass, as the fork's avatar does: in linear light its tail is lifted by
-// the sRGB encode that follows, and every lit stroke wore a wide haze. The HUD takes the fork's numbers (only the lit
-// core ring, the front arcs and the blades pass 0.4); the sphere was tuned in linear light, where its 0.4 is 0.665 in
-// display values. The morph flares the strength (morphPose).
+// the sRGB encode that follows, and every lit stroke wore a wide haze. The fork's numbers: only the lit core ring, the
+// front arcs, the blades and the asking marker pass 0.4.
 const BLOOM = 0.35;
-const BLOOM_THRESHOLD_HUD = 0.4;
-const BLOOM_THRESHOLD_SPHERE = 0.665;
+const BLOOM_THRESHOLD = 0.4;
 
 // past 1.5 the bloom's targets cost more than the softness they buy at this size (the study's cap)
 const MAX_DPR = 1.5;
@@ -102,8 +94,8 @@ const alphaFromLight = {
 
 export interface HologramColours {
     blue: Color;
-    gold: Color;
-    goldHot: Color;
+    // the asking marker's (hologramhud MARKER_BEARING)
+    asking: Color;
 }
 
 // Read from the live custom properties, so a theme's own connection colours carry through. The HUD's lit tone is its
@@ -113,8 +105,7 @@ export function readHologramColours(read: (name: string) => string): HologramCol
     const token = (name: string, fallback: string) => new Color(read(`--color-${name}`) || fallback);
     return {
         blue: token("conn-1", "#53b4ea"),
-        gold: token("conn-6", "#ffa24e"),
-        goldHot: token("warning-soft", "#f0d79f"),
+        asking: token("asking", "#e6b450"),
     };
 }
 
@@ -127,6 +118,8 @@ export interface HudFrame {
     quiet: boolean;
     // reduced motion
     still: boolean;
+    // 0..1, already eased: an agent asks you something (hologrammodel easeMix)
+    attention: number;
 }
 
 // --- the HUD: hologramhud.ts's strokes and fills, rebuilt each frame into buffers that live across frames ---
@@ -173,7 +166,7 @@ class HudLayer {
     private fillGeometry = fillGeometry(this.fillCapacity);
     private fillMaterial: MeshBasicMaterial;
     private fillMesh: Mesh;
-    private colours: { body: Rgb; hot: Rgb };
+    private colours: HudColours;
     private motion: HudMotion = HUD_MOTION_START;
     private lastNow: number | null = null;
 
@@ -182,12 +175,15 @@ class HudLayer {
     constructor(
         private sizePx: number,
         dpr: number,
-        body: Color,
+        colours: HologramColours,
         private assemble: boolean
     ) {
         const scale = sizePx / STUDY_PX;
-        const srgb = body.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
-        this.colours = hudColours([srgb.r, srgb.g, srgb.b]);
+        const display = (c: Color): Rgb => {
+            const srgb = c.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+            return [srgb.r, srgb.g, srgb.b];
+        };
+        this.colours = hudColours(display(colours.blue), display(colours.asking));
         // one batch per stroke weight: a fat line's width is a material uniform
         this.batches = STROKE_WIDTHS.map((width) => {
             const material = new LineMaterial({
@@ -225,14 +221,6 @@ class HudLayer {
         this.group.add(this.fillMesh);
     }
 
-    fade(weight: number): void {
-        this.group.visible = weight > 0.002;
-        for (const batch of this.batches) {
-            batch.material.opacity = weight;
-        }
-        this.fillMaterial.opacity = weight;
-    }
-
     update(t: number, frame: HudFrame): void {
         const now = t * 1000;
         const dt = this.lastNow == null ? 0 : now - this.lastNow;
@@ -255,6 +243,7 @@ class HudLayer {
             still: frame.still,
             activity: frame.activity,
             pulseClock: this.motion.pulseClock,
+            attention: frame.attention,
             reveal,
         });
 
@@ -313,191 +302,6 @@ class HudLayer {
     }
 }
 
-// --- the neural sphere ---
-
-// Everything the sphere draws fades through one of these: a material's opacity, or a point shader's fade uniform.
-type Fader = { material: LineMaterial | MeshBasicMaterial; base: number } | { points: ShaderMaterial };
-
-interface Form {
-    group: Group;
-    faders: Fader[];
-    update: (t: number) => void;
-}
-
-function randomSequence(seed: number): () => number {
-    return () => {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 4294967296;
-    };
-}
-
-class Builder {
-    faders: Fader[] = [];
-
-    // scale: the size against the study's 132 px, so a smaller hologram draws thinner lines and smaller sparks
-    // rather than the same pixels packed into less room
-    constructor(
-        private dpr: number,
-        private scale: number
-    ) {}
-
-    segments(parent: Object3D, positions: number[], colour: Color, width = 1, opacity = 0.7): LineSegments2 {
-        const geometry = new LineSegmentsGeometry();
-        geometry.setPositions(positions);
-        const material = new LineMaterial({
-            color: colour,
-            linewidth: width * this.scale,
-            transparent: true,
-            opacity,
-            blending: AdditiveBlending,
-            depthWrite: false,
-        });
-        const line = new LineSegments2(geometry, material);
-        line.computeLineDistances();
-        line.frustumCulled = false;
-        parent.add(line);
-        this.faders.push({ material, base: opacity });
-        return line;
-    }
-
-    points(parent: Object3D, positions: number[], colour: Color, size: number): Points<BufferGeometry, ShaderMaterial> {
-        const geometry = new BufferGeometry();
-        geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-        const material = new ShaderMaterial({
-            transparent: true,
-            depthWrite: false,
-            blending: AdditiveBlending,
-            uniforms: {
-                tint: { value: colour },
-                diameter: { value: size * this.dpr * this.scale },
-                time: { value: 0 },
-                energy: { value: 1 },
-                fade: { value: 1 },
-            },
-            vertexShader: `uniform float diameter; uniform float time; uniform float energy;
-                varying float light;
-                void main() {
-                    vec4 p = modelViewMatrix * vec4(position, 1.0);
-                    light = (0.55 + 0.45 * sin(position.x * 23.0 + position.y * 17.0 + time)) * energy;
-                    gl_Position = projectionMatrix * p;
-                    gl_PointSize = diameter * (0.8 + 0.35 * light);
-                }`,
-            fragmentShader: `uniform vec3 tint; uniform float fade; varying float light;
-                void main() {
-                    float r = length(gl_PointCoord - 0.5) * 2.0;
-                    if (r > 1.0) discard;
-                    float a = pow(1.0 - r, 1.5);
-                    gl_FragColor = vec4(tint * (0.8 + light), a * fade);
-                }`,
-        });
-        const cloud = new Points(geometry, material);
-        parent.add(cloud);
-        this.faders.push({ points: material });
-        return cloud;
-    }
-
-    wire(parent: Object3D, radius: number, colour: Color, opacity: number, additive: boolean): Mesh {
-        const material = new MeshBasicMaterial({
-            color: colour,
-            wireframe: true,
-            transparent: true,
-            opacity,
-            blending: additive ? AdditiveBlending : NormalBlending,
-        });
-        const mesh = new Mesh(new IcosahedronGeometry(radius, 1), material);
-        parent.add(mesh);
-        this.faders.push({ material, base: opacity });
-        return mesh;
-    }
-}
-
-// The neural sphere: amber filaments branching out of a wireframe nucleus, a pulse running out along them. It is the
-// form for "something waits on you", so its pulse always runs.
-function neural(c: HologramColours, dpr: number, scale: number): Form {
-    const b = new Builder(dpr, scale);
-    const group = new Group();
-    const random = randomSequence(731);
-    const filaments: number[] = [];
-    const inner: number[] = [];
-    const nodes: number[] = [];
-    const terminals: Vector3[] = [];
-    const branches = 48;
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    const up = new Vector3(0, 1, 0);
-    for (let i = 0; i < branches; i++) {
-        const y = 1 - (2 * (i + 0.5)) / branches;
-        const radius = Math.sqrt(1 - y * y);
-        const direction = new Vector3(Math.cos(i * goldenAngle) * radius, y, Math.sin(i * goldenAngle) * radius);
-        const side = new Vector3().crossVectors(direction, up).normalize();
-        const chain: Vector3[] = [];
-        for (let step = 0; step <= 9; step++) {
-            const distance = 0.38 + (step / 9) * (1.0 + random() * 0.1);
-            const wobble = (random() - 0.5) * 0.16 * Math.sin((step / 9) * Math.PI);
-            const point = direction.clone().multiplyScalar(distance).addScaledVector(side, wobble);
-            chain.push(point);
-            if (step > 0) {
-                (step < 4 ? inner : filaments).push(...chain[step - 1].toArray(), ...point.toArray());
-            }
-            if (step % 2 === 0) {
-                nodes.push(...point.toArray());
-            }
-            if (step > 4 && step < 9) {
-                const fork = point
-                    .clone()
-                    .addScaledVector(side, (random() > 0.5 ? 1 : -1) * (0.1 + random() * 0.16))
-                    .addScaledVector(direction, 0.13);
-                filaments.push(...point.toArray(), ...fork.toArray());
-                nodes.push(...fork.toArray());
-            }
-        }
-        terminals.push(chain[9]);
-    }
-    const shell: number[] = [];
-    terminals.forEach((point, i) => {
-        terminals
-            .map((other, j) => ({ j, distance: point.distanceTo(other) }))
-            .filter((v) => v.j > i && v.distance < 0.65)
-            .sort((x, y) => x.distance - y.distance)
-            .slice(0, 2)
-            .forEach(({ j }) => shell.push(...point.toArray(), ...terminals[j].toArray()));
-    });
-    b.segments(group, inner, c.goldHot, 0.85, 0.25);
-    b.segments(group, filaments, c.gold, 0.75, 0.47);
-    b.segments(group, shell, c.gold, 0.65, 0.23);
-    const cloud = b.points(group, nodes, c.gold, 2);
-    const centre = b.points(group, [0, 0, 0], c.goldHot, 7);
-    b.wire(group, 0.3, c.goldHot, 0.32, true);
-    const pulse = b.points(
-        group,
-        terminals.flatMap((v) => v.toArray()),
-        c.goldHot,
-        3
-    );
-    pulse.material.uniforms.energy.value = 1.5;
-    centre.material.uniforms.energy.value = 1.7;
-    return {
-        group,
-        faders: b.faders,
-        update: (t) => {
-            group.rotation.set(0.18 + Math.sin(t * 0.12) * 0.06, t * 0.065, -0.12);
-            cloud.material.uniforms.time.value = t * 0.65;
-            centre.material.uniforms.time.value = t;
-            pulse.scale.setScalar(0.2 + ((t * 0.36) % 1) * 0.8);
-        },
-    };
-}
-
-function fade(form: Form, weight: number): void {
-    form.group.visible = weight > 0.002;
-    for (const f of form.faders) {
-        if ("points" in f) {
-            f.points.uniforms.fade.value = weight;
-        } else {
-            f.material.opacity = f.base * weight;
-        }
-    }
-}
-
 export class HologramScene {
     private constructor(
         private canvas: HTMLCanvasElement | OffscreenCanvas,
@@ -505,8 +309,6 @@ export class HologramScene {
         private composer: EffectComposer,
         private scene: Scene,
         private hud: HudLayer,
-        private neuralForm: Form,
-        private bloom: UnrealBloomPass,
         private onLost: (ev: Event) => void
     ) {}
 
@@ -545,34 +347,24 @@ export class HologramScene {
         composer.setSize(sizePx, sizePx);
         composer.addPass(new RenderPass(scene, camera));
         composer.addPass(new OutputPass());
-        const bloom = new UnrealBloomPass(new Vector2(sizePx, sizePx), BLOOM, 0.2, BLOOM_THRESHOLD_HUD);
+        const bloom = new UnrealBloomPass(new Vector2(sizePx, sizePx), BLOOM, 0.2, BLOOM_THRESHOLD);
         composer.addPass(bloom);
         composer.addPass(new ShaderPass(alphaFromLight));
-        const hud = new HudLayer(sizePx, dpr, colours.blue, assemble);
-        const neuralForm = neural(colours, dpr, sizePx / STUDY_PX);
-        scene.add(hud.group, neuralForm.group);
+        const hud = new HudLayer(sizePx, dpr, colours, assemble);
+        // the HUD comes as a flat [-1,1] box facing the camera
+        hud.group.scale.setScalar(HALF_VIEW);
+        scene.add(hud.group);
         const lost = (ev: Event) => {
             ev.preventDefault();
             onLost();
         };
         canvas.addEventListener("webglcontextlost", lost);
-        return new HologramScene(canvas, renderer, composer, scene, hud, neuralForm, bloom, lost);
+        return new HologramScene(canvas, renderer, composer, scene, hud, lost);
     }
 
-    /** t in seconds; sphere 0 is all HUD, 1 all neural sphere (already eased). */
-    draw(t: number, frame: HudFrame, sphere: number): void {
-        this.hud.fade(1 - sphere);
-        fade(this.neuralForm, sphere);
+    /** t in seconds on the scene's clock. */
+    draw(t: number, frame: HudFrame): void {
         this.hud.update(t, frame);
-        this.neuralForm.update(t);
-        // the morph between the two (hologrammodel morphPose): the HUD winds in and draws down into its core while the
-        // sphere grows out of it, a touch past its size before it settles, with a flare of light at the crossing
-        const m = morphPose(sphere);
-        this.hud.group.scale.setScalar(HALF_VIEW * m.hudScale);
-        this.hud.group.rotation.z = m.hudTwist;
-        this.neuralForm.group.scale.setScalar(m.sphereScale);
-        this.bloom.strength = BLOOM * m.flare;
-        this.bloom.threshold = BLOOM_THRESHOLD_HUD + (BLOOM_THRESHOLD_SPHERE - BLOOM_THRESHOLD_HUD) * sphere;
         this.composer.render();
         // Past its ~16 live contexts Chromium loses the one with the oldest flush id (GetLastFlushIdCHROMIUM), and a
         // frame handed to the compositor does not move it: drawing at 15 fps all day, the hologram still read as the

@@ -64,16 +64,13 @@ function frame(now: number) {
     const tick = loaderTick(state, now, shown, reduce);
     state = tick.state;
     if (tick.draw != null) {
-        scene.draw(
-            tick.draw.t,
-            {
-                activity: LOADING_POSE.activity,
-                speaking: LOADING_POSE.speaking,
-                quiet: LOADING_POSE.quiet,
-                still: tick.draw.still,
-            },
-            LOADING_POSE.sphere
-        );
+        scene.draw(tick.draw.t, {
+            activity: LOADING_POSE.activity,
+            speaking: LOADING_POSE.speaking,
+            quiet: LOADING_POSE.quiet,
+            still: tick.draw.still,
+            attention: LOADING_POSE.asking,
+        });
     }
     next(tick.waitMs);
 }

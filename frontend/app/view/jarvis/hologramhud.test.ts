@@ -12,6 +12,7 @@ import {
     hudColours,
     hudFillTriangles,
     hudOrbit,
+    MARKER_BEARING,
     packHudFills,
     packHudLines,
     pulseRate,
@@ -266,7 +267,7 @@ describe("motion", () => {
 });
 
 describe("packing", () => {
-    const colours = hudColours([0.33, 0.71, 0.92]);
+    const colours = hudColours([0.33, 0.71, 0.92], [0.9, 0.71, 0.31]);
     const seg = (over: Partial<HudSegment> = {}): HudSegment => ({
         ax: 0,
         ay: 0,
@@ -331,5 +332,64 @@ describe("packing", () => {
         expect(growCapacity(0, 0)).toBe(64);
         expect(growCapacity(50, 64)).toBe(64);
         expect(growCapacity(100, 64)).toBe(200);
+    });
+});
+
+describe("buildHudScene: an agent asks you something", () => {
+    const marker = (scene: HudScene) => ({
+        segments: scene.segments.filter((s) => s.tone === "marker"),
+        fills: scene.fills.filter((f) => f.tone === "marker"),
+    });
+    const body = (scene: HudScene) =>
+        scene.segments.filter((s) => s.tone !== "marker").reduce((n, s) => n + s.alpha, 0) +
+        scene.fills.filter((f) => f.tone !== "marker").reduce((n, f) => n + f.alpha, 0);
+
+    it("draws no marker while nothing asks", () => {
+        const scene = buildHudScene(input());
+        expect(marker(scene).segments).toHaveLength(0);
+        expect(marker(scene).fills).toHaveLength(0);
+        expect(buildHudScene(input({ attention: 0 }))).toEqual(scene);
+    });
+
+    it("stands a filled sector on the rim at its bearing, tilted with the body", () => {
+        const scene = buildHudScene(input({ attention: 1 }));
+        const m = marker(scene);
+        expect(m.segments.length).toBeGreaterThan(0);
+        expect(m.fills.length).toBeGreaterThan(0);
+        const points = m.fills.flatMap((f) => f.points);
+        const cx = points.reduce((n, p) => n + p[0], 0) / points.length - scene.centreX;
+        const cy = scene.centreY - points.reduce((n, p) => n + p[1], 0) / points.length;
+        // the upper left, near the bearing: the body's tilt moves it a few degrees
+        expect(Math.abs((Math.atan2(cy, cx) * 180) / Math.PI - MARKER_BEARING)).toBeLessThan(20);
+        // inside the canvas, with room for the bloom
+        for (const [x, y] of points) {
+            expect(Math.hypot(x - scene.centreX, y - scene.centreY)).toBeLessThan(SIZE * 0.4);
+        }
+    });
+
+    it("dims the body behind the marker and turns it away", () => {
+        const rest = buildHudScene(input());
+        const asked = buildHudScene(input({ attention: 1 }));
+        expect(body(asked)).toBeLessThan(body(rest) * 0.6);
+        expect(asked.segments[0].ax).not.toBeCloseTo(rest.segments[0].ax, 3);
+    });
+
+    it("fades the marker in with the attention, and keeps it when motion is reduced", () => {
+        const alpha = (scene: HudScene) => marker(scene).fills[0].alpha;
+        const half = buildHudScene(input({ attention: 0.5 }));
+        const full = buildHudScene(input({ attention: 1 }));
+        expect(alpha(half)).toBeCloseTo(alpha(full) / 2);
+        expect(marker(buildHudScene(input({ attention: 1, still: true }))).fills.length).toBeGreaterThan(0);
+    });
+
+    it("draws the marker in its own colour", () => {
+        const colours = hudColours([0.33, 0.71, 0.92], [0.9, 0.71, 0.31]);
+        const scene = buildHudScene(input({ attention: 1 }));
+        const seg = marker(scene).segments.find((s) => s.alpha === 1)!;
+        const positions = new Float32Array(6);
+        const colors = new Float32Array(6);
+        packHudLines([seg], SIZE, colours, positions, colors);
+        // red over blue: the asking colour, not the body's
+        expect(colors[0]).toBeGreaterThan(colors[2]);
     });
 });

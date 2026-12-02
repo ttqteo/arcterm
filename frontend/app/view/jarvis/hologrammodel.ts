@@ -4,10 +4,10 @@
 // The hologram form of Jarvis (Settings → Jarvis → Form): what it shows and how fast it draws. Pure; the pixels are
 // hologramscene.ts's and the corner it sits in is hologramview.tsx's.
 //
-// Two forms of one presence: the HUD (hologramhud.ts, the kaeltran16 fork's avatar), and the neural sphere of the
-// 2026-09-11 avatar study (jarvis-avatar-comparison) while an agent asks you something. Gates, escalations and runs to
-// land stay on the HUD: they wait in Jarvis's queue and badge, not on the hologram. While agents work the HUD breathes
-// faster and pulses run in along its struts; when Jarvis speaks it turns square-on and sweeps.
+// One form, the HUD (hologramhud.ts, the kaeltran16 fork's avatar). While an agent asks you something it dims, turns
+// away and carries a marker in the asking colour on its rim. Gates, escalations and runs to land put nothing on it:
+// they wait in Jarvis's queue and badge. While agents work the HUD breathes faster and pulses run in along its struts;
+// when Jarvis speaks it turns square-on and sweeps.
 
 import { activityLevel } from "./hologramhud";
 
@@ -71,8 +71,8 @@ export interface HologramInputs {
 }
 
 export interface HologramPose {
-    // 0 is the HUD, 1 the neural sphere: the target the crossfade eases toward
-    sphere: 0 | 1;
+    // 1 while an agent asks you something: the target the marker's fade eases toward
+    asking: 0 | 1;
     // agents work or Jarvis speaks: the form moves, so it draws at the live rate
     busy: boolean;
     // 0..1 load from the working count (hologramhud activityLevel)
@@ -88,7 +88,7 @@ export function hologramPose(i: HologramInputs): HologramPose {
     const asking = i.asking > 0;
     const busy = i.working > 0 || i.speaking;
     return {
-        sphere: asking ? 1 : 0,
+        asking: asking ? 1 : 0,
         busy,
         activity: activityLevel(i.working),
         speaking: i.speaking,
@@ -96,33 +96,10 @@ export function hologramPose(i: HologramInputs): HologramPose {
     };
 }
 
-// The morph between the two forms, in ms: long enough to watch the HUD fold into the sphere, under a second and a half
-export const HOLOGRAM_FADE_MS = 1100;
+// How long the asking marker takes to come up or go, in ms: the body dims and turns as it does
+export const HOLOGRAM_FADE_MS = 450;
 
-export interface MorphPose {
-    // the HUD's group: drawn down toward its core as the sphere comes
-    hudScale: number;
-    // the HUD's extra turn about its axis, winding in as it goes (radians)
-    hudTwist: number;
-    // the sphere's group: grown out of the core, a touch past full size midway through before it settles
-    sphereScale: number;
-    // the bloom's strength against its resting value: a flare at the crossing, 1 at either end
-    flare: number;
-}
-
-/** How the two forms stand at an eased mix (easeMix): 0 is the HUD at rest, 1 the sphere at rest. */
-export function morphPose(mix: number): MorphPose {
-    const m = Math.min(1, Math.max(0, mix));
-    const crossing = Math.sin(Math.PI * m);
-    return {
-        hudScale: 1 - 0.62 * m,
-        hudTwist: 1.6 * m,
-        sphereScale: 0.38 + 0.62 * m + 0.1 * crossing,
-        flare: 1 + 2.4 * crossing * crossing,
-    };
-}
-
-/** One step of the crossfade from `mix` toward `target`, linear, never past it. */
+/** One step of the marker's fade from `mix` toward `target`, linear, never past it. */
 export function stepMix(mix: number, target: number, dtMs: number, fadeMs = HOLOGRAM_FADE_MS): number {
     const step = fadeMs <= 0 ? 1 : Math.max(0, dtMs) / fadeMs;
     if (mix < target) {
@@ -131,7 +108,7 @@ export function stepMix(mix: number, target: number, dtMs: number, fadeMs = HOLO
     return Math.max(target, mix - step);
 }
 
-/** The ease applied to the linear mix before it weighs the two forms. */
+/** The ease applied to the linear mix before the HUD reads it as its attention. */
 export function easeMix(mix: number): number {
     const m = Math.min(1, Math.max(0, mix));
     return m * m * (3 - 2 * m);
@@ -159,34 +136,34 @@ export function assembleReveal(t: number, part: number): number {
 // Reduced motion holds the forms at this moment rather than at 0, where every ring starts aligned
 export const HOLOGRAM_STILL_T = 12;
 
-// Frames a second: a calm HUD (a slow sway and breath) needs few; the sphere's pulses, a HUD at work and a crossfade
-// need more
+// Frames a second: a calm HUD (a slow sway and breath) needs few, with the marker up or not; a HUD at work and the
+// marker's fade need more
 export const HOLOGRAM_IDLE_FPS = 15;
 export const HOLOGRAM_LIVE_FPS = 30;
 
 export function hologramFps(pose: HologramPose, mix: number): number {
-    const fading = mix !== pose.sphere;
-    return fading || pose.busy || pose.sphere === 1 ? HOLOGRAM_LIVE_FPS : HOLOGRAM_IDLE_FPS;
+    const fading = mix !== pose.asking;
+    return fading || pose.busy ? HOLOGRAM_LIVE_FPS : HOLOGRAM_IDLE_FPS;
 }
 
 // Out of the Jarvis surface, or in a window without focus, the hologram sits in a corner the person is not looking at.
 // Each frame it draws makes the page produce one, which restyles every CSS animation on screen: idle, the dev app's main
 // thread was busy 227 ms a second with motion on against 126 under reduced motion (2026-12-01), the hologram the largest
-// part of the app's own code on the stack. So there it keeps only what tells something: a slow pace while agents work or
-// ask, and nothing at all while none do.
+// part of the app's own code on the stack. So there it keeps only what tells something: a slow pace while agents work,
+// and nothing at all while none do. A question waiting needs no frames: the marker is a still shape, drawn once.
 export const HOLOGRAM_AMBIENT_FPS = 8;
 
 // "full": at hologramFps. "ambient": at HOLOGRAM_AMBIENT_FPS. "frozen": held on its last frame, drawn again only when the
 // form or the faint state changes.
 export type HologramPace = "full" | "ambient" | "frozen";
 
-/** How fast the loop draws. A crossfade and a bubble always draw at the full rate: a morph at 8 fps would stutter, and a
- *  bubble is Jarvis speaking. */
+/** How fast the loop draws. The marker's fade and a bubble always draw at the full rate: a fade at 8 fps would stutter,
+ *  and a bubble is Jarvis speaking. */
 export function hologramPace(pose: HologramPose, mix: number, watched: boolean): HologramPace {
-    if (watched || mix !== pose.sphere || pose.speaking) {
+    if (watched || mix !== pose.asking || pose.speaking) {
         return "full";
     }
-    return pose.busy || pose.sphere === 1 ? "ambient" : "frozen";
+    return pose.busy ? "ambient" : "frozen";
 }
 
 // How long the draw loop sleeps before it asks for its next animation frame. Asking for one at every refresh, and
