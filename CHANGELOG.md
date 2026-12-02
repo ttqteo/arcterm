@@ -95,6 +95,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Chat, a code block's Wrap and Copy row now sits right under the pinned message, with no thin line of the code
+  scrolling past showing between them.
 - An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
   answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
 
