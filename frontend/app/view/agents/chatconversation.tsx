@@ -173,6 +173,7 @@ import { firstExistingFile } from "./filetabload";
 import { newestReplyCard, roundFolds } from "./judgefold";
 import { useFoldedRounds } from "./judgefoldstore";
 import { sessionIdFromTranscript } from "./launch";
+import { MemlintCard } from "./memlintcardview";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
@@ -1162,7 +1163,25 @@ function ChatCompactionDivider({
     );
 }
 
-function Marker({ item, agentId }: { item: ChatMarker; agentId?: string }) {
+// whether a memory lint card can act (memlintcard.ts cardState): Chat was given a live agent (`agent` and `model`) that has
+// neither exited nor gone to sleep, and the notice is the newest of the conversation. Any other card is a read-only row
+function memlintActionable(item: ChatItem, live: boolean): boolean {
+    return live && item.kind === "marker" && item.item.kind === "memlint" && item.item.newest === true;
+}
+
+function Marker({
+    item,
+    itemKey,
+    agentId,
+    blockId,
+    actionable,
+}: {
+    item: ChatMarker;
+    itemKey: string;
+    agentId?: string;
+    blockId?: string;
+    actionable: boolean;
+}) {
     switch (item.kind) {
         case "compaction":
             return <ChatCompactionDivider item={item} agentId={agentId} />;
@@ -1170,6 +1189,16 @@ function Marker({ item, agentId }: { item: ChatMarker; agentId?: string }) {
             return <InterruptedDivider dropped={item.dropped} />;
         case "notification":
             return <TaskNotificationRow summary={item.summary} status={item.status} result={item.result} />;
+        case "memlint":
+            return (
+                <MemlintCard
+                    item={item}
+                    itemKey={itemKey}
+                    agentId={agentId}
+                    blockId={blockId}
+                    actionable={actionable}
+                />
+            );
     }
 }
 
@@ -1340,6 +1369,10 @@ export function ChatConversation({
     // nothing to answer to, so the same.
     const procExit = useAtomValue(getProcExitAtom(agent?.blockId ?? ""));
     const exited = agent == null || procExited(procExit, agent.sleeping);
+    // The memory lint card acts (Fix, the snoozes) only in a live agent's Chat: the cockpit and the agent are both given,
+    // and the agent has neither exited nor gone to sleep (`exited` alone reads a sleeping agent as not gone, and Fix would
+    // type into a terminal whose process ended). Its newest notice is the one card that does (memlintActionable)
+    const canAct = model != null && !exited && agent?.sleeping == null;
     // where each turn's step checklist draws and what it shows (chatsteplist.ts); the blocks read it through the host, so
     // an item kept from an earlier render still redraws its list when a later block of its turn arrives
     const stepsNow: AgentNow = toolsLive ? "working" : active ? "waiting" : "idle";
@@ -1937,6 +1970,11 @@ export function ChatConversation({
     // handoff or a Doc review that the dock holds or the exited agent draws static (so `exited` is in the string). "" for
     // an item with no card.
     const cardsOf = (item: ChatItem, ctx: ItemCtx): string => {
+        // a memory lint card draws from whether it can act (newest notice, live agent, not asleep) and the agent it types into,
+        // so it redraws when its agent exits or sleeps, and an older card when a newer notice lands (`newest` is in the item)
+        if (item.kind === "marker" && item.item.kind === "memlint") {
+            return ["memlint", memlintActionable(item, canAct), agent?.id, agent?.blockId].join("\n");
+        }
         if (item.kind !== "agent") {
             return "";
         }
@@ -2266,7 +2304,15 @@ export function ChatConversation({
                 );
             }
             case "marker":
-                return <Marker item={item.item} agentId={agent?.id} />;
+                return (
+                    <Marker
+                        item={item.item}
+                        itemKey={item.key}
+                        agentId={agent?.id}
+                        blockId={agent?.blockId}
+                        actionable={memlintActionable(item, canAct)}
+                    />
+                );
         }
     };
 

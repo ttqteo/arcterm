@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Memory lint is now a card in Chat, at the top of a session, with Fix, which sends Claude the list to work through, and snoozes for 1 day, 7 days or for good. Claude no longer mentions lint in its first reply, so a session that finds issues no longer opens with that reminder.
 - An asleep agent that handed its work to a run (one it started with `wsh runs start`, or its brainstorm's Approve)
   now folds into its folder's `N asleep` row at once instead of after 5 minutes. When the run ends it comes back out
   and stays out until you open it, so you see that the run it started is done.
