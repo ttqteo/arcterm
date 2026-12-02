@@ -70,6 +70,7 @@ type WshRpcInterface interface {
 	NotifyCommands
 	TelegramCommands
 	RemoteCommands
+	PeerCommands
 	VaultCommands
 	UiCommands
 	StreamCommands
