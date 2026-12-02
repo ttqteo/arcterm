@@ -25,8 +25,8 @@
 // beside it, a gap before the command, as Claude Code's own box does (chateditormodel.ts `bangSkip`); every text and offset
 // the editor takes or gives is mapped across it, and Backspace at the command's start takes the `!` away, leaving bash mode.
 // Markdown is not drawn while it is typed (a ``` block, a `code` span, a `>` quote show as their characters); the bubble
-// draws it once the message is sent. A quote in a text set from outside (a Reply's) folds into a quote pill where it stands
-// (chateditorquotepill.tsx); one typed by hand stays its `>` lines. A paste of several lines that reads as code or a log goes in fenced
+// draws it once the message is sent. A quote in a text set from outside (a Reply's) folds into a quote block, as wide as
+// the box, where it stands (chateditorquotepill.tsx); one typed by hand stays its `>` lines. A paste of several lines that reads as code or a log goes in fenced
 // (chatmarks.ts codePaste); one undo takes the fence away and leaves the raw paste.
 
 import { isMacOS } from "@/util/platformutil";
@@ -92,11 +92,14 @@ import {
 } from "./chateditormodel";
 import {
     adjacentPill,
+    breaksAfterQuote,
     buildLine,
     isBreak,
     linesText,
     placeOf,
     placeOffset,
+    QUOTE_BREAKS_OWNED,
+    quoteAboveCaret,
     type EditorLine,
     type EditorPlace,
 } from "./chateditornodes";
@@ -241,9 +244,10 @@ function $gapAroundPills(node: TextNode): void {
     }
 }
 
-/** A quote is lines of its own: text typed right against a quote pill would join its first or last `>` line (`x> a`, or a
- *  question read as part of the passage), so a line break goes between them. The text and the caret in it stay as they
- *  were, and the quote pill is then no neighbour for the gap rule. */
+/** A quote is lines of its own: text typed right against a quote block would join its first or last `>` line (`x> a`, or a
+ *  question read as part of the passage), so a line break goes between them, and the block then stands alone on its line
+ *  with the text on the line under it. The text and the caret in it stay as they were, and the quote is then no neighbour
+ *  for the gap rule. */
 function $breakAroundQuotes(node: TextNode): void {
     if ($isQuoteNode(node.getPreviousSibling())) {
         node.insertBefore($createLineBreakNode());
@@ -331,7 +335,7 @@ function $atomsInTypedText(node: TextNode, isCommand?: (name: string) => boolean
  *  tokens in it that are finished become pills and badges. A bash command draws no pill or badge (`bash`: the shell knows
  *  no `@` mention), so only the gap rule applies there, and it has no pill to be against. The new nodes' text neighbours are
  *  dirty (`splitText` marks them), so the transform looks at them again and the gap rule covers them too. */
-function $settleTypedText(node: TextNode, bash: boolean, isCommand?: (name: string) => boolean): void {
+export function $settleTypedText(node: TextNode, bash: boolean, isCommand?: (name: string) => boolean): void {
     $breakAroundQuotes(node);
     $gapAroundPills(node);
     if (!bash && node.isAttached()) {
@@ -524,10 +528,24 @@ function $setTextOrRemove(node: TextNode, text: string): void {
     }
 }
 
+/** The line breaks right after a quote block that the block owns (`QUOTE_BREAKS_OWNED`: the one that ends its line and
+ *  the blank line Reply leaves, which the box draws no line for) leave with it, so the question that was under it comes
+ *  up to where the block stood and not under two empty lines. */
+function $removeBreaksAfter(quote: QuoteNode): void {
+    for (let n = 0; n < QUOTE_BREAKS_OWNED; n++) {
+        const next = quote.getNextSibling();
+        if (!$isLineBreakNode(next)) {
+            return;
+        }
+        next.remove();
+    }
+}
+
 /** Backspace (or Delete) beside a pill selects it, the next one deletes it whole; with a pill selected it deletes at
- *  once, and one of the two spaces the text typed around it left goes with it (`gapToDrop`). True when the key was
- *  taken. */
-function $deletePill(event: KeyboardEvent, backward: boolean): boolean {
+ *  once, and one of the two spaces the text typed around it left goes with it (`gapToDrop`). A Backspace under a quote
+ *  block, with only the breaks the box draws nothing for between (`quoteAboveCaret`), reaches the block as one right
+ *  beside it does, where the first press would take a break nobody sees. True when the key was taken. */
+export function $deletePill(event: KeyboardEvent, backward: boolean): boolean {
     const selection = $getSelection();
     const doc = $readDoc();
     if ($isNodeSelection(selection)) {
@@ -544,6 +562,12 @@ function $deletePill(event: KeyboardEvent, backward: boolean): boolean {
             .slice()
             .sort((a, b) => (a.isBefore(b) ? -1 : 1))
             .forEach((p, i) => {
+                if ($isQuoteNode(p)) {
+                    // a block is lines of its own (`$breakAroundQuotes`): no space to drop, and its breaks go with it
+                    $removeBreaksAfter(p);
+                    p.remove();
+                    return;
+                }
                 const prev = p.getPreviousSibling();
                 const next = p.getNextSibling();
                 const before = $isTextNode(prev) ? prev.getTextContent() : "";
@@ -567,7 +591,10 @@ function $deletePill(event: KeyboardEvent, backward: boolean): boolean {
         return false;
     }
     const place = $placeOfPoint(selection.focus, doc);
-    const found = adjacentPill(doc.lines[place.line] ?? [], place.index, place.offset, backward);
+    const line = doc.lines[place.line] ?? [];
+    const found =
+        adjacentPill(line, place.index, place.offset, backward) ??
+        (backward ? quoteAboveCaret(line, place.index, place.offset) : null);
     if (found == null) {
         return false;
     }
@@ -580,9 +607,12 @@ function $deletePill(event: KeyboardEvent, backward: boolean): boolean {
 
 /** ← with the caret right after a pill or a badge, or → right before one, opens it into its text (`@path`, a reference as
  *  written) to be edited: the caret lands in that text (`openedCaret`), where a mention stays text. Once the caret leaves
- *  it, it is a pill again (the Bridge's `opened`, `$unsettledText`). Shift or a modifier keeps the editor's own move. True
- *  when the key was taken. */
-function $openPill(e: KeyboardEvent): boolean {
+ *  it, it is a pill again (the Bridge's `opened`, `$unsettledText`). Shift or a modifier keeps the editor's own move.
+ *  ← under a quote block, with only the breaks the box draws nothing for between (`quoteAboveCaret`), opens the block at
+ *  once, the caret one character back as it would move in text: onto the blank line Reply leaves, drawn now the block is
+ *  text, or the end of its last `> ` line when one break lay between. Without it the first press would only cross a break
+ *  nobody sees. True when the key was taken. */
+export function $openPill(e: KeyboardEvent): boolean {
     if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
         return false;
     }
@@ -593,9 +623,20 @@ function $openPill(e: KeyboardEvent): boolean {
     const backward = e.key === "ArrowLeft";
     const doc = $readDoc();
     const place = $placeOfPoint(selection.focus, doc);
-    const found = adjacentPill(doc.lines[place.line] ?? [], place.index, place.offset, backward);
+    const line = doc.lines[place.line] ?? [];
+    const found = adjacentPill(line, place.index, place.offset, backward);
     if (found == null) {
-        return false;
+        const above = backward ? quoteAboveCaret(line, place.index, place.offset) : null;
+        const quote = above == null ? null : doc.nodes[place.line][above];
+        if (!$isQuoteNode(quote)) {
+            return false;
+        }
+        e.preventDefault();
+        // unfolding keeps the text, so the offset read before it is the same one after
+        const at = placeOffset(doc.lines, place);
+        $unfoldQuote(quote, true);
+        $selectOffsets($readDoc(), at - 1, at - 1);
+        return true;
     }
     e.preventDefault();
     const start = placeOffset(doc.lines, { line: place.line, index: found, offset: 0 });
@@ -638,9 +679,29 @@ function $unsettledText(): boolean {
         );
 }
 
+/** The caret under a selected quote block, past the breaks it owns (`breaksAfterQuote`): at the start of what is drawn
+ *  under it, where `selectNext` would leave it before them, and the next → would cross a break nobody sees. */
+function $selectUnderQuote(quote: QuoteNode): void {
+    const doc = $readDoc();
+    for (let line = 0; line < doc.nodes.length; line++) {
+        const index = doc.nodes[line].findIndex((n) => n.is(quote));
+        if (index >= 0) {
+            const at = placeOffset(doc.lines, {
+                line,
+                index: index + breaksAfterQuote(doc.lines[line], index),
+                offset: 1,
+            });
+            $selectOffsets(doc, at, at);
+            return;
+        }
+    }
+    quote.selectNext();
+}
+
 /** With a pill selected, ← and → leave it (to before / after it) and a typed character replaces the selection by a
- *  caret after it, so the character is typed there instead of being dropped. */
-function $leaveSelectedPill(e: KeyboardEvent): boolean {
+ *  caret after it, so the character is typed there instead of being dropped. → from a quote block goes on past the
+ *  breaks under it (`$selectUnderQuote`). */
+export function $leaveSelectedPill(e: KeyboardEvent): boolean {
     const selection = $getSelection();
     if (!$isNodeSelection(selection)) {
         return false;
@@ -656,7 +717,12 @@ function $leaveSelectedPill(e: KeyboardEvent): boolean {
     }
     if (e.key === "ArrowRight") {
         e.preventDefault();
-        nodes[nodes.length - 1].selectNext();
+        const last = nodes[nodes.length - 1];
+        if ($isQuoteNode(last)) {
+            $selectUnderQuote(last);
+        } else {
+            last.selectNext();
+        }
         return true;
     }
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1120,6 +1186,13 @@ function GhostScroll({ layer, text, ghost }: { layer: RefObject<HTMLDivElement |
     return null;
 }
 
+/** A quote fills the line it is on (chateditorquotepill.tsx), and the `<br>` after it ends that line. Reply leaves one more
+ *  (`> p`, a blank line, the question), which would draw an empty line between the block and the question: the second `<br>`
+ *  after a block draws nothing, except the one Lexical adds when a line ends in a break (`data-lexical-managed-linebreak`),
+ *  which is the line under the block that the caret sits on when nothing follows. Only how the break draws changes; the
+ *  text keeps it. */
+const QUOTE_BREAKS = "[&_[data-chat-quote-slot]+br+br:not([data-lexical-managed-linebreak])]:hidden";
+
 export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatEditor(p, ref) {
     const props = useRef(p);
     props.current = p;
@@ -1177,6 +1250,7 @@ export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatE
                                 className={cn(
                                     // select-text: Chat's dock is select-none, and the box keeps its own text selectable
                                     "relative z-[1] block overflow-y-auto leading-[1.9] whitespace-pre-wrap outline-none select-text [overflow-wrap:anywhere] data-[pill-selected]:caret-transparent",
+                                    QUOTE_BREAKS,
                                     skip > 0 &&
                                         // the system's selection colour, as Chat's replies draw theirs (tailwindsetup.css
                                         // .md-selection-band), light enough that the coloured text under it shows

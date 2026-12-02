@@ -24,6 +24,25 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A Reply's quote is a full-width block in Chat's box, and the caret moves around it as it does
+  around any pill** (`chateditorquotepill.tsx`, `chateditor.tsx` `$deletePill` / `$openPill`). Unit tests and the
+  `chat-quote-block` scenario (widths, the question's gap, the 200 px scroll, and real ←, →, Backspace, Delete and typing
+  presses under and before the block) cover it on Chromium (WebView2). Still to try by hand: on the macOS app (WKWebView,
+  which answers no CDP), reply to a long passage: the block is the box's width, two lines, "N lines" on the right, the
+  caret on the line under it. With the caret at the start of the question, ← opens the block into its `>` lines with the
+  caret on the blank line between, and → puts it back at the question; Backspace lights the block up and a second one takes
+  it away, the question coming up to the top of the box; Delete at the box's very start does the same two presses. Type
+  under a quote with nothing below it: the text goes on a line of its own. Four quotes scroll inside the 200 px box.
+  And select-all with a quote first, which no scenario looks at, still highlights it.
+- [ ] (arcterm) **A sent command is the box's pill, and a panel command's waiting copy swaps for its card without a
+  jump** (`SlashLine` in `chatconversation.tsx`, `PendingCommand` in `chatpane.tsx`, `slash` on chatmodel's `you` item).
+  Unit tests only (the `chat-command-pill` scenario shows the pills but cannot land a panel's row). In an agent's Chat,
+  send `/compact keep the notes`, a skill (`/superpowers:brainstorming idea`, a plugin's or your own command) and a bare
+  `/theme`: your bubble opens with the same pill the box drew (accent with the `/` icon for the built-in, purple with ✦
+  for the skill), the args after it in sans, wrapping when long; right-click copies `/name args`. `/theme` waits as a
+  dimmed card with the pill and "Open in Terminal" under it; close the panel in Terminal: the card that lands (pill
+  header, "Opens in Terminal" row) takes its place with the pill, its left edge and its width where the waiting one's
+  were. `! ls` and `/btw …` look as before.
 - [ ] (arcterm) **A queued brainstorm run stops the asking mark** (`runqueuestore.ts` `syncQueuedBrainstorms`, branch
   `fix/brainstorm-queued-asking`). Unit tests only. Approve a brainstorm with Queue or After run… : the agent's row in
   the Agent tree loses its ? mark and reads "run queued", not "review builder check"; it stays so after reloading the

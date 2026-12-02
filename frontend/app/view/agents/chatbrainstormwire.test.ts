@@ -86,7 +86,7 @@ describe("answerMessages", () => {
 
     it("leaves out commands, sent cards and markers", () => {
         const items: ChatItem[] = [
-            { kind: "you", key: "you:0", command: "/clear" },
+            { kind: "you", key: "you:0", command: "/clear", slash: { name: "clear", args: "", isSkill: false } },
             { kind: "sent", key: "sent:1", from: "run", header: "run prompt", lines: [] },
             { kind: "marker", key: "marker:2", item: { kind: "interrupted" } as never },
         ];

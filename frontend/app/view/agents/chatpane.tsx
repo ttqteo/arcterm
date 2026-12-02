@@ -63,7 +63,7 @@ import { boxAnswerRecord, boxPlaceholderOverride } from "./chatbrainstormwire";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
-import { BtwCard, ChatConversation, youBubbleBox } from "./chatconversation";
+import { BtwCard, ChatConversation, SlashLine, youBubbleBox } from "./chatconversation";
 import { isDocReviewAsk } from "./chatdocreview";
 import { ChatDocReviewCard } from "./chatdocreviewcard";
 import { chatEmptyError, chatEmptyView } from "./chatempty";
@@ -93,7 +93,7 @@ import { liveReplyAtom, startLiveReplyStream, stopLiveReplyStream } from "./chat
 import { ChatLocalCard } from "./chatlocalcards";
 import { closeLocalCard, showLocalCard, useLocalCards } from "./chatlocalstore";
 import { useLostBash } from "./chatlostbashstore";
-import { canSendNow, compactingNow, SEND_NOW_KEYS, turnStatsLabel, workingLine } from "./chatmodel";
+import { canSendNow, compactingNow, SEND_NOW_KEYS, slashParts, turnStatsLabel, workingLine } from "./chatmodel";
 import { setChatMode, useChatShown } from "./chatmodestore";
 import {
     btwQuestion,
@@ -249,16 +249,20 @@ function useRisesFromBox(sentAt: number): boolean {
 // side answer the arc mod is asking a fork of the session for still to come. The others are the command, dimmed, as its
 // card will draw it, and under it what it waits on: the panel open on Claude Code's own screen (its row lands only once
 // it closes), or the command running (its row and output land only once it finishes, or goes to the background at
-// 120 s), with a way to the terminal
+// 120 s), with a way to the terminal. A panel's copy stands where its card will: mt-2 over the conversation's pb-2 is the
+// conversation's gap-4 above a card (as PendingBubble's), so the pill does not drop 8 px when the row lands; `first` is
+// the conversation's first message, with no conversation above it to stand clear of
 function PendingCommand({
     text,
     kind,
     sentAt,
+    first,
     onOpenTerminal,
 }: {
     text: string;
     kind: PendingKind;
     sentAt: number;
+    first: boolean;
     onOpenTerminal?: () => void;
 }) {
     const rises = useRisesFromBox(sentAt);
@@ -286,11 +290,19 @@ function PendingCommand({
             initial={rises ? "initial" : false}
             animate="animate"
             style={{ transformOrigin: "bottom right" }}
-            className="flex flex-col items-end gap-1"
+            className={cn("flex flex-col items-end gap-1", kind === "panel" && !first && "mt-2")}
         >
-            <div className="max-w-[75%] min-w-[220px] rounded-[12px] border border-edge-mid bg-surface-raised px-[14px] py-[8px] font-mono text-[12.5px] text-primary opacity-60 [overflow-wrap:anywhere]">
-                {text.trim()}
-            </div>
+            {kind === "panel" ? (
+                // the card's header as the transcript's copy will draw it (CommandCard's SlashLine), so the row landing
+                // moves nothing: the pill of the bare command, which has no args
+                <div className="max-w-[75%] min-w-[220px] overflow-hidden rounded-[12px] border border-edge-mid bg-surface-raised opacity-60">
+                    <SlashLine slash={slashParts(text.trim())} className="px-[14px] py-[8px]" />
+                </div>
+            ) : (
+                <div className="max-w-[75%] min-w-[220px] rounded-[12px] border border-edge-mid bg-surface-raised px-[14px] py-[8px] font-mono text-[12.5px] text-primary opacity-60 [overflow-wrap:anywhere]">
+                    {text.trim()}
+                </div>
+            )}
             <div className="flex items-center gap-2">
                 <span className="text-[11px] text-muted">{kind === "bash" ? "Running…" : "Open in Terminal"}</span>
                 {onOpenTerminal != null ? (
@@ -1385,6 +1397,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                         text={p.text}
                                         kind={p.kind}
                                         sentAt={p.sentAt}
+                                        first={opening}
                                         onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
                                     />
                                 ) : (

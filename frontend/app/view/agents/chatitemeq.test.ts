@@ -245,6 +245,36 @@ describe("sameChatItem", () => {
         expect(sameChatItem(items([bare])[0], items([bash("x")])[0])).toBe(false);
     });
 
+    it("tells the pill a slash command draws: its name, its args, and whether it is a skill", () => {
+        const slash = (name: string, args?: string, isSkill?: boolean): AgentEntry => ({
+            kind: "command",
+            name,
+            ...(args != null ? { args } : {}),
+            ...(isSkill != null ? { isSkill } : {}),
+        });
+        const one = (entry: AgentEntry) => items([entry])[0];
+        expect(sameChatItem(one(slash("/compact", "x")), one(slash("/compact", "x")))).toBe(true);
+        expect(sameChatItem(one(slash("/compact", "x")), one(slash("/compact", "y")))).toBe(false);
+        // a built-in and a skill (Claude's /review, pi's own flag) draw another pill
+        expect(sameChatItem(one(slash("/compact")), one(slash("/review")))).toBe(false);
+        expect(sameChatItem(one(slash("compact")), one(slash("compact", undefined, true)))).toBe(false);
+        // the same words with a skill's slash on one side only: `command` alone would call these the same
+        const a = one(slash("/review", "PR"));
+        const b = { ...a, slash: { name: "review", args: "PR", isSkill: false } } as typeof a;
+        expect(sameChatItem(a, b)).toBe(false);
+        // a command with no pill (a bash-mode one) against one with
+        const withPill = { ...one(slash("/clear")), slash: { name: "clear", args: "", isSkill: false } };
+        const noPill = { ...withPill, slash: undefined };
+        expect(sameChatItem(withPill, noPill)).toBe(false);
+    });
+
+    it("tells a panel command that gained its output from the one still showing on Claude Code's screen", () => {
+        const panel: AgentEntry = { kind: "command", name: "/theme" };
+        const said: AgentEntry = { kind: "command", name: "/theme", shell: { output: "Theme set to dark", error: "" } };
+        expect(sameChatItem(items([panel])[0], items([panel])[0])).toBe(true);
+        expect(sameChatItem(items([panel])[0], items([said])[0])).toBe(false);
+    });
+
     it("tells the same text under another record uuid apart: Fork from here cuts at the uuid", () => {
         const you = (uuid: string): AgentEntry => ({ kind: "user", text: "a", uuid });
         expect(sameChatItem(items([you("u1")])[0], items([you("u1")])[0])).toBe(true);

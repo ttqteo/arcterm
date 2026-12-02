@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The quotes in Chat's message box, as the box folds them: a Reply puts a passage in as `> ` lines (chatquote.ts), and the
-// box draws each block of them as one pill in the line of text where it stands (chateditorquotepill.tsx), so three long
-// quotes no longer push the questions typed between them out of the box. The text stays the source of truth: the pill is
-// written back as the block it stands for, and the agent receives the `> ` lines as before. Pure.
+// box draws each block of them as one block of two lines where it stands (chateditorquotepill.tsx), so three long quotes
+// no longer push the questions typed between them out of the box. The text stays the source of truth: the block is written
+// back as the `> ` lines it stands for, and the agent receives them as before. Pure.
 
 import { fenceRanges } from "./chatfences";
 
@@ -59,18 +59,22 @@ export function quoteSpans(text: string, caret?: number): QuoteSpan[] {
     return out;
 }
 
-/** What a quote pill shows: the first line of the quote with words in it (its `>` marks dropped, whitespace squashed) and
- *  how many lines the quote has. */
-export function quoteFace(quote: string): { first: string; lines: number } {
+/** How many of a quote's lines its block shows (chateditorquotepill.tsx clamps its passage to as many rows) */
+export const QUOTE_FACE_LINES = 2;
+
+/** What a quote block shows: the text of the first `QUOTE_FACE_LINES` lines of the quote that have words in them (their `>`
+ *  marks dropped, whitespace squashed), and how many lines the whole quote has, blank `>` lines counted. The block says
+ *  "N lines" when that is more than it shows. */
+export function quoteFace(quote: string): { shown: string[]; lines: number } {
     const lines = quote.split("\n");
-    const first =
-        lines
-            .map((l) =>
-                l
-                    .replace(/^[>\s]+/, "")
-                    .replace(/\s+/g, " ")
-                    .trim()
-            )
-            .find((l) => l !== "") ?? "";
-    return { first, lines: lines.length };
+    const shown = lines
+        .map((l) =>
+            l
+                .replace(/^[>\s]+/, "")
+                .replace(/\s+/g, " ")
+                .trim()
+        )
+        .filter((l) => l !== "")
+        .slice(0, QUOTE_FACE_LINES);
+    return { shown, lines: lines.length };
 }
