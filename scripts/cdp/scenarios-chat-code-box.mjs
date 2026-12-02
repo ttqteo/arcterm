@@ -27,6 +27,32 @@ const LONG_PARA =
     "The endpoint took 180 ms on the first call and 40 ms on the next ones, so the cold start is the token check, not the model. " +
     "Caching the key for a minute would cut the first call to about the same as the rest, and the logs show no retries in the last hour. " +
     "If you want, I can add the cache behind a flag so we can compare both on the same traffic before keeping it.";
+// a reply with code in four languages (step 1d): three highlight.js knows, coloured by their grammar, and Dockerfile,
+// which it does not, on the lexical pass (highlight.ts highlightCode)
+const POLYGLOT = [
+    "Here it is in a few languages:",
+    "```python",
+    "def greet(name: str) -> str:",
+    '    """Say hello.',
+    '    Twice."""',
+    "    # note",
+    "    print(name)",
+    '    return f"hi {name}"',
+    "```",
+    "```go",
+    "func Add(a int, b string) error {",
+    "\tfmt.Println(a)",
+    "\treturn nil",
+    "}",
+    "```",
+    "```json",
+    '{"name": "x", "n": 42, "ok": true}',
+    "```",
+    "```dockerfile",
+    "FROM node:20",
+    "RUN npm ci",
+    "```",
+].join("\n");
 
 const layerOf = (id) => `document.querySelector('[data-agent-chat="${id}"]')`;
 const inputOf = (id) => `${layerOf(id)}?.querySelector("[data-chat-input]")`;
@@ -96,6 +122,7 @@ export default function (kit) {
                 ctx.transcript = AC.writeTranscript(ctx.dir, "chat-code-box", [
                     AC.userText(SENT, o(0)),
                     AC.assistantText(`Sent it to the endpoint; it answered 200.\n\n${LONG_PARA}\n\n![the shot](${ctx.image})\n\n![relative](cdp-shots/none.png)\n\nTo install it, type:\n\n\`\`\`\n${COMPACT}\n\`\`\`\n\nThen sign it:\n\n${BARE}`, o(5)),
+                    AC.assistantText(POLYGLOT, o(10)),
                 ]);
                 at = "resetting the grid";
                 await h.ev(`localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))})`);
@@ -228,6 +255,50 @@ export default function (kit) {
                     `${name}: the reply's ![the shot](<full path>) is an <img> from a blob: URL with pixels; the relative one is named "none.png · not a full path"`,
                     drawn && got.src === "blob:" && got.natural > 0 && got.named.some((t) => t.includes("none.png") && t.includes("not a full path")),
                     { drawn, ...got }
+                );
+            });
+
+            // 1d. code in a reply is coloured by its fence's language: Python's `def`, a docstring across lines and a `#`
+            // comment, Go's types, JSON's keys; Dockerfile, which highlight.js does not know, keeps every character
+            await run("1d. code coloured by its language", async (name) => {
+                const blockOf = `(lang) => [...(${layerOf(A)}?.querySelectorAll("[data-code-head]") ?? [])].find((h) => (h.querySelector(".uppercase")?.textContent ?? "").toLowerCase() === lang)?.parentElement`;
+                const up = await polishWaitFor(h, `!!(${blockOf})("dockerfile")`, WAIT_MS);
+                const got = await h.ev(`(() => {
+                    const blockOf = ${blockOf};
+                    // the class and colour of the first span in the block whose text is exactly t
+                    const tok = (lang, t) => {
+                        const s = [...(blockOf(lang)?.querySelectorAll("span") ?? [])].find((e) => e.children.length === 0 && e.textContent.trim() === t);
+                        return s ? { cls: s.className, color: getComputedStyle(s).color } : null;
+                    };
+                    const rows = (lang) => [...(blockOf(lang)?.querySelectorAll("div.font-mono") ?? [])].map((r) => r.lastElementChild?.textContent ?? "");
+                    return {
+                        py: { def: tok("python", "def"), greet: tok("python", "greet"), str: tok("python", "str"), doc2: tok("python", 'Twice."""'), comment: tok("python", "# note"), print: tok("python", "print") },
+                        go: { func: tok("go", "func"), Add: tok("go", "Add"), int: tok("go", "int"), Println: tok("go", "Println"), nil: tok("go", "nil") },
+                        json: { key: tok("json", '"name"'), val: tok("json", '"x"'), num: tok("json", "42") },
+                        docker: rows("dockerfile"),
+                    };
+                })()`);
+                await h.ev(`(${blockOf})("python")?.scrollIntoView({ block: "start" })`);
+                await polishNap(200);
+                await shot(h, "1d-languages");
+                const is = (t, cls) => (t?.cls ?? "").split(" ").includes(cls);
+                const colors = new Set([got.py.def, got.py.greet, got.go.int, got.py.doc2, got.py.comment, got.json.num].map((t) => t?.color));
+                rec(
+                    `${name}: python def keyword, greet/print function, docstring's second line string, # comment; go int type, Println function; json key keyword-coloured, 42 number; six distinct colours; dockerfile rows kept as written`,
+                    up &&
+                        is(got.py.def, "text-syntax-keyword") &&
+                        is(got.py.greet, "text-syntax-function") &&
+                        is(got.py.print, "text-syntax-function") &&
+                        is(got.py.doc2, "text-syntax-string") &&
+                        is(got.py.comment, "text-syntax-comment") &&
+                        is(got.go.func, "text-syntax-keyword") &&
+                        is(got.go.int, "text-syntax-type") &&
+                        is(got.go.Println, "text-syntax-function") &&
+                        is(got.json.key, "text-syntax-keyword") &&
+                        is(got.json.num, "text-syntax-number") &&
+                        colors.size === 6 &&
+                        got.docker.join("\n") === "FROM node:20\nRUN npm ci",
+                    { up, ...got }
                 );
             });
 
