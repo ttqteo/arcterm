@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A Reply's quote in Chat's message box is now a block as wide as the box, in place of a small chip: a bar on its left, the passage's first two lines, and how many lines it has when there are more. Your question goes on the line under it, and the whole passage still shows when you hover over the block.
+- A slash command or skill you send is now drawn in Chat as the same pill the message box shows, with its arguments after it in plain text, in place of a grey code block, and the pill heads the card of a command that printed something. Skills, plugin commands and your own commands are purple with a ✦, in the box too; Claude Code's built-in commands stay the accent colour.
 - The hologram no longer turns into the amber sphere when an agent asks you something. It stays the same form: it
   dims and turns away, and a filled marker in the asking colour stands on its upper left rim until the question is
   answered. Off the Jarvis surface a waiting question no longer keeps it drawing.
