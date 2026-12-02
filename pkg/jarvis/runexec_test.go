@@ -5,6 +5,7 @@ package jarvis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ func TestRunWorkerSpecFor(t *testing.T) {
 		bin     string
 		args    []string
 	}{
-		{"claude", "claude", []string{"--dangerously-skip-permissions", "do work"}},
+		{"claude", "claude", []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "do work"}},
 		{"pi", "pi", []string{"do work"}},
 	}
 	for _, tt := range tests {
@@ -51,9 +52,9 @@ func TestRunWorkerSpecFor_CapabilityArgs(t *testing.T) {
 		args    []string
 	}{
 		{"pi default", "pi", "", []string{"do work"}},
-		{"claude cheap model", "claude", consult.CheapModel, []string{"--dangerously-skip-permissions", "--model", consult.CheapModel, "do work"}},
-		{"claude mid model", "claude", consult.MidModel, []string{"--dangerously-skip-permissions", "--model", consult.MidModel, "do work"}},
-		{"claude default", "claude", "", []string{"--dangerously-skip-permissions", "do work"}},
+		{"claude cheap model", "claude", consult.CheapModel, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--model", consult.CheapModel, "do work"}},
+		{"claude mid model", "claude", consult.MidModel, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--model", consult.MidModel, "do work"}},
+		{"claude default", "claude", "", []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "do work"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,6 +81,46 @@ func TestRunWorkerSpecFor_CapabilityArgs(t *testing.T) {
 	}
 }
 
+// A claude worker has no one at its terminal, so when Opus 5.5's safeguards flag a message it must go on on the
+// fallback model, whatever the person's own switchModelsOnFlag says: with it false claude asks in a dialog nobody
+// answers, and the worker stalls (builder check ae10bc44 waited 9 minutes on it). A resume keeps the setting.
+func TestClaudeWorkerSwitchesModelsWhenFlagged(t *testing.T) {
+	settingsOf := func(args []string) (map[string]any, bool) {
+		for i, a := range args {
+			if a == "--settings" && i+1 < len(args) {
+				var m map[string]any
+				if err := json.Unmarshal([]byte(args[i+1]), &m); err != nil {
+					t.Fatalf("--settings %q is not JSON: %v", args[i+1], err)
+				}
+				return m, true
+			}
+		}
+		return nil, false
+	}
+	for _, runtime := range []string{"claude", "pi", "agy", "codex"} {
+		cap, err := runroute.Resolve(waveobj.RoutePin{Runtime: runtime})
+		if err != nil {
+			t.Fatalf("resolve %s: %v", runtime, err)
+		}
+		spec, ok := RunWorkerSpecWithOptions(cap, RunWorkerOptions{SessionId: "s1"}, "do work")
+		if !ok {
+			t.Fatalf("%s: no spec", runtime)
+		}
+		for name, args := range map[string][]string{"Args": spec.Args, "BaseArgs": spec.BaseArgs} {
+			m, has := settingsOf(args)
+			if runtime != "claude" {
+				if has {
+					t.Errorf("%s %s carries --settings: %v", runtime, name, args)
+				}
+				continue
+			}
+			if !has || m["switchModelsOnFlag"] != true {
+				t.Errorf("claude %s = %v, want --settings with switchModelsOnFlag true", name, args)
+			}
+		}
+	}
+}
+
 func TestRunWorkerSpecForRejectsUnsupportedRuntimes(t *testing.T) {
 	for _, runtime := range []string{"opencode"} {
 		cap := runroute.Capability{Runtime: runtime, ResolvedModel: "operator default"}
@@ -98,7 +139,7 @@ func TestRunWorkerSpecForSessionId(t *testing.T) {
 		model   string
 		args    []string
 	}{
-		{"claude", consult.CheapModel, []string{"--dangerously-skip-permissions", "--session-id", id, "--model", consult.CheapModel, "do work"}},
+		{"claude", consult.CheapModel, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--session-id", id, "--model", consult.CheapModel, "do work"}},
 		{"pi", "", []string{"--session-id", id, "do work"}},
 		// agy names its own conversation: it never takes --session-id, even when handed one
 		{"agy", "", []string{"--dangerously-skip-permissions", "-i", "do work"}},
@@ -499,7 +540,7 @@ func TestSpawnRunWorkerStoresBaseArgs(t *testing.T) {
 	if _, err := SpawnRunWorker(context.Background(), cap, "ws-1", "proj", "", "do it", opts); err != nil {
 		t.Fatal(err)
 	}
-	wantBase := append([]string{"--dangerously-skip-permissions"}, cap.ModelArgs...)
+	wantBase := append([]string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings}, cap.ModelArgs...)
 	if got, _ := persisted["agent:baseargs"].([]string); !reflect.DeepEqual(got, wantBase) {
 		t.Fatalf("agent:baseargs = %#v, want %#v", persisted["agent:baseargs"], wantBase)
 	}
@@ -668,9 +709,9 @@ func TestRunWorkerSpecWithOptionsStartupTrim(t *testing.T) {
 		opts     RunWorkerOptions
 		baseArgs []string
 	}{
-		{"claude judge", "claude", judge, []string{"--dangerously-skip-permissions", "--strict-mcp-config", "--disable-slash-commands"}},
-		{"claude worker", "claude", worker, []string{"--dangerously-skip-permissions", "--strict-mcp-config"}},
-		{"claude lead", "claude", RunWorkerOptions{}, []string{"--dangerously-skip-permissions"}},
+		{"claude judge", "claude", judge, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config", "--disable-slash-commands"}},
+		{"claude worker", "claude", worker, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config"}},
+		{"claude lead", "claude", RunWorkerOptions{}, []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings}},
 		{"pi judge", "pi", judge, []string{}},
 		{"pi worker", "pi", worker, []string{}},
 		{"agy judge", "agy", judge, []string{"--dangerously-skip-permissions"}},
@@ -709,7 +750,7 @@ func TestRunWorkerSpecWithOptionsKeepsTheSessionIdAfterTheTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec, ok := RunWorkerSpecWithOptions(cap, RunWorkerOptions{SessionId: "sess-1", StrictMCP: true}, "do work")
-	want := []string{"--dangerously-skip-permissions", "--strict-mcp-config", "--session-id", "sess-1", "do work"}
+	want := []string{"--dangerously-skip-permissions", "--settings", claudeWorkerSettings, "--strict-mcp-config", "--session-id", "sess-1", "do work"}
 	if !ok || !reflect.DeepEqual(spec.Args, want) {
 		t.Fatalf("args = %v, ok=%v, want %v", spec.Args, ok, want)
 	}
