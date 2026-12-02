@@ -67419,9 +67419,10 @@ const OF_KIT = {
     },
 };
 
-// what the brainstorm review in Chat (scenarios-chat-brainstorm-review.mjs) needs of this file: the Chat redesign's kit, and
-// the helper that writes a fixture run's stored object (a landed run) and publishes it to the page
-const CBR_KIT = { ...CR_KIT, fstWriteRun };
+// what the brainstorm review in Chat (scenarios-chat-brainstorm-review.mjs) needs of this file: the Chat redesign's kit, the
+// helper that writes a fixture run's stored object (a landed run) and publishes it to the page, and bsHoldAgent, which gives
+// the fixture terminal's shell a child so a line sent to the agent is typed rather than refused as "its agent gone"
+const CBR_KIT = { ...CR_KIT, fstWriteRun, bsHoldAgent };
 
 // what the Jarvis revamp's scenario modules (scenarios-jarvis-{cards,activity,sheet}.mjs,
 // docs/superpowers/plans/2026-11-05-jarvis-revamp.md) need of this file: the Brief's own helpers (open Jarvis on a reload,

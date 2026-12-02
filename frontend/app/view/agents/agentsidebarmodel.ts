@@ -531,7 +531,7 @@ export function nestBubbles(body: readonly ProjectTreeRow[], bubbles: Bubbles): 
 }
 
 /** How long an agent sleeps before its folder gathers it into the asleep group (sleeperIds). */
-export const ASLEEP_GATHER_MS = 15 * 60_000;
+export const ASLEEP_GATHER_MS = 5 * 60_000;
 
 /** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
  *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
@@ -539,7 +539,7 @@ export const ASLEEP_GATHER_MS = 15 * 60_000;
  *  sleep (`sleeping.crashed`: the work it was doing stopped), or that is waking
  *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
  *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
- *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 15 minutes after it fell asleep,
+ *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 5 minutes after it fell asleep,
  *  so the agent just put to sleep keeps its row in sight. Without `now`, every sleeper is gathered. */
 export function sleeperIds(
     body: readonly ProjectTreeRow[],

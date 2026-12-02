@@ -1,8 +1,10 @@
 // chat-unread-turns: unread turns read one by one in Chat (docs/superpowers/specs/2026-11-26-unread-read-progress-design.md,
 // frontend/app/view/agents/unreadturns.ts, chatunread.ts). One fixture Claude agent over a real tab, whose transcript (a
-// temp file) holds six turns with replies taller than the view. With 3 unread, opening it in Chat lands on the fourth
-// turn under a "3 new turns" rule; scrolling the fourth's last line into view drops the count to 2, scrolling to the end
-// to 0, the rule keeping its 3. Opened again with nothing unread there is no rule. In Terminal the count clears at once.
+// temp file) holds six turns with replies taller than the view: three you asked, then three a finished background task
+// started (what ends while you are away). With 3 unread, opening it in Chat lands on the fourth turn under a "3 new
+// turns" rule; scrolling the fourth's last line into view drops the count to 2, scrolling to the end to 0, the rule
+// keeping its 3. Opened again with nothing unread there is no rule. In Terminal the count clears at once. With more
+// unread than the turns since your last question, Chat opens at that question, never above what you sent.
 // The count is set on the page's unread atom while the agent is off screen. Nothing runs and nothing is written into
 // ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor, polishNap).
@@ -17,6 +19,7 @@ const AGENT_NAME = "unread turns";
 const SESSION = "unread";
 const TURNS = 6;
 const UNREAD = 3;
+const ASKED = 3; // the turns you started; the later ones a background task did
 const PARAGRAPHS = 40; // per reply: taller than the view, so a turn's end needs a scroll
 const WAIT_MS = 15_000;
 
@@ -51,7 +54,11 @@ function writeFixture(dir) {
     const lines = [];
     for (let t = 1; t <= TURNS; t++) {
         const at = { cwd: dir, ts: new Date(Date.now() - (TURNS - t + 1) * 60_000).toISOString() };
-        lines.push(AC.userText(`Question ${t}: walk me through part ${t}.`, at));
+        lines.push(
+            t <= ASKED
+                ? AC.userText(`Question ${t}: walk me through part ${t}.`, at)
+                : AC.taskNotification({ taskId: `task${t}`, toolUseId: `toolu_${t}`, summary: `Part ${t} is built`, ...at })
+        );
         const body = Array.from({ length: PARAGRAPHS }, (_, p) => `Turn ${t}, point ${p + 1}: one line of the reply.`);
         lines.push(AC.assistantText([...body, `End of turn ${t}.`].join("\n\n"), at));
     }
@@ -142,7 +149,7 @@ export default function (kit) {
                             s.ruleTop != null &&
                             s.ruleTop >= (s.bandBottom ?? 0) &&
                             s.ruleTop <= (s.bandBottom ?? 0) + 40 &&
-                            s.after.startsWith(`Question ${TURNS - UNREAD + 1}`) &&
+                            s.after.includes(`Part ${TURNS - UNREAD + 1}`) &&
                             s.count === UNREAD &&
                             !s.atEnd,
                         s
@@ -155,7 +162,7 @@ export default function (kit) {
                         const layer = ${layerOf(id)};
                         const scroller = layer.querySelector("[data-chat-scroller]");
                         const items = [...layer.querySelectorAll("[data-chat-conversation] > [data-chat-item]")];
-                        const q = items.findIndex((el) => el.textContent.includes("Question ${TURNS - UNREAD + 1}:"));
+                        const q = items.findIndex((el) => el.textContent.includes("Part ${TURNS - UNREAD + 1} is built"));
                         const reply = items[q + 1];
                         const viewBottom = scroller.getBoundingClientRect().bottom - parseFloat(getComputedStyle(scroller).paddingBottom);
                         scroller.scrollTop += reply.getBoundingClientRect().bottom - viewBottom + 40;
@@ -194,6 +201,20 @@ export default function (kit) {
                     const cleared = await until(`s.count === 0`);
                     const s = await h.ev(seen(id));
                     rec(`${name}: an agent in Terminal coming into view with 2 unread drops to 0 at once`, cleared && s.count === 0, s);
+                });
+
+                await run("6. never above your last message", async (name) => {
+                    await openWith(h, id, TURNS, "chat");
+                    const since = TURNS - ASKED + 1; // your last question's turn and every one after it
+                    await until(`s.rule === ${since}`);
+                    await polishNap(400);
+                    const s = await h.ev(seen(id));
+                    await h.shot("cdp-shots/chat-unread-turns-6-your-last.png");
+                    rec(
+                        `${name}: with ${TURNS} unread, Chat opens at Question ${ASKED}, the last you asked, under a "${since} new turns" rule, not at Question 1`,
+                        s.rule === since && s.label === `${since} new turns` && s.after.startsWith(`Question ${ASKED}`) && !s.atEnd,
+                        s
+                    );
                 });
                 return steps;
             },

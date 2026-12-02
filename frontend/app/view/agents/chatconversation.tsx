@@ -41,6 +41,7 @@ import { pageHidden, trackRun } from "@/app/element/pagehidden";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { Tooltip } from "@/app/element/tooltip";
 import { ContextMenuModel } from "@/app/store/contextmenu";
+import { getApi } from "@/app/store/global";
 import { parseBoardForward } from "@/app/view/boards/boardforwardmarker";
 import { openOrPeek } from "@/app/view/jarvis/openref";
 import { isWindows } from "@/util/platformutil";
@@ -162,7 +163,7 @@ import { recentPrompts, writesVietnamese } from "./chatsuggest";
 import { chatJudgeAtom } from "./chatsuggeststore";
 import { TaggedPromptText } from "./chattagblock";
 import { ChatTurnFiles } from "./chatturnfiles";
-import { useUnreadReading, type ChatUnread } from "./chatunread";
+import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
 import { CommandBadge } from "./commandbadge";
@@ -1527,14 +1528,15 @@ export function ChatConversation({
     // screen with unread turns (not while a kept window still reads what was written meanwhile: those are the newest
     // turns), and gone once it leaves. `key` is the item it stands over, "" when no turn was found to stand over
     const unreadOpen = unread?.open ?? null;
-    const [rule, setRule] = useState<{ seq: number; key: string; n: number } | null>(null);
+    const unreadChatTurns = useUnreadChatTurns(items, unread?.agentId);
+    const [rule, setRule] = useState<{ seq: number; key: string; n: number; of: number } | null>(null);
     if (unreadOpen == null) {
         if (rule != null) {
             setRule(null);
         }
     } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp) {
-        const first = unreadTurns(chatTurns(items), unreadOpen.count);
-        setRule({ seq: unreadOpen.seq, key: first[0]?.start ?? "", n: first.length });
+        const first = unreadTurns(unreadChatTurns, unreadOpen.count);
+        setRule({ seq: unreadOpen.seq, key: first[0]?.start ?? "", n: first.length, of: unreadOpen.count });
     }
     // the open the conversation jumped for: the turns are read only once it has (useUnreadReading's `armed`)
     const [jumpedSeq, setJumpedSeq] = useState<number | null>(null);
@@ -1740,6 +1742,10 @@ export function ChatConversation({
         }
         placedFor.current = placeId;
         setJumpedSeq(rule.seq);
+        // a diagnostic, to see what opens Chat above the end: the count it came with and the turns it found for it
+        getApi().sendLog(
+            `[chat-unread] opens at ${rule.n} of ${rule.of} unread turns (seq ${rule.seq}, ${placeId ?? "no place"})`
+        );
         const el = at >= 0 ? root.querySelector<HTMLElement>(":scope > [data-chat-unread-rule]") : null;
         if (el == null) {
             scroller.scrollTop = scroller.scrollHeight;
@@ -2469,7 +2475,8 @@ export function ChatConversation({
             ...(withheld ?? []).map((reply) => (
                 <div
                     key={`withheld:${reply.pairId}:${reply.message.id}`}
-                    className={cn("flex flex-col", pairBarClass(bar), pairTintClass(tinted))}
+                    // a judge's reply, so always on the judge's tint
+                    className={cn("flex flex-col", pairBarClass(bar), pairTintClass(true))}
                     {...pairBarAttrs(bar)}
                 >
                     <WithheldReplyCard

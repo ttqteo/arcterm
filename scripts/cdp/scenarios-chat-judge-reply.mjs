@@ -10,6 +10,9 @@
 //                 Open pair at the line's end opening the pair's conversation
 //   live-bar      after a judge message the line reads "⚖ The judge round starts here" with Open pair, and the accent bar runs
 //                 from that reply to the bottom with no turn missing
+//   session-root  a turn of the live round scrolled under the pinned band: over the pinned entry the band shows the
+//                 session's root, ⚖ and the first line of the reply the round started from, and pressing it scrolls back
+//                 to that reply
 //   ended-mark    an ended round: a grey bar from its reply to the reply of its last worker message, and its one-button line
 //                 reads "⚖ Judge round HH:MM–HH:MM · N agreed, M open"; pressing it opens the pair's page in Library
 //   two-rounds    a reply that started two rounds carries both lines, the older above, and where the bars overlap only the
@@ -442,6 +445,82 @@ export default function (kit) {
                             same(span.colors, [m.accent]) &&
                             m.rows.slice(0, at).every((r) => r.bar == null),
                         { line, span, at, rows: m.rows.length, accent: m.accent }
+                    );
+                });
+
+                await run("session-root", async () => {
+                    // the fourth reply at the top of the view: its ask pins, and that ask is inside the live round, so the band
+                    // shows the round's root over it; a press on the root brings the third reply back to the top. Six short turns
+                    // fit a 950px window, so the window is made short enough for Chat to scroll, and given back after
+                    await h.cdp("Emulation.setDeviceMetricsOverride", { width: WINDOW_W, height: 450, deviceScaleFactor: 1, mobile: false });
+                    await polishNap(500);
+                    const placed = await h.ev(`(() => {
+                        const rows = [...(${LAYER}?.querySelectorAll("[data-chat-item]") ?? [])];
+                        const row = rows.find((r) => (r.textContent ?? "").includes(${q(ROUND_REPLIES[3].text)}));
+                        row?.scrollIntoView({ block: "start" });
+                        // and 40px back up, so the next ask is not yet shoving the band up (pinnedPromptPush)
+                        let sc = row?.parentElement;
+                        while (sc && !["auto", "scroll"].includes(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+                        if (sc) sc.scrollTop -= 40;
+                        return row != null;
+                    })()`);
+                    await polishNap(600);
+                    const band = () =>
+                        h.ev(`(() => {
+                            const b = ${LAYER}?.querySelector("[data-pinned-prompt]");
+                            const r = b?.querySelector("[data-prompt-round-root]");
+                            return b == null ? null : { root: r?.getAttribute("data-prompt-round-root") ?? null, text: (r?.textContent ?? "").trim(), card: (b.textContent ?? "").trim() };
+                        })()`);
+                    const shown = await band();
+                    // the short window lets the page itself scroll (scrollIntoView moves every ancestor), so every ancestor of
+                    // Chat's layer goes back to its top before the shot, and the root is pressed by its click(): a mouse press needs it on screen
+                    await h.ev(`(() => {
+                        for (let e = ${LAYER}; e != null; e = e.parentElement) if (e.scrollTop > 0) e.scrollTop = 0;
+                        document.scrollingElement.scrollTop = 0;
+                        return true;
+                    })()`);
+                    await polishNap(300);
+                    await shot(h, "session-root");
+                    const tapped = await h.ev(`(() => {
+                        try {
+                            const btn = ${LAYER}?.querySelector("[data-pinned-prompt] [data-prompt-round-root]");
+                            btn?.click();
+                            return btn != null;
+                        } catch (e) {
+                            return "threw: " + e;
+                        }
+                    })()`);
+                    // where the third reply's top sits under the scroller's, read over 2.5 s: the scroll back is smooth
+                    const topNow = () => h.ev(`(() => { try {
+                        const rows = [...(${LAYER}?.querySelectorAll("[data-chat-item]") ?? [])];
+                        const row = rows.find((r) => (r.textContent ?? "").includes(${q(ROUND_REPLIES[FROM - 1].text)}));
+                        if (row == null) return null;
+                        let scroller = row.parentElement;
+                        while (scroller && !["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+                        if (scroller == null) return null;
+                        // the band pinned over the reply then: the reply's first line must sit below it (+ 0: CDP cannot send -0)
+                        const band = ${LAYER}?.querySelector("[data-pinned-prompt] > *");
+                        const under = band == null ? 0 : band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+                        return { top: Math.round(row.getBoundingClientRect().top - scroller.getBoundingClientRect().top) + 0, under: Math.round(under) + 0 };
+                    } catch (e) { return String(e); } })()`);
+                    const tops = [];
+                    for (let i = 0; i < 10; i++) {
+                        await polishNap(250);
+                        tops.push(await topNow());
+                    }
+                    const last = tops.at(-1);
+                    await h.cdp("Emulation.setDeviceMetricsOverride", { width: WINDOW_W, height: 950, deviceScaleFactor: 1, mobile: false });
+                    await polishNap(400);
+                    rec(
+                        "session-root: with the fourth reply at the top of the view, the pinned band shows the live round's root over the pinned ask, ⚖ and the first line of the third reply, and pressing it scrolls that reply back to the top of the view, just under the band that pins there",
+                        placed === true &&
+                            shown?.root != null &&
+                            shown.text === ROUND_REPLIES[FROM - 1].text &&
+                            tapped === true &&
+                            last?.top != null &&
+                            last.top >= last.under &&
+                            last.top <= last.under + 24,
+                        { placed, shown, tapped, tops }
                     );
                 });
 

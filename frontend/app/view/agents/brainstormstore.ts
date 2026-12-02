@@ -66,12 +66,14 @@ export type BrainstormState = {
     review: { cursor: string | null; open: Record<string, boolean> };
     // a run Approve is starting, until the file records it (withStartingRun); in memory, so a reload drops it
     starting: StartingRunMark | null;
+    // the run queue holds a run approved from this brainstorm (runqueuestore syncQueuedBrainstorms); absent reads false
+    queued?: boolean;
 };
 
-// what every view draws: the file, with a pending sent line read as the agent writing, and the run Arc started from
-// it before the agent has written it down
+// what every view draws: the file, with a pending sent line read as the agent writing, and the run Arc started or
+// queued from it before the agent has written it down
 export function shownBrainstormFile(s: BrainstormState | null | undefined): BrainstormFile | null {
-    return s?.file != null ? withStartingRun(shownFile(s.file, s.sent), s.starting ?? null) : null;
+    return s?.file != null ? withStartingRun(shownFile(s.file, s.sent), s.starting ?? null, s.queued === true) : null;
 }
 
 // the run's start, for the brainstorm at `path` only: a brainstorm attached in its place meanwhile is not the one

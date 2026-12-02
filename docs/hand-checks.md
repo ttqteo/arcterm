@@ -43,6 +43,17 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   dimmed card with the pill and "Open in Terminal" under it; close the panel in Terminal: the card that lands (pill
   header, "Opens in Terminal" row) takes its place with the pill, its left edge and its width where the waiting one's
   were. `! ls` and `/btw …` look as before.
+- [ ] (arcterm) **A queued brainstorm run stops the asking mark** (`runqueuestore.ts` `syncQueuedBrainstorms`, branch
+  `fix/brainstorm-queued-asking`). Unit tests only. Approve a brainstorm with Queue or After run… : the agent's row in
+  the Agent tree loses its ? mark and reads "run queued", not "review builder check"; it stays so after reloading the
+  app; removing the queue entry brings "review builder check" and the mark back; the run starting shows the run.
+
+- [ ] (arcterm) **A bracketed sentence reads as kept in a changed decision's diff** (`brainstormmodel.ts` `sentences`,
+  branch `fix/bs-keepall-sentences`). Unit tests only; no scenario fixture has a bracketed sentence. In a brainstorm, a
+  decision whose old text ended "(… chưa xác nhận.)" and to which the agent only added sentences (after a builder check,
+  or Keep the change in Chat's Confirm card) shows one "+" line with the new sentences, not a "−" of the old text and a
+  "+" of the whole paragraph. (Keep all in the same branch was seen live: `chat-brainstorm-review` step 12c.)
+
 - [ ] (arcterm) **A builder check's clock shows the usual and longest times** (`GetStageRunDurations` in
   `pkg/wstore/wstore_channel.go`, branch `fix/check-times`). In a brainstorm, press Check with a builder: under "A
   builder is reading the design." the clock shows `usual 2:29 · longest 16:39` (or close, from this machine's past
@@ -66,15 +77,16 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-01
 
-- [ ] (arcterm) **Judge rounds in a worker's Chat: blue tint, woken-judge blocks, ⤒ jump, nested Judge & you list**
+- [ ] (arcterm) **Judge rounds in a worker's Chat: blue tint, woken-judge blocks, session root row, nested Judge & you list**
   (`pairmark.ts`, `chatpairrelay.tsx`, `chatpairmark.tsx` `pairTintClass`, `pinnedpromptbar.tsx`; fdfc78ca6, 5a8adbc58).
-  Unit tests and the typecheck only. In a paired agent's Chat: the round's session (its reply down to the bottom
-  while relaying, the agent's answer it is still writing included; to its last turn once paused or ended) is one light blue band, unbroken over
-  the gaps, the ⚖ line and withheld cards, its left edge on the bar; your bubbles keep their grey on it; a turn after
-  the judge was paused stays plain; the ⚖ beside Send is blue while relaying. End the round, then Wake the same judge
+  Unit tests and the typecheck only. In a paired agent's Chat: the reply you judged, each judge card and the
+  agent's answer to it (up to your next message) sit on a light blue band, its left edge on the bar, the ⚖ line and
+  withheld cards included; an ask of yours under the reply while the judge reads, and the agent's reply to it, stay
+  plain; the ⚖ beside Send is blue while relaying. End the round, then Wake the same judge
   from a later reply: the bar and tint run on unbroken from the first round, through the turns between. Open a new
-  judge instead: its block starts apart. Scroll so a message in the block pins: ⤒ beside ↑ scrolls to the block's first
-  reply. Open the counter's list: judge rows sit one level in under your message, only the reading group open; the
+  judge instead: its block starts apart. Scroll so a message in the block pins: a row over it shows ⚖ and the block's first
+  reply's first line, and pressing it brings that reply back just under the band (the chat-judge-reply scenario's
+  session-root step checks this on fixtures). Open the counter's list: judge rows sit one level in under your message, only the reading group open; the
   chevron and → / ← fold and unfold on the spring, a folded group shows "N judge", ↑↓ skip folded rows.
 
 - [ ] (arcterm) **Detached commands show under the agent that ran them**
@@ -163,9 +175,9 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
   ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. In a folder whose agents all sleep
   (e.g. SIEM-parser) the folder row shows it beside the moon; a marked sleeper inside a folded "N asleep" row puts it
   on that row, before the unread count. It appears and leaves with the fold, at once, as the folder's other counts do.
-- [ ] (arcterm) **A sleeper joins "N asleep" only 15 minutes after it fell asleep** (`agentsidebarmodel.ts`
+- [ ] (arcterm) **A sleeper joins "N asleep" only 5 minutes after it fell asleep** (`agentsidebarmodel.ts`
   sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
-  "N asleep" row. Within a minute after it has slept 15 minutes it folds into the group, with the same motion as when
+  "N asleep" row. Within a minute after it has slept 5 minutes it folds into the group, with the same motion as when
   an agent fell asleep before, and Alt+digit stops reaching it while the group is folded. Also rerun
   `task verify:ui -- asleep-group` off-hours: on 2026-12-01 it stopped at arrange (its awake fixture agent never got a
   row while wavesrv logged critical paging); the shot showed the two 30-minute sleepers gathered.

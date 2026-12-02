@@ -4208,7 +4208,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         waking,
         pinnedAgents,
         laterAgents,
-        // the minute clock again: a sleeper joins its folder's asleep group 15 minutes after it fell asleep
+        // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
         now: minute * 60_000,
     });
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)

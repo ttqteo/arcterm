@@ -26,12 +26,14 @@ import { brainstormAnswers, brainstormSentAtom } from "./chatbrainstormstore";
 import {
     applyQueueChanged,
     confirmRemoveQueued,
+    queuedChanges,
     removedEntryIds,
     runQueueAtom,
     runQueuedNext,
     runQueueStartedAtom,
     startedBrainstorms,
     startQueuedNow,
+    syncQueuedBrainstorms,
 } from "./runqueuestore";
 
 const entry = (over: Partial<RunQueueEntry> = {}): RunQueueEntry => ({
@@ -253,5 +255,36 @@ describe("applyQueueChanged: a brainstorm that queued its run", () => {
         applyQueueChanged({ entries: [queued()] });
         applyQueueChanged({ entries: [] });
         expect(getBrainstorm(TAB)!.starting).toEqual({ runId: null });
+    });
+
+    it("marks the brainstorm queued while its entry is listed, mark or no mark, and not once it leaves", () => {
+        applyQueueChanged({ entries: [queued()] });
+        expect(getBrainstorm(TAB)!.queued).toBe(true);
+        // a reload drops the start mark; the listed entry still holds the run
+        setStartingRun(TAB, path(), null);
+        applyQueueChanged({ entries: [queued({ state: "blocked", reason: "x" })] });
+        expect(getBrainstorm(TAB)!.queued).toBe(true);
+        applyQueueChanged({ entries: [], started: [{ entryid: "q-1", runid: "r-9" }] });
+        expect(getBrainstorm(TAB)!.queued).toBe(false);
+    });
+
+    it("reads queued from the queue for every brainstorm, writing only those that differ", () => {
+        const states = {
+            a1: { path: "/p/a.json" },
+            a2: { path: "/p/b.json", queued: true },
+            a3: { path: "/p/c.json" },
+        };
+        const listed = [entry({ id: "q-1", brainstorm: { tab: "a1", path: "/p/a.json" } }), entry({ id: "q-2" })];
+        expect(queuedChanges(listed, states)).toEqual({ a1: true, a2: false });
+        expect(queuedChanges([], {})).toEqual({});
+    });
+
+    it("marks a brainstorm attached after the queue was read", () => {
+        globalStore.set(runQueueAtom, [queued()]);
+        globalStore.set(brainstormsAtom, {});
+        attachBrainstorm(TAB, { topic: "lag", cwd: "/p" }, 0);
+        expect(getBrainstorm(TAB)!.queued).toBeUndefined();
+        syncQueuedBrainstorms();
+        expect(getBrainstorm(TAB)!.queued).toBe(true);
     });
 });
