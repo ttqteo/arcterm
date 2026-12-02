@@ -24,6 +24,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A builder check's clock shows the usual and longest times** (`GetStageRunDurations` in
+  `pkg/wstore/wstore_channel.go`, branch `fix/check-times`). In a brainstorm, press Check with a builder: under "A
+  builder is reading the design." the clock shows `usual 2:29 · longest 16:39` (or close, from this machine's past
+  checks), a bar that fills toward the longest with a tick at the usual, and "Checks here usually take about 2
+  minutes."; past the usual time the note turns to "Taking longer than usual: …". Before this it showed only the
+  running time and "You can read the design meanwhile."
 - [ ] (arcterm) **The hologram marks a question on its rim instead of turning into the sphere** (`hologramhud.ts`
   MARKER_BEARING, `hologrammodel.ts`, branch `feat/asking-marker`; the fork's bearing marker). With Jarvis's form on
   Hologram, have an agent ask you something: within half a second the HUD dims and turns a little away, and an amber

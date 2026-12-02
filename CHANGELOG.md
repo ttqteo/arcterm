@@ -101,6 +101,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- While a builder check runs, its clock in a brainstorm now shows how long checks here usually take and the longest
+  one took, and says when this one is taking longer than usual. It had shown only the time running.
 - An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
   answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
 

@@ -321,13 +321,21 @@ func TestGetStageRunDurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	role := "durations-" + uuid.NewString()
+	// a stage session is never sealed, so it has no completedts: it ends when its phase does
+	doneAt := func(ts ...int64) []waveobj.RunPhase {
+		var phases []waveobj.RunPhase
+		for _, d := range ts {
+			phases = append(phases, waveobj.RunPhase{State: "done", StartedTs: 1000, DoneTs: d})
+		}
+		return phases
+	}
 	for _, r := range []waveobj.Run{
-		{Goal: "finished", StageRole: role, Status: "done", CreatedTs: 1000, CompletedTs: 120_000, Report: "questions"},
-		{Goal: "finished too", StageRole: role, Status: "done", CreatedTs: 5000, CompletedTs: 13_000, Report: "more"},
-		{Goal: "no report", StageRole: role, Status: "done", CreatedTs: 1000, CompletedTs: 9000, Report: "  "},
+		{Goal: "finished", StageRole: role, Status: "done", CreatedTs: 1000, Phases: doneAt(120_000), Report: "questions"},
+		{Goal: "finished too", StageRole: role, Status: "done", CreatedTs: 5000, Phases: doneAt(9000, 13_000), Report: "more"},
+		{Goal: "no report", StageRole: role, Status: "done", CreatedTs: 1000, Phases: doneAt(9000), Report: "  "},
 		{Goal: "still reading", StageRole: role, Status: "executing", CreatedTs: 1000},
-		{Goal: "lost", StageRole: role, Status: "cancelled", CreatedTs: 1000, CompletedTs: 2_000_000, Report: "x"},
-		{Goal: "another role", StageRole: "verifier", Status: "done", CreatedTs: 1000, CompletedTs: 7000, Report: "x"},
+		{Goal: "lost", StageRole: role, Status: "cancelled", CreatedTs: 1000, Phases: doneAt(2_000_000), Report: "x"},
+		{Goal: "another role", StageRole: "verifier", Status: "done", CreatedTs: 1000, Phases: doneAt(7000), Report: "x"},
 	} {
 		r.ID = uuid.NewString()
 		if err := AppendRun(ctx, ch.OID, r); err != nil {
