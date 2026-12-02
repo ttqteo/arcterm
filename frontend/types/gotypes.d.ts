@@ -92,6 +92,8 @@ declare global {
         freedbytes?: number;
         cwd?: string;
         title?: string;
+        machine?: string;
+        origin?: string;
     };
 
     // wshrpc.AgentLiveReplyUpdate
@@ -2910,6 +2912,30 @@ declare global {
         runid: string;
     };
 
+    // wshrpc.CommandPeerAgentsListData
+    type CommandPeerAgentsListData = {
+        machine?: string;
+    };
+
+    // wshrpc.CommandPeerAgentsListRtnData
+    type CommandPeerAgentsListRtnData = {
+        peers: PeerAgents[];
+    };
+
+    // wshrpc.CommandPeerAgentsReadData
+    type CommandPeerAgentsReadData = {
+        machine: string;
+        tab: string;
+    };
+
+    // wshrpc.CommandPeerAgentsSendData
+    type CommandPeerAgentsSendData = {
+        machine: string;
+        tab: string;
+        text: string;
+        fromoref: string;
+    };
+
     // wshrpc.CommandPostChannelMessageData
     type CommandPostChannelMessageData = {
         channelid: string;
@@ -5412,6 +5438,22 @@ declare global {
         workeroref: string;
         runtime: string;
         sessionid: string;
+    };
+
+    // wshrpc.PeerAgents
+    type PeerAgents = {
+        machine: string;
+        agents: AgentInfo[];
+        err?: string;
+    };
+
+    // wshrpc.PeerStatusData
+    type PeerStatusData = {
+        on: boolean;
+        machine?: string;
+        serve: string;
+        lasterr?: string;
+        known?: string[];
     };
 
     // waveobj.PhaseTriage

@@ -1765,6 +1765,42 @@ func PauseRunCommand(w *wshutil.WshRpc, data wshrpc.CommandPauseRunData, opts *w
 	return err
 }
 
+// command "peeragentslist", wshserver.PeerAgentsListCommand
+func PeerAgentsListCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsListData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPeerAgentsListRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPeerAgentsListRtnData](w, "peeragentslist", data, opts)
+	return resp, err
+}
+
+// command "peeragentsread", wshserver.PeerAgentsReadCommand
+func PeerAgentsReadCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsReadData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsReadRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsReadRtnData](w, "peeragentsread", data, opts)
+	return resp, err
+}
+
+// command "peeragentssend", wshserver.PeerAgentsSendCommand
+func PeerAgentsSendCommand(w *wshutil.WshRpc, data wshrpc.CommandPeerAgentsSendData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsSendRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsSendRtnData](w, "peeragentssend", data, opts)
+	return resp, err
+}
+
+// command "peeroff", wshserver.PeerOffCommand
+func PeerOffCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.PeerStatusData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.PeerStatusData](w, "peeroff", nil, opts)
+	return resp, err
+}
+
+// command "peeron", wshserver.PeerOnCommand
+func PeerOnCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.PeerStatusData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.PeerStatusData](w, "peeron", nil, opts)
+	return resp, err
+}
+
+// command "peerstatus", wshserver.PeerStatusCommand
+func PeerStatusCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.PeerStatusData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.PeerStatusData](w, "peerstatus", nil, opts)
+	return resp, err
+}
+
 // command "postchannelmessage", wshserver.PostChannelMessageCommand
 func PostChannelMessageCommand(w *wshutil.WshRpc, data wshrpc.CommandPostChannelMessageData, opts *wshrpc.RpcOpts) (*waveobj.ChannelMessage, error) {
 	resp, err := sendRpcRequestCallHelper[*waveobj.ChannelMessage](w, "postchannelmessage", data, opts)
