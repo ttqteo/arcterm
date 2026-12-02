@@ -21,7 +21,9 @@
 //                open, with [data-bubble-state] (the agent's shown state) and [data-bubble-badge="unread|asking"]; the + after
 //                the last is [data-bubble-new]
 //   agent cell   [data-agent-terminal="<agent id>"][data-cell-look="cell|bubble|window"]; a window's bar is
-//                [data-bubble-window-bar] with [aria-label="Dock: show the agent alone"] and [aria-label="Fold to bubble"]
+//                [data-bubble-window-bar] with [aria-label="Dock: show the agent alone"] and [aria-label="Fold to bubble"], and
+//                [data-bubble-window-tools] holding Chat's [data-chat-skim-toggle] and Focus read
+//   Jarvis       [data-app-jarvis="rail"] in the agent rail's [data-rail-jarvis-slot] while a board shows ("app-bar" with no rail)
 //   file link    [data-path-link][data-path-link-look="rest|opened"] (inline code in Chat that opens a file)
 //
 //   board card   [data-chat-board="<board id>"] at the end of its turn's [data-chat-agent] group, with [data-chat-board-name],
@@ -800,6 +802,12 @@ export default function (kit) {
                         bubblePressed: mine?.getAttribute("aria-pressed") ?? null,
                         bubbleState: mine?.querySelector("[data-bubble-state]")?.getAttribute("data-bubble-state") ?? null,
                         railBox: drawn(aside) ? rect(aside) : null,
+                        // Jarvis's button while a board shows: "rail" at the rail's foot, "app-bar" beside Sidecar
+                        jarvis: document.querySelector("[data-app-jarvis]")?.getAttribute("data-app-jarvis") ?? null,
+                        jarvisInRail: aside?.querySelector("[data-rail-jarvis-slot] [data-app-jarvis]") != null,
+                        // an open window's Skim toggle sits in its bar, never in the conversation's corner
+                        skimInBar: drawn(cell?.querySelector("[data-bubble-window-tools] [data-chat-skim-toggle]")),
+                        skimInPane: drawn(cell?.querySelector("[data-agent-chat] [data-chat-skim-toggle]")),
                     };`
                 );
             const click = (sel) =>
@@ -911,7 +919,7 @@ export default function (kit) {
                         zones: o.getAttribute("data-drop-zones"),
                     }));`
                 );
-            // the window's place: 400 wide, no taller than 620, its bottom 16 px above the grid's and its right edge 72 px
+            // the window's place: 360 wide, no taller than 470, its bottom 16 px above the grid's and its right edge 72 px
             // left of it (left of the bubble column), all inside the board's area and not in the agent's old track
             const windowAt = (l) =>
                 l.look === "window" &&
@@ -919,9 +927,9 @@ export default function (kit) {
                 l.cell != null &&
                 l.board != null &&
                 l.grid != null &&
-                near(l.cell.width, 400, 2) &&
+                near(l.cell.width, 360, 2) &&
                 l.cell.height > 100 &&
-                l.cell.height <= 621 &&
+                l.cell.height <= 471 &&
                 near(l.cell.bottom, l.grid.bottom - 16, 2) &&
                 near(l.cell.right, l.grid.right - 72, 2) &&
                 l.cell.left >= l.board.left - 1 &&
@@ -1076,7 +1084,7 @@ export default function (kit) {
                 );
             });
 
-            await run("7e. a click on a bubble opens the agent's chat as a window over the board, 400 wide in the board's corner left of the bubbles; Fold and a second click close it, and a click reopens it", async (name) => {
+            await run("7e. a click on a bubble opens the agent's chat as a window over the board, 360 wide in the board's corner left of the bubbles; Fold and a second click close it, and a click reopens it", async (name) => {
                 await tidy();
                 await openStage();
                 const held = await rememberXterm();
@@ -1115,8 +1123,12 @@ export default function (kit) {
                         folded.bubblePressed !== "true" &&
                         clicked1 &&
                         opened &&
-                        // the window: 400 wide in the board's corner, over the stage's board, whose own box did not move
+                        // the window: 360 wide in the board's corner, over the stage's board, whose own box did not move
                         windowAt(win) &&
+                        // its Skim and Focus read in its bar, and Jarvis at the rail's foot, out of the board's corner
+                        !win.skimInPane &&
+                        win.jarvis === "rail" &&
+                        win.jarvisInRail &&
                         win.stage === STAGE_KEY &&
                         win.bubbles === 2 &&
                         win.bubblePressed === "true" &&

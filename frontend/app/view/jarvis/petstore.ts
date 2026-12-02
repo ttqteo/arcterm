@@ -145,8 +145,16 @@ export const petCharacterAtom = atomWithStorage<PetCharacter>(
 export const floatJarvisSlotAtom = atom<HTMLDivElement | null>(null) as PrimitiveAtom<HTMLDivElement | null>;
 
 // How many board canvases (boards/boardcanvas.tsx) are on screen now. While one is, Jarvis leaves the window's corner,
-// where it covered the board and its controls, for a button on the app bar beside Sidecar (PetView's inAppBar).
+// where it covered the board and its controls, for a button at the foot of the Agent surface's right rail, or, with no
+// rail on screen, on the app bar beside Sidecar (PetView's inRail and inAppBar).
 export const boardCanvasesShownAtom = atom(0) as PrimitiveAtom<number>;
+// How many right rails that can hold Jarvis are on screen now (agentdetailsrail.tsx RailJarvisSlot counts itself while the
+// Agent surface shows it)
+export const railJarvisHostsAtom = atom(0) as PrimitiveAtom<number>;
+// Whether PetView wants the rail's button now: the rail draws its slot only then
+export const jarvisInRailAtom = atom(false) as PrimitiveAtom<boolean>;
+// The rail's slot, which PetView draws the button into, as it does the app bar's
+export const railJarvisSlotAtom = atom<HTMLDivElement | null>(null) as PrimitiveAtom<HTMLDivElement | null>;
 // Whether PetView wants that app bar button now: the app bar draws the slot only then, so a hidden Jarvis leaves no gap
 export const jarvisInAppBarAtom = atom(false) as PrimitiveAtom<boolean>;
 // The app bar's slot, which PetView draws the button into, as Float's hologram is drawn into floatJarvisSlotAtom
