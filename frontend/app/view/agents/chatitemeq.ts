@@ -147,6 +147,11 @@ export function sameChatItem(a: ChatItem, b: ChatItem): boolean {
                     "command" in a &&
                     "command" in other &&
                     a.command === other.command &&
+                    // the pill: `command` joins the words, so a name drawn as a skill and the same name as a built-in
+                    // (pi's `isSkill`) read the same there
+                    a.slash?.name === other.slash?.name &&
+                    a.slash?.args === other.slash?.args &&
+                    a.slash?.isSkill === other.slash?.isSkill &&
                     a.shell?.output === other.shell?.output &&
                     a.shell?.error === other.shell?.error &&
                     a.terminal === other.terminal &&

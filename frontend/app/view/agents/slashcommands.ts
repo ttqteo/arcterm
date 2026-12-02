@@ -6,9 +6,10 @@
 // publishes per agent (`$.command.list()` → pkg/claudecmds/live.go) and `fromLive` reads. With no such list (an agent
 // started before the mod published, a sleeping one) the fallback is `BUILTIN_COMMANDS` plus the skills and plugin
 // commands wavesrv reads off disk (`ListClaudeCommandsCommand`, pkg/claudecmds). The built-ins' names and descriptions
-// are copied from the 2.1.319 binary's command definitions (~/.local/share/claude/versions/2.1.319): `/cost` is that
-// version's alias of `/usage`, so it carries `/usage`'s text; `/agents` is gone (hidden, "(removed)"); `/doctor` is a
-// prompt there, not a menu; `/review` is no built-in.
+// are copied from the 2.1.319 binary's command definitions (~/.local/share/claude/versions/2.1.319, no longer on the
+// machine): `/cost` is that version's alias of `/usage`, so it carries `/usage`'s text; `/agents` is gone (hidden,
+// "(removed)"); `/doctor` is a prompt there, not a menu; `/review` is no built-in. `BUILTIN_NAMES` below is the wider set
+// of names that count as built-ins (a sent command is a skill when it is not one), from the 2.1.334 binary.
 
 export interface SlashCommand {
     /** without the slash; a plugin's is namespaced (`superpowers:brainstorming`) */
@@ -105,6 +106,117 @@ export const BUILTIN_COMMANDS: SlashCommand[] = [
     b("status", "Show Claude Code status including version, model, account, API connectivity, and tool statuses"),
     b("usage", "Show session cost, plan usage, and activity stats"),
 ];
+
+/** The built-ins that neither BUILTIN_COMMANDS nor PANEL_NAMES carries, so the `/` menu never lists them but a sent one is
+ *  still a built-in. Copied from the 2.1.334 binary's command definitions (~/.local/share/claude/versions/2.1.334): the
+ *  names of its `local`, `local-jsx` and `prompt` commands, less the hidden ones no one types (`heapdump`, `design-consent`,
+ *  `pro-trial-expired`, `workflow-launch-exec`). `/review`, `/security-review` and `/pr-comments` are not here: the
+ *  binary defines none of them, so they read as skills. `vim` is not in 2.1.334 either (Claude Code now has it as the
+ *  `editorMode` setting), but the spec lists it and an older transcript may still hold it. Canonical names only: an alias
+ *  (`/quit`, `/settings`) is not carried. */
+const EXTRA_BUILTIN_NAMES: readonly string[] = [
+    "access",
+    "advisor",
+    "artifacts",
+    "auto-mode-setup",
+    "autocompact",
+    "autofix-pr",
+    "background",
+    "branch",
+    "brief",
+    "bug",
+    "cd",
+    "cloud-plugins",
+    "color",
+    "copy",
+    "daemon",
+    "design-login",
+    "design-revoke",
+    "desktop",
+    "exit",
+    "extra-usage",
+    "fast",
+    "feedback",
+    "focus",
+    "fork",
+    "goal",
+    "ide",
+    "import",
+    "insights",
+    "install",
+    "install-github-app",
+    "install-slack-app",
+    "keybindings",
+    "list-agents",
+    "mobile",
+    "output-style",
+    "passes",
+    "pause-memory",
+    "plan",
+    "powerup",
+    "project",
+    "rate-limit-options",
+    "recap",
+    "release-notes",
+    "reload-plugins",
+    "reload-skills",
+    "remote-control",
+    "remote-env",
+    "rename",
+    "restart",
+    "scroll-speed",
+    "session",
+    "setup-bedrock",
+    "setup-vertex",
+    "skill-doctor",
+    "statusline",
+    "stop",
+    "subtask",
+    "team-onboarding",
+    "teleport",
+    "terminal-setup",
+    "tui",
+    "ultraplan",
+    "ultrareview",
+    "upgrade",
+    "usage-credits",
+    "use-case",
+    "version",
+    "vim",
+    "voice",
+    "web-setup",
+    "wellbeing",
+    "workflows",
+];
+
+/** The names Claude Code itself defines as slash commands (no slash): the menu's built-ins, the panel commands and
+ *  EXTRA_BUILTIN_NAMES. Source: the 2.1.334 binary (see EXTRA_BUILTIN_NAMES). It is wider than BUILTIN_COMMANDS, which is
+ *  what the `/` menu offers with no live list, and it stays a name set so that it holds for an old transcript and a
+ *  removed skill, with no RPC and no live list. `/review` is not in it: it is a skill. */
+export const BUILTIN_NAMES: ReadonlySet<string> = new Set([
+    ...BUILTIN_COMMANDS.map((c) => c.name),
+    ...PANEL_NAMES,
+    ...EXTRA_BUILTIN_NAMES,
+]);
+
+/** Pure: whether the sent command `name` (a leading `/` allowed) is drawn as a skill: reported `isSkill` (pi does), or a
+ *  name that is no Claude Code built-in. A skill, a plugin's command and the person's own command are alike, purple; a
+ *  built-in stays the accent colour. The box's pill reads this too, except that the live list calling a name `builtin`
+ *  wins there (chatcomposer.tsx). */
+export function commandIsSkill(name: string, isSkill?: boolean): boolean {
+    if (isSkill === true) {
+        return true;
+    }
+    return !BUILTIN_NAMES.has(name.startsWith("/") ? name.slice(1) : name);
+}
+
+/** Pure: what the `/` menu's list says about whether a name is drawn as a skill, for the box's pill. `false` for a name the
+ *  list holds as a `builtin` (Claude Code's own typeahead calls it one, so it stays the accent colour even when
+ *  BUILTIN_NAMES lacks it); `undefined`, no say, for any other, which `commandIsSkill` then decides. */
+export function liveSkillVerdict(commands: readonly SlashCommand[]): (name: string) => boolean | undefined {
+    const builtin = new Set(commands.filter((c) => c.source === "builtin").map((c) => c.name));
+    return (name) => (builtin.has(name) ? false : undefined);
+}
 
 const LIVE_SOURCES: ReadonlySet<string> = new Set(["builtin", "user", "plugin", "mcp"]);
 

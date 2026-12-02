@@ -149,6 +149,7 @@ import {
 } from "./chatsuggest";
 import { mergeTaken, takeBackPlan, takenBackOf, takenCaret } from "./chattakeback";
 import { noteTakenBack, takeBack } from "./chattakebackstore";
+import { CommandKindProvider } from "./commandbadge";
 import { attachmentBlocker, useComposerAttachments } from "./composerattachments";
 import { fallAsleepLabel } from "./fallasleepstore";
 import { chatFilesRoot, recentMentionPaths } from "./launchermention";
@@ -157,7 +158,7 @@ import { permissionBoxKey } from "./permissionmodel";
 import { permissionCardKey, usePermission } from "./permissionstore";
 import { projectsAtom } from "./projectsstore";
 import { useDropArea, usePromptBox } from "./promptbox";
-import { opensTui } from "./slashcommands";
+import { liveSkillVerdict, opensTui } from "./slashcommands";
 
 // one line of the editor (14px at line-height 1.9): the one-row box's text; grows as the text wraps, then scrolls
 const ChatMinH = 27;
@@ -449,6 +450,8 @@ function ComposerBox({
         const names = new Set(commandNames.map((c) => c.name));
         return (name: string) => names.has(name);
     }, [commandNames]);
+    // and which of them the list itself calls a built-in, so that badge is the accent colour, not a skill's purple
+    const commandKind = useMemo(() => liveSkillVerdict(commandNames), [commandNames]);
     // Bash mode's ghost text (as Claude Code's TUI has it): the newest `!` command from its history that starts with what
     // is typed, shown after the caret at the end of the text. `saidCaret` is the caret the editor last said, with its text;
     // a text that came from outside (a recall, a pick, the ghost taken) has the caret where setTextAt put it, or at the end.
@@ -1270,215 +1273,222 @@ function ComposerBox({
                                 data-chat-well=""
                                 className={cn("min-w-0", grown ? "order-first basis-full px-1" : "flex-1")}
                             >
-                                <ChatEditor
-                                    ref={editorRef}
-                                    value={text}
-                                    outsideCaret={outsideCaret.current}
-                                    readOnly={waking || dozing}
-                                    minHeight={ChatMinH}
-                                    maxHeight={ChatMaxH}
-                                    placeholder={typeof hint === "string" ? hint : <HintLine parts={hint} />}
-                                    bash={bash}
-                                    ghost={shownGhost}
-                                    isCommand={isCommand}
-                                    // a shell command line is mono (DESIGN.md)
-                                    className={cn("text-primary", bash ? "font-mono text-[13px]" : "text-[14px]")}
-                                    // also called when only the caret moved (a click, an arrow), with the same text: that is no edit, so it
-                                    // neither ends a recall nor sets the text again
-                                    onChange={(t, caret) => {
-                                        if (t !== recalled.current.shown) {
-                                            recalled.current = { at: null, shown: "" };
-                                        }
-                                        if (t !== told.current) {
-                                            told.current = t;
-                                            setText(t);
-                                            // typing lets go of a chip Tab picked: Enter is for the text again
-                                            setPicked(null);
-                                        }
-                                        setSaidCaret((cur) =>
-                                            cur.text === t && cur.caret === caret ? cur : { text: t, caret }
-                                        );
-                                        const box = editorRef.current;
-                                        if (box != null) {
-                                            promptBox.onCaret(box);
-                                            bashList.onCaret(box);
-                                        }
-                                    }}
-                                    // a click outside the box closes bash mode's Tab list (a click on a row keeps the focus here)
-                                    onBlur={bashList.onBlur}
-                                    onPasteFiles={promptBox.onPasteFiles}
-                                    onLongPaste={(p) => latest.current.setFull(withPaste(latest.current.full, p))}
-                                    onKeyDown={(e) => {
-                                        // → or Tab at the end of a bash command with the ghost text showing takes it, as Claude Code's does;
-                                        // the ghost is never shown while the Tab list is open, so this Tab is not a completion's. A
-                                        // suggested reply's ghost is taken the same way, as the chip's whole text.
-                                        if (
-                                            shownGhost !== "" &&
-                                            (e.key === "ArrowRight" || e.key === "Tab") &&
-                                            !e.shiftKey &&
-                                            !e.altKey &&
-                                            !e.ctrlKey &&
-                                            !e.metaKey &&
-                                            !e.nativeEvent.isComposing
-                                        ) {
-                                            const box = e.currentTarget;
+                                <CommandKindProvider value={commandKind}>
+                                    <ChatEditor
+                                        ref={editorRef}
+                                        value={text}
+                                        outsideCaret={outsideCaret.current}
+                                        readOnly={waking || dozing}
+                                        minHeight={ChatMinH}
+                                        maxHeight={ChatMaxH}
+                                        placeholder={typeof hint === "string" ? hint : <HintLine parts={hint} />}
+                                        bash={bash}
+                                        ghost={shownGhost}
+                                        isCommand={isCommand}
+                                        // a shell command line is mono (DESIGN.md)
+                                        className={cn("text-primary", bash ? "font-mono text-[13px]" : "text-[14px]")}
+                                        // also called when only the caret moved (a click, an arrow), with the same text: that is no edit, so it
+                                        // neither ends a recall nor sets the text again
+                                        onChange={(t, caret) => {
+                                            if (t !== recalled.current.shown) {
+                                                recalled.current = { at: null, shown: "" };
+                                            }
+                                            if (t !== told.current) {
+                                                told.current = t;
+                                                setText(t);
+                                                // typing lets go of a chip Tab picked: Enter is for the text again
+                                                setPicked(null);
+                                            }
+                                            setSaidCaret((cur) =>
+                                                cur.text === t && cur.caret === caret ? cur : { text: t, caret }
+                                            );
+                                            const box = editorRef.current;
+                                            if (box != null) {
+                                                promptBox.onCaret(box);
+                                                bashList.onCaret(box);
+                                            }
+                                        }}
+                                        // a click outside the box closes bash mode's Tab list (a click on a row keeps the focus here)
+                                        onBlur={bashList.onBlur}
+                                        onPasteFiles={promptBox.onPasteFiles}
+                                        onLongPaste={(p) => latest.current.setFull(withPaste(latest.current.full, p))}
+                                        onKeyDown={(e) => {
+                                            // → or Tab at the end of a bash command with the ghost text showing takes it, as Claude Code's does;
+                                            // the ghost is never shown while the Tab list is open, so this Tab is not a completion's. A
+                                            // suggested reply's ghost is taken the same way, as the chip's whole text.
                                             if (
-                                                !box.readOnly &&
-                                                box.selectionStart === text.length &&
-                                                box.selectionEnd === text.length
+                                                shownGhost !== "" &&
+                                                (e.key === "ArrowRight" || e.key === "Tab") &&
+                                                !e.shiftKey &&
+                                                !e.altKey &&
+                                                !e.ctrlKey &&
+                                                !e.metaKey &&
+                                                !e.nativeEvent.isComposing
+                                            ) {
+                                                const box = e.currentTarget;
+                                                if (
+                                                    !box.readOnly &&
+                                                    box.selectionStart === text.length &&
+                                                    box.selectionEnd === text.length
+                                                ) {
+                                                    e.preventDefault();
+                                                    recalled.current = { at: null, shown: "" };
+                                                    if (ghost === "" && menuGhostNow != null) {
+                                                        menuGhostNow.takeGhost();
+                                                        return;
+                                                    }
+                                                    if (ghost === "" && chipGhostNow != null) {
+                                                        logPick(chipGhostNow.chip, "edit");
+                                                        setTextAt(chipGhostNow.take, chipGhostNow.take.length);
+                                                        return;
+                                                    }
+                                                    setTextAt(text + ghost, text.length + ghost.length);
+                                                    return;
+                                                }
+                                            }
+                                            // the Tab list's keys (bash mode), the `/` menu's and the `@` picker's (↑↓, Enter and Tab to pick,
+                                            // Escape to close) come first; at most one of them has a list open (the `/` and `@` lists are shut
+                                            // while the text starts with `!`)
+                                            if (bash) {
+                                                bashList.onKeyDown(e);
+                                            }
+                                            if (!e.defaultPrevented) {
+                                                promptBox.menuKeys(e);
+                                            }
+                                            if (e.defaultPrevented) {
+                                                return;
+                                            }
+                                            // a Tab the Tab list had nothing to do with stays in the box: in bash mode
+                                            // Tab is for completing, never for moving the focus out
+                                            if (
+                                                bash &&
+                                                e.key === "Tab" &&
+                                                !e.shiftKey &&
+                                                !e.altKey &&
+                                                !e.ctrlKey &&
+                                                !e.metaKey &&
+                                                !e.nativeEvent.isComposing
                                             ) {
                                                 e.preventDefault();
-                                                recalled.current = { at: null, shown: "" };
-                                                if (ghost === "" && menuGhostNow != null) {
-                                                    menuGhostNow.takeGhost();
+                                                return;
+                                            }
+                                            // Tab and Shift+Tab walk the suggested replies; with one picked, Enter takes it as a click
+                                            // does (asking first over typed text), Shift+Enter puts its text in the box to edit first (a
+                                            // chip with no text to edit leaves Shift+Enter a new line), and Esc lets go of it
+                                            if (
+                                                tabChips.length > 0 &&
+                                                !e.altKey &&
+                                                !e.ctrlKey &&
+                                                !e.metaKey &&
+                                                !e.nativeEvent.isComposing
+                                            ) {
+                                                if (e.key === "Tab") {
+                                                    e.preventDefault();
+                                                    setPicked(stepPick(walkChips, pickedText, e.shiftKey));
                                                     return;
                                                 }
-                                                if (ghost === "" && chipGhostNow != null) {
-                                                    logPick(chipGhostNow.chip, "edit");
-                                                    setTextAt(chipGhostNow.take, chipGhostNow.take.length);
+                                                if (picked != null && e.key === "Enter" && !e.shiftKey) {
+                                                    e.preventDefault();
+                                                    setPicked(null);
+                                                    activateChip(picked);
                                                     return;
                                                 }
-                                                setTextAt(text + ghost, text.length + ghost.length);
+                                                if (
+                                                    picked != null &&
+                                                    pickedEditable &&
+                                                    e.key === "Enter" &&
+                                                    e.shiftKey
+                                                ) {
+                                                    e.preventDefault();
+                                                    setPicked(null);
+                                                    editChip(picked);
+                                                    return;
+                                                }
+                                                if (picked != null && e.key === "Escape") {
+                                                    e.preventDefault();
+                                                    setPicked(null);
+                                                    return;
+                                                }
+                                            }
+                                            // Ctrl+U (Cmd+U on a Mac, where Ctrl+U is the text field's own delete-to-line-start) is Add files; an
+                                            // open `/` or `@` list leaves it alone. Asleep it attaches too, though the + menu is not drawn.
+                                            const addFilesKey =
+                                                e.key.toLowerCase() === "u" &&
+                                                !e.altKey &&
+                                                !e.shiftKey &&
+                                                (isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
+                                            if (addFilesKey) {
+                                                if (!waking && !promptBox.menuShown) {
+                                                    e.preventDefault();
+                                                    attach();
+                                                }
                                                 return;
                                             }
-                                        }
-                                        // the Tab list's keys (bash mode), the `/` menu's and the `@` picker's (↑↓, Enter and Tab to pick,
-                                        // Escape to close) come first; at most one of them has a list open (the `/` and `@` lists are shut
-                                        // while the text starts with `!`)
-                                        if (bash) {
-                                            bashList.onKeyDown(e);
-                                        }
-                                        if (!e.defaultPrevented) {
-                                            promptBox.menuKeys(e);
-                                        }
-                                        if (e.defaultPrevented) {
-                                            return;
-                                        }
-                                        // a Tab the Tab list had nothing to do with stays in the box: in bash mode
-                                        // Tab is for completing, never for moving the focus out
-                                        if (
-                                            bash &&
-                                            e.key === "Tab" &&
-                                            !e.shiftKey &&
-                                            !e.altKey &&
-                                            !e.ctrlKey &&
-                                            !e.metaKey &&
-                                            !e.nativeEvent.isComposing
-                                        ) {
-                                            e.preventDefault();
-                                            return;
-                                        }
-                                        // Tab and Shift+Tab walk the suggested replies; with one picked, Enter takes it as a click
-                                        // does (asking first over typed text), Shift+Enter puts its text in the box to edit first (a
-                                        // chip with no text to edit leaves Shift+Enter a new line), and Esc lets go of it
-                                        if (
-                                            tabChips.length > 0 &&
-                                            !e.altKey &&
-                                            !e.ctrlKey &&
-                                            !e.metaKey &&
-                                            !e.nativeEvent.isComposing
-                                        ) {
-                                            if (e.key === "Tab") {
+                                            // the chat's permission card, while it can answer its prompt: from an empty box ↑ and ↓ move its
+                                            // highlight and Enter sends the highlighted choice, as the prompt's own list does in the terminal
+                                            const cardKey = permissionBoxKey(
+                                                {
+                                                    key: e.key,
+                                                    shiftKey: e.shiftKey,
+                                                    altKey: e.altKey,
+                                                    ctrlKey: e.ctrlKey,
+                                                    metaKey: e.metaKey,
+                                                    isComposing: e.nativeEvent.isComposing,
+                                                },
+                                                text === ""
+                                            );
+                                            if (
+                                                cardKey != null &&
+                                                permissionOref != null &&
+                                                !e.currentTarget.readOnly &&
+                                                permissionCardKey(permissionOref, cardKey)
+                                            ) {
                                                 e.preventDefault();
-                                                setPicked(stepPick(walkChips, pickedText, e.shiftKey));
                                                 return;
                                             }
-                                            if (picked != null && e.key === "Enter" && !e.shiftKey) {
+                                            if (recallKey(e)) {
                                                 e.preventDefault();
-                                                setPicked(null);
-                                                activateChip(picked);
                                                 return;
                                             }
-                                            if (picked != null && pickedEditable && e.key === "Enter" && e.shiftKey) {
+                                            if (
+                                                onSendNow != null &&
+                                                text.trim() === "" &&
+                                                !e.nativeEvent.isComposing &&
+                                                isSendNowKey(e, isMacOS())
+                                            ) {
                                                 e.preventDefault();
-                                                setPicked(null);
-                                                editChip(picked);
+                                                onSendNow();
                                                 return;
                                             }
-                                            if (picked != null && e.key === "Escape") {
+                                            // Cmd+Enter (Ctrl+Enter off a Mac) over an empty box takes the first suggested reply, as a
+                                            // click on it does; a queued message's Send now, above, comes first
+                                            if (!e.nativeEvent.isComposing && isSendNowKey(e, isMacOS())) {
+                                                const first = quickChip(tabChips, text);
+                                                if (first != null) {
+                                                    e.preventDefault();
+                                                    setPicked(null);
+                                                    activateChip(first);
+                                                    return;
+                                                }
+                                            }
+                                            if (e.key === "Enter" && !e.shiftKey) {
+                                                // Enter that commits an IME composition (Telex, Pinyin…) is not a send
+                                                if (e.nativeEvent.isComposing) {
+                                                    return;
+                                                }
                                                 e.preventDefault();
-                                                setPicked(null);
-                                                return;
-                                            }
-                                        }
-                                        // Ctrl+U (Cmd+U on a Mac, where Ctrl+U is the text field's own delete-to-line-start) is Add files; an
-                                        // open `/` or `@` list leaves it alone. Asleep it attaches too, though the + menu is not drawn.
-                                        const addFilesKey =
-                                            e.key.toLowerCase() === "u" &&
-                                            !e.altKey &&
-                                            !e.shiftKey &&
-                                            (isMacOS() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
-                                        if (addFilesKey) {
-                                            if (!waking && !promptBox.menuShown) {
+                                                submit();
+                                            } else if (e.key === "Escape") {
+                                                // while Claude works Esc stops the turn, as in Claude Code's box; else the box lets go of
+                                                // the keys
                                                 e.preventDefault();
-                                                attach();
+                                                if (!interrupt()) {
+                                                    e.currentTarget.blur();
+                                                }
                                             }
-                                            return;
-                                        }
-                                        // the chat's permission card, while it can answer its prompt: from an empty box ↑ and ↓ move its
-                                        // highlight and Enter sends the highlighted choice, as the prompt's own list does in the terminal
-                                        const cardKey = permissionBoxKey(
-                                            {
-                                                key: e.key,
-                                                shiftKey: e.shiftKey,
-                                                altKey: e.altKey,
-                                                ctrlKey: e.ctrlKey,
-                                                metaKey: e.metaKey,
-                                                isComposing: e.nativeEvent.isComposing,
-                                            },
-                                            text === ""
-                                        );
-                                        if (
-                                            cardKey != null &&
-                                            permissionOref != null &&
-                                            !e.currentTarget.readOnly &&
-                                            permissionCardKey(permissionOref, cardKey)
-                                        ) {
-                                            e.preventDefault();
-                                            return;
-                                        }
-                                        if (recallKey(e)) {
-                                            e.preventDefault();
-                                            return;
-                                        }
-                                        if (
-                                            onSendNow != null &&
-                                            text.trim() === "" &&
-                                            !e.nativeEvent.isComposing &&
-                                            isSendNowKey(e, isMacOS())
-                                        ) {
-                                            e.preventDefault();
-                                            onSendNow();
-                                            return;
-                                        }
-                                        // Cmd+Enter (Ctrl+Enter off a Mac) over an empty box takes the first suggested reply, as a
-                                        // click on it does; a queued message's Send now, above, comes first
-                                        if (!e.nativeEvent.isComposing && isSendNowKey(e, isMacOS())) {
-                                            const first = quickChip(tabChips, text);
-                                            if (first != null) {
-                                                e.preventDefault();
-                                                setPicked(null);
-                                                activateChip(first);
-                                                return;
-                                            }
-                                        }
-                                        if (e.key === "Enter" && !e.shiftKey) {
-                                            // Enter that commits an IME composition (Telex, Pinyin…) is not a send
-                                            if (e.nativeEvent.isComposing) {
-                                                return;
-                                            }
-                                            e.preventDefault();
-                                            submit();
-                                        } else if (e.key === "Escape") {
-                                            // while Claude works Esc stops the turn, as in Claude Code's box; else the box lets go of
-                                            // the keys
-                                            e.preventDefault();
-                                            if (!interrupt()) {
-                                                e.currentTarget.blur();
-                                            }
-                                        }
-                                    }}
-                                />
+                                        }}
+                                    />
+                                </CommandKindProvider>
                             </div>
                             {/* Send and Stop at the row's right (grown, the bottom row's right): Stop last, at the far right,
                     while the agent works; Send folds out before it with nothing to send */}

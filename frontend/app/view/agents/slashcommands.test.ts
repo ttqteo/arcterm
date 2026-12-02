@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
     BUILTIN_COMMANDS,
+    BUILTIN_NAMES,
+    commandIsSkill,
     fromLive,
     groupOf,
     insertSlash,
+    liveSkillVerdict,
     mergeCommands,
     opensPanel,
     opensTui,
@@ -246,6 +249,117 @@ describe("slashGroups", () => {
         const groups = slashGroups([{ name: "x", source: "user" }]);
         expect(groups.map((g) => g.title)).toEqual(["Skills"]);
         expect(slashGroups([])).toEqual([]);
+    });
+});
+
+describe("commandIsSkill", () => {
+    it("is false for a built-in, with or without the slash", () => {
+        expect(commandIsSkill("/compact")).toBe(false);
+        expect(commandIsSkill("compact")).toBe(false);
+        expect(commandIsSkill("/exit")).toBe(false);
+        expect(commandIsSkill("exit")).toBe(false);
+    });
+    it("is true for a name that is no built-in: /review is a skill, so is a plugin's command", () => {
+        expect(commandIsSkill("review")).toBe(true);
+        expect(commandIsSkill("/review")).toBe(true);
+        expect(commandIsSkill("superpowers:brainstorming")).toBe(true);
+        expect(commandIsSkill("/superpowers:brainstorming")).toBe(true);
+        expect(commandIsSkill("my-own-skill")).toBe(true);
+    });
+    it("is true when the agent reports isSkill (pi), even for a name a built-in carries", () => {
+        expect(commandIsSkill("compact", true)).toBe(true);
+        expect(commandIsSkill("/compact", true)).toBe(true);
+        expect(commandIsSkill("skill:review", true)).toBe(true);
+    });
+    it("reads isSkill false or absent as no say: the name decides", () => {
+        expect(commandIsSkill("compact", false)).toBe(false);
+        expect(commandIsSkill("review", false)).toBe(true);
+        expect(commandIsSkill("compact", undefined)).toBe(false);
+    });
+    it("strips one leading slash only", () => {
+        expect(commandIsSkill("//compact")).toBe(true);
+    });
+});
+
+describe("liveSkillVerdict", () => {
+    const verdict = liveSkillVerdict([
+        { name: "compact", source: "builtin" },
+        { name: "newbuiltin", source: "builtin" },
+        { name: "my-skill", source: "user" },
+        { name: "superpowers:brainstorming", source: "plugin", plugin: "superpowers" },
+        { name: "recount", source: "skill" },
+    ]);
+    it("says false for a name the list calls built-in, even one BUILTIN_NAMES lacks", () => {
+        expect(BUILTIN_NAMES.has("newbuiltin")).toBe(false);
+        expect(verdict("newbuiltin")).toBe(false);
+        expect(verdict("compact")).toBe(false);
+    });
+    it("has no say on any other name, so commandIsSkill decides", () => {
+        expect(verdict("my-skill")).toBeUndefined();
+        expect(verdict("superpowers:brainstorming")).toBeUndefined();
+        expect(verdict("recount")).toBeUndefined();
+        expect(verdict("nosuch")).toBeUndefined();
+    });
+    it("has no say at all on an empty list", () => {
+        expect(liveSkillVerdict([])("compact")).toBeUndefined();
+    });
+});
+
+describe("BUILTIN_NAMES", () => {
+    it("holds every name of the built-in list, so the menu's fallback and the badge agree", () => {
+        for (const c of BUILTIN_COMMANDS) {
+            expect(BUILTIN_NAMES.has(c.name)).toBe(true);
+        }
+    });
+    it("holds the built-ins no menu list carries", () => {
+        for (const name of ["exit", "fast", "vim", "ide", "statusline", "release-notes", "terminal-setup", "agents"]) {
+            expect(BUILTIN_NAMES.has(name)).toBe(true);
+        }
+    });
+    it("holds every panel command, which the menu's fallback leaves out", () => {
+        for (const name of ["diff", "theme", "skills", "stats", "tasks", "privacy-settings", "agents"]) {
+            expect(opensPanel(name)).toBe(true);
+            expect(BUILTIN_NAMES.has(name)).toBe(true);
+        }
+    });
+    it("leaves out /review and the plugin and user commands", () => {
+        expect(BUILTIN_NAMES.has("review")).toBe(false);
+        expect(BUILTIN_NAMES.has("superpowers:brainstorming")).toBe(false);
+        expect(BUILTIN_NAMES.has("slash")).toBe(false);
+    });
+    it("carries no leading slash", () => {
+        expect([...BUILTIN_NAMES].filter((n) => n.startsWith("/"))).toEqual([]);
+    });
+});
+
+describe("BUILTIN_COMMANDS", () => {
+    it("is what the menu offered before BUILTIN_NAMES: the 2.1.319 list, none added", () => {
+        expect(BUILTIN_COMMANDS.map((c) => c.name)).toEqual([
+            "add-dir",
+            "btw",
+            "clear",
+            "compact",
+            "config",
+            "context",
+            "cost",
+            "doctor",
+            "export",
+            "help",
+            "hooks",
+            "init",
+            "login",
+            "logout",
+            "mcp",
+            "memory",
+            "model",
+            "permissions",
+            "plugin",
+            "resume",
+            "rewind",
+            "status",
+            "usage",
+        ]);
+        expect(BUILTIN_COMMANDS.every((c) => c.source === "builtin")).toBe(true);
     });
 });
 

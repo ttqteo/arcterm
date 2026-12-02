@@ -136,6 +136,7 @@ import {
     type AgentPart,
     type ChatItem,
     type ChatMarker,
+    type SlashCommandParts,
 } from "./chatmodel";
 import { ChatPairHost } from "./chatpairblock";
 import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPairViews } from "./chatpairmark";
@@ -165,6 +166,7 @@ import { ChatTurnFiles } from "./chatturnfiles";
 import { useUnreadChatTurns, useUnreadReading, type ChatUnread } from "./chatunread";
 import { VERDICT_TOPIC, verdictMode, type VerdictMode } from "./chatverdict";
 import { ChatVerdictCard } from "./chatverdictcard";
+import { CommandBadge } from "./commandbadge";
 import { CommandOutput, ShellCommand } from "./commandtext";
 import { CouncilText } from "./councilchat";
 import { firstExistingFile } from "./filetabload";
@@ -454,15 +456,38 @@ function LiveProseText({ text }: { text: string }) {
 // Add to initiative…, and with a fork point, Fork from here
 type CopyMenu = (text: string, fork?: ForkPoint | null, initiative?: string | null) => (e: React.MouseEvent) => void;
 
+// a slash command or skill you sent, as the box drew it: its pill (commandbadge.tsx) and its args after it in plain sans text,
+// wrapping when they are long. It is the content of your command bubble, the header of CommandCard, and the header of the
+// pending copy of a panel command (chatpane.tsx PendingCommand), so the three cannot drift: `className` is the padding of
+// the one it sits in. The bubble the pill is on is the caller's. Its attribute is `data-chat-slash-line`, never the one
+// the `/` menu's list carries (slashmenu.tsx): the older agent-chat steps find that menu by it, unscoped.
+export function SlashLine({ slash, className }: { slash: SlashCommandParts; className?: string }) {
+    return (
+        <div
+            data-chat-slash-line
+            className={cn("flex flex-wrap items-center gap-2 text-[13.5px] leading-[1.55]", className)}
+        >
+            <CommandBadge name={slash.name} skill={slash.isSkill} className="h-[22px]" />
+            {slash.args !== "" ? (
+                <span data-chat-slash-args className="min-w-0 text-primary [overflow-wrap:anywhere]">
+                    {slash.args}
+                </span>
+            ) : null}
+        </div>
+    );
+}
+
 // a command you ran, as one card: the command as you typed it, then what it printed under a rule, stderr in red, scrolling
 // past 200 px, as the TUI draws it under its line. A bash-mode one (`! cmd`, `bash`) leads with the `!` in the accent and,
 // before its output lands, is the command alone; a slash command has a card only once it printed something, or (`terminal`)
 // when its panel showed on Claude Code's own screen, which the card says with a way there (`onOpenTerminal`, when the
-// agent is live).
+// agent is live). A slash command or skill, given as `slash`, opens with its pill and its args in sans (SlashLine) in place
+// of the mono line; what Copy takes is `command` either way.
 // `note` is a muted line under it, as the status of a `!` run made while the agent slept ("Ran while asleep · exit 1"),
 // and `actions` sit at that line's end (chatpane.tsx's asleep runs: Ask agent to fix, ×).
 export function CommandCard({
     command,
+    slash,
     bash,
     shell,
     terminal,
@@ -473,6 +498,7 @@ export function CommandCard({
     onContextMenu,
 }: {
     command: string;
+    slash?: SlashCommandParts;
     bash?: boolean;
     shell?: ShellResult;
     terminal?: boolean;
@@ -496,15 +522,19 @@ export function CommandCard({
             className="group relative mb-1 max-w-[75%] min-w-[220px] self-end"
         >
             <div className="flex flex-col overflow-hidden rounded-[12px] border border-edge-mid bg-surface-raised">
-                <div className="flex items-baseline gap-2 px-[14px] py-[8px] font-mono text-[12.5px] text-primary [overflow-wrap:anywhere]">
-                    {bash ? (
-                        <span aria-label="bash" className="flex-none select-none font-semibold text-accent">
-                            !
-                        </span>
-                    ) : null}
-                    {/* a `!` command in the shell's colours, as the box drew it while you typed it */}
-                    <span className="min-w-0">{bash ? <ShellCommand command={command} /> : command}</span>
-                </div>
+                {slash != null && !bash ? (
+                    <SlashLine slash={slash} className="px-[14px] py-[8px]" />
+                ) : (
+                    <div className="flex items-baseline gap-2 px-[14px] py-[8px] font-mono text-[12.5px] text-primary [overflow-wrap:anywhere]">
+                        {bash ? (
+                            <span aria-label="bash" className="flex-none select-none font-semibold text-accent">
+                                !
+                            </span>
+                        ) : null}
+                        {/* a `!` command in the shell's colours, as the box drew it while you typed it */}
+                        <span className="min-w-0">{bash ? <ShellCommand command={command} /> : command}</span>
+                    </div>
+                )}
                 {terminal ? (
                     <div
                         data-chat-command-terminal
@@ -677,6 +707,7 @@ function YouBubble({
         return (
             <CommandCard
                 command={item.command}
+                slash={item.slash}
                 shell={item.shell}
                 terminal={item.terminal}
                 onOpenTerminal={onOpenTerminal}
@@ -685,7 +716,17 @@ function YouBubble({
         );
     }
     if ("command" in item) {
-        return (
+        // a slash command or skill is the pill the box drew and its args in sans; an item with no `slash` keeps the mono line
+        return item.slash != null ? (
+            <div
+                data-chat-you
+                data-chat-command
+                onContextMenu={onContextMenu(item.command)}
+                className="max-w-[75%] self-end rounded-[16px] bg-surface-raised px-[12px] py-[8px]"
+            >
+                <SlashLine slash={item.slash} />
+            </div>
+        ) : (
             <div
                 data-chat-you
                 data-chat-command

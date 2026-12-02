@@ -15,6 +15,7 @@ import {
     compactingNow,
     SEND_NOW_KEYS,
     shownItems,
+    slashParts,
     turnStatsLabel,
     workingLine,
     type AgentPart,
@@ -174,10 +175,58 @@ describe("chatItems", () => {
             { kind: "command", name: "brainstorming", args: "design x", isSkill: true },
         ]);
         expect(items).toEqual([
-            { kind: "you", key: expect.any(String), command: "/review PR #402" },
-            { kind: "you", key: expect.any(String), command: "/clear" },
-            { kind: "you", key: expect.any(String), command: "/brainstorming design x" },
+            {
+                kind: "you",
+                key: expect.any(String),
+                command: "/review PR #402",
+                slash: { name: "review", args: "PR #402", isSkill: true },
+            },
+            {
+                kind: "you",
+                key: expect.any(String),
+                command: "/clear",
+                slash: { name: "clear", args: "", isSkill: false },
+            },
+            {
+                kind: "you",
+                key: expect.any(String),
+                command: "/brainstorming design x",
+                slash: { name: "brainstorming", args: "design x", isSkill: true },
+            },
         ]);
+    });
+
+    it("splits a slash command into its name, its args and whether it is a skill, for the pill that draws it", () => {
+        const slash = (entry: AgentEntry) => {
+            const [item] = chatItems([entry]);
+            return "command" in item ? item.slash : undefined;
+        };
+        // Claude's names carry the slash, which the pill does not: a built-in with args, a skill, a plugin's skill
+        expect(slash({ kind: "command", name: "/compact", args: "keep the API notes" })).toEqual({
+            name: "compact",
+            args: "keep the API notes",
+            isSkill: false,
+        });
+        expect(slash({ kind: "command", name: "/review" })).toEqual({ name: "review", args: "", isSkill: true });
+        expect(slash({ kind: "command", name: "/superpowers:brainstorming", args: "idea" })).toEqual({
+            name: "superpowers:brainstorming",
+            args: "idea",
+            isSkill: true,
+        });
+        // pi reports `isSkill` and its names carry no slash; a pi skill is one even under a built-in's name
+        expect(slash({ kind: "command", name: "grilling", isSkill: true })).toEqual({
+            name: "grilling",
+            args: "",
+            isSkill: true,
+        });
+        expect(slash({ kind: "command", name: "compact", isSkill: true })).toEqual({
+            name: "compact",
+            args: "",
+            isSkill: true,
+        });
+        // the copy text stays what was typed
+        const [item] = chatItems([{ kind: "command", name: "/compact", args: "keep the API notes" }]);
+        expect("command" in item && item.command).toBe("/compact keep the API notes");
     });
 
     it("turns a bash-mode command you ran into a 'you' carrying the command and, once it lands, its output", () => {
@@ -189,6 +238,8 @@ describe("chatItems", () => {
             { kind: "you", key: expect.any(String), command: "! task install", shell: { output: "done", error: "" } },
             { kind: "you", key: expect.any(String), command: "! sleep 60" },
         ]);
+        // toEqual ignores an undefined field: a bash-mode command has no `slash` at all, its branch draws no pill
+        expect(items.some((i) => "slash" in i)).toBe(false);
     });
 
     it("carries a slash command's output, and says a panel that left nothing to show opened in the terminal", () => {
@@ -209,18 +260,58 @@ describe("chatItems", () => {
                 kind: "you",
                 key: expect.any(String),
                 command: "/goal tests pass",
+                slash: { name: "goal", args: "tests pass", isSkill: false },
                 shell: { output: "Goal set: tests pass", error: "" },
             },
-            { kind: "you", key: expect.any(String), command: "/config", terminal: true },
-            { kind: "you", key: expect.any(String), command: "/usage", terminal: true },
+            {
+                kind: "you",
+                key: expect.any(String),
+                command: "/config",
+                slash: { name: "config", args: "", isSkill: false },
+                terminal: true,
+            },
+            {
+                kind: "you",
+                key: expect.any(String),
+                command: "/usage",
+                slash: { name: "usage", args: "", isSkill: false },
+                terminal: true,
+            },
             {
                 kind: "you",
                 key: expect.any(String),
                 command: "/model",
+                slash: { name: "model", args: "", isSkill: false },
                 shell: { output: "Set model to Opus", error: "" },
             },
-            { kind: "you", key: expect.any(String), command: "/clear" },
+            {
+                kind: "you",
+                key: expect.any(String),
+                command: "/clear",
+                slash: { name: "clear", args: "", isSkill: false },
+            },
         ]);
+    });
+
+    it("reads the pill's parts of a pending bare panel command the way a sent item's are", () => {
+        expect(slashParts("/theme")).toEqual({ name: "theme", args: "", isSkill: false });
+        expect(slashParts("/review", "PR #402")).toEqual({ name: "review", args: "PR #402", isSkill: true });
+        expect(slashParts("brainstorming", undefined, true)).toEqual({
+            name: "brainstorming",
+            args: "",
+            isSkill: true,
+        });
+    });
+
+    it("gives a skill's printed output the skill's slash, so its card wears the skill pill", () => {
+        const [item] = chatItems([
+            { kind: "command", name: "/review", args: "PR #402", shell: { output: "No findings", error: "" } },
+        ]);
+        expect(item).toMatchObject({
+            command: "/review PR #402",
+            slash: { name: "review", args: "PR #402", isSkill: true },
+            shell: { output: "No findings", error: "" },
+        });
     });
 
     it("carries a /btw's side answer, or why there is none, on its command", () => {
@@ -232,6 +323,8 @@ describe("chatItems", () => {
             { kind: "you", key: expect.any(String), command: "/btw which file?", btw: { answer: "`a.ts`" } },
             { kind: "you", key: expect.any(String), command: "/btw why?", btw: { failure: "the reply was empty" } },
         ]);
+        // a /btw is its own card, not a pill: no `slash` on it
+        expect(items.some((i) => "slash" in i)).toBe(false);
     });
 
     it("draws compactions, interruptions and background notifications as markers between agent groups", () => {
