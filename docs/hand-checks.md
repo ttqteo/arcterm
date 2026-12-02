@@ -24,6 +24,15 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **An asleep agent whose run goes folds away at once, comes back when the run ends, and a hovered run
+  lights it** (`runoriginasleep.ts`, `runoriginasleepstore.ts`, `sleeperIds`' `runs`, `OriginLitWash` in
+  `agenttree.tsx`). Unit tests and the `asleep-group` scenario's steps 6-9 (written by a run agent, which runs no CDP:
+  the run's own checks run it). Still to watch by hand: an agent that started an orchestrator run (`wsh runs start`
+  with a plan) and fell asleep folds into its folder's `N asleep` row as it falls asleep, with the fold's usual motion
+  and no jump of the rows around it; when the run ends it slides back out above the group and stays there past 5
+  minutes until you open it. Hover a run's lead row: the agent's row (or the folded `N asleep` row, or the folded
+  folder) takes the hover background at once, and sweeping the pointer down several runs leaves no fading trail. Also
+  a brainstorm's Approve run: the brainstorming agent folds away while it runs and comes back when it ends.
 - [ ] (arcterm) **A Reply's quote is a full-width block in Chat's box, and the caret moves around it as it does
   around any pill** (`chateditorquotepill.tsx`, `chateditor.tsx` `$deletePill` / `$openPill`). Unit tests and the
   `chat-quote-block` scenario (widths, the question's gap, the 200 px scroll, and real ←, →, Backspace, Delete and typing
