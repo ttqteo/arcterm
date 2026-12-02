@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +38,6 @@ const (
 // package vars so tests can run the fake cloudflared through the test binary and shrink the backoff
 var (
 	tunnelArgs         = []string{"tunnel", "--no-autoupdate", "run"}
-	serveArgs          = []string{"serve", "--https=443"}
 	tunnelBackoffStart = time.Second
 	tunnelBackoffMax   = time.Minute
 	tunnelBackoffReset = 5 * time.Minute
@@ -80,10 +78,10 @@ func cloudflaredKind(token string) tunnelKind {
 
 // serveKind runs `tailscale serve` in the foreground, so the serve config lives only as long as the
 // child: tailscaled drops it when the CLI's session ends, which a kill ends too.
-func serveKind(port int) tunnelKind {
+func serveKind(httpsPort, port int) tunnelKind {
 	return tunnelKind{
 		name: "tailscale serve",
-		args: append(slices.Clone(serveArgs), fmt.Sprintf("http://127.0.0.1:%d", port)),
+		args: []string{"serve", fmt.Sprintf("--https=%d", httpsPort), fmt.Sprintf("http://127.0.0.1:%d", port)},
 		isUp: func(line string) bool {
 			return strings.Contains(line, serveAvailableMarker) || strings.Contains(line, serveCtrlCMarker)
 		},
@@ -124,7 +122,13 @@ func StartTunnel(path, token string, onState func(state, lastErr string)) (*Tunn
 // StartServe runs `<path> serve --https=443 http://127.0.0.1:<port>` in the foreground: the phone
 // listener on this tailnet's HTTPS address, reachable only by devices in the tailnet.
 func StartServe(path string, port int, onState func(state, lastErr string)) (*Tunnel, error) {
-	return startTunnel(path, serveKind(port), onState)
+	return StartServeHTTPS(path, 443, port, onState)
+}
+
+// StartServeHTTPS is StartServe on another HTTPS port, a serve entry of its own: it neither takes over the
+// config of a serve on 443 nor ends it when stopped (the peer listener uses it).
+func StartServeHTTPS(path string, httpsPort, port int, onState func(state, lastErr string)) (*Tunnel, error) {
+	return startTunnel(path, serveKind(httpsPort, port), onState)
 }
 
 func startTunnel(path string, kind tunnelKind, onState func(state, lastErr string)) (*Tunnel, error) {

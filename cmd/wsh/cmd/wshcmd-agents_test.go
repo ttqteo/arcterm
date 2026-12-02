@@ -496,3 +496,175 @@ func TestAgentsUnparkLine(t *testing.T) {
 		}
 	}
 }
+
+const (
+	agentsTestOrigin      = "github.com/example/notes"
+	agentsTestPeerMachine = "desktop-winbox1"
+	agentsTestPeerTab     = "2e6f935f-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+)
+
+func agentsTestPeers() []wshrpc.PeerAgents {
+	return []wshrpc.PeerAgents{
+		{Machine: agentsTestPeerMachine, Agents: []wshrpc.AgentInfo{
+			{TabId: agentsTestPeerTab, Name: "notes", Project: "notes", ProjectPath: `C:\work\notes`, Harness: "claude", State: wshrpc.AgentsState_Idle, Origin: agentsTestOrigin},
+			{TabId: "99999999-bbbb-4bbb-8bbb-bbbbbbbbbbbb", Name: "other", Project: "other", ProjectPath: `C:\work\other`, Harness: "pi", State: wshrpc.AgentsState_Working, Origin: "github.com/ttqteo/other"},
+			{TabId: "88888888-cccc-4ccc-8ccc-cccccccccccc", Name: "scratch", ProjectPath: `C:\tmp`, Harness: "pi", State: wshrpc.AgentsState_Idle},
+		}},
+		{Machine: "laptop", Err: "laptop could not be reached (timeout): it may be asleep, off, or have its peer port off"},
+	}
+}
+
+func TestAgentsListPeers(t *testing.T) {
+	// the caller's project has the notes origin: only the peer row of that origin is kept, the other two are counted
+	rows, hidden, errs := agentsPeerRows(agentsTestPeers(), false, agentsTestOrigin)
+	if len(rows) != 1 || rows[0].TabId != agentsTestPeerTab || rows[0].Machine != agentsTestPeerMachine || hidden != 2 {
+		t.Fatalf("rows %+v, hidden %d; want the notes row only, 2 hidden", rows, hidden)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0], "laptop could not be reached") {
+		t.Errorf("errs = %q, want the unreachable peer's line", errs)
+	}
+	lines := agentsListLines(rows, true, "", hidden, agentsTestProjects)
+	if len(lines) != 2 || strings.Fields(lines[0])[0] != "desktop-winbox1:2e6f935f" || strings.Contains(lines[0], agentsNoProjectMark) {
+		t.Errorf("lines = %q, want the row id as desktop-winbox1:2e6f935f and no (no project) mark, then the hidden count", lines)
+	}
+
+	// a caller whose project has no origin matches nothing, even a peer row with no origin
+	rows, hidden, _ = agentsPeerRows(agentsTestPeers(), false, "")
+	if len(rows) != 0 || hidden != 3 {
+		t.Errorf("no caller origin: rows %+v, hidden %d; want none shown, 3 hidden", rows, hidden)
+	}
+
+	// --all shows every row of every reachable peer
+	rows, hidden, errs = agentsPeerRows(agentsTestPeers(), true, agentsTestOrigin)
+	if len(rows) != 3 || hidden != 0 || len(errs) != 1 {
+		t.Errorf("--all: %d rows, hidden %d, errs %q; want 3 rows, none hidden, the one error", len(rows), hidden, errs)
+	}
+	for _, r := range rows {
+		if r.Machine != agentsTestPeerMachine {
+			t.Errorf("row %+v has no machine", r)
+		}
+	}
+
+	// JSON rows carry the machine
+	b, err := json.Marshal(rows[:1])
+	if err != nil || !strings.Contains(string(b), `"machine":"desktop-winbox1"`) {
+		t.Errorf("json = %s, %v; want the machine", b, err)
+	}
+
+	// the off error ends the peer part of a list without a line; any other failure is reported
+	if !agentsPeerIsOff(errors.New("wshrpc: the peer port is off on this machine: turn it on with wsh peer on")) || agentsPeerIsOff(errors.New("timeout")) {
+		t.Error("agentsPeerIsOff must match the off error and nothing else")
+	}
+}
+
+func TestAgentsPeerAddr(t *testing.T) {
+	machine, tab, err := agentsPeerTarget("Desktop-WINBOX1:2e6f935f")
+	if err != nil || machine != "desktop-winbox1" || tab != "2e6f935f" {
+		t.Errorf("remote = %q, %q, %v", machine, tab, err)
+	}
+	machine, tab, err = agentsPeerTarget("2e6f935f")
+	if err != nil || machine != "" || tab != "2e6f935f" {
+		t.Errorf("local = %q, %q, %v; want the tab alone", machine, tab, err)
+	}
+	if _, _, err := agentsPeerTarget(":x"); err == nil {
+		t.Error("an empty machine part must be an error")
+	}
+
+	// a wait lists one peer: its error is a failed poll, its rows carry the machine
+	rows, err := agentsPeerRoster("desktop-winbox1", &wshrpc.CommandPeerAgentsListRtnData{Peers: agentsTestPeers()[:1]})
+	if err != nil || len(rows) != 3 || rows[0].Machine != agentsTestPeerMachine {
+		t.Errorf("roster = %+v, %v", rows, err)
+	}
+	if _, err := agentsPeerRoster("laptop", &wshrpc.CommandPeerAgentsListRtnData{Peers: agentsTestPeers()[1:]}); err == nil || !strings.Contains(err.Error(), "could not be reached") {
+		t.Errorf("an unreachable peer's roster err = %v, want its line", err)
+	}
+	if _, err := agentsPeerRoster("laptop", &wshrpc.CommandPeerAgentsListRtnData{}); err == nil {
+		t.Error("no answer from the named machine must be an error")
+	}
+
+	// wait on a remote row names it <machine>:<tab>
+	list := func() ([]wshrpc.AgentInfo, error) {
+		return agentsPeerRoster("desktop-winbox1", &wshrpc.CommandPeerAgentsListRtnData{Peers: agentsTestPeers()[:1]})
+	}
+	line, err := agentsWaitFor(list, func(time.Duration) { t.Fatal("slept on an idle agent") }, time.Now, "2e6f", time.Minute)
+	if err != nil || !strings.HasPrefix(line, "desktop-winbox1:2e6f935f (notes) stopped working") {
+		t.Errorf("line = %q, %v", line, err)
+	}
+}
+
+func TestAgentsSendLinesPeer(t *testing.T) {
+	sent := &wshrpc.CommandAgentsSendRtnData{TabId: agentsTestPeerTab}
+	lines := agentsSendLinesFor(agentsTestPeerMachine, sent)
+	if lines[len(lines)-1] != "read the answer with: wsh agents read desktop-winbox1:2e6f935f" || !strings.HasPrefix(lines[0], "sent to desktop-winbox1:2e6f935f:") {
+		t.Errorf("lines = %q", lines)
+	}
+	// a local send reads as before
+	if got := agentsSendLinesFor("", sent); got[len(got)-1] != "read the answer with: wsh agents read 2e6f935f" {
+		t.Errorf("local lines = %q", got)
+	}
+	read := agentsReadLinesFor(agentsTestPeerMachine, &wshrpc.CommandAgentsReadRtnData{TabId: agentsTestPeerTab, State: wshrpc.AgentsState_Working})
+	if len(read) != 1 || !strings.Contains(read[0], "desktop-winbox1:2e6f935f has not answered yet") {
+		t.Errorf("read lines = %q", read)
+	}
+	ask := agentsWaitLinesFor(agentsTestPeerMachine, &wshrpc.CommandAgentsReadRtnData{TabId: agentsTestPeerTab, State: wshrpc.AgentsState_Asking})
+	if len(ask) != 1 || !strings.Contains(ask[0], "wsh agents read desktop-winbox1:2e6f935f") {
+		t.Errorf("asking lines = %q", ask)
+	}
+}
+
+// peerScript runs agentsWait over a remote read that fails for failFor of fake time (in 1 s steps of the clock the
+// sleeps move), then answers with answer; it returns the printed lines or the error.
+func agentsPeerWaitScript(t *testing.T, failFor time.Duration, answer wshrpc.CommandAgentsReadRtnData) ([]string, error) {
+	t.Helper()
+	clock := time.UnixMilli(agentsTestSentTs)
+	start := clock
+	read := func() (*wshrpc.CommandAgentsReadRtnData, error) {
+		if clock.Sub(start) < failFor {
+			return nil, errors.New("desktop-winbox1 could not be reached (timeout)")
+		}
+		r := answer
+		r.TabId = agentsTestPeerTab
+		return &r, nil
+	}
+	sleep := func(d time.Duration) { clock = clock.Add(d) }
+	now := func() time.Time { return clock }
+	id := agentsPeerId(agentsTestPeerMachine, agentsTestPeerTab)
+	sent := &wshrpc.CommandAgentsSendRtnData{TabId: agentsTestPeerTab, SentTs: agentsTestSentTs, MidTurn: true}
+	r, err := agentsWaitMachine(agentsTestPeerMachine,
+		agentsRetryPeer(read, sleep, now, agentsWaitPoll, agentsTestPeerMachine, id), sleep, now, sent, 10*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	return agentsWaitLinesFor(agentsTestPeerMachine, r), nil
+}
+
+func TestAgentsWaitPeerLost(t *testing.T) {
+	idle := wshrpc.CommandAgentsReadRtnData{State: wshrpc.AgentsState_Idle, Answer: "done", AnswerTs: agentsTestSentTs + 9}
+	lines, err := agentsPeerWaitScript(t, 31*time.Second, idle)
+	if err == nil || lines != nil {
+		t.Fatalf("got %q, %v; want the lost error and no done line", lines, err)
+	}
+	for _, want := range []string{
+		"lost desktop-winbox1 while waiting: desktop-winbox1 could not be reached (timeout)",
+		"the turn on desktop-winbox1 may still be running",
+		"run 'wsh agents read desktop-winbox1:2e6f935f' once it is back",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to hold %q", err, want)
+		}
+	}
+
+	lines, err = agentsPeerWaitScript(t, 20*time.Second, idle)
+	if err != nil || !reflect.DeepEqual(lines, []string{"done"}) {
+		t.Errorf("a peer back after 20 s: got %q, %v; want the answer", lines, err)
+	}
+
+	// the off error is no outage to wait out
+	off := errors.New("the peer port is off on this machine: turn it on with wsh peer on")
+	clock := time.UnixMilli(agentsTestSentTs)
+	read := agentsRetryPeer(func() (int, error) { return 0, off }, func(time.Duration) { t.Fatal("slept on the off error") },
+		func() time.Time { return clock }, agentsWaitPoll, agentsTestPeerMachine, "x:y")
+	if _, err := read(); !errors.Is(err, off) {
+		t.Errorf("off error = %v, want it as it came", err)
+	}
+}

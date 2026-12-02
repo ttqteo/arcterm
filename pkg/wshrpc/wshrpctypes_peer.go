@@ -1,0 +1,58 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package wshrpc
+
+import "context"
+
+// PeerCommands is the peer port: this machine's agents offered to, and read from, the person's other machines on the
+// same tailnet (pkg/peer). The Agents commands reach another machine through this machine's wavesrv.
+type PeerCommands interface {
+	PeerStatusCommand(ctx context.Context) (*PeerStatusData, error)                                                   // whether the peer port is on, and how it is doing
+	PeerOnCommand(ctx context.Context) (*PeerStatusData, error)                                                       // turn the peer port on and remember it across launches
+	PeerOffCommand(ctx context.Context) (*PeerStatusData, error)                                                      // turn the peer port off
+	PeerAgentsListCommand(ctx context.Context, data CommandPeerAgentsListData) (*CommandPeerAgentsListRtnData, error) // the live agents on the other machines, one entry per machine
+	PeerAgentsReadCommand(ctx context.Context, data CommandPeerAgentsReadData) (*CommandAgentsReadRtnData, error)     // a live agent's state and last answer on another machine
+	PeerAgentsSendCommand(ctx context.Context, data CommandPeerAgentsSendData) (*CommandAgentsSendRtnData, error)     // hand a prompt to an agent on another machine
+}
+
+// PeerStatusData: Serve is "off", "starting", "up" or "down" (the remotemode.Tunnel* values) for the tailscale serve
+// that puts the peer port on the tailnet; LastErr is serve's own last line when it is down. Known is the machine
+// names that once answered on the peer port.
+type PeerStatusData struct {
+	On      bool     `json:"on"`
+	Machine string   `json:"machine,omitempty"` // this machine's name as peers see it
+	Serve   string   `json:"serve"`
+	LastErr string   `json:"lasterr,omitempty"`
+	Known   []string `json:"known,omitempty"`
+}
+
+// CommandPeerAgentsListData: Machine "" lists every peer.
+type CommandPeerAgentsListData struct {
+	Machine string `json:"machine,omitempty"`
+}
+
+// PeerAgents is one machine's agents. Err is set when the machine could not be reached, and Agents is then empty.
+type PeerAgents struct {
+	Machine string      `json:"machine"`
+	Agents  []AgentInfo `json:"agents"`
+	Err     string      `json:"err,omitempty"`
+}
+
+type CommandPeerAgentsListRtnData struct {
+	Peers []PeerAgents `json:"peers"`
+}
+
+// CommandPeerAgentsReadData names the agent by the machine and a tab id or unique prefix on it.
+type CommandPeerAgentsReadData struct {
+	Machine string `json:"machine"`
+	Tab     string `json:"tab"`
+}
+
+// CommandPeerAgentsSendData: FromORef is the sender's block oref, as for CommandAgentsSendData.
+type CommandPeerAgentsSendData struct {
+	Machine  string `json:"machine"`
+	Tab      string `json:"tab"`
+	Text     string `json:"text"`
+	FromORef string `json:"fromoref"`
+}
