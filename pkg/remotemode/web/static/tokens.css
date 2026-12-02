@@ -227,12 +227,14 @@
     --color-pill: rgba(255, 255, 255, 0.05);
     --font-sans: "Google Sans Flex", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", monospace;
-    --color-syntax-keyword: #aebfff;
+    --color-syntax-keyword: #c792ea;
     --color-syntax-string: #7fd6ab;
     --color-syntax-number: #e6b450;
     --color-syntax-comment: #6b7178;
     --color-syntax-punct: #8b939d;
     --color-syntax-ident: #cdd3da;
+    --color-syntax-function: #82aaff;
+    --color-syntax-type: #5ccfe6;
     --color-code-inline: #b1b9f9;
     --color-link: #1d9bd1;
     --color-mark-run: #5cc8d8;

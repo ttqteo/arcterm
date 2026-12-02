@@ -42,6 +42,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Code blocks in Chat are colored by their language: Python, Go, Rust, JSON, SQL, YAML and the rest get their own
+  keywords, comments, multi-line strings and function names, with function calls in blue, types in cyan and keywords
+  in a stronger purple.
 - In a pair, the working agent's reply no longer repeats its whole list: its `arc-pair` block holds only the items that
   are new or changed (and `drop 4` takes one off), so a long list no longer adds dozens of lines and tokens to every reply.
   Decided and the Pair list card in Chat still show the whole list, and a paired Claude agent gets the list back after its

@@ -76,6 +76,7 @@
         "jotai": "2.9.3",
         "katex": "^0.16.38",
         "lexical": "0.53.0",
+        "lowlight": "^3.3.0",
         "lucide-react": "^0.542.0",
         "material-icon-theme": "^5.39.0",
         "mermaid": "^11.12.3",
