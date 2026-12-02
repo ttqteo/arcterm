@@ -24,6 +24,11 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A queued brainstorm run stops the asking mark** (`runqueuestore.ts` `syncQueuedBrainstorms`, branch
+  `fix/brainstorm-queued-asking`). Unit tests only. Approve a brainstorm with Queue or After run… : the agent's row in
+  the Agent tree loses its ? mark and reads "run queued", not "review builder check"; it stays so after reloading the
+  app; removing the queue entry brings "review builder check" and the mark back; the run starting shows the run.
+
 - [ ] (arcterm) **A bracketed sentence reads as kept in a changed decision's diff** (`brainstormmodel.ts` `sentences`,
   branch `fix/bs-keepall-sentences`). Unit tests only; no scenario fixture has a bracketed sentence. In a brainstorm, a
   decision whose old text ended "(… chưa xác nhận.)" and to which the agent only added sentences (after a builder check,

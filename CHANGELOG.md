@@ -103,6 +103,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A brainstorm whose run you queued no longer shows as asking you ("review builder check" and the ? mark in the
+  Agent tree) while the run waits in the queue: its line says "run queued" until the run starts.
 - While a builder check runs, its clock in a brainstorm now shows how long checks here usually take and the longest
   one took, and says when this one is taking longer than usual. It had shown only the time running.
 - In Chat, a code block's Wrap and Copy row now sits right under the pinned message, with no thin line of the code
