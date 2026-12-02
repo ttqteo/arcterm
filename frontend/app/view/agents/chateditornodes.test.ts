@@ -1,7 +1,21 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import {
+    $createLineBreakNode,
+    $createParagraphNode,
+    $createTextNode,
+    $getRoot,
+    $isLineBreakNode,
+    $isTextNode,
+    createEditor,
+    TextNode,
+    type ElementNode,
+    type LexicalNode,
+} from "lexical";
 import { describe, expect, it } from "vitest";
+import { $settleTypedText } from "./chateditor";
+import { CommandNode } from "./chateditorcmdpill";
 import { segmentsOf, type Segment } from "./chateditormodel";
 import {
     adjacentPill,
@@ -13,6 +27,9 @@ import {
     type EditorLine,
     type EditorPlace,
 } from "./chateditornodes";
+import { FileMentionNode } from "./chateditorpill";
+import { $createQuoteNode, $isQuoteNode, QuoteNode } from "./chateditorquotepill";
+import { RefMentionNode } from "./chateditorrefpill";
 
 const text = (t: string): Segment => ({ kind: "text", text: t });
 const pill = (path: string): Segment => ({ kind: "pill", path });
@@ -266,5 +283,95 @@ describe("buildLine and quotes", () => {
         expect(linesText([line])).toBe("> a\n> b\n\nwhy?");
         expect(placeOf([line], 7)).toEqual({ line: 0, index: 0, offset: 1 });
         expect(adjacentPill(line, 1, 0, true)).toBe(0);
+    });
+});
+
+// The box's rule for text against a quote block (`$settleTypedText`, which the Bridge runs on every text node that changed),
+// run on a Lexical editor with no root element: its updates and node transforms run, nothing is drawn.
+describe("text typed against a quote block", () => {
+    const QUOTE = "> a\n> b";
+
+    /** a headless editor that settles each text node as the box does, its one paragraph holding what `fill` makes */
+    function boxWith(fill: () => LexicalNode[]) {
+        const editor = createEditor({
+            namespace: "quote-test",
+            nodes: [FileMentionNode, RefMentionNode, CommandNode, QuoteNode],
+            onError: (error) => {
+                throw error;
+            },
+        });
+        editor.registerNodeTransform(TextNode, (node) => $settleTypedText(node, false));
+        editor.update(
+            () => {
+                const paragraph = $createParagraphNode();
+                paragraph.append(...fill());
+                $getRoot().clear().append(paragraph);
+            },
+            { discrete: true }
+        );
+        const children = () => editor.read(() => ($getRoot().getFirstChild() as ElementNode).getChildren());
+        return {
+            editor,
+            /** each child of the paragraph: "quote", "break", or its text */
+            kinds: () =>
+                editor.read(() =>
+                    children().map((n) =>
+                        $isQuoteNode(n)
+                            ? "quote"
+                            : $isLineBreakNode(n)
+                              ? "break"
+                              : $isTextNode(n)
+                                ? n.getTextContent()
+                                : "?"
+                    )
+                ),
+            /** the box's text, which is what the agent receives */
+            text: () => editor.read(() => $getRoot().getTextContent()),
+        };
+    }
+
+    it("puts a line break between a quote and the text typed right after it", () => {
+        const box = boxWith(() => [$createQuoteNode(QUOTE), $createTextNode("why?")]);
+        expect(box.kinds()).toEqual(["quote", "break", "why?"]);
+        // the `> ` lines, then the question on its own line under them
+        expect(box.text()).toBe("> a\n> b\nwhy?");
+    });
+
+    it("puts one between text typed right before a quote and the quote", () => {
+        const box = boxWith(() => [$createTextNode("see"), $createQuoteNode(QUOTE)]);
+        expect(box.kinds()).toEqual(["see", "break", "quote"]);
+        expect(box.text()).toBe("see\n> a\n> b");
+    });
+
+    it("breaks around text typed between two quotes, and makes no space against either", () => {
+        const box = boxWith(() => [$createQuoteNode("> one"), $createTextNode("q"), $createQuoteNode("> two")]);
+        expect(box.kinds()).toEqual(["quote", "break", "q", "break", "quote"]);
+        expect(box.text()).toBe("> one\nq\n> two");
+    });
+
+    it("leaves what Reply writes as it is: the quote, its blank line, then the question", () => {
+        const box = boxWith(() => [
+            $createQuoteNode(QUOTE),
+            $createLineBreakNode(),
+            $createLineBreakNode(),
+            $createTextNode("why?"),
+        ]);
+        expect(box.kinds()).toEqual(["quote", "break", "break", "why?"]);
+        expect(box.text()).toBe("> a\n> b\n\nwhy?");
+    });
+
+    it("puts no second break in when the text typed after a quote is typed on", () => {
+        const box = boxWith(() => [$createQuoteNode(QUOTE), $createTextNode("w")]);
+        box.editor.update(
+            () => {
+                const typed = ($getRoot().getFirstChild() as ElementNode).getLastChild();
+                if ($isTextNode(typed)) {
+                    typed.setTextContent("why?");
+                }
+            },
+            { discrete: true }
+        );
+        expect(box.kinds()).toEqual(["quote", "break", "why?"]);
+        expect(box.text()).toBe("> a\n> b\nwhy?");
     });
 });
