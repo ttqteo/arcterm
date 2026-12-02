@@ -26,11 +26,13 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 - [ ] (arcterm) **Keep all in Chat's builder check card, and a bracketed sentence diffed as kept**
   (`frontend/app/view/agents/chatbrainstormcheck.tsx` `ReviewActions`, `brainstormmodel.ts` `sentences`, branch
-  `fix/bs-keepall-sentences`). Unit tests and the typecheck only; the `chat-brainstorm-review` scenario's new step 12c
-  (with a frame-by-frame record of the fold) was stopped by the session's low-memory reaper before its steps ran. After
-  a builder check that changed two or more of your decisions, the card's foot shows "Keep all N changes" before Keep
-  talking and Approve; a click settles them all in one agent turn, and when the agent has written it up the button
-  folds out sideways on the spring while Keep talking and Approve slide over (no jump). With one change it is not there.
+  `fix/bs-keepall-sentences`). The `chat-brainstorm-review` scenario's step 12c (2026-12-02) saw the button on with two
+  changed rows and its fold close over 47 of 693 recorded frames, but not the line it sends: on that day every step of
+  the scenario that sends fails ("block … is back at its shell prompt, its agent gone", the guard of bf0ca5492 refusing
+  the fixture's shell block), so check the send by hand. After a builder check that changed two or more of your
+  decisions, the card's foot shows "Keep all N changes" before Keep talking and Approve; a click sends `brainstorm: keep
+  every change`, settling them all in one agent turn, and when the agent has written it up the button folds out
+  sideways on the spring while Keep talking and Approve slide over (no jump). With one change it is not there.
   A decision whose old text ended "(… chưa xác nhận.)" and to which the agent only added sentences shows one "+" line
   with the new sentences, not a "−" of the old text and a "+" of the whole paragraph.
 
