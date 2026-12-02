@@ -47,11 +47,27 @@ describe("quoteSpans", () => {
 });
 
 describe("quoteFace", () => {
-    it("shows the first line with words in it and how many lines the quote has", () => {
-        expect(quoteFace("> \n> first words\n>\n> more")).toEqual({ first: "first words", lines: 4 });
+    it("shows the first two lines with words in it, and how many lines the quote has", () => {
+        expect(quoteFace("> \n> first words\n>\n> more\n> and more")).toEqual({
+            shown: ["first words", "more"],
+            lines: 5,
+        });
+    });
+
+    it("shows the one line of a one-line quote, and both lines of a two-line one", () => {
+        expect(quoteFace("> only")).toEqual({ shown: ["only"], lines: 1 });
+        expect(quoteFace("> a\n> b")).toEqual({ shown: ["a", "b"], lines: 2 });
+    });
+
+    it("counts a blank `>` line in the quote's lines though it shows none", () => {
+        expect(quoteFace("> a\n>\n> b")).toEqual({ shown: ["a", "b"], lines: 3 });
     });
 
     it("squashes runs of whitespace and drops a nested `>`", () => {
-        expect(quoteFace(">  > deep    quote")).toEqual({ first: "deep quote", lines: 1 });
+        expect(quoteFace(">  > deep    quote")).toEqual({ shown: ["deep quote"], lines: 1 });
+    });
+
+    it("shows nothing for a quote with no words in it", () => {
+        expect(quoteFace(">\n>")).toEqual({ shown: [], lines: 2 });
     });
 });

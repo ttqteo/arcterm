@@ -25,8 +25,8 @@
 // beside it, a gap before the command, as Claude Code's own box does (chateditormodel.ts `bangSkip`); every text and offset
 // the editor takes or gives is mapped across it, and Backspace at the command's start takes the `!` away, leaving bash mode.
 // Markdown is not drawn while it is typed (a ``` block, a `code` span, a `>` quote show as their characters); the bubble
-// draws it once the message is sent. A quote in a text set from outside (a Reply's) folds into a quote pill where it stands
-// (chateditorquotepill.tsx); one typed by hand stays its `>` lines. A paste of several lines that reads as code or a log goes in fenced
+// draws it once the message is sent. A quote in a text set from outside (a Reply's) folds into a quote block, as wide as
+// the box, where it stands (chateditorquotepill.tsx); one typed by hand stays its `>` lines. A paste of several lines that reads as code or a log goes in fenced
 // (chatmarks.ts codePaste); one undo takes the fence away and leaves the raw paste.
 
 import { isMacOS } from "@/util/platformutil";
@@ -241,9 +241,10 @@ function $gapAroundPills(node: TextNode): void {
     }
 }
 
-/** A quote is lines of its own: text typed right against a quote pill would join its first or last `>` line (`x> a`, or a
- *  question read as part of the passage), so a line break goes between them. The text and the caret in it stay as they
- *  were, and the quote pill is then no neighbour for the gap rule. */
+/** A quote is lines of its own: text typed right against a quote block would join its first or last `>` line (`x> a`, or a
+ *  question read as part of the passage), so a line break goes between them, and the block then stands alone on its line
+ *  with the text on the line under it. The text and the caret in it stay as they were, and the quote is then no neighbour
+ *  for the gap rule. */
 function $breakAroundQuotes(node: TextNode): void {
     if ($isQuoteNode(node.getPreviousSibling())) {
         node.insertBefore($createLineBreakNode());
@@ -331,7 +332,7 @@ function $atomsInTypedText(node: TextNode, isCommand?: (name: string) => boolean
  *  tokens in it that are finished become pills and badges. A bash command draws no pill or badge (`bash`: the shell knows
  *  no `@` mention), so only the gap rule applies there, and it has no pill to be against. The new nodes' text neighbours are
  *  dirty (`splitText` marks them), so the transform looks at them again and the gap rule covers them too. */
-function $settleTypedText(node: TextNode, bash: boolean, isCommand?: (name: string) => boolean): void {
+export function $settleTypedText(node: TextNode, bash: boolean, isCommand?: (name: string) => boolean): void {
     $breakAroundQuotes(node);
     $gapAroundPills(node);
     if (!bash && node.isAttached()) {
@@ -1120,6 +1121,13 @@ function GhostScroll({ layer, text, ghost }: { layer: RefObject<HTMLDivElement |
     return null;
 }
 
+/** A quote fills the line it is on (chateditorquotepill.tsx), and the `<br>` after it ends that line. Reply leaves one more
+ *  (`> p`, a blank line, the question), which would draw an empty line between the block and the question: the second `<br>`
+ *  after a block draws nothing, except the one Lexical adds when a line ends in a break (`data-lexical-managed-linebreak`),
+ *  which is the line under the block that the caret sits on when nothing follows. Only how the break draws changes; the
+ *  text keeps it. */
+const QUOTE_BREAKS = "[&_[data-chat-quote-slot]+br+br:not([data-lexical-managed-linebreak])]:hidden";
+
 export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatEditor(p, ref) {
     const props = useRef(p);
     props.current = p;
@@ -1177,6 +1185,7 @@ export const ChatEditor = forwardRef<EditorLike, ChatEditorProps>(function ChatE
                                 className={cn(
                                     // select-text: Chat's dock is select-none, and the box keeps its own text selectable
                                     "relative z-[1] block overflow-y-auto leading-[1.9] whitespace-pre-wrap outline-none select-text [overflow-wrap:anywhere] data-[pill-selected]:caret-transparent",
+                                    QUOTE_BREAKS,
                                     skip > 0 &&
                                         // the system's selection colour, as Chat's replies draw theirs (tailwindsetup.css
                                         // .md-selection-band), light enough that the coloured text under it shows
