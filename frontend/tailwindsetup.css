@@ -380,12 +380,14 @@
     --ansi-brightwhite: #f0f0f0;
 
     /* Code syntax highlight (transcript code blocks; see highlight.ts) */
-    --color-syntax-keyword: #aebfff;
+    --color-syntax-keyword: #c792ea;
     --color-syntax-string: #7fd6ab;
     --color-syntax-number: #e6b450;
     --color-syntax-comment: #6b7178;
     --color-syntax-punct: #8b939d;
     --color-syntax-ident: #cdd3da;
+    --color-syntax-function: #82aaff;
+    --color-syntax-type: #5ccfe6;
     /* inline code in markdown + transcript narration: Claude Code's own inline-code lavender (its dark theme's
        `permission`), so Chat matches the terminal and code stands apart from a skim highlight's warm ground;
        theme-agnostic like syntax */

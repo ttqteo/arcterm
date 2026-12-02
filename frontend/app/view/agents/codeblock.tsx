@@ -7,11 +7,12 @@ import { cn } from "@/util/util";
 import { useAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { Play, SquareTerminal } from "lucide-react";
+import { useMemo } from "react";
 import { chatBoxText, submitIntoChatBox } from "./chatinsert";
 import { useChatSelfId } from "./chatrefbadge";
 import { isCompactBlock, isPromptedCommand, isRunnableLang, runnableCommand } from "./coderun";
 import { runInTerminal } from "./coderunstore";
-import { highlightLine, isPlainLang, type CodeToken } from "./highlight";
+import { highlightCode, isPlainLang, type CodeToken } from "./highlight";
 import { PINNED_PROMPT_HEIGHT_VAR } from "./pinnedpromptbar";
 import { shellLine } from "./shellhighlight";
 
@@ -24,13 +25,16 @@ const codeWrapAtom = atomWithStorage<boolean>("cockpit.codeblock.wrap", true);
 // lang label + optional path + wrap/copy affordances + line-number gutter + tokenized source.
 export function CodeBlock({ code, lang, path }: { code: string; lang?: string; path?: string }) {
     const [wrap, setWrap] = useAtom(codeWrapAtom);
-    const lines = code.replace(/\n$/, "").split("\n");
+    const body = code.replace(/\n$/, "");
+    const lines = body.split("\n");
     const plain = isPlainLang(lang);
     // a shell block, or one with no language that is all prompted commands (`! task install`)
     const shell = isRunnableLang(lang) || isPromptedCommand(code, lang);
+    // the whole block at once, by its language's grammar (a docstring spans lines); a streaming reply re-runs it per chunk
+    const coloured = useMemo(() => (shell || plain ? null : highlightCode(body, lang)), [body, lang, shell, plain]);
     // a shell block in the shell's colours (the command apart from its arguments), as Chat's bash box draws it
-    const tokens = (ln: string): CodeToken[] =>
-        shell ? shellLine(ln) : plain ? [{ t: ln || " ", cls: "text-syntax-ident" }] : highlightLine(ln);
+    const tokens = (ln: string, i: number): CodeToken[] =>
+        shell ? shellLine(ln) : plain ? [{ t: ln || " ", cls: "text-syntax-ident" }] : coloured![i];
     // a shell block is a command the reply means you to run. In a Chat, Run sends it to that agent as a `! command`, as if
     // typed in its box (Claude Code's bash mode: the output lands in the conversation, and the agent sees it); a draft in
     // the box is never overwritten for it. Outside a Chat, or with no box to take it, it types into a new terminal.
@@ -79,7 +83,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                     data-code-line
                     className="min-w-0 flex-1 whitespace-pre-wrap py-[2px] font-mono text-[12px] leading-[1.6] [overflow-wrap:anywhere]"
                 >
-                    {tokens(lines[0]).map((tk, k) => (
+                    {tokens(lines[0], 0).map((tk, k) => (
                         <span key={k} className={tk.cls}>
                             {tk.t}
                         </span>
@@ -196,7 +200,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                                     wrap && "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
                                 )}
                             >
-                                {tokens(ln).map((tk, k) => (
+                                {tokens(ln, i).map((tk, k) => (
                                     <span key={k} className={tk.cls}>
                                         {tk.t}
                                     </span>

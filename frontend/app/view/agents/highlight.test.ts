@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightLine, isPlainLang } from "./highlight";
+import { highlightCode, highlightLine, isPlainLang } from "./highlight";
 
 describe("highlightLine", () => {
     it("classifies keyword, ident, punctuation and string", () => {
@@ -60,5 +60,35 @@ describe("isPlainLang", () => {
         for (const lang of ["ts", "go", "bash", "json"]) {
             expect(isPlainLang(lang), lang).toBe(false);
         }
+    });
+});
+
+describe("highlightCode", () => {
+    const cls = (line: { t: string; cls: string }[], t: string) => line.find((tk) => tk.t === t)?.cls;
+
+    it("colours Python by its grammar: def, a docstring across lines, a # comment, a call", () => {
+        const code = 'def f(x):\n    """one\n    two"""\n    return g(x)  # done';
+        const lines = highlightCode(code, "python");
+        expect(lines).toHaveLength(4);
+        expect(cls(lines[0], "def")).toBe("text-syntax-keyword");
+        expect(cls(lines[0], "f")).toBe("text-syntax-function");
+        expect(lines[1].some((tk) => tk.cls === "text-syntax-string" && tk.t.includes("one"))).toBe(true);
+        expect(lines[2].some((tk) => tk.cls === "text-syntax-string" && tk.t.includes("two"))).toBe(true);
+        expect(cls(lines[3], "g")).toBe("text-syntax-function");
+        expect(cls(lines[3], "# done")).toBe("text-syntax-comment");
+    });
+
+    it("keeps every character and one token list per line", () => {
+        const code = 'const a = {\n  "k": [1, 2],\n}\n\nfoo.bar(a)';
+        for (const lang of ["ts", "json", "go", "nosuchlang", undefined]) {
+            const lines = highlightCode(code, lang);
+            expect(lines.map((l) => l.map((tk) => tk.t).join("")).join("\n"), String(lang)).toBe(
+                code.replace("\n\n", "\n \n")
+            );
+        }
+    });
+
+    it("falls back to the line pass for a language highlight.js does not know", () => {
+        expect(highlightCode("return x", "nosuchlang")).toEqual([highlightLine("return x")]);
     });
 });
