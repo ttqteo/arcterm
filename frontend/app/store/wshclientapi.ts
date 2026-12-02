@@ -1692,6 +1692,12 @@ export class RpcApiType {
         return client.wshRpcCall("paircloseworker", data, opts);
     }
 
+    // command "paircontext" [call]
+    PairContextCommand(client: WshClient, data: CommandPairContextData, opts?: RpcOpts): Promise<CommandPairContextRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "paircontext", data, opts);
+        return client.wshRpcCall("paircontext", data, opts);
+    }
+
     // command "pairget" [call]
     PairGetCommand(client: WshClient, data: CommandPairGetData, opts?: RpcOpts): Promise<PairView> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairget", data, opts);

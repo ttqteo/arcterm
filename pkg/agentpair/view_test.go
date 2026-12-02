@@ -148,13 +148,58 @@ func TestDecidedMarksThatDoNotCount(t *testing.T) {
 	}
 }
 
-func TestDecidedADroppedNumberIsGone(t *testing.T) {
+// a block writes only what changed: an item it leaves out stays as the block before wrote it, in the place it was first
+// written, and only a drop line takes one off
+func TestDecidedFoldsTheBlocksAndADropLineTakesAnItemOff(t *testing.T) {
 	p := newPair("j1")
-	worker(p, pairBlock("D1 one", "O2 two", "A3 three"))
-	worker(p, pairBlock("D1 one"))
+	m1 := worker(p, pairBlock("D1 one", "O2 two", "A3 three [Yes | No]", "O4 four"))
+	m2 := worker(p, pairBlock("D2 two, settled", "O5 five"))
 	d := Decided(p)
-	if !reflect.DeepEqual(nums(d.Agreed), []int{1}) || len(d.Open) != 0 || len(d.Asks) != 0 {
-		t.Fatalf("a dropped number is still shown: %#v", d)
+	if !reflect.DeepEqual(nums(d.Agreed), []int{1, 2}) || !reflect.DeepEqual(nums(d.Open), []int{4, 5}) || !reflect.DeepEqual(nums(d.Asks), []int{3}) {
+		t.Fatalf("after a delta: agreed %v open %v asks %v", nums(d.Agreed), nums(d.Open), nums(d.Asks))
+	}
+	if d.Agreed[0].MsgId != m1 || d.Agreed[1].MsgId != m2 || d.Agreed[1].Text != "two, settled" || d.Asks[0].MsgId != m1 || len(d.Asks[0].Chips) != 2 {
+		t.Fatalf("carried items = %#v %#v", d.Agreed, d.Asks)
+	}
+	worker(p, "Done with it.\n"+pairBlock("drop O4: moot once D2 holds", "- DROP 3", "drop D9 never written"))
+	d = Decided(p)
+	if !reflect.DeepEqual(nums(d.Agreed), []int{1, 2}) || !reflect.DeepEqual(nums(d.Open), []int{5}) || len(d.Asks) != 0 {
+		t.Fatalf("after the drops: agreed %v open %v asks %v", nums(d.Agreed), nums(d.Open), nums(d.Asks))
+	}
+}
+
+// a block that lists everything again, as a pair started before deltas did, folds to the same list
+func TestDecidedAFullListIsADeltaOfEverything(t *testing.T) {
+	p := newPair("j1")
+	worker(p, pairBlock("D1 one", "O2 two"))
+	worker(p, pairBlock("D1 one", "D2 two"))
+	if d := Decided(p); !reflect.DeepEqual(nums(d.Agreed), []int{1, 2}) || len(d.Open) != 0 {
+		t.Fatalf("agreed %v open %v", nums(d.Agreed), nums(d.Open))
+	}
+}
+
+// a reopen and an answer count until a block writes that item again, not until any block
+func TestDecidedAReopenAndAnAnswerLastUntilTheItemIsWrittenAgain(t *testing.T) {
+	p := newPair("j1")
+	worker(p, pairBlock("D1 one", "D2 two", "A3 three? [Yes | No]"))
+	judge(p, "j1", judgeBlock("reopen D2: not yet"))
+	answer(p, 3, "Yes")
+	worker(p, "On D1 only.\n"+pairBlock("D1 one, reworded"))
+	d := Decided(p)
+	if !reflect.DeepEqual(nums(d.Open), []int{2}) || d.Open[0].ReopenedBy != "j1" {
+		t.Fatalf("a block that left D2 out cleared its reopen: open %#v", d.Open)
+	}
+	if len(d.Asks) != 1 || d.Asks[0].Answer != "Yes" {
+		t.Fatalf("a block that left A3 out cleared its answer: asks %#v", d.Asks)
+	}
+	m5 := worker(p, pairBlock("D2 two, fixed", "D3 three — yes, the person said"))
+	d = Decided(p)
+	if !reflect.DeepEqual(nums(d.Agreed), []int{1, 2, 3}) || len(d.Open) != 0 || len(d.Asks) != 0 {
+		t.Fatalf("after the answer: agreed %v open %v asks %v", nums(d.Agreed), nums(d.Open), nums(d.Asks))
+	}
+	// D2 was agreed in the first block and written as D again: it links back there; D3 was an ask until m5
+	if d.Agreed[1].MsgId != "m1" || d.Agreed[2].MsgId != m5 {
+		t.Fatalf("links = %q %q", d.Agreed[1].MsgId, d.Agreed[2].MsgId)
 	}
 }
 
@@ -345,6 +390,18 @@ func TestStopVerdictSettled(t *testing.T) {
 	}
 }
 
+// a block writes only what changed, so a reply that changes nothing has none: the list stands as the blocks folded it
+func TestStopVerdictSettledWhenTheNewestReplyChangesNothing(t *testing.T) {
+	p := newPair("j1")
+	worker(p, pairBlock("D1 one", "O2 two"))
+	worker(p, pairBlock("D2 two"))
+	worker(p, "Nothing changed since.")
+	judge(p, "j1", judgeBlock("(nothing to mark)"))
+	if got := StopVerdict(p); got != StopSettled {
+		t.Fatalf("verdict = %q, want %q", got, StopSettled)
+	}
+}
+
 func TestStopVerdictSettledRefused(t *testing.T) {
 	cases := map[string]func() *Pair{
 		"a judge reply with no fence": func() *Pair {
@@ -371,10 +428,16 @@ func TestStopVerdictSettledRefused(t *testing.T) {
 			judge(p, "j1", judgeBlock("new: one more"))
 			return p
 		},
-		"the newest message has no block": func() *Pair {
+		"an O item a later block left alone": func() *Pair {
 			p := newPair("j1")
-			worker(p, pairBlock("D1 one"))
-			worker(p, "I changed my mind, no block")
+			worker(p, pairBlock("D1 one", "O2 two"))
+			worker(p, pairBlock("D3 three"))
+			judge(p, "j1", judgeBlock("(nothing to mark)"))
+			return p
+		},
+		"no block yet": func() *Pair {
+			p := newPair("j1")
+			worker(p, "no block")
 			judge(p, "j1", judgeBlock("(nothing to mark)"))
 			return p
 		},

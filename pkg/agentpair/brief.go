@@ -45,13 +45,14 @@ func JudgeBrief(in JudgeBriefInput) string {
 	if note := strings.TrimSpace(in.Note); note != "" {
 		fmt.Fprintf(&b, "A note from the person:\n%s\n\n", note)
 	}
-	b.WriteString("The agent ends every reply with an `arc-pair` block of numbered items: D<n> agreed, O<n> still open, A<n> waits on the person. " +
-		"You read that block and mark items by their number; you write no list of your own. End your reply with an `arc-judge` block, one mark per line:\n\n" +
+	b.WriteString("The agent keeps a list of numbered items: D<n> agreed, O<n> still open, A<n> waits on the person. " +
+		"A reply of its ends with an `arc-pair` block of what changed since its last block: an item it does not write again stays as it last wrote it, and `drop <n>` takes one off. " +
+		"You read those blocks and mark items by their number; you write no list of your own. End your reply with an `arc-judge` block, one mark per line:\n\n" +
 		"```arc-judge\n" +
 		"reopen D2: the threshold is picked after the pilot measures, so it is tuned to the pilot\n" +
 		"new: the pilot cases overlap the test split\n" +
 		"```\n\n" +
-		"- `reopen D2: why` (or `reopen 2: why`) moves an agreed item back to open until the agent changes it in its next block.\n" +
+		"- `reopen D2: why` (or `reopen 2: why`) moves an agreed item back to open until the agent writes it again in a block.\n" +
 		"- `new: point` raises something the agent's block does not list yet.\n" +
 		"- `new: another direction: <it, and what it buys over the agent's>` is for a different way to do the work that you judge worth taking, not a flaw in this one. " +
 		"Raise it only when it would change the result, and do not steer the agent onto it: the agent puts it to the person and the person picks. " +
@@ -117,28 +118,33 @@ func quoteNames(names []string) string {
 	return strings.Join(q[:len(q)-1], ", ") + " and " + q[len(q)-1]
 }
 
-// WorkerBrief is the working agent's first relayed prompt's opening: it is paired, every reply passes to its judge(s),
-// every reply ends with the arc-pair block, and a heavy command waits for the judge.
-func WorkerBrief(judgeNames []string) string {
-	judges := "a judge"
-	switch len(judgeNames) {
+// judgesPhrase names a working agent's judges for a sentence: `a judge`, `a judge, "j1"`, `judges, "a" and "b"`.
+func judgesPhrase(names []string) string {
+	switch len(names) {
 	case 0:
+		return "a judge"
 	case 1:
-		judges = "a judge, " + quoteNames(judgeNames)
-	default:
-		judges = "judges, " + quoteNames(judgeNames)
+		return "a judge, " + quoteNames(names)
 	}
-	return "arcterm has paired you with " + judges + ". Every reply you write is relayed to them and theirs come back to you the same way, " +
+	return "judges, " + quoteNames(names)
+}
+
+// WorkerBrief is the working agent's first relayed prompt's opening: it is paired, every reply passes to its judge(s),
+// a reply that changes its list ends with an arc-pair block of the change, and a heavy command waits for the judge.
+func WorkerBrief(judgeNames []string) string {
+	return "arcterm has paired you with " + judgesPhrase(judgeNames) + ". Every reply you write is relayed to them and theirs come back to you the same way, " +
 		"so answer in your reply and never with wsh agents send. The person watches the conversation and answers where a decision is theirs.\n\n" +
-		"End every reply with an `arc-pair` block that lists the work so far, one item per line:\n\n" +
+		"Keep a numbered list of the work in `arc-pair` blocks, one item per line. End a reply with a block of what changed in the list since your last block:\n\n" +
 		"```arc-pair\n" +
 		"D1 the decision that is agreed\n" +
 		"O2 a point still open — a second line of detail, after a dash\n" +
 		"A3 a question only the person can decide [Yes | No, keep it]\n" +
+		"drop O4: why it no longer matters\n" +
 		"```\n\n" +
 		"- D<n> is agreed, O<n> still open, A<n> waits on the person; an A item may end with its answer chips in brackets.\n" +
-		"- Number each item once and keep the number for good, never reuse one. List every item each time, agreed ones included: an item you leave out is gone from the person's Decided list.\n" +
-		"- A judge disagrees with an item by naming its number, and the item goes back to open until your next block shows what changed. Answer their points by number and change the block to match.\n" +
+		"- Number each item once and keep the number for good, never reuse one. Write only the items that are new or changed (another kind, other words): an item you leave out stays as you last wrote it. " +
+		"`drop <n>: why` takes an item off the list. A reply that changes nothing needs no block.\n" +
+		"- A judge disagrees with an item by naming its number, and the item goes back to open until a block of yours writes it again. Answer their points by number and write those items again as they now stand.\n" +
 		"- An A item does not stop the exchange: keep talking about the other items while it waits.\n" +
 		"- When a judge raises another direction (a `new: another direction:` mark), list it as an A item that names both ways with the chips [Keep <yours> | Switch to <theirs>]. " +
 		"Weigh it in your reply, but do not switch on your own, nor drop it on your own: the person picks. Once they have, replace the A item with a D item that names the direction dropped and why.\n" +

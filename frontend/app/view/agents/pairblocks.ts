@@ -5,7 +5,9 @@
 // agent ends each reply with a ```arc-pair list (`D1 text`, `O2: text`, `A3 text [yes | no]`) and a judge marks it with a
 // ```arc-judge fence (`reopen D2: why`, `new: point`, `no new points`). This module parses both, decides which list in a
 // conversation is the newest (the one drawn in full) and what each card shows, overlaying the pair's server view
-// (PairView.decided) on the list it was computed from. No React: the view is chatpairblock.tsx.
+// (PairView.decided) when the newest list agrees with it. A list writes only what changed since the one before (`drop 4`
+// takes an item off), so the list a card shows is every list up to it folded, as pkg/agentpair's workerList folds them.
+// No React: the view is chatpairblock.tsx.
 
 import type { ChatItem } from "./chatmodel";
 import { stepsPartKey, topFencesOf, withoutFences } from "./chatsteplist";
@@ -32,12 +34,14 @@ export interface PairBlockItem {
     chips: string[];
 }
 
-// The line rules are pkg/agentpair/blocks.go's (itemLine, chipsTail, reopenLine, newLine, summaryLine, noNewLine): keep
+// The line rules are pkg/agentpair/blocks.go's (itemLine, chipsTail, dropLine, reopenLine, newLine, summaryLine, noNewLine): keep
 // the two sides' patterns identical, so the card lists what the server reads.
 // `D1 text`, `O2: text`, `A3 text`; a Markdown bullet before it is read past
 const ITEM_LINE = /^\s*(?:[-*+]\s+)?([DOAdoa])(\d+):?\s+(\S.*?)\s*$/;
 // an A item's answer chips close its line: `[Yes, 50% | No, keep 70%]`
 const CHIPS_TAIL = /\s*\[([^[\]]+)\]\s*$/;
+// `drop D7: why`, `drop 7`, `drop O7 — why`: the working agent takes an item off its list
+const DROP_LINE = /^\s*(?:[-*+]\s+)?drop\s+[doa]?(\d+)(?::.*|\s.*)?$/i;
 const REOPEN_LINE = /^\s*(?:[-*+]\s+)?reopen\s+d?(\d+)\s*(?::\s*(.*?))?\s*$/i;
 const NEW_LINE = /^\s*(?:[-*+]\s+)?new\s*:\s*(\S.*?)\s*$/i;
 const SUMMARY_LINE = /^\s*(?:[-*+]\s+)?summary\s*:\s*(\S.*?)\s*$/i;
@@ -94,6 +98,48 @@ export function parsePairItems(body: string): PairBlockItem[] {
         items.push({ num, kind, ...splitNote(rest), chips });
     }
     return items;
+}
+
+/** Pure: the numbers a list's drop lines take off, in order. */
+export function parsePairDrops(body: string): number[] {
+    const drops: number[] = [];
+    for (const line of body.split(/\r?\n/)) {
+        const m = DROP_LINE.exec(line);
+        const num = m == null ? NaN : Number(m[1]);
+        if (Number.isSafeInteger(num) && num >= 1) {
+            drops.push(num);
+        }
+    }
+    return drops;
+}
+
+/** What one list writes: the items new or changed since the list before, and the numbers it takes off. */
+export interface PairChange {
+    items: PairBlockItem[];
+    drops: number[];
+}
+
+/** Pure: a list's change; null when it neither writes nor drops anything (not a list). */
+export function parsePairChange(body: string): PairChange | null {
+    const items = parsePairItems(body);
+    const drops = parsePairDrops(body);
+    return items.length > 0 || drops.length > 0 ? { items, drops } : null;
+}
+
+/** Pure: the list after a change: a written item replaces the one of its number in place, or joins at the end; a dropped
+ *  one is gone. */
+export function foldPairChange(list: readonly PairBlockItem[], change: PairChange): PairBlockItem[] {
+    const dropped = new Set(change.drops);
+    const out = list.filter((i) => !dropped.has(i.num));
+    for (const item of change.items) {
+        const at = out.findIndex((i) => i.num === item.num);
+        if (at >= 0) {
+            out[at] = item;
+        } else {
+            out.push(item);
+        }
+    }
+    return out;
 }
 
 /**
@@ -176,16 +222,18 @@ export function newlyAgreed(prev: readonly PairBlockItem[] | null, cur: readonly
 
 // ---- where each list draws ----
 
-/** A list in the conversation: whether it is the newest (drawn in full) and the list before it (for "agreed in this
- *  reply"), null for the first. */
+/** A list in the conversation: whether it is the newest (drawn in full), the list as every list up to it folds
+ *  (`merged`), and as they folded before it (for "agreed in this reply"), null for the first. */
 export interface PlacedPair {
     latest: boolean;
+    merged: PairBlockItem[];
     previous: PairBlockItem[] | null;
 }
 
-/** The key a placed list is found by: the prose part it sits in (stepsPartKey) and its items. */
-export function pairBlockKey(partKey: string, items: readonly PairBlockItem[]): string {
-    return `${partKey}\u0000${pairItemsKey(items)}`;
+/** The key a placed list is found by: the prose part it sits in (stepsPartKey) and what it writes. */
+export function pairBlockKey(partKey: string, change: PairChange): string {
+    const drops = change.drops.length > 0 ? `\u0000drop ${change.drops.join(",")}` : "";
+    return `${partKey}\u0000${pairItemsKey(change.items)}${drops}`;
 }
 
 // the prose a conversation item holds, keyed as Chat draws it: an agent's prose parts, and the working agent's replies a
@@ -203,9 +251,10 @@ function proseOf(item: ChatItem): { key: string; text: string; live: boolean }[]
 }
 
 /**
- * Pure: every arc-pair list of a conversation, in an agent's reply or a working agent's reply a pair relayed, that lists
- * an item, keyed by pairBlockKey, in order; the last is the newest. A fence still open in a reply being written is left
- * out (chatlive.ts tidyLiveText does not draw it), so the newest drawn list stays the newest until the new one closes.
+ * Pure: every arc-pair list of a conversation, in an agent's reply or a working agent's reply a pair relayed, that writes
+ * or drops an item, keyed by pairBlockKey, in order, each with the lists up to it folded; the last is the newest. A fence
+ * still open in a reply being written is left out (chatlive.ts tidyLiveText does not draw it), so the newest drawn list
+ * stays the newest until the new one closes.
  */
 export function placePairLists(items: readonly ChatItem[]): Map<string, PlacedPair> {
     const out = new Map<string, PlacedPair>();
@@ -220,13 +269,14 @@ export function placePairLists(items: readonly ChatItem[]): Map<string, PlacedPa
                 if (fence.lang !== PAIR_LANG || (live && !fence.closed)) {
                     continue;
                 }
-                const listed = parsePairItems(fence.body);
-                if (listed.length === 0) {
+                const change = parsePairChange(fence.body);
+                if (change == null) {
                     continue;
                 }
-                last = { latest: false, previous };
-                out.set(pairBlockKey(key, listed), last);
-                previous = listed;
+                const merged = foldPairChange(previous ?? [], change);
+                last = { latest: false, merged, previous };
+                out.set(pairBlockKey(key, change), last);
+                previous = merged;
             }
         }
     }
@@ -251,8 +301,8 @@ export interface PairRow {
     item: PairItem | null;
 }
 
-/** A card's three sections. `current`: the list is the pair's anchor, so the server's view overlays it and its chips
- *  answer; otherwise it is the fence as written, read-only. */
+/** A card's three sections. `current`: the newest list agrees with the pair's server view, so that view overlays it and
+ *  its chips answer; otherwise it is the lists as they fold, read-only. */
 export interface PairCard {
     current: boolean;
     asks: PairRow[];
@@ -260,8 +310,9 @@ export interface PairCard {
     agreed: PairRow[];
 }
 
-// the server's items that came from the anchor list (not a judge's new point), each under the kind it was written as
-function anchorItemsOf(decided: PairDecided): { kind: PairKind; num: number; text: string }[] {
+// the server's items that came from the working agent's lists (not a judge's new point), each under the kind it was
+// written as
+function listedItemsOf(decided: PairDecided): { kind: PairKind; num: number; text: string }[] {
     const all = [...(decided.asks ?? []), ...(decided.agreed ?? []), ...(decided.open ?? [])];
     return all
         .filter((i) => i.newby === "")
@@ -269,18 +320,20 @@ function anchorItemsOf(decided: PairDecided): { kind: PairKind; num: number; tex
 }
 
 /**
- * Pure: whether a list is the server's anchor list, the one PairView.decided was computed from: its items, by kind,
- * number and text, are exactly the server's (a judge's reopen counted as the D item it was written as). A list written
- * before the pair started, or one that closed while its turn has not ended, is not.
+ * Pure: whether the server's view (PairView.decided) already holds a list's change: every item it writes is the
+ * server's, by kind, number and text (a judge's reopen counted as the D item it was written as), and no number it drops
+ * is. A list that closed while its turn has not ended, so the server has not read it, is not held. The server folds the
+ * pair's own lists only, so the whole folded list is not compared: a list from before the pair would never match.
  */
-export function isAnchorList(items: readonly PairBlockItem[], decided: PairDecided | null | undefined): boolean {
+export function inServerView(change: PairChange, decided: PairDecided | null | undefined): boolean {
     if (decided == null) {
         return false;
     }
     const keyOf = (i: { kind: PairKind; num: number; text: string }) => `${itemLabel(i.kind, i.num)}\u0000${i.text}`;
-    const ours = items.map(keyOf).sort();
-    const theirs = anchorItemsOf(decided).map(keyOf).sort();
-    return ours.length === theirs.length && ours.every((k, i) => k === theirs[i]);
+    const theirs = listedItemsOf(decided);
+    const keys = new Set(theirs.map(keyOf));
+    const nums = new Set(theirs.map((i) => i.num));
+    return change.items.every((i) => keys.has(keyOf(i))) && change.drops.every((n) => !nums.has(n));
 }
 
 function rowOfFence(i: PairBlockItem): PairRow {
@@ -308,13 +361,13 @@ function rowOfServer(i: PairItem, at: number, judges: number): PairRow {
 }
 
 /**
- * Pure: what the newest list's card shows. When it is the pair's anchor (`view` given and isAnchorList), the server's
- * sections: an item a judge reopened sits in Still open with who reopened it as its note, a judge's new point there with
- * no number, and each A item carries its answer. Otherwise the fence as written.
+ * Pure: what the newest list's card shows. When the server's view holds its change (`view` given and inServerView), the
+ * server's sections: an item a judge reopened sits in Still open with who reopened it as its note, a judge's new point
+ * there with no number, and each A item carries its answer. Otherwise `items`, the lists as they fold up to it.
  */
-export function pairCardOf(items: readonly PairBlockItem[], view: PairView | null): PairCard {
+export function pairCardOf(items: readonly PairBlockItem[], change: PairChange, view: PairView | null): PairCard {
     const decided = view?.decided;
-    if (view != null && decided != null && isAnchorList(items, decided)) {
+    if (view != null && decided != null && inServerView(change, decided)) {
         const judges = (view.judges ?? []).length;
         return {
             current: true,

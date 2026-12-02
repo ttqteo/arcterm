@@ -42,6 +42,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In a pair, the working agent's reply no longer repeats its whole list: its `arc-pair` block holds only the items that
+  are new or changed (and `drop 4` takes one off), so a long list no longer adds dozens of lines and tokens to every reply.
+  Decided and the Pair list card in Chat still show the whole list, and a paired Claude agent gets the list back after its
+  session is compacted.
 - Memory lint is now a card in Chat, at the top of a session, with Fix, which sends Claude the list to work through, and snoozes for 1 day, 7 days or for good. Claude no longer mentions lint in its first reply, so a session that finds issues no longer opens with that reminder.
 - An asleep agent that handed its work to a run (one it started with `wsh runs start`, or its brainstorm's Approve)
   now folds into its folder's `N asleep` row at once instead of after 5 minutes. When the run ends it comes back out

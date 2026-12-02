@@ -144,6 +144,16 @@ func (ws *WshServer) PairPauseCommand(ctx context.Context, data wshrpc.CommandPa
 	return getPairManager().Pause(ctx, data.PairId, data.Paused)
 }
 
+// PairContextCommand is what a compacted agent gets back from its SessionStart hook (wsh pair context --inject): its
+// pair's list and the rules for it, "" when its block is in no tab of a pair that is not ended.
+func (ws *WshServer) PairContextCommand(ctx context.Context, data wshrpc.CommandPairContextData) (*wshrpc.CommandPairContextRtnData, error) {
+	tab, err := blockTabId(ctx, data.BlockId)
+	if err != nil || tab == "" {
+		return &wshrpc.CommandPairContextRtnData{}, nil
+	}
+	return &wshrpc.CommandPairContextRtnData{Text: getPairManager().CompactContext(tab)}, nil
+}
+
 // pairWork is the turn ends being handled, so a test can wait for them.
 var pairWork sync.WaitGroup
 

@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
 import { stepsPartKey } from "./chatsteplist";
 import {
-    isAnchorList,
+    foldPairChange,
+    inServerView,
     itemBadge,
     judgeCounts,
     judgeRowsOf,
@@ -14,6 +15,8 @@ import {
     pairBlockKey,
     pairCardOf,
     parseJudgeMarks,
+    parsePairChange,
+    parsePairDrops,
     parsePairItems,
     placePairLists,
     waitingCount,
@@ -109,6 +112,39 @@ describe("parsePairItems", () => {
     });
 });
 
+describe("parsePairDrops", () => {
+    it("reads each drop form as the server does, and nothing else", () => {
+        const body = [
+            "D1 kept",
+            "drop D7: moot once D1 holds",
+            "drop 8",
+            "- Drop o9",
+            "drop A10 -- with a dash",
+            "drop the rest",
+            "dropD11",
+            "drop 12x",
+        ].join("\n");
+        expect(parsePairDrops(body)).toEqual([7, 8, 9, 10]);
+        expect(parsePairChange(body)?.items.map((i) => i.num)).toEqual([1]);
+        expect(parsePairChange("drop 2")).toEqual({ items: [], drops: [2] });
+        expect(parsePairChange("just words")).toBeNull();
+    });
+});
+
+describe("foldPairChange", () => {
+    it("replaces an item in place, adds a new one at the end, keeps what the change leaves out, and drops", () => {
+        const list = parsePairItems("D1 one\nO2 two\nA3 three\nO4 four");
+        const folded = foldPairChange(list, parsePairChange("D2 two, settled\nO5 five\ndrop O4: moot")!);
+        expect(folded.map((i) => `${i.kind[0]}${i.num} ${i.text}`)).toEqual([
+            "a1 one",
+            "a2 two, settled",
+            "a3 three",
+            "o5 five",
+        ]);
+        expect(list).toHaveLength(4);
+    });
+});
+
 describe("parseJudgeMarks", () => {
     it("reads reopen, new and no new points in any case", () => {
         const body = [
@@ -177,11 +213,32 @@ describe("placePairLists", () => {
             agent(2, "prose with no list", `Next.\n\n${second}`),
         ];
         const out = placePairLists(items);
-        const k1 = pairBlockKey(stepsPartKey("agent:0", 0), parsePairItems("D1 a\nO2 b"));
-        const k2 = pairBlockKey(stepsPartKey("agent:2", 1), parsePairItems("D1 a\nD2 b"));
+        const k1 = pairBlockKey(stepsPartKey("agent:0", 0), parsePairChange("D1 a\nO2 b")!);
+        const k2 = pairBlockKey(stepsPartKey("agent:2", 1), parsePairChange("D1 a\nD2 b")!);
         expect([...out.keys()]).toEqual([k1, k2]);
-        expect(out.get(k1)).toEqual({ latest: false, previous: null });
-        expect(out.get(k2)).toEqual({ latest: true, previous: parsePairItems("D1 a\nO2 b") });
+        expect(out.get(k1)).toEqual({ latest: false, merged: parsePairItems("D1 a\nO2 b"), previous: null });
+        expect(out.get(k2)).toEqual({
+            latest: true,
+            merged: parsePairItems("D1 a\nD2 b"),
+            previous: parsePairItems("D1 a\nO2 b"),
+        });
+    });
+
+    it("folds each list into the ones before it: a change keeps what it leaves out, and a drop-only list counts", () => {
+        const items: ChatItem[] = [
+            agent(0, pairBlock("D1 a", "O2 b", "O3 c")),
+            agent(1, pairBlock("D2 b")),
+            agent(2, pairBlock("drop O3: moot")),
+        ];
+        const out = placePairLists(items);
+        const second = out.get(pairBlockKey(stepsPartKey("agent:1", 0), parsePairChange("D2 b")!));
+        expect(second?.merged).toEqual(parsePairItems("D1 a\nD2 b\nO3 c"));
+        const last = out.get(pairBlockKey(stepsPartKey("agent:2", 0), { items: [], drops: [3] }));
+        expect(last).toEqual({
+            latest: true,
+            merged: parsePairItems("D1 a\nD2 b"),
+            previous: parsePairItems("D1 a\nD2 b\nO3 c"),
+        });
     });
 
     it("leaves out a fence still open in a reply being written, and one that lists nothing", () => {
@@ -191,7 +248,7 @@ describe("placePairLists", () => {
             { kind: "agent", key: "agent:2", parts: [{ kind: "prose", text: "```arc-pair\nD1 a\nD2 b", live: true }] },
         ];
         const out = placePairLists(items);
-        expect([...out.values()]).toEqual([{ latest: true, previous: null }]);
+        expect([...out.values()]).toEqual([{ latest: true, merged: parsePairItems("D1 a"), previous: null }]);
     });
 
     it("places the working agent's list a pair relayed into the judge's Chat, as the newest after the agent's own", () => {
@@ -219,8 +276,12 @@ describe("placePairLists", () => {
             },
         };
         const out = placePairLists([agent(0, pairBlock("D1 a")), sent]);
-        const key = pairBlockKey(relayPartKey("sent:3", 0), parsePairItems("D1 a\nA2 b [Yes | No]"));
-        expect(out.get(key)).toEqual({ latest: true, previous: parsePairItems("D1 a") });
+        const key = pairBlockKey(relayPartKey("sent:3", 0), parsePairChange("D1 a\nA2 b [Yes | No]")!);
+        expect(out.get(key)).toEqual({
+            latest: true,
+            merged: parsePairItems("D1 a\nA2 b [Yes | No]"),
+            previous: parsePairItems("D1 a"),
+        });
     });
 });
 
@@ -228,9 +289,10 @@ describe("pairCardOf", () => {
     const items = parsePairItems(
         ["D1 one", "D2 two — why", "O3 three", "A4 four [Yes | No]", "A5 five [Go]"].join("\n")
     );
+    const all = { items, drops: [] };
 
     it("is the fence as written with no pair view", () => {
-        const card = pairCardOf(items, null);
+        const card = pairCardOf(items, all, null);
         expect(card.current).toBe(false);
         expect(card.agreed.map((r) => r.label)).toEqual(["D1", "D2"]);
         expect(card.open.map((r) => r.label)).toEqual(["O3"]);
@@ -254,8 +316,8 @@ describe("pairCardOf", () => {
                 serverItem(5, "asks", "five", { chips: ["Go"] }),
             ],
         });
-        expect(isAnchorList(items, d)).toBe(true);
-        const card = pairCardOf(items, view(d));
+        expect(inServerView(all, d)).toBe(true);
+        const card = pairCardOf(items, all, view(d));
         expect(card.current).toBe(true);
         expect(card.agreed.map((r) => r.label)).toEqual(["D1"]);
         expect(card.open.map((r) => [r.label, r.note])).toEqual([
@@ -270,13 +332,23 @@ describe("pairCardOf", () => {
         expect(waitingCount(card)).toBe(1);
     });
 
-    it("is read-only when the server's anchor is another list", () => {
+    it("is read-only when the server has not read the newest list", () => {
         const older = decided({ agreed: [serverItem(1, "agreed", "one")], asks: [serverItem(4, "asks", "four")] });
-        expect(isAnchorList(items, older)).toBe(false);
-        expect(pairCardOf(items, view(older)).current).toBe(false);
-        // a list with no A item is told from the anchor by its other items too
-        const noAsks = parsePairItems("D1 one\nO2 two");
-        expect(isAnchorList(noAsks, decided({ agreed: [serverItem(1, "agreed", "one")] }))).toBe(false);
+        expect(inServerView(all, older)).toBe(false);
+        expect(pairCardOf(items, all, view(older)).current).toBe(false);
+        // an item the server holds under another kind, or a number the list drops that the server still holds
+        const server = decided({ agreed: [serverItem(1, "agreed", "one")], open: [serverItem(2, "open", "two")] });
+        expect(inServerView(parsePairChange("D2 two")!, server)).toBe(false);
+        expect(inServerView(parsePairChange("drop 2")!, server)).toBe(false);
+    });
+
+    it("overlays the server's view on a list that writes only a change the server holds", () => {
+        const server = decided({ agreed: [serverItem(1, "agreed", "one"), serverItem(2, "agreed", "two")] });
+        const change = parsePairChange("D2 two\ndrop O3")!;
+        expect(inServerView(change, server)).toBe(true);
+        const card = pairCardOf(parsePairItems("D1 one\nD2 two"), change, view(server));
+        expect(card.current).toBe(true);
+        expect(card.agreed.map((r) => r.label)).toEqual(["D1", "D2"]);
     });
 });
 

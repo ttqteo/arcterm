@@ -22,6 +22,18 @@ type PairCommands interface {
 	PairWorkerMessageCommand(ctx context.Context, data CommandPairWorkerMessageData) error // the person messaged the working agent from its Chat: a stopped round ends
 	// the working agent's tab is closing: end its pair, and name the judges arcterm launched for it, to close with it
 	PairCloseWorkerCommand(ctx context.Context, data CommandPairCloseWorkerData) (*CommandPairCloseWorkerRtnData, error)
+	// a paired agent's session was compacted: its pair's list as the blocks fold, and how to write or mark it
+	PairContextCommand(ctx context.Context, data CommandPairContextData) (*CommandPairContextRtnData, error)
+}
+
+// CommandPairContextData names the compacted agent by the block it runs in.
+type CommandPairContextData struct {
+	BlockId string `json:"blockid"`
+}
+
+// CommandPairContextRtnData is the text the agent gets back (agentpair.CompactContext), "" outside a pair.
+type CommandPairContextRtnData struct {
+	Text string `json:"text"`
 }
 
 // PairSide is one agent of a pair, by its tab (the cockpit agent id, which survives sleep and an app restart).

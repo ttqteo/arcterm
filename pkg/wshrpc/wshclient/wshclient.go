@@ -1687,6 +1687,12 @@ func PairCloseWorkerCommand(w *wshutil.WshRpc, data wshrpc.CommandPairCloseWorke
 	return resp, err
 }
 
+// command "paircontext", wshserver.PairContextCommand
+func PairContextCommand(w *wshutil.WshRpc, data wshrpc.CommandPairContextData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPairContextRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPairContextRtnData](w, "paircontext", data, opts)
+	return resp, err
+}
+
 // command "pairget", wshserver.PairGetCommand
 func PairGetCommand(w *wshutil.WshRpc, data wshrpc.CommandPairGetData, opts *wshrpc.RpcOpts) (*wshrpc.PairView, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.PairView](w, "pairget", data, opts)

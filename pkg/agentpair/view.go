@@ -59,66 +59,86 @@ func OwedBy(p *Pair) []string {
 // Owed reports whether any live judge owes the working agent an answer.
 func Owed(p *Pair) bool { return len(OwedBy(p)) > 0 }
 
-// workerBlockAt is a working agent's message that carries a block, and what the block lists.
-type workerBlockAt struct {
-	idx   int
-	items []BlockItem
+// listItem is an item of the working agent's list as its blocks fold: the newest words written for it, the message
+// index of the block that wrote them, and the one from which it has been agreed without a break (-1 while it is not).
+type listItem struct {
+	BlockItem
+	at    int
+	since int
 }
 
-// workerBlocks is every block of the conversation, oldest first. A worker message without one is not in it.
-func workerBlocks(p *Pair) []workerBlockAt {
-	var out []workerBlockAt
+// workerList folds every block of the conversation, oldest first, into the list as it stands. A block writes only what
+// changed: an item it lists replaces the one of that number, a drop line takes one off, and an item it leaves out stays
+// as it was. Items keep the order they were first written in. newest is the message index of the newest block, -1 when
+// the working agent has written none.
+func workerList(p *Pair) (list []listItem, newest int) {
+	newest = -1
+	pos := map[int]int{} // item number -> index in list
 	for i, m := range p.Messages {
 		if m.From != FromWorker {
 			continue
 		}
-		if items, ok := WorkerBlock(m.Raw); ok {
-			out = append(out, workerBlockAt{idx: i, items: items})
+		items, drops, ok := workerChange(m.Raw)
+		if !ok {
+			continue
+		}
+		newest = i
+		for _, num := range drops {
+			if at, had := pos[num]; had {
+				list = append(list[:at], list[at+1:]...)
+				delete(pos, num)
+				for n, j := range pos {
+					if j > at {
+						pos[n] = j - 1
+					}
+				}
+			}
+		}
+		for _, it := range items {
+			at, had := pos[it.Num]
+			since := -1
+			if it.Kind == KindAgreed {
+				since = i
+				if had && list[at].Kind == KindAgreed {
+					since = list[at].since
+				}
+			}
+			li := listItem{BlockItem: it, at: i, since: since}
+			if had {
+				list[at] = li
+			} else {
+				pos[it.Num] = len(list)
+				list = append(list, li)
+			}
 		}
 	}
-	return out
+	return list, newest
 }
 
-func agreedIn(items []BlockItem, num int) bool {
-	for _, it := range items {
-		if it.Num == num && it.Kind == KindAgreed {
-			return true
-		}
-	}
-	return false
-}
-
-// settledAt is the id of the oldest message in the unbroken run of blocks, back from the newest, in which num was
-// agreed: the message where the item was settled.
-func settledAt(p *Pair, blocks []workerBlockAt, num int) string {
-	idx := blocks[len(blocks)-1].idx
-	for i := len(blocks) - 1; i >= 0 && agreedIn(blocks[i].items, num); i-- {
-		idx = blocks[i].idx
-	}
-	return p.Messages[idx].Id
-}
-
-func chipsOf(chips []string) []string {
-	return append([]string{}, chips...)
-}
-
-// Decided is what the Decided tab draws. The newest block is the whole list: a number the working agent dropped is gone.
-// Marks count only from judge messages after that block (a block written after a mark is the working agent's answer to
-// it): a reopened D item moves to Open, a judge's `new:` point joins Open with no number, and a person's answer to an A
-// item shows with it. Every list and every chips slice is non-nil, so the wire carries [] and not null.
+// Decided is what the Decided tab draws: the working agent's list as its blocks fold (workerList). A judge's reopen of a
+// D item counts when it is newer than the block that last wrote the item (a block written after a mark is the working
+// agent's answer to it), and moves the item to Open; a person's answer to an A item shows with it on the same terms. A
+// judge's `new:` point joins Open with no number until the working agent's next block. Every list and every chips
+// slice is non-nil, so the wire carries [] and not null.
 func Decided(p *Pair) wshrpc.PairDecided {
 	d := wshrpc.PairDecided{Asks: []wshrpc.PairItem{}, Agreed: []wshrpc.PairItem{}, Open: []wshrpc.PairItem{}}
-	blocks := workerBlocks(p)
-	if len(blocks) == 0 {
+	list, newest := workerList(p)
+	if newest < 0 {
 		return d
 	}
-	anchor := blocks[len(blocks)-1]
-	anchorId := p.Messages[anchor.idx].Id
 
-	reopenedBy := map[int]string{} // item number -> the first judge that reopened it
-	answers := map[int]string{}    // A item number -> the person's newest answer
+	type reopen struct {
+		idx int
+		tab string
+	}
+	type reply struct {
+		idx  int
+		text string
+	}
+	reopens := map[int][]reopen{} // item number -> each judge's reopen, oldest first
+	answers := map[int]reply{}    // A item number -> the person's newest answer
 	var newPoints []wshrpc.PairItem
-	for _, m := range p.Messages[anchor.idx+1:] {
+	for i, m := range p.Messages {
 		switch m.From {
 		case FromJudge:
 			marks, ok := JudgeMarks(m.Raw)
@@ -126,35 +146,46 @@ func Decided(p *Pair) wshrpc.PairDecided {
 				continue
 			}
 			for _, r := range marks.Reopen {
-				if _, seen := reopenedBy[r.Num]; !seen {
-					reopenedBy[r.Num] = m.Tab
-				}
+				reopens[r.Num] = append(reopens[r.Num], reopen{idx: i, tab: m.Tab})
 			}
-			for _, point := range marks.New {
-				newPoints = append(newPoints, wshrpc.PairItem{Kind: KindOpen, Text: point, Chips: []string{}, MsgId: m.Id, NewBy: m.Tab})
+			if i > newest {
+				for _, point := range marks.New {
+					newPoints = append(newPoints, wshrpc.PairItem{Kind: KindOpen, Text: point, Chips: []string{}, MsgId: m.Id, NewBy: m.Tab})
+				}
 			}
 		case FromPerson:
 			if m.Item > 0 {
-				answers[m.Item] = strings.TrimSpace(m.Raw)
+				answers[m.Item] = reply{idx: i, text: strings.TrimSpace(m.Raw)}
 			}
 		}
 	}
+	// the first judge to reopen an item since the block that last wrote it
+	reopenedBy := func(it listItem) string {
+		for _, r := range reopens[it.Num] {
+			if r.idx > it.at {
+				return r.tab
+			}
+		}
+		return ""
+	}
 
-	for _, it := range anchor.items {
-		item := wshrpc.PairItem{Num: it.Num, Kind: it.Kind, Text: it.Text, Note: it.Note, Chips: chipsOf(it.Chips), MsgId: anchorId}
+	for _, it := range list {
+		item := wshrpc.PairItem{Num: it.Num, Kind: it.Kind, Text: it.Text, Note: it.Note, Chips: chipsOf(it.Chips), MsgId: p.Messages[it.at].Id}
 		switch it.Kind {
 		case KindAgreed:
-			if tab, reopened := reopenedBy[it.Num]; reopened {
+			if tab := reopenedBy(it); tab != "" {
 				item.Kind, item.ReopenedBy = KindOpen, tab
 				d.Open = append(d.Open, item)
 				continue
 			}
-			item.MsgId = settledAt(p, blocks, it.Num)
+			item.MsgId = p.Messages[it.since].Id
 			d.Agreed = append(d.Agreed, item)
 		case KindOpen:
 			d.Open = append(d.Open, item)
 		case KindAsks:
-			item.Answer = answers[it.Num]
+			if a, ok := answers[it.Num]; ok && a.idx > it.at {
+				item.Answer = a.text
+			}
 			d.Asks = append(d.Asks, item)
 		}
 	}
@@ -162,12 +193,17 @@ func Decided(p *Pair) wshrpc.PairDecided {
 	return d
 }
 
+func chipsOf(chips []string) []string {
+	return append([]string{}, chips...)
+}
+
 // StopVerdict says why the exchange stops now, "" when it goes on. It is read when the last owed judge has answered.
 //   - StopJudgesGone: no judge is live.
 //   - StopNoNewPoints: every live judge's replies since the working agent's newest message raise nothing (no reopen,
 //     no `new:`) and its newest says `no new points`.
-//   - StopSettled: the newest message's block lists no O item, and every live judge's replies since it carry an
-//     arc-judge fence that raises nothing. A reply without the fence is no word on the list, so it never settles.
+//   - StopSettled: the working agent's list (its blocks folded) holds no O item, and every live judge's replies since its
+//     newest message carry an arc-judge fence that raises nothing. A judge reply without the fence is no word on the
+//     list, so it never settles.
 //
 // The token cap is the manager's: it needs counts.
 func StopVerdict(p *Pair) string {
@@ -207,11 +243,11 @@ func noNewPoints(p *Pair, live []Side, w int) bool {
 }
 
 func settled(p *Pair, live []Side, w int) bool {
-	items, ok := WorkerBlock(p.Messages[w].Raw)
-	if !ok {
+	list, newest := workerList(p)
+	if newest < 0 {
 		return false
 	}
-	for _, it := range items {
+	for _, it := range list {
 		if it.Kind == KindOpen {
 			return false
 		}

@@ -144,7 +144,7 @@ Trong rail của agent (cạnh Overview, Files, Changes) có thêm tab **Decided
 hay bên judge. Tab có chấm hổ phách khi **Waits on you** chưa trống. Từ trên xuống:
 
 - **Waits on you**: các mục đang chờ bạn, mỗi mục kèm các nút trả lời. Câu trả lời của bạn (bấm nút hay gõ) đi tới cả
-  working agent và judge. Bạn trả lời xong thì tab hiện câu trả lời đó cho đến khối tiếp theo của working agent.
+  working agent và judge. Bạn trả lời xong thì tab hiện câu trả lời đó cho đến khi một khối của working agent ghi lại mục đó.
 - **Agreed**: các mục đã chốt, đánh số, mỗi mục dẫn tới tin mà nó được chốt.
 - **Still open**: các mục còn mở. Mục mà judge mở lại có ghi điều đó; điểm mới (`new:`) của judge hiện ở đây là của judge
   cho đến khối tiếp theo.
@@ -158,21 +158,28 @@ khối `arc-steps`. Brief của mỗi bên nói rõ điều này.
 
 ### `arc-pair`: danh sách của working agent
 
-Working agent kết thúc mỗi câu trả lời bằng một fence tên `arc-pair`, mỗi dòng một mục:
+Working agent giữ một danh sách đánh số. Câu trả lời nào làm danh sách thay đổi thì kết thúc bằng một fence tên
+`arc-pair` ghi **phần thay đổi** so với khối trước, mỗi dòng một mục:
 
 ````text
 ```arc-pair
 D1 Khóa ngưỡng §16 trước khi pilot đo — chốt ở bước 2
 O2 Tách case pilot khỏi test split
 A3 Ngưỡng 50% có ổn không? [Ổn | Cao hơn | Thấp hơn]
+drop O4: không còn cần khi D1 đã chốt
 ```
 ````
 
 - `D<n>` đã chốt (agreed), `O<n>` còn mở (still open), `A<n>` chờ bạn (waits on you).
 - Sau nội dung, ` — <ghi chú>` (dấu gạch dài, hoặc ` -- `) thêm dòng thứ hai mà bảng hiện dưới mục.
 - Mục `A` có thể kết thúc bằng `[<chip> | <chip>]`, là các nút trả lời.
-- Số của một mục là của nó mãi mãi và không bao giờ dùng lại; mỗi lần khối liệt kê **mọi** mục. Số mà working agent bỏ
-  đi thì biến mất khỏi tab Decided: khối mới nhất là cả danh sách.
+- Số của một mục là của nó mãi mãi và không bao giờ dùng lại. Khối chỉ ghi mục mới hoặc mục đã đổi (đổi loại, đổi
+  chữ); mục không được ghi lại thì giữ nguyên như lần ghi gần nhất. `drop <n>: <vì sao>` gỡ một mục khỏi danh sách.
+  Câu trả lời không đổi gì thì không cần khối. arcterm gộp mọi khối, từ cũ đến mới, thành danh sách ở tab Decided và
+  trên thẻ trong Chat, nên danh sách dài bao nhiêu thì mỗi câu trả lời cũng chỉ tốn vài dòng.
+- Khi session của một agent Claude trong pair bị compact, các khối cũ rời khỏi context. Hook `SessionStart` (compact)
+  chạy `wsh pair context --inject` để đưa lại danh sách đã gộp cùng luật viết khối (với judge là luật đánh dấu). Agent pi
+  chưa có bước này.
 - Dòng không đọc được thì bị bỏ qua. Nếu một câu trả lời có nhiều khối `arc-pair` ở cấp ngoài cùng thì khối cuối cùng tính.
 
 ### `arc-judge`: dấu của judge
@@ -186,8 +193,8 @@ new: hai prompt không đối xứng ở loop.py:177 và :218
 ```
 ````
 
-- `reopen <n>: <vì sao>` (hoặc `reopen D2: …`) đưa mục số đó về **Still open**. Mục ở trạng thái mở cho đến khối tiếp theo
-  của working agent: khối viết sau dấu coi như câu trả lời của working agent; judge còn không đồng ý thì mở lại lần nữa.
+- `reopen <n>: <vì sao>` (hoặc `reopen D2: …`) đưa mục số đó về **Still open**. Mục ở trạng thái mở cho đến khi một khối
+  của working agent ghi lại mục đó: khối ấy coi như câu trả lời của working agent; judge còn không đồng ý thì mở lại lần nữa.
 - `new: <điểm>` báo một điểm mà working agent chưa liệt kê. Nó có mặt để việc dừng "không còn gì mở" không bắn khi judge
   vừa nêu một điểm bằng văn xuôi mà working agent chưa hề thấy trong danh sách.
 - `new: another direction: <hướng đó, và nó hơn hướng hiện tại ở đâu>` là một `new:` dành cho **một hướng làm khác**
@@ -220,8 +227,8 @@ Việc dừng do chính hai agent nói trong tin nhắn của họ, qua các kh�
 
 - **Judge không còn điểm mới**: mọi judge còn sống, trong câu trả lời cho tin mới nhất của working agent, đều có
   `no new points` và không có `reopen` hay `new:`. Có nhiều judge thì pair chỉ dừng khi **tất cả** nói vậy.
-- **Both agree**: khối mới nhất đi cùng tin mới nhất của working agent không có mục `O`, và câu trả lời của mọi judge cho
-  nó có fence `arc-judge` không chứa `reopen` hay `new:`.
+- **Both agree**: danh sách gộp từ các khối của working agent không còn mục `O`, và câu trả lời của mọi judge cho tin mới
+  nhất của working agent có fence `arc-judge` không chứa `reopen` hay `new:`.
 - **Token cap**: tổng Input + CacheRead + CacheCreation + Output của session của các **judge** từ lúc ghép đôi (mặc
   định 3M, đổi được trong sheet), kiểm sau mỗi lượt kết thúc của một thành viên. Mức trần chỉ tính token của judge: token
   của working agent vẫn được đọc và hiện ra, nhưng phần lớn là việc nó vẫn làm khi không có judge, nên không tính vào.

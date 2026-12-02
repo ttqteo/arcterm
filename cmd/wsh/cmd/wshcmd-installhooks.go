@@ -68,6 +68,9 @@ var managedHooks = []managedHook{
 	{Event: "SessionStart", Matcher: "compact", Args: "agent-hook", Timeout: 10},
 	// a compaction drops a lead's launch prompt, so its orchestration rules come back in its place
 	{Event: "SessionStart", Matcher: "compact", Args: "jarvis dag rules --inject", Timeout: 15},
+	// a paired working agent writes only changes in its arc-pair blocks, so a compaction leaves the list only in arcterm:
+	// it comes back to the agent, and to a judge, with the rules for it
+	{Event: "SessionStart", Matcher: "compact", Args: "pair context --inject", Timeout: 10},
 	// /clear opens a new transcript: report it now so the cockpit follows the new file before the next prompt
 	{Event: "SessionStart", Matcher: "clear", Args: "agent-hook", Timeout: 10},
 	// a resume (--resume, /resume) is silent until its next prompt: report it at its prompt, with its title
@@ -126,7 +129,7 @@ func isManagedCommand(command string) bool {
 	switch strings.TrimSpace(rest) {
 	// the agent-memory-* entries name removed subcommands and stay listed so a reinstall still
 	// recognizes — and therefore strips — a hook an older arcterm wrote
-	case "agent-hook", "agent-hook --gate", "agent-hook --skill-context", "ask", "ask --clear", "jarvis dag rules --inject",
+	case "agent-hook", "agent-hook --gate", "agent-hook --skill-context", "ask", "ask --clear", "jarvis dag rules --inject", "pair context --inject",
 		"agent-memory-hook", "agent-memory-project", "agent-memory-project --inject":
 		return true
 	}
