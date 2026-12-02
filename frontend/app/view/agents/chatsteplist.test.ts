@@ -12,6 +12,7 @@ import {
     stepKeys,
     stepsKey,
     stepsPartKey,
+    withoutFences,
 } from "./chatsteplist";
 
 const block = (...lines: string[]) => ["```arc-steps", ...lines, "```"].join("\n");
@@ -190,5 +191,23 @@ describe("stepKeys", () => {
         expect(keys[0]).toBe("A");
         expect(keys[1]).toBe("B");
         expect(new Set(keys).size).toBe(3);
+    });
+});
+
+describe("withoutFences", () => {
+    const F = "```";
+    it("cuts the named fences and the blank lines they leave", () => {
+        const text = `Done.\n\n${F}arc-pair\nD1 a\nO2 b\n${F}\n\nNext step.`;
+        expect(withoutFences(text, ["arc-pair"])).toBe("Done.\n\nNext step.");
+    });
+    it("cuts a fence left open to the end", () => {
+        expect(withoutFences(`Done.\n\n${F}arc-pair\nD1 a`, ["arc-pair"])).toBe("Done.");
+    });
+    it("keeps other fences and a named one quoted inside a longer fence", () => {
+        const text = `x\n${F}ts\nconst a = 1;\n${F}\n\`\`\`\`md\n${F}arc-pair\nD1 a\n${F}\n\`\`\`\`\ny`;
+        expect(withoutFences(text, ["arc-pair"])).toBe(text);
+    });
+    it("returns the text untouched when no language is in it", () => {
+        expect(withoutFences("  plain\n", ["arc-pair"])).toBe("  plain\n");
     });
 });

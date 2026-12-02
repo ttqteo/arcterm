@@ -85,6 +85,42 @@ export function topFencesOf(text: string): TopFence[] {
 }
 
 /**
+ * Pure: a reply with its top-level fences of the given languages cut out (fence lines and body), by topFencesOf's rules,
+ * and the blank lines a cut leaves collapsed to one. Other fences, a quoted one included, are kept as written.
+ */
+export function withoutFences(text: string, langs: readonly string[]): string {
+    if (!langs.some((l) => text.includes(l))) {
+        return text;
+    }
+    const out: string[] = [];
+    let open: { fence: string; drop: boolean } | null = null;
+    for (const line of text.split(/\r?\n/)) {
+        if (open == null) {
+            const m = FENCE_OPEN.exec(line);
+            if (m != null) {
+                open = { fence: m[1], drop: langs.includes(m[2]) };
+            }
+            if (open == null || !open.drop) {
+                out.push(line);
+            }
+            continue;
+        }
+        const close = FENCE_CLOSE.exec(line);
+        const closes = close != null && close[1][0] === open.fence[0] && close[1].length >= open.fence.length;
+        if (!open.drop) {
+            out.push(line);
+        }
+        if (closes) {
+            open = null;
+        }
+    }
+    return out
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+/**
  * Pure: the bodies of the top-level ```arc-steps fences in a reply, in order (topFencesOf); a block still being written
  * counts.
  */
