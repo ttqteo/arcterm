@@ -63,7 +63,7 @@ import { boxAnswerRecord, boxPlaceholderOverride } from "./chatbrainstormwire";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
-import { BtwCard, ChatConversation, youBubbleBox } from "./chatconversation";
+import { BtwCard, ChatConversation, SlashLine, youBubbleBox } from "./chatconversation";
 import { isDocReviewAsk } from "./chatdocreview";
 import { ChatDocReviewCard } from "./chatdocreviewcard";
 import { chatEmptyError, chatEmptyView } from "./chatempty";
@@ -93,7 +93,7 @@ import { liveReplyAtom, startLiveReplyStream, stopLiveReplyStream } from "./chat
 import { ChatLocalCard } from "./chatlocalcards";
 import { closeLocalCard, showLocalCard, useLocalCards } from "./chatlocalstore";
 import { useLostBash } from "./chatlostbashstore";
-import { canSendNow, compactingNow, SEND_NOW_KEYS, turnStatsLabel, workingLine } from "./chatmodel";
+import { canSendNow, compactingNow, SEND_NOW_KEYS, slashParts, turnStatsLabel, workingLine } from "./chatmodel";
 import { setChatMode, useChatShown } from "./chatmodestore";
 import {
     btwQuestion,
@@ -288,9 +288,17 @@ function PendingCommand({
             style={{ transformOrigin: "bottom right" }}
             className="flex flex-col items-end gap-1"
         >
-            <div className="max-w-[75%] min-w-[220px] rounded-[12px] border border-edge-mid bg-surface-raised px-[14px] py-[8px] font-mono text-[12.5px] text-primary opacity-60 [overflow-wrap:anywhere]">
-                {text.trim()}
-            </div>
+            {kind === "panel" ? (
+                // the card's header as the transcript's copy will draw it (CommandCard's SlashLine), so the row landing
+                // moves nothing: the pill of the bare command, which has no args
+                <div className="max-w-[75%] min-w-[220px] overflow-hidden rounded-[12px] border border-edge-mid bg-surface-raised opacity-60">
+                    <SlashLine slash={slashParts(text.trim())} className="px-[14px] py-[8px]" />
+                </div>
+            ) : (
+                <div className="max-w-[75%] min-w-[220px] rounded-[12px] border border-edge-mid bg-surface-raised px-[14px] py-[8px] font-mono text-[12.5px] text-primary opacity-60 [overflow-wrap:anywhere]">
+                    {text.trim()}
+                </div>
+            )}
             <div className="flex items-center gap-2">
                 <span className="text-[11px] text-muted">{kind === "bash" ? "Running…" : "Open in Terminal"}</span>
                 {onOpenTerminal != null ? (
