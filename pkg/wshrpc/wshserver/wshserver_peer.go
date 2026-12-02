@@ -67,25 +67,31 @@ func (ws *WshServer) PeerAgentsSendCommand(ctx context.Context, data wshrpc.Comm
 	if err != nil {
 		return nil, err
 	}
+	// the receiver records the lock under the sender's short name, and peer.List also takes the full DNS name: key on
+	// the name the machine answered with
+	machine := listed.Machine
+	if machine == "" {
+		machine = data.Machine
+	}
 	if listed.Err != "" {
-		return nil, fmt.Errorf("%s: %s", data.Machine, listed.Err)
+		return nil, fmt.Errorf("%s: %s", machine, listed.Err)
 	}
 	rows := make([]agentRow, len(listed.Agents))
 	for i, a := range listed.Agents {
 		rows[i] = agentRow{AgentInfo: a}
 	}
-	target, err := resolveAgentTabOn(rows, data.Machine, data.Tab)
+	target, err := resolveAgentTabOn(rows, machine, data.Tab)
 	if err != nil {
 		return nil, err
 	}
-	if agentmsg.SendBackLocked(senderBlock, data.Machine+":"+target.TabId) {
+	if agentmsg.SendBackLocked(senderBlock, machine+":"+target.TabId) {
 		return nil, errors.New(sendLockedText(target.Name))
 	}
 	self, err := peer.SelfMachineFn()
 	if err != nil {
 		return nil, err
 	}
-	return peer.SendFn(ctx, data.Machine, peer.SendRequest{
+	return peer.SendFn(ctx, machine, peer.SendRequest{
 		Tab:  target.TabId,
 		Text: text,
 		From: peer.Sender{Machine: self, Tab: sender.OID, Name: sender.Name},
