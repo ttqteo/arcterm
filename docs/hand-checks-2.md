@@ -74,9 +74,11 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
 **2026-10-14 (Claude memory lint in the Claude mod)**
 
 - [ ] After the next build and `task install`, on Windows and on the Mac: add a line `- [X](x.md) — test` to the
-  project's `MEMORY.md` (`~/.claude/projects/<project>/memory/`), start a new Claude agent: a toast "arc: memory lint
-  found 1 issue(s)" shows and Claude's first reply names "MEMORY.md points at missing x.md". Remove the line and start
-  another: no toast. Tried only in a headless `claude -p` on Windows with a copy of the mod.
+  project's `MEMORY.md` (`~/.claude/projects/<project>/memory/`), start a new Claude session **outside arcterm** (a
+  plain terminal with the mod installed): a toast "arc: memory lint found 1 issue(s)" shows and Claude's first reply
+  names "MEMORY.md points at missing x.md". Remove the line and start another: no toast. Tried only in a headless
+  `claude -p` on Windows with a copy of the mod. Inside arcterm the lint is a card in Chat instead: the 2026-12-02
+  memory lint card entry in `docs/hand-checks.md`.
 
 **2026-10-14 (reopen a closed agent, Ctrl+Shift+T)**
 
