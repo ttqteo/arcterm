@@ -145,9 +145,6 @@ and a picture given to a line that is not big.
 - A builder check, a judge or a run's worker on Claude no longer stops to ask whether to switch models when Opus 5.5's
   safeguards flag a message, and so no longer waits there until you happen to press a key. It goes on with Opus 4.8,
   even when your own Claude settings say to ask each time; your own agents still ask.
-
-### Fixed
-
 - A brainstorm whose Approve started its run no longer stays on "review builder check" after the run starts:
   arcterm checks that the agent wrote the run down, tells it once more when it did not, and notes it on the run's
   timeline if it still does not.
