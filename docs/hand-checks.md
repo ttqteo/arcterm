@@ -24,6 +24,16 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **Keep all in Chat's builder check card, and a bracketed sentence diffed as kept**
+  (`frontend/app/view/agents/chatbrainstormcheck.tsx` `ReviewActions`, `brainstormmodel.ts` `sentences`, branch
+  `fix/bs-keepall-sentences`). Unit tests and the typecheck only; the `chat-brainstorm-review` scenario's new step 12c
+  (with a frame-by-frame record of the fold) was stopped by the session's low-memory reaper before its steps ran. After
+  a builder check that changed two or more of your decisions, the card's foot shows "Keep all N changes" before Keep
+  talking and Approve; a click settles them all in one agent turn, and when the agent has written it up the button
+  folds out sideways on the spring while Keep talking and Approve slide over (no jump). With one change it is not there.
+  A decision whose old text ended "(… chưa xác nhận.)" and to which the agent only added sentences shows one "+" line
+  with the new sentences, not a "−" of the old text and a "+" of the whole paragraph.
+
 - [ ] (arcterm) **A builder check's clock shows the usual and longest times** (`GetStageRunDurations` in
   `pkg/wstore/wstore_channel.go`, branch `fix/check-times`). In a brainstorm, press Check with a builder: under "A
   builder is reading the design." the clock shows `usual 2:29 · longest 16:39` (or close, from this machine's past

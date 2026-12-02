@@ -35,6 +35,8 @@ and a picture given to a line that is not big.
 ### Added
 
 - A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
+- When a builder check changed two or more decisions you had confirmed, its card in Chat has Keep all N changes beside
+  Approve, as the Brainstorm tab's review does, so you no longer keep them one at a time.
 
 ### Changed
 
@@ -105,6 +107,8 @@ and a picture given to a line that is not big.
   one took, and says when this one is taking longer than usual. It had shown only the time running.
 - An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
   answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
+- A brainstorm decision the agent only added to no longer reads as rewritten whole when its text ended in a sentence
+  in brackets, such as "(… not confirmed yet.)". What it had is kept, and only the new sentences show as added.
 
 - Chat no longer jumps up to an earlier turn when you come back to an agent you were following at the end while
   arcterm's window was in the background. When Chat does open at the turns you missed, their "N new turns" line now
