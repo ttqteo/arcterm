@@ -37,9 +37,14 @@ and a picture given to a line that is not big.
 - A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
 - When a builder check changed two or more decisions you had confirmed, its card in Chat has Keep all N changes beside
   Approve, as the Brainstorm tab's review does, so you no longer keep them one at a time.
+- Hovering a run's row in the Agent tree lights the agent that started it, or the folded `N asleep` row or folder that
+  holds that agent, so you can tell where a run came from.
 
 ### Changed
 
+- An asleep agent that handed its work to a run (one it started with `wsh runs start`, or its brainstorm's Approve)
+  now folds into its folder's `N asleep` row at once instead of after 5 minutes. When the run ends it comes back out
+  and stays out until you open it, so you see that the run it started is done.
 - A Reply's quote in Chat's message box is now a block as wide as the box, in place of a small chip: a bar on its left, the passage's first two lines, and how many lines it has when there are more. Your question goes on the line under it, and the whole passage still shows when you hover over the block.
 - A slash command or skill you send is now drawn in Chat as the same pill the message box shows, with its arguments after it in plain text, in place of a grey code block, and the pill heads the card of a command that printed something. Skills, plugin commands and your own commands are purple with a ✦, in the box too; Claude Code's built-in commands stay the accent colour.
 - The hologram no longer turns into the amber sphere when an agent asks you something. It stays the same form: it
