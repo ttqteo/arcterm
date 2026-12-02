@@ -34,6 +34,7 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Agents can list, read, message and wait on the same project's agents on your other machine over Tailscale (`wsh peer on` on each machine, then `wsh agents send <machine>:<tab>`).
 - A command an agent moved into `wsh detach` now shows under that agent in the Agent tree, so you can tell which agent started it. It reads `detached · running` with how long it has run and opens its log on a click. When the process exits the row stays as `detached · stopped` with the last line of its log, until you dismiss it. A plain terminal's detached commands show under that terminal.
 - When a builder check changed two or more decisions you had confirmed, its card in Chat has Keep all N changes beside
   Approve, as the Brainstorm tab's review does, so you no longer keep them one at a time.
