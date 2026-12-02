@@ -101,6 +101,7 @@ export function useUnreadTracking(model: AgentsViewModel): void {
         if (!sameCounts(prev, next)) {
             globalStore.set(unreadAgentsAtom, next);
         }
+        dropMarked((id) => next.has(id));
     }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded]);
 }
 
@@ -109,6 +110,19 @@ export function useUnreadTracking(model: AgentsViewModel): void {
  *  only because they sit in view. */
 export const unreadHoldAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
+/** The agents whose unread turns the person marked (markTurnsUnread) and has not read yet: their Chat finds them wherever
+ *  they are, even above the person's last message, which turns that ended while away never are (unreadturns.ts
+ *  sinceYourLast). Gone once the count is. */
+export const unreadMarkedAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
+
+function dropMarked(keep: (id: string) => boolean): void {
+    const marked = globalStore.get(unreadMarkedAtom);
+    const kept = [...marked].filter(keep);
+    if (kept.length !== marked.size) {
+        globalStore.set(unreadMarkedAtom, new Set(kept));
+    }
+}
+
 /** "Mark unread from here": the agent's count becomes `count` (that turn and every later one) and holds there until the
  *  person scrolls its Chat or it leaves the screen. */
 export function markTurnsUnread(agentId: string, count: number): void {
@@ -116,6 +130,7 @@ export function markTurnsUnread(agentId: string, count: number): void {
     next.set(agentId, Math.max(1, count));
     globalStore.set(unreadAgentsAtom, next);
     globalStore.set(unreadHoldAtom, new Set([...globalStore.get(unreadHoldAtom), agentId]));
+    globalStore.set(unreadMarkedAtom, new Set([...globalStore.get(unreadMarkedAtom), agentId]));
 }
 
 /** The person scrolled the agent's Chat after marking it unread: from here its Chat reads turns as they come into view. */
@@ -137,6 +152,7 @@ export function readTurns(agentId: string, count: number): void {
         next.set(agentId, count);
     } else {
         next.delete(agentId);
+        dropMarked((id) => id !== agentId);
     }
     globalStore.set(unreadAgentsAtom, next);
 }
