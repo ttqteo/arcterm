@@ -224,4 +224,38 @@ describe("the open windows", () => {
         c.S.foldBubble("b");
         expect(c.globalStore.get(c.S.bubbleOpenAtom)).toEqual(new Set());
     });
+
+    it("tuck on canvas work, come back on a click, and stay open throughout", async () => {
+        const c = await fresh();
+        c.S.toggleBubble("a");
+        c.S.tuckBubble();
+        expect(c.globalStore.get(c.S.bubbleTuckedAtom)).toBe("a");
+        expect(c.globalStore.get(c.S.bubbleOpenAtom)).toEqual(new Set(["a"]));
+        c.S.toggleBubble("a");
+        expect(c.globalStore.get(c.S.bubbleTuckedAtom)).toBeNull();
+        expect(c.globalStore.get(c.S.bubbleOpenAtom)).toEqual(new Set(["a"]));
+    });
+
+    it("never tuck in split mode, and Fold leaves nothing tucked", async () => {
+        const c = await fresh();
+        c.S.toggleBubble("a");
+        c.S.toggleBubbleSplit();
+        c.S.tuckBubble();
+        expect(c.globalStore.get(c.S.bubbleTuckedAtom)).toBeNull();
+        c.S.toggleBubbleSplit();
+        c.S.tuckBubble();
+        c.S.foldBubble("a");
+        expect(c.globalStore.get(c.S.bubbleTuckedAtom)).toBeNull();
+        expect(c.globalStore.get(c.S.bubbleOpenAtom)).toEqual(new Set());
+    });
+
+    it("come back when the focus moves onto the tucked agent", async () => {
+        const c = await fresh();
+        c.S.toggleBubble("a");
+        c.S.tuckBubble();
+        c.S.untuckBubble("b");
+        expect(c.globalStore.get(c.S.bubbleTuckedAtom)).toBe("a");
+        c.S.untuckBubble("a");
+        expect(c.globalStore.get(c.S.bubbleTuckedAtom)).toBeNull();
+    });
 });
