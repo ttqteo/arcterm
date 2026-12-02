@@ -1136,9 +1136,10 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     (multi ? "border-edge-mid" : "border-t border-border"),
                                                 stripped && !tiled && "p-[6px]",
                                                 // last, so it wins over the tiled cell's radius and border colours above
-                                                // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once)
+                                                // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once). 360×470:
+                                                // the board keeps most of the stage beside it (it was 400×620)
                                                 look === "window" &&
-                                                    "bubble-window-in absolute bottom-[16px] right-[72px] z-[30] flex h-[620px] w-[400px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised"
+                                                    "bubble-window-in absolute bottom-[16px] right-[72px] z-[30] flex h-[470px] w-[360px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised"
                                             )}
                                         >
                                             {stripped ? (

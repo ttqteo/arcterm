@@ -748,9 +748,9 @@ export function ChatFooter({ agent, entries }: { agent: AgentVM; entries?: Agent
     const account = useAccountBadge(agent.id);
     const accountPart = usePartMotion(foldX);
     return (
-        // no box of its own: its parts sit in the wrapping line under the box (chatcomposer.tsx), beside the asleep words
-        // and the board chip. The model, mode and context are one group that never shrinks: when it does not fit beside
-        // the board chip it takes a second line, at the right, rather than run past the Chat's edge.
+        // no box of its own: its parts sit in the wrapping line under the box (chatcomposer.tsx), beside the asleep words.
+        // The model, mode and context are one group that never shrinks: when it does not fit beside the words it takes a
+        // second line, at the right, rather than run past the Chat's edge (in a bubble's window the words are cut instead).
         <div data-chat-footer className="contents">
             {/* it takes the line's free width, its words at the right beside the model; with a basis of 0 it never
             pushes the group to a second line, and is cut to nothing first when the line is full. The cap is on the

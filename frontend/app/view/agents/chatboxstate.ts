@@ -91,12 +91,16 @@ export interface BoxLayoutInput {
     /** the editor measured past one line since the text was last empty. It is a latch, not the current measure: a line
      *  that wraps only at the row's narrower width would fit again once grown, and the box would flip back and forth */
     wrapped: boolean;
+    /** the box holds the board chip (a bubble of an open board, chatboardchip.tsx), which sits in the bottom row beside
+     *  Send: the text then has the top line to itself, where in a narrow bubble window it would have little room beside
+     *  both */
+    board?: boolean;
 }
 
-/** Several lines or an attachment grow the box; an empty text lets go of a wrap. A bash command is one row like any
- *  other text, its pill beside Send, as Claude Desktop draws its shell mode. */
+/** Several lines, an attachment or the board chip grow the box; an empty text lets go of a wrap. A bash command is one
+ *  row like any other text, its pill beside Send, as Claude Desktop draws its shell mode. */
 export function boxLayout(i: BoxLayoutInput): BoxLayout {
-    if (i.attachments > 0 || i.text.includes("\n") || (i.wrapped && i.text !== "")) {
+    if (i.board || i.attachments > 0 || i.text.includes("\n") || (i.wrapped && i.text !== "")) {
         return "grown";
     }
     return "row";

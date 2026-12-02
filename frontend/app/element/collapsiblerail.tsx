@@ -165,6 +165,7 @@ export function CollapsibleRail({
     stripTabs,
     edge,
     footer,
+    foot,
 }: {
     openAtom: PrimitiveAtom<boolean>;
     sections: RailSection[];
@@ -203,6 +204,10 @@ export function CollapsibleRail({
     // the sections column's last piece, pushed to its bottom right while the sections leave room and after them once
     // they scroll, so it never covers one (the agent rail's Christmas pine)
     footer?: ReactNode;
+    // the rail's own last row, in both states and outside their crossfade, at its right edge, so it stays in one place
+    // while the rail opens and closes (the agent rail's Jarvis while a board shows). It brings its own size and draws
+    // nothing while it has nothing to show
+    foot?: ReactNode;
 }) {
     const [open, setOpen] = useAtom(openAtom);
     const collapsedWidth = hideWhenCollapsed ? 0 : RAIL_COLLAPSED_PX;
@@ -379,6 +384,9 @@ export function CollapsibleRail({
                         </motion.div>
                     )}
                 </AnimatePresence>
+                {foot != null && !forceCollapsed ? (
+                    <div className="mt-auto flex flex-none justify-end">{foot}</div>
+                ) : null}
             </motion.aside>
         </MotionConfig>
     );

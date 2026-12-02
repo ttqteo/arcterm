@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The chip under the chat box, left of the model, while the agent is a bubble of an open board (chatboardref.ts): dashed,
+// The chip in the chat box's bottom row, beside `+`, while the agent is a bubble of an open board (chatboardref.ts): dashed,
 // it offers the board; a click attaches it to the next message (solid, with an ×), which then ends with
 // `board:<id>`. It lets go once that message is sent, so a message that says nothing of the board carries none. The
 // pick is per agent and per board: the agent moved to another board starts unpicked.
