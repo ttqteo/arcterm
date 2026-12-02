@@ -67,10 +67,9 @@ and a picture given to a line that is not big.
   agent shows it full size when its board is not on screen; with the board on screen it opens as the board's bubble.
   Remove from board in its right-click menu makes it a plain agent again.
 - A file path in Chat that opens a file shows a dotted underline before you hover it.
-- In a paired agent's Chat, the judge round's session sits on a light blue band, the judge's replies (with a blue ⚖)
-  and the agent's answers, from the reply it started from down to the end while the judge reads (the answer the agent is
-  writing included), or to its last turn once paused or ended. Your own messages keep their grey. The ⚖ beside Send is
-  blue while the judge reads.
+- In a paired agent's Chat, the exchange with the judge sits on a light blue band: the reply you asked the judge about,
+  and each of the judge's replies (with a blue ⚖) with the agent's answer to it. What you go on asking the agent under it,
+  and its replies to you, keep their plain look. The ⚖ beside Send is blue while the judge reads.
 - A judge you wake again for a later round continues the earlier round's bar and blue background in Chat, through the
   turns between them; a new judge agent starts a block of its own.
 - While the pinned message at the top of Chat is in a judge session, a row above it shows ⚖ and the first line of the
@@ -106,10 +105,15 @@ and a picture given to a line that is not big.
 
 - While a builder check runs, its clock in a brainstorm now shows how long checks here usually take and the longest
   one took, and says when this one is taking longer than usual. It had shown only the time running.
+- In Chat, a code block's Wrap and Copy row now sits right under the pinned message, with no thin line of the code
+  scrolling past showing between them.
 - An agent whose reply Claude's safeguards stopped, and that goes on by itself (it retries once, then Opus 4.8
   answers), no longer shows "Waiting on you in the terminal" in Chat with its last message in it while it works.
 - A brainstorm decision the agent only added to no longer reads as rewritten whole when its text ended in a sentence
   in brackets, such as "(… not confirmed yet.)". What it had is kept, and only the new sentences show as added.
+
+- Coming back to an agent that replied while you were in another view, Chat opens at the message you sent with the new
+  reply under it, and never higher up than your own last message.
 
 - Chat no longer jumps up to an earlier turn when you come back to an agent you were following at the end while
   arcterm's window was in the background. When Chat does open at the turns you missed, their "N new turns" line now

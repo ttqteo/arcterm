@@ -12,8 +12,16 @@ import { useEffect, useMemo, type RefObject } from "react";
 import { isNearBottom } from "./agentsviewmodel";
 import type { ChatItem } from "./chatmodel";
 import { scrollParent } from "./pinnedpromptbar";
-import { readTurns, releaseUnreadHold, unreadHoldAtom } from "./unreadagentsstore";
-import { chatTurns, countAfterRead, isScrollKey, turnsRead, unreadTurns } from "./unreadturns";
+import { readTurns, releaseUnreadHold, unreadHoldAtom, unreadMarkedAtom } from "./unreadagentsstore";
+import {
+    chatTurns,
+    countAfterRead,
+    isScrollKey,
+    sinceYourLast,
+    turnsRead,
+    unreadTurns,
+    type ChatTurn,
+} from "./unreadturns";
 
 /** What a conversation knows of its agent's unread turns (ChatConversation's `unread`). */
 export interface ChatUnread {
@@ -26,14 +34,24 @@ export interface ChatUnread {
     vi: boolean; // the conversation is in Vietnamese: the rule's label is too
 }
 
+/** The turns of the conversation that can be unread: from the one your last message started (sinceYourLast), so Chat
+ *  never opens above what you sent, unless you marked turns unread yourself (markTurnsUnread), which may sit anywhere. */
+export function useUnreadChatTurns(items: readonly ChatItem[], agentId: string | undefined): readonly ChatTurn[] {
+    const marked = useAtomValue(unreadMarkedAtom).has(agentId ?? "");
+    return useMemo(() => {
+        const turns = chatTurns(items);
+        return marked ? turns : sinceYourLast(items, turns);
+    }, [items, marked]);
+}
+
 export function useUnreadReading(
     rootRef: RefObject<HTMLDivElement | null>,
     items: readonly ChatItem[],
     unread: ChatUnread | undefined,
     armed: boolean
 ): void {
-    const turns = useMemo(() => chatTurns(items), [items]);
     const agentId = unread?.agentId;
+    const turns = useUnreadChatTurns(items, agentId);
     const count = unread?.count ?? 0;
     // marked unread from a turn: nothing is read until the person scrolls this Chat or the agent has left the screen
     // (unreadagentsstore.ts). Only a wheel, a touch, a drag on the scrollbar or a scrolling key ends it: Chat's own

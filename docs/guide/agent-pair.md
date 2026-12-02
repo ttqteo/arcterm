@@ -66,15 +66,16 @@ cuối Chat khi vòng còn sống:
 - Vòng đã kết thúc (cả khi bạn bấm Unpair): dòng thành một nút, "⚖ Judge round 13:40–13:52 · 3 agreed, 0 open" ("⚖ Vòng
   judge 13:40–13:52 · 3 chốt, 0 còn mở"), thanh chuyển **xám** và dừng ở tin cuối của working agent trong pair. Bấm dòng
   đó thì mở trang của pair trong Library.
-- Thẻ trả lời của judge luôn có nền xanh dương nhạt và ⚖ xanh dương. Cả **session** của vòng nằm trên một dải xanh
-  dương nhạt liền mạch: phần judge hỏi và agent trả lời, từ câu vòng bắt đầu xuống tới cuối Chat khi pair còn chuyển tin
-  (cả câu agent đang viết), hoặc tới lượt cuối pair đã nhận khi judge đã dừng hay vòng đã kết thúc. Tin của bạn trong đó
-  giữ nền xám như thường. Lượt pair không nhận (như sau khi bạn dừng judge) và mọi Chat không có judge giữ màu thường.
+- Thẻ trả lời của judge luôn có nền xanh dương nhạt và ⚖ xanh dương. Phần **judge hỏi, agent trả lời** cũng nằm trên nền
+  xanh: câu bạn bấm judge, rồi mỗi thẻ của judge cùng các lượt agent trả lời nó, tới tin kế tiếp của bạn. Những gì bạn tự
+  hỏi agent bên dưới (cả khi judge đang chấm và pair cũng chuyển chúng sang judge) và câu agent trả lời bạn giữ màu
+  thường: bạn hỏi judge về câu ở trên, không phải về cuộc nói chuyện tiếp theo.
 - **Wake** một judge cũ (cùng agent judge) cho một vòng sau thì vòng đó **nối** vào khối của vòng trước: thanh và nền xanh
   chạy liền từ câu đầu của vòng trước, qua các lượt ở giữa, xuống vòng mới, cả khối theo màu của vòng mới nhất. Mỗi vòng
   vẫn có dòng ⚖ của nó. Mở một judge **mới** (agent khác) thì là một khối riêng.
-- Thanh tin ghim ở đầu Chat (tin đang đọc, `↑`, số `26/29`): khi tin đó nằm trong một khối judge, cạnh `↑` có nút
-  **⤒** xanh đưa về câu đầu của khối (câu có dòng ⚖ đầu tiên). Danh sách **Judge & you** (bấm số đếm) xếp mỗi trả lời
+- Thanh tin ghim ở đầu Chat (tin đang đọc, `↑`, số `26/29`): khi tin đó nằm trong một session judge, thanh có thêm một
+  hàng ở trên: **⚖** và dòng đầu của câu mà session bắt đầu từ đó (câu đang được judge). Bấm hàng đó thì Chat cuộn về câu
+  ấy, đặt ngay dưới thanh. Danh sách **Judge & you** (bấm số đếm) xếp mỗi trả lời
   của judge thụt vào dưới tin của bạn ngay trước nó; tin của bạn có mũi tên gập/mở các trả lời đó (hoặc `→` / `←` trên
   dòng của nó), một nhóm đang gập ghi số trả lời. Danh sách mở ra với chỉ nhóm chứa tin đang đọc là mở.
 - Một câu đã bắt đầu hai vòng thì có cả hai dòng, vòng cũ ở trên. Chỗ hai thanh chồng lên nhau chỉ vẽ thanh của vòng mới.

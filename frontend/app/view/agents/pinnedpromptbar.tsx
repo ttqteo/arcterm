@@ -102,7 +102,7 @@ function reportBandBottom(scroller: HTMLElement, band: object, bottom: number | 
     } else {
         bands.set(band, bottom);
     }
-    const next = bands.size === 0 ? "" : `${Math.max(0, Math.round(Math.max(...bands.values())))}px`;
+    const next = bands.size === 0 ? "" : `${Math.max(0, Math.floor(Math.max(...bands.values())))}px`;
     if (scroller.style.getPropertyValue(PINNED_PROMPT_HEIGHT_VAR) !== next) {
         if (next === "") {
             scroller.style.removeProperty(PINNED_PROMPT_HEIGHT_VAR);
@@ -337,14 +337,24 @@ function scrollToPrompt(root: HTMLElement | null, index: number, smooth: boolean
 /** The reply a judge session started from: its row's data-chat-item key, and its first line. */
 export type RoundRoot = { key: string; text: string };
 
-// root's row [data-chat-item=key] (a reply a judge round started from), scrolled to the top the same way
-function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean) {
+// root's row [data-chat-item=key] (a reply a judge round started from), scrolled up to `margin` px (as the screen draws
+// them) below the scroller's top, so the band pinned over it then does not cover its first line. Placed by hand, in the
+// screen's px turned into the scroller's: the page may run zoomed (cockpit.zoom), where a rect is drawn px and scrollTop
+// is layout px
+function scrollToItem(root: HTMLElement | null, key: string, smooth: boolean, margin: number) {
     const target = root?.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(key)}"]`);
-    if (root == null || target == null) {
+    const scroller = scrollParent(root);
+    if (root == null || target == null || scroller == null) {
         return;
     }
     root.dispatchEvent(new Event(PROMPT_JUMP_EVENT, { bubbles: true }));
-    target.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+    const box = target.getBoundingClientRect();
+    const zoom = target.offsetHeight > 0 && box.height > 0 ? box.height / target.offsetHeight : 1;
+    const drawn = box.top - scroller.getBoundingClientRect().top - Math.max(0, margin);
+    scroller.scrollTo({
+        top: Math.max(0, Math.round(scroller.scrollTop + drawn / zoom)),
+        behavior: smooth ? "smooth" : "auto",
+    });
 }
 
 // the band of one pinned prompt: it follows the prompt after it (pinnedPromptPush) for as long as it is drawn, its
@@ -481,8 +491,11 @@ function PinnedBand({
             // the band's resting bottom, not the shoved one: the property is inherited by the whole transcript, and
             // writing it at each frame of a shove restyled all of it every frame (half a Chat scroll's style time). A
             // shove lasts the band's height of scroll, while the next prompt comes up, and what sticks under the band
-            // then holds the band's height down for those few px
-            reportBandBottom(scroller, band, band.offsetHeight - pad);
+            // then holds the band's height down for those few px.
+            // 1px short of it: offsetHeight rounds the band's fractional height, up to a px over under page zoom, and a
+            // head stuck that far below the band showed a device-px sliver of the lines scrolling past (2026-12-02,
+            // WebKit at zoom 1.1). The head sits under the band (z-[5] < z-10), so tucking it 1px up shows nothing
+            reportBandBottom(scroller, band, band.offsetHeight - pad - 1);
         };
         const schedule = () => {
             if (frame === 0) {
@@ -504,10 +517,19 @@ function PinnedBand({
         };
     }, [rootRef, index, push, pad, present]);
     const jump = () => scrollToPrompt(rootRef.current, index, !reduce);
+    // the root reply lands under the band that pins over it there: a one-row band (the ask before the root is outside the
+    // session), as tall as this band's reach below the scroller's top less its root row, and a gap. The reach is the
+    // band's at rest: the prompt after it may be shoving it up (push), which the next band will not be
+    const rootRowRef = useRef<HTMLButtonElement>(null);
     const jumpToRoot = () => {
-        if (root != null) {
-            scrollToItem(rootRef.current, root.key, !reduce);
+        const scroller = scrollParent(rootRef.current);
+        const band = bandRef.current;
+        if (root == null || scroller == null || band == null) {
+            return;
         }
+        const reach = band.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - push.get();
+        const rootRow = rootRowRef.current?.getBoundingClientRect().height ?? 0;
+        scrollToItem(rootRef.current, root.key, !reduce, reach - rootRow + 8);
     };
     const pick = (i: number) => {
         setOpen(false);
@@ -586,6 +608,7 @@ function PinnedBand({
                         {/* the judge session's root over the entry: what the judge judges, a press away */}
                         {root != null ? (
                             <button
+                                ref={rootRowRef}
                                 type="button"
                                 data-prompt-round-root={root.key}
                                 onClick={jumpToRoot}
