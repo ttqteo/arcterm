@@ -747,9 +747,15 @@ func main() {
 	// after start, then daily
 	runprune.StartLoop(context.Background())
 	boot.mark("runprune")
-	// the machine slept: the pet says so when agents were working through it
+	// the machine slept: the pet says so when agents were working through it, and the runs open through it keep the
+	// sleep, so how long a builder check usually takes leaves it out
 	sleepwatch.StartLoop(context.Background(), func(d baseds.SleptData) {
 		wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_Slept, Data: d})
+		if n, err := wstore.AddSleepToRuns(context.Background(), d.From, d.To); err != nil {
+			log.Printf("sleepwatch: adding the sleep to runs: %v\n", err)
+		} else if n > 0 {
+			log.Printf("sleepwatch: the machine slept %s through %d open runs\n", time.Duration(d.To-d.From)*time.Millisecond, n)
+		}
 	})
 	boot.mark("sleepwatch")
 	orchestrate.SealRunEvidenceHook = wshserver.SealDoneRunEvidenceAsync // a run the engine closed itself gets the same evidence snapshot `wsh jarvis complete` produces; before StartWatchdog, whose first tick is immediate and can be the tick that closes one

@@ -5741,6 +5741,7 @@ declare global {
         createdts: number;
         completedts?: number;
         cancelledts?: number;
+        sleptms?: number;
         evidence?: RunEvidence;
         land?: RunLand;
         verificationackts?: number;
