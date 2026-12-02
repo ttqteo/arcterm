@@ -128,6 +128,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent whose pair has ended no longer keeps ending its replies with a pair list after its conversation is compacted,
+  nor writes one as a raw `<arc-pair …>` tag in Chat: arcterm tells it the pair is over.
 - Copy under a reply in Chat (and Copy text, Copy conversation) no longer takes a pair's list or a judge's marks, the
   cards drawn under the text: only what the agent wrote.
 - A brainstorm whose run you queued no longer shows as asking you ("review builder check" and the ? mark in the
