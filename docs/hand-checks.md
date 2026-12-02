@@ -22,6 +22,15 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-02
+
+- [ ] (arcterm) **A claude worker goes on with Opus 4.8 when Opus 5.5's safeguards flag it, without a dialog**
+  (`claudeWorkerSettings` in `pkg/jarvis/runexec.go`, branch `fix/refusal-switch-workers`). Unit tests only: a flag
+  can't be staged on purpose. With `"switchModelsOnFlag": false` still in `~/.claude/settings.json`, the next time a
+  builder check, judge or engine worker on Opus 5.5 gets flagged (security-adjacent thesis work trips it), its terminal
+  shows no "Model switch" question: the transcript gets a `model_refusal_fallback` line and the next request is on
+  `claude-opus-4-8` within seconds, not minutes. An agent you started yourself from New agent still asks.
+
 ## 2026-12-01
 
 - [ ] (arcterm) **Judge rounds in a worker's Chat: blue tint, woken-judge blocks, ⤒ jump, nested Judge & you list**
