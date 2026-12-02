@@ -151,6 +151,38 @@ function clearRemovedMarks(removed: ReadonlySet<string>): void {
     }
 }
 
+/** Pure: the brainstorms whose `queued` is not what the queue says, each with what it should be. A brainstorm is queued
+ *  while an entry was queued with its path (isQueuedFor), whoever queued it and whether or not a start mark is kept. */
+export function queuedChanges(
+    entries: readonly RunQueueEntry[],
+    states: Readonly<Record<string, { path: string; queued?: boolean }>>
+): Record<string, boolean> {
+    const out: Record<string, boolean> = {};
+    for (const [tab, s] of Object.entries(states)) {
+        const queued = entries.some((e) => isQueuedFor(e, s.path));
+        if (queued !== (s.queued === true)) {
+            out[tab] = queued;
+        }
+    }
+    return out;
+}
+
+// marks each brainstorm the queue holds a run for, so it reads as waiting on the queue, not on the person
+// (waitsOnUser): the sidebar's asking mark, its tree line and the attention list all read the shown file
+export function syncQueuedBrainstorms(): void {
+    const all = globalStore.get(brainstormsAtom);
+    const changes = queuedChanges(globalStore.get(runQueueAtom), all);
+    if (Object.keys(changes).length === 0) {
+        return;
+    }
+    // one write, so the brainstorms subscription below sees a settled record and finds nothing left to change
+    const next = { ...all };
+    for (const [tab, queued] of Object.entries(changes)) {
+        next[tab] = { ...all[tab]!, queued };
+    }
+    globalStore.set(brainstormsAtom, next);
+}
+
 /** One `runqueue:changed` event: the started pairs go in first, so a reader of the new list already sees the run an
  *  entry became; then the list; and what the event means for the brainstorms that queued a run (a start is recorded for
  *  Chat, a removal clears the mark). */
@@ -168,6 +200,7 @@ export function applyQueueChanged(data: RunQueueChangedData | undefined, now: nu
         recordStartedBrainstorm(b, now);
     }
     clearRemovedMarks(removedEntryIds(before, entries, globalStore.get(runQueueStartedAtom)));
+    syncQueuedBrainstorms();
 }
 
 /** Feeds runQueueAtom: a read, then every `runqueue:changed` event. The event is subscribed first, and a read still out
@@ -185,7 +218,10 @@ export function useRunQueueFeed(): void {
         });
         const reader = startBootRead({
             read: () => RpcApi.RunQueueListCommand(TabRpcClient),
-            land: (data) => globalStore.set(runQueueAtom, data.entries ?? []),
+            land: (data) => {
+                globalStore.set(runQueueAtom, data.entries ?? []);
+                syncQueuedBrainstorms();
+            },
             fail: (e, attempt) => {
                 if (attempt === 0) {
                     console.warn("[runqueue] queue not read, trying again:", errorText(e));
@@ -193,9 +229,13 @@ export function useRunQueueFeed(): void {
             },
             onReconnect: onWSReconnect,
         });
+        // a brainstorm attached after the queue was read (an agent opened, a resume) learns its queued run here; the
+        // sync writes only what differs, so its own write does not loop
+        const unsubBrainstorms = globalStore.sub(brainstormsAtom, syncQueuedBrainstorms);
         return () => {
             reader.stop();
             unsub();
+            unsubBrainstorms();
         };
     }, []);
 }

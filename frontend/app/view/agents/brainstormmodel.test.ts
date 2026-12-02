@@ -2007,6 +2007,21 @@ describe("withStartingRun", () => {
         expect(withStartingRun(file({}), { runId: "r1" }).starting).toBeUndefined();
         expect(withStartingRun(file({ run: "r0" }), { runId: null }).starting).toBeUndefined();
     });
+
+    it("marks a design the run queue holds a run for as queued, with or without a start mark, until a run is named", () => {
+        expect(withStartingRun(file({}), null, true).queued).toBe(true);
+        expect(withStartingRun(file({}), { runId: null, entryId: "q-1" }, true).queued).toBe(true);
+        expect(withStartingRun(file({}), { runId: null, entryId: "q-1" }).queued).toBeUndefined();
+        expect(withStartingRun(file({ run: "r0" }), null, true).queued).toBeUndefined();
+    });
+
+    it("a queued design waits on the queue, not on the user, and its tree line says so", () => {
+        const reviewed = file({ check: { yours: [{ q: "a?", a: "x" }], calls: [], answered: [] } });
+        expect(waitsOnUser(reviewed)).toBe(true);
+        const queuedFile = withStartingRun(reviewed, null, true);
+        expect(waitsOnUser(queuedFile)).toBe(false);
+        expect(treeLine(queuedFile, false).text).toBe("run queued");
+    });
 });
 
 describe("checkAsk", () => {
