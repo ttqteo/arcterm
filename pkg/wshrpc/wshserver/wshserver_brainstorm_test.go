@@ -1063,10 +1063,14 @@ func TestBrainstormCheckTimesCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	const longest = 4_000_000_000_000 // far past any other test's run in the shared store
+	// a stage session is never sealed, so it has no completedts: it ends when its last phase does
+	doneAt := func(ts int64) []waveobj.RunPhase {
+		return []waveobj.RunPhase{{State: "done", StartedTs: 1000, DoneTs: ts}}
+	}
 	for _, r := range []waveobj.Run{
-		{StageRole: jarvis.UsageRole_BuilderCheck, Status: "done", CreatedTs: 1000, CompletedTs: 1000 + longest, Report: "questions"},
-		{StageRole: jarvis.UsageRole_BuilderCheck, Status: "done", CreatedTs: 1000, CompletedTs: 9000, Report: "  "},
-		{StageRole: jarvis.UsageRole_BrainstormJudge, Status: "done", CreatedTs: 1000, CompletedTs: 1000 + 2*longest, Report: "{}"},
+		{StageRole: jarvis.UsageRole_BuilderCheck, Status: "done", CreatedTs: 1000, Phases: doneAt(1000 + longest), Report: "questions"},
+		{StageRole: jarvis.UsageRole_BuilderCheck, Status: "done", CreatedTs: 1000, Phases: doneAt(9000), Report: "  "},
+		{StageRole: jarvis.UsageRole_BrainstormJudge, Status: "done", CreatedTs: 1000, Phases: doneAt(1000 + 2*longest), Report: "{}"},
 	} {
 		r.ID = uuid.NewString()
 		if err := wstore.AppendRun(ctx, ch.OID, r); err != nil {
