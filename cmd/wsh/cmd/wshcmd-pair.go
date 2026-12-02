@@ -24,11 +24,11 @@ var pairContextInject bool
 
 // pairContextCmd gives a paired agent its pair's list back after a compaction (docs/guide/agent-pair.md): the working
 // agent writes only changes in its arc-pair blocks, so once the earlier replies are compacted away the list exists only
-// in arcterm. It runs from a SessionStart hook in every Claude session, so it is silent and succeeds everywhere else:
-// outside Wave, and outside a pair.
+// in arcterm; an agent whose newest pair has ended is told so instead. It runs from a SessionStart hook in every Claude
+// session, so it is silent and succeeds everywhere else: outside Wave, and in a tab that was never paired.
 var pairContextCmd = &cobra.Command{
 	Use:           "context",
-	Short:         "print this agent's pair list and how to write or mark it (nothing outside a pair)",
+	Short:         "print this agent's pair list and how to write or mark it, or that its pair ended (nothing if never paired)",
 	Args:          cobra.NoArgs,
 	SilenceErrors: true,
 	SilenceUsage:  true,

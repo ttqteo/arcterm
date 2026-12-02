@@ -42,6 +42,12 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A board's menu in the Agent tree has one Close in place of Close board and Remove from list. Close shuts the board
+  and takes its row out of the tree until the agent draws on it again or you open it. The × on a board's header does
+  the same, and the board stays in Library → Boards.
+- Library → Boards shows a board's overview when you click it, whether its agent still runs or not: a large preview,
+  who drew it, its counts, History and Open conversation. Open on Agent takes it to its canvas. Open beside Chat… is
+  gone: pick the chat in the board's header on Agent instead.
 - Code blocks in Chat are colored by their language: Python, Go, Rust, JSON, SQL, YAML and the rest get their own
   keywords, comments, multi-line strings and function names, with function calls in blue, types in cyan and keywords
   in a stronger purple.
@@ -122,6 +128,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent whose pair has ended no longer keeps ending its replies with a pair list after its conversation is compacted,
+  nor writes one as a raw `<arc-pair …>` tag in Chat: arcterm tells it the pair is over.
 - Copy under a reply in Chat (and Copy text, Copy conversation) no longer takes a pair's list or a judge's marks, the
   cards drawn under the text: only what the agent wrote.
 - A brainstorm whose run you queued no longer shows as asking you ("review builder check" and the ? mark in the
