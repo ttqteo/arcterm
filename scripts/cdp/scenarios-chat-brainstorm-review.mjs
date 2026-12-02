@@ -239,7 +239,7 @@ const fold = (root, name) => {
 `;
 
 export default function (kit) {
-    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun } = kit;
+    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun, bsHoldAgent } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY];
 
@@ -348,6 +348,19 @@ export default function (kit) {
                 ctx.tab = await makeTab(h, ctx, { label: NAME, blockMeta: { view: "term", controller: "shell", "cmd:cwd": "~" } });
                 at = "setting the roster";
                 await AC.setRoster(h, rosterRows(ctx));
+                // a shell at its prompt with nothing under it reads as an agent that exited, and AgentPrompt refuses every
+                // line sent to it (unreachablePrompt, "back at its shell prompt, its agent gone"): a nested shell stands in
+                // for the agent, so the lines the cards send are typed and recorded. It is typed with the agent's terminal
+                // on screen, where its scrollback reads (as brainstorm-mode does), and the agent goes back to Chat after
+                at = "holding the terminal";
+                await AC.focusAgent(h, ctx.tab.tabId);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "terminal")`);
+                if (!(await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${ctx.tab.tabId}"]')`, WAIT_MS))) {
+                    throw new Error("the agent's terminal never showed");
+                }
+                const held = await bsHoldAgent(h, { blockId: ctx.tab.blockId });
+                if (!held.ok) throw new Error(`the terminal's stand-in agent did not start: ${held.why} (last row "${held.lastRow}")`);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "chat")`);
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -571,7 +584,9 @@ export default function (kit) {
                 })()`);
             const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
             // a changed decision as its row must draw it: the old sentence removed, the new body's sentences added, the cause
-            const drewChange = (c, id) => c.view === "changed" && sameList(c.removed, [TEXT[id].was]) && sameList(c.added, [TEXT[id].gist, TEXT[id].more]) && c.why === `Why: ${TEXT[id].why}` && !c.wasText;
+            // the added side read as one text: sentences that came in one after another are one line (changedSentences), and
+            // an edited line puts its new sentence among the added, so the lines are joined before they are compared
+            const drewChange = (c, id) => c.view === "changed" && sameList(c.removed, [TEXT[id].was]) && c.added.join(" ") === `${TEXT[id].gist} ${TEXT[id].more}` && c.why === `Why: ${TEXT[id].why}` && !c.wasText;
             // the layer's text typed into a field the way a person does: focus, select what is there, type over it
             const typeInto = async (selector, text) => {
                 const ok = await h.ev(`(() => {
@@ -702,10 +717,11 @@ export default function (kit) {
                 await polishNap(300);
                 await shot("2a-confirm-diff");
                 rec(
-                    `${name}: the changed limits and timeout rows draw the old sentence and the new body's sentences ([data-diff-line="removed|added"], and timeout's "Thirty → Ten seconds per attempt." as one [data-diff-line="edited"] line, limits' "Three attempts." → "Five attempts, then give up." as separate lines), [data-chat-bscard-why] with the cause and no Was: text; limits, which came from answer 2, also draws [data-brainstorm-said]; timeout and a guess row draw none, and the guess draws no diff or why`,
+                    `${name}: the changed limits and timeout rows draw the old sentence and the new body's sentences ([data-diff-line="removed|added"], and timeout's "Thirty → Ten seconds per attempt." as one [data-diff-line="edited"] line, limits' "Three attempts." removed and "Five attempts, then give up. A flaky link needs more tries." added as one line), [data-chat-bscard-why] with the cause and no Was: text; limits, which came from answer 2, also draws [data-brainstorm-said]; timeout and a guess row draw none, and the guess draws no diff or why`,
                     up &&
                         drewChange(limits, "limits") &&
                         limits.edited === 0 &&
+                        limits.added.length === 1 &&
                         limits.saidCount === 1 &&
                         limits.said === `answer 2: “${ANSWER_LIMITS}”` &&
                         drewChange(timeout, "timeout") &&
