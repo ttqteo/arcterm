@@ -143,6 +143,7 @@ import { waitsOnYou } from "./raildecided";
 import { RailDecidedPane } from "./raildecidedpane";
 import { RAIL_ICON } from "./railicons";
 import { RailInitiativePane } from "./railinitiativepane";
+import { RailJarvisSlot } from "./railjarvisslot";
 import { RAIL_ROW, RAIL_ROW_ACTION } from "./railrow";
 import { clearRailSectionRequest, railSectionRequestAtom } from "./railsection";
 import { ServersSection, ServerStopButton } from "./railservers";
@@ -1814,6 +1815,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                       ]
                     : []),
             ]}
+            foot={<RailJarvisSlot onScreen={surface === "agent"} />}
             strip={{
                 content: (
                     <>

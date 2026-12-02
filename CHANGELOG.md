@@ -51,6 +51,10 @@ and a picture given to a line that is not big.
 - The hologram no longer turns into the amber sphere when an agent asks you something. It stays the same form: it
   dims and turns away, and a filled marker in the asking colour stands on its upper left rim until the question is
   answered. Off the Jarvis surface a waiting question no longer keeps it drawing.
+- An agent's chat window on a board is smaller (360×470, was 400×620), so it covers less of the board. Skim and Focus
+  read are in the window's top bar, the board's chip sits inside the message box, and the line under the box keeps to
+  one row. While a board shows, Jarvis waits at the bottom of the right rail, open or collapsed, instead of on the app
+  bar; with no rail on screen it is still on the app bar.
 - Opening a new judge for an agent no longer jumps to the judge's terminal and back. You stay where you were, the agent's
   row says "judge starting…" until the judge is ready, and the judge never shows up as a row of its own.
 - Double-clicking an agent in the Agent tree now also takes its Chat to the end of the conversation, as well as putting
