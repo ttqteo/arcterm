@@ -8,10 +8,13 @@
 // calls and what the spec already answered fold under every stage once the file holds a check. What the card is,
 // stage by stage, is chatbrainstorm.ts's `brainstormCard`; this draws it.
 
+import { springFoldWidth } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import * as WOS from "@/app/store/wos";
 import { cn } from "@/util/util";
 import { atom, useAtomValue, type Atom } from "jotai";
 import { ListChecks } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { useCheckTimes } from "./brainstormchecktimes";
@@ -224,7 +227,8 @@ function BuilderQuestion({ agent, q, disabled }: { agent: AgentVM; q: BuilderQue
 }
 
 // Approve opens the run launcher with the spec attached (the agent hears it is approved first), and stays off with its
-// reason beside it until nothing is left for the user: the tab refuses by the same rule, and a reason beats a dead button
+// reason beside it until nothing is left for the user: the tab refuses by the same rule, and a reason beats a dead button.
+// From two changed decisions, Keep all settles them in one line, as the tab's review does
 function ReviewActions({
     agent,
     card,
@@ -237,6 +241,7 @@ function ReviewActions({
     state: BrainstormState;
 }) {
     const act = useAction();
+    const keepAllFold = usePartMotion(springFoldWidth);
     const waiting = card.state === "waiting";
     const off = !waiting || act.busy;
     const blocker = card.approveBlocker;
@@ -256,6 +261,30 @@ function ReviewActions({
                         {blocker}
                     </span>
                 ) : null}
+                {/* in the foot, beside Approve: Chat keeps the conversation scrolled to its end, so with many changed
+                    rows the foot is what stays on screen. It folds in and out of the row on the spring (springFoldWidth),
+                    the row's gap with it (-ml/pl), so Keep talking and Approve slide over instead of jumping when the
+                    agent settles the changes */}
+                <AnimatePresence initial={false}>
+                    {card.keepAll > 1 ? (
+                        <motion.span
+                            key="keep-all"
+                            data-chat-bscard-keep-all-fold
+                            className="-ml-[12px] flex flex-none justify-end pl-[12px]"
+                            {...keepAllFold}
+                        >
+                            <button
+                                type="button"
+                                data-chat-bscard-keep-all
+                                disabled={off}
+                                onClick={() => void act.run(() => sendBrainstorm(agent, { kind: "keep-all" }))}
+                                className={cn(SMALL_BTN, FOCUS_RING, "whitespace-nowrap font-semibold text-primary")}
+                            >
+                                Keep all {card.keepAll} changes
+                            </button>
+                        </motion.span>
+                    ) : null}
+                </AnimatePresence>
                 <button
                     type="button"
                     data-chat-bscard-keep-talking
