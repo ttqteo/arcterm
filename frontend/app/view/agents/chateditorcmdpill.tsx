@@ -5,9 +5,9 @@
 // it and the session knows the name (the `/` menu's list), so a command picked with Tab or typed out reads as the command
 // it is, not loose text. A Lexical node beside the file pill's and the reference badge's: its text is `/name`, so the box's
 // plain text, which is what the agent receives, never changes with how it is drawn. Inline and keyboard-selectable like
-// them: a click selects it, Backspace beside it selects it, the next one deletes it whole. Nothing animates.
+// them: a click selects it, Backspace beside it selects it, the next one deletes it whole. Nothing animates. It is drawn
+// by CommandBadge (commandbadge.tsx), the pill a sent command wears too: purple with a ✦ for a skill, accent for a built-in.
 
-import { cn } from "@/util/util";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useLexicalNodeSelection } from "@lexical/react/useLexicalNodeSelection";
 import {
@@ -20,15 +20,19 @@ import {
     type SerializedLexicalNode,
     type Spread,
 } from "lexical";
-import { SquareSlash } from "lucide-react";
-import type { JSX } from "react";
+import { useContext, type JSX } from "react";
 import { commandText } from "./chateditormodel";
+import { CommandBadge, CommandKindContext } from "./commandbadge";
+import { commandIsSkill } from "./slashcommands";
 
 export type SerializedCommandNode = Spread<{ name: string }, SerializedLexicalNode>;
 
 function CommandPill({ nodeKey, name }: { nodeKey: NodeKey; name: string }) {
     const [editor] = useLexicalComposerContext();
     const [selected] = useLexicalNodeSelection(nodeKey);
+    // a skill is purple, a built-in accent, as in the sent bubble; the live `/` list calling the name a built-in wins
+    const kindOf = useContext(CommandKindContext);
+    const skill = kindOf?.(name) ?? commandIsSkill(name);
     // a click selects the badge alone, so Backspace or Delete takes it away whole
     const select = () => {
         editor.update(() => {
@@ -39,19 +43,16 @@ function CommandPill({ nodeKey, name }: { nodeKey: NodeKey; name: string }) {
         editor.getRootElement()?.focus({ preventScroll: true });
     };
     return (
-        <span
+        <CommandBadge
+            name={name}
+            skill={skill}
+            selected={selected}
             onClick={select}
             data-chat-command={name}
             data-command-selected={selected ? "true" : "false"}
             title={commandText(name)}
-            className={cn(
-                "relative -top-[1.5px] mx-px inline-flex h-5 max-w-[260px] items-center gap-1 rounded-[6px] border px-1.5 align-middle text-[12.5px] font-medium leading-none text-accent",
-                selected ? "border-accent bg-accent/12" : "border-accent/30 bg-accent/8"
-            )}
-        >
-            <SquareSlash size={12} strokeWidth={2} aria-hidden className="shrink-0" />
-            <span className="min-w-0 truncate">{name}</span>
-        </span>
+            className="relative -top-[1.5px] mx-px align-middle"
+        />
     );
 }
 

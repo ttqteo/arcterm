@@ -52,7 +52,7 @@ import {
 } from "./chatverdict";
 import { groupCompact, workOf, type CompactItem, type WorkItem } from "./compacttimeline";
 import { pairEnvelopeText, parsePairRelay, type PairRelay } from "./pairrelay";
-import { opensPanel } from "./slashcommands";
+import { commandIsSkill, opensPanel } from "./slashcommands";
 import type { TurnStats } from "./transcriptprojection";
 
 /** One piece of what the agent did between two of your messages. */
@@ -86,6 +86,10 @@ export type AgentPart =
     | { kind: "agentsend"; key: string; send: AgentSend }
     | { kind: "agentanswer"; key: string; answer: AgentAnswer };
 
+/** A slash command or skill you sent, as its pill draws it: `name` has no leading `/`, `args` is what followed it ("" for
+ *  none), `isSkill` is what `commandIsSkill` made of it (purple pill) rather than a built-in (accent pill). */
+export type SlashCommandParts = { name: string; args: string; isSkill: boolean };
+
 /** Who sent a prompt arcterm typed into the session. */
 export type SentFrom = "run" | "cockpit";
 
@@ -109,6 +113,9 @@ export type ChatItem =
     // a slash command or skill you typed, as "/name args" (check with `"command" in item`), or a bash-mode command, which
     // reads "! cmd"; `shell` is what it printed once that lands. `terminal`: a panel only Claude Code's own screen drew
     // (/config, /usage…), which left nothing here to show. `btw`: a /btw's side answer
+    // `slash`: the same slash command or skill split for the pill that draws it (commandbadge.tsx): its name without the
+    // `/`, its args, and whether it is a skill (commandIsSkill); `command` stays its copy text. A `!` command and a /btw
+    // have none: their cards draw no pill
     // `asleep`: a `!` command that ran while the agent slept and rode the message after it (chatsleepbash.ts), the
     // status line it ended with. `lost`: a `!` command arcterm's restart cut short, which the transcript never got
     // (chatlostbash.ts), the note saying so
@@ -116,6 +123,7 @@ export type ChatItem =
           kind: "you";
           key: string;
           command: string;
+          slash?: SlashCommandParts;
           shell?: ShellResult;
           terminal?: true;
           btw?: BtwAnswer;
@@ -247,17 +255,42 @@ function commandText(c: { name: string; args?: string; isSkill?: boolean }): str
 // a panel's closing line ("Config dialog dismissed", "Theme picker dismissed"): it says nothing a reader needs
 const DISMISSED = /^[^\n]* dismissed$/;
 
+/** Pure: the pill's parts of a command given as the transcript names it: Claude's name carries the `/` (`/compact`), a pi
+ *  skill's has none (and `isSkill` says what it is). The pending copy of a bare panel command (chatpane.tsx) reads its
+ *  `/theme` through this too, so it wears the pill its row will. */
+export function slashParts(name: string, args?: string, isSkill?: boolean): SlashCommandParts {
+    return {
+        name: name.startsWith("/") ? name.slice(1) : name,
+        args: args ?? "",
+        isSkill: commandIsSkill(name, isSkill),
+    };
+}
+
+// the pill's parts of a slash command or skill, or undefined for the two that draw no pill: a bash-mode `!` command (a
+// shell card) and a /btw with its side answer (its own card)
+function slashOf(c: Extract<CompactItem, { kind: "command" }>): SlashCommandParts | undefined {
+    return c.name === "!" || c.btw != null ? undefined : slashParts(c.name, c.args, c.isSkill);
+}
+
 // a command as your side of chat: what it printed under it, or, for a panel that printed nothing but its closing line,
 // a mark that it opened on Claude Code's own screen
 function commandItem(c: Extract<CompactItem, { kind: "command" }>): Extract<ChatItem, { kind: "you" }> {
     const key = keyOf("you", c.index);
     const command = commandText(c);
+    const slash = slashOf(c);
     const shell = c.shell;
     const said = shell != null && (shell.error !== "" || !DISMISSED.test(shell.output));
     if (!c.isSkill && c.name.startsWith("/") && !said && opensPanel(c.name.slice(1))) {
-        return { kind: "you", key, command, terminal: true };
+        return { kind: "you", key, command, ...(slash != null ? { slash } : {}), terminal: true };
     }
-    return { kind: "you", key, command, ...(shell != null ? { shell } : {}), ...(c.btw != null ? { btw: c.btw } : {}) };
+    return {
+        kind: "you",
+        key,
+        command,
+        ...(slash != null ? { slash } : {}),
+        ...(shell != null ? { shell } : {}),
+        ...(c.btw != null ? { btw: c.btw } : {}),
+    };
 }
 
 // the transcript record a message of yours or a reply came from: a timeline item holds its entry's index, not its uuid
