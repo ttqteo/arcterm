@@ -90,13 +90,29 @@ func judgesOf(p *Pair) string {
 	return judgesPhrase(names)
 }
 
-// CompactContext is the text a tab gets back after a compaction: "" when the tab is in no pair that is not ended.
+// EndedContext is what an agent whose newest pair has ended gets back after a compaction. The summary can still say it
+// is paired and that every reply ends with a block, and with no example left it writes one in a form of its own (an
+// `<arc-pair judge="…">` tag Chat cannot read): it is told the pair is over. A pair that ends on no new points tells the
+// working agent nothing at the time. worker says the agent was the pair's working agent, else one of its judges.
+func EndedContext(worker bool) string {
+	block := "`arc-judge`"
+	if worker {
+		block = "`arc-pair`"
+	}
+	return "arcterm pair: the pair you were in has ended, so no one reads your replies as a pair any more, whatever the summary says. " +
+		"Write no " + block + " block, in any form, until arcterm pairs you again: a new pair tells you how."
+}
+
+// CompactContext is the text a tab gets back after a compaction: its pair's list when it is in a pair that is not ended,
+// a line that its pair ended when its newest pair has, else "".
 func (m *Manager) CompactContext(tab string) string {
 	m.lock()
 	defer m.mu.Unlock()
-	p, worker := m.pairOf(tab)
-	if p == nil {
-		return ""
+	if p, worker := m.pairOf(tab); p != nil {
+		return CompactContext(p, worker)
 	}
-	return CompactContext(p, worker)
+	if l, ok := m.last[tab]; ok && l.ended {
+		return EndedContext(l.workerTab == tab)
+	}
+	return ""
 }

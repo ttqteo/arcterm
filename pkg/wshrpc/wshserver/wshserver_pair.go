@@ -145,7 +145,7 @@ func (ws *WshServer) PairPauseCommand(ctx context.Context, data wshrpc.CommandPa
 }
 
 // PairContextCommand is what a compacted agent gets back from its SessionStart hook (wsh pair context --inject): its
-// pair's list and the rules for it, "" when its block is in no tab of a pair that is not ended.
+// pair's list and the rules for it, a line that its pair ended when its newest pair has, "" when its tab was never paired.
 func (ws *WshServer) PairContextCommand(ctx context.Context, data wshrpc.CommandPairContextData) (*wshrpc.CommandPairContextRtnData, error) {
 	tab, err := blockTabId(ctx, data.BlockId)
 	if err != nil || tab == "" {

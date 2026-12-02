@@ -178,8 +178,9 @@ drop O4: không còn cần khi D1 đã chốt
   Câu trả lời không đổi gì thì không cần khối. arcterm gộp mọi khối, từ cũ đến mới, thành danh sách ở tab Decided và
   trên thẻ trong Chat, nên danh sách dài bao nhiêu thì mỗi câu trả lời cũng chỉ tốn vài dòng.
 - Khi session của một agent Claude trong pair bị compact, các khối cũ rời khỏi context. Hook `SessionStart` (compact)
-  chạy `wsh pair context --inject` để đưa lại danh sách đã gộp cùng luật viết khối (với judge là luật đánh dấu). Agent pi
-  chưa có bước này.
+  chạy `wsh pair context --inject` để đưa lại danh sách đã gộp cùng luật viết khối (với judge là luật đánh dấu). Nếu pair
+  mới nhất của agent đã kết thúc, hook chỉ báo pair đã xong và dặn đừng viết khối nữa: bản tóm tắt sau compact có thể vẫn
+  ghi là đang có pair, và agent sẽ tự chế ra một kiểu khối mà Chat không đọc được. Agent pi chưa có bước này.
 - Dòng không đọc được thì bị bỏ qua. Nếu một câu trả lời có nhiều khối `arc-pair` ở cấp ngoài cùng thì khối cuối cùng tính.
 
 ### `arc-judge`: dấu của judge

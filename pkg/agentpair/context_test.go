@@ -59,3 +59,31 @@ func TestCompactContextBeforeAnyBlock(t *testing.T) {
 		t.Fatalf("an empty list:\n%s", got)
 	}
 }
+
+// a compaction after the pair ended: the summary may still say the agent is paired and ends every reply with a block, so
+// each side is told the pair is over and to write no block, and a tab that was never paired is told nothing
+func TestCompactContextAfterThePairEnded(t *testing.T) {
+	r := newRig(t)
+	v := r.paired(workerPlan)
+	if got := r.m.CompactContext("w"); !strings.Contains(got, "O1 lock the threshold") {
+		t.Fatalf("a live pair's worker did not get its list:\n%s", got)
+	}
+	if err := r.m.Unpair(ctx, v.Id); err != nil {
+		t.Fatal(err)
+	}
+	for tab, want := range map[string]string{"w": "`arc-pair`", "j1": "`arc-judge`"} {
+		got := r.m.CompactContext(tab)
+		if !strings.Contains(got, "has ended") || !strings.Contains(got, want) {
+			t.Errorf("%s after the pair ended does not say it ended and to write no %s block:\n%s", tab, want, got)
+		}
+		if strings.Contains(got, "O1 lock") {
+			t.Errorf("%s after the pair ended got the list back:\n%s", tab, got)
+		}
+	}
+	if got := r.manager().CompactContext("w"); !strings.Contains(got, "has ended") {
+		t.Errorf("after a restart the worker is not told its pair ended:\n%s", got)
+	}
+	if got := r.m.CompactContext("never-paired"); got != "" {
+		t.Errorf("a tab in no pair was told %q", got)
+	}
+}
