@@ -58,8 +58,6 @@ var (
 // ErrOff is what an outgoing call returns while this machine's peer port is off.
 var ErrOff = errors.New("the peer port is off on this machine: turn it on with wsh peer on")
 
-var errNotImplemented = errors.New("not implemented")
-
 // Callers outside pkg/peer go through these, so a test replaces them.
 var (
 	ListFn        = List
@@ -68,39 +66,3 @@ var (
 	SelfMachineFn = SelfMachine
 	ListAllFn     = ListAll
 )
-
-// Restore turns the peer port on again at launch when peer.json says it was on. It returns nothing: a failure shows in Status.
-func Restore() {}
-
-// On turns the peer port on, saves that to peer.json and returns the status.
-func On() (*wshrpc.PeerStatusData, error) { return nil, errNotImplemented }
-
-// Off turns the peer port off, saves that and returns the status.
-func Off() (*wshrpc.PeerStatusData, error) { return nil, errNotImplemented }
-
-// Status is the peer port's state now.
-func Status() *wshrpc.PeerStatusData { return &wshrpc.PeerStatusData{Serve: "off"} }
-
-// SelfMachine is this machine's name as peers see it (MachineName of its tailnet DNS name), or an error when
-// tailscale does not say.
-func SelfMachine() (string, error) { return "", errNotImplemented }
-
-// ListAll asks every peer for its agents, concurrently. A known peer that fails comes back with Err set; an unknown
-// device that does not answer is left out. It returns nothing when the peer port is off.
-func ListAll(ctx context.Context) []wshrpc.PeerAgents { return nil }
-
-// List asks one machine (short or full name) for its agents, with each row's Machine set. It returns ErrOff when the
-// peer port is off, and an error when the machine is not on the tailnet.
-func List(ctx context.Context, machine string) (wshrpc.PeerAgents, error) {
-	return wshrpc.PeerAgents{}, errNotImplemented
-}
-
-// Read reads the agent tab on machine. The target's own refusal comes back as its error text.
-func Read(ctx context.Context, machine, tab string) (*wshrpc.CommandAgentsReadRtnData, error) {
-	return nil, errNotImplemented
-}
-
-// Send hands req to the agent req.Tab on machine and returns what it answered. A machine that cannot be reached is an error.
-func Send(ctx context.Context, machine string, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error) {
-	return nil, errNotImplemented
-}

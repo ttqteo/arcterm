@@ -1,0 +1,218 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package peer
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
+
+// Per-call timeouts. A send gets long: a sleeping target is woken before its prompt is delivered.
+var (
+	listTimeout = 4 * time.Second
+	readTimeout = 10 * time.Second
+	sendTimeout = 75 * time.Second
+)
+
+// maxAnswer bounds what a peer may answer with.
+const maxAnswer = 16 << 20
+
+var (
+	httpClient = &http.Client{}
+	// baseURL is where a peer's peer port is on the tailnet; a package var so tests point it at a httptest server.
+	baseURL = func(p tailPeer) string { return fmt.Sprintf("https://%s:%d", p.DNSName, TailnetPort) }
+)
+
+// unreachable is a call that got no answer from a peer at all: the peer is asleep, off, or has its peer port off.
+type unreachable struct{ machine, reason string }
+
+func (u *unreachable) Error() string {
+	return fmt.Sprintf("%s could not be reached (%s): it may be asleep, off, or have its peer port off", u.machine, u.reason)
+}
+
+// call makes one request to p. A 200 answer is decoded into out; any other answer's `error` text comes back as the
+// error as is, so a target's own refusal reads apart from *unreachable.
+func call(ctx context.Context, p tailPeer, timeout time.Duration, method, path string, in, out any) error {
+	machine := p.Machine()
+	if !p.Online {
+		return &unreachable{machine, "offline in tailscale"}
+	}
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, baseURL(p)+path, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return &unreachable{machine, transportReason(ctx, err, timeout)}
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	if err != nil {
+		return &unreachable{machine, transportReason(ctx, err, timeout)}
+	}
+	if resp.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("%s answered %s", machine, resp.Status)
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("%s sent an answer that is not valid json: %w", machine, err)
+	}
+	return nil
+}
+
+func transportReason(ctx context.Context, err error, timeout time.Duration) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Sprintf("no answer in %s", timeout)
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err.Error()
+	}
+	return err.Error()
+}
+
+// fetchAgents asks p for its agents, each row's Machine set.
+func fetchAgents(ctx context.Context, p tailPeer) ([]wshrpc.AgentInfo, error) {
+	var resp ListResponse
+	if err := call(ctx, p, listTimeout, http.MethodGet, PathAgents, nil, &resp); err != nil {
+		return nil, err
+	}
+	cur.noteKnown(p.Machine())
+	for i := range resp.Agents {
+		resp.Agents[i].Machine = p.Machine()
+	}
+	if resp.Agents == nil {
+		resp.Agents = []wshrpc.AgentInfo{}
+	}
+	return resp.Agents, nil
+}
+
+// ListAll asks every peer for its agents, concurrently. A known peer that fails comes back with Err set; an unknown
+// device that does not answer is left out. It returns nothing when the peer port is off.
+func ListAll(ctx context.Context) []wshrpc.PeerAgents {
+	if !cur.isOn() {
+		return nil
+	}
+	peers, err := discoverPeers()
+	if err != nil {
+		// no peer list to probe, but a machine the person has used is still owed its line
+		var out []wshrpc.PeerAgents
+		for _, m := range cur.knownMachines() {
+			out = append(out, wshrpc.PeerAgents{Machine: m, Agents: []wshrpc.AgentInfo{}, Err: (&unreachable{m, err.Error()}).Error()})
+		}
+		return out
+	}
+	results := make([]*wshrpc.PeerAgents, len(peers))
+	var wg sync.WaitGroup
+	for i, p := range peers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = probe(ctx, p)
+		}()
+	}
+	wg.Wait()
+	var out []wshrpc.PeerAgents
+	for _, r := range results {
+		if r != nil {
+			out = append(out, *r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Machine < out[j].Machine })
+	return out
+}
+
+// probe asks one peer; nil is an unknown device that did not answer.
+func probe(ctx context.Context, p tailPeer) *wshrpc.PeerAgents {
+	machine := p.Machine()
+	known := cur.isKnown(machine)
+	agents, err := fetchAgents(ctx, p)
+	if err == nil {
+		return &wshrpc.PeerAgents{Machine: machine, Agents: agents}
+	}
+	if !known {
+		return nil
+	}
+	return &wshrpc.PeerAgents{Machine: machine, Agents: []wshrpc.AgentInfo{}, Err: err.Error()}
+}
+
+// target resolves machine to a peer for a call. It returns ErrOff when the peer port is off.
+func target(machine string) (tailPeer, error) {
+	if !cur.isOn() {
+		return tailPeer{}, ErrOff
+	}
+	return resolveMachine(machine)
+}
+
+// List asks one machine (short or full name) for its agents, with each row's Machine set. It returns ErrOff when the
+// peer port is off, and an error when the machine is not on the tailnet. A machine that is named but does not answer
+// comes back with Err set, known or not: the person asked for it.
+func List(ctx context.Context, machine string) (wshrpc.PeerAgents, error) {
+	p, err := target(machine)
+	if err != nil {
+		return wshrpc.PeerAgents{}, err
+	}
+	agents, err := fetchAgents(ctx, p)
+	if err != nil {
+		return wshrpc.PeerAgents{Machine: p.Machine(), Agents: []wshrpc.AgentInfo{}, Err: err.Error()}, nil
+	}
+	return wshrpc.PeerAgents{Machine: p.Machine(), Agents: agents}, nil
+}
+
+// Read reads the agent tab on machine. The target's own refusal comes back as its error text.
+func Read(ctx context.Context, machine, tab string) (*wshrpc.CommandAgentsReadRtnData, error) {
+	p, err := target(machine)
+	if err != nil {
+		return nil, err
+	}
+	var out wshrpc.CommandAgentsReadRtnData
+	if err := call(ctx, p, readTimeout, http.MethodPost, PathRead, ReadRequest{Tab: tab}, &out); err != nil {
+		return nil, err
+	}
+	cur.noteKnown(p.Machine())
+	return &out, nil
+}
+
+// Send hands req to the agent req.Tab on machine and returns what it answered. A machine that cannot be reached is an error.
+func Send(ctx context.Context, machine string, req SendRequest) (*wshrpc.CommandAgentsSendRtnData, error) {
+	p, err := target(machine)
+	if err != nil {
+		return nil, err
+	}
+	var out wshrpc.CommandAgentsSendRtnData
+	if err := call(ctx, p, sendTimeout, http.MethodPost, PathSend, req, &out); err != nil {
+		return nil, err
+	}
+	cur.noteKnown(p.Machine())
+	return &out, nil
+}
