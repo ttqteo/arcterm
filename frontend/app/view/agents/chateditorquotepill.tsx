@@ -13,6 +13,10 @@
 // file pill: a click selects it, Backspace beside it selects it and the next one deletes the passage whole. ← or → into
 // it, or a double-click, unfolds it into its `> ` lines to edit; it stays text then, until the box's text is next set from
 // outside (quotespans.ts says why typed text never folds).
+// The one or two breaks under the block belong to it (chateditornodes.ts `QUOTE_BREAKS_OWNED`), so a key under it acts as
+// one beside it, in one press and not one per break nobody sees: Backspace at the start of the question under it selects
+// it, ← there unfolds it, → from the selected block lands at the question's start, and deleting the block takes those
+// breaks with it.
 
 import { cn } from "@/util/util";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
