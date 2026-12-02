@@ -207,6 +207,7 @@ const C0 = withCheck(checkOf([])); // the builder's questions, none answered
 const C1 = withCheck(checkOf([ANSWER1])); // question 2 open
 const C2 = withCheck(checkOf([ANSWER1, ANSWER2])); // question 3 open
 const C3 = withCheck(checkOf([ANSWER1, ANSWER2, ANSWER3]), { ...V7, retention: "changed" }); // all answered, one decision changed by them
+const C3K = withCheck(checkOf([ANSWER1, ANSWER2, ANSWER3]), { ...V7, retention: "changed", limits: "changed" }); // two changed: Keep all
 const C4 = withCheck(checkOf([ANSWER1, ANSWER2, ANSWER3])); // settled
 // keep talking sets `check` back to null and the agent asks again: the same n as the builder question the user answered
 const F13 = designFile(V7, { question: Q1, done: false, history: [] });
@@ -238,7 +239,7 @@ const fold = (root, name) => {
 `;
 
 export default function (kit) {
-    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun } = kit;
+    const { waveService, polishWaitFor, polishNap, ahReload, waitForProjectInConfig, UI_ROUTE, GRID_KEY, GRID_EMPTY, bsSeeHints, fstWriteRun, bsHoldAgent } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     const LS_KEYS = [GRID_KEY, "agent.chatmode", SENT_KEY, HINTS_KEY];
 
@@ -347,6 +348,19 @@ export default function (kit) {
                 ctx.tab = await makeTab(h, ctx, { label: NAME, blockMeta: { view: "term", controller: "shell", "cmd:cwd": "~" } });
                 at = "setting the roster";
                 await AC.setRoster(h, rosterRows(ctx));
+                // a shell at its prompt with nothing under it reads as an agent that exited, and AgentPrompt refuses every
+                // line sent to it (unreachablePrompt, "back at its shell prompt, its agent gone"): a nested shell stands in
+                // for the agent, so the lines the cards send are typed and recorded. It is typed with the agent's terminal
+                // on screen, where its scrollback reads (as brainstorm-mode does), and the agent goes back to Chat after
+                at = "holding the terminal";
+                await AC.focusAgent(h, ctx.tab.tabId);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "terminal")`);
+                if (!(await polishWaitFor(h, `!!document.querySelector('[data-agent-terminal="${ctx.tab.tabId}"]')`, WAIT_MS))) {
+                    throw new Error("the agent's terminal never showed");
+                }
+                const held = await bsHoldAgent(h, { blockId: ctx.tab.blockId });
+                if (!held.ok) throw new Error(`the terminal's stand-in agent did not start: ${held.why} (last row "${held.lastRow}")`);
+                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tab.tabId)}, "chat")`);
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -505,6 +519,7 @@ export default function (kit) {
                         approve: btn(card, "[data-chat-bscard-approve]"),
                         approveReason: flat(pick(card, "[data-chat-bscard-approve-reason]")),
                         keepTalking: btn(card, "[data-chat-bscard-keep-talking]"),
+                        keepAll: btn(card, "[data-chat-bscard-keep-all]"),
                         runOpen: btn(card, "[data-chat-bscard-run-open]"),
                         open: !!pick(card, "[data-chat-bscard-open]"),
                         amber: !!card?.querySelector('[class*="bg-asking"], [class*="bg-warning"]'),
@@ -569,7 +584,9 @@ export default function (kit) {
                 })()`);
             const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
             // a changed decision as its row must draw it: the old sentence removed, the new body's sentences added, the cause
-            const drewChange = (c, id) => c.view === "changed" && sameList(c.removed, [TEXT[id].was]) && sameList(c.added, [TEXT[id].gist, TEXT[id].more]) && c.why === `Why: ${TEXT[id].why}` && !c.wasText;
+            // the added side read as one text: sentences that came in one after another are one line (changedSentences), and
+            // an edited line puts its new sentence among the added, so the lines are joined before they are compared
+            const drewChange = (c, id) => c.view === "changed" && sameList(c.removed, [TEXT[id].was]) && c.added.join(" ") === `${TEXT[id].gist} ${TEXT[id].more}` && c.why === `Why: ${TEXT[id].why}` && !c.wasText;
             // the layer's text typed into a field the way a person does: focus, select what is there, type over it
             const typeInto = async (selector, text) => {
                 const ok = await h.ev(`(() => {
@@ -700,10 +717,11 @@ export default function (kit) {
                 await polishNap(300);
                 await shot("2a-confirm-diff");
                 rec(
-                    `${name}: the changed limits and timeout rows draw the old sentence and the new body's sentences ([data-diff-line="removed|added"], and timeout's "Thirty → Ten seconds per attempt." as one [data-diff-line="edited"] line, limits' "Three attempts." → "Five attempts, then give up." as separate lines), [data-chat-bscard-why] with the cause and no Was: text; limits, which came from answer 2, also draws [data-brainstorm-said]; timeout and a guess row draw none, and the guess draws no diff or why`,
+                    `${name}: the changed limits and timeout rows draw the old sentence and the new body's sentences ([data-diff-line="removed|added"], and timeout's "Thirty → Ten seconds per attempt." as one [data-diff-line="edited"] line, limits' "Three attempts." removed and "Five attempts, then give up. A flaky link needs more tries." added as one line), [data-chat-bscard-why] with the cause and no Was: text; limits, which came from answer 2, also draws [data-brainstorm-said]; timeout and a guess row draw none, and the guess draws no diff or why`,
                     up &&
                         drewChange(limits, "limits") &&
                         limits.edited === 0 &&
+                        limits.added.length === 1 &&
                         limits.saidCount === 1 &&
                         limits.said === `answer 2: “${ANSWER_LIMITS}”` &&
                         drewChange(timeout, "timeout") &&
@@ -1124,6 +1142,8 @@ export default function (kit) {
                     `${name}: with a changed row Approve is off and [data-chat-bscard-approve-reason] says why; Keep the change records "${line}"; with the file settled Approve is on and the reason is gone`,
                     review &&
                         rowOf(blocked, "retention")?.view === "changed" &&
+                        // one change has its own Keep: no Keep all
+                        blocked.keepAll == null &&
                         blocked.approve?.disabled === true &&
                         /review 1 change/i.test(blocked.approveReason) &&
                         sent.clicked === "clicked" &&
@@ -1133,6 +1153,59 @@ export default function (kit) {
                         settled.approve?.disabled === false &&
                         settled.approveReason === "",
                     { review, row: rowOf(blocked, "retention"), approve: blocked.approve, reason: blocked.approveReason, sent, taken, on, settledApprove: settled.approve, settledReason: settled.approveReason }
+                );
+            });
+
+            // 12c. two changed decisions: Keep all N changes in the card's foot settles both in one line
+            await run("12c. review: keep all", async (name) => {
+                await put(C3K, { record: { state: "answered" }, ends: true });
+                const review =
+                    (await waitStage("review")) &&
+                    (await polishWaitFor(h, `${cardOf(A, "check")}?.querySelectorAll('[data-chat-bscard-decision][data-view="changed"]').length === 2`, WAIT_MS));
+                await polishNap(600);
+                await scrollEnd();
+                const before = await readCard("check");
+                await shot("12c-keep-all");
+                // the fold's width on every frame from here until it is gone: when the agent settles the changes the
+                // button folds out on the spring, so frames between its width and none show it moving (a snap has none)
+                await h.ev(`(() => {
+                    const card = ${cardOf(A, "check")};
+                    const rec = { frames: [], stop: false };
+                    window.__keepAllFold = rec;
+                    const t0 = performance.now();
+                    const tick = () => {
+                        if (rec.stop || performance.now() - t0 > 20000) return;
+                        const el = card?.querySelector("[data-chat-bscard-keep-all-fold]");
+                        rec.frames.push(el ? el.getBoundingClientRect().width : -1);
+                        requestAnimationFrame(tick);
+                    };
+                    requestAnimationFrame(tick);
+                })()`);
+                const sent = await sendVia("[data-chat-bscard-keep-all]");
+                const line = "brainstorm: keep every change";
+                const taken = await turn(line, { file: C4 });
+                const on = await polishWaitFor(h, `!!${cardOf(A, "check")}?.querySelector("[data-chat-bscard-approve]") && !${cardOf(A, "check")}?.querySelector("[data-chat-bscard-approve]")?.disabled`, WAIT_MS);
+                const gone = await polishWaitFor(h, `!${cardOf(A, "check")}?.querySelector("[data-chat-bscard-keep-all-fold]")`, WAIT_MS);
+                const frames = await h.ev(`(() => { const r = window.__keepAllFold; if (!r) return []; r.stop = true; delete window.__keepAllFold; return r.frames; })()`);
+                const full = Math.max(0, ...frames);
+                // the frames the fold spent between open and gone
+                const between = frames.filter((w) => w > 0.5 && w < full - 0.5).length;
+                const after = await readCard("check");
+                rec(
+                    `${name}: with two changed rows the foot shows [data-chat-bscard-keep-all] "Keep all 2 changes", on; it records "${line}"; once the file is settled the button folds out over several frames (not one), is gone, and Approve is on`,
+                    review &&
+                        before.keepAll?.text === "Keep all 2 changes" &&
+                        before.keepAll.disabled === false &&
+                        sent.clicked === "clicked" &&
+                        sent.text === line &&
+                        taken &&
+                        on &&
+                        gone &&
+                        full > 0 &&
+                        between >= 3 &&
+                        after.keepAll == null &&
+                        after.approve?.disabled === false,
+                    { review, keepAll: before.keepAll, rows: before.rows.map((r) => [r.id, r.view]), sent, taken, on, gone, foldFrames: frames.length, foldFull: full, foldBetween: between, afterKeepAll: after.keepAll, afterApprove: after.approve }
                 );
             });
 

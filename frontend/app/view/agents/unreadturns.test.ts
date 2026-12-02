@@ -8,6 +8,7 @@ import {
     countAfterRead,
     isScrollKey,
     LAST_LINE_PX,
+    sinceYourLast,
     turnsFromItem,
     turnsRead,
     unreadRuleLabel,
@@ -74,6 +75,28 @@ describe("unreadTurns", () => {
         expect(unreadTurns(turns, 2).map((t) => t.start)).toEqual(["y2", "y3"]);
         expect(unreadTurns(turns, 7).map((t) => t.start)).toEqual(["y1", "y2", "y3"]);
         expect(unreadTurns(turns, 0)).toEqual([]);
+    });
+});
+
+describe("sinceYourLast", () => {
+    it("starts at the turn your last message opened: what came before it you saw as you sent it", () => {
+        const items = [you("y1"), agent("a1"), you("y2"), agent("a2"), notification("n1"), agent("a3")];
+        expect(sinceYourLast(items, chatTurns(items)).map((t) => t.start)).toEqual(["y2", "n1"]);
+    });
+
+    it("keeps every turn when you typed nothing in the window", () => {
+        const items = [sent("s1"), agent("a1"), notification("n1"), agent("a2")];
+        expect(sinceYourLast(items, chatTurns(items)).map((t) => t.start)).toEqual(["s1", "n1"]);
+    });
+
+    it("is none while your last message has no reply yet", () => {
+        const items = [you("y1"), agent("a1"), you("y2")];
+        expect(sinceYourLast(items, chatTurns(items))).toEqual([]);
+    });
+
+    it("passes over a `!` command, which starts no turn", () => {
+        const items = [you("y1"), agent("a1"), command("b1", "! ls"), agent("a2")];
+        expect(sinceYourLast(items, chatTurns(items)).map((t) => t.start)).toEqual(["y1"]);
     });
 });
 

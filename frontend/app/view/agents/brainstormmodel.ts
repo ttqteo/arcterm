@@ -108,6 +108,9 @@ export type BrainstormFile = {
     // Arc's own, never in the file: the launcher is starting a run from this design and CreateRun has not returned its
     // id yet (withStartingRun), so the design waits on the start, not on the user
     starting?: true;
+    // Arc's own, never in the file: the run queue holds a run approved from this design (withStartingRun), so the
+    // design waits on the queue, not on the user; the agent records nothing until the run starts
+    queued?: true;
     // the agent's read of the build's size, written with the spec: "quick" when one worker builds it in one sitting
     runShape?: RunShape;
     compacted?: number;
@@ -556,9 +559,9 @@ export function checkWaits(f: BrainstormFile): boolean {
 }
 
 // the file waits on the user: a question to answer, guesses to confirm, or the builder check's questions and review.
-// A run being started from it does not: the user approved, and the start is what it waits on
+// A run being started or queued from it does not: the user approved, and the start is what it waits on
 export function waitsOnUser(f: BrainstormFile): boolean {
-    return f.starting !== true && (isAsking(f) || awaitsReview(f) || checkWaits(f));
+    return f.starting !== true && f.queued !== true && (isAsking(f) || awaitsReview(f) || checkWaits(f));
 }
 
 export function asksUser(f: BrainstormFile | null, agent: Pick<AgentVM, "state" | "atPrompt">): boolean {
@@ -594,6 +597,9 @@ export function treeLine(f: BrainstormFile, asking: boolean, runText?: string): 
     }
     if (f.starting === true) {
         return { text: "starting run" };
+    }
+    if (f.queued === true) {
+        return { text: "run queued" };
     }
     if (asking && f.question == null && awaitsReview(f)) {
         return { text: `confirm ${plural(toReview(f), "decision", "decisions")}` };
@@ -1438,7 +1444,9 @@ export function leftPanel(f: BrainstormFile): "ready" | "left" | "none" {
 export type SentenceDiff = { kind: "same" | "added" | "removed"; text: string }[];
 
 // a sentence ends at . ! or ? followed by a space and a word that does not start in lowercase, outside parentheses;
-// a line break always ends one. "(/compact, ! lệnh, /btw)" and "v.v. còn" stay inside their sentence
+// a line break always ends one. "(/compact, ! lệnh, /btw)" and "v.v. còn" stay inside their sentence. A stop just
+// inside the bracket that closes back to the top level ends the sentence after that bracket: "(… chưa xác nhận.) Lệnh"
+// is two sentences, so a sentence added after a bracketed one diffs as added, not as the whole paragraph rewritten
 export function sentences(text: string): string[] {
     const out: string[] = [];
     let start = 0;
@@ -1450,21 +1458,28 @@ export function sentences(text: string): string[] {
         }
         start = next;
     };
+    // cut after text[i] when a space and a word that does not start in lowercase follow it
+    const cutBeforeWord = (i: number) => {
+        const gap = /^[ \t]+/.exec(text.slice(i + 1));
+        const next = gap == null ? "" : (text[i + 1 + gap[0].length] ?? "");
+        if (gap != null && next !== "" && next !== "\n" && !/\p{Ll}/u.test(next)) {
+            cut(i + 1, i + 1 + gap[0].length);
+        }
+    };
     for (let i = 0; i < text.length; i++) {
         const c = text[i];
         if (c === "(" || c === "[") {
             depth++;
         } else if ((c === ")" || c === "]") && depth > 0) {
             depth--;
+            if (depth === 0 && i > start && ".!?".includes(text[i - 1])) {
+                cutBeforeWord(i);
+            }
         } else if (c === "\n") {
             depth = 0;
             cut(i, i + 1);
         } else if (".!?".includes(c) && depth === 0 && i > start) {
-            const gap = /^[ \t]+/.exec(text.slice(i + 1));
-            const next = gap == null ? "" : (text[i + 1 + gap[0].length] ?? "");
-            if (gap != null && next !== "" && next !== "\n" && !/\p{Ll}/u.test(next)) {
-                cut(i + 1, i + 1 + gap[0].length);
-            }
+            cutBeforeWord(i);
         }
     }
     cut(text.length, text.length);
@@ -1771,15 +1786,27 @@ export const RUN_STARTING = "The run is starting";
 
 // the file with the run Arc started from it, before the agent has recorded that run itself; a start from the launcher
 // whose CreateRun has not returned yet is `starting`. A queued start is not: the queue speaks for it
-// (queuedForBrainstorm), and a removed entry turns Approve back on
-export function withStartingRun(f: BrainstormFile, starting: StartingRunMark | null): BrainstormFile {
-    if (f.run != null || starting == null) {
+// (queuedForBrainstorm), and a removed entry turns Approve back on. `queued` is whether the run queue holds an entry
+// for this brainstorm: read from the queue, not from the start's mark, which a reload drops while the entry stays
+export function withStartingRun(
+    f: BrainstormFile,
+    starting: StartingRunMark | null,
+    queued: boolean = false
+): BrainstormFile {
+    if (f.run != null) {
         return f;
     }
-    if (starting.runId != null) {
+    if (starting?.runId != null) {
         return { ...f, run: starting.runId };
     }
-    return starting.entryId == null && f.starting !== true ? { ...f, starting: true } : f;
+    let out = f;
+    if (starting != null && starting.entryId == null && f.starting !== true) {
+        out = { ...out, starting: true };
+    }
+    if (queued && f.queued !== true) {
+        out = { ...out, queued: true };
+    }
+    return out;
 }
 
 /** What the run queue holds for a brainstorm's Approve: its entry waiting (`after` names the runs it waits on that have

@@ -396,6 +396,9 @@ export type CheckCard = {
     calls: string[];
     spec: string[];
     rows: DecisionRowModel[];
+    /** the changed decisions still waiting on Keep or Put mine back: from two, the card offers Keep all, as the tab's
+     *  review does, so a check that rewrote many decisions is not one agent turn each */
+    keepAll: number;
     approveBlocker: string | null;
     /** set while the run queue holds the run Approve started (the blocker says Queued, Queued after …, or why it is
      *  blocked): not the user's turn, so the line stays plain */
@@ -632,8 +635,10 @@ function checkCard(input: CardInput, f: BrainstormFile): CheckCard | null {
     const unseen = seenIds(f, input.seen);
     const queued = queuedOf(input);
     const rows: DecisionRowModel[] = [];
+    let keepAll = 0;
     if (f.check != null) {
         const review = checkReview(f);
+        keepAll = review.pending;
         for (const r of [...review.changed, ...review.fresh]) {
             if (r.action === "keep-restore" || r.action === "confirm") {
                 const changed = r.action === "keep-restore";
@@ -665,6 +670,7 @@ function checkCard(input: CardInput, f: BrainstormFile): CheckCard | null {
         calls: checkCalls(f).map((c) => c.text),
         spec: f.check?.answered ?? [],
         rows,
+        keepAll,
         approveBlocker: approveBlocker(f, input.starting, queued),
         ...(queued != null && f.run == null ? { queued: true as const } : {}),
     };

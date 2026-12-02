@@ -1128,6 +1128,27 @@ describe("brainstormCard: the builder check", () => {
         expect(c.rows[1]).toMatchObject({ id: "motion", view: "guess", diff: [] });
         expect(c.approveBlocker).toBe(approveBlocker(f, null));
         expect(c.approveBlocker).toBe("Review 1 change, confirm 1 guess");
+        // a guess is not a change to keep
+        expect(c.keepAll).toBe(1);
+    });
+
+    it("counts the changed decisions Keep all settles in one press", () => {
+        const limits: BrainstormPart = {
+            id: "limits",
+            title: "Limits",
+            state: "guess",
+            gist: "30 s timeout",
+            was: "Time out after 10 s.",
+            body: "Time out after 30 s.",
+        };
+        const f = settled({
+            check: BUILDER_DONE,
+            parts: [SCOPE, { ...MOTION }, { ...TONE, state: "yours" }, ICONS, limits],
+        });
+        const c = pick(brainstormCard(inp({ file: f })), "check");
+        expect(c.rows.filter((r) => r.view === "changed").map((r) => r.id)).toEqual(["icons", "limits"]);
+        expect(c.keepAll).toBe(2);
+        expect(pick(brainstormCard(inp({ file: settled({ check: BUILDER_DONE }) })), "check").keepAll).toBe(0);
     });
 
     it("draws a changed row of the review from the review's body and the answer it came from", () => {
