@@ -24,6 +24,12 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-02
 
+- [ ] (arcterm) **A bracketed sentence reads as kept in a changed decision's diff** (`brainstormmodel.ts` `sentences`,
+  branch `fix/bs-keepall-sentences`). Unit tests only; no scenario fixture has a bracketed sentence. In a brainstorm, a
+  decision whose old text ended "(… chưa xác nhận.)" and to which the agent only added sentences (after a builder check,
+  or Keep the change in Chat's Confirm card) shows one "+" line with the new sentences, not a "−" of the old text and a
+  "+" of the whole paragraph. (Keep all in the same branch was seen live: `chat-brainstorm-review` step 12c.)
+
 - [ ] (arcterm) **A builder check's clock shows the usual and longest times** (`GetStageRunDurations` in
   `pkg/wstore/wstore_channel.go`, branch `fix/check-times`). In a brainstorm, press Check with a builder: under "A
   builder is reading the design." the clock shows `usual 2:29 · longest 16:39` (or close, from this machine's past
