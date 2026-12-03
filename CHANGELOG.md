@@ -32,6 +32,8 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+## 1.15.0 — 2026-12-03
+
 ### Added
 
 - When an agent with a judge ends its reply in a question card, the judge is shown the card's questions and answers
