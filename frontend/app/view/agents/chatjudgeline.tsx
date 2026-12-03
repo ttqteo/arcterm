@@ -28,12 +28,14 @@ import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { Loader2, Search } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { CardSlot, FOCUS_RING } from "./chatbrainstormparts";
 import { judgeLine, type JudgeLine } from "./chatjudge";
+import { pairBarAttrs, pairBarClass, pairTintClass } from "./chatpairmark";
 import { writesVietnamese } from "./chatsuggest";
 import { requestDeepJudge, runLiveJudge, useChatJudge } from "./chatsuggeststore";
 import { useChartTip } from "./councilchartparts";
+import type { PairBar } from "./pairmark";
 
 /** how far under its message the line sits, whatever gap the column keeps between its rows */
 const UNDER_MESSAGE = 8;
@@ -60,7 +62,11 @@ type ShownLine = Exclude<JudgeLine, { state: "none" }>;
  *  `inline` is the conversation's last message, whose judge is a card that writes the reason out (no hover);
  *  `cwd` is the agent's project (without it the line shows what was judged and offers nothing); `gap` is the gap of the
  *  column it sits in, which the line takes back to sit close under its message; `arrive` is a line that comes in now,
- *  under a message already drawn, and opens on the spring. Draws nothing when the record has no line to show. */
+ *  under a message already drawn, and opens on the spring. Draws nothing when the record has no line to show.
+ *  `bar` and `tinted` are the judge round the message sits in (chatpairmark.tsx): the line carries its bar and band too, so
+ *  the band runs unbroken under the message. `pair` draws the judge rounds that began at this message: a card holds them
+ *  in its foot (`inside`, one judge card for both judges), and what a card cannot hold, or every round when there is no
+ *  card, goes in rows after the line (`after`). */
 export function ChatJudgeLine({
     agentId,
     recKey,
@@ -69,6 +75,9 @@ export function ChatJudgeLine({
     cwd,
     gap,
     arrive,
+    bar,
+    tinted = false,
+    pair,
 }: {
     agentId: string;
     recKey: string;
@@ -77,6 +86,9 @@ export function ChatJudgeLine({
     cwd: string | null;
     gap: number;
     arrive: boolean;
+    bar?: PairBar;
+    tinted?: boolean;
+    pair?: (inCard: boolean) => { inside: ReactNode; after: ReactNode };
 }) {
     const rec = useChatJudge(recKey);
     const reduce = useReducedMotion();
@@ -111,6 +123,96 @@ export function ChatJudgeLine({
     if (shown == null) {
         wasAbsent.current = true;
     }
+    const rounds = pair?.(card) ?? null;
+
+    return (
+        <>
+            <AnimatePresence>
+                {shown != null ? (
+                    <JudgeShell
+                        key="line"
+                        opens={(arrive || wasAbsent.current) && !pageHidden()}
+                        gap={gap}
+                        reduce={!!reduce}
+                        bar={bar}
+                        tinted={tinted}
+                    >
+                        <div
+                            data-chat-judge-line={recKey}
+                            data-state={shown.state}
+                            data-look={look}
+                            className="text-[12.5px] leading-[1.5] text-muted"
+                        >
+                            <CardSlot swap={`${shown.state}:${look}`}>
+                                {/* the frame: a hairline rule over a line, the raised box of a card; its colours ease, its
+                                size is the slot's spring */}
+                                <div
+                                    data-chat-judge-frame=""
+                                    className={cn(
+                                        "motion-safe:transition-[background-color,border-color] motion-safe:duration-200",
+                                        card
+                                            ? "rounded-md border border-edge-mid bg-surface-raised px-3 py-[10px]"
+                                            : "border-t border-edge-mid pt-[6px]"
+                                    )}
+                                >
+                                    <div data-chat-judge-body="" className="relative">
+                                        <AnimatePresence mode="popLayout" initial={false}>
+                                            {card ? (
+                                                <JudgeCard
+                                                    key={`${shown.state}:card`}
+                                                    line={shown}
+                                                    agentId={agentId}
+                                                    vi={vi}
+                                                    reading={reading}
+                                                    reduce={!!reduce}
+                                                />
+                                            ) : (
+                                                <JudgeRow
+                                                    key={`${shown.state}:line`}
+                                                    line={shown}
+                                                    agentId={agentId}
+                                                    vi={vi}
+                                                    reading={reading}
+                                                    tip={tip}
+                                                    reduce={!!reduce}
+                                                />
+                                            )}
+                                        </AnimatePresence>
+                                    </div>
+                                    {/* the card's foot: the judge rounds that began at this message, under a rule of their own;
+                                    outside the body, so the judge's state cross-fading leaves them still */}
+                                    {card ? rounds?.inside : null}
+                                </div>
+                            </CardSlot>
+                        </div>
+                        {tip.node}
+                    </JudgeShell>
+                ) : null}
+            </AnimatePresence>
+            {rounds?.after}
+        </>
+    );
+}
+
+/** The line's row: it opens under its message on the spring and closes the same way, clipped only while it moves, since
+ *  at rest the round's bar and band (`bar`, `tinted`) reach outside it as they do on every row of the round. */
+function JudgeShell({
+    opens,
+    gap,
+    reduce,
+    bar,
+    tinted,
+    children,
+}: {
+    opens: boolean;
+    gap: number;
+    reduce: boolean;
+    bar?: PairBar;
+    tinted: boolean;
+    children: ReactNode;
+}) {
+    const present = useIsPresent();
+    const [settled, setSettled] = useState(!opens);
     const closed = { opacity: 0, height: 0, marginTop: -gap };
     const spring = reduce
         ? { duration: 0 }
@@ -119,67 +221,22 @@ export function ChatJudgeLine({
               marginTop: MOTION.spring,
               opacity: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
           };
-
     return (
-        <AnimatePresence>
-            {shown != null ? (
-                <motion.div
-                    key="line"
-                    initial={(arrive || wasAbsent.current) && !pageHidden() ? closed : false}
-                    animate={{ opacity: 1, height: "auto", marginTop: UNDER_MESSAGE - gap, transition: spring }}
-                    exit={{ ...closed, transition: spring }}
-                    // clipped for good: the line is one row under its message, and its focus ring is drawn inside the button
-                    className="min-w-0 overflow-hidden"
-                >
-                    <div
-                        data-chat-judge-line={recKey}
-                        data-state={shown.state}
-                        data-look={look}
-                        className="text-[12.5px] leading-[1.5] text-muted"
-                    >
-                        <CardSlot swap={`${shown.state}:${look}`}>
-                            {/* the frame: a hairline rule over a line, the raised box of a card; its colours ease, its
-                                size is the slot's spring */}
-                            <div
-                                data-chat-judge-frame=""
-                                className={cn(
-                                    "motion-safe:transition-[background-color,border-color] motion-safe:duration-200",
-                                    card
-                                        ? "rounded-md border border-edge-mid bg-surface-raised px-3 py-[10px]"
-                                        : "border-t border-edge-mid pt-[6px]"
-                                )}
-                            >
-                                <div data-chat-judge-body="" className="relative">
-                                    <AnimatePresence mode="popLayout" initial={false}>
-                                        {card ? (
-                                            <JudgeCard
-                                                key={`${shown.state}:card`}
-                                                line={shown}
-                                                agentId={agentId}
-                                                vi={vi}
-                                                reading={reading}
-                                                reduce={!!reduce}
-                                            />
-                                        ) : (
-                                            <JudgeRow
-                                                key={`${shown.state}:line`}
-                                                line={shown}
-                                                agentId={agentId}
-                                                vi={vi}
-                                                reading={reading}
-                                                tip={tip}
-                                                reduce={!!reduce}
-                                            />
-                                        )}
-                                    </AnimatePresence>
-                                </div>
-                            </div>
-                        </CardSlot>
-                    </div>
-                    {tip.node}
-                </motion.div>
-            ) : null}
-        </AnimatePresence>
+        <motion.div
+            initial={opens ? closed : false}
+            animate={{ opacity: 1, height: "auto", marginTop: UNDER_MESSAGE - gap, transition: spring }}
+            exit={{ ...closed, transition: spring }}
+            onAnimationComplete={() => setSettled(true)}
+            className={cn(
+                "min-w-0",
+                settled && present ? undefined : "overflow-hidden",
+                pairBarClass(bar),
+                pairTintClass(tinted, true)
+            )}
+            {...pairBarAttrs(bar)}
+        >
+            {children}
+        </motion.div>
     );
 }
 
