@@ -1179,10 +1179,11 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     (multi ? "border-edge-mid" : "border-t border-border"),
                                                 stripped && !tiled && "p-[6px]",
                                                 // last, so it wins over the tiled cell's radius and border colours above
-                                                // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once). 360×470:
-                                                // the board keeps most of the stage beside it (it was 400×620)
+                                                // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once). 400×600,
+                                                // no taller than the stage less 32px: the conversation gets room over the
+                                                // one-row box (it was 360×470, which left it a third of the window)
                                                 floats &&
-                                                    "absolute bottom-[16px] right-[72px] z-[30] flex h-[470px] w-[360px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised",
+                                                    "absolute bottom-[16px] right-[72px] z-[30] flex h-[600px] w-[400px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised",
                                                 look === "window" && "bubble-window-in",
                                                 // tucked: the strip stands in its place (BubbleStrip below); the box
                                                 // stays, so the canvas under it takes the presses
@@ -1473,7 +1474,7 @@ function BoardGridCell({
 }
 
 // A chat window open as a split column beside the board: its width, and the gap between it and the board.
-const SPLIT_COLUMN_PX = 340;
+const SPLIT_COLUMN_PX = 400;
 const SPLIT_GAP_PX = 6;
 
 // Work on the board's canvas tucks a floating chat window into its strip (chatbubblestore.ts tuckBubble): a press that

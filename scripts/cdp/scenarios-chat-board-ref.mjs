@@ -5,8 +5,8 @@
 // the agent's Chat is the bubble's window, which opens as the board shows.
 //
 //   1. the message draws `board:<id>` as a badge: resolved, the Shapes mark, the board's name
-//   1b. the bubble in focus shows the board's chip under its box (`[data-chat-board-chip]`, chatboardchip.tsx): a click
-//       attaches it to the next message and a second takes it off
+//   1b. the bubble in focus shows the board's chip in its one-row box (`[data-chat-board-chip]`, chatboardchip.tsx): the
+//       board's mark, 28px, its name in the label; a click attaches it to the next message and a second takes it off
 //   2. `@draw` in the box lists both boards, the one open on the stage first
 //   3. Enter picks it: the box holds `board:<id> ` as text and draws it as the same badge
 //   4. with the board closed the box has no chip; a click on the message's badge opens that board on the stage, the agent a
@@ -171,17 +171,18 @@ export default function (kit) {
                 rec(name, seen && badge?.mark === "board" && badge?.name === OPEN_NAME, { seen, badge });
             });
 
-            // the chip under the agent's chat box (chatboardchip.tsx): there while the agent is a bubble of an open board
+            // the chip in the agent's chat box (chatboardchip.tsx): there while the agent is a bubble of an open board
             const CHIP = `[data-agent-chat="${A}"] [data-chat-board-chip]`;
             const readChip = () =>
                 h.ev(`(() => {
                     const el = document.querySelector(${JSON.stringify(CHIP)});
                     if (!el) return null;
                     const b = el.getBoundingClientRect();
-                    return { state: el.getAttribute("data-chat-board-chip"), pressed: el.getAttribute("aria-pressed"), name: (el.textContent ?? "").trim(), shown: b.width > 0 && b.height > 0 };
+                    const box = el.closest("[data-chat-box]");
+                    return { state: el.getAttribute("data-chat-board-chip"), pressed: el.getAttribute("aria-pressed"), label: el.getAttribute("aria-label") ?? "", width: Math.round(b.width), shown: b.width > 0 && b.height > 0, layout: box?.getAttribute("data-chat-box-layout") ?? null };
                 })()`);
 
-            await run("1b. the board's bubble, in focus, shows the board's chip in its window: dashed with the board's name; a click picks it (solid) and a second takes it off", async (name) => {
+            await run("1b. the board's bubble, in focus, shows the board's chip in its window: a 28px dashed mark naming the board, the box one row; a click picks it (solid) and a second takes it off", async (name) => {
                 const windowed = await polishWaitFor(h, `document.querySelector('[data-agent-terminal="${A}"]')?.getAttribute("data-cell-look") === "window"`, WAIT_MS);
                 const seen = await polishWaitFor(h, `document.querySelectorAll(${JSON.stringify(CHIP)}).length === 1`, WAIT_MS);
                 const off = await readChip();
@@ -199,7 +200,9 @@ export default function (kit) {
                         off?.state === "off" &&
                         off.pressed === "false" &&
                         off.shown &&
-                        off.name === OPEN_NAME &&
+                        off.label.includes(OPEN_NAME) &&
+                        off.width === 28 &&
+                        off.layout === "row" &&
                         pickedUp &&
                         on?.pressed === "true" &&
                         takenOff,

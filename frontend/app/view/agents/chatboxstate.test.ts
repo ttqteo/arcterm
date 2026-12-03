@@ -156,10 +156,4 @@ describe("boxLayout", () => {
         expect(layout({ text: "a long line that wrapped", wrapped: true })).toBe("grown");
         expect(layout({ text: "", wrapped: true })).toBe("row");
     });
-
-    it("is grown while it holds the board chip, empty or not", () => {
-        expect(layout({ board: true })).toBe("grown");
-        expect(layout({ board: true, text: "what is on it?" })).toBe("grown");
-        expect(layout({ board: false })).toBe("row");
-    });
 });

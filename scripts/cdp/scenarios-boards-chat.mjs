@@ -23,8 +23,8 @@
 //                the last is [data-bubble-new]
 //   agent cell   [data-agent-terminal="<agent id>"][data-cell-look="cell|bubble|window|tucked|column"]; a window's bar is
 //                [data-bubble-window-bar] with [data-bubble-split="window|column"] (Split / Float), [aria-label="Dock: show
-//                the agent alone"] and [aria-label="Fold to bubble"], and [data-bubble-window-tools] holding Chat's
-//                [data-chat-skim-toggle] and Focus read; a tucked window's strip is [data-bubble-strip="<agent id>"] with
+//                the agent alone"] and [aria-label="Fold to bubble"]; a window draws no [data-chat-skim-toggle] or
+//                [data-chat-focus-read-toggle]; a tucked window's strip is [data-bubble-strip="<agent id>"] with
 //                [data-bubble-strip-state], and the canvas the drag runs on is [data-board-canvas-area]
 //   Jarvis       [data-app-jarvis="rail"] in the agent rail's [data-rail-jarvis-slot] while a board shows ("app-bar" with no rail)
 //   file link    [data-path-link][data-path-link-look="rest|opened"] (inline code in Chat that opens a file)
@@ -808,9 +808,8 @@ export default function (kit) {
                         // Jarvis's button while a board shows: "rail" at the rail's foot, "app-bar" beside Sidecar
                         jarvis: document.querySelector("[data-app-jarvis]")?.getAttribute("data-app-jarvis") ?? null,
                         jarvisInRail: aside?.querySelector("[data-rail-jarvis-slot] [data-app-jarvis]") != null,
-                        // an open window's Skim toggle sits in its bar, never in the conversation's corner
-                        skimInBar: drawn(cell?.querySelector("[data-bubble-window-tools] [data-chat-skim-toggle]")),
-                        skimInPane: drawn(cell?.querySelector("[data-agent-chat] [data-chat-skim-toggle]")),
+                        // an open window draws neither Chat's Skim nor its Focus read toggle, in its bar or its corner
+                        chatToggles: drawn(cell?.querySelector("[data-chat-skim-toggle], [data-chat-focus-read-toggle]")),
                     };`
                 );
             const click = (sel) =>
@@ -924,7 +923,7 @@ export default function (kit) {
                         zones: o.getAttribute("data-drop-zones"),
                     }));`
                 );
-            // the window's place: 360 wide, no taller than 470, its bottom 16 px above the grid's and its right edge 72 px
+            // the window's place: 400 wide, no taller than 600, its bottom 16 px above the grid's and its right edge 72 px
             // left of it (left of the bubble column), all inside the board's area and not in the agent's old track
             const windowAt = (l) =>
                 l.look === "window" &&
@@ -932,9 +931,9 @@ export default function (kit) {
                 l.cell != null &&
                 l.board != null &&
                 l.grid != null &&
-                near(l.cell.width, 360, 2) &&
+                near(l.cell.width, 400, 2) &&
                 l.cell.height > 100 &&
-                l.cell.height <= 471 &&
+                l.cell.height <= 601 &&
                 near(l.cell.bottom, l.grid.bottom - 16, 2) &&
                 near(l.cell.right, l.grid.right - 72, 2) &&
                 l.cell.left >= l.board.left - 1 &&
@@ -1089,7 +1088,7 @@ export default function (kit) {
                 );
             });
 
-            await run("7e. a click on a bubble opens the agent's chat as a window over the board, 360 wide in the board's corner left of the bubbles; Fold and a second click close it, and a click reopens it", async (name) => {
+            await run("7e. a click on a bubble opens the agent's chat as a window over the board, 400 wide in the board's corner left of the bubbles; Fold and a second click close it, and a click reopens it", async (name) => {
                 await tidy();
                 await openStage();
                 const held = await rememberXterm();
@@ -1128,10 +1127,10 @@ export default function (kit) {
                         folded.bubblePressed !== "true" &&
                         clicked1 &&
                         opened &&
-                        // the window: 360 wide in the board's corner, over the stage's board, whose own box did not move
+                        // the window: 400 wide in the board's corner, over the stage's board, whose own box did not move
                         windowAt(win) &&
-                        // its Skim and Focus read in its bar, and Jarvis at the rail's foot, out of the board's corner
-                        !win.skimInPane &&
+                        // no Skim or Focus read toggle, and Jarvis at the rail's foot, out of the board's corner
+                        !win.chatToggles &&
                         win.jarvis === "rail" &&
                         win.jarvisInRail &&
                         win.stage === STAGE_KEY &&
@@ -1161,7 +1160,7 @@ export default function (kit) {
                 );
             });
 
-            await run("7e2. a drag on the canvas tucks the window into a strip at the + button's height (a click leaves it open), the strip brings it back, and Split shows it as a 340 px column beside the board that a drag never tucks", async (name) => {
+            await run("7e2. a drag on the canvas tucks the window into a strip at the + button's height (a click leaves it open), the strip brings it back, and Split shows it as a 400 px column beside the board that a drag never tucks", async (name) => {
                 await tidy(false);
                 await openStage();
                 const held = await rememberXterm();
@@ -1254,7 +1253,7 @@ export default function (kit) {
                         tuckL.bubblePressed === "true" &&
                         tuckP.strip != null &&
                         near(tuckP.strip.height, 48, 1) &&
-                        near(tuckP.strip.width, 360, 2) &&
+                        near(tuckP.strip.width, 400, 2) &&
                         near(tuckP.strip.right, open.cell.right, 1) &&
                         near(tuckP.strip.bottom, tuckP.plus.bottom, 1) &&
                         tuckP.stripState != null &&
@@ -1268,7 +1267,7 @@ export default function (kit) {
                         splitClicked &&
                         columned &&
                         colL.cell != null &&
-                        near(colL.cell.width, 340, 2) &&
+                        near(colL.cell.width, 400, 2) &&
                         near(colL.cell.right, colL.content.right, 1) &&
                         near(colL.cell.top, colL.content.top, 1) &&
                         near(colL.cell.bottom, colL.content.bottom, 1) &&

@@ -245,13 +245,21 @@ export interface MarkdownExtras {
     commands?: boolean;
 }
 
-const MARK_COMPONENT: Components = {
-    mark: ({ children }) => (
+/** True where a ==…== mark draws as plain text, its tint dropped (Chat in a bubble's window, chatpane.tsx). */
+export const PlainMarksContext = createContext(false);
+
+function Mark({ children }: { children?: ReactNode }) {
+    const plain = useContext(PlainMarksContext);
+    return plain ? (
+        <>{children}</>
+    ) : (
         <mark data-council-mark className="rounded-[2px] bg-warning/25 px-px text-inherit">
             {children}
         </mark>
-    ),
-};
+    );
+}
+
+const MARK_COMPONENT: Components = { mark: Mark };
 
 const DIAGRAM_COMPONENT: Components = {
     pre: ({ children }) => {

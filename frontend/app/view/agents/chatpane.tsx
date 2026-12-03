@@ -39,7 +39,6 @@ import {
     type Variants,
 } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import { goalFromLines } from "../../../../claude/arc-mod/hooks/goal-core";
 import { BoardPointerContext } from "../boards/boardphrase";
 import { boardPointerShapesAtom } from "../boards/boardpointerstore";
@@ -61,7 +60,7 @@ import { boxPlaceholder, type BoxState } from "./chatboxstate";
 import { answersTopic, brainstormCard, holdCard, type ChatCard } from "./chatbrainstorm";
 import { brainstormAnswersAtom, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { boxAnswerRecord, boxPlaceholderOverride } from "./chatbrainstormwire";
-import { bubbleBarToolsAtom } from "./chatbubblestore";
+import { bubbleOpenAtom } from "./chatbubblestore";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
@@ -147,6 +146,7 @@ import { FocusReadPill } from "./focusreadpill";
 import { switchAgentChunk } from "./initiativebandstore";
 import { startTranscriptStream, stopTranscriptStream } from "./livetranscript";
 import { activityAtomFor } from "./livetranscriptatoms";
+import { PlainMarksContext } from "./markdownmessage";
 import { PromptImages, useNow } from "./narrationtimeline";
 import { AgentPathLinks } from "./pathlinkcontext";
 import { PermissionCard } from "./permissioncard";
@@ -725,8 +725,8 @@ function useDockPadding(
 // Chat's skim toggle, in the pane's top-right corner over the scroller: whether the sentences the skim mod marked draw
 // highlighted (chatskimstore.ts); a long reply folds to them only when Settings → Appearance → Chat's fold switch is on
 // too. It is Chat's own and global; the terminal's /skim is a separate, per-session fold.
-// In a bubble's window it sits in the window's bar instead (inBar, ChatPaneBody's barTools): no box of its own corner there.
-function SkimToggle({ inBar }: { inBar?: boolean }) {
+// A bubble's window draws neither toggle (ChatPaneBody's inBubble): its narrow width holds the conversation plain.
+function SkimToggle() {
     const [on, setOn] = useAtom(chatSkimOnAtom);
     return (
         <button
@@ -738,7 +738,6 @@ function SkimToggle({ inBar }: { inBar?: boolean }) {
             onClick={() => setOn(!on)}
             className={cn(
                 "absolute right-3 top-2 z-20 flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[8px] border border-edge-mid bg-surface-raised hover:bg-surface-hover",
-                inBar && "relative right-auto top-auto z-auto h-[24px] w-[24px] rounded-[7px]",
                 on ? "text-warning" : "text-muted"
             )}
         >
@@ -752,33 +751,8 @@ function SkimToggle({ inBar }: { inBar?: boolean }) {
 // shared with the markdown Preview. The pane's own width decides (the @container on the scroller's wrapper): from 912px
 // the centred 760px column leaves room for the two side by side; narrower, they stack in one 26px column on the right
 // edge, the pill's steps growing down from under Skim, and the scroller's right padding keeps only that column clear.
-// In a bubble's window (inBar) its toggle sits in the window's bar, the pill's steps hanging from it over the conversation's
-// right edge, above Chat's layer (z-20).
-function FocusReadToggle({
-    agentId,
-    scrollRef,
-    inBar,
-}: {
-    agentId: string;
-    scrollRef: RefObject<HTMLDivElement | null>;
-    inBar?: boolean;
-}) {
+function FocusReadToggle({ agentId, scrollRef }: { agentId: string; scrollRef: RefObject<HTMLDivElement | null> }) {
     const [on, setOn] = useAtom(chatFocusReadOnAtom(agentId));
-    if (inBar) {
-        return (
-            <div className="relative h-[24px] w-[24px]">
-                <FocusReadPill
-                    readerId={agentId}
-                    on={on}
-                    setOn={setOn}
-                    scrollRef={scrollRef}
-                    onTitle={(keys) => `Focus read: on for this agent (${keys} or click to turn off)`}
-                    offTitle={(keys) => `Focus read: read this agent's Chat one block at a time (${keys})`}
-                    className="right-0 top-0 z-[25] w-[24px] rounded-[7px]"
-                />
-            </div>
-        );
-    }
     return (
         <FocusReadPill
             readerId={agentId}
@@ -809,18 +783,23 @@ export function ChatPane({ model, agent, barred }: { model: AgentsViewModel; age
         () => (boardId === "" || shapes == null || shapes.length === 0 ? null : { boardId, name: boardName, shapes }),
         [boardId, boardName, shapes]
     );
+    // a bubble's window draws the conversation with no highlight: neither the skim mod's marks nor the agent's own ==…==
+    const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);
     return (
         <ChatRefLinks value={refLinks}>
             <BoardPointerContext.Provider value={pointers}>
-                <ChatPaneBody model={model} agent={agent} barred={barred} />
+                <PlainMarksContext.Provider value={inBubble}>
+                    <ChatPaneBody model={model} agent={agent} barred={barred} />
+                </PlainMarksContext.Provider>
             </BoardPointerContext.Provider>
         </ChatRefLinks>
     );
 }
 
 function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent: AgentVM; barred: boolean }) {
-    // the open bubble window's bar, which then holds the Skim and Focus read toggles (SkimToggle's inBar)
-    const barTools = useAtomValue(bubbleBarToolsAtom)[agent.id];
+    // shown as a bubble's window (open, tucked or a split column): no Skim or Focus read toggle, and the conversation drawn
+    // plain, with no skim highlight and no focus read dimming
+    const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);
     const ownPath = agent.transcriptPath ?? "";
     const surface = useAtomValue(model.surfaceAtom);
     const own = useTranscriptWindow(ownPath, agent.agent);
@@ -991,7 +970,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     useDockPadding(scrollRef, dockRef, fadeRef);
     // Focus read: the reading line's tick in the gutter; it dims while you follow the agent's work at the bottom too, and
     // lights the new reply when that turn ends
-    const focusRead = useAtomValue(chatFocusReadOnAtom(agent.id));
+    const focusRead = useAtomValue(chatFocusReadOnAtom(agent.id)) && !inBubble;
     const focusTickRef = useRef<HTMLDivElement>(null);
     const focusReadSize = useAtomValue(chatFocusReadSizeAtom);
     useFocusRead(agent.id, scrollRef, focusTickRef, focusRead, agentWorking && atBottom, focusReadSize, agentWorking);
@@ -1372,10 +1351,10 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                     // leaves free, so 22px is enough; narrower they stack in one column (right-3 + 26px = 38px, 46 with a
                     // gap), which the column leaves free down to an 874px pane, the padding growing to 46px as the pane
                     // narrows (874px - 100%), so the text never runs under the stacked pill
-                    // In a bubble window the toggles are in its bar, so the column has the pane's width less 22px a side.
+                    // In a bubble window there are no toggles, so the column has the pane's width less 22px a side.
                     className={cn(
                         "flex h-full flex-col overflow-y-auto pl-[22px] outline-none",
-                        barTools != null ? "pr-[22px]" : "pr-[clamp(22px,calc(874px_-_100%),46px)]"
+                        inBubble ? "pr-[22px]" : "pr-[clamp(22px,calc(874px_-_100%),46px)]"
                     )}
                 >
                     {opening ? (
@@ -1532,17 +1511,9 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                         </AnimatePresence>
                     </div>
                 </div>
-                {/* floats over the scroller (the pinned prompt bar leaves room for it), or sits in a bubble window's bar; not
-                    on the loading or empty state */}
-                {loading || empty ? null : barTools != null ? (
-                    createPortal(
-                        <>
-                            <SkimToggle inBar />
-                            <FocusReadToggle agentId={agent.id} scrollRef={scrollRef} inBar />
-                        </>,
-                        barTools
-                    )
-                ) : (
+                {/* floats over the scroller (the pinned prompt bar leaves room for it); not on the loading or empty state,
+                    nor in a bubble's window */}
+                {loading || empty || inBubble ? null : (
                     <>
                         <SkimToggle />
                         <FocusReadToggle agentId={agent.id} scrollRef={scrollRef} />
@@ -1584,7 +1555,11 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                 <div
                     ref={dockRef}
                     data-chat-dock
-                    className="pointer-events-none absolute inset-x-6 bottom-5 z-10 select-none"
+                    // a bubble's narrow window gives the box most of its width: 12px a side, not 24
+                    className={cn(
+                        "pointer-events-none absolute z-10 select-none",
+                        inBubble ? "inset-x-3 bottom-3" : "inset-x-6 bottom-5"
+                    )}
                 >
                     <div className="pointer-events-auto relative mx-auto w-full max-w-[720px]">
                         {/* Chat's own jump-to-latest: a ↓ pill naming its key, centred just above the box while the reader is scrolled

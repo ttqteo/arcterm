@@ -50,6 +50,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A board's chat window is calmer and roomier: no Skim or Focus read buttons and no highlights in it, a one-row message
+  box with the board as a small mark beside Send, no account under the box, and the window and its split column 400 px
+  wide (the window 600 px tall).
 - In Chat, the suggested pick and a judge round reading the same reply share one card under it, and that card sits inside the round's band instead of half outside it.
 - A board's menu in the Agent tree has one Close in place of Close board and Remove from list. Close shuts the board
   and takes its row out of the tree until the agent draws on it again or you open it. The × on a board's header does

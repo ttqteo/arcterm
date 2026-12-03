@@ -14,8 +14,9 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { base64ToString, makeConnRoute } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { chatFold, hashText, marksByHash, parseFoldOn, parseSkimOn, sameMarks, skimStoreFiles } from "./chatskim";
+import { PlainMarksContext } from "./markdownmessage";
 import { homeDir } from "./pathlinkroute";
 
 const STORAGE_KEY = "chat.skim";
@@ -74,9 +75,10 @@ export const chatFoldOnAtom = atom(
 // the marks of every reply the skim mod kept, by the hash of the reply's stored text
 const marksAtom = atom<Map<string, string[]>>(new Map());
 
-// the sentences to highlight in a prose part of Chat: its stored marks while the toggle is on, else none
+// the sentences to highlight in a prose part of Chat: its stored marks while the toggle is on, else none (and none where
+// marks draw plain: a bubble's window, PlainMarksContext)
 export function useSkimMarks(text: string): string[] {
-    const on = useAtomValue(chatSkimOnAtom);
+    const on = useAtomValue(chatSkimOnAtom) && !useContext(PlainMarksContext);
     const all = useAtomValue(marksAtom);
     return on ? (all.get(hashText(text)) ?? NO_MARKS) : NO_MARKS;
 }
@@ -95,7 +97,7 @@ export function useSkimFold(text: string): {
 } {
     const skimOn = useAtomValue(chatSkimOnAtom);
     const foldOn = useAtomValue(chatFoldOnAtom);
-    const on = skimOn && foldOn;
+    const on = skimOn && foldOn && !useContext(PlainMarksContext);
     const marks = useSkimMarks(text);
     const opened = useAtomValue(openedAtom);
     const hash = hashText(text);
