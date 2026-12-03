@@ -305,6 +305,18 @@ describe("judgeChoices with a resting judge", () => {
         ).toStrictEqual([JUDGE]);
     });
 
+    it("leaves out every resting judge the tree hides: this worker's older rounds, and another worker's on the roster", () => {
+        const olderVM = agent({ id: "5a5a5a5a-0000-4000-8000-000000000001", name: "Judge: older", sleeping: asleep });
+        const older: PairResting = { tab: olderVM.id, name: olderVM.name, workertab: WORKER, pairid: "old-0" };
+        const otherWorker = agent({ id: OTHER, name: "Another worker" });
+        const theirsVM = agent({ id: "6b6b6b6b-0000-4000-8000-000000000001", name: "Judge: theirs", sleeping: asleep });
+        const theirs: PairResting = { tab: theirsVM.id, name: theirsVM.name, workertab: OTHER, pairid: "old-9" };
+        const agents = [WORKER_VM, sleepingJudge, olderVM, otherWorker, theirsVM];
+        expect(judgeChoices(agents, WORKER, "mit-thesis", [], [RESTING, older, theirs]).map((c) => c.id)).toStrictEqual(
+            [OTHER]
+        );
+    });
+
     it("lists every agent as before when no resting list is given", () => {
         expect(judgeChoices([WORKER_VM, sleepingJudge], WORKER, "mit-thesis", []).map((c) => c.id)).toStrictEqual([
             JUDGE,

@@ -22,7 +22,7 @@ import {
     monitorTimeLeft,
     type BackgroundTaskKind,
 } from "./monitortasks";
-import { canPair, pairOf, restsUnder, type StartingJudge } from "./pairmodel";
+import { canPair, pairOf, sleepingRestingJudges, type StartingJudge } from "./pairmodel";
 import {
     BRAINSTORM_JUDGE_ROLE,
     BUILDER_CHECK_ROLE,
@@ -678,12 +678,9 @@ export function buildAgentTree(
     // a resting judge asleep, whose working agent is still in the roster (by its tab, or resumed in a new tab with the same
     // session): nothing of it shows or counts until it wakes
     const hidden = new Set<string>();
-    const onRoster = [...byTab.values()];
-    for (const r of pairs.resting) {
-        const judge = byTab.get(r.tab);
-        const workerHere = byTab.has(r.workertab) || onRoster.some((w) => restsUnder(r, w));
-        if (plainAgent(judge) && judge.sleeping != null && workerHere && !pairedJudges.has(judge.id)) {
-            hidden.add(judge.id);
+    for (const id of sleepingRestingJudges(pairs.resting, [...byTab.values()])) {
+        if (plainAgent(byTab.get(id)) && !pairedJudges.has(id)) {
+            hidden.add(id);
         }
     }
     // a quick run's agent nests under the agent whose session started it, while both have a row of their own; a chain

@@ -38,6 +38,12 @@ and a picture given to a line that is not big.
   strip. When the board moves the view itself (stepping through parts, picking a drawing, following a link, Esc back to
   the whole drawing), it centres what it shows in the part of the board left of the window, not behind it.
 
+### Fixed
+
+- The ⚖ Judge this reply menu no longer runs off the top of the window when the project has many agents: it fits the
+  room it has and the list of live agents scrolls. It also stops listing earlier judges that sleep out of sight in the
+  tree; the newest one of this conversation is still offered first, as Wake.
+
 ## 1.15.0 — 2026-12-03
 
 ### Added
