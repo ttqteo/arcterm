@@ -32,6 +32,12 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- A chat window open over a board now stays open while you drag, scroll or draw on the board, instead of shrinking to a
+  strip. When the board moves the view itself (stepping through parts, picking a drawing, following a link, Esc back to
+  the whole drawing), it centres what it shows in the part of the board left of the window, not behind it.
+
 ## 1.15.0 — 2026-12-03
 
 ### Added

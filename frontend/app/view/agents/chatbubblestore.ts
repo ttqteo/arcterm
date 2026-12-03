@@ -1,8 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Chat bubble's open windows (chatbubble.ts): which bubble's chat window is open over the board, and whether it is tucked
-// into the strip while the person works on the board. Kept in memory only: an app restart shows the board with its bubbles
+// Chat bubble's open windows (chatbubble.ts): which bubble's chat window is open over the board. Kept in memory only: an app restart shows the board with its bubbles
 // folded (which agents are bubbles is saved, boardbubblesstore.ts). Split mode (the window as a column beside the board) is
 // a choice that is kept.
 // And + New agent, the button at the end of the bubble stack: it starts a Claude agent on the board's project.
@@ -19,34 +18,21 @@ import { boardKey, type BoardSplit } from "../boards/boardentries";
 import { boardTie } from "../boards/boardsplitstore";
 import { resolveCwd } from "./agentcwdresolve";
 import type { AgentsViewModel } from "./agents";
-import { clickBubble, tuckOnCanvas, type BubbleWindows } from "./chatbubble";
+import { toggleOpen } from "./chatbubble";
 import { composeStartupCommand, runtimeStartupCommand } from "./launch";
 import { naFlagsAtom } from "./naflagsstore";
 import { projectsAtom } from "./projectsstore";
 
 export const bubbleOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
-// the open window's id while it is tucked into the strip (the person works on the board), else null
-export const bubbleTuckedAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
-
 // split mode: an open window shows as a fixed column beside the board instead of floating over it
 export const bubbleSplitAtom = atomWithStorage<boolean>("agent.bubble.split", false, undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<boolean>;
 
-function windows(): BubbleWindows {
-    return { open: globalStore.get(bubbleOpenAtom), tucked: globalStore.get(bubbleTuckedAtom) };
-}
-
-function setWindows(w: BubbleWindows): void {
-    globalStore.set(bubbleOpenAtom, w.open);
-    globalStore.set(bubbleTuckedAtom, w.tucked);
-}
-
-/** A click on a bubble or on the strip: a tucked window comes back; otherwise its window opens, or folds when it is open,
- *  and opening one folds any other. */
+/** A click on a bubble: its window opens, or folds when it is open, and opening one folds any other. */
 export function toggleBubble(id: string): void {
-    setWindows(clickBubble(windows(), id));
+    globalStore.set(bubbleOpenAtom, toggleOpen(globalStore.get(bubbleOpenAtom), id));
 }
 
 /** The Fold button: back to the bubble. */
@@ -57,31 +43,11 @@ export function foldBubble(id: string): void {
         next.delete(id);
         globalStore.set(bubbleOpenAtom, next);
     }
-    if (globalStore.get(bubbleTuckedAtom) === id) {
-        globalStore.set(bubbleTuckedAtom, null);
-    }
-}
-
-/** The person works on the board (a drag, a wheel or a key on its canvas): a floating window tucks into the strip. */
-export function tuckBubble(): void {
-    const w = windows();
-    const next = tuckOnCanvas(w, globalStore.get(bubbleSplitAtom));
-    if (next !== w) {
-        setWindows(next);
-    }
-}
-
-/** The focus moved onto the agent of a tucked window (the tree, a notification): the window comes back. */
-export function untuckBubble(id: string): void {
-    if (globalStore.get(bubbleTuckedAtom) === id) {
-        globalStore.set(bubbleTuckedAtom, null);
-    }
 }
 
 /** The window bar's Split button: the open window moves beside the board, or back over it. */
 export function toggleBubbleSplit(): void {
     globalStore.set(bubbleSplitAtom, !globalStore.get(bubbleSplitAtom));
-    globalStore.set(bubbleTuckedAtom, null);
 }
 
 // The folder a new agent on `board` starts in: the folder the project registry holds for the board's project (what the

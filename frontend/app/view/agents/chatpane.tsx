@@ -797,7 +797,7 @@ export function ChatPane({ model, agent, barred }: { model: AgentsViewModel; age
 }
 
 function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent: AgentVM; barred: boolean }) {
-    // shown as a bubble's window (open, tucked or a split column): no Skim or Focus read toggle, and the conversation drawn
+    // shown as a bubble's window (floating or a split column): no Skim or Focus read toggle, and the conversation drawn
     // plain, with no skim highlight and no focus read dimming
     const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);
     const ownPath = agent.transcriptPath ?? "";

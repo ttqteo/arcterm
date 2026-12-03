@@ -5,8 +5,7 @@
 // attached to the board on the stage, in the board's bottom-right corner, each with the provider's mark, a state dot and a
 // badge (unread, or "?" while the agent asks), and last a + that starts a new agent on the board. The window bar: the 36 px
 // bar the agent's cell wears while its chat window is open over the board (agentsurface.tsx restyles the cell in place; this
-// bar stands where the grid's cell bar would). The strip: what stands in the window's place, at the + button's height,
-// while the window is tucked away for work on the board; it names the agent and its state, never the conversation.
+// bar stands where the grid's cell bar would).
 
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
@@ -18,7 +17,7 @@ import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
-import { bubbleBadge, stripStatus } from "./chatbubble";
+import { bubbleBadge } from "./chatbubble";
 import { bubbleOpenAtom, newBubbleAgent, toggleBubble } from "./chatbubblestore";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
@@ -96,52 +95,6 @@ export function BubbleWindowBar({
                 <Minus size={14} aria-hidden />
             </button>
         </div>
-    );
-}
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-/** The strip in a tucked window's place: same right edge and width as the window, 48 px at the + button's height. It
- *  names the agent and its state (stripStatus: never the conversation's words); a press brings the window back. */
-export function BubbleStrip({ agent, onOpen }: { agent: AgentVM; onOpen: () => void }) {
-    const shown = useShownState(agent);
-    const unread = useAtomValue(unreadAgentsAtom).get(agent.id) ?? 0;
-    const badge = bubbleBadge(agent.state, unread);
-    const line = stripStatus(shown, agent.activity, agent.idleSince, clock);
-    return (
-        <button
-            type="button"
-            data-bubble-strip={agent.id}
-            aria-label={`Open the chat with ${agent.name}, ${line}`}
-            title={`${agent.name} · ${line}: open the chat`}
-            onClick={onOpen}
-            className={cn(
-                "bubble-strip-in absolute bottom-[16px] right-[72px] z-[30] flex h-[48px] w-[400px] max-w-[calc(100%-88px)] cursor-pointer items-center gap-[10px] rounded-[14px] border border-edge-strong bg-surface-raised px-[14px] text-left hover:border-accent",
-                FOCUS_RING
-            )}
-        >
-            <StatusDot state={shown} pulse={shown !== "idle"} className="!h-[8px] !w-[8px] flex-none" />
-            <span className="min-w-0 max-w-[45%] flex-none truncate text-[12.5px] font-medium text-primary">
-                {agent.name}
-            </span>
-            <span
-                data-bubble-strip-state={shown}
-                className={cn(
-                    "min-w-0 flex-1 truncate text-[12px]",
-                    shown === "asking" ? "text-warning" : "text-muted"
-                )}
-            >
-                {line}
-            </span>
-            {badge?.kind === "unread" ? (
-                <span
-                    aria-hidden
-                    className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-unread px-[4px] text-[10px] font-semibold leading-none text-background"
-                >
-                    {badge.label}
-                </span>
-            ) : null}
-        </button>
     );
 }
 
