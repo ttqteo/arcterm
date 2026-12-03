@@ -19,6 +19,7 @@ import {
     FloatingPortal,
     offset,
     shift,
+    size,
     useDismiss,
     useFloating,
     useInteractions,
@@ -101,7 +102,10 @@ function MenuBody({
             e.stopPropagation();
             const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
             const at = rows.indexOf(document.activeElement as HTMLElement);
-            rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus({ preventScroll: true });
+            const next = rows[(at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
+            next?.focus({ preventScroll: true });
+            // the live agents scroll under the fixed rows: the row the keys reach comes into view
+            next?.scrollIntoView({ block: "nearest" });
         }
     };
     return (
@@ -112,7 +116,9 @@ function MenuBody({
             data-pair-judge-menu
             data-owns-keys
             onKeyDown={onKeyDown}
-            className="frost flex w-[320px] flex-col rounded-[8px] border border-edge-strong p-[5px] shadow-popover-lg outline-none"
+            // no taller than the window has room for (PairJudgeMenu's size middleware): the live agents scroll, the rows
+            // above them stay
+            className="frost flex max-h-[var(--judge-menu-max-h,480px)] w-[320px] flex-col rounded-[8px] border border-edge-strong p-[5px] shadow-popover-lg outline-none"
         >
             {wake != null ? (
                 <button
@@ -156,28 +162,30 @@ function MenuBody({
                     new tab in the same project, reads the plan and {thisReply ? "this" : "the latest"} reply · opus
                 </span>
             </button>
-            <div className="px-[9px] pb-[4px] pt-[8px] text-[11.5px] text-muted">Or pick a live agent</div>
+            <div className="flex-none px-[9px] pb-[4px] pt-[8px] text-[11.5px] text-muted">Or pick a live agent</div>
             {choices.length === 0 ? (
                 <div data-pair-no-choices className="px-[9px] pb-[6px] text-[11.5px] text-ink-faint">
                     No other claude or pi agent is running in {project || "this project"}.
                 </div>
             ) : (
-                choices.map((c) => (
-                    <button
-                        key={c.id}
-                        type="button"
-                        role="menuitem"
-                        data-pair-judge-choice={c.id}
-                        onClick={() => onPick(c.id)}
-                        title={c.name}
-                        className={ITEM}
-                    >
-                        <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                        <span className="flex-none text-[11px] text-muted">
-                            <span className="font-mono">{c.short}</span> · {c.state}
-                        </span>
-                    </button>
-                ))
+                <div data-pair-judge-choices className="min-h-0 flex-1 overflow-y-auto">
+                    {choices.map((c) => (
+                        <button
+                            key={c.id}
+                            type="button"
+                            role="menuitem"
+                            data-pair-judge-choice={c.id}
+                            onClick={() => onPick(c.id)}
+                            title={c.name}
+                            className={ITEM}
+                        >
+                            <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                            <span className="flex-none text-[11px] text-muted">
+                                <span className="font-mono">{c.short}</span> · {c.state}
+                            </span>
+                        </button>
+                    ))}
+                </div>
             )}
         </div>
     );
@@ -208,7 +216,18 @@ function PairJudgeMenu({
         placement,
         strategy: "fixed",
         elements: { reference: anchor },
-        middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
+        middleware: [
+            offset(6),
+            flip({ padding: 8 }),
+            shift({ padding: 8 }),
+            // a long list of live agents fits the side it opens on, scrolling, rather than running off the window
+            size({
+                padding: 8,
+                apply({ availableHeight, elements }) {
+                    elements.floating.style.setProperty("--judge-menu-max-h", `${Math.max(160, availableHeight)}px`);
+                },
+            }),
+        ],
         whileElementsMounted: open ? autoUpdate : undefined,
     });
     // Escape is the body's own; this is the press outside, which the button is not

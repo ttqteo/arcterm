@@ -255,6 +255,23 @@ export function restsUnder(r: PairResting, worker: Pick<AgentVM, "id" | "transcr
     return session != null && r.workersession === session;
 }
 
+/** The resting judges the tree hides, whoever they judged: asleep, with the agent they judged still on the roster (by its
+ *  tab, or resumed in a new tab with the same session). Nothing of one shows until something wakes it; the ⚖ menu offers
+ *  only the newest of its own worker's, as Wake. */
+export function sleepingRestingJudges(
+    resting: readonly PairResting[],
+    roster: readonly Pick<AgentVM, "id" | "sleeping" | "transcriptPath">[]
+): Set<string> {
+    const out = new Set<string>();
+    for (const r of resting) {
+        const judge = roster.find((a) => a.id === r.tab);
+        if (judge?.sleeping != null && roster.some((w) => restsUnder(r, w))) {
+            out.add(r.tab);
+        }
+    }
+    return out;
+}
+
 /** The resting judges of `workerTab` that are hidden: on the roster and asleep, newest round first. A resting judge that
  *  something woke is a plain row the person can see, and one off the roster has no tab left, so neither is here. The one
  *  rule behind the "Wake" entry of the ⚖ menu under a reply (restingJudgeOf); the tree hides the same ones. */

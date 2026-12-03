@@ -28,7 +28,7 @@ import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM, type PendingLaunch } from "./agentsviewmodel";
 import { runtimeStartupCommand } from "./launch";
-import { canPair, hiddenJudgesOf, pairOf, type StartingJudge } from "./pairmodel";
+import { canPair, hiddenJudgesOf, pairOf, sleepingRestingJudges, type StartingJudge } from "./pairmodel";
 import { loadPairs, startingJudgesAtom } from "./pairstore";
 import { railCwdsAtom } from "./railstore";
 
@@ -158,7 +158,8 @@ export function restingJudgeOf(
 
 /** The live agents the menu offers as the judge of `worker`: the project's claude and pi agents that are in no pair (an
  *  agent is in at most one, on either side), in roster order. An asleep agent's state stays idle, so it reads asleep. The
- *  resting judge the menu offers first (restingJudgeOf over `resting`) is left out, so it shows once. */
+ *  resting judges the tree hides (sleepingRestingJudges: this worker's earlier rounds and other workers' alike) are left
+ *  out; the newest of this worker's is the menu's Wake entry. */
 export function judgeChoices(
     agents: readonly AgentVM[],
     worker: string,
@@ -166,12 +167,12 @@ export function judgeChoices(
     pairs: readonly PairInfo[],
     resting: readonly PairResting[] = []
 ): JudgeChoice[] {
-    const wake = restingJudgeOf(resting, agents, worker)?.tab;
+    const hidden = sleepingRestingJudges(resting, agents);
     return agents
         .filter(
             (a) =>
                 a.id !== worker &&
-                a.id !== wake &&
+                !hidden.has(a.id) &&
                 canPair(a) &&
                 projectOf(a) === project &&
                 pairOf(pairs, a.id) == null
