@@ -23,6 +23,9 @@ type JudgeBriefInput struct {
 	Later      bool
 	Transcript string
 	Record     string
+	// Ask is the question card the reply ends in, still open: the brief adds its questions and asks the judge for an
+	// arc-answer block (AskSection). nil adds nothing.
+	Ask *Ask
 }
 
 // JudgeBrief is a new judge's launch task, or a live agent's first prompt: whose work it judges, the plan or spec at
@@ -72,6 +75,9 @@ func JudgeBrief(in JudgeBriefInput) string {
 			which = "reply"
 		}
 		b.WriteString("\n--- the agent's " + which + " ---\n" + reply + "\n--- end of the reply ---\n")
+	}
+	if sec := AskSection(in.Ask); sec != "" {
+		b.WriteString("\n" + sec)
 	}
 	return b.String()
 }

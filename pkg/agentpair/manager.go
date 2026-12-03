@@ -68,6 +68,9 @@ type Link interface {
 	Agent(ctx context.Context, tab string) (AgentFacts, error)
 	// RecentTexts is the texts of the agent's last n turns, oldest first.
 	RecentTexts(ctx context.Context, tab string, n int) ([]string, error)
+	// OpenAsk is the question card the agent waits on (an AskUserQuestion it raised that nobody answered yet), nil when
+	// none. A held command's card is no question of the agent's and is not given.
+	OpenAsk(ctx context.Context, tab string) (*Ask, error)
 	// Sleep puts the idle agent to sleep now, with no compaction first (its session is kept, and a send wakes it). It
 	// refuses an agent that is not idle and one with background work running, with an error that says so: a refusal is
 	// never a sleep.
@@ -314,9 +317,27 @@ func (m *Manager) Brief(ctx context.Context, workerTab, from string) (string, er
 	if err != nil {
 		return "", err
 	}
+	var ask *Ask
+	if !c.later {
+		ask = m.openAsk(ctx, workerTab)
+	}
 	return m.briefText(ctx, workerTab, JudgeBriefInput{
-		WorkerName: facts.Name, Reply: c.text, Later: c.later, Transcript: facts.Transcript, Record: c.record,
+		WorkerName: facts.Name, Reply: c.text, Later: c.later, Transcript: facts.Transcript, Record: c.record, Ask: ask,
 	}), nil
+}
+
+// openAsk is the question card the working agent at tab waits on, nil when none or when it cannot be read (logged): a
+// judge that is not shown the card still judges the reply.
+func (m *Manager) openAsk(ctx context.Context, tab string) *Ask {
+	ask, err := m.Link.OpenAsk(ctx, tab)
+	if err != nil {
+		log.Printf("pair: reading the open question of %s: %v\n", tab, err)
+		return nil
+	}
+	if ask == nil || len(ask.Questions) == 0 {
+		return nil
+	}
+	return ask
 }
 
 // briefText is JudgeBrief for in, with the plan and spec paths the working agent's recent turns name. in.WorkerTab and
@@ -392,6 +413,12 @@ func (m *Manager) Start(ctx context.Context, d wshrpc.CommandPairStartData) (*ws
 			return nil, err
 		}
 	}
+	// the question card the reply ends in: the judge is shown it and answers it for the card to pre-fill. An older reply
+	// is not the one the card follows
+	var ask *Ask
+	if existing != "" || !chosen.later {
+		ask = m.openAsk(ctx, d.WorkerTab)
+	}
 	if !d.Briefed {
 		// a judge that is already running keeps what it said before the pair: only its answers from now count
 		if _, judgeSeen, err = m.Link.LastAnswer(ctx, d.JudgeTab); err != nil {
@@ -447,6 +474,9 @@ func (m *Manager) Start(ctx context.Context, d wshrpc.CommandPairStartData) (*ws
 	if !d.Briefed {
 		p.Seen[d.JudgeTab] = judgeSeen
 	}
+	if ask != nil {
+		setAsk(p, ask)
+	}
 	m.indexLocked(p)                  // the judge is in a pair again: it rests no more
 	delete(m.sleepOnIdle, d.JudgeTab) // and the sleep a finished round asked of it is off
 	saveErr := m.saveLocked(p)
@@ -462,6 +492,7 @@ func (m *Manager) Start(ctx context.Context, d wshrpc.CommandPairStartData) (*ws
 	if !d.Briefed {
 		brief := m.briefText(ctx, d.WorkerTab, JudgeBriefInput{
 			WorkerName: workerName, Reply: reply, Note: d.Note, Later: chosen.later, Transcript: workerFacts.Transcript, Record: chosen.record,
+			Ask: ask,
 		})
 		if err := m.Link.Send(ctx, d.JudgeTab, agentmsg.PairEnvelope(brief)); err != nil {
 			m.undoStart(id, d.JudgeTab, existing == "", priorRest, hadRest)
@@ -774,6 +805,23 @@ func (m *Manager) TurnEnded(ctx context.Context, tab string) {
 	m.catchUp(ctx, id, []string{tab}, true, true)
 }
 
+// WorkerAsked is an agent raising a question card mid-turn. When it is the working agent of a relaying pair, the reply
+// the card follows is taken now, as a turn end would take it, so the judges read it with the card's questions while the
+// person still has the card in front of them: the card pre-fills their answers. Its turn has not ended, so a person's
+// message to both is not marked as answered with no reply.
+func (m *Manager) WorkerAsked(ctx context.Context, tab string) {
+	m.lock()
+	p, isWorker := m.pairOf(tab)
+	var id string
+	if p != nil && isWorker && p.State == StateRelaying {
+		id = p.Id
+	}
+	m.mu.Unlock()
+	if id != "" {
+		m.catchUp(ctx, id, []string{tab}, true, false)
+	}
+}
+
 // sideOf is the member of the pair at tab: its working agent, or a judge that is not gone. It points into the pair, so
 // the lock must be held while it is read or written.
 func sideOf(p *Pair, tab string) *Side {
@@ -900,6 +948,8 @@ func (m *Manager) takeAnswer(ctx context.Context, id, tab string, turnEnd bool) 
 		msg := Message{Id: nextId(p), From: from, Tab: tab, Ts: ts, Raw: text, ReplyTo: replyTo}
 		if from == FromWorker {
 			msg.Held, p.Held = p.Held, nil // the heavy commands refused since its last message hang on this one
+		} else {
+			takePick(p, tab, ts, text)
 		}
 		p.Seen[tab] = ts
 		p.Messages = append(p.Messages, msg)
@@ -1058,7 +1108,12 @@ func (m *Manager) deliver(ctx context.Context, id, tab string, trustGone bool) {
 		return // working or asking: its turn end delivers
 	}
 
-	prompt, ids, briefed := m.buildPrompt(id, tab)
+	// a judge that is handed the working agent's reply is shown the question card the agent waits on after it
+	var ask *Ask
+	if m.judgeOf(id, tab) {
+		ask = m.openAsk(ctx, m.workerOf(id))
+	}
+	prompt, ids, briefed, sentAsk := m.buildPrompt(id, tab, ask)
 	if len(ids) == 0 {
 		return
 	}
@@ -1071,6 +1126,9 @@ func (m *Manager) deliver(ctx context.Context, id, tab string, trustGone bool) {
 		if briefed {
 			p.WorkerBriefed = true
 		}
+		if sentAsk != nil {
+			setAsk(p, sentAsk)
+		}
 		return true
 	})
 }
@@ -1078,13 +1136,15 @@ func (m *Manager) deliver(ctx context.Context, id, tab string, trustGone bool) {
 // buildPrompt is tab's queue as one prompt, the ids it holds and whether it opens with the worker brief. It is empty
 // when the queue stopped calling for an answer meanwhile. A person's message to both that does not call the judge yet
 // stays in the queue, out of the prompt and out of the ids: it goes with the worker's answer to it, so the judge never
-// reads it ahead of the answer it is to judge.
-func (m *Manager) buildPrompt(id, tab string) (prompt string, ids []string, briefed bool) {
+// reads it ahead of the answer it is to judge. ask is the question card the working agent waits on, for a judge: a
+// prompt that hands the judge a reply of the working agent's adds the card's questions (AskSection) and returns it as
+// sentAsk.
+func (m *Manager) buildPrompt(id, tab string, ask *Ask) (prompt string, ids []string, briefed bool, sentAsk *Ask) {
 	m.lock()
 	defer m.mu.Unlock()
 	p := m.pairs[id]
 	if p == nil || p.State != StateRelaying || !callsForAnswer(p, tab) {
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	var items []RelayItem
 	for _, mid := range p.Pending[tab] {
@@ -1108,7 +1168,52 @@ func (m *Manager) buildPrompt(id, tab string) (prompt string, ids []string, brie
 			first += "\n\n" + OlderReplyNote(firstWorkerTs(p))
 		}
 	}
-	return RelayPrompt(items, first), ids, briefed
+	prompt = RelayPrompt(items, first)
+	if ask != nil && slices.ContainsFunc(items, func(it RelayItem) bool { return it.From == FromWorker }) {
+		prompt += "\n\n" + AskSection(ask)
+		sentAsk = ask
+	}
+	return prompt, ids, briefed, sentAsk
+}
+
+// judgeOf reports whether tab is a live judge of the pair id.
+func (m *Manager) judgeOf(id, tab string) bool {
+	m.lock()
+	defer m.mu.Unlock()
+	p := m.pairs[id]
+	return p != nil && isJudge(p, tab)
+}
+
+// workerOf is the working agent's tab of the pair id, "" for no such pair.
+func (m *Manager) workerOf(id string) string {
+	m.lock()
+	defer m.mu.Unlock()
+	if p := m.pairs[id]; p != nil {
+		return p.Worker.Tab
+	}
+	return ""
+}
+
+// setAsk records the question card a judge was shown. A judge's pick for another card no longer answers anything.
+func setAsk(p *Pair, ask *Ask) {
+	p.Ask = ask
+	if p.AskPick != nil && p.AskPick.AskId != ask.Id {
+		p.AskPick = nil
+	}
+}
+
+// takePick reads the judge at tab's answers to the question card it was shown from its reply raw (ts its time), and
+// keeps them as the pair's AskPick. A reply with no arc-answer block leaves an earlier pick as it is.
+func takePick(p *Pair, tab string, ts int64, raw string) {
+	answers := AskAnswers(raw, p.Ask)
+	if len(answers) == 0 {
+		return
+	}
+	name := ""
+	if s := sideOf(p, tab); s != nil {
+		name = s.Name
+	}
+	p.AskPick = &wshrpc.PairAskPick{AskId: p.Ask.Id, JudgeTab: tab, JudgeName: name, Ts: ts, Answers: answers}
 }
 
 // firstWorkerTs is the time of the working agent's first message in the pair: the reply the judge was started on. 0 when

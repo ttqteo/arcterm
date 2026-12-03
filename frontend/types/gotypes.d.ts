@@ -5293,6 +5293,24 @@ declare global {
         edit?: boolean;
     };
 
+    // wshrpc.PairAskAnswer
+    type PairAskAnswer = {
+        question: number;
+        options?: number[];
+        text?: string;
+        person?: boolean;
+        why?: string;
+    };
+
+    // wshrpc.PairAskPick
+    type PairAskPick = {
+        askid: string;
+        judgetab: string;
+        judgename: string;
+        ts: number;
+        answers: PairAskAnswer[];
+    };
+
     // wshrpc.PairDecided
     type PairDecided = {
         asks: PairItem[];
@@ -5320,6 +5338,7 @@ declare global {
         lastts: number;
         updatedts: number;
         synced?: boolean;
+        askpick?: PairAskPick;
     };
 
     // wshrpc.PairItem
@@ -5396,6 +5415,7 @@ declare global {
         lastts: number;
         updatedts: number;
         synced?: boolean;
+        askpick?: PairAskPick;
         holdheavy: boolean;
         tokencap: number;
         tokens: number;

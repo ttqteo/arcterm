@@ -75,16 +75,19 @@ function trimBlankLines(lines: string[]): string[] {
     return lines.slice(from, to);
 }
 
+/** the fence a judge answers the working agent's question card in (pkg/agentpair/ask.go) */
+const ANSWER_LANG = "arc-answer";
+
 /** Pure: the text of an agent's reply as the pair keeps it, the text half of Go's `agentpair.Body`: the last top-level
- *  arc-pair fence and the last arc-judge fence taken out, the blank lines around what is left trimmed, and a leading `> `
+ *  arc-pair fence, the last arc-judge fence and the last arc-answer fence taken out, the blank lines around what is left trimmed, and a leading `> `
  *  line dropped. */
 export function replyBody(raw: string): string {
     const lines = raw.replace(/\r\n/g, "\n").split("\n");
     const drop = new Set<number>();
     // a reply with neither name has no fence of either to take out (Go's lastFence says the same)
-    if (raw.includes(PAIR_LANG) || raw.includes(JUDGE_LANG)) {
+    if (raw.includes(PAIR_LANG) || raw.includes(JUDGE_LANG) || raw.includes(ANSWER_LANG)) {
         const fences = fencesOf(lines);
-        for (const lang of [PAIR_LANG, JUDGE_LANG]) {
+        for (const lang of [PAIR_LANG, JUDGE_LANG, ANSWER_LANG]) {
             for (let i = fences.length - 1; i >= 0; i--) {
                 if (fences[i].lang === lang) {
                     for (let l = fences[i].start; l <= fences[i].end; l++) {

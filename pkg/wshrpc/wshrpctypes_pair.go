@@ -59,6 +59,29 @@ type PairInfo struct {
 	LastTs       int64      `json:"lastts"`
 	UpdatedTs    int64      `json:"updatedts"`        // the last save (ms); a pair saved before it existed reads its LastTs
 	Synced       bool       `json:"synced,omitempty"` // the pair came from the synced folder: it reads as of the last sync
+	// AskPick is a judge's answer to the question card the working agent waits on, for the card to pre-fill; nil when no
+	// judge has answered one
+	AskPick *PairAskPick `json:"askpick,omitempty"`
+}
+
+// PairAskPick is a judge's answer to the question card (AskUserQuestion) its working agent waits on, read from the
+// judge's arc-answer block. The card pre-fills it and the person submits: nothing reaches the agent on its own.
+type PairAskPick struct {
+	AskId     string          `json:"askid"` // the ask it answers: a card with another id ignores it
+	JudgeTab  string          `json:"judgetab"`
+	JudgeName string          `json:"judgename"`
+	Ts        int64           `json:"ts"` // the judge's reply (ms)
+	Answers   []PairAskAnswer `json:"answers"`
+}
+
+// PairAskAnswer is the judge's answer to one question of the card: options it picks, words of its own, or the question
+// left to the person, with why.
+type PairAskAnswer struct {
+	Question int    `json:"question"`          // the question's index on the card, from 0
+	Options  []int  `json:"options,omitempty"` // the options picked, from 0
+	Text     string `json:"text,omitempty"`    // an answer in the judge's own words, in place of an option
+	Person   bool   `json:"person,omitempty"`  // the judge leaves the question to the person
+	Why      string `json:"why,omitempty"`
 }
 
 // PairResting is a judge arcterm launched for a job whose newest pair has ended: it rests (asleep, or about to be) and

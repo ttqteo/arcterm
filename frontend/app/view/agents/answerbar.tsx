@@ -120,6 +120,7 @@ function QuestionGroup({
     text,
     onText,
     onTextSubmit,
+    note,
 }: {
     question: AgentAskQuestion;
     accent: Accent;
@@ -131,6 +132,8 @@ function QuestionGroup({
     text?: string;
     onText?: (value: string) => void;
     onTextSubmit?: () => void;
+    /** a line under the options: a pair judge's pick for this question and why (pairaskpick.ts) */
+    note?: string;
 }) {
     const options = question.options ?? [];
     // rich asks (any option has a description) read better as stacked rows; bare label-only asks
@@ -290,6 +293,14 @@ function QuestionGroup({
                     })}
                 </div>
             )}
+            {note ? (
+                <div
+                    data-ask-judge-note=""
+                    className="mt-2 whitespace-pre-wrap text-[12px] leading-[1.5] text-muted [overflow-wrap:anywhere]"
+                >
+                    {note}
+                </div>
+            ) : null}
             {onText ? (
                 <input
                     type="text"
@@ -341,6 +352,7 @@ export function AnswerBar({
     onDismiss,
     showHint = true,
     className,
+    notes,
 }: {
     model?: AgentsViewModel;
     agent: AgentVM;
@@ -357,6 +369,8 @@ export function AnswerBar({
     onDismiss?: () => void;
     showHint?: boolean;
     className?: string;
+    /** a line under each question, by index: a pair judge's pick and why */
+    notes?: Record<number, string>;
 }) {
     const questions = agent.ask?.questions ?? [];
     const accent = agent.state === "asking" ? ACCENT_ASKING : ACCENT_DEFAULT;
@@ -443,6 +457,7 @@ export function AnswerBar({
             text={texts?.[qi]}
             onText={onText ? (value: string) => onText(qi, value) : undefined}
             onTextSubmit={() => advance(qi)}
+            note={notes?.[qi]}
             onClickOption={(oi) => {
                 onToggle(qi, oi);
                 if (questions[qi].multiSelect) {

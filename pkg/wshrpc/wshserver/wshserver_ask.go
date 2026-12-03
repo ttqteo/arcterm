@@ -43,6 +43,10 @@ func (ws *WshServer) AskCommand(ctx context.Context, data wshrpc.CommandAskData)
 	// be able to see it (and answer it via `wsh jarvis dag answer`) — the child sessions are invisible
 	// to the human (the "child asks never reach anyone" flaw).
 	forwardChildAsk(ctx, data.ORef, askId, data.Questions)
+	// a paired working agent's card goes to its judges, who answer it for the card to pre-fill
+	if !data.Hold && !data.Prose {
+		notePairAsk(oref.OID)
+	}
 	if !data.Wait {
 		return wshrpc.AskRtnData{AskId: askId}, nil
 	}
