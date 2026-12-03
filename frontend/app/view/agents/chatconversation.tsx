@@ -177,7 +177,7 @@ import { MemlintCard } from "./memlintcardview";
 import { CompactionDivider, InterruptedDivider, PromptImages, TaskNotificationRow } from "./narrationtimeline";
 import { placePairLists, withoutPairBlocks } from "./pairblocks";
 import { JudgeReplyMenu } from "./pairjudgemenu";
-import { judgeNameOf, pairMarks, replyFirstLine, roundStartOf } from "./pairmark";
+import { judgeNameOf, pairMarks, replyFirstLine, roundStartOf, type PairMarkLine } from "./pairmark";
 import { canPair } from "./pairmodel";
 import { quoteLine } from "./pairpanemodel";
 import { usePairOf } from "./pairstore";
@@ -2482,6 +2482,29 @@ export function ChatConversation({
         // the judge's line for the question this message ends in: its own row after the item's, so a change to the record
         // redraws the line only. It opens on the spring when it lands under a message that was already drawn
         const judgeKey = judgeKeys.get(item.key);
+        // the judge rounds that began at this reply, the older round first: each line opens on the spring when its round
+        // starts under a reply that was already drawn. As rows they carry the bar of the item they sit under; in the foot of
+        // the reply's judge card (`embedded`: one card for both judges) the card's row carries it. A folded round's card
+        // always stands on its own row
+        const rounds = markLines != null && agent != null && model != null ? markLines : [];
+        const shut = (line: PairMarkLine) =>
+            foldedRounds.has(line.pairId) && (roundFold.foldable.get(line.pairId) ?? 0) > 0;
+        const roundLine = (line: PairMarkLine, embedded: boolean) => (
+            <ChatPairMarkLine
+                key={`pairmark:${item.key}:${line.pairId}`}
+                line={line}
+                vi={markVi}
+                model={model!}
+                agentId={agent!.id}
+                gap={ITEM_GAP}
+                arrive={!still && drawnBefore.has(item.key) && !lastDrawn.current.marks.has(line.pairId)}
+                bar={bar}
+                tinted={tinted}
+                foldable={roundFold.foldable.get(line.pairId) ?? 0}
+                folded={foldedRounds.has(line.pairId)}
+                embedded={embedded}
+            />
+        );
         return [
             ...ruleBefore(item.key),
             row,
@@ -2496,28 +2519,15 @@ export function ChatConversation({
                           cwd={cwd ?? null}
                           gap={ITEM_GAP}
                           arrive={!still && drawnBefore.has(item.key) && !lastDrawn.current.judges.has(judgeKey)}
-                      />,
-                  ]
-                : []),
-            // the judge rounds that began at this reply, the older round first: each line opens on the spring when its round
-            // starts under a reply that was already drawn, and carries the bar of the item it sits under
-            ...(markLines != null && agent != null && model != null
-                ? markLines.map((line) => (
-                      <ChatPairMarkLine
-                          key={`pairmark:${item.key}:${line.pairId}`}
-                          line={line}
-                          vi={markVi}
-                          model={model}
-                          agentId={agent.id}
-                          gap={ITEM_GAP}
-                          arrive={!still && drawnBefore.has(item.key) && !lastDrawn.current.marks.has(line.pairId)}
                           bar={bar}
                           tinted={tinted}
-                          foldable={roundFold.foldable.get(line.pairId) ?? 0}
-                          folded={foldedRounds.has(line.pairId)}
-                      />
-                  ))
-                : []),
+                          pair={(inCard) => ({
+                              inside: inCard ? rounds.filter((l) => !shut(l)).map((l) => roundLine(l, true)) : null,
+                              after: rounds.filter((l) => !inCard || shut(l)).map((l) => roundLine(l, false)),
+                          })}
+                      />,
+                  ]
+                : rounds.map((l) => roundLine(l, false))),
             // the judge replies the pair kept from the agent, under the reply each answers and inside its round's bar,
             // drawn from the pair since the agent's conversation never held them
             ...(withheld ?? []).map((reply) => (

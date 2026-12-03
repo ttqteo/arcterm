@@ -47,6 +47,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In Chat, the suggested pick and a judge round reading the same reply share one card under it, and that card sits inside the round's band instead of half outside it.
 - A board's menu in the Agent tree has one Close in place of Close board and Remove from list. Close shuts the board
   and takes its row out of the tree until the agent draws on it again or you open it. The × on a board's header does
   the same, and the board stays in Library → Boards.

@@ -139,6 +139,7 @@ export function ChatPairMarkLine({
     tinted = false,
     foldable = 0,
     folded = false,
+    embedded = false,
 }: {
     line: PairMarkLine;
     vi: boolean;
@@ -146,6 +147,10 @@ export function ChatPairMarkLine({
     agentId: string;
     gap: number;
     arrive: boolean;
+    /** the line sits in the foot of the judge card under the same message (chatjudgeline.tsx `pair`): one judge card for
+     *  both judges. It draws its rule across the card and carries no bar or band, which the card's row has; never a
+     *  folded round, whose card stands on its own */
+    embedded?: boolean;
     bar?: PairBar;
     /** the line sits in its round's session (pairmark.ts `tinted`): it carries the session's band */
     tinted?: boolean;
@@ -186,7 +191,9 @@ export function ChatPairMarkLine({
         : null;
     // the text cross-fades when the round's state changes and when it folds or opens
     const swap = `${line.state}:${shut ? "folded" : "open"}`;
-    const closed = { opacity: 0, height: 0, marginTop: -gap };
+    // in a card's foot the line takes back no gap: it grows from the card's last row
+    const atRest = embedded ? 0 : UNDER_MESSAGE - gap;
+    const closed = { opacity: 0, height: 0, marginTop: embedded ? 0 : -gap };
     const spring = reduce
         ? { duration: 0 }
         : {
@@ -203,23 +210,27 @@ export function ChatPairMarkLine({
             <motion.div
                 key="line"
                 initial={opens ? closed : false}
-                animate={{ opacity: 1, height: "auto", marginTop: UNDER_MESSAGE - gap, transition: spring }}
+                animate={{ opacity: 1, height: "auto", marginTop: atRest, transition: spring }}
                 onAnimationComplete={() => setSettled(true)}
                 // the line is one row under its message, and its focus ring is drawn inside the button, so a row at rest
                 // needs no clip
                 className={cn(
                     "min-w-0",
                     settled ? undefined : "overflow-hidden",
-                    pairBarClass(bar),
-                    pairTintClass(tinted, true)
+                    // in a card's foot it spans the card's padding, so its rule runs edge to edge
+                    embedded ? "-mx-3" : [pairBarClass(bar), pairTintClass(tinted, true)]
                 )}
-                {...pairBarAttrs(bar)}
+                {...(embedded ? {} : pairBarAttrs(bar))}
             >
                 <div
                     data-chat-pair-mark={line.pairId}
                     data-state={line.state}
                     data-folded={shut ? "" : undefined}
-                    className="text-[12.5px] leading-[1.5] text-muted"
+                    data-embedded={embedded ? "" : undefined}
+                    className={cn(
+                        "text-[12.5px] leading-[1.5] text-muted",
+                        embedded && "mt-[10px] border-t border-edge-mid px-3 pt-[7px]"
+                    )}
                 >
                     <CardSlot swap={swap}>
                         <div className="relative">
@@ -243,6 +254,7 @@ export function ChatPairMarkLine({
                                         model={model}
                                         agentId={agentId}
                                         reduce={!!reduce}
+                                        rule={!embedded}
                                     />
                                 )}
                             </AnimatePresence>
@@ -264,10 +276,13 @@ function MarkRow({
     agentId,
     reduce,
     fold,
+    rule,
     ref,
 }: {
     line: PairMarkLine;
     words: { text: string; action: string };
+    /** the hairline over the row; a line in a judge card's foot has the card's rule instead */
+    rule: boolean;
     model: AgentsViewModel;
     agentId: string;
     reduce: boolean;
@@ -288,7 +303,8 @@ function MarkRow({
             {...rowFade(reduce)}
             aria-hidden={present ? undefined : true}
             className={cn(
-                "flex items-start gap-2 border-t border-edge-mid pt-[6px]",
+                "flex items-start gap-2",
+                rule && "border-t border-edge-mid pt-[6px]",
                 !present && "pointer-events-none"
             )}
         >
