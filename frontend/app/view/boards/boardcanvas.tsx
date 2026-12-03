@@ -55,6 +55,7 @@ import {
     setDeleted,
     type ExportKind,
 } from "./boardcommands";
+import { seenWidth } from "./boardcover";
 import {
     afterLanding,
     drawingInView,
@@ -445,6 +446,17 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         setPart(null);
     }
 
+    // how much of the view's width is in sight from its left edge: a chat window floating over the board's right side
+    // (chatbubble.ts, look "window") narrows it, read only when the view moves on its own (boardcover.ts)
+    function seenW(width: number): number {
+        const root = rootRef.current;
+        const win = document.querySelector<HTMLElement>('[data-cell-look="window"]');
+        if (root == null || win == null) {
+            return width;
+        }
+        return Math.min(width, seenWidth(root.getBoundingClientRect(), win.getBoundingClientRect()));
+    }
+
     // The view that shows a drawing whole, eased to (or jumped to when the board opens). A canvas with no size yet has
     // no view to fit: false, and the caller tries again at its next change.
     function fitDrawing(d: Drawing | undefined, jump: boolean): boolean {
@@ -457,7 +469,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             return false;
         }
         closePart();
-        const to = drawingViewport(d, st.width, st.height);
+        const to = drawingViewport(d, seenW(st.width), st.height);
         if (jump) {
             stopEasing();
             applyView(to, false);
@@ -639,7 +651,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         if (d == null || from == null || st.width === 0 || st.height === 0) {
             return;
         }
-        const view = drawingViewport(d, st.width, st.height);
+        const view = drawingViewport(d, seenW(st.width), st.height);
         rememberBack(boardId, { drawing: inViewRef.current, view: from }, view);
         unglowLink();
         closePart();
@@ -856,7 +868,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
             return;
         }
         const st = api.getAppState();
-        const to = partViewport(at, st.width, st.height);
+        const to = partViewport(at, seenW(st.width), st.height);
         partZoomRef.current = to.zoom;
         easeTo(to);
     }, [ready, part, partId]);
@@ -925,7 +937,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         if (plan == null || bounds == null || st.width === 0 || st.height === 0) {
             return;
         }
-        const to = drawingViewport({ id: "", n: 0, title: "", bounds }, st.width, st.height);
+        const to = drawingViewport({ id: "", n: 0, title: "", bounds }, seenW(st.width), st.height);
         if (plan.drawing != null && plan.drawing !== inViewRef.current) {
             const from = viewNow();
             if (from != null) {
