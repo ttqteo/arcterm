@@ -12,14 +12,14 @@ import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { Minus, PanelRight, PictureInPicture2, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { BoardSplit } from "../boards/boardentries";
 import { STATE_COLOR, STATE_LABEL } from "./agentheader";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState, type ShownState } from "./bgactivity";
 import { bubbleBadge, stripStatus } from "./chatbubble";
-import { bubbleOpenAtom, newBubbleAgent, setBubbleBarTools, toggleBubble } from "./chatbubblestore";
+import { bubbleOpenAtom, newBubbleAgent, toggleBubble } from "./chatbubblestore";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { RuntimeMark } from "./runtimemark";
 import { StatusDot } from "./statusdot";
@@ -37,8 +37,7 @@ function useShownState(agent: AgentVM): ShownState {
     return agent.startError != null ? "idle" : shownState(agent.state, backgroundActivity(bgTasks, machineServers));
 }
 
-/** The bar over an open chat window: the agent's state dot, name, state and project, then the box where its Chat draws
- *  the Skim and Focus read toggles (bubbleBarToolsAtom; empty while it shows the terminal), Split (the window as a column
+/** The bar over an open chat window: the agent's state dot, name, state and project, then Split (the window as a column
  *  beside the board, or back over it), Dock (the agent is no bubble of the board any more and shows alone) and Fold (back
  *  to the bubble). 36 px, the grid's --cell-bar-h, so Chat's layer sits right under it. */
 export function BubbleWindowBar({
@@ -55,7 +54,6 @@ export function BubbleWindowBar({
     onFold: () => void;
 }) {
     const shown = useShownState(agent);
-    const setTools = useCallback((el: HTMLDivElement | null) => setBubbleBarTools(agent.id, el), [agent.id]);
     return (
         <div
             data-bubble-window-bar
@@ -69,12 +67,6 @@ export function BubbleWindowBar({
             <span title={projectOf(agent)} className="min-w-0 flex-1 truncate text-[11px] text-ink-faint">
                 {projectOf(agent)}
             </span>
-            {/* empty, it takes no room: the gap is the toggles' own (Chat's portal brings both or neither) */}
-            <div
-                ref={setTools}
-                data-bubble-window-tools
-                className="flex flex-none items-center gap-[4px] empty:hidden"
-            />
             <button
                 type="button"
                 data-bubble-split={split ? "column" : "window"}
@@ -124,7 +116,7 @@ export function BubbleStrip({ agent, onOpen }: { agent: AgentVM; onOpen: () => v
             title={`${agent.name} · ${line}: open the chat`}
             onClick={onOpen}
             className={cn(
-                "bubble-strip-in absolute bottom-[16px] right-[72px] z-[30] flex h-[48px] w-[360px] max-w-[calc(100%-88px)] cursor-pointer items-center gap-[10px] rounded-[14px] border border-edge-strong bg-surface-raised px-[14px] text-left hover:border-accent",
+                "bubble-strip-in absolute bottom-[16px] right-[72px] z-[30] flex h-[48px] w-[400px] max-w-[calc(100%-88px)] cursor-pointer items-center gap-[10px] rounded-[14px] border border-edge-strong bg-surface-raised px-[14px] text-left hover:border-accent",
                 FOCUS_RING
             )}
         >

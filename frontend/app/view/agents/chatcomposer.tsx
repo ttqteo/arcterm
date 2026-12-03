@@ -1148,8 +1148,7 @@ function ComposerBox({
         : fallingAsleep != null
           ? fallAsleepLabel(fallingAsleep)
           : "";
-    const grown =
-        boxLayout({ text, attachments: att.attachments.length, wrapped, board: chatBoard != null }) === "grown";
+    const grown = boxLayout({ text, attachments: att.attachments.length, wrapped }) === "grown";
     return (
         // the chips above the box, the box, the line under it: one wrapper, so the cell's input lookup
         // (cellinput.ts) and the sleeping overlay's attribute reach all three
@@ -1497,12 +1496,12 @@ function ComposerBox({
                                     />
                                 </CommandKindProvider>
                             </div>
-                            {/* a bubble's board, offered to the next message (chatboardchip.tsx): in the bottom row beside
-                                `+`, the box grown while it shows (boxLayout), so the line under the box keeps to one row in
-                                the bubble's narrow window. It gives way before the text's line does: its name is cut first */}
+                            {/* a bubble's board, offered to the next message (chatboardchip.tsx): its 28px mark left of
+                                Send, in the one row (grown, the bottom row's), so the box stays one row in the bubble's
+                                narrow window */}
                             <AnimatePresence initial={false}>
                                 {chatBoard != null ? (
-                                    <Fold key="board" className="min-w-[56px] flex-[0_1_auto] pl-1.5">
+                                    <Fold key="board" className={cn("flex-none", grown && "pl-1.5")}>
                                         <ChatBoardChip agentId={agent.id} chat={chatBoard} />
                                     </Fold>
                                 ) : null}
@@ -1709,7 +1708,9 @@ function ComposerBox({
                                 </Fold>
                             ) : null}
                         </AnimatePresence>
-                        <ChatFooter agent={agent} entries={entries} />
+                        {/* in a bubble's window (the board chip is its sign) the account is left out: the line keeps
+                            to the model, the mode and the context */}
+                        <ChatFooter agent={agent} entries={entries} noAccount={chatBoard != null} />
                     </div>
                 </motion.div>
             </MotionConfig>
