@@ -3,7 +3,10 @@
 
 package agentpair
 
-import "github.com/wavetermdev/waveterm/pkg/wshrpc"
+import (
+	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
 
 // A pair's State.
 const (
@@ -131,4 +134,14 @@ type Pair struct {
 	// the working agent's first relayed prompt says so (OlderReplyNote). It is kept because that prompt is built when the
 	// judge first answers, by when Seen[worker] has moved on and the fact can no longer be read from the pair.
 	Later bool `json:"later,omitempty"`
+	// Ask is the question card the working agent was waiting on when its reply last went to a judge with the card's
+	// questions; AskPick is a judge's answer to it, from the judge's arc-answer block, which the card pre-fills.
+	Ask     *Ask                `json:"ask,omitempty"`
+	AskPick *wshrpc.PairAskPick `json:"askpick,omitempty"`
+}
+
+// Ask is an open question card of the working agent's: the agentask id and its questions.
+type Ask struct {
+	Id        string                    `json:"id"`
+	Questions []baseds.AgentAskQuestion `json:"questions"`
 }

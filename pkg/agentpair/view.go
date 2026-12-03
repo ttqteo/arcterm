@@ -296,6 +296,7 @@ func Info(p *Pair) wshrpc.PairInfo {
 		MessageCount: len(p.Messages),
 		LastTs:       last,
 		UpdatedTs:    updated,
+		AskPick:      p.AskPick,
 	}
 }
 

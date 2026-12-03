@@ -245,13 +245,13 @@ func trimBlankLines(lines []string) []string {
 	return lines
 }
 
-// Body is the text of an agent's reply as the conversation shows it: the arc-pair and arc-judge fences arcterm reads
+// Body is the text of an agent's reply as the conversation shows it: the arc-pair, arc-judge and arc-answer fences arcterm reads
 // are taken out, and so is a leading `> ` line, which comes back as the quote (the line the reply answers).
 func Body(raw string) (text, quote string) {
 	lines := splitLines(raw)
 	drop := make([]bool, len(lines))
 	fs := fencesOf(lines)
-	for _, lang := range []string{pairLang, judgeLang} {
+	for _, lang := range []string{pairLang, judgeLang, answerLang} {
 		for i := len(fs) - 1; i >= 0; i-- {
 			if fs[i].lang == lang {
 				for l := fs[i].start; l <= fs[i].end; l++ {

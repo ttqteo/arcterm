@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/agentpair"
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
@@ -316,6 +317,39 @@ func (l livePairLink) AnswerAt(ctx context.Context, tab, uuid string) (string, i
 		}
 	}
 	return "", 0, fmt.Errorf("no reply %s in the transcript of %s (only a claude agent's replies can be chosen)", uuid, tab)
+}
+
+// OpenAsk is the question card the agent's block waits on in the ask registry. A held command's card (a Token burn card)
+// is arcterm's, not the agent's question, and a prose projection has no options to pick: neither is given.
+func (l livePairLink) OpenAsk(ctx context.Context, tab string) (*agentpair.Ask, error) {
+	_, row, err := l.find(ctx, tab)
+	if err != nil {
+		return nil, err
+	}
+	if row.blockId == "" {
+		return nil, nil
+	}
+	p, ok := agentask.GlobalRegistry.Get(waveobj.MakeORef(waveobj.OType_Block, row.blockId).String())
+	if !ok || p.Hold || p.Prose || len(p.Questions) == 0 {
+		return nil, nil
+	}
+	return &agentpair.Ask{Id: p.AskId, Questions: p.Questions}, nil
+}
+
+// notePairAsk hands a question card the agent in blockId raised to the pairs, off the caller's goroutine: the working
+// agent of a relaying pair has the reply the card follows taken now, and its judges shown the card (Manager.WorkerAsked).
+func notePairAsk(blockId string) {
+	pairWork.Go(func() {
+		defer func() {
+			panichandler.PanicHandler("notePairAsk", recover())
+		}()
+		ctx := context.Background()
+		tab, _ := blockTabId(ctx, blockId)
+		if tab == "" || !getPairManager().Paired(tab) {
+			return
+		}
+		getPairManager().WorkerAsked(ctx, tab)
+	})
 }
 
 // Tokens is what the agent's session spent since sinceMs, counted from its transcript.

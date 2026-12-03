@@ -8,11 +8,15 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
+import { useEffect, useMemo } from "react";
 import { showTerminal } from "./agentcenter";
 import { landOn } from "../jarvis/returnsurface";
 import type { AgentsViewModel } from "./agents";
 import { askSentKey, type AgentVM } from "./agentsviewmodel";
 import { AnswerBar } from "./answerbar";
+import { writesVietnamese } from "./chatsuggest";
+import { fillFromPick, firstFill, pickForAsk, pickNotes } from "./pairaskpick";
+import { usePairs } from "./pairstore";
 
 export function jumpToAgent(model: AgentsViewModel, id: string) {
     globalStore.set(model.focusIdAtom, id);
@@ -32,6 +36,7 @@ export function AskRow({ model, agent, alert }: { model: AgentsViewModel; agent:
     const dismiss = agent.ask?.oref
         ? () => fireAndForget(() => RpcApi.AgentAskClearCommand(TabRpcClient, agent.ask!.oref!))
         : undefined;
+    const notes = useJudgePick(model, agent);
     return (
         <div
             className={
@@ -53,7 +58,37 @@ export function AskRow({ model, agent, alert }: { model: AgentsViewModel; agent:
                 onText={(qi, value) => model.setAnswerText(agent.id, qi, value)}
                 onSubmit={() => model.submitAnswer(agent.id)}
                 onDismiss={dismiss}
+                notes={notes}
             />
         </div>
     );
+}
+
+/** A pair judge's answer to the agent's open card: it is pre-filled once into the card's answers (a question the person
+ *  answered keeps theirs), and the line under each question says what the judge chose and why. The person submits. */
+function useJudgePick(model: AgentsViewModel, agent: AgentVM): Record<number, string> | undefined {
+    const pairs = usePairs();
+    const pick = pickForAsk(pairs, agent.id, agent.ask?.askId);
+    const questions = agent.ask?.questions;
+    useEffect(() => {
+        if (pick == null || questions == null || !firstFill(agent.id, pick)) {
+            return;
+        }
+        const fill = fillFromPick(
+            pick,
+            questions,
+            globalStore.get(model.answerSelAtom)[agent.id] ?? {},
+            globalStore.get(model.answerTextAtom)[agent.id] ?? {}
+        );
+        if (fill != null) {
+            globalStore.set(model.answerSelAtom, (prev) => ({ ...prev, [agent.id]: fill.sel }));
+            globalStore.set(model.answerTextAtom, (prev) => ({ ...prev, [agent.id]: fill.texts }));
+        }
+    }, [pick, questions, agent.id, model]);
+    return useMemo(() => {
+        if (pick == null) {
+            return undefined;
+        }
+        return pickNotes(pick, writesVietnamese((questions ?? []).map((q) => q.question ?? "")));
+    }, [pick, questions]);
 }

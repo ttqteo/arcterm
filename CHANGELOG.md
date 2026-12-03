@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- When an agent with a judge ends its reply in a question card, the judge is shown the card's questions and answers
+  them: its picks are filled in on the card, with a line under each question saying what the judge chose and why, or
+  that it left the question to you. Nothing is sent until you press Submit, and an answer you already gave stays.
 - Agents can list, read, message and wait on the same project's agents on your other machine over Tailscale (`wsh peer on` on each machine, then `wsh agents send <machine>:<tab>`).
 - A chat window open over a board now steps aside while you work on the board: drag, scroll or press a tool key on the
   canvas and the window tucks into a slim strip beside the + button that shows the agent's name and state, never its

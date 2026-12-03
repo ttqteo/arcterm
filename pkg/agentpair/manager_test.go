@@ -39,6 +39,7 @@ type fakeAgent struct {
 	agentReads             int                  // how many times Agent was asked for it
 	slept                  int                  // how many times the pair put it to sleep
 	replies                map[string]fakeReply // the replies giveAt recorded, by the uuid of their record
+	ask                    *Ask                 // the question card it waits on, nil when none
 }
 
 // fakeReply is one reply of an agent's transcript, as AnswerAt reads it.
@@ -119,6 +120,23 @@ func (l *fakeLink) AnswerAt(_ context.Context, tab, uuid string) (string, int64,
 		return r.text, r.ts, nil
 	}
 	return "", 0, fmt.Errorf("no reply %s in the transcript of %s", uuid, tab)
+}
+
+// OpenAsk is the card setAsk gave the agent.
+func (l *fakeLink) OpenAsk(_ context.Context, tab string) (*Ask, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if a := l.agents[tab]; a != nil {
+		return a.ask, nil
+	}
+	return nil, fmt.Errorf("no agent %s", tab)
+}
+
+// setAsk gives the agent a question card to wait on (nil takes it away).
+func (l *fakeLink) setAsk(tab string, ask *Ask) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.agents[tab].ask = ask
 }
 
 func (l *fakeLink) Tokens(_ context.Context, tab string, sinceMs int64) (int64, error) {

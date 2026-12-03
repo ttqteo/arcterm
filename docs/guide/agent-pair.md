@@ -216,6 +216,27 @@ no new points
 ```
 ````
 
+### `arc-answer`: judge trả lời thẻ câu hỏi
+
+Khi reply mà judge chấm kết thúc bằng một thẻ câu hỏi (AskUserQuestion) mà bạn chưa trả lời, arcterm đưa cho judge các
+câu hỏi của thẻ, có đánh số các lựa chọn. Điều này xảy ra cả khi bạn bấm ⚖ trên reply đó, lẫn khi working agent của một
+pair đang relay giơ thẻ giữa lượt: reply trước thẻ được lấy ngay lúc đó, không đợi lượt kết thúc. Judge trả lời ở cuối
+reply bằng một fence `arc-answer`, mỗi câu hỏi một dòng, kèm lý do một câu:
+
+````text
+```arc-answer
+Q1: 2 — proxy che mất phần đuôi, đo p95 thật mới khóa ngưỡng được
+Q2: other: chạy lại store cũ dưới chế độ mới — hai arm mới so sạch
+Q3: person — đây là chuyện ngân sách, chỉ bạn quyết
+```
+````
+
+Thẻ trong Chat **chỉ tô sẵn** các lựa chọn đó, và dưới mỗi câu có một dòng `⚖ <judge> chọn: <lý do>` (hoặc
+`⚖ <judge> để bạn quyết`). Không gì được gửi cho agent cho đến khi bạn bấm Submit. Câu nào bạn đã chọn hoặc đã gõ thì
+giữ câu trả lời của bạn. Câu judge bỏ qua hay để cho bạn thì để trống. Phần nhận xét còn lại của judge vẫn đi về
+working agent sau khi lượt của nó kết thúc, như mọi reply khác. Fence này cũng được cắt khỏi nội dung hiển thị trong
+cuộc trò chuyện của pair.
+
 ### Trích dòng được trả lời
 
 Một câu trả lời bắt đầu bằng dòng trích Markdown (`> …`) thì dòng đó thành phần trích hiện ở đầu tin và không còn nằm

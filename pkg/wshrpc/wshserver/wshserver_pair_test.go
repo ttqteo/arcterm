@@ -79,6 +79,9 @@ func (l *fakePairLink) AnswerAt(_ context.Context, tab, uuid string) (string, in
 	return "", 0, fmt.Errorf("no reply %s in the transcript of %s", uuid, tab)
 }
 
+// OpenAsk knows no question cards: these tests never ask.
+func (l *fakePairLink) OpenAsk(context.Context, string) (*agentpair.Ask, error) { return nil, nil }
+
 func (l *fakePairLink) Tokens(_ context.Context, tab string, _ int64) (int64, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

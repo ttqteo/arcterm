@@ -51,6 +51,7 @@ describe("replyBody", () => {
         ["an indented first line keeps its indent", "    code\nmore", "    code\nmore"],
         ["windows line ends", "> q\r\nText\r\n" + pairBlock("D1 x"), "Text"],
         ["a tilde fence", "Text\n~~~arc-judge\nno new points\n~~~", "Text"],
+        ["the judge's answer to a card", "Pick 2.\n\n```arc-answer\nQ1: 2 — why\n```", "Pick 2."],
         ["nothing left", pairBlock("D1 x"), ""],
     ];
     it.each(cases)("%s", (_name, raw, text) => {
