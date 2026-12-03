@@ -28,7 +28,7 @@ import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { Loader2, Search } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { CardSlot, FOCUS_RING } from "./chatbrainstormparts";
 import { judgeLine, type JudgeLine } from "./chatjudge";
 import { pairBarAttrs, pairBarClass, pairTintClass } from "./chatpairmark";
@@ -180,8 +180,21 @@ export function ChatJudgeLine({
                                         </AnimatePresence>
                                     </div>
                                     {/* the card's foot: the judge rounds that began at this message, under a rule of their own;
-                                    outside the body, so the judge's state cross-fading leaves them still */}
-                                    {card ? rounds?.inside : null}
+                                    outside the body, so the judge's state cross-fading leaves them still. A round leaving a
+                                    card that stays closes on the spring; when the card itself turns into a line the slot's
+                                    own spring covers the foot going */}
+                                    {card ? (
+                                        <AnimatePresence initial={false}>
+                                            {Children.toArray(rounds?.inside).map((round) => (
+                                                <FootRound
+                                                    key={isValidElement(round) ? String(round.key) : undefined}
+                                                    reduce={!!reduce}
+                                                >
+                                                    {round}
+                                                </FootRound>
+                                            ))}
+                                        </AnimatePresence>
+                                    ) : null}
                                 </div>
                             </CardSlot>
                         </div>
@@ -234,6 +247,26 @@ function JudgeShell({
                 pairTintClass(tinted, true)
             )}
             {...pairBarAttrs(bar)}
+        >
+            {children}
+        </motion.div>
+    );
+}
+
+/** One judge round in a card's foot. It spans the card's padding, so the round's rule runs edge to edge; the round's line
+ *  opens itself (chatpairmark.tsx), and this closes it on the spring when the round leaves a card that stays, clipped only
+ *  while it goes. */
+function FootRound({ reduce, children }: { reduce: boolean; children: ReactNode }) {
+    const present = useIsPresent();
+    const spring = reduce
+        ? { duration: 0 }
+        : { height: MOTION.spring, opacity: { duration: MOTION.durMicro, ease: MOTION.easeFluid } };
+    return (
+        <motion.div
+            initial={false}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0, transition: spring }}
+            className={cn("-mx-3 min-w-0", present ? undefined : "overflow-hidden")}
         >
             {children}
         </motion.div>
