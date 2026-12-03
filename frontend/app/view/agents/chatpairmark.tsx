@@ -217,8 +217,8 @@ export function ChatPairMarkLine({
                 className={cn(
                     "min-w-0",
                     settled ? undefined : "overflow-hidden",
-                    // in a card's foot it spans the card's padding, so its rule runs edge to edge
-                    embedded ? "-mx-3" : [pairBarClass(bar), pairTintClass(tinted, true)]
+                    // in a card's foot its wrapper (chatjudgeline.tsx FootRound) spans the card's padding
+                    embedded ? undefined : [pairBarClass(bar), pairTintClass(tinted, true)]
                 )}
                 {...(embedded ? {} : pairBarAttrs(bar))}
             >
