@@ -24,6 +24,18 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 ## 2026-12-04
 
+- [ ] (arcterm) **The phone's list by project, on a real iPhone.** Only `cmd/remotepreview`'s fixtures in headless
+  Chrome have drawn it (`remote-phone` steps 1, 1a, 1c and 15-21): no real roster, escalation or permission prompt has
+  run. Run `task verify:ui -- remote-phone` first. With remote on and the page installed, live agents sit under their
+  project's name (one that exited to its shell is gone), a handed-over one marked **On phone**, each with a dot
+  coloured by state; tap an idle claude's row: its chat opens, and Back without sending returns it to the list. Have
+  an agent ask a single-select question: it shows in that agent's own row, a tap on an option answers it, the row loses
+  the question and the agent goes on at the desk, and no chat opens; a question of several parts shows **Answer** and
+  opens the answer page. Let a run worker's question escalate to you: it sits under **Questions** at the top, answers
+  from the phone, and the phone buzzes once for it, not again when it escalates. Hand a claude agent over and let it
+  ask for a permission: **Approve** and **Deny** are in its row; answer the prompt at the desk, then tap **Deny** on
+  the phone: the row says why it was refused (the request changed) and keeps its place in the list. Scroll down the
+  list and wait past a refresh: the page stays where it was. `9c0f6559c`, `5e537bc2c`
 - [ ] (arcterm) Phone Approve/Deny by request id: hand a Claude agent to the phone, let it ask for a Bash permission,
   tap Approve on the phone and the command runs; ask again, answer it at the desk first, then tap Deny on the phone:
   it says the prompt was already answered and the agent is not interrupted. `6e852ca4e`

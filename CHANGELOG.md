@@ -39,9 +39,14 @@ and a picture given to a line that is not big.
 - A chat window open over a board now stays open while you drag, scroll or draw on the board, instead of shrinking to a
   strip. When the board moves the view itself (stepping through parts, picking a drawing, following a link, Esc back to
   the whole drawing), it centres what it shows in the part of the board left of the window, not behind it.
+- The phone page lists agents by project, handed over or not, and a question an agent asks shows in that agent's own row,
+  answered there with a tap when it has options. An agent on the phone that waits for approval shows Approve and Deny in
+  its row too.
 
 ### Fixed
 
+- A question that was escalated to you can be answered from the phone, and the phone no longer buzzes a second time when
+  a question escalates.
 - Approve and Deny on the phone answer the permission prompt it showed: a tap that the agent has moved past is refused instead of answering its newer prompt.
 - A folded turn that spawned subagents reads "spawned N agents" again, not "used N other tools", and each subagent step heads with its type.
 - Usage keeps counting a session after its transcript is cleared in Storage or purged by Claude Code, with its title and its run.
