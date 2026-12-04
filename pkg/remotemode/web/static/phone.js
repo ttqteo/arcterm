@@ -3,19 +3,25 @@
 // the server goes in as text, never as markup.
 
 import { openChat } from "./chat.js";
-import { chatTab, rowStateLabel } from "./chatmodel.js";
+import { askInline, chatTab, rowStateLabel } from "./chatmodel.js";
 import {
     agentProject,
+    answerFailNotice,
     answerText,
     base64UrlToBytes,
     buildAnswers,
     countsLine,
     failReason,
     formatAge,
-    listedAgents,
+    keptScroll,
+    needsApproval,
     needYouTitle,
     optionCountLine,
     pageOutdated,
+    permissionNotice,
+    projectTitle,
+    rowAgent,
+    rowTabs,
     runCounts,
     runWorkerText,
     shownWord,
@@ -93,6 +99,12 @@ const state = {
     // the 10s refresh redraws every row, so what a row shows lives here, not in its element:
     taking: new Set(), // tabs whose take is in flight
     takeErrors: new Map(), // tab -> "Not taken: <reason>", until that row's next take
+    // an answer or an approval posted from an agent's row (keyed by its tab): pressed holds the rows whose post is
+    // in flight, so a second press is ignored and their buttons stay off; rowNotices the line a refused or failed
+    // post left on its row, until that row's next press or until the row leaves the list
+    pressed: new Set(),
+    rowNotices: new Map(),
+    listScroll: 0, // the list's scroll offset when it was last drawn, for the way back from an answer page
     openRuns: new Set(), // keys of the run rows the owner opened
     pcError: "", // what the last Computer press answered when it was not 200
     build: "", // the build the first list named: the page's own code is that build's
@@ -170,6 +182,15 @@ async function bodyField(res, field) {
     }
 }
 
+// an answer's JSON body, null when it is not JSON
+async function bodyJson(res) {
+    try {
+        return await res.json();
+    } catch {
+        return null;
+    }
+}
+
 function reloadForLogin() {
     const last = Number(sessionStorage.getItem(LOGIN_RELOAD_KEY) ?? 0);
     if (Date.now() - last < LOGIN_RELOAD_GAP_MS) {
@@ -213,6 +234,15 @@ async function refresh() {
     for (const tab of state.takeErrors.keys()) {
         if (list && !listed.has(tab)) {
             state.takeErrors.delete(tab);
+        }
+    }
+    // a notice from a press stays on its row while the row is in the list
+    if (list) {
+        const rows = rowTabs(list);
+        for (const tab of state.rowNotices.keys()) {
+            if (!rows.has(tab)) {
+                state.rowNotices.delete(tab);
+            }
         }
     }
     // the agent a sheet started is let go once it is handed over, or once it was listed and has left the list (it
@@ -334,19 +364,18 @@ function noticeLine() {
     return state.notice ? h("div", { class: "notice", role: "status" }, state.notice) : null;
 }
 
+// opens the full-screen answer page for a question: a Questions card and a row's Answer button both come here
+function openAnswer(q) {
+    state.notice = "";
+    state.answering = { q, picks: q.questions.map(() => []), texts: q.questions.map(() => "") };
+    render();
+}
+
 function questionCard(q) {
     const first = q.questions?.[0] ?? {};
     return h(
         "button",
-        {
-            type: "button",
-            class: "card",
-            onclick: () => {
-                state.notice = "";
-                state.answering = { q, picks: q.questions.map(() => []), texts: q.questions.map(() => "") };
-                render();
-            },
-        },
+        { type: "button", class: "card", onclick: () => openAnswer(q) },
         metaRow(q),
         first.header ? h("span", { class: "qheader" }, first.header) : null,
         h("span", { class: "qtext" }, first.question ?? ""),
@@ -376,8 +405,9 @@ function leadDot(agentState) {
     return h("span", { class: "lead-dot", "data-state": agentState, "aria-hidden": "true" });
 }
 
-// the first line of an agent row: state dot, name, the project when it differs, and the state chip
-function agentMeta(a) {
+// the first line of an agent row: state dot, name, the project when it differs, "On phone" for a handed-over agent,
+// and the state chip
+function agentMeta(a, onPhone = false) {
     const project = agentProject(a);
     return h(
         "span",
@@ -385,6 +415,7 @@ function agentMeta(a) {
         leadDot(a.state),
         h("span", { class: "meta-agent" }, a.name || a.tab),
         project ? h("span", { class: "meta-project" }, project) : null,
+        onPhone ? h("span", { class: "on-phone", "data-on-phone": true }, "On phone") : null,
         h(
             "span",
             { class: "state-chip", "data-state": a.state },
@@ -394,6 +425,7 @@ function agentMeta(a) {
     );
 }
 
+// The head of a handed-over agent's row: a button, marked On phone, that opens its chat.
 function handedRow(a) {
     return h(
         "button",
@@ -405,12 +437,12 @@ function handedRow(a) {
                 location.hash = `#agent/${encodeURIComponent(a.tab)}`;
             },
         },
-        agentMeta(a),
+        agentMeta(a, true),
         h("span", { class: "agent-line-row" }, h("span", { class: "agent-line" }, a.line), icon(ICON_CHEVRON_RIGHT, 14))
     );
 }
 
-// An agent in the Agents list. One the phone can take is a button that takes it and opens its chat; one it
+// The head of any other agent's row. One the phone can take is a button that takes it and opens its chat; one it
 // cannot (a codex, agy or opencode session, an agent with no terminal) is a muted row, shown for the glance.
 function agentRow(a) {
     if (!a.takeable) {
@@ -471,6 +503,144 @@ async function takeAgent(tab) {
     state.takeErrors.set(tab, takeNotice(res ? res.status : null, reason));
     render();
     return false;
+}
+
+// A project group's row: the agent's head (handedRow or agentRow, a button of its own) and, under it and outside
+// it, the question the agent asks, the permission buttons of a handed agent and the line a press left. A press in a
+// block never opens or takes the agent, and no button sits inside another.
+function listRow(row) {
+    const agent = rowAgent(row);
+    if (!agent) {
+        return null;
+    }
+    return h(
+        "div",
+        { class: "row", "data-phone-row-kind": row.kind },
+        row.kind === "handed" ? handedRow(agent) : agentRow(agent),
+        row.question ? questionBlock(row, agent.tab) : null,
+        permissionBlock(row, agent.tab),
+        rowNotice(agent.tab)
+    );
+}
+
+// The agent's question, under its line. One the chat would answer with a tap (askInline) is answered here, an
+// option per button; any other opens the answer page for it.
+function questionBlock(row, tab) {
+    const q = row.question;
+    const first = q.questions?.[0] ?? {};
+    const busy = state.pressed.has(tab);
+    return h(
+        "div",
+        { class: "row-block", "data-row-question": q.oref },
+        first.header ? h("span", { class: "qheader" }, first.header) : null,
+        h("span", { class: "qtext" }, first.question ?? ""),
+        askInline(q)
+            ? h(
+                  "div",
+                  { class: "options", role: "group", "aria-label": first.header || "Options" },
+                  first.options.map((opt, oi) =>
+                      optionButton(opt, oi, {
+                          "data-row-option": oi,
+                          disabled: busy,
+                          onclick: () => answerInRow(row, oi),
+                      })
+                  )
+              )
+            : h(
+                  "button",
+                  { type: "button", class: "btn", "data-row-answer": q.oref, onclick: () => openAnswer(q) },
+                  "Answer"
+              )
+    );
+}
+
+// A handed agent that waits on a permission: the prompt in full (its line in the head is cut to one) and the two
+// buttons. Any other agent in that state only shows its line, and is taken before it is answered.
+function permissionBlock(row, tab) {
+    if (!needsApproval(row)) {
+        return null;
+    }
+    const agent = row.handed;
+    const busy = state.pressed.has(tab);
+    const path = (kind) => `/api/agents/${encodeURIComponent(tab)}/${kind}`;
+    const decide = (kind) => () =>
+        pressInRow(tab, () => post(path(kind), { permid: agent.permid }), permissionNoticeFor);
+    return h(
+        "div",
+        { class: "row-block", "data-row-permission": tab },
+        agent.line ? h("span", { class: "row-prompt" }, agent.line) : null,
+        h(
+            "div",
+            { class: "btn-row" },
+            h(
+                "button",
+                {
+                    type: "button",
+                    class: "btn btn-primary",
+                    "data-row-approve": true,
+                    disabled: busy,
+                    onclick: decide("approve"),
+                },
+                "Approve"
+            ),
+            h(
+                "button",
+                { type: "button", class: "btn", "data-row-deny": true, disabled: busy, onclick: decide("deny") },
+                "Deny"
+            )
+        )
+    );
+}
+
+// what a press left on its row: it stays until the row's next press, or until the row leaves the list
+function rowNotice(tab) {
+    const text = state.rowNotices.get(tab);
+    return text ? h("div", { class: "row-notice", "data-row-notice": true }, text) : null;
+}
+
+function answerInRow(row, optionIndex) {
+    const q = row.question;
+    const answers = buildAnswers(q.questions, [[optionIndex]], [""], q.prose);
+    if (!answers) {
+        return;
+    }
+    pressInRow(
+        rowAgent(row).tab,
+        () => post("/api/answer", { oref: q.oref, askid: q.askid, answers }),
+        (res) => (res?.status === 409 ? GONE_NOTICE : answerFailNotice(res ? res.status : null))
+    );
+}
+
+async function permissionNoticeFor(res) {
+    return permissionNotice(res ? res.status : null, res ? await bodyJson(res) : null);
+}
+
+// One press from an agent's row posts once: a second press while it is out is ignored and the row's buttons stay
+// off. When it went through, the list refreshes and the row loses what it asked; when it did not, noticeFor words
+// why on the row and the list refreshes under it (a 409 means the desk moved first).
+async function pressInRow(tab, send, noticeFor) {
+    if (state.pressed.has(tab)) {
+        return;
+    }
+    state.pressed.add(tab);
+    state.rowNotices.delete(tab);
+    render();
+    let res = null;
+    try {
+        res = await send();
+    } catch {
+        // noticeFor words it as not reachable
+    }
+    if (res?.ok) {
+        await refresh();
+        state.pressed.delete(tab);
+        render();
+        return;
+    }
+    state.rowNotices.set(tab, await noticeFor(res));
+    state.pressed.delete(tab);
+    render();
+    refresh();
 }
 
 // One row per run with a live worker: its name, its workers' counts and, when one of them needs the owner, a
@@ -702,11 +872,23 @@ async function turnOff() {
     render();
 }
 
+// one project group: its name, then its agents' rows in the order the server sent
+function projectSection(group) {
+    const name = projectTitle(group.project);
+    return h(
+        "section",
+        { class: "section", "data-phone-project": group.project, "aria-label": name },
+        h("h2", null, name),
+        (group.rows ?? []).map(listRow)
+    );
+}
+
+// Top to bottom: the questions no listed agent owns, each project's agents (a question in its agent's row), what
+// waits at the desk, runs, New agent, Computer.
 function mainView() {
-    const questions = state.list.questions ?? [];
-    const handed = state.list.handed ?? [];
+    const orphans = state.list.orphans ?? [];
+    const projects = state.list.projects ?? [];
     const shown = state.list.shown ?? [];
-    const agents = listedAgents(state.list);
     const runs = state.list.runs ?? [];
     const allHeld = shown.every((s) => s.kind === HELD_KIND);
     return [
@@ -716,22 +898,15 @@ function mainView() {
             { class: "main" },
             noticeLine(),
             notificationsButton(),
-            questions.length
+            orphans.length
                 ? h(
                       "section",
                       { class: "section", "aria-label": "Questions" },
                       h("h2", null, "Questions"),
-                      questions.map(questionCard)
+                      orphans.map(questionCard)
                   )
                 : null,
-            handed.length
-                ? h(
-                      "section",
-                      { class: "section", "aria-label": "Handed over" },
-                      h("h2", null, "Handed over"),
-                      handed.map(handedRow)
-                  )
-                : null,
+            projects.map(projectSection),
             shown.length
                 ? h(
                       "section",
@@ -740,19 +915,10 @@ function mainView() {
                       shown.map(shownRow)
                   )
                 : null,
-            agents.length
-                ? h(
-                      "section",
-                      { class: "section", "aria-label": "Agents" },
-                      h("div", { class: "section-head" }, h("h2", null, "Agents"), plusNewButton()),
-                      agents.map(agentRow)
-                  )
-                : null,
             runs.length
                 ? h("section", { class: "section", "aria-label": "Runs" }, h("h2", null, "Runs"), runs.map(runRow))
                 : null,
-            // with no Agents heading to hold + New, the button sits above Computer
-            agents.length ? null : newAgentButton(),
+            newAgentButton(),
             pcSection(),
             offFooter(true)
         ),
@@ -843,6 +1009,28 @@ function questionHead(question) {
     ];
 }
 
+// An option as a button: its number, its label (with the recommended mark) and its description. The answer page
+// draws one per option to pick from, a list row one to answer with; props adds what each needs.
+function optionButton(opt, oi, props) {
+    const { label, recommended } = splitRecommended(opt.label);
+    return h(
+        "button",
+        { type: "button", class: recommended ? "option rec" : "option", ...props },
+        h("span", { class: "option-num" }, String(oi + 1)),
+        h(
+            "span",
+            { class: "option-body" },
+            h(
+                "span",
+                { class: "option-label" },
+                label,
+                recommended ? h("span", { class: "rec-mark" }, "recommended") : null
+            ),
+            opt.description ? h("span", { class: "option-desc" }, opt.description) : null
+        )
+    );
+}
+
 function answerView() {
     const a = state.answering;
     const q = a.q;
@@ -879,31 +1067,13 @@ function answerView() {
 
     const blocks = q.questions.map((question, qi) => {
         const multi = !!question.multiselect;
-        rows[qi] = (question.options ?? []).map((opt, oi) => {
-            const { label, recommended } = splitRecommended(opt.label);
-            return h(
-                "button",
-                {
-                    type: "button",
-                    class: recommended ? "option rec" : "option",
-                    role: multi ? "checkbox" : "radio",
-                    "aria-checked": "false",
-                    onclick: () => pick(qi, oi, multi),
-                },
-                h("span", { class: "option-num" }, String(oi + 1)),
-                h(
-                    "span",
-                    { class: "option-body" },
-                    h(
-                        "span",
-                        { class: "option-label" },
-                        label,
-                        recommended ? h("span", { class: "rec-mark" }, "recommended") : null
-                    ),
-                    opt.description ? h("span", { class: "option-desc" }, opt.description) : null
-                )
-            );
-        });
+        rows[qi] = (question.options ?? []).map((opt, oi) =>
+            optionButton(opt, oi, {
+                role: multi ? "checkbox" : "radio",
+                "aria-checked": "false",
+                onclick: () => pick(qi, oi, multi),
+            })
+        );
         const inputId = `own-${qi}`;
         inputs[qi] = h("input", {
             id: inputId,
@@ -973,9 +1143,7 @@ async function sendAnswer(button, errorLine) {
         refresh();
         return;
     }
-    errorLine.textContent = res
-        ? `Not sent: arcterm refused the answer (${res.status || "login expired"}). Try again.`
-        : "Not sent: arcterm is not reachable. Try again.";
+    errorLine.textContent = answerFailNotice(res ? res.status : null);
     errorLine.hidden = false;
     a.sending = false;
     button.disabled = false;
@@ -1003,21 +1171,6 @@ function sentView() {
 }
 
 // the New agent sheet
-
-function plusNewButton() {
-    return h(
-        "button",
-        {
-            type: "button",
-            class: "new-link",
-            "aria-label": "New agent",
-            "data-new-agent": true,
-            onclick: openSheet,
-        },
-        icon(ICON_PLUS, 16, 1.8),
-        "New"
-    );
-}
 
 function newAgentButton() {
     return h(
@@ -1502,7 +1655,7 @@ async function startAgent(sheet) {
     drawFoot(sheet);
 }
 
-// Open this agent: the take the Agents list's tap does, for the agent the sheet created
+// Open this agent: the take a project list row's tap does, for the agent the sheet created
 async function openCreated(sheet) {
     if (sheet.taking) {
         return;
@@ -1542,8 +1695,13 @@ function render() {
         kind = viewState(state.list, state.error);
         view = kind === "main" ? mainView() : kind === "empty" ? emptyView() : unreachableView();
     }
-    // a redraw of the same view (the 10s refresh, a run row opening) keeps the scroll position
-    const scroll = kind === state.drawn ? (app.querySelector(".main")?.scrollTop ?? 0) : 0;
+    // a redraw of the same view (the 10s refresh, a press in a row) keeps the scroll position, and the list drawn
+    // after an answer page returns to where it was left (keptScroll)
+    const current = app.querySelector(".main")?.scrollTop ?? 0;
+    if (state.drawn === "main") {
+        state.listScroll = current;
+    }
+    const scroll = keptScroll(state.drawn, kind, current, state.listScroll);
     app.replaceChildren(...view);
     const main = app.querySelector(".main");
     if (main && scroll) {

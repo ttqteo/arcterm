@@ -100,6 +100,50 @@ func TestBuildWaitingCarriesATokenBurnCard(t *testing.T) {
 	}
 }
 
+// an ask Jarvis escalated is still the agent's pending ask: the phone answers it like any other, under the key
+// the ask had before it escalated
+func TestWaitingEscalationWithPendingAskIsAQuestion(t *testing.T) {
+	q := []baseds.AgentAskQuestion{{Question: "Which order?", Header: "Order", Options: []baseds.AgentAskOption{{Label: "A"}}}}
+	items := []wshrpc.AttentionItem{
+		{Kind: jarvis.AttentionEscalation, Key: "esc:m1", AskORef: "block:esc", Source: "worker-3", ChannelName: "arc", Text: "Which order?", WaitingSince: 900},
+	}
+	asks := map[string]agentask.PendingAsk{"block:esc": {AskId: "a-esc", Questions: q, Ts: 400}}
+
+	got := BuildWaiting(items, asks, waitingBlockInfo(map[string][2]string{"block:esc": {"claude", "ignored-since-channel-wins"}}))
+
+	wantQ := []WaitingQuestion{
+		{Key: "ask:block:esc", ORef: "block:esc", AskId: "a-esc", Source: "worker-3", Project: "arc", Runtime: "claude", WaitingSince: 400, Questions: q},
+	}
+	if !reflect.DeepEqual(got.Questions, wantQ) {
+		t.Errorf("questions:\n got %+v\nwant %+v", got.Questions, wantQ)
+	}
+	if len(got.Shown) != 0 {
+		t.Errorf("shown = %+v, want none: the escalation became a question", got.Shown)
+	}
+}
+
+// an escalation whose ask is gone (answered since the attention list was built) is not a question the phone
+// could answer, so it stays a row the phone only shows
+func TestWaitingEscalationWithoutAskStaysShown(t *testing.T) {
+	items := []wshrpc.AttentionItem{
+		{Kind: jarvis.AttentionEscalation, Key: "esc:m1", AskORef: "block:gone", Source: "worker-3", ChannelName: "arc", Text: "Which order?", WaitingSince: 900},
+		{Kind: jarvis.AttentionEscalation, Key: "esc:m2", Source: "worker-4", ChannelName: "arc", Text: "No ask named", WaitingSince: 950},
+	}
+
+	got := BuildWaiting(items, map[string]agentask.PendingAsk{}, waitingBlockInfo(nil))
+
+	wantS := []WaitingShown{
+		{Key: "esc:m1", Kind: jarvis.AttentionEscalation, Title: "worker-3", Project: "arc", WaitingSince: 900, Reason: "Which order?"},
+		{Key: "esc:m2", Kind: jarvis.AttentionEscalation, Title: "worker-4", Project: "arc", WaitingSince: 950, Reason: "No ask named"},
+	}
+	if !reflect.DeepEqual(got.Shown, wantS) {
+		t.Errorf("shown:\n got %+v\nwant %+v", got.Shown, wantS)
+	}
+	if len(got.Questions) != 0 {
+		t.Errorf("questions = %+v, want none", got.Questions)
+	}
+}
+
 func TestBuildWaitingEmptyIsNotNull(t *testing.T) {
 	got := BuildWaiting(nil, nil, waitingBlockInfo(nil))
 	if got.Questions == nil || got.Shown == nil {

@@ -11,6 +11,8 @@
 //   - quota: main, and the New agent sheet says the 5-hour window is 72% used;
 //   - noprojects: main, and the sheet's project list is empty after a short wait;
 //   - projectsdown: main, and the sheet's project list fails after a short wait;
+//   - joined: main, with three asking agents that own main's questions (so the phone draws each in its agent's row,
+//     one of them a question whose answer is always gone) and one run worker's question no agent owns;
 //   - chat: the streaming chat (a listed agent whose last 12 lines arrive one per 800 ms after its backlog) and two
 //     handed agents asking a Token burn question, one of them answered at the desk meanwhile (remote-phone-stream).
 //
@@ -64,10 +66,14 @@ const (
 	// main, with no projects on the sheet, and with a project list that cannot be read
 	fixtureNoProjects   = "noprojects"
 	fixtureProjectsDown = "projectsdown"
+	// main, with agents that own its questions
+	fixtureJoined = "joined"
 	// the streaming chat and the asks answered in it
 	fixtureChat = "chat"
 	// the question whose Answer always reports gone, as if answered at the desk meanwhile
 	withdrawnORef = "block:fx-remote-withdrawn"
+	// the line of an agent whose question was just answered, now working again
+	answeredLine = "Continuing with your answer"
 	// the tab whose stream always reports the agent exited, so the page's exited case can be opened directly
 	exitedTab = "fx-exited"
 	// the listed agent the fake Take always refuses, as if it exited to its shell since the page last polled
@@ -124,7 +130,7 @@ var testdata embed.FS
 
 func main() {
 	fixture := flag.String("fixture", fixtureMain,
-		"fixture to serve: main, empty, input, quota, noprojects, projectsdown or chat")
+		"fixture to serve: main, empty, input, quota, noprojects, projectsdown, joined or chat")
 	// a restart must keep the port: the page's origin, its service worker and its last-reached time hang on it
 	port := flag.Int("port", 0, "loopback port to listen on; 0 picks a free one")
 	build := flag.String("build", "preview", "build the waiting list names; an open page reloads when it changes")
@@ -625,7 +631,7 @@ func (p *preview) addNewAgent(tab string, proj remotemode.ProjectChoice, taken b
 	p.transcripts[tab] = lines
 	p.agents = append(p.agents, remotemode.ListedAgent{
 		Tab: tab, Name: proj.Name, Project: proj.Name, Runtime: "claude", State: remotemode.PhoneWorking,
-		Line: line, Handed: taken, Takeable: true,
+		Line: line, Handed: taken, Takeable: true, ORef: blockORef(tab),
 	})
 	if taken {
 		p.handed = append(p.handed, remotemode.HandedAgent{
@@ -685,6 +691,13 @@ func (p *preview) answer(_ context.Context, oref, askID string, answers []baseds
 	if idx >= 0 {
 		// a new array, so a list waiting handed out earlier is never changed under its encoder
 		p.list.Questions = append(p.list.Questions[:idx:idx], p.list.Questions[idx+1:]...)
+		// the agent whose block it was asked on works on: its row loses the question and its asking chip, and, as a
+		// working agent's does, its since (agentsList hands out copies, so this is not seen by an encoder)
+		for i := range p.agents {
+			if p.agents[i].ORef == oref {
+				p.agents[i].State, p.agents[i].Since, p.agents[i].Line = remotemode.PhoneWorking, 0, answeredLine
+			}
+		}
 	}
 	p.mu.Unlock()
 	if idx < 0 {
@@ -714,10 +727,11 @@ func vapidPublic() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), nil
 }
 
-// mainBased is the fixtures that are main, some with a change to the New agent sheet.
+// mainBased is the fixtures that are main: some with a change to the New agent sheet, one with agents that own
+// its questions. They share main's hand-overs, runs and held runs.
 func mainBased(name string) bool {
 	switch name {
-	case fixtureMain, fixtureQuota, fixtureNoProjects, fixtureProjectsDown:
+	case fixtureMain, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined:
 		return true
 	}
 	return false
@@ -727,13 +741,15 @@ func fixtureList(name string, now time.Time) (remotemode.WaitingList, error) {
 	switch {
 	case name == fixtureEmpty || name == fixtureInput:
 		return remotemode.WaitingList{}, nil
+	case name == fixtureJoined:
+		return joinedFixture(now), nil
 	case mainBased(name):
 		return mainFixture(now), nil
 	case name == fixtureChat:
 		return chatFixture(now), nil
 	}
-	return remotemode.WaitingList{}, fmt.Errorf("unknown fixture %q: want %s, %s, %s, %s, %s, %s or %s", name,
-		fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureChat)
+	return remotemode.WaitingList{}, fmt.Errorf("unknown fixture %q: want %s, %s, %s, %s, %s, %s, %s or %s", name,
+		fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat)
 }
 
 // fixtureHanded is the boards' hand-overs; each one's Name names its transcript under testdata/, unless its tab
@@ -824,10 +840,10 @@ func fixtureProjects(now time.Time) []remotemode.ProjectChoice {
 	return projects
 }
 
-// fixtureAgents is the roster behind the Agents list, in the order the real list has: by state, then the
-// longest waiting first, a working agent (which lists no since) after the waiting ones, then by name. It holds
-// the main fixture's three hand-overs (handed, which the page leaves out of the list since they show under
-// Handed over), and four agents at the desk:
+// fixtureAgents is the roster behind the phone's project list, in the order the real list has: by state, then
+// the longest waiting first, a working agent (which lists no since) after the waiting ones, then by name. It holds
+// the main fixture's three hand-overs (handed, so the page draws each as its project's handed row), and four
+// agents at the desk:
 //   - fx-bench-runner, a working pi agent, takeable;
 //   - fx-lab-notes, an idle claude agent whose line is the first sentence of its last reply
 //     (testdata/lab-notes.jsonl), takeable, its transcript longer than the stream's backlog;
@@ -836,12 +852,50 @@ func fixtureProjects(now time.Time) []remotemode.ProjectChoice {
 //
 // fx-refused is idle so it adds nothing to the page's "N need you".
 //
+// The joined fixture lists three more first, asking claude agents the phone can take, each in a block that owns one
+// of main's questions (joinedAgents).
+//
 // The chat fixture's roster is its two asking hand-overs and fx-stream, an idle claude agent the phone can take,
 // whose transcript is lab-notes' and whose last lines arrive after the backlog (preview.held).
+//
+// Every agent carries its tab's block as its oref, as a hand-over does, which is what a waiting question is joined
+// to its agent's row by.
 func fixtureAgents(name string, now time.Time) []remotemode.ListedAgent {
 	if !mainBased(name) && name != fixtureChat {
 		return nil
 	}
+	agents := fixtureRoster(name, now)
+	for i := range agents {
+		agents[i].ORef = blockORef(agents[i].Tab)
+	}
+	return agents
+}
+
+// joinedAgents are the asking agents of the joined fixture: each one's tab is the block of a question of
+// mainFixture (the oldest first, as asking agents list), and each has been asking for as long as that question has
+// been waiting. The first two are in waveterm; the third is in arc_vault, though its question is named for waveterm, which
+// is the project the phone must show it under.
+func joinedAgents(now time.Time) []remotemode.ListedAgent {
+	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+	const line = "Asking you a question"
+	return []remotemode.ListedAgent{
+		{
+			Tab: "fx-remote-port", Name: "remote-mode-lead", Project: "waveterm", Runtime: "claude",
+			State: remotemode.PhoneAsking, Since: ago(14 * time.Minute), Line: line, Takeable: true,
+		},
+		{
+			Tab: "fx-remote-checks", Name: "push-worker", Project: "waveterm", Runtime: "claude",
+			State: remotemode.PhoneAsking, Since: ago(6 * time.Minute), Line: line, Takeable: true,
+		},
+		{
+			Tab: "fx-remote-withdrawn", Name: "docs-worker", Project: "arc_vault", Runtime: "claude",
+			State: remotemode.PhoneAsking, Since: ago(2 * time.Minute), Line: line, Takeable: true,
+		},
+	}
+}
+
+// fixtureRoster is the roster of fixtureAgents before the orefs are set.
+func fixtureRoster(name string, now time.Time) []remotemode.ListedAgent {
 	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
 	desk := func(a remotemode.HandedAgent) remotemode.ListedAgent {
 		since := a.Since
@@ -865,7 +919,11 @@ func fixtureAgents(name string, now time.Time) []remotemode.ListedAgent {
 		}
 	}
 	siem, chat, vault := desk(handed[0]), desk(handed[1]), desk(handed[2])
-	return []remotemode.ListedAgent{
+	var asking []remotemode.ListedAgent
+	if name == fixtureJoined {
+		asking = joinedAgents(now)
+	}
+	return append(asking, []remotemode.ListedAgent{
 		siem,
 		{
 			Tab: "fx-bench-runner", Name: "bench-runner", Project: "waveterm", Runtime: "pi",
@@ -886,7 +944,7 @@ func fixtureAgents(name string, now time.Time) []remotemode.ListedAgent {
 			State: remotemode.PhoneIdle, Since: ago(8 * time.Minute), Takeable: true,
 		},
 		vault,
-	}
+	}...)
 }
 
 // fixtureRuns is the run behind the Runs section: "Phone agent list", with two workers working and one
@@ -986,6 +1044,31 @@ func chatFixture(now time.Time) remotemode.WaitingList {
 		},
 		Shown: []remotemode.WaitingShown{},
 	}
+}
+
+// joinedFixture is main's waiting list and one question more: a run worker's, on a block no listed agent is in, so it
+// stays an orphan while main's three are each owned by one of joinedAgents. The list is ordered by wait, the longest
+// first, as the real one is.
+func joinedFixture(now time.Time) remotemode.WaitingList {
+	orphan := remotemode.WaitingQuestion{
+		Key: "ask:block:fx-run-worker-ask", ORef: "block:fx-run-worker-ask", AskId: "fx-ask-worker",
+		Source: "run worker", Project: "waveterm", Runtime: "claude", WaitingSince: now.Add(-9 * time.Minute).UnixMilli(),
+		Questions: []baseds.AgentAskQuestion{{
+			Header:   "Land",
+			Question: "The worker's checks pass. Should it land its branch now, or wait for the other tasks of the run?",
+			Options: []baseds.AgentAskOption{
+				{Label: "Land now"},
+				{Label: "Wait for the run"},
+			},
+		}},
+	}
+	list := mainFixture(now)
+	at := slices.IndexFunc(list.Questions, func(q remotemode.WaitingQuestion) bool { return q.WaitingSince > orphan.WaitingSince })
+	if at < 0 {
+		at = len(list.Questions)
+	}
+	list.Questions = slices.Insert(list.Questions, at, orphan)
+	return list
 }
 
 func mainFixture(now time.Time) remotemode.WaitingList {

@@ -130,6 +130,10 @@ type AttentionItem struct {
 	// ChannelId+RunId already address them, and the frontend's rule is that an item naming no destination renders
 	// static.
 	ORef string `json:"oref,omitempty"`
+	// AskORef is the asking block's oref on an ask item, and on an escalation item the oref of the still-pending
+	// ask it stands for: what lets a reader (the phone's list) turn either into the agent's question and join it
+	// to its row without parsing a key. Empty on every other item.
+	AskORef string `json:"askoref,omitempty"`
 	// LearnID is the proposal a learn-proposal item decides (<target>#<key>), what LearnDecide takes.
 	LearnID string `json:"learnid,omitempty"`
 	// ProjectPath is the project folder of an item that names no channel to scope it by: today a council's (its

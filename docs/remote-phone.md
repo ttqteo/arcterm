@@ -1,12 +1,14 @@
 # Answer Arc from your phone
 
 Remote mode puts what waits on you (an agent's question, a lead's approval, a held or blocked run)
-on an installed iPhone web app, and lets you answer agent questions from it. Agents you hand over can
-also be driven from it (see Hand an agent to the phone below). It runs only while you turn it on: off
+on an installed iPhone web app, and lets you answer agent questions from it. The page lists the live
+agents by project, with a question in the row of the agent asking it. Agents you hand over can also be
+driven from it (see Hand an agent to the phone below). It runs only while you turn it on: off
 means the tunnel and the phone listener are both stopped. Designs:
 `docs/superpowers/specs/2026-10-27-answer-arc-from-phone-design.md` and
 `docs/superpowers/specs/2026-11-03-arc-pwa-more-design.md` and
-`docs/superpowers/specs/2026-11-29-phone-remote-more-design.md` (New agent, the chat).
+`docs/superpowers/specs/2026-11-29-phone-remote-more-design.md` (New agent, the chat) and
+`docs/superpowers/specs/2026-12-04-phone-list-by-project-design.md` (the project list).
 
 The phone reaches Arc one of two ways, picked under Settings → Remote → Connection:
 
@@ -99,25 +101,49 @@ If the login cannot be completed inside the installed app, report what you saw i
 loosening anything. The Access check on every request and the owner-email lock stay as they are;
 nothing is bypassed to make the login work.
 
-## The Agents list
+## The project list
 
-Under what waits on you, the phone page lists the agents that are alive in the cockpit, except the ones already handed
-over (those sit under **Handed over**). A session that exited back to its shell is not listed, and a run's workers are
-not listed one by one: they are grouped under **Runs** (below). The list is both a glance at what is running and the way
-to take an agent to the phone. It comes from the same `/api/waiting` call as the rest of the page (`BuildAgentList`,
-`pkg/remotemode/agents.go`), and a roster that cannot be read leaves it empty rather than failing the page.
+Under what waits on you, the phone page lists the agents that are alive in the cockpit, grouped by project: one group
+per project, headed by its name, holding that project's agents. An agent you handed over is a row in its project too,
+marked **On phone**. A session that exited back to its shell is not listed, and a run's workers are not listed one by
+one: they are grouped under **Runs** (below). The list is both a glance at what is running and the way to take an agent
+to the phone. It comes from the same `/api/waiting` call as the rest of the page: its `projects` are the groups and its
+`orphans` the questions no agent owns, which `BuildList` (`pkg/remotemode/list.go`) joins and orders from the questions,
+the hand-overs and the roster (`BuildAgentList`, `pkg/remotemode/agents.go`). A roster that cannot be read leaves the
+agents at the desk out (the hand-overs still show) rather than failing the page.
+
+From the top: **Questions** (only the ones no listed agent owns: a run worker's ask, or an ask whose tab is not listed;
+each a card that opens the answer page), the project groups, **Waiting at the desk** (**Held runs** when everything
+under it is a held run), **Runs**, **New agent**, **Computer**, then **Turn off remote mode**.
 
 Each row has the agent's name (and its project, only when that differs from the name), a dot coloured by what the agent
 is doing, the state chip, and a second line: a working agent shows what it is doing, one asking you shows its question,
 one waiting for approval shows what it wants to run, and an idle one shows the first sentence of its last reply (at
-most 160 characters; arcterm rereads the transcript only when its file changed). Rows are ordered asking, needs
-approval, needs input, working, idle, the longest wait first within a state.
+most 160 characters; arcterm rereads the transcript only when its file changed). Rows in a group are ordered asking,
+needs approval, needs input, working, idle, the longest wait first within a state, then by name; the groups by their
+first row in that order, then by project name, so the top of the list is what has waited longest on you. An agent's
+group is its own project, whatever project the question it asks names.
 
+- **A question in its agent's row.** An agent that is asking draws its question under its line, joined to the row by
+  the agent's block. With one question, single-select, with options, each option is a button: a tap answers
+  (`POST /api/answer`, as the chat does), the row's options rest while the answer is out, and the row loses the question
+  once arcterm has it. If the question was already answered or withdrawn, the row says so and the list refreshes. Any
+  other question (several, multi-select, free text only) shows **Answer**, which opens the full-screen answer page. A
+  press on an option or **Answer** never takes or opens the agent.
+- **A permission prompt in its row.** An agent waiting for approval shows what it wants to run. A handed-over agent's row
+  also draws **Approve** and **Deny** (`POST /api/agents/<tab>/approve` or `deny` with the prompt's `permid`); when the
+  agent has moved past that prompt, the row shows why it was refused, and the list refreshes. A row you can take shows
+  no buttons: take it first, and its chat has them.
+- **Your place.** A refresh (every 10 seconds, and after an answer) keeps the page's scroll offset, and the line a
+  refused press left stays on its row until that row's next press or until the row leaves the list.
+- **Escalated questions.** A question passed up to you (an escalation) is answered from the phone like any other, and
+  the phone buzzes once for it: its push id is the ask's, as before it escalated.
 - **Taking an agent.** Tap a row to take it: the phone asks arcterm to hand the agent over and opens its chat, the same
   one a hand-over from the desk gets (see below), and at the desk its header reads **On phone · Take back**. A row the
   phone cannot take (a codex, agy or opencode session, an agent with no terminal) is dimmed and does nothing. When
   arcterm refuses a take (the session exited since the page last refreshed, say), the row shows "Not taken: <why>"
-  under its line and stays listed; the reason stays until the next take of that row.
+  under its line and stays listed; the reason stays until the next take of that row. A handed-over agent's row opens
+  its chat when tapped.
 - **Leaving without acting gives it back.** If you leave the chat (Back) without sending, stopping, approving or
   denying anything, the agent returns to the desk by itself and is listed again. Once you have done one of those, the
   take stays until **Take back**, the agent exits or remote mode turns off, like a hand-over from the desk, which
@@ -148,9 +174,10 @@ approval, needs input, working, idle, the longest wait first within a state.
 
 ### New agent
 
-**+ New**, at the right of the **Agents** heading (or **New agent** under "Nothing is waiting on you." when no agent is
-listed), opens a sheet that starts a plain Claude Code agent on the PC, as the desk's **New agent** dialog does, and
-opens its chat on the phone (`pkg/remotemode/newagent.go`, `pkg/wshrpc/wshserver/wshserver_remotenewagent.go`).
+**New agent**, a button under the project groups and **Runs** and above **Computer** (or under "Nothing is waiting on
+you." when nothing is listed), opens a sheet that starts a plain Claude Code agent on the PC, as the desk's **New agent**
+dialog does, and opens its chat on the phone (`pkg/remotemode/newagent.go`,
+`pkg/wshrpc/wshserver/wshserver_remotenewagent.go`).
 
 - **Project:** the desk's project picker list (every folder Claude Code ran in, folded into its repo root, newest
   first; `GET /api/projects`), with a filter box. Four rows show, with **Show N more** for the rest; the newest is
@@ -186,9 +213,10 @@ The page shows no volume level: neither platform's media keys can read it.
 
 ## Hand an agent to the phone
 
-A handed-over claude or pi agent shows on the phone page under **Handed over**. There you read its
-transcript, send the next prompt, stop a turn, and approve or deny a Claude Code permission prompt.
-What you type reaches the session as your own input.
+A handed-over claude or pi agent shows on the phone page in its project's group, marked **On phone**. Tap its row to
+read its transcript, send the next prompt, stop a turn, and approve or deny a Claude Code permission prompt (a handed
+agent waiting for approval also has **Approve** and **Deny** in its row). What you type reaches the session as your own
+input.
 
 - **From the cockpit:** **Hand to phone** in the agent header's More (⋯) menu, or `p` with the agent
   focused. Handing an agent over turns remote mode on if it is off. While it is on the phone the header
@@ -196,8 +224,8 @@ What you type reaches the session as your own input.
 - **From a terminal:** `wsh remote hand [tab]` and `wsh remote take-back [tab]`. The tab is an id or a
   unique prefix. With no tab, `wsh` acts on the agent in the terminal it runs in, so an agent can hand
   itself over.
-- **From the phone:** tap the agent in the Agents list (above), or start a new one with **+ New**. A take you leave
-  without acting on goes back by itself.
+- **From the phone:** tap the agent's row in its project (above), or start a new one with **New agent**. A take you
+  leave without acting on goes back by itself.
 
 Only a live claude or pi session in a terminal can be handed over: a run's task worker, reviewer,
 stage session or lead-started child cannot, nor can a codex session, a closed tab, or a session that

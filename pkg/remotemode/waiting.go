@@ -27,6 +27,11 @@ type WaitingList struct {
 	Agents []ListedAgent `json:"agents"`
 	// Runs is filled by the handler from Deps.Agents: the runs that have a live worker, always an array
 	Runs []ListedRun `json:"runs"`
+	// Projects is filled by the handler (BuildList) from Questions, Handed and Agents: the agents grouped by project,
+	// each row with the question its agent is asking, always an array. Questions, Handed and Agents stay as they are.
+	Projects []ListProject `json:"projects"`
+	// Orphans is filled by the handler (BuildList): the questions no listed or handed agent owns, always an array
+	Orphans []WaitingQuestion `json:"orphans"`
 	// PC is whether the computer's Lock and volume controls work here, set by the handler from its deps
 	PC bool `json:"pc"`
 	// Locked is whether the computer's session is locked, set by the handler from Deps.PCLocked; null where
@@ -60,26 +65,37 @@ type WaitingShown struct {
 }
 
 // BuildWaiting joins the attention list with the pending asks. An ask item whose ask is no longer
-// pending is dropped: the phone could not answer it. blockInfo gives a block's agent runtime and project,
-// the project being the fallback for a standalone agent that has no channel.
+// pending is dropped: the phone could not answer it. An escalation item whose ask is still pending is that
+// ask: Jarvis passed it to the person, but the agent is waiting on the same registry entry, so it is a question
+// the phone answers, under the key the ask had before it escalated (so it is not pushed a second time). An
+// escalation with no pending ask stays a row the phone only shows. blockInfo gives a block's agent runtime and
+// project, the project being the fallback for a standalone agent that has no channel.
 func BuildWaiting(items []wshrpc.AttentionItem, asks map[string]agentask.PendingAsk, blockInfo func(oref string) (runtime, project string)) WaitingList {
 	list := WaitingList{Questions: []WaitingQuestion{}, Shown: []WaitingShown{}}
 	for _, it := range items {
-		if it.Kind != jarvis.AttentionAsk {
+		oref := ""
+		switch it.Kind {
+		case jarvis.AttentionAsk:
+			oref = strings.TrimPrefix(it.Key, waitingAskPrefix)
+			if _, ok := asks[oref]; !ok {
+				continue
+			}
+		case jarvis.AttentionEscalation:
+			if _, ok := asks[it.AskORef]; ok && it.AskORef != "" {
+				oref = it.AskORef
+			}
+		}
+		if oref == "" {
 			list.Shown = append(list.Shown, waitingShownFrom(it))
 			continue
 		}
-		oref := strings.TrimPrefix(it.Key, waitingAskPrefix)
-		p, ok := asks[oref]
-		if !ok {
-			continue
-		}
+		p := asks[oref]
 		runtime, project := blockInfo(oref)
 		if it.ChannelName != "" {
 			project = it.ChannelName
 		}
 		list.Questions = append(list.Questions, WaitingQuestion{
-			Key:          it.Key,
+			Key:          waitingAskPrefix + oref,
 			ORef:         oref,
 			AskId:        p.AskId,
 			Source:       it.Source,

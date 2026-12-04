@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
     ASK_GONE_NOTICE,
+    askInline,
     chatAskCard,
     chatItems,
     chatTab,
@@ -480,16 +481,18 @@ describe("composerFor", () => {
         });
     });
 
-    it("sends a question to the Questions list with the box disabled", () => {
+    it("sends a question to the agent's row in the list with the box disabled", () => {
         expect(composerFor(agent("asking"))).toEqual({
             label: "Message phone-chat",
             placeholder: "Message phone-chat",
             disabled: true,
-            note: "Asking you · answer it under Questions",
+            note: "Asking you · answer it from its row in the list",
             stop: false,
             permission: false,
         });
-        expect(composerFor(agent("asking"), { askInline: false }).note).toBe("Asking you · answer it under Questions");
+        expect(composerFor(agent("asking"), { askInline: false }).note).toBe(
+            "Asking you · answer it from its row in the list"
+        );
     });
 
     it("points to the card above when the ask is answered in the chat", () => {
@@ -582,6 +585,37 @@ describe("chatAskCard", () => {
         expect(chatAskCard({ questions: [] }, asking())).toBeNull();
         expect(chatAskCard({}, asking())).toBeNull();
         expect(chatAskCard(null, asking())).toBeNull();
+    });
+});
+
+describe("askInline", () => {
+    const pending = (questions) => ask("block:b-1", questions);
+
+    it("holds for one single-select question with options", () => {
+        expect(askInline(pending([burn]))).toBe(true);
+        expect(askInline(pending([{ question: "Which one?", options: [{ label: "A" }] }]))).toBe(true);
+    });
+
+    it("fails for several questions, a multi-select question, and one with no options", () => {
+        expect(askInline(pending([burn, { question: "And?", options: [{ label: "x" }] }]))).toBe(false);
+        expect(askInline(pending([{ ...burn, multiselect: true }]))).toBe(false);
+        expect(askInline(pending([{ question: "Name it?" }]))).toBe(false);
+        expect(askInline(pending([{ question: "Name it?", options: [] }]))).toBe(false);
+    });
+
+    it("fails for a question with no questions, and for nothing", () => {
+        expect(askInline(pending([]))).toBe(false);
+        expect(askInline({})).toBe(false);
+        expect(askInline(null)).toBe(false);
+        expect(askInline(undefined)).toBe(false);
+    });
+
+    it("is the rule chatAskCard answers with, so the chat and a list row never differ", () => {
+        const cases = [[burn], [burn, burn], [{ ...burn, multiselect: true }], [{ question: "Name it?" }], []];
+        for (const questions of cases) {
+            const waiting = { questions: [pending(questions)] };
+            expect(chatAskCard(waiting, asking())?.inline).toBe(askInline(waiting.questions[0]));
+        }
     });
 });
 
