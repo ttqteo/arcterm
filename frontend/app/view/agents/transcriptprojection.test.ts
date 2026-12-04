@@ -1976,6 +1976,8 @@ describe("projectTranscript ReportFindings and subagent calls", () => {
         const [action] = projectTranscript([
             call("Agent", { description: "Review task 3", subagent_type: "superpowers:code-reviewer", prompt: "look" }, "toolu_a1"),
         ]) as any[];
+        // Claude Code renamed Task to Agent: both are a spawn, so folds count "spawned N agents" and the step heads its type
+        expect(action).toMatchObject({ verb: "spawned" });
         expect(action.subagent).toEqual({
             description: "Review task 3",
             subagentType: "superpowers:code-reviewer",

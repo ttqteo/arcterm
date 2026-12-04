@@ -299,6 +299,8 @@ var VERB_BY_TOOL = {
   Grep: "grep",
   Glob: "glob",
   Task: "spawned",
+  Agent: "spawned",
+  // Claude Code's name for Task since it renamed the tool
   Skill: "skill",
   AskUserQuestion: "asked"
 };
