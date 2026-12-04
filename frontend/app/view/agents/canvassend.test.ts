@@ -1,12 +1,15 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import { canvasHandoffLine, NO_CONTEXT, removeMark, type Mark, type MarkShot } from "./canvasmarks";
-import { sendCanvasMarks, shootBoard, type SendIO, type ShotBox } from "./canvassend";
+import { sendCanvasMarks, shootBoard, tauriSendIO, type SendIO, type ShotBox } from "./canvassend";
 import { attachCanvas, detachCanvas, getCanvas, setCanvasMode, updateCanvas } from "./canvasstore";
 import type { MarkContext } from "./protomodel";
+
+const invokeMock = vi.fn((..._a: any[]): Promise<unknown> => Promise.resolve());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: any[]) => invokeMock(...a) }));
 
 const AGENT = { id: "a1", name: "Arc", blockId: "blk-1" } as AgentVM;
 const DIR = "/p/.superpowers/design/t";
@@ -396,5 +399,19 @@ describe("shootBoard", () => {
         const io = fakeIO({ boardRect: (): null => null });
         await expect(shootBoard(io)).rejects.toThrow("The board isn't on screen");
         expect(io.events.filter((e) => e === "capture")).toEqual([]);
+    });
+});
+
+describe("tauriSendIO.capture", () => {
+    const PNG_HEAD = [137, 80, 78, 71];
+
+    it.each([
+        ["an ArrayBuffer", new Uint8Array(PNG_HEAD).buffer],
+        // tauri's postMessage fallback, taken for good after one failed ipc fetch, hands raw bytes back as a number array
+        ["a number array", PNG_HEAD],
+    ])("keeps the png's bytes when invoke returns %s", async (_name, raw) => {
+        invokeMock.mockResolvedValueOnce(raw);
+        const png = await tauriSendIO.capture();
+        expect(Array.from(new Uint8Array(await png.arrayBuffer()))).toEqual(PNG_HEAD);
     });
 });

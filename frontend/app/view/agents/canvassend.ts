@@ -95,7 +95,10 @@ function makeSendIO(frame?: HTMLElement): SendIO {
     const frameEl = () => frame ?? document.querySelector<HTMLElement>("[data-canvas-board]");
     return {
         async capture() {
-            return new Blob([await invoke<ArrayBuffer>("capture_webview")], { type: "image/png" });
+            // once one ipc fetch fails, tauri answers over postMessage for the page's life, with raw bytes as a number
+            // array: new Blob([array]) would hold the text "137,80,78,...", which createImageBitmap cannot decode
+            const bytes = new Uint8Array(await invoke<ArrayBuffer | number[]>("capture_webview"));
+            return new Blob([bytes], { type: "image/png" });
         },
         async crop(png, rect) {
             const bitmap = await createImageBitmap(png);
