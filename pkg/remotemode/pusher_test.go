@@ -18,8 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 const (
@@ -91,6 +93,36 @@ func TestPushNotes(t *testing.T) {
 	raw, _ := json.Marshal(all)
 	if strings.Contains(string(raw), pusherTestQuestionText) || strings.Contains(string(raw), pusherTestReason) {
 		t.Errorf("a note carries question text or a hold reason: %s", raw)
+	}
+}
+
+// an ask that Jarvis escalates moves from the ask item to an escalation item, but it is the same question: it keeps
+// its key and ask id, so the phone does not buzz a second time for it. The agent's next ask is a new id and does.
+func TestPushEscalatedAskDoesNotBuzzAgain(t *testing.T) {
+	q := []baseds.AgentAskQuestion{{Question: pusherTestQuestionText, Header: "Schema"}}
+	asked := []wshrpc.AttentionItem{
+		{Kind: jarvis.AttentionAsk, Key: "ask:block:a", AskORef: "block:a", Source: "worker-3", ChannelName: "arc", WaitingSince: 100},
+	}
+	escalated := []wshrpc.AttentionItem{
+		{Kind: jarvis.AttentionEscalation, Key: "esc:m1", AskORef: "block:a", Source: "worker-3", ChannelName: "arc", WaitingSince: 100},
+	}
+	info := waitingBlockInfo(map[string][2]string{"block:a": {"claude", "arc"}})
+	pending := func(askID string) map[string]agentask.PendingAsk {
+		return map[string]agentask.PendingAsk{"block:a": {AskId: askID, Questions: q, Ts: 100}}
+	}
+
+	seen := map[string]bool{}
+	first := pushNotes(seen, BuildWaiting(asked, pending("a1"), info))
+	if len(first) != 1 || first[0].Key != "ask:block:a" {
+		t.Fatalf("the ask on its first read: notes = %+v, want one for ask:block:a", first)
+	}
+
+	if notes := pushNotes(seen, BuildWaiting(escalated, pending("a1"), info)); len(notes) != 0 {
+		t.Errorf("the same ask after it escalated buzzed again: %+v", notes)
+	}
+
+	if notes := pushNotes(seen, BuildWaiting(escalated, pending("a2"), info)); len(notes) != 1 || notes[0].Key != "ask:block:a" {
+		t.Errorf("the agent's next ask while escalated: notes = %+v, want one for ask:block:a", notes)
 	}
 }
 

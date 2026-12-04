@@ -54,8 +54,8 @@ type Deps struct {
 	Off         func(context.Context) error
 	Subscribe   func(context.Context, PushSubscription) error
 	Handed      func(context.Context) ([]HandedAgent, error)
-	// Agents lists the live roster agents and the runs their workers belong to; a failure leaves both lists
-	// empty rather than failing the page
+	// Agents reads the live roster agents (BuildList's rows) and the runs their workers belong to; a failure leaves
+	// both lists empty rather than failing the page
 	Agents func(context.Context) ([]ListedAgent, []ListedRun, error)
 	// Stream returns a *GoneError when it ends for a reason, and nil when ctx ends. from is the byte offset
 	// the page's Last-Event-ID names, -1 when the request has none or it is malformed.
@@ -197,6 +197,8 @@ func (d Deps) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	if list.Runs == nil {
 		list.Runs = []ListedRun{}
 	}
+	// a roster that could not be read leaves no agent to own a question, so every question is an orphan and none is lost
+	list.Projects, list.Orphans = BuildList(list.Questions, list.Handed, list.Agents)
 	list.Build = d.Build
 	list.PC = d.PCLock != nil && d.PCVolume != nil
 	if d.PCLocked != nil {

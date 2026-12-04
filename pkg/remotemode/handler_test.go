@@ -679,6 +679,76 @@ func TestHandlerWaitingAgents(t *testing.T) {
 	}
 }
 
+// /api/waiting carries the project groups and the orphan questions beside the lists the chat reads, always as arrays
+func TestHandlerWaitingCarriesProjects(t *testing.T) {
+	f := handlerNewFake()
+	empty := f.deps()
+	empty.Waiting = func(context.Context) (WaitingList, error) { return WaitingList{}, nil }
+	got := handlerWaitingFields(t, empty)
+	if got["projects"] != "[]" || got["orphans"] != "[]" {
+		t.Errorf("an empty list sent projects %s and orphans %s, want [] and []", got["projects"], got["orphans"])
+	}
+
+	joined := WaitingQuestion{Key: "ask:block:blk-t1", ORef: "block:blk-t1", AskId: "a1", Project: "channel"}
+	orphan := WaitingQuestion{Key: "ask:block:blk-run", ORef: "block:blk-run", AskId: "a2", Project: "run"}
+	d := f.deps()
+	d.Waiting = func(context.Context) (WaitingList, error) {
+		return WaitingList{Questions: []WaitingQuestion{joined, orphan}}, nil
+	}
+	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", Project: "alpha", State: PhoneAsking, Since: 5, ORef: "block:blk-t1", Takeable: true}}
+	f.handed = []HandedAgent{{Tab: "t2", Name: "siem", Project: "beta", State: PhoneWorking, ORef: "block:blk-t2"}}
+	rec := handlerDo(t, NewHandler(d), http.MethodGet, "/api/waiting", "", nil)
+	var body struct {
+		Questions []WaitingQuestion `json:"questions"`
+		Orphans   []WaitingQuestion `json:"orphans"`
+		Projects  []struct {
+			Project string                       `json:"project"`
+			Rows    []map[string]json.RawMessage `json:"rows"`
+		} `json:"projects"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+		t.Fatalf("GET /api/waiting = %d %s", rec.Code, rec.Body.String())
+	}
+	// questions keeps every question, joined or not: the chat's inline ask reads it
+	if len(body.Questions) != 2 || body.Questions[0].Project != "channel" {
+		t.Errorf("questions %+v, want both, as they were", body.Questions)
+	}
+	if len(body.Orphans) != 1 || body.Orphans[0].AskId != "a2" {
+		t.Errorf("orphans %+v, want the question no agent owns", body.Orphans)
+	}
+	if len(body.Projects) != 2 || body.Projects[0].Project != "alpha" || body.Projects[1].Project != "beta" {
+		t.Fatalf("projects %+v, want alpha (asking) then beta", body.Projects)
+	}
+	row := body.Projects[0].Rows[0]
+	if string(row["kind"]) != `"takeable"` || row["agent"] == nil || row["question"] == nil {
+		t.Errorf("alpha row %v, want a takeable row with its agent and question", row)
+	}
+	if _, ok := row["handed"]; ok {
+		t.Errorf("a takeable row carries handed: %s", row["handed"])
+	}
+	if !strings.Contains(string(row["question"]), `"project":"alpha"`) {
+		t.Errorf("the joined question %s, want the agent's project", row["question"])
+	}
+	row = body.Projects[1].Rows[0]
+	if string(row["kind"]) != `"handed"` || row["handed"] == nil || row["question"] != nil {
+		t.Errorf("beta row %v, want a handed row with no question", row)
+	}
+	if _, ok := row["agent"]; ok {
+		t.Errorf("a handed row carries agent: %s", row["agent"])
+	}
+	if _, ok := row["question"]; ok {
+		t.Errorf("a row with no question carries question: %s", row["question"])
+	}
+
+	// a roster that cannot be read leaves no group, and every question is an orphan: none is lost
+	f.agentsErr = errors.New("roster down")
+	f.handed = nil
+	got = handlerWaitingFields(t, d)
+	if got["projects"] != "[]" || !strings.Contains(got["orphans"], `"askid":"a1"`) || !strings.Contains(got["orphans"], `"askid":"a2"`) {
+		t.Errorf("a failed roster read sent projects %s and orphans %s, want [] and both questions", got["projects"], got["orphans"])
+	}
+}
+
 func TestHandlerWaitingTakeableFlag(t *testing.T) {
 	f := handlerNewFake()
 	f.agents = []ListedAgent{{Tab: "t1", Name: "docs", State: PhoneIdle, Takeable: true}, {Tab: "t2", Name: "scan", State: PhoneIdle}}

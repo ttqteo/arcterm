@@ -107,12 +107,17 @@ var actionStates = map[string][]string{
 	ActionDeny:    {PhonePermission},
 }
 
+// agentORef is the agent's terminal block as an oref, "" for an agent with no block.
+func agentORef(a Agent) string {
+	if a.BlockId == "" {
+		return ""
+	}
+	return "block:" + a.BlockId
+}
+
 func handedAgent(a Agent, since int64) HandedAgent {
 	state := PhoneState(a)
-	oref := ""
-	if a.BlockId != "" {
-		oref = "block:" + a.BlockId
-	}
+	oref := agentORef(a)
 	permId := ""
 	if state == PhonePermission && oref != "" {
 		if q := agentperm.GlobalRegistry.Snapshot(oref); len(q) > 0 {
@@ -132,7 +137,7 @@ func handedAgent(a Agent, since int64) HandedAgent {
 	}
 }
 
-// ListedAgent is one roster agent in the phone page's Agents list, which only shows them.
+// ListedAgent is one roster agent in the phone's project list, which only shows them.
 type ListedAgent struct {
 	Tab     string `json:"tab"`
 	Name    string `json:"name"`
@@ -146,9 +151,12 @@ type ListedAgent struct {
 	Handed bool   `json:"handed"`
 	// Takeable is whether a tap can take the agent to the phone: Eligible passes for it.
 	Takeable bool `json:"takeable"`
+	// ORef is the agent's terminal block as an oref ("block:<id>", "" with no block), as HandedAgent.ORef is: the key
+	// a waiting question is joined to the agent's row by.
+	ORef string `json:"oref"`
 }
 
-// ListedRun is one run in the Agents list's Runs section: its live workers, which the phone only shows.
+// ListedRun is one run in the phone's Runs section: its live workers, which the phone only shows.
 // NeedsYou is set when a worker is asking or needs approval or input, which only the desk can answer.
 type ListedRun struct {
 	Key      string         `json:"key"`
@@ -167,7 +175,7 @@ type RunWorkerRow struct {
 	Since int64  `json:"since"`
 }
 
-// the Agents list's order: what needs the owner first
+// the order of a project's rows in the phone's list: what needs the owner first
 var listedStateOrder = map[string]int{
 	PhoneAsking: 0, PhonePermission: 1, PhoneInput: 2, PhoneWorking: 3, PhoneIdle: 4,
 }
@@ -258,6 +266,7 @@ func BuildAgentList(agents []Agent, handed map[string]bool) ([]ListedAgent, []Li
 			Line:     line,
 			Handed:   handed[a.TabId],
 			Takeable: Eligible(a) == nil,
+			ORef:     agentORef(a),
 		})
 	}
 	slices.SortStableFunc(out, func(x, y ListedAgent) int {
@@ -301,7 +310,7 @@ func listedRuns(groups map[string]*runGroup) []ListedRun {
 	return runs
 }
 
-// remoteAgentList reads the roster for the Agents list and its Runs; no roster hook lists none.
+// remoteAgentList reads the roster for BuildList's rows and the Runs section; no roster hook lists none.
 func remoteAgentList(ctx context.Context) ([]ListedAgent, []ListedRun, error) {
 	if AgentsHook == nil {
 		return []ListedAgent{}, []ListedRun{}, nil

@@ -680,6 +680,72 @@ input {
 .agent-row[aria-busy="true"] {
     cursor: progress;
 }
+/* handed over: this agent is driven from the phone */
+.on-phone {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+    background: var(--color-accentbg);
+    color: var(--color-accent);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* a row of a project group: the agent's head (.agent-row) and, under it, what it asks or waits on */
+.row {
+    display: flex;
+    flex-direction: column;
+}
+/* a head with a block under it squares its lower corners, so the two read as one card */
+.row:has(> .row-block) > .agent-row {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.row-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--color-edge-mid);
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    background: var(--color-surface-raised);
+}
+.row-block + .row-block {
+    border-top: 1px solid var(--color-border);
+}
+.row-block:has(+ .row-block) {
+    border-radius: 0;
+}
+/* under a muted head the block is muted too */
+.agent-row.untakeable ~ .row-block {
+    border-color: var(--color-border);
+    background: transparent;
+}
+/* a permission prompt in full: the head's line is cut to one */
+.row-prompt {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--color-ink-hi);
+    overflow-wrap: anywhere;
+}
+/* what a press that did not go through left on its row, under the card */
+.row-notice {
+    margin-top: 6px;
+    padding: 0 2px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--color-warning);
+    overflow-wrap: anywhere;
+}
+/* the options of a row stay off while the answer is on its way */
+.option:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
 
 /* a run: one row, its workers under it when opened */
 .run {
@@ -745,27 +811,7 @@ input {
     margin-top: 16px;
 }
 
-/* New agent: + New at the right of the Agents heading, and a full-width button where there is no heading */
-.section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 44px;
-    margin: -12px 0 -10px; /* the 44px target sits on the heading's line without pushing the rows down */
-}
-.new-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 4px 0 12px;
-    border: none;
-    background: none;
-    color: var(--color-accent);
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-}
+/* New agent: a full-width button above Computer, and after the blank text in the empty view */
 .btn-new {
     display: inline-flex;
     align-items: center;

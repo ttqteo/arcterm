@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
     agentProject,
+    answerFailNotice,
     answerText,
     base64UrlToBytes,
     buildAnswers,
     countsLine,
     failReason,
     formatAge,
-    listedAgents,
+    keptScroll,
+    needsApproval,
     needYouCount,
     needYouTitle,
     optionCountLine,
     pageOutdated,
+    permissionNotice,
+    projectTitle,
+    rowAgent,
+    rowTabs,
     runCounts,
     runWorkerText,
     shownWord,
@@ -30,30 +36,189 @@ const question = (over = {}) => ({
 const held = (key) => ({ key, kind: "run-land-held", title: "t", project: "p", waitingsince: 0, reason: "r" });
 
 describe("viewState", () => {
+    const empty = { orphans: [], projects: [], shown: [], runs: [] };
+    const group = (project, ...tabs) => ({
+        project,
+        rows: tabs.map((tab) => ({ kind: "takeable", agent: { tab, name: tab, project, state: "idle" } })),
+    });
+
     it("is unreachable after a fetch error, even with no list", () => {
         expect(viewState(null, new Error("offline"))).toBe("unreachable");
-        expect(viewState({ questions: [], shown: [] }, new Error("offline"))).toBe("unreachable");
+        expect(viewState(empty, new Error("offline"))).toBe("unreachable");
     });
 
     it("is empty for an empty list without an error", () => {
-        expect(viewState({ questions: [], shown: [] }, null)).toBe("empty");
+        expect(viewState(empty, null)).toBe("empty");
         expect(viewState({}, null)).toBe("empty");
+        expect(viewState(null, null)).toBe("empty");
     });
 
-    it("is main when anything waits", () => {
-        expect(viewState({ questions: [{ key: "ask:a" }], shown: [] }, null)).toBe("main");
-        expect(viewState({ questions: [], shown: [held("h")] }, null)).toBe("main");
+    it("is main with an orphan question", () => {
+        expect(viewState({ ...empty, orphans: [{ key: "ask:a" }] }, null)).toBe("main");
     });
 
-    it("is main with only hand-overs", () => {
-        expect(viewState({ questions: [], handed: [{ tab: "t" }], shown: [] }, null)).toBe("main");
+    it("is main with only a project group, whether handed over or not", () => {
+        expect(viewState({ ...empty, projects: [group("waveterm", "a")] }, null)).toBe("main");
+        const handed = { project: "arc", rows: [{ kind: "handed", handed: { tab: "h", name: "h", state: "idle" } }] };
+        expect(viewState({ ...empty, projects: [handed] }, null)).toBe("main");
+    });
+
+    it("is main when a shown item waits", () => {
+        expect(viewState({ ...empty, shown: [held("h")] }, null)).toBe("main");
     });
 
     it("is main with only a run, and empty again with an empty runs array", () => {
         const run = { key: "dag-1", name: "A run", needsyou: false, workers: [{ tab: "w", state: "working" }] };
-        expect(viewState({ questions: [], shown: [], handed: [], agents: [], runs: [run] }, null)).toBe("main");
-        expect(viewState({ questions: [], shown: [], handed: [], agents: [], runs: [] }, null)).toBe("empty");
-        expect(viewState({ questions: [], shown: [], pc: true }, null)).toBe("empty");
+        expect(viewState({ ...empty, runs: [run] }, null)).toBe("main");
+        expect(viewState({ ...empty, runs: [] }, null)).toBe("empty");
+        expect(viewState({ ...empty, pc: true }, null)).toBe("empty");
+    });
+
+    it("reads the joined lists, not the flat questions, handed and agents the header counts and chat read", () => {
+        // every question, hand-over and agent also stays in the flat arrays, which draw nothing by themselves
+        const flat = { questions: [{ key: "ask:a" }], handed: [{ tab: "h" }], agents: [{ tab: "a" }] };
+        expect(viewState({ ...empty, ...flat }, null)).toBe("empty");
+        expect(viewState({ ...flat, orphans: [], projects: [group("p", "a")], shown: [], runs: [] }, null)).toBe(
+            "main"
+        );
+    });
+});
+
+describe("rowAgent", () => {
+    it("is the handed agent of a handed row and the listed agent of the others", () => {
+        const handed = { tab: "h" };
+        const listed = { tab: "l" };
+        expect(rowAgent({ kind: "handed", handed })).toBe(handed);
+        expect(rowAgent({ kind: "takeable", agent: listed })).toBe(listed);
+        expect(rowAgent({ kind: "listed", agent: listed })).toBe(listed);
+    });
+
+    it("is null for a row with neither, and for nothing", () => {
+        expect(rowAgent({ kind: "listed" })).toBeNull();
+        expect(rowAgent(null)).toBeNull();
+        expect(rowAgent(undefined)).toBeNull();
+    });
+});
+
+describe("rowTabs", () => {
+    it("lists the tab of every row of every project", () => {
+        const list = {
+            projects: [
+                {
+                    project: "a",
+                    rows: [
+                        { kind: "handed", handed: { tab: "t1" } },
+                        { kind: "listed", agent: { tab: "t2" } },
+                    ],
+                },
+                { project: "b", rows: [{ kind: "takeable", agent: { tab: "t3" } }] },
+            ],
+        };
+        expect([...rowTabs(list)].sort()).toEqual(["t1", "t2", "t3"]);
+    });
+
+    it("is empty for no projects, an empty group, a row with no agent, and no list", () => {
+        expect(rowTabs({}).size).toBe(0);
+        expect(rowTabs(null).size).toBe(0);
+        expect(rowTabs({ projects: [{ project: "a", rows: [] }, { project: "b" }] }).size).toBe(0);
+        expect(rowTabs({ projects: [{ project: "a", rows: [{ kind: "listed" }] }] }).size).toBe(0);
+    });
+});
+
+describe("needsApproval", () => {
+    const handed = (state) => ({ kind: "handed", handed: { tab: "t", state, permid: "p1" } });
+
+    it("holds for a handed agent in the permission state", () => {
+        expect(needsApproval(handed("permission"))).toBe(true);
+    });
+
+    it("fails for a handed agent in another state", () => {
+        for (const state of ["asking", "input", "working", "idle"]) {
+            expect(needsApproval(handed(state))).toBe(false);
+        }
+    });
+
+    it("fails for a takeable or listed agent in the permission state: it is taken first", () => {
+        expect(needsApproval({ kind: "takeable", agent: { tab: "t", state: "permission" } })).toBe(false);
+        expect(needsApproval({ kind: "listed", agent: { tab: "t", state: "permission" } })).toBe(false);
+    });
+
+    it("fails for nothing", () => {
+        expect(needsApproval(null)).toBe(false);
+        expect(needsApproval({ kind: "handed" })).toBe(false);
+    });
+});
+
+describe("projectTitle", () => {
+    it("is the project's name, or a word for an agent with no project", () => {
+        expect(projectTitle("waveterm")).toBe("waveterm");
+        expect(projectTitle("")).toBe("No project");
+        expect(projectTitle("  ")).toBe("No project");
+        expect(projectTitle(undefined)).toBe("No project");
+    });
+});
+
+describe("answerFailNotice", () => {
+    it("names the refusal's status, or the login that expired", () => {
+        expect(answerFailNotice(500)).toBe("Not sent: arcterm refused the answer (500). Try again.");
+        expect(answerFailNotice(0)).toBe("Not sent: arcterm refused the answer (login expired). Try again.");
+    });
+
+    it("says arcterm is not reachable when nothing answered", () => {
+        expect(answerFailNotice(null)).toBe("Not sent: arcterm is not reachable. Try again.");
+    });
+});
+
+describe("permissionNotice", () => {
+    it("quotes the reason a 409 carries", () => {
+        expect(permissionNotice(409, { error: "refused", reason: "that prompt was already answered" })).toBe(
+            "Not sent: that prompt was already answered"
+        );
+    });
+
+    it("quotes the detail of the wrong-state error a 409 carries without a reason", () => {
+        const body = { error: "the agent is not in a state that takes this: that prompt was already answered" };
+        expect(permissionNotice(409, body)).toBe("Not sent: that prompt was already answered");
+        const idle = { error: "the agent is not in a state that takes this: it is idle" };
+        expect(permissionNotice(409, idle)).toBe("Not sent: it is idle");
+    });
+
+    it("says the request changed when a 409 carries nothing to quote", () => {
+        expect(permissionNotice(409, null)).toBe("Not sent: that request already changed");
+        expect(permissionNotice(409, {})).toBe("Not sent: that request already changed");
+        expect(permissionNotice(409, { error: "no colon here" })).toBe("Not sent: that request already changed");
+    });
+
+    it("says the agent is back at the desk for a 410", () => {
+        expect(permissionNotice(410, { error: "gone", reason: "taken back at the desk" })).toBe(
+            "Not sent: taken back at the desk"
+        );
+        expect(permissionNotice(410, null)).toBe("Not sent: the agent is no longer handed to the phone");
+    });
+
+    it("words any other failure as failReason does", () => {
+        expect(permissionNotice(500, null)).toBe("Not sent: arcterm answered 500");
+        expect(permissionNotice(0, null)).toBe("Not sent: the login expired, reload the page");
+        expect(permissionNotice(null, null)).toBe("Not sent: arcterm is not reachable");
+    });
+});
+
+describe("keptScroll", () => {
+    it("keeps the offset across a redraw of the same view", () => {
+        expect(keptScroll("main", "main", 420, 0)).toBe(420);
+        expect(keptScroll("answer", "answer", 30, 420)).toBe(30);
+    });
+
+    it("returns the list to where it was left after an answer or its sent page", () => {
+        expect(keptScroll("answer", "main", 0, 420)).toBe(420);
+        expect(keptScroll("sent", "main", 0, 420)).toBe(420);
+    });
+
+    it("starts any other view at the top", () => {
+        expect(keptScroll(null, "main", 0, 420)).toBe(0);
+        expect(keptScroll("unreachable", "main", 55, 420)).toBe(0);
+        expect(keptScroll("main", "answer", 420, 420)).toBe(0);
+        expect(keptScroll("main", "empty", 420, 420)).toBe(0);
     });
 });
 
@@ -207,22 +372,6 @@ describe("failReason", () => {
     it("prefers the server's reason", () => {
         expect(failReason(501, "Not supported on this computer")).toBe("Not supported on this computer");
         expect(failReason(500, "")).toBe("arcterm answered 500");
-    });
-});
-
-describe("listedAgents", () => {
-    it("lists every agent but the ones under Handed over", () => {
-        const list = { handed: [{ tab: "b" }], agents: [{ tab: "a" }, { tab: "b" }, { tab: "c" }] };
-        expect(listedAgents(list).map((a) => a.tab)).toEqual(["a", "c"]);
-        expect(listedAgents({})).toEqual([]);
-        expect(listedAgents(null)).toEqual([]);
-    });
-
-    it("makes the view main when only agents are listed", () => {
-        expect(viewState({ questions: [], shown: [], agents: [{ tab: "a" }] }, null)).toBe("main");
-        const allHanded = { questions: [], shown: [], handed: [], agents: [{ tab: "a" }] };
-        expect(viewState({ ...allHanded, handed: [{ tab: "a" }] }, null)).toBe("main");
-        expect(viewState({ questions: [], shown: [], handed: [], agents: [] }, null)).toBe("empty");
     });
 });
 
