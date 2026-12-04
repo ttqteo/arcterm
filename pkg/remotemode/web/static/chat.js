@@ -397,7 +397,7 @@ export function openChat(root, tab, ui) {
                         class: "btn btn-primary",
                         disabled: st.sending,
                         "data-chat-approve": true,
-                        onclick: () => act("approve", {}),
+                        onclick: () => act("approve", { permid: st.agent?.permid }),
                     },
                     "Approve"
                 ),
@@ -820,9 +820,10 @@ export function openChat(root, tab, ui) {
         drawFooter();
     }
 
+    // a deny names the request the phone showed, as an approve does, so it answers that prompt and no newer one
     function denyBody() {
         const text = box.value.trim();
-        return text ? { text } : {};
+        return text ? { text, permid: st.agent?.permid } : { permid: st.agent?.permid };
     }
 
     function onSend() {
@@ -831,7 +832,7 @@ export function openChat(root, tab, ui) {
             return;
         }
         if (st.agent?.state === "permission") {
-            act("deny", { text }, true);
+            act("deny", { text, permid: st.agent?.permid }, true);
         } else {
             act("send", { text }, true);
         }

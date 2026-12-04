@@ -91,7 +91,8 @@ const handlerUnsupported = "Not supported on this computer"
 var remoteStreamHeartbeat = 25 * time.Second
 
 type handlerTextBody struct {
-	Text string `json:"text"`
+	Text   string `json:"text"`
+	PermId string `json:"permid"` // approve and deny: the request the phone showed
 }
 
 type handlerAnswerBody struct {
@@ -317,6 +318,9 @@ func (d Deps) handleAct(kind string) http.HandlerFunc {
 		switch kind {
 		case ActionSend, ActionDeny:
 			act.Text = strings.TrimSpace(body.Text)
+		}
+		if kind == ActionApprove || kind == ActionDeny {
+			act.PermId = body.PermId
 		}
 		if kind == ActionSend && act.Text == "" {
 			handlerBadRequest(w, "text is required")

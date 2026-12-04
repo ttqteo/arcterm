@@ -135,9 +135,6 @@ func TestActionKeystrokes(t *testing.T) {
 		{"send multi-line", "tab-idle", AgentAction{Kind: ActionSend, Text: "first line\nsecond line"}, []string{agentsTestPaste + "first line\nsecond line" + agentsTestEnd, "\r"}},
 		{"send mid-turn", "tab-work", AgentAction{Kind: ActionSend, Text: "also this"}, []string{agentsTestPaste + "also this" + agentsTestEnd, "\r"}},
 		{"stop", "tab-work", AgentAction{Kind: ActionStop}, []string{"\x1b"}},
-		{"approve", "tab-perm", AgentAction{Kind: ActionApprove}, []string{"1"}},
-		{"deny", "tab-perm", AgentAction{Kind: ActionDeny}, []string{"\x1b"}},
-		{"deny with text", "tab-perm", AgentAction{Kind: ActionDeny, Text: "use the staging host"}, []string{"\x1b", agentsTestPaste + "use the staging host" + agentsTestEnd, "\r"}},
 	}
 	for _, c := range cases {
 		rec := agentsTestRecordInput(t)

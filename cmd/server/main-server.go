@@ -689,6 +689,8 @@ func main() {
 	remotemode.TranscriptPageHook = wshserver.RemoteTranscriptPage
 	remotemode.ProjectsHook = wshserver.RemoteProjects // the phone's New agent sheet: the projects and models it lists, and the start
 	remotemode.NewAgentHook = wshserver.RemoteNewAgent
+	// the phone's Approve and Deny answer the request they name by its id, as the chat's card does
+	remotemode.PermissionAnswerHook = wshserver.RemoteAnswerPermission
 	if !snapshotSkips("remotemode.Restore") { // the copied store may hold remote mode on, which would start a tunnel
 		go func() {
 			defer func() {
