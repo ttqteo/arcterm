@@ -362,13 +362,22 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                 {
                     id: "agentrows",
                     label: "Agent sidebar",
-                    rows: ROW_FIELD_ROWS.map((r) => ({
-                        id: r.id,
-                        title: r.title,
-                        desc: r.desc,
-                        key: "agent.row.fields",
-                        scope: "local" as const,
-                    })),
+                    rows: [
+                        {
+                            id: "appearance.treemode",
+                            title: "Agent list",
+                            desc: "Flat lists every agent in the order you drag them to; By project groups them in a folder per project.",
+                            key: "agent.tree.mode",
+                            scope: "local" as const,
+                        },
+                        ...ROW_FIELD_ROWS.map((r) => ({
+                            id: r.id,
+                            title: r.title,
+                            desc: r.desc,
+                            key: "agent.row.fields",
+                            scope: "local" as const,
+                        })),
+                    ],
                 },
                 {
                     id: "agentheader",
