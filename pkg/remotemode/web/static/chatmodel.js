@@ -320,7 +320,7 @@ export function composerFor(agent, { askInline: inline = false } = {}) {
             return {
                 ...base,
                 disabled: true,
-                note: inline ? "Asking you · pick an answer above" : "Asking you · answer it under Questions",
+                note: inline ? "Asking you · pick an answer above" : "Asking you · answer it from its row in the list",
             };
         default:
             return base;

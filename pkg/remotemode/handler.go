@@ -54,8 +54,8 @@ type Deps struct {
 	Off         func(context.Context) error
 	Subscribe   func(context.Context, PushSubscription) error
 	Handed      func(context.Context) ([]HandedAgent, error)
-	// Agents lists the live roster agents and the runs their workers belong to; a failure leaves both lists
-	// empty rather than failing the page
+	// Agents reads the live roster agents (BuildList's rows) and the runs their workers belong to; a failure leaves
+	// both lists empty rather than failing the page
 	Agents func(context.Context) ([]ListedAgent, []ListedRun, error)
 	// Stream returns a *GoneError when it ends for a reason, and nil when ctx ends. from is the byte offset
 	// the page's Last-Event-ID names, -1 when the request has none or it is malformed.
