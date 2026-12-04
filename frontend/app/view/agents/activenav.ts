@@ -11,9 +11,10 @@ import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom } from "../boards/boardsplitstore";
 import { boardListAtom } from "../boards/boardstore";
 import type { AgentsViewModel } from "./agents";
-import { projectTree, treeBoards, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
+import { treeBoards, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
 import { buildAgentTree } from "./agenttreemodel";
 import { waitMap } from "./agentwaits";
+import { sidebarRows } from "./flatlist";
 import { projectGridsAtom, treeSplits } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
@@ -27,6 +28,7 @@ import { runOriginStateAtom } from "./runoriginasleepstore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
+import { foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { wakingAtom } from "./wakingstore";
 
 export function activeNavOrder(model: AgentsViewModel): string[] {
@@ -54,39 +56,50 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
             roots.set(name, project.path);
         }
     }
-    return projectTree({
-        tree,
-        terminals,
-        filter: globalStore.get(model.projectFilterAtom),
-        collapsed: globalStore.get(collapsedProjectsAtom),
-        roots,
-        // the sleepers in a folded asleep group take no digit, the one open on the surface aside
-        asleepOpen: globalStore.get(openAsleepAtom),
-        focusId,
-        waking: globalStore.get(wakingAtom),
-        // on the tree's minute clock, so a sleeper not gathered yet takes the digit the tree draws on it
-        now: Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000,
-        // a sleeper whose run still goes is gathered at once, one whose run ended since it was opened stays out
-        runs: globalStore.get(runOriginStateAtom(model)).marks,
-        // a pinned agent stands at its folder's top, so it takes its digit there
-        pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
-        splits: treeSplits(globalStore.get(projectGridsAtom), {
-            focusId,
-            agents,
+    const boardList = globalStore.get(boardListAtom(""));
+    return sidebarRows(
+        {
+            tree,
             terminals,
-            dockedId: globalStore.get(dockedTerminalAtom),
-            seeded: globalStore.get(rosterSeededAtom),
-        }),
-        // the boards, so a board's cell stays in its split: the peek card lists it there (a board row is no nav id)
-        boards: treeBoards(
-            globalStore.get(boardListAtom("")),
-            new Set(globalStore.get(openBoardsAtom).keys()),
-            agents,
-            globalStore.get(hiddenBoardsAtom)
-        ),
-        // a board's bubbles step in the order the tree draws them, under their board
-        bubbles: globalStore.get(boardBubblesAtom),
-        roster: [...agents, ...terminals],
-        ...treeServiceInput(globalStore.get(servicesAtom) ?? [], focusId, globalStore.get(hiddenServicesAtom)),
-    });
+            filter: globalStore.get(model.projectFilterAtom),
+            collapsed: globalStore.get(collapsedProjectsAtom),
+            roots,
+            // the sleepers in a folded asleep group take no digit, the one open on the surface aside
+            asleepOpen: globalStore.get(openAsleepAtom),
+            focusId,
+            waking: globalStore.get(wakingAtom),
+            // on the tree's minute clock, so a sleeper not gathered yet takes the digit the tree draws on it
+            now: Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000,
+            // a sleeper whose run still goes is gathered at once, one whose run ended since it was opened stays out
+            runs: globalStore.get(runOriginStateAtom(model)).marks,
+            // a pinned agent stands at its folder's top, so it takes its digit there
+            pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
+            splits: treeSplits(globalStore.get(projectGridsAtom), {
+                focusId,
+                agents,
+                terminals,
+                dockedId: globalStore.get(dockedTerminalAtom),
+                seeded: globalStore.get(rosterSeededAtom),
+            }),
+            // the boards, so a board's cell stays in its split: the peek card lists it there (a board row is no nav id)
+            boards: treeBoards(
+                boardList,
+                new Set(globalStore.get(openBoardsAtom).keys()),
+                agents,
+                globalStore.get(hiddenBoardsAtom)
+            ),
+            // a board's bubbles step in the order the tree draws them, under their board
+            bubbles: globalStore.get(boardBubblesAtom),
+            foldedBoards: new Set(globalStore.get(foldedBoardsAtom)),
+            // the names of every board, closed ones too, for a lone bubble's where label
+            boardNames: new Map((boardList ?? []).map((b) => [`${b.project}/${b.id}`, b.name])),
+            roster: [...agents, ...terminals],
+            ...treeServiceInput(globalStore.get(servicesAtom) ?? [], focusId, globalStore.get(hiddenServicesAtom)),
+        },
+        {
+            mode: globalStore.get(treeModeAtom),
+            order: globalStore.get(treeOrderAtom),
+            asleepOpen: globalStore.get(openAsleepAtom),
+        }
+    );
 }

@@ -10,6 +10,7 @@
 
 import { MOTION } from "@/app/element/motiontokens";
 import type { TargetAndTransition, Variants } from "motion/react";
+import { FLAT_ASLEEP } from "./flatlist";
 
 // what the tree hands each row (and AnimatePresence its leaving rows): the folders folded now, and the ones this
 // render opened
@@ -44,17 +45,39 @@ export function asleepFoldKey(project: string): string {
 
 type FoldRow = { kind: string; project?: string; asleep?: true; sleepers?: unknown };
 
+// Flat's asleep rows (flatlist.ts): `*` is the one "N asleep" row, and under it one `*:<project>` line per project
+const FLAT_LINE = `${FLAT_ASLEEP}:`;
+
+/** Pure: whether the fold named `key` is in `list`: it is listed, or it is a Flat line's (`asleep:*:<project>`) or its
+ *  sleepers' and the whole `*` group is listed, which holds them as a folder holds its asleep group. */
+export function foldHas(list: readonly string[], key: string | undefined): boolean {
+    return (
+        key != null &&
+        (list.includes(key) || (list.includes(asleepFoldKey(FLAT_ASLEEP)) && key.startsWith(asleepFoldKey(FLAT_LINE))))
+    );
+}
+
 /** Pure: the fold each row moves with: a sleeper inside an open asleep group (`asleep`), or any row of a folder of
  *  sleepers only (its folder row carries `sleepers` and folds as the group does), its group's (asleepFoldKey); every
- *  other row its project folder's (rowProjects). */
+ *  other row its project folder's (rowProjects). In the Flat list there are no folders: each `*:<project>` line moves with
+ *  the `*` row's group, and the sleepers under a line with that line's. */
 export function rowFolds(rows: readonly FoldRow[]): (string | undefined)[] {
     const projects = rowProjects(rows);
     let sleepersOnly = false;
+    let line: string | undefined; // the Flat line whose sleepers are being walked
     return rows.map((r, i) => {
         if (r.kind === "group") {
             sleepersOnly = r.sleepers != null;
             return projects[i];
         }
+        if (r.kind === "asleep" && r.project?.startsWith(FLAT_LINE)) {
+            line = r.project;
+            return asleepFoldKey(FLAT_ASLEEP);
+        }
+        if (line != null && r.asleep) {
+            return asleepFoldKey(line);
+        }
+        line = undefined;
         return (r.asleep || sleepersOnly) && projects[i] != null ? asleepFoldKey(projects[i]) : projects[i];
     });
 }
@@ -83,9 +106,9 @@ export function foldVariants(project: string | undefined, base?: Variants): Vari
         ...base,
         foldIn: { ...(base?.foldIn as object), opacity: 0 },
         animate: (c?: FoldCustom) =>
-            project != null && c?.opened.includes(project)
+            foldHas(c?.opened ?? [], project)
                 ? { ...own("animate"), opacity: 1, transition: { ...enterAt, delay: FOLD_IN_DELAY } }
                 : own("animate"),
-        exit: (c?: FoldCustom) => (project != null && c?.collapsed.includes(project) ? FOLD_OUT : own("exit")),
+        exit: (c?: FoldCustom) => (foldHas(c?.collapsed ?? [], project) ? FOLD_OUT : own("exit")),
     };
 }

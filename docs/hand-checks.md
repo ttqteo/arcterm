@@ -60,6 +60,15 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   "<task> answered · <your answer>" under a "Question answered" row. `9dcc1038b`
 - [ ] (arcterm) Canvas: send a mark from a board right after the app has been open a while, and it goes through
   instead of "Couldn't capture the board". `1aa9489e5`
+## 2026-12-04
+
+- [ ] (arcterm) **The Flat agent list: mode switch, board fold and asleep lines move as drawn** (`agenttree.tsx`
+  `BoardRow`, `foldmotion.ts`). Not watched in the running app (an Arc run agent runs no CDP). Settings → Appearance →
+  Agent list, switch Flat ↔ By project: the list redraws at once and no row slides to a place. Fold a board with its
+  chevron: the chevron turns 90° on a short ease, its bubbles fade out, and the folded row shows the working count, the
+  unread number and the RAM of what it hides. Open "N asleep": one line per project appears indented under it, and a
+  line opens into its sleepers; folding "N asleep" takes the lines with it. With the OS's reduced-motion setting on, no
+  row slides or scales (fades stay).
 
 ## 2026-12-02
 

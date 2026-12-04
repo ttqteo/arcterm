@@ -1051,6 +1051,42 @@ describe("projectTree", () => {
         });
     });
 
+    describe("allOpen and bubbleOf", () => {
+        it("allOpen opens a collapsed folder and a folded asleep group", () => {
+            const s = { ...agent("s"), state: "idle" as const, sleeping: { since: 1, freedBytes: 0 } };
+            const agents = [agent("a"), s];
+            const folded = build(agents, [], { collapsed: ["waveterm"] });
+            expect(shape(folded)).toEqual(["group:waveterm:2a:0t:closed"]);
+            const open = build(agents, [], { collapsed: ["waveterm"], allOpen: true });
+            expect(open.map((r) => (r.kind === "parent" ? `${r.asleep ? "  " : ""}${r.agent.id}` : r.kind))).toEqual([
+                "group",
+                "a",
+                "asleep",
+                "  s",
+            ]);
+            expect(open.find((r) => r.kind === "asleep")).toMatchObject({ open: true });
+        });
+
+        it("a bubble left in place says which board it is on, by name when boardNames has it", () => {
+            const rows = build([agent("a"), agent("b")], [], {
+                bubbles: { "waveterm/b1": ["a"], "loom/b2": ["b"] },
+                boardNames: new Map([["waveterm/b1", "Roadmap"]]),
+            });
+            const of = (id: string) => rows.find((r) => r.kind === "parent" && r.agent.id === id);
+            expect(of("a")).toMatchObject({ bubbleOf: { project: "waveterm", boardId: "b1", name: "Roadmap" } });
+            // no name known: the board's id stands in
+            expect(of("b")).toMatchObject({ bubbleOf: { project: "loom", boardId: "b2", name: "b2" } });
+        });
+
+        it("a bubble nested under its listed board has no bubbleOf", () => {
+            const rows = build([agent("a")], [], {
+                boards: [{ boardProject: "waveterm", boardId: "b1", name: "n", chatId: "", chat: "", activets: 1 }],
+                bubbles: { "waveterm/b1": ["a"] },
+            });
+            expect(rows.find((r) => r.kind === "parent")).not.toHaveProperty("bubbleOf");
+        });
+    });
+
     describe("nestBubbles fold", () => {
         const tb = (id: string, chatId = "a") => ({
             boardProject: "waveterm",

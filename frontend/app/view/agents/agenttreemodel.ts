@@ -46,6 +46,10 @@ import { runningBackgroundTasks, type BackgroundTask } from "./transcriptproject
 
 export const UNGROUPED_PROJECT = "ungrouped";
 
+/** Where an agent row's list item lives, for the Flat list's second line: its project, and the board when the agent is a
+ *  bubble of one the list does not show as a row (flatlist.ts sets it; the tree builders never do). */
+export type RowWhere = { project: string; board?: { project: string; boardId: string; name: string } };
+
 export type AgentTreeRow =
     | { kind: "group"; project: string; count: number; attn: number; running: number }
     // a plain agent. `nested`: it waits on the plain agent of its folder just above it, and sits under it; `waitsFor`:
@@ -53,7 +57,9 @@ export type AgentTreeRow =
     // the builder check and judge sessions it started, which its row folds (their `check` rows follow it while `open`);
     // `depth`: a quick run's agent nested under the agent that started it, how many levels in (rowDepth); `pair`: it works
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
-    // `asleep`: projectTree's, a sleeper drawn inside its folder's open asleep group (gatherSleepers), one level in
+    // `asleep`: projectTree's, a sleeper drawn inside its folder's open asleep group (gatherSleepers), one level in;
+    // `bubbleOf`: a bubble whose board the folder does not list, which nestBubbles leaves in place (the board it is on);
+    // `where`: flatlist.ts's, the Flat list's line naming the project and that board
     | {
           kind: "parent";
           agent: AgentVM;
@@ -64,6 +70,8 @@ export type AgentTreeRow =
           checks?: ChecksFold;
           pair?: TreePair;
           asleep?: true;
+          bubbleOf?: { project: string; boardId: string; name: string };
+          where?: RowWhere;
       }
     // a builder check's reviewer or a judge under the brainstorming agent that started it; `stageRole` is which, and
     // `state` is that agent's record of it; `depth`: how many levels in (1 when left out), more when its agent nests
@@ -77,7 +85,7 @@ export type AgentTreeRow =
           depth?: number;
       }
     // an orchestrator lead; `live` counts its workers that are not done
-    | { kind: "lead"; agent: AgentVM; project: string; run: RunInfo; open: boolean; live: number }
+    | { kind: "lead"; agent: AgentVM; project: string; run: RunInfo; open: boolean; live: number; where?: RowWhere }
     // a run whose workers are in the roster but whose lead is not: a plan-path run before its first lead
     | { kind: "run"; project: string; run: RunInfo; open: boolean; live: number }
     // a task's worker; a done task whose session is gone has no agent. `extras` counts the task's other tabs (its
