@@ -1,0 +1,197 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Agent list's hand-set order, as pure functions. An "item" is whatever a drop moves as one: an agent, a run with
+// its workers, a board with its bubbles, a split, a council, a queued plan, a starting run, a parked launch. Each has a
+// key (treeItemKey) on the row that heads it; the rows that belong to it (workers, checks, a board's bubbles, a
+// nested agent) have none. The order is a list of those keys (`agent.tree.order`) that only ever grows at the front
+// (reconcileOrder) and is read back with applyOrder, so a key that is hidden for now (a project filter, a sleeper
+// gathered into "N asleep") keeps its place.
+
+import type { ProjectTreeRow } from "./agentsidebarmodel";
+import { rowDepth } from "./agenttreemodel";
+
+export type TreeMode = "flat" | "project";
+
+const ORDER_CAP = 500;
+
+/** Pure: the key of the item a row heads, or undefined for a row that belongs to an item or stands apart from them. */
+export function treeItemKey(row: ProjectTreeRow): string | undefined {
+    switch (row.kind) {
+        case "parent":
+            return rowDepth(row) === 0 && row.asleep !== true ? `agent:${row.agent.id}` : undefined;
+        case "lead":
+        case "run":
+            return `run:${row.run.runId}`;
+        case "board":
+            return `board:${row.boardProject}/${row.boardId}`;
+        case "split":
+            return `split:${row.project}`;
+        case "council":
+            return `council:${row.id}`;
+        case "queuedentry":
+            return `queuedentry:${row.entry.id}`;
+        case "startingrun":
+            return `starting:${row.id}`;
+        case "parked":
+            return `parked:${row.parked.id}`;
+        default:
+            return undefined;
+    }
+}
+
+/** Pure: `stored` with the keys of `seen` it does not hold put in front, in `seen`'s order. Returns `stored` itself when
+ *  nothing is new, and holds at most 500 keys (the oldest at the end go). */
+export function reconcileOrder(stored: readonly string[], seen: readonly string[]): string[] {
+    const known = new Set(stored);
+    const fresh: string[] = [];
+    for (const key of seen) {
+        if (!known.has(key)) {
+            known.add(key);
+            fresh.push(key);
+        }
+    }
+    if (fresh.length === 0) {
+        return stored as string[];
+    }
+    return [...fresh, ...stored].slice(0, ORDER_CAP);
+}
+
+/** Pure: `keys` sorted by their place in `stored`; a key `stored` does not hold goes first, in its input order. */
+export function applyOrder(keys: readonly string[], stored: readonly string[]): string[] {
+    const place = new Map<string, number>();
+    stored.forEach((k, i) => {
+        if (!place.has(k)) {
+            place.set(k, i);
+        }
+    });
+    const unknown = keys.filter((k) => !place.has(k));
+    const known = keys.filter((k) => place.has(k)).sort((a, b) => (place.get(a) as number) - (place.get(b) as number));
+    return [...unknown, ...known];
+}
+
+/** Pure: `stored` with `key` taken out and put back right before `before`; with no `before`, right after `lastVisible`,
+ *  or at the end when that is null (or not stored) too. Keys the list does not show keep their places. */
+export function moveKey(
+    stored: readonly string[],
+    key: string,
+    before: string | null,
+    lastVisible: string | null
+): string[] {
+    const rest = stored.filter((k) => k !== key);
+    if (before != null) {
+        const at = rest.indexOf(before);
+        if (at >= 0) {
+            rest.splice(at, 0, key);
+            return rest;
+        }
+    }
+    if (before == null && lastVisible != null) {
+        const at = rest.indexOf(lastVisible);
+        if (at >= 0) {
+            rest.splice(at + 1, 0, key);
+            return rest;
+        }
+    }
+    rest.push(key);
+    return rest;
+}
+
+/** The gap above a row: `before` is the item head just below it in the same folder (By project) or list (Flat), null at
+ *  the end; `after` the head just above it, null at the top; `project` the gap's folder; `pinnedAbove` / `pinnedBelow`
+ *  say whether the item on that side is a pinned agent, and are left out when there is no item on that side. */
+export type DropGap = {
+    before: string | null;
+    after: string | null;
+    project: string;
+    pinnedAbove?: boolean;
+    pinnedBelow?: boolean;
+};
+
+// rows that end a folder (and the list's item run): they are no item and belong to none
+function endsFolder(row: ProjectTreeRow): boolean {
+    return (
+        row.kind === "group" ||
+        row.kind === "asleep" ||
+        row.kind === "divider" ||
+        row.kind === "service" ||
+        row.kind === "terminal"
+    );
+}
+
+function isPinned(row: ProjectTreeRow, pinnedAgents: ReadonlySet<string>): boolean {
+    return row.kind === "parent" && pinnedAgents.has(row.agent.id);
+}
+
+/** Pure: the gap above row `index` (`rows.length` is the gap after the last row), or null when it lies inside an item
+ *  or touches no item head on either side. In By project a folder ends at its first non-item row or the next folder
+ *  row, so `before` and `after` never cross one. */
+export function dropTarget(
+    rows: readonly ProjectTreeRow[],
+    index: number,
+    pinnedAgents: ReadonlySet<string>
+): DropGap | null {
+    const below = index < rows.length ? rows[index] : undefined;
+    let belowKey: string | undefined;
+    if (below != null) {
+        belowKey = treeItemKey(below);
+        if (belowKey == null && !endsFolder(below)) {
+            return null; // a row that belongs to the item above
+        }
+    }
+    let aboveRow: ProjectTreeRow | undefined;
+    let aboveKey: string | undefined;
+    for (let j = index - 1; j >= 0; j--) {
+        const k = treeItemKey(rows[j]);
+        if (k != null) {
+            aboveRow = rows[j];
+            aboveKey = k;
+            break;
+        }
+        if (endsFolder(rows[j])) {
+            break;
+        }
+    }
+    if (belowKey == null && aboveKey == null) {
+        return null;
+    }
+    const gap: DropGap = {
+        before: belowKey ?? null,
+        after: aboveKey ?? null,
+        project: (below != null && belowKey != null ? below.project : aboveRow?.project) ?? "",
+    };
+    if (aboveRow != null) {
+        gap.pinnedAbove = isPinned(aboveRow, pinnedAgents);
+    }
+    if (below != null && belowKey != null) {
+        gap.pinnedBelow = isPinned(below, pinnedAgents);
+    }
+    return gap;
+}
+
+/** Pure: whether a dragged item may land in a gap: a pinned agent only beside a pinned one, an unpinned item only
+ *  beside an unpinned one (the seam between the two counts for both), and in By project only inside its own folder. */
+export function canDrop(drag: { pinned: boolean; project: string }, gap: DropGap, mode: TreeMode): boolean {
+    if (drag.pinned !== gap.pinnedAbove && drag.pinned !== gap.pinnedBelow) {
+        return false;
+    }
+    return mode !== "project" || drag.project === gap.project;
+}
+
+/** Pure: the stored order after a drop in a gap. A drag that matches the item below lands right before it; one that
+ *  does not (a pinned agent at the pinned/unpinned seam) lands right after the item above, so the pinned items keep
+ *  the order they were set in. A drop beside the item itself leaves it where it is. */
+export function applyDrop(stored: readonly string[], drag: { key: string; pinned: boolean }, gap: DropGap): string[] {
+    const intoSeam = gap.pinnedBelow !== drag.pinned;
+    if (gap.before === drag.key || gap.after === drag.key) {
+        // dropped on its own edge: the one it sits beside is itself, so go by the item on its other side
+        if (gap.before === drag.key && gap.after != null) {
+            return moveKey(stored, drag.key, null, gap.after);
+        }
+        return stored.slice();
+    }
+    if (intoSeam) {
+        return moveKey(stored, drag.key, null, gap.after);
+    }
+    return moveKey(stored, drag.key, gap.before, gap.after);
+}
