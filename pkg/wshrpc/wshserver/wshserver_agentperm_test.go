@@ -13,6 +13,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/remotemode"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -566,5 +567,27 @@ func TestAnswerChoiceOutOfRange(t *testing.T) {
 	}
 	if len(f.pending().Requests) != 1 || len(f.published()) != before {
 		t.Fatal("an out-of-range choice changed or published the queue")
+	}
+}
+
+// The phone's Approve answers the request it names as the chat does, a stale id is the registry's refusal, and a
+// prompt only the terminal answers reads as a state the phone cannot take.
+func TestRemoteAnswerPermission(t *testing.T) {
+	f := newPermFixture(t)
+	f.raise("Bash", `{"command":"ls"}`)
+	head := f.pending().Requests[0]
+	if err := RemoteAnswerPermission(context.Background(), f.oref, "stale", true); !errors.Is(err, agentperm.ErrNotPending) {
+		t.Fatalf("stale id = %v, want agentperm.ErrNotPending", err)
+	}
+	if err := RemoteAnswerPermission(context.Background(), f.oref, head.Id, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.typedKeys(); len(got) != 1 || got[0] != permAllowKey {
+		t.Fatalf("typed %q, want the first option", got)
+	}
+	f.raise("Artifact", artifactDelete)
+	screen := f.pending().Requests[0]
+	if err := RemoteAnswerPermission(context.Background(), f.oref, screen.Id, true); !errors.Is(err, remotemode.ErrWrongState) {
+		t.Fatalf("screen-pick Allow = %v, want remotemode.ErrWrongState", err)
 	}
 }

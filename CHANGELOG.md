@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Approve and Deny on the phone answer the permission prompt it showed: a tap that the agent has moved past is refused instead of answering its newer prompt.
 - A folded turn that spawned subagents reads "spawned N agents" again, not "used N other tools", and each subagent step heads with its type.
 - Usage keeps counting a session after its transcript is cleared in Storage or purged by Claude Code, with its title and its run.
 - A run's timeline says what a worker asked and what it was answered, not only that it asked.

@@ -48,6 +48,9 @@ var (
 	AgentsHook         func(ctx context.Context) ([]Agent, error)
 	TranscriptHook     func(ctx context.Context, path string, from int64, send func(TranscriptChunk) error) error
 	TranscriptPageHook func(path string, before int64, maxLines int) (TranscriptChunk, error)
+	// PermissionAnswerHook answers the permission request id of the block oref, allowing its first option or
+	// denying it, as the chat's card does; agentperm.ErrNotPending when it is not the prompt the terminal shows.
+	PermissionAnswerHook func(ctx context.Context, oref, id string, allow bool) error
 )
 
 // why a tab is no longer handed over

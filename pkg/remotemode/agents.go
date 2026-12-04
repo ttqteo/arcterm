@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wavetermdev/waveterm/pkg/agentask"
+	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -34,12 +35,17 @@ type HandedAgent struct {
 	// ORef is the agent's terminal block as an oref ("block:<id>", "" with no block): the same oref a waiting
 	// question carries, so the chat finds the question this agent is asking.
 	ORef string `json:"oref"`
+	// PermId is, in the permission state, the id of the request the terminal shows (the head of the block's
+	// agentperm queue): Approve and Deny name it, so a tap answers that prompt and no newer one. "" when none is queued.
+	PermId string `json:"permid,omitempty"`
 }
 
-// AgentAction is what the phone asks of a handed-over agent.
+// AgentAction is what the phone asks of a handed-over agent. PermId names the permission request an approve or a deny
+// answers (HandedAgent.PermId as the phone last read it).
 type AgentAction struct {
-	Kind string // Action* constants
-	Text string
+	Kind   string // Action* constants
+	Text   string
+	PermId string
 }
 
 const (
@@ -80,8 +86,6 @@ const (
 	keyEnter      = "\r"
 	keyPasteStart = "\x1b[200~"
 	keyPasteEnd   = "\x1b[201~"
-	// picks Claude Code's first permission option, "Yes", wherever the menu's cursor sits
-	keyApprove = "1"
 )
 
 const (
@@ -109,6 +113,12 @@ func handedAgent(a Agent, since int64) HandedAgent {
 	if a.BlockId != "" {
 		oref = "block:" + a.BlockId
 	}
+	permId := ""
+	if state == PhonePermission && oref != "" {
+		if q := agentperm.GlobalRegistry.Snapshot(oref); len(q) > 0 {
+			permId = q[0].Id
+		}
+	}
 	return HandedAgent{
 		Tab:     a.TabId,
 		Name:    a.Name,
@@ -118,6 +128,7 @@ func handedAgent(a Agent, since int64) HandedAgent {
 		Since:   since,
 		Line:    handedLine(a, state),
 		ORef:    oref,
+		PermId:  permId,
 	}
 }
 
@@ -485,7 +496,7 @@ func remoteAct(ctx context.Context, tab string, act AgentAction) error {
 	if handAway(tab) {
 		return fmt.Errorf("%w: it is not answering Arc right now", ErrWrongState)
 	}
-	if err := remoteTypeAct(a, act); err != nil {
+	if err := remoteTypeAct(ctx, a, act); err != nil {
 		return err
 	}
 	// an acted-on take stays until the owner takes it back (see remoteRelease)
@@ -494,21 +505,36 @@ func remoteAct(ctx context.Context, tab string, act AgentAction) error {
 }
 
 // remoteTypeAct types what the action is into the agent's terminal.
-func remoteTypeAct(a Agent, act AgentAction) error {
+func remoteTypeAct(ctx context.Context, a Agent, act AgentAction) error {
 	switch act.Kind {
 	case ActionSend:
 		return typeMessage(a.BlockId, act.Text)
 	case ActionStop:
 		return typeKeys(a.BlockId, keyEsc)
 	case ActionApprove:
-		return typeKeys(a.BlockId, keyApprove)
+		return answerPermission(ctx, a, act, true)
 	}
-	// deny: Esc picks the menu's "No, and tell Claude what to do differently"
-	if err := typeKeys(a.BlockId, keyEsc); err != nil || act.Text == "" {
+	// deny: the answer types Esc, which picks the menu's "No, and tell Claude what to do differently"
+	if err := answerPermission(ctx, a, act, false); err != nil || act.Text == "" {
 		return err
 	}
 	time.Sleep(agentask.KeystrokeDelay)
 	return typeMessage(a.BlockId, act.Text)
+}
+
+// answerPermission answers the permission request the phone showed, by its id, through the desk's own answer
+// (PermissionAnswerHook): only while it is the prompt the terminal shows, so a tap made stale by a newer prompt is
+// refused instead of answering that one. A request with no id (none was queued, or an older page sent none) is
+// answered at the desk.
+func answerPermission(ctx context.Context, a Agent, act AgentAction, allow bool) error {
+	if act.PermId == "" || PermissionAnswerHook == nil || a.BlockId == "" {
+		return fmt.Errorf("%w: answer this one at the desk", ErrWrongState)
+	}
+	err := PermissionAnswerHook(ctx, "block:"+a.BlockId, act.PermId, allow)
+	if errors.Is(err, agentperm.ErrNotPending) {
+		return fmt.Errorf("%w: that prompt was already answered", ErrWrongState)
+	}
+	return err
 }
 
 // typeMessage pastes the text bracketed, so a multi-line message stays one message, then submits it.

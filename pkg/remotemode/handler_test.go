@@ -608,13 +608,13 @@ func TestActStatusCodes(t *testing.T) {
 		t.Fatalf("ok send: got %d %s", rec.Code, rec.Body.String())
 	}
 	handlerPostJSON(t, h, "/api/agents/tab-a/stop", `{}`)
-	handlerPostJSON(t, h, "/api/agents/tab-a/approve", `{}`)
-	handlerPostJSON(t, h, "/api/agents/tab-a/deny", `{"text":"use staging"}`)
+	handlerPostJSON(t, h, "/api/agents/tab-a/approve", `{"permid":"p1"}`)
+	handlerPostJSON(t, h, "/api/agents/tab-a/deny", `{"text":"use staging","permid":"p1"}`)
 	want := []handlerActCall{
 		{"tab-a", AgentAction{Kind: ActionSend, Text: "run the tests"}},
 		{"tab-a", AgentAction{Kind: ActionStop}},
-		{"tab-a", AgentAction{Kind: ActionApprove}},
-		{"tab-a", AgentAction{Kind: ActionDeny, Text: "use staging"}},
+		{"tab-a", AgentAction{Kind: ActionApprove, PermId: "p1"}},
+		{"tab-a", AgentAction{Kind: ActionDeny, Text: "use staging", PermId: "p1"}},
 	}
 	if !reflect.DeepEqual(f.acted, want) {
 		t.Fatalf("Act got %+v, want %+v", f.acted, want)

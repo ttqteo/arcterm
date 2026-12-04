@@ -13,6 +13,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
+	"github.com/wavetermdev/waveterm/pkg/remotemode"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -182,6 +183,17 @@ func answerPermission(data wshrpc.CommandAgentPermissionAnswerData, blockId stri
 	}
 	publishAgentPermission(data.ORef)
 	return nil
+}
+
+// RemoteAnswerPermission is remotemode's PermissionAnswerHook: the phone's Approve and Deny answer the request the
+// phone showed by its id, as the chat's card does, Approve with the first option. A prompt only the terminal answers
+// (a screen pick, a tool the chat does not allow) is refused as one the phone cannot take.
+func RemoteAnswerPermission(ctx context.Context, oref, id string, allow bool) error {
+	err := (&WshServer{}).AgentPermissionAnswerCommand(ctx, wshrpc.CommandAgentPermissionAnswerData{ORef: oref, Id: id, Allow: allow})
+	if errors.Is(err, errNotAnswerable) {
+		return fmt.Errorf("%w: answer this one at the desk", remotemode.ErrWrongState)
+	}
+	return err
 }
 
 func (ws *WshServer) AgentPermissionPendingCommand(ctx context.Context, oref string) (baseds.AgentPermissionData, error) {
