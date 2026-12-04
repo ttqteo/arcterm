@@ -1655,7 +1655,7 @@ async function startAgent(sheet) {
     drawFoot(sheet);
 }
 
-// Open this agent: the take the Agents list's tap does, for the agent the sheet created
+// Open this agent: the take a project list row's tap does, for the agent the sheet created
 async function openCreated(sheet) {
     if (sheet.taking) {
         return;

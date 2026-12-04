@@ -481,16 +481,18 @@ describe("composerFor", () => {
         });
     });
 
-    it("sends a question to the Questions list with the box disabled", () => {
+    it("sends a question to the agent's row in the list with the box disabled", () => {
         expect(composerFor(agent("asking"))).toEqual({
             label: "Message phone-chat",
             placeholder: "Message phone-chat",
             disabled: true,
-            note: "Asking you · answer it under Questions",
+            note: "Asking you · answer it from its row in the list",
             stop: false,
             permission: false,
         });
-        expect(composerFor(agent("asking"), { askInline: false }).note).toBe("Asking you · answer it under Questions");
+        expect(composerFor(agent("asking"), { askInline: false }).note).toBe(
+            "Asking you · answer it from its row in the list"
+        );
     });
 
     it("points to the card above when the ask is answered in the chat", () => {
