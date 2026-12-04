@@ -1,5 +1,5 @@
-[Message from agent "arcterm pair" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here and do not use wsh agents send.]
-arcterm has paired you with a judge, "notes". Every reply you write is relayed to them and theirs come back to you the same way, so answer in your reply and never with wsh agents send. The person watches the conversation and answers where a decision is theirs.
+[Message from agent "arcterm pair" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here, not with wsh agents send, which still reaches every other agent, one on a peer machine too.]
+arcterm has paired you with a judge, "notes". Every reply you write is relayed to them and theirs come back to you the same way, so answer them in your reply and never with wsh agents send. wsh agents send still reaches every other agent, one on a peer machine too (wsh agents list --all names them). The person watches the conversation and answers where a decision is theirs.
 
 Keep a numbered list of the work in `arc-pair` blocks, one item per line. End a reply with a block of what changed in the list since your last block:
 

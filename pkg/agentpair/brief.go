@@ -35,6 +35,7 @@ func JudgeBrief(in JudgeBriefInput) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are the judge of another agent's work. arcterm pairs the two of you: the agent is %q (tab %s). "+
 		"Each of its replies is relayed to you and each of yours goes back to it on its own, so answer in your reply and never with wsh agents send. "+
+		"wsh agents send still reaches every other agent, one on a peer machine too (wsh agents list --all names them). "+
 		"The person watches the conversation and steps in only where a decision is theirs.\n\n", in.WorkerName, in.WorkerTab)
 	b.WriteString("You judge: do not edit files and do not run heavy commands (builds, full test suites, long scripts). " +
 		"Read the real code before you conclude, cite file:line, and rank your findings, the one that most changes the plan first.\n\n")
@@ -139,7 +140,7 @@ func judgesPhrase(names []string) string {
 // a reply that changes its list ends with an arc-pair block of the change, and a heavy command waits for the judge.
 func WorkerBrief(judgeNames []string) string {
 	return "arcterm has paired you with " + judgesPhrase(judgeNames) + ". Every reply you write is relayed to them and theirs come back to you the same way, " +
-		"so answer in your reply and never with wsh agents send. The person watches the conversation and answers where a decision is theirs.\n\n" +
+		"so answer them in your reply and never with wsh agents send. wsh agents send still reaches every other agent, one on a peer machine too (wsh agents list --all names them). The person watches the conversation and answers where a decision is theirs.\n\n" +
 		"Keep a numbered list of the work in `arc-pair` blocks, one item per line. End a reply with a block of what changed in the list since your last block:\n\n" +
 		"```arc-pair\n" +
 		"D1 the decision that is agreed\n" +
