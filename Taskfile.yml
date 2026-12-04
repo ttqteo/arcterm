@@ -552,7 +552,8 @@ tasks:
     check:ts:
         desc: Typecheck TypeScript code (frontend, then the Claude Code mods under claude/).
         cmds:
-            - cmd: node --stack-size=4000 node_modules/typescript/lib/tsc.js --noEmit
+            # The default V8 heap is too small for this repo on an 8 GB Mac (abort, exit 134).
+            - cmd: node --max-old-space-size=4096 --stack-size=4000 node_modules/typescript/lib/tsc.js --noEmit
             - cmd: node scripts/check-mods.mjs
         deps:
             - npm:install
