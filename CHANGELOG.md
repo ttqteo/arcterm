@@ -64,6 +64,8 @@ and a picture given to a line that is not big.
 - The ⚖ Judge this reply menu no longer runs off the top of the window when the project has many agents: it fits the
   room it has and the list of live agents scrolls. It also stops listing earlier judges that sleep out of sight in the
   tree; the newest one of this conversation is still offered first, as Wake.
+- The Agent badge on the left rail no longer counts a pair's judges, whose answers go to the agent they judge: it said
+  9+ while the tree showed only 2 unread, because judges resting out of sight in the tree still counted.
 
 ## 1.15.0 — 2026-12-03
 

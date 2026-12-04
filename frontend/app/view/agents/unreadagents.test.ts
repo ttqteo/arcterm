@@ -8,6 +8,7 @@ import {
     latestUnreadId,
     nestedIds,
     nextUnread,
+    pairJudgeIds,
     parseUnread,
     sameCounts,
     seenAtSight,
@@ -207,6 +208,35 @@ describe("nestedIds", () => {
             { id: "other", runId: "q-1" },
         ]);
         expect(out).toEqual(new Set(["check", "judge"]));
+    });
+});
+
+describe("pairJudgeIds", () => {
+    it("picks every judge of a pair not ended, and the resting judges the tree hides", () => {
+        const out = pairJudgeIds(
+            [
+                { state: "relaying", judges: [{ tab: "j1" }, { tab: "j2" }] },
+                { state: "stopped", judges: [{ tab: "j3" }] },
+                { state: "ended", judges: [{ tab: "woken" }] },
+                { state: "relaying", judges: null },
+            ],
+            ["rest"]
+        );
+        expect(out).toEqual(new Set(["j1", "j2", "j3", "rest"]));
+    });
+
+    it("drops a hidden judge's stored count, so the Agent badge counts only agents with a row", () => {
+        const next = nextUnread(
+            new Map([
+                ["judge", 8],
+                ["w", 1],
+            ]),
+            states({ judge: "idle", w: "idle" }),
+            roster({ judge: "idle", w: "idle" }),
+            new Set(),
+            pairJudgeIds([], ["judge"])
+        );
+        expect(next).toEqual(new Map([["w", 1]]));
     });
 });
 

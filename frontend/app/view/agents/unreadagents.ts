@@ -6,7 +6,8 @@
 // unseen keeps its count and the next finish adds to it. It is read once it asks, which the Cockpit's attention badge
 // already counts, or as you look: an agent showing its terminal at once when it comes into view (viewingIds,
 // seenAtSight), one showing Chat turn by turn as its Chat reads them (unreadturns.ts, chatunread.ts). An agent that left the roster is dropped. A run's workers and
-// stage sessions never count: they report to their lead, so their turns are the lead's business, not yours. Nor does
+// stage sessions never count: they report to their lead, so their turns are the lead's business, not yours. Nor does a
+// pair's judge, whose answers go to the working agent (pairJudgeIds). Nor does
 // a lead once its plan is running: the engine wakes it, and those turns are the engine's business. Nor does an agent
 // whose launch failed (startError): it folds from booting to idle without ever finishing a turn.
 // No React, no store.
@@ -45,6 +46,23 @@ export function nestedIds(lineage: Lineage, agents: readonly NestedAgent[] = [])
     for (const a of agents) {
         if (a.runId != null && checkRuns.has(a.runId)) {
             out.add(a.id);
+        }
+    }
+    return out;
+}
+
+/** Pure: a pair's judges, whose turns never count either: Arc relays each answer to the working agent, and the tree draws
+ *  them as the ⚖ line on its row, not rows of their own. Every judge of a pair not ended, and the resting judges the tree
+ *  hides (`hiddenResting`, pairmodel.ts sleepingRestingJudges). A resting judge something woke is a plain row again, and
+ *  counts. */
+export function pairJudgeIds(
+    pairs: readonly { state: string; judges?: readonly { tab: string }[] | null }[],
+    hiddenResting: Iterable<string>
+): Set<string> {
+    const out = new Set(hiddenResting);
+    for (const p of pairs) {
+        if (p.state !== "ended") {
+            (p.judges ?? []).forEach((j) => out.add(j.tab));
         }
     }
     return out;
