@@ -32,6 +32,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
+
 ### Changed
 
 - The phone's chat reads like the desk's Chat: a stretch of tool calls folds into one row with a summary and its time

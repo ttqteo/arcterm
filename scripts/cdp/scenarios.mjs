@@ -55,6 +55,7 @@ import {
     waitForOffice,
 } from "./cockpitofficescenarios.mjs";
 import * as agentPageFixtures from "./agent-page-fixtures.mjs";
+import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
 import { makeCouncilScenarios } from "./councilscenarios.mjs";
 import agentHeaderScenarios from "./scenarios-agent-header.mjs";
 import { cleanSlate } from "./scenarios-clean-slate.mjs";
@@ -54786,6 +54787,547 @@ const sidebarAgentRam = {
     },
 };
 
+// --- agent-list-flat: the Agent sidebar as a flat, hand-ordered list (docs/superpowers/specs/2026-12-04-agent-list-flat-design.md;
+// flatlist.ts, treeorder.ts, agenttree.tsx). Nothing real runs: the roster goes in the page's dev mock roster (agents with no
+// block, so no terminal starts), the boards are the boards-fixtures stubs, the runs are objects in the page's object cache
+// (as scenarios-run-nesting.mjs seeds them), and the hand-set order (agent.tree.order) is written first so the gold agent
+// starts last of the unpinned items and a drop above the first one moves it. One agent is pinned (workspace meta session:pins,
+// put back in teardown). Each step's name says which board of the design canvas it shows.
+//   projects: arcterm (the pinned agent, two agents, a sleeper, a run with no lead whose one worker is an agent), thesis (the
+//   board vong-ngoai-roadmap with two bubbles, a lone bubble of a board the tree does not list, a sleeper) and
+//   portfolio-journal (the gold agent).
+const ALF = {
+    pin: "fx-alf-pin",
+    arc1: "fx-alf-arc1",
+    arc2: "fx-alf-arc2",
+    worker: "fx-alf-worker",
+    b1: "fx-alf-b1",
+    b2: "fx-alf-b2",
+    lone: "fx-alf-lone",
+    gold: "fx-alf-gold",
+    sleepArc: "fx-alf-sleep-arc",
+    sleepThesis: "fx-alf-sleep-thesis",
+};
+const ALF_BOARD = { project: "thesis", id: "vong-ngoai-roadmap", name: "Vong ngoai roadmap" };
+const ALF_LONE_BOARD = { project: "thesis", id: "alf-lone-board", name: "Lone board" };
+const ALF_BOARD_KEY = `${ALF_BOARD.project}/${ALF_BOARD.id}`;
+const ALF_LONE_KEY = `${ALF_LONE_BOARD.project}/${ALF_LONE_BOARD.id}`;
+const ALF_RUN = { lead: "alf-lead-run", worker: "alf-worker-run", dag: "alf-dag", projectpath: "C:/arc-verify/arcterm" };
+const ALF_PIN_TRANSCRIPT = "C:/arc-verify/arc-verify-alf-pinned.jsonl";
+const ALF_LS = ["agent.tree.mode", "agent.tree.order", "agent.tree.boardsFolded", "board.bubbles", "agent.openboards"];
+// the hand-set order the scenario starts from: the gold agent last of the unpinned items
+const ALF_ORDER = [
+    `agent:${ALF.pin}`,
+    `board:${ALF_BOARD_KEY}`,
+    `run:${ALF_RUN.lead}`,
+    `agent:${ALF.arc1}`,
+    `agent:${ALF.arc2}`,
+    `agent:${ALF.lone}`,
+    `agent:${ALF.gold}`,
+];
+const ALF_SHOT = (n, name) => `cdp-shots/agent-list-flat-${n}-${name}.png`;
+
+const alfRoster = (now) => {
+    const slept = now - 30 * 60_000;
+    const a = (id, project, name, state, extra = {}) => ({
+        agent: "claude",
+        model: "opus",
+        task: "",
+        state,
+        project,
+        id,
+        name,
+        ...(state === "idle" ? { idleSince: now - 120_000 } : { activeMs: 90_000 }),
+        ...extra,
+    });
+    return [
+        a(ALF.pin, "arcterm", "pinned agent", "idle", { transcriptPath: ALF_PIN_TRANSCRIPT }),
+        a(ALF.arc1, "arcterm", "arcterm agent one", "idle"),
+        a(ALF.arc2, "arcterm", "arcterm agent two", "working"),
+        a(ALF.worker, "arcterm", "run worker", "working", { runId: ALF_RUN.worker }),
+        a(ALF.b1, "thesis", "bubble one", "working"),
+        a(ALF.b2, "thesis", "bubble two", "idle"),
+        a(ALF.lone, "thesis", "lone bubble", "idle"),
+        a(ALF.gold, "portfolio-journal", "gold agent", "idle"),
+        a(ALF.sleepArc, "arcterm", "arcterm sleeper", "idle", { sleeping: { since: slept, freedBytes: 200 * 2 ** 20 } }),
+        a(ALF.sleepThesis, "thesis", "thesis sleeper", "idle", { sleeping: { since: slept, freedBytes: 200 * 2 ** 20 } }),
+    ];
+};
+
+// the run with no lead: a dag naming one task, whose worker run is the worker agent's; the lead run is in the cache but no
+// lead tab is in the roster, so the tree draws the run's row (lineageOf, buildAgentTree)
+const alfRunObjects = (now) => [
+    {
+        otype: "dag",
+        oid: ALF_RUN.dag,
+        version: 1,
+        id: ALF_RUN.dag,
+        runid: ALF_RUN.lead,
+        channelid: "",
+        title: "Flat list run",
+        parallelism: 1,
+        tasks: [{ id: "t1", label: "Order the list", state: "running", runid: ALF_RUN.worker }],
+        status: "running",
+        failures: 0,
+        createdts: now,
+        updatedts: now,
+    },
+    {
+        otype: "run",
+        oid: ALF_RUN.lead,
+        version: 1,
+        goal: "fixture run with no lead",
+        mode: "orchestrator",
+        status: "executing",
+        phases: [],
+        projectpath: ALF_RUN.projectpath,
+        dagoref: ALF_RUN.dag,
+        createdts: now,
+    },
+    {
+        otype: "run",
+        oid: ALF_RUN.worker,
+        version: 1,
+        goal: "fixture worker run",
+        mode: "orchestrator",
+        status: "executing",
+        phases: [],
+        projectpath: ALF_RUN.projectpath,
+        dagoref: ALF_RUN.dag,
+        createdts: now,
+    },
+];
+
+// everything the page holds in memory, which a reload drops: the roster, the run objects, the board stubs and the bubbles
+// (the bubbles last: a roster without their agents prunes them)
+async function alfSeed(h, now) {
+    await AC.setRoster(h, alfRoster(now));
+    await AC.agentPage(
+        h,
+        `for (const obj of ${JSON.stringify(alfRunObjects(now))}) {
+            const oref = WOS.makeORef(obj.otype, obj.oid);
+            await WOS.loadAndPinWaveObject(oref).catch(() => null);
+            WOS.setObjectValue(obj);
+        }
+        return true;`
+    );
+    await installBoardStubs(h);
+    await putBoard(h, { id: ALF_BOARD.id, name: ALF_BOARD.name, project: ALF_BOARD.project, agent: { tabid: ALF.b1, title: "bubble one" } });
+    await putBoard(h, { id: ALF_LONE_BOARD.id, name: ALF_LONE_BOARD.name, project: ALF_LONE_BOARD.project, agent: undefined });
+    await AC.agentPage(
+        h,
+        `const S = await mod("app/view/boards/boardbubblesstore.ts");
+        globalStore.set(S.boardBubblesAtom, ${JSON.stringify({ [ALF_BOARD_KEY]: [ALF.b1, ALF.b2], [ALF_LONE_KEY]: [ALF.lone] })});
+        return true;`
+    );
+}
+
+// page-side helpers for a synthetic drag: one DataTransfer for the whole drag, the gaps in document order, a dragstart on an
+// agent's row (the row's wrapper starts the tree drag; the gaps exist a tick later) and a dragend that ends it
+const ALF_DND = `
+    const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    const dt = new DataTransfer();
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    const gaps = () => [...document.querySelectorAll("[data-tree-gap]")];
+    const rowOf = (id) => document.querySelector('[data-agent-row="' + id + '"]');
+    const start = async (id) => {
+        const row = rowOf(id);
+        if (!row) return false;
+        fire(row, "dragstart");
+        for (let i = 0; i < 40 && gaps().length === 0; i++) await nap(50);
+        return gaps().length > 0;
+    };
+    const over = async (gap) => {
+        fire(gap, "dragover");
+        await nap(120);
+        return gap.hasAttribute("data-tree-gap-on");
+    };
+    const finish = async (id) => {
+        const row = rowOf(id);
+        if (row) fire(row, "dragend");
+        await nap(80);
+    };
+    const below = (id) => {
+        const row = rowOf(id);
+        return gaps().filter((g) => row && (row.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    };
+    const slot = (id) => [...(document.querySelector("[data-agent-active-rows]")?.children ?? [])].findIndex((k) => k.querySelector('[data-agent-row="' + id + '"]') != null);
+`;
+
+// every row wrapper's computed transform on each animation frame for 300 ms after `act` (motion's layout animations run in
+// JS, so getAnimations() cannot see them): a row that slides shows a transform other than none
+const alfSampleBody = (act) => `
+    ${act}
+    const t0 = performance.now();
+    const bad = [];
+    let frames = 0;
+    await new Promise((done) => {
+        const tick = () => {
+            for (const el of document.querySelector("[data-agent-active-rows]")?.children ?? []) {
+                const t = getComputedStyle(el).transform;
+                if (t !== "none") bad.push(t);
+            }
+            frames++;
+            if (performance.now() - t0 < 300) requestAnimationFrame(tick);
+            else done();
+        };
+        requestAnimationFrame(tick);
+    });
+    return { frames, badCount: bad.length, bad: bad.slice(0, 3), rows: document.querySelector("[data-agent-active-rows]")?.children.length ?? 0 };
+`;
+
+const agentListFlat = {
+    name: "agent-list-flat",
+    surface: "agent",
+    async arrange(h) {
+        const ctx = { now: Date.now(), prev: {}, mediaEmulated: false };
+        try {
+            for (const k of ALF_LS) ctx.prev[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
+            await h.ev(`localStorage.setItem("agent.tree.mode", ${JSON.stringify(JSON.stringify("flat"))})`);
+            await h.ev(`localStorage.setItem("agent.tree.order", ${JSON.stringify(JSON.stringify(ALF_ORDER))})`);
+            await h.ev(`localStorage.setItem("agent.tree.boardsFolded", "[]")`);
+            await h.ev(`localStorage.removeItem("board.bubbles"); localStorage.removeItem("agent.openboards")`);
+            if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
+            await h.goto("agent");
+            ctx.prevAsleepOpen = await AC.agentPage(
+                h,
+                `const { openAsleepAtom } = await mod("app/view/agents/projectfoldstore.ts"); return globalStore.get(openAsleepAtom);`
+            );
+            await alfSeed(h, ctx.now);
+            await AC.agentPage(h, `const { setPinned } = await mod("app/view/agents/pinstore.ts"); setPinned(${JSON.stringify(ALF_PIN_TRANSCRIPT)}, true); return true;`);
+        } catch (e) {
+            ctx.arrangeError = String(e?.message ?? e);
+        }
+        return ctx;
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+        if (ctx.arrangeError != null) {
+            rec("0. the fixture roster, boards, run and pin", false, ctx.arrangeError);
+            return steps;
+        }
+        const WAIT_MS = 10_000;
+        const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+        const q = JSON.stringify;
+        const row = (id) => `document.querySelector('[data-agent-row="${id}"]')`;
+        const tree = `document.querySelector("[data-agent-tree]")`;
+        const mode = () => h.ev(`JSON.parse(localStorage.getItem("agent.tree.mode") ?? "null")`);
+        const setMode = (m) => AC.agentPage(h, `const T = await mod("app/view/agents/treeviewstore.ts"); globalStore.set(T.treeModeAtom, ${q(m)}); return true;`);
+        const order = () => AC.agentPage(h, `const T = await mod("app/view/agents/treeviewstore.ts"); return globalStore.get(T.treeOrderAtom);`);
+        const settingsMode = async (label) => {
+            await h.goto("settings");
+            const opened = await spOpen(h, "appearance");
+            const clicked =
+                opened &&
+                (await spClick(
+                    h,
+                    `[...(${spRow("appearance.treemode")}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${q(label)})`
+                ));
+            await nap(200);
+            return clicked === true;
+        };
+        const treeUp = `!!${row(ALF.gold)} && !!document.querySelector('[data-tree-board="${ALF_BOARD.id}"]') && !!document.querySelector("[data-agent-run-row]")`;
+        const foldState = () =>
+            h.ev(`(() => {
+                const btn = document.querySelector("[data-tree-board-fold]");
+                return {
+                    expanded: btn?.getAttribute("aria-expanded") ?? null,
+                    bubbles: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => !!${row("' + id + '")}),
+                    rollup: document.querySelector("[data-tree-board-rollup]") != null,
+                    running: document.querySelector("[data-tree-board-running]")?.getAttribute("data-tree-board-running") ?? null,
+                };
+            })()`);
+        const clickFold = () => h.ev(`(document.querySelector("[data-tree-board-fold]")?.click(), !!document.querySelector("[data-tree-board-fold]"))`);
+        // fold or unfold and wait until the fold shows the state (the exit is animated)
+        const foldTo = async (folded) => {
+            await clickFold();
+            const ok = await polishWaitFor(
+                h,
+                `(() => {
+                    const btn = document.querySelector("[data-tree-board-fold]");
+                    const shown = [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => !!${row("' + id + '")});
+                    return btn?.getAttribute("aria-expanded") === ${q(String(!folded))} && shown.every((s) => s === ${q(!folded)});
+                })()`,
+                4000
+            );
+            return { ok, state: await foldState() };
+        };
+
+        try {
+            // 1. Tree (Flat)
+            const up = await polishWaitFor(h, treeUp, WAIT_MS);
+            await polishWaitFor(h, `document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") === "flat"`, 3000);
+            const flat1 = await h.ev(`(() => {
+                const text = (sel) => document.querySelector(sel)?.textContent?.trim() ?? null;
+                return {
+                    mode: document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") ?? null,
+                    folders: document.querySelectorAll("[data-agent-folder]").length,
+                    goldWhere: text('[data-tree-where="${ALF.gold}"]'),
+                    bubbleWhere: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => document.querySelector('[data-tree-where="' + id + '"]') != null),
+                    boardProject: document.querySelector('[data-tree-board="${ALF_BOARD.id}"] [data-tree-row-project]')?.getAttribute("data-tree-row-project") ?? null,
+                    runProject: document.querySelector("[data-agent-run-row] [data-tree-row-project]")?.getAttribute("data-tree-row-project") ?? null,
+                };
+            })()`);
+            await h.shot(ALF_SHOT(1, "Tree"));
+            rec(
+                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal; the bubbles carry no where; the board row and the run row name their projects",
+                up &&
+                    flat1.mode === "flat" &&
+                    flat1.folders === 0 &&
+                    flat1.goldWhere === "portfolio-journal" &&
+                    flat1.bubbleWhere.every((w) => w === false) &&
+                    flat1.boardProject === ALF_BOARD.project &&
+                    flat1.runProject === "arcterm",
+                { up, ...flat1 }
+            );
+
+            // 2. ByProject: the Settings row's Segmented, then the folders and the board's chevron, and a fold in By project
+            const toProject = await settingsMode("By project");
+            const stored = await mode();
+            await h.goto("agent");
+            const folders = await polishWaitFor(h, `document.querySelectorAll("[data-agent-folder]").length >= 3 && ${treeUp}`, WAIT_MS);
+            const chev = await foldState();
+            await h.shot(ALF_SHOT(2, "ByProject"));
+            rec(
+                "2. ByProject: Settings → Appearance → Agent list → By project writes agent.tree.mode \"project\"; the Agent surface has folder rows again and the board row an open chevron",
+                toProject && stored === "project" && folders && chev.expanded === "true",
+                { toProject, stored, folders, chevron: chev }
+            );
+            // the fold in By project (BoardFolded)
+            const foldedP = await foldTo(true);
+            await h.shot(ALF_SHOT(2, "BoardFolded"));
+            const unfoldedP = await foldTo(false);
+            rec(
+                "2b. BoardFolded (By project): the chevron hides the bubbles, aria-expanded is false and the rollup shows one running; pressing it again brings them back",
+                foldedP.ok &&
+                    foldedP.state.rollup &&
+                    foldedP.state.running === "1" &&
+                    unfoldedP.ok &&
+                    unfoldedP.state.rollup === false,
+                { folded: foldedP.state, unfolded: unfoldedP.state }
+            );
+
+            // 3. Motion-Drag (By project, refused): an arcterm agent over a gap in another folder shows no line
+            const refused = await AC.agentPage(
+                h,
+                `${ALF_DND}
+                const started = await start(${q(ALF.arc1)});
+                const other = gaps().find((g) => g.getAttribute("data-tree-gap") === ${q("agent:" + ALF.gold)});
+                const own = gaps().find((g) => g.getAttribute("data-tree-gap") === ${q("agent:" + ALF.arc2)});
+                const refusedOn = other ? await over(other) : null;
+                const ownOn = own ? await over(own) : null;
+                return { started, hasOther: other != null, hasOwn: own != null, refusedOn, ownOn };`
+            );
+            await h.shot(ALF_SHOT(3, "Motion-Drag"));
+            await AC.agentPage(h, `${ALF_DND} await finish(${q(ALF.arc1)}); return true;`);
+            rec(
+                "3. Motion-Drag (By project): dragging an arcterm agent over a gap in another folder sets no data-tree-gap-on, over a gap in its own folder it does",
+                refused.started && refused.hasOther && refused.hasOwn && refused.refusedOn === false && refused.ownOn === true,
+                refused
+            );
+
+            // 4. back to Flat; BoardFolded and Motion-BoardFold
+            const toFlat = await settingsMode("Flat");
+            const storedFlat = await mode();
+            await h.goto("agent");
+            await polishWaitFor(h, `${treeUp} && document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") === "flat"`, WAIT_MS);
+            const folded = await foldTo(true);
+            await h.shot(ALF_SHOT(4, "BoardFolded"));
+            const mid = await h.ev(`document.querySelector("[data-tree-board-rollup]")?.textContent?.trim() ?? null`);
+            await h.shot(ALF_SHOT(4, "Motion-BoardFold"));
+            const unfolded = await foldTo(false);
+            rec(
+                "4. BoardFolded and Motion-BoardFold (Flat): the chevron hides the bubbles and sets aria-expanded false, the rollup shows its badge sum; pressing it again brings the bubbles back",
+                toFlat &&
+                    storedFlat === "flat" &&
+                    folded.ok &&
+                    folded.state.rollup &&
+                    folded.state.running === "1" &&
+                    unfolded.ok &&
+                    unfolded.state.bubbles.every(Boolean),
+                { toFlat, storedFlat, folded: folded.state, rollupText: mid, unfolded: unfolded.state }
+            );
+
+            // 5. Tree (where link): the lone bubble's board name opens that board
+            const link = await h.ev(`(() => {
+                const el = document.querySelector('[data-tree-where="${ALF.lone}"] [data-tree-where-board]');
+                const name = el?.textContent?.trim() ?? null;
+                el?.click();
+                return { found: el != null, name };
+            })()`);
+            const opened = await polishWaitFor(
+                h,
+                `(() => { const el = document.querySelector('[data-tree-board="${ALF_LONE_BOARD.id}"]'); return el != null; })()`,
+                WAIT_MS
+            );
+            const stage = await AC.agentPage(
+                h,
+                `const B = await mod("app/view/boards/boardbubblesstore.ts");
+                const E = await mod("app/view/boards/boardentries.ts");
+                return { stage: globalStore.get(B.boardStageAtom)?.board ?? null, open: [...globalStore.get(E.openBoardsAtom).keys()].includes(${q(ALF_LONE_KEY)}) };`
+            );
+            await h.shot(ALF_SHOT(5, "Tree"));
+            rec(
+                "5. Tree (where link): clicking the lone bubble's board name opens that board",
+                link.found && link.name === ALF_LONE_BOARD.name && opened && stage.stage === ALF_LONE_KEY && stage.open,
+                { link, opened, ...stage }
+            );
+            // the opened board would be a row of the list: close it, so the later steps see the list as before
+            await AC.agentPage(
+                h,
+                `const S = await mod("app/view/boards/boardsplitstore.ts");
+                S.closeBoard(agentsModel(), { project: ${q(ALF_LONE_BOARD.project)}, boardId: ${q(ALF_LONE_BOARD.id)} });
+                return true;`
+            );
+            await h.goto("agent");
+            await polishWaitFor(h, `!document.querySelector('[data-tree-board="${ALF_LONE_BOARD.id}"]')`, 5000);
+
+            // 6. Motion-Asleep (Flat): one line per project under N asleep
+            const asleepClick = () => h.ev(`(document.querySelector('[data-asleep-group="*"]')?.click(), !!document.querySelector('[data-asleep-group="*"]'))`);
+            const hadAsleep = await polishWaitFor(h, `!!document.querySelector('[data-asleep-group="*"]')`, WAIT_MS);
+            await asleepClick();
+            const lines = await polishWaitFor(
+                h,
+                `!!document.querySelector('[data-asleep-group="*:arcterm"]') && !!document.querySelector('[data-asleep-group="*:thesis"]')`,
+                5000
+            );
+            const labels = await h.ev(`(() => ["arcterm", "thesis"].map((p) => document.querySelector('[data-asleep-group="*:' + p + '"] [data-asleep-label]')?.textContent?.trim() ?? null))()`);
+            await h.shot(ALF_SHOT(6, "Motion-Asleep"));
+            await asleepClick();
+            await polishWaitFor(h, `!document.querySelector('[data-asleep-group="*:arcterm"]')`, 5000);
+            rec(
+                "6. Motion-Asleep (Flat): pressing the * row shows one *:<project> line per project",
+                hadAsleep && lines && labels[0] === "arcterm" && labels[1] === "thesis",
+                { hadAsleep, lines, labels }
+            );
+
+            // 7. Motion-Drag (Flat): the line over the first unpinned gap, none where the pinned agent may not go, the drop
+            const pinned = await polishWaitFor(
+                h,
+                `(() => { const r = ${row(ALF.pin)}; const g = ${row(ALF.gold)}; return !!r && !!g && [...document.querySelector("[data-agent-active-rows]").children].findIndex((k) => k.contains(r)) < [...document.querySelector("[data-agent-active-rows]").children].findIndex((k) => k.contains(g)); })()`,
+                WAIT_MS
+            );
+            const lineOn = await AC.agentPage(
+                h,
+                `${ALF_DND}
+                const started = await start(${q(ALF.gold)});
+                const first = below(${q(ALF.pin)})[0];
+                const on = first ? await over(first) : null;
+                const line = first?.firstElementChild?.getBoundingClientRect().height ?? null;
+                return { started, on, line: line == null ? null : Math.round(line), key: first?.getAttribute("data-tree-gap") ?? null };`
+            );
+            await h.shot(ALF_SHOT(7, "Motion-Drag"));
+            await AC.agentPage(h, `${ALF_DND} await finish(${q(ALF.gold)}); return true;`);
+            const pinRefused = await AC.agentPage(
+                h,
+                `${ALF_DND}
+                const started = await start(${q(ALF.pin)});
+                const second = below(${q(ALF.pin)})[1];
+                const on = second && second.getAttribute("data-tree-gap") !== "end" ? await over(second) : null;
+                const key = second?.getAttribute("data-tree-gap") ?? null;
+                await finish(${q(ALF.pin)});
+                return { started, on, key };`
+            );
+            const dropped = await AC.agentPage(
+                h,
+                `${ALF_DND}
+                const started = await start(${q(ALF.gold)});
+                const first = below(${q(ALF.pin)})[0];
+                if (first) fire(first, "drop");
+                await nap(300);
+                return { started, key: first?.getAttribute("data-tree-gap") ?? null, goldAfterPin: slot(${q(ALF.gold)}) === slot(${q(ALF.pin)}) + 1 };`
+            );
+            await AC.agentPage(h, `${ALF_DND} await finish(${q(ALF.gold)}); return true;`);
+            const stored7 = await order();
+            const goldAt = stored7.indexOf(`agent:${ALF.gold}`);
+            const others = ALF_ORDER.filter((k) => k !== `agent:${ALF.gold}` && k !== `agent:${ALF.pin}`).map((k) => stored7.indexOf(k));
+            await h.shot(ALF_SHOT(7, "Motion-Drag-Dropped"));
+            rec(
+                "7. Motion-Drag (Flat): the gold agent over the first unpinned gap shows a 2px line; the pinned agent over a gap with unpinned items on both sides shows none; dropping the gold agent there puts its row first below the pinned one and writes agent:gold ahead of the other unpinned keys",
+                pinned &&
+                    lineOn.started &&
+                    lineOn.on === true &&
+                    lineOn.line === 2 &&
+                    pinRefused.started &&
+                    pinRefused.on === false &&
+                    dropped.started &&
+                    dropped.goldAfterPin &&
+                    goldAt >= 0 &&
+                    others.every((i) => i > goldAt),
+                { pinned, lineOn, pinRefused, dropped, goldAt, others }
+            );
+
+            // 8. Motion-Still: a mode switch slides no row
+            const still = await AC.agentPage(
+                h,
+                alfSampleBody(`const T = await mod("app/view/agents/treeviewstore.ts"); globalStore.set(T.treeModeAtom, "project");`)
+            );
+            await h.shot(ALF_SHOT(8, "Motion-Still"));
+            await setMode("flat");
+            await nap(500);
+            rec(
+                "8. Motion-Still: switching the mode through the atom slides no row: every row wrapper's transform is none on each frame for 300 ms",
+                still.frames >= 5 && still.rows > 0 && still.badCount === 0,
+                still
+            );
+
+            // 9. reduced motion: the page starts over under the emulated preference; folding the board slides nothing
+            await h.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+            ctx.mediaEmulated = true;
+            const reloaded = await ahReload(h);
+            await h.goto("agent");
+            const reduced = await h.ev(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
+            await alfSeed(h, ctx.now);
+            const back = await polishWaitFor(h, treeUp, WAIT_MS);
+            const reducedSample = await AC.agentPage(
+                h,
+                alfSampleBody(`document.querySelector("[data-tree-board-fold]")?.click();`)
+            );
+            await h.shot(ALF_SHOT(9, "Reduced"));
+            const reducedFold = await foldState();
+            rec(
+                "9. Reduced motion: with prefers-reduced-motion on, folding the board slides no row (every transform none for 300 ms) and still hides the bubbles",
+                reloaded && reduced === true && back && reducedFold.expanded === "false" && reducedSample.frames >= 5 && reducedSample.rows > 0 && reducedSample.badCount === 0,
+                { reloaded, reduced, back, fold: reducedFold, ...reducedSample }
+            );
+        } catch (e) {
+            rec("the steps ran to the end", false, String(e?.message ?? e));
+        }
+        return steps;
+    },
+    async teardown(h, ctx) {
+        const step = async (what, fn) => {
+            try {
+                await fn();
+            } catch (e) {
+                console.error(`agent-list-flat teardown: ${what} failed: ${e?.message ?? e}`);
+            }
+        };
+        await step("lift the media emulation", () => h.cdp("Emulation.setEmulatedMedia", { media: "", features: [{ name: "prefers-reduced-motion", value: "" }] }));
+        await step("unpin the agent", async () => {
+            await AC.agentPage(h, `const { setPinned } = await mod("app/view/agents/pinstore.ts"); setPinned(${JSON.stringify(ALF_PIN_TRANSCRIPT)}, false); return true;`);
+            await new Promise((r) => setTimeout(r, 800));
+        });
+        await step("put the asleep folds back", () =>
+            AC.agentPage(
+                h,
+                `const { openAsleepAtom } = await mod("app/view/agents/projectfoldstore.ts"); globalStore.set(openAsleepAtom, ${JSON.stringify(ctx.prevAsleepOpen ?? [])}); return true;`
+            )
+        );
+        await step("remove the board stubs", () => removeBoardStubs(h));
+        await step("restore the roster", () => AC.restoreRoster(h));
+        await step("restore the saved keys", async () => {
+            for (const k of ALF_LS) {
+                const prev = ctx.prev?.[k];
+                await h.ev(prev == null ? `localStorage.removeItem(${JSON.stringify(k)})` : `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(prev)})`);
+            }
+        });
+        await step("reload onto the live roster", () => ahReload(h));
+        await step("go home", () => h.goto("cockpit"));
+    },
+};
+
 // --- machine-servers: the footer's Servers chip and popover (docs/superpowers/specs/2026-10-08-machine-servers-design.md).
 // listalldevservers is mocked the way consumers-popover mocks getconsumers, so the rows, owners and counts are known, and
 // stopdevserver is recorded, never run: nothing on the machine is stopped. Every other command passes through. The roster is
@@ -77943,6 +78485,7 @@ export const SCENARIOS = [
     ...overlaysFrostScenarios(OF_KIT),
     ...surfacesSpringScenarios(SS_KIT),
     sidebarAgentRam,
+    agentListFlat,
     ...sidebarColumnsScenarios(RT_KIT),
     machineServers,
     sidebarAgentGlyph,
