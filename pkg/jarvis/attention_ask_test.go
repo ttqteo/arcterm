@@ -10,6 +10,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentask"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
 func askRowText(qs []baseds.AgentAskQuestion) string {
@@ -86,6 +87,38 @@ func TestAQuestionTheLeadHoldsIsNotWaitingOnYou(t *testing.T) {
 	}
 	if strings.Join(keys, ",") != "ask:block:forwarded,ask:block:plain" {
 		t.Fatalf("attention keys = %v, want the forwarded and the plain ask only", keys)
+	}
+}
+
+// the phone joins a question to its agent by the asking block's oref, so an ask item names it outright
+// instead of leaving the reader to parse it back out of the key.
+func TestAskItemCarriesAskORef(t *testing.T) {
+	items := BuildAttention(AttentionInput{
+		PendingAsks: map[string]agentask.PendingAsk{"block:a": {AskId: "1", Ts: 10, Questions: question("Which?")}},
+	})
+	if len(items) != 1 || items[0].Kind != AttentionAsk {
+		t.Fatalf("want the one ask item, got %+v", items)
+	}
+	if items[0].AskORef != "block:a" {
+		t.Fatalf("ask item AskORef = %q, want the asking block's oref block:a", items[0].AskORef)
+	}
+}
+
+// an escalation stands for an ask that is still pending, and says which one: the phone turns it back into
+// a question for that ask's agent.
+func TestEscalationCarriesAskORef(t *testing.T) {
+	items := BuildAttention(AttentionInput{
+		Channels: []AttentionChannel{{OID: "c1", Name: "alpha",
+			Messages: []*waveobj.ChannelMessage{escalationMsg("m1", "block:a", "tab:w", "Which order?", 900)}}},
+		PendingAsks: map[string]agentask.PendingAsk{"block:a": {AskId: "1", Ts: 900}},
+		AskChannel:  map[string]string{"block:a": "c1"},
+		AskWorker:   map[string]string{"block:a": "worker-3"},
+	})
+	if len(items) != 1 || items[0].Kind != AttentionEscalation {
+		t.Fatalf("want the one escalation item, got %+v", items)
+	}
+	if items[0].AskORef != "block:a" {
+		t.Fatalf("escalation AskORef = %q, want the escalated ask's block oref block:a", items[0].AskORef)
 	}
 }
 
