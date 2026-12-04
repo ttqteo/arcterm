@@ -26,7 +26,7 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 
 - [ ] (arcterm) Phone Approve/Deny by request id: hand a Claude agent to the phone, let it ask for a Bash permission,
   tap Approve on the phone and the command runs; ask again, answer it at the desk first, then tap Deny on the phone:
-  it says the prompt was already answered and the agent is not interrupted. `634d9b440`
+  it says the prompt was already answered and the agent is not interrupted. `6e852ca4e`
 - [ ] (arcterm) Usage's kept record: in the installed app, two minutes or more after start, waveapp.log has no
   "keeping usage:" error, and Settings → Usage, All time, shows about the same total as before the update; then move
   one old session to the trash with Storage → Old sessions and reopen Usage: its tokens and title are still counted.
