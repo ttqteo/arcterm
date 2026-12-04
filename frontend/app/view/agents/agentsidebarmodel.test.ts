@@ -1051,6 +1051,62 @@ describe("projectTree", () => {
         });
     });
 
+    describe("nestBubbles fold", () => {
+        const tb = (id: string, chatId = "a") => ({
+            boardProject: "waveterm",
+            boardId: id,
+            name: `name-${id}`,
+            chatId,
+            chat: `name-${chatId}`,
+            activets: 1,
+        });
+        const asking = (id: string): AgentVM => ({ ...agent(id), state: "asking" });
+        const boardRow = (rows: ProjectTreeRow[]) => rows.find((r) => r.kind === "board");
+
+        it("folds a board's idle bubbles out of the rows, and lists their heads in hidden", () => {
+            const rows = build([agent("a"), agent("b"), agent("c")], [], {
+                boards: [tb("b1", "c")],
+                bubbles: { "waveterm/b1": ["a", "b"] },
+                foldedBoards: new Set(["waveterm/b1"]),
+            });
+            expect(shape(rows)).toEqual(["group:waveterm:3a:0t", "a:c", "board:b1:name-c"]);
+            expect(boardRow(rows)).toMatchObject({ folded: true, hidden: ["a", "b"], bubbles: 2 });
+        });
+
+        it("an asking bubble stays out of the fold", () => {
+            const rows = build([asking("a"), agent("b")], [], {
+                boards: [tb("b1", "c")],
+                bubbles: { "waveterm/b1": ["a", "b"] },
+                foldedBoards: new Set(["waveterm/b1"]),
+            });
+            expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "board:b1:name-c", "a:a"]);
+            expect(boardRow(rows)).toMatchObject({ folded: true, hidden: ["b"], bubbles: 2 });
+        });
+
+        it("is the same as today's output when the board is not folded", () => {
+            const input = { boards: [tb("b1", "c")], bubbles: { "waveterm/b1": ["a", "b"] } };
+            const plain = build([agent("a"), agent("b")], [], input);
+            const other = build([agent("a"), agent("b")], [], { ...input, foldedBoards: new Set(["waveterm/other"]) });
+            expect(other).toEqual(plain);
+            expect(boardRow(plain)).not.toHaveProperty("folded");
+            expect(boardRow(plain)).not.toHaveProperty("hidden");
+        });
+
+        it("passes foldedBoards through projectTree: one board folded inside a folder", () => {
+            const rows = build([agent("a"), agent("b")], [], {
+                boards: [tb("b1", "a"), tb("b2", "b")],
+                bubbles: { "waveterm/b1": ["a"], "waveterm/b2": ["b"] },
+                foldedBoards: new Set(["waveterm/b1"]),
+            });
+            expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "board:b1:name-a", "board:b2:name-b", "a:b"]);
+            expect(rows.find((r) => r.kind === "board" && r.boardId === "b1")).toMatchObject({
+                folded: true,
+                hidden: ["a"],
+            });
+            expect(rows.find((r) => r.kind === "board" && r.boardId === "b2")).not.toHaveProperty("folded");
+        });
+    });
+
     describe("splits", () => {
         const grids = (project: string | null, all: Record<string, string[]>) => ({
             project,
