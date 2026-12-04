@@ -203,3 +203,32 @@ func TestBuildListOrder(t *testing.T) {
 		t.Errorf("projects %v, want the handed agent's group (waiting longer) first", got)
 	}
 }
+
+func TestBuildListHandedWaitsAsListed(t *testing.T) {
+	// a handed agent's Since is its hand-over time; its row orders by its listed entry's since, which is 0 while it
+	// works, so a handed working agent sits among its group's working agents by name, not above them
+	handed := []HandedAgent{listTestHanded("w-phone", "alpha", PhoneWorking, 900)}
+	agents := []ListedAgent{
+		listTestListed("w-phone", "alpha", PhoneWorking, 0),
+		listTestListed("w-bench", "alpha", PhoneWorking, 0),
+		listTestListed("w-zed", "alpha", PhoneWorking, 0),
+	}
+	projects, _ := BuildList(nil, handed, agents)
+	if got := listTestRowTabs(projects[0].Rows); !slices.Equal(got, []string{"w-bench", "w-phone", "w-zed"}) {
+		t.Errorf("rows %v, want the working rows by name", got)
+	}
+
+	// an idle handed agent waits from its last report (its listed since), not from its hand-over
+	handed = []HandedAgent{listTestHanded("i-phone", "alpha", PhoneIdle, 50)}
+	agents = []ListedAgent{listTestListed("i-phone", "alpha", PhoneIdle, 300), listTestListed("i-desk", "alpha", PhoneIdle, 200)}
+	projects, _ = BuildList(nil, handed, agents)
+	if got := listTestRowTabs(projects[0].Rows); !slices.Equal(got, []string{"i-desk", "i-phone"}) {
+		t.Errorf("rows %v, want the longer-idle desk agent first", got)
+	}
+
+	// a handed agent the roster does not list keeps its own since, 0 while it works
+	projects, _ = BuildList(nil, []HandedAgent{listTestHanded("h-only", "alpha", PhoneWorking, 900)}, []ListedAgent{listTestListed("w-a", "alpha", PhoneWorking, 0)})
+	if got := listTestRowTabs(projects[0].Rows); !slices.Equal(got, []string{"h-only", "w-a"}) {
+		t.Errorf("rows %v, want the working rows by name", got)
+	}
+}
