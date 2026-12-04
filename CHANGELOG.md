@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A pi session on a model with a 1M-token window compacts once it has used 20% of the window, when it settles,
+  instead of carrying hundreds of thousands of stale tokens until the window is nearly full.
 - A chat window open over a board now stays open while you drag, scroll or draw on the board, instead of shrinking to a
   strip. When the board moves the view itself (stepping through parts, picking a drawing, following a link, Esc back to
   the whole drawing), it centres what it shows in the part of the board left of the window, not behind it.
