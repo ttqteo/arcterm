@@ -90,7 +90,29 @@ func scanOnce(ctx context.Context) (windowDays, rows int, err error) {
 	if err := wstore.UpsertSessionDays(ctx, tally); err != nil {
 		return windowDays, 0, fmt.Errorf("writing the daily tally: %w", err)
 	}
+	keepUsage(ctx, windowDays, buckets, metas)
 	return windowDays, len(tally), nil
+}
+
+// keepUsage stores what the tally's scan read in Usage's kept record (usagestats.Keep), so Usage still counts a
+// session after Storage clears its transcript or Claude Code's cleanupPeriodDays purges it. While nothing is kept
+// yet (a store from before the record), it keeps every transcript on disk once instead, the tally's own rows left as
+// they are. A failure is logged: Usage then answers from its own scan, as it did before the record.
+func keepUsage(ctx context.Context, windowDays int, buckets []usagestats.Bucket, metas []usagestats.SessionMeta) {
+	kept, err := wstore.UsageKeptAny(ctx)
+	if err != nil {
+		log.Printf("keeping usage: %v\n", err)
+		return
+	}
+	if !kept && windowDays != 0 {
+		if buckets, metas, err = usagestats.ScanUsageWith(0, ScanWorkers(runtime.NumCPU())); err != nil {
+			log.Printf("keeping usage: scanning every transcript: %v\n", err)
+			return
+		}
+	}
+	if err := usagestats.Keep(ctx, buckets, metas); err != nil {
+		log.Printf("keeping usage: %v\n", err)
+	}
 }
 
 // ScanWorkers is how many transcripts the tally parses at once: half the cores (at least one), so its scan, which

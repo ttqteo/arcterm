@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Usage keeps counting a session after its transcript is cleared in Storage or purged by Claude Code, with its title and its run.
 - A run's timeline says what a worker asked and what it was answered, not only that it asked.
 - Sending a mark from a canvas no longer fails with "Couldn't capture the board: The source image could not be
   decoded" after a hiccup in the app's internal messaging.
