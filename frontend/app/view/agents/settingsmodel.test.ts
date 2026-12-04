@@ -312,7 +312,7 @@ describe("settings pages", () => {
         ]);
         expect(cards["appearance/fonts"]).toEqual(["fonts.sans", "fonts.mono"]);
         expect(cards["appearance/agentrows"]).toEqual([
-            "appearance.rowmodel", "appearance.rowbranch", "appearance.rowram", "appearance.rowtokens", "appearance.rowage",
+            "appearance.treemode", "appearance.rowmodel", "appearance.rowbranch", "appearance.rowram", "appearance.rowtokens", "appearance.rowage",
         ]);
         expect(cards["appearance/agentheader"]).toEqual([
             "appearance.headersplit", "appearance.headerfloat", "appearance.headerfullscreen",
@@ -370,8 +370,9 @@ describe("settings pages", () => {
         expect(new Set(ids).size).toBe(ids.length);
         // today's 60, the nine rows the reorganization added, the two compaction rows, the pet's stay row, Chat's fold
         // , the agent row's RAM, the pet's form and hologram size, and About's build commit, less the two Radar rows
-        // that went with Radar, plus DUM-E's toggle, the agent header's three buttons and Remote's eight rows
-        expect(ids).toHaveLength(90 + RUNTIME_FLAGS.claude.length);
+        // that went with Radar, plus DUM-E's toggle, the agent header's three buttons, Remote's eight rows
+        // and the Agent list row
+        expect(ids).toHaveLength(91 + RUNTIME_FLAGS.claude.length);
     });
 
     it("finds moved rows by search", () => {
@@ -442,6 +443,26 @@ describe("keyPillTitle", () => {
         expect(
             keyPillTitle({ id: "about.app", title: "App version", desc: "This shell.", key: "tauri.conf.json" })
         ).toBeNull();
+    });
+});
+
+describe("Agent list row", () => {
+    const card = () =>
+        sections()
+            .find((s) => s.id === "appearance")!
+            .cards.find((c) => c.id === "agentrows")!;
+
+    it("is the first row of the Agent sidebar card", () => {
+        const row = card().rows[0];
+        expect(row.id).toBe("appearance.treemode");
+        expect(row.title).toBe("Agent list");
+        expect(row.key).toBe("agent.tree.mode");
+        expect(row.scope).toBe("local");
+    });
+
+    it("is found by searching for flat", () => {
+        const found = filterSections(sections(), "flat").flatMap((s) => sectionRows(s).map((r) => r.id));
+        expect(found).toContain("appearance.treemode");
     });
 });
 

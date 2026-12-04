@@ -81,6 +81,7 @@ import { pendingSettingsSectionAtom, takePendingSettingsSection } from "./settin
 import { RowCtx, writeConfig, type RowCtxValue } from "./settingsui";
 import type { OverrideRole } from "./themes";
 import { DEFAULT_THEME_PRESET, themeOverridesAtom, themePresetAtom } from "./themestore";
+import { treeModeAtom } from "./treeviewstore";
 
 const OVERRIDE_ROLES: OverrideRole[] = ["accent", "success", "warning", "error"];
 
@@ -126,6 +127,7 @@ function useRowBindings(sections: SettingSectionDef[], flagRuntime: Runtime) {
     const [flags, setFlags] = useAtom(naFlagsAtom);
     const [remember, setRemember] = useAtom(naRememberFlagsAtom);
     const [rowFields, setRowField] = useAtom(rowFieldsAtom);
+    const [treeMode, setTreeMode] = useAtom(treeModeAtom);
     const [headerButtons, setHeaderButton] = useAtom(headerButtonsAtom);
 
     const local: Record<string, LocalBinding> = {
@@ -186,6 +188,7 @@ function useRowBindings(sections: SettingSectionDef[], flagRuntime: Runtime) {
             changed: soundVolume(soundVol) !== DEFAULT_SOUND.volume,
             revert: () => setSoundVol(DEFAULT_SOUND.volume),
         },
+        "appearance.treemode": { changed: treeMode !== "flat", revert: () => setTreeMode("flat") },
         "newagent.remember": {
             changed: remember !== DEFAULT_REMEMBER_FLAGS,
             revert: () => setRemember(DEFAULT_REMEMBER_FLAGS),
