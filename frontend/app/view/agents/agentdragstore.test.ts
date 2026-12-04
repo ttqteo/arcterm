@@ -3,8 +3,8 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentDragAtom, beginAgentDrag, endAgentDrag } from "./agentdragstore";
-import { AGENT_DRAG_MIME } from "./griddrop";
+import { agentDragAtom, beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
+import { AGENT_DRAG_MIME, TREE_ITEM_MIME } from "./griddrop";
 
 const fakeEvent = () => ({ dataTransfer: { setData: vi.fn(), effectAllowed: "uninitialized" as string } });
 
@@ -57,6 +57,40 @@ describe("agent drag state", () => {
         expect(vi.getTimerCount()).toBe(1);
         vi.runAllTimers();
         expect(globalStore.get(agentDragAtom)).toEqual({ id: "tab2" });
+    });
+});
+
+describe("tree item drag", () => {
+    const item = { key: "agent:tab1", pinned: false, project: "p" };
+    it("carries the item under its own MIME and marks it a tick later, beside the agent a row drags", () => {
+        const e = fakeEvent();
+        beginAgentDrag(e, "tab1");
+        beginTreeDrag(e, item); // the same dragstart, bubbling from the agent's row up to the item's wrapper
+        expect(e.dataTransfer.setData).toHaveBeenCalledWith(TREE_ITEM_MIME, JSON.stringify(item));
+        expect(vi.getTimerCount()).toBe(1);
+        expect(globalStore.get(treeDragAtom)).toBeNull();
+        vi.runAllTimers();
+        expect(globalStore.get(agentDragAtom)).toEqual({ id: "tab1" });
+        expect(globalStore.get(treeDragAtom)).toEqual(item);
+    });
+    it("a run or a board, with no agent, is a tree drag only: no grid cell takes it", () => {
+        beginTreeDrag(fakeEvent(), { key: "board:p/b1", pinned: false, project: "p" });
+        vi.runAllTimers();
+        expect(globalStore.get(agentDragAtom)).toBeNull();
+        expect(globalStore.get(treeDragAtom)).toEqual({ key: "board:p/b1", pinned: false, project: "p" });
+    });
+    it("an agent drag begun after it does not carry the old item", () => {
+        beginTreeDrag(fakeEvent(), item);
+        endAgentDrag();
+        beginAgentDrag(fakeEvent(), "tab2");
+        vi.runAllTimers();
+        expect(globalStore.get(treeDragAtom)).toBeNull();
+    });
+    it("ends with the drag", () => {
+        beginTreeDrag(fakeEvent(), item);
+        vi.runAllTimers();
+        endAgentDrag();
+        expect(globalStore.get(treeDragAtom)).toBeNull();
     });
 });
 

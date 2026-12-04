@@ -99,7 +99,7 @@ import {
     showProjectOverview,
     showTerminal,
 } from "./agentcenter";
-import { beginAgentDrag, endAgentDrag } from "./agentdragstore";
+import { beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
 import { placementStyle } from "./agentgrid";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
@@ -197,6 +197,7 @@ import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
 import { sidebarRows } from "./flatlist";
 import { foldedKeys, foldHas, foldVariants, newlyOpened, rowFolds, type FoldCustom } from "./foldmotion";
+import { isTreeItemDrag, type TreeDragItem } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
 import { LandedClose } from "./landedclose";
 import { LandLine } from "./landprogressview";
@@ -331,7 +332,7 @@ import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolss
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { useTreeMoveLog } from "./treemoveslog";
-import { reconcileOrder, treeItemKey } from "./treeorder";
+import { applyDrop, canDrop, dropTarget, reconcileOrder, treeItemKey, type DropGap, type TreeMode } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel, unreadTotal } from "./unreadagents";
@@ -4322,6 +4323,52 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
 // memo: a surface switch re-renders AgentSurface in the same commit that flips it to display:none, and a
 // render there has motion measure every layout="position" row at (0,0) and start sliding it there, so
 // returning within the ~400ms tween shows the whole list shrinking back into place.
+// A place between two rows of the list where a dragged item may land (treeorder.ts dropTarget). It is 6px of the row
+// wrapper's edge and exists only while an item is dragged: a 2px accent line shows when the drop would be taken, and
+// nothing shows (and the drop is refused) when canDrop says no. The line appears and goes at once, with no fade.
+function TreeGap({
+    gap,
+    drag,
+    mode,
+    end,
+}: {
+    gap: DropGap;
+    drag: TreeDragItem;
+    mode: TreeMode;
+    end?: boolean; // the gap after the list's last row: it hangs off that row's bottom edge
+}) {
+    const [over, setOver] = useState(false);
+    const ok = canDrop(drag, gap, mode);
+    return (
+        <div
+            data-tree-gap={gap.before ?? "end"}
+            data-tree-gap-on={over && ok ? "" : undefined}
+            onDragOver={(e) => {
+                if (!ok || !isTreeItemDrag(e.dataTransfer?.types)) {
+                    return;
+                }
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+                setOver(false);
+                if (!ok || !isTreeItemDrag(e.dataTransfer?.types)) {
+                    return;
+                }
+                e.preventDefault();
+                globalStore.set(treeOrderAtom, applyDrop(globalStore.get(treeOrderAtom), drag, gap));
+            }}
+            className={cn("absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]")}
+        >
+            {over && ok ? (
+                <div className="pointer-events-none absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" />
+            ) : null}
+        </div>
+    );
+}
+
 export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewModel }) {
     useAgentRamPoll();
     // what `wsh detach` started, read once here for every row's detached band (detachedstore.ts)
@@ -4348,6 +4395,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const filtered = filter !== ALL_PROJECTS;
     // how the list is laid out: Flat or By project
     const mode = useAtomValue(treeModeAtom);
+    // the list item being dragged, while one is: the drop gaps between the rows exist only then
+    const treeDrag = useAtomValue(treeDragAtom);
     // Flat, with every project listed: the rows that head a cluster (a board, a run, a split, a service) name their project
     const flatHeads = mode === "flat" && !filtered;
     // an agent waiting on another (a `wsh agents wait`, a watch loop naming its tab) nests under it (agentwaits.ts)
@@ -4678,20 +4727,67 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     <MotionConfig reducedMotion="user">
                         <AnimatePresence mode="popLayout" initial={false} custom={fold}>
                             {rows.map((r, i) => {
+                                // the drop gap above this row, and below it when it is the list's last row
+                                const gaps = (at: number): React.ReactNode => {
+                                    if (treeDrag == null) {
+                                        return null;
+                                    }
+                                    const top = dropTarget(rows, at, pinnedAgents);
+                                    const last =
+                                        at === rows.length - 1 ? dropTarget(rows, rows.length, pinnedAgents) : null;
+                                    return (
+                                        <>
+                                            {top != null ? <TreeGap gap={top} drag={treeDrag} mode={mode} /> : null}
+                                            {last != null ? (
+                                                <TreeGap gap={last} drag={treeDrag} mode={mode} end />
+                                            ) : null}
+                                        </>
+                                    );
+                                };
+                                // an agent, lead, run or board row starts a drag of its item (TREE_ITEM_MIME). An agent's
+                                // own row is the drag source and its event bubbles here; a run and a board are made
+                                // draggable by this wrapper, which carries no agent id, so no grid cell takes them
+                                const dragHandle = (row: ProjectTreeRow, body: React.ReactNode): React.ReactNode => {
+                                    const itemKey = treeItemKey(row);
+                                    if (
+                                        itemKey == null ||
+                                        (row.kind !== "parent" &&
+                                            row.kind !== "lead" &&
+                                            row.kind !== "run" &&
+                                            row.kind !== "board")
+                                    ) {
+                                        return body;
+                                    }
+                                    const item: TreeDragItem = {
+                                        key: itemKey,
+                                        pinned: row.kind === "parent" && pinnedAgents.has(row.agent.id),
+                                        project: row.project,
+                                    };
+                                    return (
+                                        <div
+                                            draggable={row.kind === "run" || row.kind === "board" ? true : undefined}
+                                            onDragStart={(e) => beginTreeDrag(e, item)}
+                                            onDragEnd={endAgentDrag}
+                                        >
+                                            {body}
+                                        </div>
+                                    );
+                                };
                                 // the rows other than an agent's slide into place but never fade: a terminal and a divider
                                 // come and go with no entrance or exit of their own, save when their folder folds or opens
                                 const plain = (key: string, body: React.ReactNode) => (
                                     <motion.div
                                         key={key}
                                         layout="position"
-                                        className={rowIndent(filtered)}
+                                        className={cn("relative", rowIndent(filtered))}
                                         variants={foldVariants(foldAt[i])}
                                         custom={fold}
                                         initial={foldIn(i) ? "foldIn" : false}
                                         animate="animate"
                                         exit="exit"
                                     >
-                                        {body}
+                                        {gaps(i)}
+                                        {dragHandle(r, body)}
                                     </motion.div>
                                 );
                                 switch (r.kind) {
@@ -4700,8 +4796,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                             <motion.div
                                                 key={`g-${r.project}`}
                                                 layout="position"
-                                                className={i > 0 ? "mt-[4px]" : undefined}
+                                                className={cn("relative", i > 0 && "mt-[4px]")}
                                             >
+                                                {gaps(i)}
                                                 <FolderRow
                                                     model={model}
                                                     project={r.project}
@@ -4989,14 +5086,15 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                     <motion.div
                                         key={key}
                                         layout="position"
-                                        className={rowIndent(filtered)}
+                                        className={cn("relative", rowIndent(filtered))}
                                         variants={foldVariants(foldAt[i], cardVariants)}
                                         custom={fold}
                                         initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
                                         animate="animate"
                                         exit="exit"
                                     >
-                                        {body}
+                                        {gaps(i)}
+                                        {dragHandle(r, body)}
                                     </motion.div>
                                 );
                             })}
