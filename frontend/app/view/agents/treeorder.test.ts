@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+import type { ProjectTreeRow } from "./agentsidebarmodel";
+import type { AgentVM } from "./agentsviewmodel";
+import {
+    applyDrop,
+    applyOrder,
+    canDrop,
+    dropTarget,
+    moveKey,
+    reconcileOrder,
+    treeItemKey,
+    type DropGap,
+} from "./treeorder";
+
+function vm(id: string): AgentVM {
+    return { id, name: id, task: "", state: "idle" };
+}
+
+const run = { runId: "r1", title: "run", project: "arcterm" } as never;
+
+function parent(id: string, project = "arcterm", extra: object = {}): ProjectTreeRow {
+    return { kind: "parent", agent: vm(id), project, ...extra } as ProjectTreeRow;
+}
+
+function group(project: string): ProjectTreeRow {
+    return { kind: "group", project } as ProjectTreeRow;
+}
+
+function asleepRow(project = "arcterm"): ProjectTreeRow {
+    return { kind: "asleep", project, count: 1, ids: ["z"], open: false };
+}
+
+function divider(project = "arcterm"): ProjectTreeRow {
+    return { kind: "divider", project };
+}
+
+describe("treeItemKey", () => {
+    it("keys a depth-0 agent", () => {
+        expect(treeItemKey(parent("a"))).toBe("agent:a");
+    });
+    it("keys a lead and a lead-less run by the run id", () => {
+        expect(treeItemKey({ kind: "lead", agent: vm("l"), project: "p", run, open: true, live: 0 })).toBe("run:r1");
+        expect(treeItemKey({ kind: "run", project: "p", run, open: true, live: 0 })).toBe("run:r1");
+    });
+    it("keys a board by its project and id", () => {
+        const row = {
+            kind: "board",
+            project: "arcterm",
+            boardProject: "thesis",
+            boardId: "b1",
+            name: "n",
+            chatId: "",
+            chat: "",
+            activets: 0,
+        } as ProjectTreeRow;
+        expect(treeItemKey(row)).toBe("board:thesis/b1");
+    });
+    it("keys a split by its project", () => {
+        expect(treeItemKey({ kind: "split", project: "arcterm", shown: true, cells: [] })).toBe("split:arcterm");
+    });
+    it("keys a council by its id", () => {
+        expect(treeItemKey({ kind: "council", project: "p", id: "c1" } as ProjectTreeRow)).toBe("council:c1");
+    });
+    it("keys a queued plan entry by the entry id", () => {
+        const row = { kind: "queuedentry", project: "p", entry: { id: "q1" }, place: 1, afters: [] } as never;
+        expect(treeItemKey(row)).toBe("queuedentry:q1");
+    });
+    it("keys a startingrun row by its id", () => {
+        const row = { kind: "startingrun", id: "s1", project: "p", title: "t", ts: 0, state: "starting" } as never;
+        expect(treeItemKey(row)).toBe("starting:s1");
+    });
+    it("keys a parked launch by the parked id", () => {
+        const row = { kind: "parked", project: "p", parked: { id: "pk1" } } as never;
+        expect(treeItemKey(row)).toBe("parked:pk1");
+    });
+    it("gives no key to a row that belongs to an item", () => {
+        expect(treeItemKey(parent("a", "p", { depth: 1 }))).toBeUndefined();
+        expect(treeItemKey(parent("a", "p", { nested: true }))).toBeUndefined();
+        expect(treeItemKey(parent("a", "p", { asleep: true }))).toBeUndefined();
+        expect(
+            treeItemKey({
+                kind: "check",
+                agent: vm("c"),
+                project: "p",
+                stageRole: "r",
+                state: "reading",
+            } as ProjectTreeRow)
+        ).toBeUndefined();
+        expect(treeItemKey({ kind: "worker", agent: vm("w"), project: "p", run, task: {} } as never)).toBeUndefined();
+        expect(treeItemKey(asleepRow())).toBeUndefined();
+        expect(treeItemKey({ kind: "queued", project: "p", run, count: 1, open: false })).toBeUndefined();
+        expect(treeItemKey({ kind: "final", project: "p", run } as ProjectTreeRow)).toBeUndefined();
+        expect(treeItemKey(group("p"))).toBeUndefined();
+        expect(treeItemKey(divider())).toBeUndefined();
+    });
+});
+
+describe("reconcileOrder", () => {
+    it("puts new keys first, in seen order", () => {
+        expect(reconcileOrder(["agent:b"], ["agent:a", "agent:b"])).toEqual(["agent:a", "agent:b"]);
+    });
+    it("a known key keeps its place", () => {
+        const stored = ["agent:a", "agent:z", "agent:b"];
+        expect(reconcileOrder(stored, ["agent:b", "agent:a"])).toBe(stored);
+    });
+    it("caps at 500 by dropping from the end", () => {
+        const stored = Array.from({ length: 501 }, (_, i) => `agent:${i}`);
+        const out = reconcileOrder(stored, ["agent:new"]);
+        expect(out).toHaveLength(500);
+        expect(out[0]).toBe("agent:new");
+        expect(out[499]).toBe("agent:498");
+    });
+});
+
+describe("applyOrder", () => {
+    it("sorts by stored index with unknown keys first", () => {
+        expect(applyOrder(["agent:a", "agent:new", "agent:b"], ["agent:b", "agent:a"])).toEqual([
+            "agent:new",
+            "agent:b",
+            "agent:a",
+        ]);
+    });
+});
+
+describe("moveKey", () => {
+    it("keeps hidden keys in place", () => {
+        expect(moveKey(["a", "h", "b", "c"], "c", "b", "c")).toEqual(["a", "h", "c", "b"]);
+        expect(moveKey(["a", "h", "b"], "a", null, "b")).toEqual(["h", "b", "a"]);
+    });
+    it("goes to the end when there is nowhere to anchor", () => {
+        expect(moveKey(["a", "b"], "a", null, null)).toEqual(["b", "a"]);
+    });
+});
+
+describe("canDrop", () => {
+    const gap = (extra: Partial<DropGap>): DropGap => ({ before: "b", after: "a", project: "x", ...extra });
+    it("refuses a pinned drag among unpinned items and allows the seam", () => {
+        const plain = gap({ pinnedAbove: false, pinnedBelow: false });
+        expect(canDrop({ pinned: true, project: "x" }, plain, "flat")).toBe(false);
+        const seam = gap({ pinnedAbove: true, pinnedBelow: false });
+        expect(canDrop({ pinned: true, project: "x" }, seam, "flat")).toBe(true);
+        expect(canDrop({ pinned: false, project: "x" }, seam, "flat")).toBe(true);
+    });
+    it("refuses another folder in By project only", () => {
+        const g = gap({ project: "y", pinnedAbove: false, pinnedBelow: false });
+        expect(canDrop({ pinned: false, project: "x" }, g, "project")).toBe(false);
+        expect(canDrop({ pinned: false, project: "y" }, g, "project")).toBe(true);
+        expect(canDrop({ pinned: false, project: "x" }, g, "flat")).toBe(true);
+    });
+});
+
+describe("dropTarget", () => {
+    const none = new Set<string>();
+    it("reads the gap between two agent items", () => {
+        const rows = [parent("a"), parent("b")];
+        expect(dropTarget(rows, 1, none)).toEqual({
+            before: "agent:b",
+            after: "agent:a",
+            project: "arcterm",
+            pinnedAbove: false,
+            pinnedBelow: false,
+        });
+    });
+    it("is null inside an item", () => {
+        const board = {
+            kind: "board",
+            project: "arcterm",
+            boardProject: "arcterm",
+            boardId: "b1",
+            bubbles: 1,
+            name: "n",
+            chatId: "",
+            chat: "",
+            activets: 0,
+        } as ProjectTreeRow;
+        expect(dropTarget([board, parent("x", "arcterm", { depth: 1 })], 1, none)).toBeNull();
+        const lead = { kind: "lead", agent: vm("l"), project: "arcterm", run, open: true, live: 1 } as ProjectTreeRow;
+        const worker = { kind: "worker", agent: vm("w"), project: "arcterm", run, task: {} } as never;
+        expect(dropTarget([lead, worker, worker], 1, none)).toBeNull();
+        expect(dropTarget([lead, worker, worker], 2, none)).toBeNull();
+    });
+    it("reads the gap after the last item, past its rows", () => {
+        const lead = { kind: "lead", agent: vm("l"), project: "arcterm", run, open: true, live: 1 } as ProjectTreeRow;
+        const worker = { kind: "worker", agent: vm("w"), project: "arcterm", run, task: {} } as never;
+        const rows = [parent("a"), lead, worker];
+        expect(dropTarget(rows, rows.length, none)).toMatchObject({ before: null, after: "run:r1" });
+    });
+    it("a folder's end stays in the folder", () => {
+        const rows = [
+            group("arcterm"),
+            parent("a1"),
+            parent("a2"),
+            asleepRow("arcterm"),
+            divider("arcterm"),
+            group("thesis"),
+            parent("t1", "thesis"),
+        ];
+        expect(dropTarget(rows, 3, none)).toMatchObject({ before: null, after: "agent:a2", project: "arcterm" });
+        expect(dropTarget(rows, 6, none)).toMatchObject({ before: "agent:t1", after: null, project: "thesis" });
+        expect(dropTarget(rows, 5, none)).toBeNull();
+    });
+    it("is null when the gap touches no item", () => {
+        expect(dropTarget([group("arcterm"), asleepRow()], 1, none)).toBeNull();
+    });
+    it("marks the pinned side", () => {
+        const rows = [parent("p1"), parent("u1")];
+        expect(dropTarget(rows, 1, new Set(["p1"]))).toMatchObject({ pinnedAbove: true, pinnedBelow: false });
+    });
+});
+
+describe("applyDrop", () => {
+    const stored = ["agent:p2", "agent:u1", "agent:p1"];
+    const seam: DropGap = {
+        before: "agent:u1",
+        after: "agent:p1",
+        project: "arcterm",
+        pinnedAbove: true,
+        pinnedBelow: false,
+    };
+    it("a pinned drag at the seam lands after the pinned item above it", () => {
+        const out = applyDrop(stored, { key: "agent:p2", pinned: true }, seam);
+        const pinned = applyOrder(["agent:p2", "agent:p1", "agent:u1"], out).filter((k) => k !== "agent:u1");
+        expect(pinned).toEqual(["agent:p1", "agent:p2"]);
+    });
+    it("an unpinned drag at the seam stays after both pinned items", () => {
+        const out = applyDrop(stored, { key: "agent:u1", pinned: false }, seam);
+        const drawn = applyOrder(["agent:p2", "agent:p1", "agent:u1"], out);
+        expect(drawn.indexOf("agent:u1")).toBe(2);
+    });
+    it("a plain drop lands right before the item below", () => {
+        const gap: DropGap = {
+            before: "agent:b",
+            after: "agent:a",
+            project: "p",
+            pinnedAbove: false,
+            pinnedBelow: false,
+        };
+        expect(applyDrop(["agent:a", "agent:b", "agent:c"], { key: "agent:c", pinned: false }, gap)).toEqual([
+            "agent:a",
+            "agent:c",
+            "agent:b",
+        ]);
+    });
+});
