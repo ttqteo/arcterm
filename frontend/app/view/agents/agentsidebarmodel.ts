@@ -379,8 +379,10 @@ export type ProjectTreeRow =
     | { kind: "split"; project: string; shown: boolean; cells: TabSplitCell[] }
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A click opens it on
     // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). `bubbles`:
-    // how many of its bubbles' rows follow it one level in (nestBubbles), left out at none
-    | ({ kind: "board"; project: string; bubbles?: number } & TreeBoard)
+    // how many of its bubbles' rows follow it one level in (nestBubbles), left out at none. `folded`: the person folded
+    // it, so its bubbles' rows are not drawn (an asking one stays); `hidden` holds the agents at the head of the blocks
+    // the fold hides, for the row to add up their unread turns, running count and RAM.
+    | ({ kind: "board"; project: string; bubbles?: number; folded?: true; hidden?: string[] } & TreeBoard)
     // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, `ids` theirs (the
     // folded row adds up their unread turns), and `open` while they show under it. No focus target.
     | { kind: "asleep"; project: string; count: number; ids: string[]; open: boolean }
@@ -480,8 +482,16 @@ function foldSplit(
  *  bubble first. Only a plain agent at the top level moves, as pinAgentRows moves one: a bubble nested under another
  *  agent stays under it, and one whose board this folder does not list stays where it was. A board that took rows
  *  counts them (`bubbles`). Nested, a sleeping bubble is never gathered into the asleep group: sleeperIds takes top-level
- *  rows only. */
-export function nestBubbles(body: readonly ProjectTreeRow[], bubbles: Bubbles): ProjectTreeRow[] {
+ *  rows only.
+ *
+ *  A board in `folded` (keyed `<boardProject>/<boardId>`, as `bubbles` is) drops each bubble block whose head agent is
+ *  not asking and lists those heads in the row's `hidden`; a block whose head asks stays under the row, so a fold never
+ *  hides work waiting on the person. `bubbles` still counts every block. */
+export function nestBubbles(
+    body: readonly ProjectTreeRow[],
+    bubbles: Bubbles,
+    folded?: ReadonlySet<string>
+): ProjectTreeRow[] {
     const listed = new Set<string>();
     for (const r of body) {
         if (r.kind === "board") {
@@ -520,10 +530,26 @@ export function nestBubbles(body: readonly ProjectTreeRow[], bubbles: Bubbles): 
             out.push(r);
             continue;
         }
-        const ids = (bubbles[boardKey({ project: r.boardProject, boardId: r.boardId })] ?? []).filter((id) =>
-            blocks.has(id)
+        const key = boardKey({ project: r.boardProject, boardId: r.boardId });
+        const ids = (bubbles[key] ?? []).filter((id) => blocks.has(id));
+        if (ids.length === 0) {
+            out.push(r);
+            continue;
+        }
+        if (!folded?.has(key)) {
+            out.push({ ...r, bubbles: ids.length }, ...ids.flatMap((id) => blocks.get(id) ?? []));
+            continue;
+        }
+        // folded: a block led by an asking agent stays, the others are hidden
+        const asks = (id: string) => {
+            const head = blocks.get(id)?.[0];
+            return head?.kind === "parent" && head.agent.state === "asking";
+        };
+        const hidden = ids.filter((id) => !asks(id));
+        out.push(
+            { ...r, bubbles: ids.length, folded: true, ...(hidden.length > 0 ? { hidden } : {}) },
+            ...ids.filter(asks).flatMap((id) => blocks.get(id) ?? [])
         );
-        out.push(ids.length > 0 ? { ...r, bubbles: ids.length } : r, ...ids.flatMap((id) => blocks.get(id) ?? []));
     }
     return out;
 }
@@ -732,6 +758,8 @@ export function projectTree(input: {
     boards?: readonly TreeBoard[];
     // which agent is a bubble of which board (boardBubblesAtom): a listed board's bubbles nest under it (nestBubbles)
     bubbles?: Bubbles;
+    // the boards the person folded, keyed `<boardProject>/<boardId>`: their bubbles' rows are hidden (nestBubbles)
+    foldedBoards?: ReadonlySet<string>;
     roster?: readonly AgentVM[];
     councils?: ReadonlyMap<string, CouncilRowVM[]>; // by project name
     pinned?: readonly string[];
@@ -839,7 +867,7 @@ export function projectTree(input: {
     };
     // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
     const fold = (project: string, unnested: ProjectTreeRow[]) => {
-        const body = nestBubbles(unnested, input.bubbles ?? {});
+        const body = nestBubbles(unnested, input.bubbles ?? {}, input.foldedBoards);
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
         const ids = sleeperIds(body, waking, pinnedAgents, input.now, input.runs);
