@@ -22,6 +22,17 @@ Older parts: [part 12](hand-checks-12.md) · [part 11](hand-checks-11.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-04
+
+- [ ] (arcterm) Usage's kept record: in the installed app, two minutes or more after start, waveapp.log has no
+  "keeping usage:" error, and Settings → Usage, All time, shows about the same total as before the update; then move
+  one old session to the trash with Storage → Old sessions and reopen Usage: its tokens and title are still counted.
+  `fe593650a`
+- [ ] (arcterm) An orchestrator run whose worker asks a question: answer it, then the run's Timeline reads
+  "<task> answered · <your answer>" under a "Question answered" row. `9dcc1038b`
+- [ ] (arcterm) Canvas: send a mark from a board right after the app has been open a while, and it goes through
+  instead of "Couldn't capture the board". `1aa9489e5`
+
 ## 2026-12-02
 
 - [ ] (arcterm) **Split moves a chat window beside the board without a jump** (`chatbubble.ts` `cellLook`,
