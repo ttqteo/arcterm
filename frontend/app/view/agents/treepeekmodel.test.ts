@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { HOME_PROJECT, type ProjectTreeRow } from "./agentsidebarmodel";
+import { ALL_PROJECTS, HOME_PROJECT, type ProjectTreeRow } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
+import { buildAgentTree } from "./agenttreemodel";
+import { sidebarRows } from "./flatlist";
 import { peekGroups, peekShown, peekStripItems } from "./treepeekmodel";
 
 function vm(id: string, over: Partial<AgentVM> = {}): AgentVM {
@@ -157,6 +159,41 @@ describe("peekGroups", () => {
         expect(peekGroups([group(HOME_PROJECT), terminal(t, HOME_PROJECT)], byIdOf([t]), nameOf)[0].label).toBe(
             "No folder"
         );
+    });
+});
+
+describe("peekGroups in the Flat list", () => {
+    it("flat rows peek as one group", () => {
+        const a = vm("a", { project: "arcterm", state: "working" });
+        const b = vm("b", { project: "thesis" });
+        const c = vm("c", { project: "arcterm" });
+        const agents = [a, b, c];
+        const rows = sidebarRows(
+            {
+                tree: buildAgentTree(
+                    agents,
+                    agents.map((v) => v.id)
+                ),
+                terminals: [],
+                filter: ALL_PROJECTS,
+                collapsed: [],
+                roots: new Map([
+                    ["arcterm", "/w/arcterm"],
+                    ["thesis", "/w/thesis"],
+                ]),
+            },
+            // the hand-set order puts thesis's agent between arcterm's two
+            { mode: "flat", order: ["agent:a", "agent:b", "agent:c"], asleepOpen: [] }
+        );
+        const groups = peekGroups(rows, byIdOf(agents), nameOf);
+        expect(groups).toHaveLength(1);
+        expect(groups[0].project).toBe("");
+        expect(groups[0].label).toBe("");
+        expect(groups[0].rows.map((r) => [r.id, r.digit])).toEqual([
+            ["a", 1],
+            ["b", 2],
+            ["c", 3],
+        ]);
     });
 });
 

@@ -195,7 +195,16 @@ export function originLitTargets(
         }
     }
     for (const r of rows) {
-        const ids = r.kind === "asleep" ? r.ids : r.kind === "group" && !r.open ? r.sleepers?.ids : undefined;
+        // an open asleep row shows its sleepers as rows of their own (a Flat `*` row open over folded lines aside: its lines
+        // hold them, not it)
+        const ids =
+            r.kind === "asleep"
+                ? r.open
+                    ? undefined
+                    : r.ids
+                : r.kind === "group" && !r.open
+                  ? r.sleepers?.ids
+                  : undefined;
         const key = r.kind === "asleep" ? `asleep:${r.project}` : `folder:${r.project}`;
         for (const id of ids ?? []) {
             if (!out.has(id)) {

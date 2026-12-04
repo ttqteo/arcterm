@@ -208,9 +208,9 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
                     <div key={g.project} className="flex flex-col gap-px">
                         {g.folded != null ? (
                             <FoldedHeader project={g.project} label={g.label} folded={g.folded} />
-                        ) : (
+                        ) : g.label !== "" ? (
                             <div className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted">{g.label}</div>
-                        )}
+                        ) : null}
                         {splitRuns(g.rows).map((run) =>
                             run.split == null ? (
                                 <Fragment key={run.rows[0].id}>

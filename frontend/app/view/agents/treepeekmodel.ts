@@ -56,7 +56,8 @@ function dotOf(vm: AgentVM, unread: number): PeekDot {
     return vm.state;
 }
 
-/** Pure: the card's groups, a group per project folder in the tree's order holding the rows it lists there. An id the
+/** Pure: the card's groups, a group per project folder in the tree's order holding the rows it lists there. Rows before
+ *  any folder row (the Flat list's, all of them) open a group with no project and no label. An id the
  *  roster no longer knows (a service's tab) is left out but keeps its place in the digit count, so a row's digit is
  *  always the Alt+N that reaches it. A folded project folder lists no rows (the tree's order skips it too) and takes no
  *  digit: it is kept as a `folded` header while it holds anything, and left out when empty. A run nested under the agent
@@ -110,6 +111,12 @@ export function peekGroups(
             };
             groups.push(current);
             continue;
+        }
+        if (current == null) {
+            // a row before any folder: the Flat list has none (and a project filter shows one folder without its
+            // row), so its rows are one group with no name, in the list's order
+            current = { project: "", label: "", rows: [] };
+            groups.push(current);
         }
         if (r.kind !== "split") {
             // a run another agent's session started (its row nested `depth` in) and a brainstorm's check or judge

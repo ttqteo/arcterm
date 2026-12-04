@@ -210,6 +210,23 @@ describe("originLitTargets", () => {
             ["s2", "asleep:p"],
         ]);
     });
+    it("lights a Flat line's sleepers by the line, and the * row's by it only while it is folded", () => {
+        const star = (open: boolean, ids: string[]) =>
+            ({ kind: "asleep", project: "*", count: ids.length, ids, open }) as ProjectTreeRow;
+        const line = (p: string, open: boolean, ids: string[]) =>
+            ({ kind: "asleep", project: `*:${p}`, count: ids.length, ids, open, label: p, nest: 1 }) as ProjectTreeRow;
+        expect([...originLitTargets([star(false, ["s1", "s2"])], [], roots)]).toEqual([
+            ["s1", "asleep:*"],
+            ["s2", "asleep:*"],
+        ]);
+        expect([
+            ...originLitTargets(
+                [star(true, ["s1", "s2"]), line("p", false, ["s1"]), line("q", true, ["s2"])],
+                [],
+                roots
+            ),
+        ]).toEqual([["s1", "asleep:*:p"]]);
+    });
     it("lights the folded folder that hides the agent, a folder of sleepers only too", () => {
         const rows = [group("p", false), group("q", false, { sleepers: { count: 1, ids: ["s"] } })];
         const tree = [treeGroup("p"), treeParent("a", "p"), treeGroup("q"), treeParent("s", "q")];
