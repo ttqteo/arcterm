@@ -32,7 +32,10 @@ clear) and Computer stay as they are, after the projects.
 ### Order
 
 - Sections, top to bottom: **Questions** (only questions no listed agent owns, below), the **project groups**,
-  **Waiting at the desk** (Shown), **Runs**, **Computer**, then the off footer.
+  **Waiting at the desk** (Shown; titled "Held runs" when every item is a held run, as today), **Runs**, **+ New**,
+  **Computer**, then the off footer.
+- **+ New** loses its place at the right of the Agents heading (that section goes) and always sits above Computer, as
+  `newAgentButton` (`phone.js:1022`) already does when there are no agents; it stays the page's only New agent button.
 - Rows in a group: by state as today (`listedStateOrder`, `pkg/remotemode/agents.go:160`: asking, permission, input,
   working, idle), then longest wait first, then name.
 - Groups: the group whose first row comes first in that order leads (a project with an asking agent before one whose
@@ -53,12 +56,15 @@ question joined to an agent, since the two can differ; an orphan question keeps 
   (`questionCard`).
 - The server joins and orders: a pure Go function (`BuildList` in a new `pkg/remotemode/list.go`) takes the questions,
   handed agents and listed agents and returns the groups and the orphan questions. The page only draws what it gets.
-- `GET /api/waiting` gains `projects` (the groups) and keeps `questions`, `handed`, `agents` and `runs` as they are:
+- `GET /api/waiting` gains `projects` (the groups) and `orphans` (the questions no agent owns, which the Questions
+  section draws), both always arrays, and keeps `questions`, `handed`, `agents` and `runs` as they are:
   the chat's inline ask (`readAsk`, `chat.js:478`, matching `q.oref === agent.oref` in `chatAskCard`,
   `chatmodel.js:256`) and New agent's created-agent check read them. `questions` keeps every question, joined or not.
 
-A group is `{project, rows}`; a row is `{kind, agent, question?}`: `kind` is `handed`, `takeable` or `listed` (not
-takeable), `agent` the HandedAgent or ListedAgent, `question` the WaitingQuestion joined to it, if any.
+The wire shape, exactly: a group is `{"project": string, "rows": [row]}`; a row is
+`{"kind": "handed"|"takeable"|"listed", "handed"?: HandedAgent, "agent"?: ListedAgent, "question"?: WaitingQuestion}`.
+`handed` is set on a `handed` row and `agent` on the other two (`listed` is not takeable); `question` is the
+WaitingQuestion joined to it, if any. Absent fields are omitted, not null.
 
 ## A row
 
@@ -78,8 +84,10 @@ Every row keeps what it shows today (name, state dot and chip, the second line),
   disabled; on success the list refreshes; a 409 shows the gone notice in the row (`GONE_NOTICE`) and refreshes.
 - **Otherwise** (several questions, multi-select, free text only) the row shows an **Answer** button that opens the
   full-screen `answerView` (`phone.js:846`) for that question, as a Questions card does today.
-- A press on an option or Answer does not also open or take the agent: the row's own tap is on its head, not on the
-  question block.
+- A press on an option or Answer does not also open or take the agent: a row is a head (the button `handedRow` and
+  `agentRow` draw today, holding name, chip and line and the `data-handed-row` / `data-agent-row` the scenarios
+  read) plus, below it and outside it, a block for the question or the permission buttons. Buttons are never nested.
+  The block does not use the `.card` class, which stays the Questions section's cards.
 - Double-tap guard: a second press while one posts is ignored (Kael's `state.pressed`).
 
 ### A permission prompt in the row
@@ -102,8 +110,10 @@ Every row keeps what it shows today (name, state dot and chip, the second line),
 
 ## The header
 
-The count line (`countsLine`, `model.js:146`) reads "N waiting", N the questions plus the agents in the permission or
-input state, so it agrees with what the list puts on top.
+Unchanged. The title (`needYouTitle`, `model.js:80`) and the count line (`countsLine`, `model.js:146`) already count
+every question (joined or not, from `questions`), the Shown items and each agent in the permission or input state once
+per tab (`needYouTabs`), so they agree with the list without a new "N waiting" rule. (Revised 2026-12-04 in plan
+review: an earlier draft's "N waiting" would have disagreed with the title.)
 
 ## Keeping the reader's place
 
@@ -125,12 +135,15 @@ an open notice stays on its row while the row is still there.
 - Go, `waiting_test.go`: an escalation with a pending ask becomes a question keyed `ask:<oref>`; one without stays
   Shown. `pkg/jarvis/attention_ask_test.go`: `AskORef` on ask and escalation items. `handler_test.go`:
   `/api/waiting` carries `projects` and still carries `questions` with every question.
-- JS, `pkg/remotemode/web/model.test.js` (vitest): the row-question predicate reuse, the count line.
+- JS, `pkg/remotemode/web/model.test.js` and `chatmodel.test.js` (vitest): the exported row-question predicate, and
+  which view shows (empty or main) from `orphans` and `projects`.
 - CDP: `scripts/cdp/scenarios-remote.mjs` `remote-phone` step 1 asserts the new section list (Questions, the project
-  groups, Waiting at the desk, Runs, Computer); a new step answers a single-select question from an agent's row and
-  sees the row lose it; a step shows a handed agent's row with Approve and Deny. `cmd/remotepreview` `mainFixture`
-  gets agents and questions that share orefs (as `chatFixture` does), across two projects, one handed agent in the
-  permission state, and one orphan question; `cmd/remotepreview/main_test.go` follows.
+  groups, Held runs, Runs, Computer) on the `main` fixture, whose questions stay orphans so its question steps keep
+  working. New steps on a new `joined` preview fixture (main plus asking agents that own its questions, and one
+  orphan): a single-select question answered from its agent's row, the row losing it; a multi-select row's Answer
+  opening the answer view; a withdrawn question's 409 notice in its row; Approve on a handed agent's row reaching the
+  preview; the scroll offset kept across a poll. `remote-phone-new` step 1 finds + New above Computer.
+  `cmd/remotepreview/main_test.go` follows.
 
 ## Docs
 
