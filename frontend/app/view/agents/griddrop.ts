@@ -13,6 +13,22 @@ import type { AgentVM } from "./agentsviewmodel";
 // (an OS file, say) is none of the grid's business.
 export const AGENT_DRAG_MIME = "application/x-arc-agent";
 
+// Carried by a drag that starts on an item row of the Agent list (an agent, a lead, a run or a board), beside
+// AGENT_DRAG_MIME when it has one: the drop gaps between the rows read it to reorder the list. Its payload is JSON,
+// { key: string; pinned: boolean; project: string }: the item's key (treeorder.ts), whether it is a pinned agent, and
+// its folder. The grid ignores it.
+export const TREE_ITEM_MIME = "application/x-arc-tree-item";
+
+export interface TreeDragItem {
+    key: string;
+    pinned: boolean;
+    project: string;
+}
+
+export function isTreeItemDrag(types: ArrayLike<string> | null | undefined): boolean {
+    return types != null && Array.from(types).includes(TREE_ITEM_MIME);
+}
+
 // The outer quarter of each side is an edge zone; what is left in the middle is the centre.
 export const EDGE_FRACTION = 0.25;
 

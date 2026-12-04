@@ -6,10 +6,14 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
-import { AGENT_DRAG_MIME } from "./griddrop";
+import { AGENT_DRAG_MIME, TREE_ITEM_MIME, type TreeDragItem } from "./griddrop";
 
 // Cast like listNavAtom: with strictNullChecks off, atom<T | null>(null) resolves to the read-only overload.
 export const agentDragAtom = atom<{ id: string } | null>(null) as PrimitiveAtom<{ id: string } | null>;
+
+// The list item being dragged (a row of the Agent list: agent, lead, run or board), while its drag is on. The drop gaps
+// between the rows exist only while this is set.
+export const treeDragAtom = atom<TreeDragItem | null>(null) as PrimitiveAtom<TreeDragItem | null>;
 
 interface DragSource {
     dataTransfer: { setData(format: string, data: string): void; effectAllowed: string } | null;
@@ -88,6 +92,26 @@ function armFailsafe(): void {
     };
 }
 
+// What the tick sets once it fires: the agent (null for a drag no cell can take, a run or a board) and the list item.
+let pendingTree: TreeDragItem | null = null;
+
+function schedule(id: string | null, source: EventTarget | null | undefined): void {
+    if (pending != null) {
+        clearTimeout(pending);
+    }
+    // the source dims after the tick too: the browser takes its drag image from the row as dragstart leaves it
+    pending = setTimeout(() => {
+        pending = null;
+        if (id != null) {
+            globalStore.set(agentDragAtom, { id });
+        }
+        if (pendingTree != null) {
+            globalStore.set(treeDragAtom, pendingTree);
+        }
+        dimSource(source);
+    }, 0);
+}
+
 // onDragStart of anything that can be dropped on the grid. The drag data is only writable here, so it is set at once;
 // the atom, which mounts the drop overlays, waits a tick: Chromium can cancel a drag the instant it starts when the
 // page changes inside dragstart.
@@ -99,16 +123,25 @@ export function beginAgentDrag(e: DragSource, id: string): void {
     dt.setData(AGENT_DRAG_MIME, id);
     dt.effectAllowed = "move";
     armFailsafe();
-    if (pending != null) {
-        clearTimeout(pending);
+    pendingTree = null;
+    schedule(id, e.currentTarget);
+}
+
+// onDragStart of a row that heads an item of the Agent list, reached by the event bubbling up from an agent row's own
+// beginAgentDrag (which has already queued the tick, so this only adds the item to it), or on its own for a run or a
+// board, which no grid cell takes.
+export function beginTreeDrag(e: DragSource, item: TreeDragItem): void {
+    const dt = e.dataTransfer;
+    if (dt == null) {
+        return;
     }
-    // the source dims after the tick too: the browser takes its drag image from the row as dragstart leaves it
-    const source = e.currentTarget;
-    pending = setTimeout(() => {
-        pending = null;
-        globalStore.set(agentDragAtom, { id });
-        dimSource(source);
-    }, 0);
+    dt.setData(TREE_ITEM_MIME, JSON.stringify(item));
+    dt.effectAllowed = "move";
+    pendingTree = item;
+    if (pending == null) {
+        armFailsafe();
+        schedule(null, e.currentTarget);
+    }
 }
 
 // The timer goes first, so a dragend that beats it is not undone by it.
@@ -117,7 +150,9 @@ export function endAgentDrag(): void {
         clearTimeout(pending);
         pending = null;
     }
+    pendingTree = null;
     globalStore.set(agentDragAtom, null);
+    globalStore.set(treeDragAtom, null);
     undimSource();
     disarm?.();
 }
