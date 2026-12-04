@@ -357,10 +357,82 @@ async function phoneLoad(page, url) {
     await polishWaitFor(page, `!window.__phoneReloading && document.querySelector("#app")?.childElementCount > 0`, PHONE_WAIT_MS);
 }
 
+// One project group's agent row as the page draws it: a wrapper (data-phone-row-kind) holding the head (the button or
+// muted div that carries data-handed-row / data-agent-row) and, beside it, the blocks a question or a permission
+// prompt draws; the notice a press left is the wrapper's own child. Inside an expression where `text` is defined.
+const PHONE_ROW_READ = `const rowOf = (r) => {
+        const head = r.querySelector("[data-handed-row], [data-agent-row]");
+        const q = r.querySelector("[data-row-question]");
+        const p = r.querySelector("[data-row-permission]");
+        const answer = q?.querySelector("[data-row-answer]");
+        return {
+            kind: r.dataset.phoneRowKind,
+            tab: head?.dataset.handedRow ?? head?.dataset.agentRow ?? "",
+            head: head?.tagName ?? "",
+            name: text(head?.querySelector(".meta-agent")),
+            onPhone: text(head?.querySelector("[data-on-phone]")),
+            state: head?.querySelector(".state-chip")?.dataset.state ?? "",
+            chip: text(head?.querySelector(".state-chip")),
+            line: text(head?.querySelector(".agent-line")),
+            question: q
+                ? {
+                      oref: q.dataset.rowQuestion,
+                      header: text(q.querySelector(".qheader")),
+                      text: text(q.querySelector(".qtext")),
+                      options: [...q.querySelectorAll("[data-row-option]")].map((o) => ({
+                          index: o.dataset.rowOption,
+                          label: [...(o.querySelector(".option-label")?.childNodes ?? [])]
+                              .filter((n) => n.nodeType === 3)
+                              .map((n) => n.data)
+                              .join("")
+                              .trim(),
+                          rec: o.querySelector(".rec-mark") != null,
+                          disabled: o.disabled,
+                      })),
+                      answer: answer ? text(answer) : "",
+                      card: q.classList.contains("card"),
+                  }
+                : null,
+            permission: p
+                ? {
+                      tab: p.dataset.rowPermission,
+                      prompt: text(p.querySelector(".row-prompt")),
+                      approve: text(p.querySelector("[data-row-approve]")),
+                      deny: text(p.querySelector("[data-row-deny]")),
+                      disabled: [...p.querySelectorAll("button")].some((b) => b.disabled),
+                  }
+                : null,
+            notice: text(r.querySelector("[data-row-notice]")),
+            // the head sits first in its wrapper, no block is inside it, and no button holds another
+            shape:
+                !!head &&
+                head.parentElement === r &&
+                r.firstElementChild === head &&
+                [...r.querySelectorAll("[data-row-question], [data-row-permission]")].every((b) => !head.contains(b) && b.parentElement === r) &&
+                r.querySelectorAll("button button").length === 0,
+        };
+    };`;
+
+// the row of one agent by its tab, with the project group it is in; null when no row draws it
+const phoneRowRead = (tab) => `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    ${PHONE_ROW_READ}
+    const head = document.querySelector(${JSON.stringify(`[data-handed-row="${tab}"], [data-agent-row="${tab}"]`)});
+    const r = head?.closest("[data-phone-row-kind]");
+    return r ? { ...rowOf(r), group: r.closest("section[data-phone-project]")?.dataset.phoneProject ?? "" } : null;
+})()`;
+
 const PHONE_READ = `(() => {
     const text = (el) => (el?.textContent || "").trim();
+    ${PHONE_ROW_READ}
     const buttons = [...document.querySelectorAll("button")].map(text);
     return {
+        projects: [...document.querySelectorAll("section[data-phone-project]")].map((s) => ({
+            project: s.dataset.phoneProject,
+            label: s.getAttribute("aria-label"),
+            heading: text(s.querySelector("h2")),
+            rows: [...s.querySelectorAll("[data-phone-row-kind]")].map(rowOf),
+        })),
         chip: text(document.querySelector(".chip")),
         title: text(document.querySelector(".head h1")),
         sub: text(document.querySelector(".head-sub")),
@@ -502,22 +574,36 @@ const PHONE_SEND_DISABLED = `document.querySelector(".btn-primary")?.disabled ??
 // The page polls /api/waiting every 10 s and again whenever it turns visible: a visibilitychange makes one at once.
 // Counts the answers through a wrapper on fetch (kept for the life of the document), so this resolves once a new
 // answer is in, then waits a beat for the page to draw it.
+const PHONE_COUNT_WAITING = `if (!window.__waitingAnswers) {
+        window.__waitingAnswers = 0;
+        const real = window.fetch;
+        window.fetch = (...args) => {
+            const p = real.apply(window, args);
+            if (String(args[0]).includes("/api/waiting")) p.then(() => window.__waitingAnswers++, () => {});
+            return p;
+        };
+    }
+    window.__waitingWas = window.__waitingAnswers;`;
+
 async function phoneRefresh(page) {
     await page.ev(`(() => {
-        if (!window.__waitingAnswers) {
-            window.__waitingAnswers = 0;
-            const real = window.fetch;
-            window.fetch = (...args) => {
-                const p = real.apply(window, args);
-                if (String(args[0]).includes("/api/waiting")) p.then(() => window.__waitingAnswers++, () => {});
-                return p;
-            };
-        }
-        window.__waitingWas = window.__waitingAnswers;
+        ${PHONE_COUNT_WAITING}
         document.dispatchEvent(new Event("visibilitychange"));
     })()`);
     await polishWaitFor(page, `window.__waitingAnswers > window.__waitingWas`, PHONE_WAIT_MS);
     await polishNap(300);
+}
+
+// the page's REFRESH_MS (phone.js): it polls /api/waiting this often
+const PHONE_REFRESH_MS = 10_000;
+
+// Waits for the page's own poll, the next /api/waiting answer that nothing here asked for, and then a beat for it to
+// draw. False when none came within a poll and a half.
+async function phonePoll(page) {
+    await page.ev(`(() => { ${PHONE_COUNT_WAITING} })()`);
+    const polled = await polishWaitFor(page, `window.__waitingAnswers > window.__waitingWas`, PHONE_REFRESH_MS * 1.5);
+    await polishNap(300);
+    return polled;
 }
 
 // the rows of the chat body once two reads 300 ms apart agree: the first paint of a thin backlog pages back by itself
@@ -601,8 +687,10 @@ const remotePhone = {
             new Promise((r) => setTimeout(() => r(false), ${PHONE_WAIT_MS})),
         ])`);
         await polishNap(300);
-        // the Handed over section sits under the three questions, below a phone's fold
-        await page.ev(`document.querySelector('section[aria-label="Handed over"]')?.scrollIntoView({ block: "end" })`);
+        // the project groups sit under the three questions, below a phone's fold: the first group that holds a hand-over
+        const projectSel = (name) => `section[data-phone-project=${JSON.stringify(name)}]`;
+        const handedGroup = list.projects.find((g) => g.rows.some((r) => r.kind === "handed"))?.project ?? "";
+        await page.ev(`document.querySelector(${JSON.stringify(projectSel(handedGroup))})?.scrollIntoView({ block: "end" })`);
         await polishNap(200);
         await shot("1-main");
         await page.ev(`document.querySelector(".main")?.scrollTo(0, 0)`);
@@ -610,6 +698,17 @@ const remotePhone = {
         const main = await read();
         const rowOf = (a) => ({ tab: a.tab, name: a.name, state: a.state, line: a.line });
         const wantHanded = list.handed.map(rowOf);
+        // the groups as the server sent them (/api/waiting's projects), and the page's: same order, same agents, each
+        // fixture agent once and in the group of its own project
+        const rowTab = (r) => (r.handed ?? r.agent).tab;
+        const wantGroups = list.projects.map((g) => [g.project, g.rows.map((r) => [r.kind, rowTab(r)])]);
+        const drawnGroups = main.projects.map((g) => [g.project, g.rows.map((r) => [r.kind, r.tab])]);
+        const headTabs = main.projects.flatMap((g) => g.rows.map((r) => r.tab));
+        const eachOnce =
+            list.agents.length === 7 &&
+            headTabs.length === list.agents.length &&
+            new Set(headTabs).size === headTabs.length &&
+            list.agents.every((a) => main.projects.find((g) => g.project === a.project)?.rows.filter((r) => r.tab === a.tab).length === 1);
         const chipsOk =
             main.handed.length === 3 &&
             main.handed[0].chip === "needs approval" &&
@@ -618,13 +717,22 @@ const remotePhone = {
         // the h1 counts the three questions, the two held runs, siem-deploy's permission (once: the Agents roster repeats
         // it) and the run worker that waits on one; the sub-line names those two as "2 need approval" (it adds up to
         // the h1 but for the three hand-overs: 3 questions + 2 need approval + 2 held runs = 7)
+        // main's three questions are no listed agent's, so all stay in Questions; the groups come in the server's order
+        // (the group whose first row leads: siem asks approval, waveterm works, then mit-thesis and arc_vault idle)
         rec(
-            "1. Main: the h1 counting what needs you, questions, the three hand-overs with their state chips, held runs, Agents, Runs, Computer, the counts line, the off footer and Turn on notifications",
+            "1. Main: the h1 counting what needs you, Questions, the project groups in the server's order with each agent once in its own project, the three hand-overs with their state chips, Held runs, Runs, Computer, the counts line, the off footer and Turn on notifications",
             main.chip === "Remote on" &&
                 main.title === "7 need you" &&
                 main.sub === "3 questions to answer · 2 need approval · 3 agents handed over · 2 runs held" &&
                 JSON.stringify(main.sections) ===
-                    JSON.stringify(["Questions", "Handed over", "Held runs", "Agents", "Runs", "Computer"]) &&
+                    JSON.stringify(["Questions", ...list.projects.map((g) => g.project), "Held runs", "Runs", "Computer"]) &&
+                JSON.stringify(list.projects.map((g) => g.project)) === JSON.stringify(["siem", "waveterm", "mit-thesis", "arc_vault"]) &&
+                JSON.stringify(main.projects.map((g) => [g.heading, g.label])) ===
+                    JSON.stringify(list.projects.map((g) => [g.project, g.project])) &&
+                JSON.stringify(drawnGroups) === JSON.stringify(wantGroups) &&
+                eachOnce &&
+                main.projects.every((g) => g.rows.every((r) => r.shape && r.question == null)) &&
+                list.orphans.length === 3 &&
                 JSON.stringify(main.cards) === JSON.stringify(list.questions.map((q) => q.source)) &&
                 JSON.stringify(main.handed.map(rowOf)) === JSON.stringify(wantHanded) &&
                 JSON.stringify(wantHanded.map((a) => [a.name, a.state])) ===
@@ -642,24 +750,33 @@ const remotePhone = {
             JSON.stringify({ ...main, sw })
         );
 
-        // 1a. Agents: the live agents at the desk, hand-overs left out. The fixture's idle rows have sat 25, 12 and 8
-        // minutes; one more minute may have passed since the preview started.
-        await page.ev(`document.querySelector('section[aria-label="Agents"]')?.scrollIntoView({ block: "end" })`);
+        // 1a. The agents at the desk, hand-overs left out, each in its project's group: waveterm holds bench-runner,
+        // codex-scan and refused (the idle ones longest wait first), mit-thesis holds lab-notes. The fixture's idle rows
+        // have sat 25, 12 and 8 minutes; one more minute may have passed since the preview started.
+        await page.ev(`document.querySelector(${JSON.stringify(projectSel("waveterm"))})?.scrollIntoView({ block: "end" })`);
         await polishNap(200);
         await shot("1a-agents");
         await page.ev(`document.querySelector(".main")?.scrollTo(0, 0)`);
         const idleFor = (m) => new RegExp(`^idle (${m}|${m + 1})m$`);
         const agentRows = main.agents.map((a) => [a.tab, a.tag, a.untakeable, a.dot, a.state]);
-        const [bench, lab, codex, refused] = main.agents;
+        const [bench, codex, refused, lab] = main.agents;
+        const deskRows = main.projects.flatMap((g) => g.rows.filter((r) => r.kind !== "handed").map((r) => [g.project, r.tab, r.kind]));
         rec(
-            "1a. Agents: bench-runner, lab-notes, codex-scan and refused with a state dot and chip each, lab-notes' line the first sentence of its last reply, the takeable rows buttons and codex-scan a muted row, no exited row",
+            "1a. Agents: bench-runner, codex-scan and refused in waveterm and lab-notes in mit-thesis, a state dot and chip each, lab-notes' line the first sentence of its last reply, the takeable rows buttons and codex-scan a muted row, no exited row",
             JSON.stringify(agentRows) ===
                 JSON.stringify([
                     ["fx-bench-runner", "BUTTON", false, "working", "working"],
-                    ["fx-lab-notes", "BUTTON", false, "idle", "idle"],
                     ["fx-codex-scan", "DIV", true, "idle", "idle"],
                     ["fx-refused", "BUTTON", false, "idle", "idle"],
+                    ["fx-lab-notes", "BUTTON", false, "idle", "idle"],
                 ]) &&
+                JSON.stringify(deskRows) ===
+                    JSON.stringify([
+                        ["waveterm", "fx-bench-runner", "takeable"],
+                        ["waveterm", "fx-codex-scan", "listed"],
+                        ["waveterm", "fx-refused", "takeable"],
+                        ["mit-thesis", "fx-lab-notes", "takeable"],
+                    ]) &&
                 bench.chip === "working" &&
                 bench.line === "Running go test ./pkg/orchestrate" &&
                 lab.project === "mit-thesis" &&
@@ -940,7 +1057,7 @@ const remotePhone = {
             JSON.stringify({ ...after, offRecords: records("off").length })
         );
 
-        // the chats: a fresh main fixture, each chat opened from its Handed over row
+        // the chats: a fresh main fixture, each chat opened from its hand-over's row in its project's group
         const inputs = () => records("input").map((r) => r.data);
         const chatRead = () => page.ev(PHONE_CHAT_READ);
         const restartOn = async (fixture) => {
@@ -1234,6 +1351,247 @@ const remotePhone = {
                 pcCleared?.error === "",
             JSON.stringify({ computer, lockedView, muted, cleared: pcCleared, locks: records("pclock"), volumes: records("pcvolume") })
         );
+
+        // The joined fixture: main plus three asking agents that own main's three questions, and one orphan question
+        // no listed agent owns. Each step counts the preview's records relative to before its press, and a press in a
+        // row must neither take the agent nor open its chat: the block is no part of its head's tap.
+        const before = async () => ({
+            takes: takes(),
+            answers: records("answer").length,
+            inputs: records("input").length,
+            hash: await page.ev(`location.hash`),
+        });
+        // no take was recorded and the address is the one it was
+        const stayed = async (b) => takes() === b.takes && (await page.ev(`location.hash`)) === b.hash;
+        const rowNow = (tab) => page.ev(phoneRowRead(tab));
+        const aim = (tab) => page.ev(`document.querySelector('[data-handed-row="${tab}"], [data-agent-row="${tab}"]')?.scrollIntoView({ block: "center" })`);
+        const needCount = (title) => Number(/^(\d+) need/.exec(title)?.[1] ?? NaN);
+        const noRecLabel = (label) => label.replace(/\s*\(Recommended\)$/, "");
+
+        // 15. the groups, and the port question in its agent's row
+        await restartOn("joined");
+        await polishWaitFor(page, `document.querySelector("[data-row-question]") != null`, PHONE_WAIT_MS);
+        await polishNap(300);
+        const joinedList = await (await fetch(`${ctx.url}api/waiting`)).json();
+        const joined = await read();
+        const portRow = await rowNow("fx-remote-port");
+        const wantJoined = ["waveterm", "arc_vault", "siem", "mit-thesis"];
+        const owners = [
+            ["fx-remote-port", "waveterm", portQ],
+            ["fx-remote-checks", "waveterm", checksQ],
+            ["fx-remote-withdrawn", "arc_vault", withdrawnQ],
+        ];
+        await aim("fx-remote-port");
+        await polishNap(200);
+        await shot("15-joined");
+        rec(
+            "15. Joined: Questions holds only the run worker's, the groups come in the server's order, each asking agent's row carries its own question, and the port question sits under fx-remote-port's line with its three options as buttons and no card of its own",
+            JSON.stringify(joined.sections) === JSON.stringify(["Questions", ...wantJoined, "Held runs", "Runs", "Computer"]) &&
+                JSON.stringify(joinedList.projects.map((g) => g.project)) === JSON.stringify(wantJoined) &&
+                JSON.stringify(joined.projects.map((g) => [g.project, g.rows.map((r) => [r.kind, r.tab])])) ===
+                    JSON.stringify(joinedList.projects.map((g) => [g.project, g.rows.map((r) => [r.kind, (r.handed ?? r.agent).tab])])) &&
+                joinedList.questions.length === 4 &&
+                joinedList.orphans.length === 1 &&
+                JSON.stringify(joined.cards) === JSON.stringify(["run worker"]) &&
+                joined.projects.every((g) => g.rows.every((r) => r.shape)) &&
+                (await Promise.all(owners.map(([tab]) => rowNow(tab)))).every(
+                    (r, i) => r?.group === owners[i][1] && r.kind === "takeable" && r.state === "asking" && r.question?.oref === owners[i][2].oref
+                ) &&
+                joined.projects[0]?.rows[0]?.tab === "fx-remote-port" &&
+                joined.projects[0].rows[1]?.tab === "fx-remote-checks" &&
+                portRow?.head === "BUTTON" &&
+                portRow.question?.header === "Port" &&
+                portRow.question.text === pq.question &&
+                !portRow.question.card &&
+                JSON.stringify(portRow.question.options.map((o) => [o.index, o.label, o.rec, o.disabled])) ===
+                    JSON.stringify(pq.options.map((o, i) => [String(i), noRecLabel(o.label), /\(Recommended\)$/.test(o.label), false])) &&
+                portRow.question.answer === "",
+            JSON.stringify({ sections: joined.sections, cards: joined.cards, portRow, orphans: joinedList.orphans.length })
+        );
+
+        // 16. a tap on an option answers in the row: one answer recorded, the row works on without its question
+        const b16 = await before();
+        const title16 = joined.title;
+        await page.ev(phoneClick('[data-row-question="block:fx-remote-port"] [data-row-option="0"]'));
+        const answered16 = await recorded("answer", b16.answers + 1);
+        await polishWaitFor(page, `document.querySelector('[data-row-question="block:fx-remote-port"]') == null`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await aim("fx-remote-port");
+        await shot("16-answered-in-row");
+        const after16 = await read();
+        const portAfter = await rowNow("fx-remote-port");
+        const sent16 = records("answer")[b16.answers]?.data;
+        rec(
+            "16. Tapping the port question's first option: the preview records one answer for it, nothing is taken and the address stays, the row loses its question and its asking chip, and the header counts one fewer",
+            answered16 &&
+                records("answer").length === b16.answers + 1 &&
+                sent16?.oref === portQ.oref &&
+                sent16.askid === portQ.askid &&
+                JSON.stringify(sent16.answers) === JSON.stringify([{ selectedindexes: [0] }]) &&
+                (await stayed(b16)) &&
+                portAfter?.question === null &&
+                portAfter.state === "working" &&
+                portAfter.group === "waveterm" &&
+                portAfter.notice === "" &&
+                needCount(after16.title) === needCount(title16) - 1 &&
+                JSON.stringify(after16.cards) === JSON.stringify(["run worker"]),
+            JSON.stringify({ record: sent16, answers: records("answer").length - b16.answers, takes: takes() - b16.takes, hash: await page.ev(`location.hash`), portAfter, title: [title16, after16.title] })
+        );
+
+        // 17. a question the row cannot answer in place shows Answer, which opens the answer view
+        const checksRow = await rowNow("fx-remote-checks");
+        await aim("fx-remote-checks");
+        await polishNap(200);
+        await shot("17-answer-button");
+        const b17 = await before();
+        await page.ev(phoneClick('[data-row-answer="block:fx-remote-checks"]'));
+        await polishWaitFor(page, `document.querySelectorAll(".qblock").length === 2`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await shot("17-answer-view");
+        const view17 = await page.ev(`({
+            hash: location.hash,
+            questions: [...document.querySelectorAll(".qblock h1")].map((x) => x.textContent.trim()),
+            rowBlocks: document.querySelectorAll("[data-row-question]").length,
+            send: (document.querySelector(".btn-primary")?.textContent || "").trim(),
+        })`);
+        rec(
+            "17. The checks row (two questions) shows an Answer button and no option buttons; pressing it opens the answer view with both questions, and takes nothing, sends nothing and leaves the address",
+            checksRow?.group === "waveterm" &&
+                checksRow.kind === "takeable" &&
+                checksRow.question?.oref === checksQ.oref &&
+                checksRow.question?.header === checksQ.questions[0].header &&
+                checksRow.question.text === checksQ.questions[0].question &&
+                checksRow.question.answer === "Answer" &&
+                checksRow.question.options.length === 0 &&
+                same(view17.questions, checksQ.questions.map((q) => q.question)) &&
+                view17.rowBlocks === 0 &&
+                view17.send === "Send answer" &&
+                (await stayed(b17)) &&
+                records("answer").length === b17.answers,
+            JSON.stringify({ checksRow, view17, takes: takes() - b17.takes, answers: records("answer").length - b17.answers })
+        );
+        await page.ev(phoneClickButton("Waiting"));
+        await polishWaitFor(page, `document.querySelector('[data-row-answer="block:fx-remote-checks"]') != null`, PHONE_WAIT_MS);
+        await polishNap(300);
+
+        // 18. a question withdrawn at the desk: the gone notice shows in that row, and a poll leaves it there
+        await aim("fx-remote-withdrawn");
+        await polishNap(200);
+        const b18 = await before();
+        await page.ev(phoneClick('[data-row-question="block:fx-remote-withdrawn"] [data-row-option="0"]'));
+        await polishWaitFor(
+            page,
+            `document.querySelector('[data-agent-row="fx-remote-withdrawn"]')?.closest("[data-phone-row-kind]")?.querySelector("[data-row-notice]") != null`,
+            PHONE_WAIT_MS
+        );
+        await polishNap(300);
+        await aim("fx-remote-withdrawn");
+        await shot("18-gone-in-row");
+        const goneRow = await rowNow("fx-remote-withdrawn");
+        const noticed = async () => (await read()).projects.flatMap((g) => g.rows).filter((r) => r.notice).map((r) => [r.tab, r.notice]);
+        const gone18 = await noticed();
+        await phoneRefresh(page);
+        const kept18 = await noticed();
+        rec(
+            "18. The withdrawn question's option: the row says it was already answered or withdrawn and no other row does, nothing is recorded, nothing is taken and the address stays, and a refresh keeps the line",
+            goneRow?.group === "arc_vault" &&
+                goneRow.notice === PHONE_ASK_GONE_TEXT &&
+                same(gone18, [["fx-remote-withdrawn", PHONE_ASK_GONE_TEXT]]) &&
+                same(kept18, gone18) &&
+                records("answer").length === b18.answers &&
+                (await stayed(b18)),
+            JSON.stringify({ goneRow, gone18, kept18, answers: records("answer").length - b18.answers, takes: takes() - b18.takes })
+        );
+
+        // 19. a hand-over in the permission state: On phone, the prompt, Approve and Deny in its row; Approve reaches the agent
+        const siemRow = await rowNow("fx-siem-deploy");
+        const siemLine = joinedList.handed.find((a) => a.tab === "fx-siem-deploy")?.line;
+        const buttons19 = await page.ev(`({ approve: document.querySelectorAll("[data-row-approve]").length, deny: document.querySelectorAll("[data-row-deny]").length })`);
+        await aim("fx-siem-deploy");
+        await polishNap(200);
+        const b19 = await before();
+        await page.ev(phoneClick("[data-row-approve]"));
+        const approved19 = await recorded("input", b19.inputs + 1);
+        await polishWaitFor(page, `document.querySelector("[data-row-approve]")?.disabled === false`, PHONE_WAIT_MS);
+        await polishNap(300);
+        await aim("fx-siem-deploy");
+        await shot("19-approve-in-row");
+        const siemAfter = await rowNow("fx-siem-deploy");
+        const input19 = records("input")[b19.inputs]?.data;
+        rec(
+            "19. fx-siem-deploy's row (a hand-over, needs approval) is marked On phone and shows its prompt with Approve and Deny, the only Approve and Deny on the page; Approve records one input for fx-siem-deploy, takes nothing and leaves the address",
+            siemRow?.group === "siem" &&
+                siemRow.kind === "handed" &&
+                siemRow.head === "BUTTON" &&
+                siemRow.onPhone === "On phone" &&
+                siemRow.state === "permission" &&
+                siemRow.permission?.prompt === siemLine &&
+                siemRow.permission?.approve === "Approve" &&
+                siemRow.permission?.deny === "Deny" &&
+                siemRow.question === null &&
+                siemRow.shape &&
+                buttons19.approve === 1 &&
+                buttons19.deny === 1 &&
+                approved19 &&
+                records("input").length === b19.inputs + 1 &&
+                input19?.tab === "fx-siem-deploy" &&
+                input19.action === "approve" &&
+                (await stayed(b19)) &&
+                siemAfter?.notice === "" &&
+                siemAfter.permission != null &&
+                siemAfter.permission.disabled === false,
+            JSON.stringify({ siemRow, buttons19, input: input19, inputs: records("input").length - b19.inputs, takes: takes() - b19.takes, siemAfter })
+        );
+
+        // 20. the question no agent owns stays in Questions, a card as before
+        const list20 = await (await fetch(`${ctx.url}api/waiting`)).json();
+        await page.ev(`document.querySelector(".main")?.scrollTo(0, 0)`);
+        await polishNap(200);
+        await shot("20-orphan");
+        const read20 = await read();
+        const orphanCard = await page.ev(`(() => {
+            const c = document.querySelector(".card");
+            return {
+                count: document.querySelectorAll(".card").length,
+                tag: c?.tagName ?? "",
+                section: c?.closest("section")?.getAttribute("aria-label") ?? "",
+                inRow: c?.closest("[data-phone-row-kind]") != null,
+                rowBlock: document.querySelector('[data-row-question="block:fx-run-worker-ask"]') != null,
+            };
+        })()`);
+        rec(
+            "20. The run worker's question, which no listed agent owns, is the one .card, in Questions, and no row draws it",
+            list20.orphans.length === 1 &&
+                list20.orphans[0].oref === "block:fx-run-worker-ask" &&
+                list20.orphans[0].source === "run worker" &&
+                list20.questions.length === 3 &&
+                orphanCard.count === 1 &&
+                orphanCard.tag === "BUTTON" &&
+                orphanCard.section === "Questions" &&
+                !orphanCard.inRow &&
+                !orphanCard.rowBlock &&
+                read20.sections[0] === "Questions" &&
+                JSON.stringify(read20.cards) === JSON.stringify(["run worker"]),
+            JSON.stringify({ orphans: list20.orphans.map((q) => q.oref), questions: list20.questions.length, orphanCard, sections: read20.sections })
+        );
+
+        // 21. the reader's place: scrolled part way down, the page's own poll redraws the list and the offset stays
+        const SCROLL_TO = 400;
+        await page.ev(`document.querySelector(".main")?.scrollTo(0, ${SCROLL_TO})`);
+        await polishNap(300);
+        const offset0 = await page.ev(`document.querySelector(".main")?.scrollTop ?? -1`);
+        await page.ev(`window.__mainBefore = document.querySelector(".main")`);
+        const polled = await phonePoll(page);
+        const place = await page.ev(`({
+            top: document.querySelector(".main")?.scrollTop ?? -1,
+            redrawn: document.querySelector(".main") !== window.__mainBefore && window.__mainBefore?.isConnected === false,
+        })`);
+        await shot("21-scroll-kept");
+        rec(
+            "21. Scrolled to a set offset, one poll later (the page's own, nothing asked for) the list was redrawn and the offset is where it was, within 2 px",
+            polled && offset0 >= SCROLL_TO - 2 && place.redrawn && Math.abs(place.top - offset0) <= 2,
+            JSON.stringify({ offset0, after: place.top, redrawn: place.redrawn, polled })
+        );
         return steps;
     },
     async teardown(_h, ctx) {
@@ -1379,44 +1737,48 @@ const remotePhoneNew = {
             await phoneSheetSettled(page);
         };
 
-        // 1. Main: + New at the right of the Agents heading
+        // 1. Main: New agent after the project groups and Runs, above Computer
         await phoneLoad(page, ctx.url);
         await polishWaitFor(page, MAIN_READY, PHONE_WAIT_MS);
         await polishNap(300);
-        await page.ev(`document.querySelector('section[aria-label="Agents"]')?.scrollIntoView({ block: "center" })`);
+        await page.ev(`document.querySelector("[data-new-agent]")?.scrollIntoView({ block: "center" })`);
         await polishNap(200);
         await shot("1-main");
         const plus = await page.ev(`(() => {
             const text = (el) => (el?.textContent || "").trim();
             const box = (el) => (el ? (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(el.getBoundingClientRect()) : null);
-            const head = document.querySelector('section[aria-label="Agents"] .section-head');
-            const h2 = head?.querySelector("h2");
-            const btn = head?.querySelector("[data-new-agent]");
+            const follows = (a, b) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+            const btn = document.querySelector("[data-new-agent]");
+            const runs = document.querySelector('section[aria-label="Runs"]');
+            const pc = document.querySelector('section[aria-label="Computer"]');
+            const groups = [...document.querySelectorAll("section[data-phone-project]")];
             return {
-                heading: text(h2),
-                order: head ? [...head.children].map((c) => c.tagName) : [],
-                text: text(btn),
-                label: btn?.getAttribute("aria-label") ?? "",
-                link: btn?.classList.contains("new-link") ?? false,
                 count: document.querySelectorAll("[data-new-agent]").length,
-                head: box(head),
-                h2: box(h2),
+                text: text(btn),
+                wide: btn?.classList.contains("btn-new") ?? false,
+                link: document.querySelector(".new-link") != null,
+                heading: document.querySelector(".section-head") != null,
+                afterGroups: groups.length > 0 && groups.every((g) => follows(g, btn)),
+                afterRuns: follows(runs, btn),
+                beforeComputer: follows(btn, pc),
+                runs: box(runs),
                 btn: box(btn),
+                pc: box(pc),
             };
         })()`);
         rec(
-            "1. Main: + New sits at the right of the Agents heading, on its line, and is the only New agent button on the page",
-            plus.heading === "Agents" &&
-                same(plus.order, ["H2", "BUTTON"]) &&
-                plus.text === "New" &&
-                plus.label === "New agent" &&
-                plus.link &&
-                plus.count === 1 &&
+            "1. Main: New agent sits under the project groups and Runs and above Computer, draws as the wide New agent button (no + New link, no Agents heading to hold one), and is the only New agent button on the page",
+            plus.count === 1 &&
+                plus.text === "New agent" &&
+                plus.wide &&
+                !plus.link &&
+                !plus.heading &&
+                plus.afterGroups &&
+                plus.afterRuns &&
+                plus.beforeComputer &&
                 plus.btn != null &&
-                plus.btn.left >= plus.h2.right - 1 &&
-                Math.abs(plus.head.right - plus.btn.right) <= 2 &&
-                plus.btn.top < plus.h2.bottom &&
-                plus.btn.bottom > plus.h2.top,
+                plus.runs?.bottom <= plus.btn.top + 1 &&
+                plus.btn.bottom <= plus.pc?.top + 1,
             JSON.stringify(plus)
         );
 

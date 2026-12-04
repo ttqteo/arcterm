@@ -582,15 +582,12 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   in a markdown file open in the Agent's doc view: the Comment button sits just above the first selected line, its left
   edge at the selection's start, covering no selected text; select the doc's very first line and it drops under the
   selection instead. `md-comments` scenario (`mddoc.tsx`).
-- [ ] (arcterm) **Take an agent from the phone's Agents list, on a real iPhone.** Only `cmd/remotepreview`'s fixture in
-  headless Chrome has drawn it (`remote-phone` steps 1a, 1c, 1d, 13, 14): no real roster, transcript or lock has run.
-  Run `task verify:ui -- remote-phone` first. With remote on and the page installed, **Agents** lists live agents only
-  (one that exited to its shell is gone), each with a dot coloured by state, and an idle one shows the first sentence
-  of its last reply. Tap an idle claude: its chat opens and the desk's header reads **On phone · Take back**; Back
-  without sending returns it to the list and clears the desk's pill within a poll. Take another, send a prompt, then
-  Back: it stays handed over. In a long session scroll to the top of the chat: older messages load above and the one
-  you were reading stays put; switch the phone to airplane mode and back and the chat carries on with no gap or
-  repeat. A run with workers is one row under **Runs** that opens to its worker lines. **Computer**: Lock locks the PC
+- [ ] (arcterm) **The phone's chat, Runs and Computer, on a real iPhone.** Only `cmd/remotepreview`'s fixture in
+  headless Chrome has drawn them (`remote-phone` steps 1d, 13, 14): no real transcript or lock has run. Run
+  `task verify:ui -- remote-phone` first. Take a live claude agent from its row, send a prompt, then Back: it stays
+  handed over. In a long session scroll to the top of the chat: older messages load above and the one you were
+  reading stays put; switch the phone to airplane mode and back and the chat carries on with no gap or repeat. A run
+  with workers is one row under **Runs** that opens to its worker lines. **Computer**: Lock locks the PC
   (on a Mac it sleeps the display, which locks it only when the account asks for its password at once), Volume down
   and up move the sound one step, Mute toggles it, and a failure shows its text under the buttons. On a Mac, also
   note whether Volume up unmutes (the script sets a level and leaves the muted flag alone).
