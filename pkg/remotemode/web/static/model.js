@@ -32,19 +32,54 @@ const COUNT_WORDS = {
     idle: () => "idle",
 };
 
-/** Which view the list draws: a failed fetch is unreachable whatever was shown before. */
+/**
+ * Which view the list draws: a failed fetch is unreachable whatever was shown before. The main view draws the
+ * lists the server joined (orphan questions, the project groups, shown items, runs); the flat questions, handed
+ * and agents stay in the answer for the header's counts and the chat, and draw nothing by themselves.
+ */
 export function viewState(list, error) {
     if (error) {
         return "unreachable";
     }
     const empty =
         !list ||
-        ((list.questions ?? []).length === 0 &&
-            (list.handed ?? []).length === 0 &&
+        ((list.orphans ?? []).length === 0 &&
+            (list.projects ?? []).length === 0 &&
             (list.shown ?? []).length === 0 &&
-            (list.runs ?? []).length === 0 &&
-            listedAgents(list).length === 0);
+            (list.runs ?? []).length === 0);
     return empty ? "empty" : "main";
+}
+
+/** The agent behind a list row: the handed agent of a handed row, the listed agent of the others. Null for neither. */
+export function rowAgent(row) {
+    return row?.handed ?? row?.agent ?? null;
+}
+
+/** The tab of every row of every project group: a notice stays on its row only while the row is in this set. */
+export function rowTabs(list) {
+    const tabs = new Set();
+    for (const group of list?.projects ?? []) {
+        for (const row of group.rows ?? []) {
+            const tab = rowAgent(row)?.tab;
+            if (tab) {
+                tabs.add(tab);
+            }
+        }
+    }
+    return tabs;
+}
+
+/**
+ * Whether a row draws Approve and Deny: a handed agent in the permission state. A takeable or listed agent waiting
+ * on a permission only shows the prompt's line; the owner takes it first and answers in its chat.
+ */
+export function needsApproval(row) {
+    return row?.kind === "handed" && row.handed?.state === "permission";
+}
+
+/** A project group's heading: its name, or a word for the agents that have none. */
+export function projectTitle(project) {
+    return (project ?? "").trim() || "No project";
 }
 
 /**
@@ -132,10 +167,48 @@ export function takeNotice(status, reason) {
     return `Not taken: ${failReason(status, status === 409 ? reason : "")}`;
 }
 
-/** The Agents section's rows: every agent the server lists but the ones already under Handed over. */
-export function listedAgents(list) {
-    const handed = new Set((list?.handed ?? []).map((a) => a.tab));
-    return (list?.agents ?? []).filter((a) => !handed.has(a.tab));
+/** The line under a row whose Approve or Deny failed: the server's reason, else its wrong-state error's detail. */
+export function permissionNotice(status, body) {
+    if (status === 409 || status === 410) {
+        const reason = (body?.reason ?? "").trim() || errorDetail(body?.error);
+        if (reason) {
+            return `Not sent: ${reason}`;
+        }
+        return status === 409
+            ? "Not sent: that request already changed"
+            : "Not sent: the agent is no longer handed to the phone";
+    }
+    return `Not sent: ${failReason(status, "")}`;
+}
+
+// "the agent is not in a state that takes this: it is idle" -> "it is idle"; "" when the text has no detail
+function errorDetail(error) {
+    const text = String(error ?? "");
+    const at = text.indexOf(": ");
+    return at < 0 ? "" : text.slice(at + 2).trim();
+}
+
+/** The line under an answer that was refused or did not arrive (a 409 has its own words, the gone notice). */
+export function answerFailNotice(status) {
+    return status == null
+        ? "Not sent: arcterm is not reachable. Try again."
+        : `Not sent: arcterm refused the answer (${status || "login expired"}). Try again.`;
+}
+
+/**
+ * Where the scroll offset goes when a view is drawn. A redraw of the same view (the poll, a row's press) keeps
+ * the offset it has; the list drawn after an answer page or its sent page returns to where it was left; any other
+ * view starts at the top. current is the offset of the view being replaced, left the list's offset when it was
+ * last drawn.
+ */
+export function keptScroll(drawn, kind, current, left) {
+    if (drawn === kind) {
+        return current;
+    }
+    if (kind === "main" && (drawn === "answer" || drawn === "sent")) {
+        return left;
+    }
+    return 0;
 }
 
 /**

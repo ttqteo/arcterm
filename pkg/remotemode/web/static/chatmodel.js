@@ -248,10 +248,19 @@ export function drawPlan(oldKeys, newKeys) {
 }
 
 /**
+ * Whether a waiting question is answered with one tap on an option: it asks one question, single-select, with
+ * options (a Token burn card among them). The chat's ask card and a row of the phone's list share this rule; any
+ * other ask (several questions, multi-select, a typed answer) is answered on the full answer page.
+ */
+export function askInline(question) {
+    const asked = question?.questions ?? [];
+    return asked.length === 1 && !asked[0].multiselect && (asked[0].options ?? []).length > 0;
+}
+
+/**
  * The pending question a handed agent is asking, from the /api/waiting answer: the entry whose oref is the
- * agent's block, and whether the chat answers it with a tap (one single-select question with options, a Token
- * burn card among them). Any other ask is answered under Questions. Null when the agent has no oref or no
- * question waits on it.
+ * agent's block, and whether the chat answers it with a tap (askInline). Any other ask is answered from the
+ * list. Null when the agent has no oref or no question waits on it.
  */
 export function chatAskCard(waiting, agent) {
     if (!agent?.oref) {
@@ -261,9 +270,7 @@ export function chatAskCard(waiting, agent) {
     if (!question) {
         return null;
     }
-    const asked = question.questions ?? [];
-    const inline = asked.length === 1 && !asked[0].multiselect && (asked[0].options ?? []).length > 0;
-    return { question, inline };
+    return { question, inline: askInline(question) };
 }
 
 // The same text as GONE_NOTICE in phone.js (the list's answer view shows it on a 409); the page's two scripts
@@ -294,7 +301,7 @@ export function permissionCard(entries, agent) {
  * The message box for the agent's state, with Stop and the permission card when they apply. askInline: the
  * chat draws the asking agent's question as a card (chatAskCard), so the note points up to it.
  */
-export function composerFor(agent, { askInline = false } = {}) {
+export function composerFor(agent, { askInline: inline = false } = {}) {
     const message = `Message ${agent.name}`;
     const base = { label: message, placeholder: message, disabled: false, stop: false, permission: false };
     switch (agent.state) {
@@ -313,7 +320,7 @@ export function composerFor(agent, { askInline = false } = {}) {
             return {
                 ...base,
                 disabled: true,
-                note: askInline ? "Asking you · pick an answer above" : "Asking you · answer it under Questions",
+                note: inline ? "Asking you · pick an answer above" : "Asking you · answer it under Questions",
             };
         default:
             return base;
@@ -326,7 +333,7 @@ function ageOf(agent, now) {
 
 const withAge = (word, age, sep = " ") => (age ? `${word}${sep}${age}` : word);
 
-/** An agent row's state chip (Handed over and Agents): the list holds live agents only, so there is no "exited". */
+/** An agent row's state chip in the project list: the list holds live agents only, so there is no "exited". */
 export function rowStateLabel(agent, now) {
     switch (agent.state) {
         case "permission":

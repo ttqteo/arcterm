@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
     ASK_GONE_NOTICE,
+    askInline,
     chatAskCard,
     chatItems,
     chatTab,
@@ -582,6 +583,37 @@ describe("chatAskCard", () => {
         expect(chatAskCard({ questions: [] }, asking())).toBeNull();
         expect(chatAskCard({}, asking())).toBeNull();
         expect(chatAskCard(null, asking())).toBeNull();
+    });
+});
+
+describe("askInline", () => {
+    const pending = (questions) => ask("block:b-1", questions);
+
+    it("holds for one single-select question with options", () => {
+        expect(askInline(pending([burn]))).toBe(true);
+        expect(askInline(pending([{ question: "Which one?", options: [{ label: "A" }] }]))).toBe(true);
+    });
+
+    it("fails for several questions, a multi-select question, and one with no options", () => {
+        expect(askInline(pending([burn, { question: "And?", options: [{ label: "x" }] }]))).toBe(false);
+        expect(askInline(pending([{ ...burn, multiselect: true }]))).toBe(false);
+        expect(askInline(pending([{ question: "Name it?" }]))).toBe(false);
+        expect(askInline(pending([{ question: "Name it?", options: [] }]))).toBe(false);
+    });
+
+    it("fails for a question with no questions, and for nothing", () => {
+        expect(askInline(pending([]))).toBe(false);
+        expect(askInline({})).toBe(false);
+        expect(askInline(null)).toBe(false);
+        expect(askInline(undefined)).toBe(false);
+    });
+
+    it("is the rule chatAskCard answers with, so the chat and a list row never differ", () => {
+        const cases = [[burn], [burn, burn], [{ ...burn, multiselect: true }], [{ question: "Name it?" }], []];
+        for (const questions of cases) {
+            const waiting = { questions: [pending(questions)] };
+            expect(chatAskCard(waiting, asking())?.inline).toBe(askInline(waiting.questions[0]));
+        }
     });
 });
 
