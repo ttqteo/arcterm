@@ -346,6 +346,15 @@ func TestFixtureAgents(t *testing.T) {
 			t.Fatalf("%s: the roster row must match its hand-over, got %+v want %+v", h.Tab, listed, h)
 		}
 	}
+	// every listed agent carries its terminal block's oref, as a hand-over does, so a question asked on it can be
+	// joined to its row
+	for _, fixture := range []string{fixtureMain, fixtureJoined, fixtureChat} {
+		for _, a := range fixtureAgents(fixture, now) {
+			if a.ORef != "block:"+a.Tab {
+				t.Fatalf("%s: %s has oref %q, want block:%s", fixture, a.Tab, a.ORef, a.Tab)
+			}
+		}
+	}
 	for _, fixture := range []string{fixtureEmpty, fixtureInput} {
 		if a := fixtureAgents(fixture, now); len(a) != 0 {
 			t.Fatalf("%s: want no roster, got %+v", fixture, a)
@@ -1175,7 +1184,7 @@ func TestPreviewNewAgentRefusals(t *testing.T) {
 
 func TestFixtureHandedORefs(t *testing.T) {
 	now := time.Now()
-	for _, fixture := range []string{fixtureMain, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureChat} {
+	for _, fixture := range []string{fixtureMain, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat} {
 		handed := fixtureHanded(fixture, now)
 		if len(handed) == 0 {
 			t.Fatalf("%s: want hand-overs", fixture)
@@ -1208,7 +1217,7 @@ func TestFixtureFlags(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown fixture must fail")
 	}
-	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureChat} {
+	for _, name := range []string{fixtureMain, fixtureEmpty, fixtureInput, fixtureQuota, fixtureNoProjects, fixtureProjectsDown, fixtureJoined, fixtureChat} {
 		if !strings.Contains(err.Error(), name) {
 			t.Fatalf("the error for an unknown fixture must name %s: %v", name, err)
 		}
@@ -1227,6 +1236,15 @@ func TestFixtureFlags(t *testing.T) {
 		if len(fixtureHanded(name, now)) != 3 || len(fixtureAgents(name, now)) != 7 || len(fixtureRuns(name, now)) != 1 {
 			t.Fatalf("%s: want main's 3 hand-overs, 7 agents and a run", name)
 		}
+	}
+	// joined is main underneath too: its hand-overs, runs and held runs are main's, with three agents and one
+	// question more (TestFixtureJoined reads them)
+	joinedList, err := fixtureList(fixtureJoined, now)
+	if err != nil || len(joinedList.Shown) != len(mainList.Shown) || len(joinedList.Questions) != len(mainList.Questions)+1 {
+		t.Fatalf("joined: want main's held runs and one question more, got %+v, %v", joinedList, err)
+	}
+	if len(fixtureHanded(fixtureJoined, now)) != 3 || len(fixtureAgents(fixtureJoined, now)) != 10 || len(fixtureRuns(fixtureJoined, now)) != 1 {
+		t.Fatal("joined: want main's 3 hand-overs and run, and 10 agents")
 	}
 }
 
@@ -1306,6 +1324,197 @@ func TestFixtureChat(t *testing.T) {
 	}
 	if p.held["fx-stream"] != 12 || len(mustPreview(t, fixtureMain).held) != 0 {
 		t.Fatalf("only the chat fixture holds lines back: chat %v", p.held)
+	}
+}
+
+// joinedRow is the row of tab in a served waiting list, and the name of the project group it is in.
+func joinedRow(t *testing.T, list remotemode.WaitingList, tab string) (remotemode.ListRow, string) {
+	t.Helper()
+	for _, g := range list.Projects {
+		for _, r := range g.Rows {
+			if (r.Handed != nil && r.Handed.Tab == tab) || (r.Agent != nil && r.Agent.Tab == tab) {
+				return r, g.Project
+			}
+		}
+	}
+	t.Fatalf("no row for %s in %+v", tab, list.Projects)
+	return remotemode.ListRow{}, ""
+}
+
+func TestFixtureJoined(t *testing.T) {
+	now := time.Now()
+	list, err := fixtureList(fixtureJoined, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainList, _ := fixtureList(fixtureMain, now)
+	byORef := map[string]remotemode.WaitingQuestion{}
+	for _, q := range list.Questions {
+		byORef[q.ORef] = q
+	}
+	for _, q := range mainList.Questions {
+		if got, ok := byORef[q.ORef]; !ok || got.AskId != q.AskId {
+			t.Fatalf("joined must keep main's question %s, got %+v", q.ORef, got)
+		}
+	}
+	const orphanORef = "block:fx-run-worker-ask"
+	orphan, ok := byORef[orphanORef]
+	if !ok || len(list.Questions) != 4 {
+		t.Fatalf("want main's three questions and one on %s, got %+v", orphanORef, list.Questions)
+	}
+	if orphan.Source != "run worker" || orphan.Project != "waveterm" || orphan.Key != "ask:"+orphanORef || orphan.AskId == "" ||
+		len(orphan.Questions) != 1 || orphan.Questions[0].MultiSelect || len(orphan.Questions[0].Options) < 2 {
+		t.Fatalf("the orphan: want a run worker's single-select question on waveterm, got %+v", orphan)
+	}
+	for i := 1; i < len(list.Questions); i++ {
+		if list.Questions[i-1].WaitingSince > list.Questions[i].WaitingSince {
+			t.Fatalf("the questions are ordered by their wait, the longest first: %+v", list.Questions)
+		}
+	}
+
+	// the three agents that own main's questions: asking, takeable, claude, asking for as long as the question waits
+	type owner struct {
+		tab, project string
+		questions    int
+		single       bool
+	}
+	owners := []owner{
+		{"fx-remote-port", "waveterm", 1, true},
+		{"fx-remote-checks", "waveterm", 2, false},
+		{"fx-remote-withdrawn", "arc_vault", 1, true},
+	}
+	agents := fixtureAgents(fixtureJoined, now)
+	for _, w := range owners {
+		i := slices.IndexFunc(agents, func(a remotemode.ListedAgent) bool { return a.Tab == w.tab })
+		if i < 0 {
+			t.Fatalf("no listed agent %s in %+v", w.tab, agents)
+		}
+		a := agents[i]
+		q, ok := byORef[a.ORef]
+		if !ok || a.ORef != "block:"+w.tab {
+			t.Fatalf("%s: want an oref that a question carries, got %q", w.tab, a.ORef)
+		}
+		if a.State != remotemode.PhoneAsking || a.Runtime != "claude" || !a.Takeable || a.Handed || a.Project != w.project ||
+			a.Since != q.WaitingSince || a.Line == "" {
+			t.Fatalf("%s: want an asking, takeable claude agent of %s since %d, got %+v", w.tab, w.project, q.WaitingSince, a)
+		}
+		if len(q.Questions) != w.questions || (w.single && q.Questions[0].MultiSelect) {
+			t.Fatalf("%s: want %d questions, single-select %v, got %+v", w.tab, w.questions, w.single, q.Questions)
+		}
+	}
+	for _, a := range agents {
+		if a.ORef == orphanORef {
+			t.Fatalf("%s: no agent may own the orphan's block", a.Tab)
+		}
+	}
+	// main's seven agents stay as they are
+	for _, m := range fixtureAgents(fixtureMain, now) {
+		if i := slices.IndexFunc(agents, func(a remotemode.ListedAgent) bool { return a.Tab == m.Tab }); i < 0 || agents[i] != m {
+			t.Fatalf("%s: joined must list main's agent as it is, got %+v", m.Tab, agents)
+		}
+	}
+
+	// served, the three questions are in their agents' rows with the agent's project, and the orphan is left
+	base, _, _ := servePreview(t, fixtureJoined)
+	got := previewWaiting(t, base)
+	if len(got.Questions) != 4 {
+		t.Fatalf("questions must keep all four, got %+v", got.Questions)
+	}
+	for _, w := range owners {
+		row, project := joinedRow(t, got, w.tab)
+		if row.Kind != remotemode.ListKindTakeable || row.Agent == nil || row.Question == nil || row.Question.ORef != "block:"+w.tab {
+			t.Fatalf("%s: want a takeable row holding its question, got %+v", w.tab, row)
+		}
+		if project != w.project || row.Question.Project != w.project {
+			t.Fatalf("%s: want the group and the question in %s, got %q and %q", w.tab, w.project, project, row.Question.Project)
+		}
+	}
+	if len(got.Orphans) != 1 || got.Orphans[0].ORef != orphanORef {
+		t.Fatalf("want the one orphan on %s, got %+v", orphanORef, got.Orphans)
+	}
+	siem, _ := joinedRow(t, got, tabSiem)
+	if siem.Kind != remotemode.ListKindHanded || siem.Handed == nil || siem.Handed.State != remotemode.PhonePermission || siem.Question != nil {
+		t.Fatalf("fx-siem-deploy: want a handed row in the permission state with no question, got %+v", siem)
+	}
+
+	// main keeps its three questions as orphans: no listed agent owns one
+	mainBase, _, _ := servePreview(t, fixtureMain)
+	mainGot := previewWaiting(t, mainBase)
+	if len(mainGot.Orphans) != 3 || len(mainGot.Questions) != 3 {
+		t.Fatalf("main: want its three questions as orphans, got %+v", mainGot.Orphans)
+	}
+	for _, g := range mainGot.Projects {
+		for _, r := range g.Rows {
+			if r.Question != nil {
+				t.Fatalf("main: no row may hold a question, got %+v", r)
+			}
+		}
+	}
+}
+
+func TestPreviewJoinedAnswer(t *testing.T) {
+	base, p, out := servePreview(t, fixtureJoined)
+	answer := func(oref, askID string) (int, string) {
+		return previewPost(t, base, "/api/answer", `{"oref":"`+oref+`","askid":"`+askID+`","answers":[{"selectedindexes":[0]}]}`)
+	}
+	list, _ := p.waiting(context.Background())
+	ask := map[string]remotemode.WaitingQuestion{}
+	for _, q := range list.Questions {
+		ask[q.ORef] = q
+	}
+	port, checks, withdrawn, orphan := ask["block:fx-remote-port"], ask["block:fx-remote-checks"], ask[withdrawnORef], ask["block:fx-run-worker-ask"]
+
+	// a refused answer leaves its agent asking, with its question in its row
+	if code, body := answer(withdrawn.ORef, withdrawn.AskId); code != http.StatusConflict {
+		t.Fatalf("withdrawn: want 409, got %d %s", code, body)
+	}
+	row, _ := joinedRow(t, previewWaiting(t, base), "fx-remote-withdrawn")
+	if row.Agent.State != remotemode.PhoneAsking || row.Question == nil || out.Len() != 0 {
+		t.Fatalf("a refused answer changes nothing, got %+v, recorded %q", row, out.String())
+	}
+
+	// an answered question leaves its agent's row, and the agent works on: no question, no asking chip, no wait
+	if code, body := answer(port.ORef, port.AskId); code != http.StatusOK {
+		t.Fatalf("port: want 200, got %d %s", code, body)
+	}
+	got := previewWaiting(t, base)
+	row, project := joinedRow(t, got, "fx-remote-port")
+	if row.Question != nil || row.Agent.State != remotemode.PhoneWorking || row.Agent.Since != 0 || row.Agent.Line == "" || project != "waveterm" {
+		t.Fatalf("an answered row: want a working agent with no since and no question, got %+v in %q", row, project)
+	}
+	if len(got.Questions) != 3 || len(got.Orphans) != 1 {
+		t.Fatalf("want the answered question gone and the orphan kept, got %+v", got)
+	}
+	// the other asking agents are untouched
+	for _, tab := range []string{"fx-remote-checks", "fx-remote-withdrawn"} {
+		if r, _ := joinedRow(t, got, tab); r.Question == nil || r.Agent.State != remotemode.PhoneAsking {
+			t.Fatalf("%s: want it still asking, got %+v", tab, r)
+		}
+	}
+	want := `REMOTEPREVIEW answer {"answers":[{"selectedindexes":[0]}],"askid":"fx-ask-port","oref":"block:fx-remote-port"}` + "\n"
+	if out.String() != want {
+		t.Fatalf("recorded:\n%s\nwant:\n%s", out.String(), want)
+	}
+
+	// an orphan has no agent to move; answering it only drops it
+	if code, body := answer(orphan.ORef, orphan.AskId); code != http.StatusOK {
+		t.Fatalf("orphan: want 200, got %d %s", code, body)
+	}
+	got = previewWaiting(t, base)
+	if len(got.Orphans) != 0 || len(got.Questions) != 2 {
+		t.Fatalf("want the orphan gone, got %+v", got)
+	}
+	if r, _ := joinedRow(t, got, "fx-remote-checks"); r.Question == nil || r.Agent.State != remotemode.PhoneAsking {
+		t.Fatalf("the orphan's answer must not move another agent, got %+v", r)
+	}
+
+	// the multi-select pair's agent works on once its two-part question is answered
+	if code, body := previewPost(t, base, "/api/answer", `{"oref":"`+checks.ORef+`","askid":"`+checks.AskId+
+		`","answers":[{"selectedindexes":[0]},{"selectedindexes":[0,1]}]}`); code != http.StatusOK {
+		t.Fatalf("checks: want 200, got %d %s", code, body)
+	}
+	if r, _ := joinedRow(t, previewWaiting(t, base), "fx-remote-checks"); r.Question != nil || r.Agent.State != remotemode.PhoneWorking {
+		t.Fatalf("checks: want a working agent with no question, got %+v", r)
 	}
 }
 

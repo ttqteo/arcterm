@@ -491,6 +491,29 @@ func TestBuildAgentList(t *testing.T) {
 	}
 }
 
+// a listed agent carries its terminal block as an oref, the key a waiting question is joined to it by
+func TestBuildAgentListSetsORef(t *testing.T) {
+	idle := baseds.AgentStatusData{State: baseds.AgentState_Idle, Ts: 100}
+	withBlock := listTestAgent("t-block", "with block", harnessClaude, idle, true)
+	noBlock := listTestAgent("t-none", "no block", harnessClaude, idle, true)
+	noBlock.BlockId = ""
+	got, _ := BuildAgentList([]Agent{withBlock, noBlock}, nil)
+	orefs := map[string]string{}
+	for _, a := range got {
+		orefs[a.Tab] = a.ORef
+	}
+	if len(got) != 2 || orefs["t-block"] != "block:blk-t-block" {
+		t.Errorf("orefs %v, want t-block's as block:<BlockId>", orefs)
+	}
+	if o, ok := orefs["t-none"]; !ok || o != "" {
+		t.Errorf("an agent with no block has oref %q (listed %v), want empty", o, ok)
+	}
+	// it is what handedAgent sets for the same agent, so a question joins either row kind by one key
+	if h := handedAgent(withBlock, 1); h.ORef != orefs["t-block"] {
+		t.Errorf("handed oref %q differs from the listed one %q", h.ORef, orefs["t-block"])
+	}
+}
+
 func TestBuildAgentListLines(t *testing.T) {
 	answer := agentsTestTranscript(t, `"\n\nDeployed to staging. The smoke tests pass.\nMore after."`)
 	withAnswer := func(a Agent) Agent { a.TranscriptPath = answer; return a }

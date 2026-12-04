@@ -197,6 +197,8 @@ func (d Deps) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	if list.Runs == nil {
 		list.Runs = []ListedRun{}
 	}
+	// a roster that could not be read leaves no agent to own a question, so every question is an orphan and none is lost
+	list.Projects, list.Orphans = BuildList(list.Questions, list.Handed, list.Agents)
 	list.Build = d.Build
 	list.PC = d.PCLock != nil && d.PCVolume != nil
 	if d.PCLocked != nil {

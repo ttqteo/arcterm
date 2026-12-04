@@ -263,6 +263,7 @@ declare global {
         taskid?: string;
         retry?: boolean;
         oref?: string;
+        askoref?: string;
         learnid?: string;
         projectpath?: string;
         effortoid?: string;

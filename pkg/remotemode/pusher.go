@@ -47,7 +47,8 @@ type PushNote struct {
 
 // pushNotes returns a note for each item in list that is not in seen, and leaves seen holding exactly
 // list's items. A question is identified by its key and ask id, since an agent's next ask takes the same
-// key; an item that leaves the list and comes back, a run held again, is new.
+// key; an ask that Jarvis escalates keeps both (BuildWaiting keys it "ask:"+oref either way), so it is not pushed
+// again. An item that leaves the list and comes back, a run held again, is new.
 func pushNotes(seen map[string]bool, list WaitingList) []PushNote {
 	var notes []PushNote
 	current := make(map[string]bool, len(list.Questions)+len(list.Shown))
