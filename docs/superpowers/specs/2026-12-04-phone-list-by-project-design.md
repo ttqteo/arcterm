@@ -36,7 +36,7 @@ clear) and Computer stay as they are, after the projects.
   **Computer**, then the off footer.
 - **+ New** loses its place at the right of the Agents heading (that section goes) and always sits above Computer, as
   `newAgentButton` (`phone.js:1022`) already does when there are no agents; it stays the page's only New agent button.
-- Rows in a group: by state as today (`listedStateOrder`, `pkg/remotemode/agents.go:160`: asking, permission, input,
+- Rows in a group: by state as today (`listedStateOrder`, `pkg/remotemode/agents.go:171`: asking, permission, input,
   working, idle), then longest wait first, then name.
 - Groups: the group whose first row comes first in that order leads (a project with an asking agent before one whose
   agents only work), ties by project name. So the top of the list is always what waits longest on you.
