@@ -47,7 +47,7 @@ thái, nên người dùng click nhầm agent. Trạng thái đã đọc đượ
 
 Settings → Appearance → Agent sidebar có thêm row **Agent list**, với hai lựa chọn **Flat** (mặc định) và **By project**.
 Giá trị lưu ở `agent.tree.mode` (`"flat" | "project"`) bằng `atomWithStorage`. Đổi chế độ thì cây vẽ lại ngay, không có
-hiệu ứng.
+hiệu ứng: danh sách dựng lại từ đầu, không row nào trượt từ chỗ cũ sang chỗ mới.
 
 ### Row (cả hai chế độ)
 
@@ -68,10 +68,11 @@ Danh sách là một chuỗi các mục. Mỗi mục là một agent đứng ri�
 - run (lead, worker, stage, done, queued như cây hiện tại);
 - split.
 
-Row của cụm ghi project, mờ, ở bên phải. Council, plan đang chờ, run đang khởi động và agent bị giữ là các mục riêng.
+Row đầu cụm không phải agent (row board, row run không có lead, row split) ghi project, mờ, ở bên phải. Row lead là
+một row agent nên ghi chỗ nằm ở dòng 2 bên trái như mọi agent. Council, plan đang chờ, run đang khởi động và agent bị giữ là các mục riêng.
 
 Thứ tự:
-- Agent đã pin luôn ở đầu, theo thứ tự pin.
+- Agent đã pin luôn ở đầu. Giữa các agent đã pin, thứ tự cũng là thứ tự thủ công: kéo thả đổi chỗ được giữa chúng.
 - Các mục còn lại theo **thứ tự thủ công**. Thứ tự lưu theo id của mục (`agent.tree.order`, `atomWithStorage`, trên
   từng máy).
 - Mục mới vào đầu, ngay dưới các mục đã pin.
@@ -83,7 +84,10 @@ Cuối danh sách:
    agent đang hỏi, đánh thức lỗi, bị crash, đã pin, hoặc run vừa xong. Row gom ribbon "later" và số chưa đọc của các
    agent bên trong. Mở ra thì có một dòng cho mỗi project kèm số agent, ribbon và badge của project đó. Mỗi dòng tự đóng
    mở. Agent ngủ đang mở trên surface đứng ngay trên row "N asleep", như `gatherSleepers` làm hiện nay.
-2. Một `divider`, rồi service và terminal. Dòng 2 của mỗi row ghi project.
+2. Một `divider`, rồi service và terminal. Dòng 2 của mỗi row service và terminal ghi project.
+
+Thẻ peek của cây thu gọn (`treepeekmodel.ts`) liệt kê các agent theo đúng thứ tự danh sách, trong một nhóm không có
+tiêu đề project.
 
 Bộ lọc project vẫn hoạt động: danh sách chỉ còn mục của project đó, giữ nguyên thứ tự, và chỗ nằm bỏ phần
 `<project> ›`.
@@ -95,7 +99,8 @@ By project hoặc dùng bộ lọc project.
 
 Cây như hiện tại, với các thay đổi:
 - Row mới (ở trên): dòng 2 không còn phần chỗ nằm.
-- Folder nào cũng gom agent ngủ thành "N asleep", kể cả No folder.
+- Agent ngủ gom như hiện nay: folder nào cũng gom, kể cả No folder; folder chỉ có agent ngủ thì row folder chính là
+  nhóm đó (`allAsleep`), như bây giờ.
 - Row board có mũi tên đóng mở.
 - Kéo thả để đổi thứ tự **trong một folder**. Thứ tự dùng chung `agent.tree.order`, nên hai chế độ giữ cùng thứ tự
   tương đối.
