@@ -43,6 +43,7 @@ const VERB_BY_TOOL: Record<string, string> = {
     Grep: "grep",
     Glob: "glob",
     Task: "spawned",
+    Agent: "spawned", // Claude Code's name for Task since it renamed the tool
     Skill: "skill",
     AskUserQuestion: "asked",
 };
