@@ -480,8 +480,13 @@ func grabAndRemoveEnvVars() error {
 	return nil
 }
 
+// clearTempFiles' failure ends startup, like EnsureInitialData's: at 2 s a loaded machine could outlast it (the
+// rolled-back transaction fails its commit) and wavesrv did not start. 10 s outlasts sqlite's 5 s busy timeout and
+// stays under the shell's 15 s wait for wavesrv's endpoints.
+const clearTempFilesTimeout = 10 * time.Second
+
 func clearTempFiles() error {
-	ctx, cancelFn := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancelFn := context.WithTimeout(context.Background(), clearTempFilesTimeout)
 	defer cancelFn()
 	client, err := wstore.DBGetSingleton[*waveobj.Client](ctx)
 	if err != nil {

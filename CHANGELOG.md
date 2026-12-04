@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm no longer fails to start on a busy machine because clearing its temporary files at startup took more
+  than 2 seconds.
 - In a project that is a subfolder of its repo, Diff history now lists the files a commit changed elsewhere in the
   repo, instead of showing 0 files for it.
 - The ⚖ Judge this reply menu no longer runs off the top of the window when the project has many agents: it fits the
