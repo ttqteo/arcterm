@@ -68,10 +68,23 @@ func BuildList(questions []WaitingQuestion, handed []HandedAgent, agents []Liste
 	}
 
 	entries := make([]listEntry, 0, len(handed)+len(agents))
+	listedSince := make(map[string]int64, len(agents))
+	for _, a := range agents {
+		listedSince[a.Tab] = a.Since
+	}
 	handedTabs := make(map[string]bool, len(handed))
 	for _, h := range handed {
 		handedTabs[h.Tab] = true
-		e := listEntry{row: ListRow{Kind: ListKindHanded, Handed: &h}, project: h.Project, tab: h.Tab, name: h.Name, state: h.State, since: h.Since}
+		// a handed agent's Since is when it was handed over; its row waits as its listed entry does (0 while it works),
+		// so a handed working agent does not sort above its group's working agents
+		since, listed := listedSince[h.Tab]
+		if !listed {
+			since = h.Since
+			if h.State == PhoneWorking {
+				since = 0
+			}
+		}
+		e := listEntry{row: ListRow{Kind: ListKindHanded, Handed: &h}, project: h.Project, tab: h.Tab, name: h.Name, state: h.State, since: since}
 		join(&e, h.ORef)
 		entries = append(entries, e)
 	}
