@@ -20,7 +20,9 @@ import { showsChat } from "./chatmode";
 import { chatModesAtom } from "./chatmodestore";
 import { agentGridAtom } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
-import { nestedIds, nextUnread, parseUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
+import { sleepingRestingJudges } from "./pairmodel";
+import { usePairs, useRestingJudges } from "./pairstore";
+import { nestedIds, nextUnread, pairJudgeIds, parseUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
 
 const UNREAD_KEY = "agent.unread";
 
@@ -73,6 +75,9 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     const focused = useAtomValue(atoms.documentHasFocus);
     const modes = useAtomValue(chatModesAtom);
     const seeded = useAtomValue(rosterSeededAtom);
+    // a pair's judges have no count: their answers go to the working agent, and the tree draws no row of their own
+    const pairs = usePairs();
+    const resting = useRestingJudges();
     const prevStates = useRef<ReadonlyMap<string, AgentState>>(new Map());
     useEffect(() => {
         // before the roster's first read every agent looks gone, and dropping them would lose the stored counts
@@ -86,7 +91,7 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             prevStates.current,
             agents,
             seenAtSight(viewingIds(focused, surface === "agent", center, focusId, grid), chatShown),
-            nestedIds(lineage, agents)
+            new Set([...nestedIds(lineage, agents), ...pairJudgeIds(pairs, sleepingRestingJudges(resting, agents))])
         );
         prevStates.current = new Map(agents.map((a) => [a.id, a.state]));
         // a hold ends once its agent is off screen: coming back, Chat reads its marked turns as any unread ones
@@ -102,7 +107,7 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             globalStore.set(unreadAgentsAtom, next);
         }
         dropMarked((id) => next.has(id));
-    }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded]);
+    }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded, pairs, resting]);
 }
 
 /** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the
