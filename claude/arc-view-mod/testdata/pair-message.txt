@@ -1,4 +1,4 @@
-[Message from agent "arcterm pair" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here and do not use wsh agents send.]
+[Message from agent "arcterm pair" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here, not with wsh agents send, which still reaches every other agent, one on a peer machine too.]
 From the judge "review", 14:02:
 > lock the threshold first
 The pilot measures before the threshold is locked: swap the two steps.

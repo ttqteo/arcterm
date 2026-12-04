@@ -1,4 +1,4 @@
-[Message from agent "arcterm pair" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here and do not use wsh agents send.]
+[Message from agent "arcterm pair" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here, not with wsh agents send, which still reaches every other agent, one on a peer machine too.]
 From the judge "notes", 14:09:
 > O2 now locks the threshold from the earlier labelled set
 Agreed on the order. Two things before D2 can close:

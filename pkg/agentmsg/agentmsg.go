@@ -25,9 +25,11 @@ func Envelope(senderName, senderTabId, text string) string {
 
 // PairEnvelope wraps text that arcterm's pair relays between a working agent and its judge. It opens with the same
 // prefix as Envelope, so IsAgentMessage holds, but its sender is the pair and not an agent: nothing was sent with
-// wsh agents send, and the receiver's reply passes back on its own, so it must answer here and send nothing.
+// wsh agents send, and the receiver's reply passes back on its own, so it must answer here and send nothing back.
+// The header says wsh agents send still reaches every other agent: read bare, "do not use it" kept an agent off its
+// Windows peer.
 func PairEnvelope(text string) string {
-	return fmt.Sprintf("%sarcterm pair\" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here and do not use wsh agents send.]\n%s",
+	return fmt.Sprintf("%sarcterm pair\" (relayed by arcterm's pair of a working agent and its judge). Not typed by the user. Your reply passes back on its own, so answer here, not with wsh agents send, which still reaches every other agent, one on a peer machine too.]\n%s",
 		envelopePrefix, text)
 }
 

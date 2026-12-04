@@ -73,10 +73,10 @@ func CompactContext(p *Pair, worker bool) string {
 	if worker {
 		b.WriteString("Keep these numbers and never reuse one. End a reply that changes the list with an `arc-pair` block of only what changed: " +
 			"an item that is new or changed (another kind, other words), `drop <n>: why` to take one off. An item you leave out stays as it is here. " +
-			"Answer a judge's marks by number, in your reply: it is relayed to them, so never use wsh agents send.")
+			"Answer a judge's marks by number, in your reply: it is relayed to them, so never answer them with wsh agents send (it still reaches any other agent).")
 	} else {
 		b.WriteString("Mark items by their number in an `arc-judge` block at the end of your reply: `reopen D2: why`, `new: point`, " +
-			"or `no new points` with a `summary:` line above it. Answer in your reply: it is relayed to the agent, so never use wsh agents send.")
+			"or `no new points` with a `summary:` line above it. Answer in your reply: it is relayed to the agent, so never answer it with wsh agents send (it still reaches any other agent).")
 	}
 	return b.String()
 }

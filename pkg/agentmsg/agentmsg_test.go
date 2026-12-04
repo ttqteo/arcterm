@@ -49,7 +49,7 @@ func TestPairEnvelopeIsAnAgentMessageFromThePair(t *testing.T) {
 	if !found || body != text {
 		t.Fatalf("body = %q, want the text unchanged after one header line", body)
 	}
-	for _, want := range []string{"arcterm pair", "Not typed by the user", "passes back on its own", "answer here", "do not use wsh agents send"} {
+	for _, want := range []string{"arcterm pair", "Not typed by the user", "passes back on its own", "answer here", "not with wsh agents send", "peer machine"} {
 		if !strings.Contains(header, want) {
 			t.Errorf("header %q does not hold %q", header, want)
 		}
