@@ -54925,7 +54925,6 @@ async function alfSeed(h, now) {
 // page-side helpers for a synthetic drag: one DataTransfer for the whole drag, the gaps in document order, a dragstart on an
 // agent's row (the row's wrapper starts the tree drag; the gaps exist a tick later) and a dragend that ends it
 const ALF_DND = `
-    const nap = (ms) => new Promise((r) => setTimeout(r, ms));
     const dt = new DataTransfer();
     const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
     const gaps = () => [...document.querySelectorAll("[data-tree-gap]")];
