@@ -191,7 +191,7 @@ import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuest
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { compactionsByIdAtom } from "./subagentsstore";
 import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
-import { markTurnsUnread } from "./unreadagentsstore";
+import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
 /** A sent card shows this many of its lines until it is opened. */
@@ -1715,8 +1715,14 @@ export function ChatConversation({
 
     // opened again under a kept place: draw back to the item holding it and scroll it to the top, at the same depth
     useLayoutEffect(() => {
-        // unread turns on open: the jump to the first of them wins over the kept place
-        if (placeId == null || placedFor.current === placeId || items.length === 0 || unreadOpen != null) {
+        // unread turns on open: the jump to the first of them wins over the kept place, unless a Chat of the agent
+        // already made it since the agent came on screen (this one mounted again: back where the reader was)
+        if (
+            placeId == null ||
+            placedFor.current === placeId ||
+            items.length === 0 ||
+            (unreadOpen != null && !unreadOpen.taken)
+        ) {
             return;
         }
         const kept = transcriptPlace(placeId);
@@ -1762,6 +1768,15 @@ export function ChatConversation({
         if (rule == null || jumpedSeq === rule.seq || root == null || scroller == null) {
             return;
         }
+        // mounted again while the agent stays on screen, after a Chat of it already went to these turns: no second jump
+        // (the kept place puts the reader back); the turns are read from here as the reader scrolls
+        if (unreadOpen?.taken === true) {
+            setJumpedSeq(rule.seq);
+            getApi().sendLog(
+                `[chat-unread] mounted again, no jump: already opened at the unread turns (${placeId ?? "no place"})`
+            );
+            return;
+        }
         const at = rule.key === "" ? -1 : items.findIndex((it) => it.key === rule.key);
         const need = items.length - at;
         if (at >= 0 && need > visible.length) {
@@ -1770,6 +1785,9 @@ export function ChatConversation({
         }
         placedFor.current = placeId;
         setJumpedSeq(rule.seq);
+        if (unread != null) {
+            takeUnreadOpen(unread.agentId);
+        }
         // a diagnostic, to see what opens Chat above the end: the count it came with and the turns it found for it
         getApi().sendLog(
             `[chat-unread] opens at ${rule.n} of ${rule.of} unread turns (seq ${rule.seq}, ${placeId ?? "no place"})`
@@ -1785,7 +1803,7 @@ export function ChatConversation({
             pinnedBandReach(root, scroller) -
             UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
-    }, [rule, jumpedSeq, items, visible.length, placeId]);
+    }, [rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
     // keeps where the reader is, at most once a frame while they scroll: the item at the top of the view and how far

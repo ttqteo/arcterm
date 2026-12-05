@@ -27,8 +27,9 @@ import {
 export interface ChatUnread {
     agentId: string;
     // the count when the agent came on screen, and which time that was: the conversation opens at the first of those
-    // turns under the rule. Null when nothing was unread then
-    open: { count: number; seq: number } | null;
+    // turns under the rule. Null when nothing was unread then. `taken`: a Chat of the agent already went there since it
+    // came on screen (unreadagentsstore.ts unreadOpenTakenAtom), so this one, mounted again, opens where the reader was
+    open: { count: number; seq: number; taken: boolean } | null;
     count: number; // the count now
     canRead: boolean; // on screen with the window focused
     vi: boolean; // the conversation is in Vietnamese: the rule's label is too

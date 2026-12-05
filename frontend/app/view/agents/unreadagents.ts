@@ -142,6 +142,13 @@ export function viewingIds(
     return grid.ids.includes(focusId) ? new Set(grid.ids) : new Set([focusId]);
 }
 
+/** Pure: the agents of `ids` still on screen (`shown`, viewingIds whatever the window's focus): what is kept only while
+ *  its agent stays on screen (unreadagentsstore.ts unreadOpenTakenAtom). The same set when none left. */
+export function stillShown(ids: ReadonlySet<string>, shown: ReadonlySet<string>): ReadonlySet<string> {
+    const kept = [...ids].filter((id) => shown.has(id));
+    return kept.length === ids.size ? ids : new Set(kept);
+}
+
 /** Pure: the agents in view whose count goes to 0 at sight, those showing their terminal. One showing Chat is left out
  *  of it (`chatShown`): its Chat counts its turns down as it reads them, and a turn that ends while you read further up
  *  still adds one. */
