@@ -145,7 +145,7 @@ func init() {
 	agentsSendCmd.Flags().Duration("timeout", agentsWaitDefault, "how long --wait waits")
 	agentsReadCmd.Flags().Bool("json", false, "JSON output")
 	agentsWaitCmd.Flags().Duration("timeout", 0, "give up after this long (0 waits as long as it takes)")
-	agentsCmd.AddCommand(agentsListCmd, agentsSendCmd, agentsReadCmd, agentsWaitCmd)
+	agentsCmd.AddCommand(agentsListCmd, agentsSendCmd, agentsReadCmd, agentsWaitCmd, agentsStartCmd, agentsCloseCmd)
 	rootCmd.AddCommand(agentsCmd)
 }
 

@@ -90,10 +90,22 @@ export class RpcApiType {
         return client.wshRpcCall("agentprompt", data, opts);
     }
 
+    // command "agentsackorphan" [call]
+    AgentsAckOrphanCommand(client: WshClient, data: CommandAgentsAckOrphanData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentsackorphan", data, opts);
+        return client.wshRpcCall("agentsackorphan", data, opts);
+    }
+
     // command "agentsassign" [call]
     AgentsAssignCommand(client: WshClient, data: CommandAgentsAssignData, opts?: RpcOpts): Promise<CommandAgentsSendRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentsassign", data, opts);
         return client.wshRpcCall("agentsassign", data, opts);
+    }
+
+    // command "agentsclose" [call]
+    AgentsCloseCommand(client: WshClient, data: CommandAgentsCloseData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentsclose", data, opts);
+        return client.wshRpcCall("agentsclose", data, opts);
     }
 
     // command "agentslist" [call]
@@ -136,6 +148,12 @@ export class RpcApiType {
     AgentsSleepAfterRunCommand(client: WshClient, data: CommandAgentsSleepAfterRunData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentssleepafterrun", data, opts);
         return client.wshRpcCall("agentssleepafterrun", data, opts);
+    }
+
+    // command "agentsstart" [call]
+    AgentsStartCommand(client: WshClient, data: CommandAgentsStartData, opts?: RpcOpts): Promise<CommandAgentsStartRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentsstart", data, opts);
+        return client.wshRpcCall("agentsstart", data, opts);
     }
 
     // command "agentsunpark" [call]
