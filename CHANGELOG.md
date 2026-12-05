@@ -76,6 +76,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A triple-click on an agent's question selects just that question, without a highlight band running down past the
+  options to the answer field.
 - In Chat, a judge round's tinted band and bar end just under its last row instead of running into the
   Working line below it.
 - A board an agent draws joins the Agent list right above that agent's row instead of at the top, so opening it no
