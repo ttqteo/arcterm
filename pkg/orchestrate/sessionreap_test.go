@@ -62,14 +62,14 @@ func TestReapFinishedSessionsClosesADoneStageSessionIdlePastTheGrace(t *testing.
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	channelID, run := stageSessionFixture(t, jarvis.RunStatus_Done)
 
 	queueFinishedSession(channelID, run.ID)
 	reapFinishedSessions(context.Background(), time.Now().UnixMilli())
 
-	if len(*sent) != 1 {
-		t.Fatalf("the idle reviewer's tab must close, got %d broadcasts", len(*sent))
+	if len(*deleted) != 1 {
+		t.Fatalf("the idle reviewer's tab must close, got %d deletes", len(*deleted))
 	}
 	if queuedSession(run.ID) {
 		t.Fatal("a closed session must leave the queue")
@@ -81,14 +81,14 @@ func TestReapFinishedSessionsKeepsAStageSessionWhoseRunIsStillOpen(t *testing.T)
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	channelID, run := stageSessionFixture(t, jarvis.RunStatus_Executing)
 
 	queueFinishedSession(channelID, run.ID)
 	reapFinishedSessions(context.Background(), time.Now().UnixMilli())
 
-	if len(*sent) != 0 || !queuedSession(run.ID) {
-		t.Fatalf("an open run keeps its session queued and its tab: broadcasts=%d queued=%v", len(*sent), queuedSession(run.ID))
+	if len(*deleted) != 0 || !queuedSession(run.ID) {
+		t.Fatalf("an open run keeps its session queued and its tab: deletes=%d queued=%v", len(*deleted), queuedSession(run.ID))
 	}
 }
 
@@ -96,21 +96,21 @@ func TestReapFinishedSessionsKeepsASessionStillInItsTurn(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, 0)
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	channelID, run := stageSessionFixture(t, jarvis.RunStatus_Done)
 
 	queueFinishedSession(channelID, run.ID)
 	reapFinishedSessions(context.Background(), time.Now().UnixMilli())
 
-	if len(*sent) != 0 || !queuedSession(run.ID) {
-		t.Fatalf("a session mid-turn keeps its tab: broadcasts=%d queued=%v", len(*sent), queuedSession(run.ID))
+	if len(*deleted) != 0 || !queuedSession(run.ID) {
+		t.Fatalf("a session mid-turn keeps its tab: deletes=%d queued=%v", len(*deleted), queuedSession(run.ID))
 	}
 }
 
 // the human closed the tab already: nothing to do, and nothing to keep watching
 func TestReapFinishedSessionsDropsASessionWhoseTabIsGone(t *testing.T) {
 	resetFinishedSessions(t)
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	channelID, run := stageSessionFixture(t, jarvis.RunStatus_Done)
 	if err := wstore.DBDelete(context.Background(), waveobj.OType_Tab, runTabID(run)); err != nil {
 		t.Fatal(err)
@@ -119,8 +119,8 @@ func TestReapFinishedSessionsDropsASessionWhoseTabIsGone(t *testing.T) {
 	queueFinishedSession(channelID, run.ID)
 	reapFinishedSessions(context.Background(), time.Now().UnixMilli())
 
-	if len(*sent) != 0 || queuedSession(run.ID) {
-		t.Fatalf("a gone tab is dropped without a delete: broadcasts=%d queued=%v", len(*sent), queuedSession(run.ID))
+	if len(*deleted) != 0 || queuedSession(run.ID) {
+		t.Fatalf("a gone tab is dropped without a delete: deletes=%d queued=%v", len(*deleted), queuedSession(run.ID))
 	}
 }
 
@@ -130,7 +130,7 @@ func TestMaybeCloseOrchestratorLeadQueuesALeadStillInItsTurn(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, 0)
-	stubLeadTabDelete(t, nil)
+	stubLeadTabDelete(t)
 	owner, g := deadLeadFixture(t)
 	owner.Status = jarvis.RunStatus_Done
 	owner.ChannelOID = g.ChannelId // as a run read back from the store carries it
@@ -147,7 +147,7 @@ func TestReapFinishedSessionsClosesALandedLeadOnABlockedDag(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	ctx := context.Background()
 	owner, g := deadLeadFixture(t)
 	g.Status = DagStatus_Blocked
@@ -168,8 +168,8 @@ func TestReapFinishedSessionsClosesALandedLeadOnABlockedDag(t *testing.T) {
 	queueFinishedSession(channelID, owner.ID)
 	reapFinishedSessions(ctx, time.Now().UnixMilli())
 
-	if len(*sent) != 1 || queuedSession(owner.ID) {
-		t.Fatalf("a landed run's idle lead must close: broadcasts=%d queued=%v", len(*sent), queuedSession(owner.ID))
+	if len(*deleted) != 1 || queuedSession(owner.ID) {
+		t.Fatalf("a landed run's idle lead must close: deletes=%d queued=%v", len(*deleted), queuedSession(owner.ID))
 	}
 }
 
@@ -197,14 +197,14 @@ func TestWatchdogTickReapsAFinishedSession(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	channelID, run := stageSessionFixture(t, jarvis.RunStatus_Done)
 
 	queueFinishedSession(channelID, run.ID)
 	watchdogTick(context.Background())
 
-	if len(*sent) != 1 || queuedSession(run.ID) {
-		t.Fatalf("the watchdog must close the idle session: broadcasts=%d queued=%v", len(*sent), queuedSession(run.ID))
+	if len(*deleted) != 1 || queuedSession(run.ID) {
+		t.Fatalf("the watchdog must close the idle session: deletes=%d queued=%v", len(*deleted), queuedSession(run.ID))
 	}
 }
 
@@ -214,7 +214,7 @@ func TestLandPastAFailedFinalStageQueuesTheLead(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, 0)
-	stubLeadTabDelete(t, nil)
+	stubLeadTabDelete(t)
 	f, _ := landFixture(t)
 	f.setFinal(t, &waveobj.FinalStage{State: FinalState_Failed, Round: 1})
 	if err := wstore.UpdateDag(f.ctx, f.dagID, func(cur *waveobj.TaskGroup) error {
