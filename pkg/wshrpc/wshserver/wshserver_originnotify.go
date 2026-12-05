@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -47,10 +48,25 @@ var (
 	originStamp = stampOriginNotified
 	// originDag is the dag a run was submitted with, nil when there is none or it cannot be read.
 	originDag = loadOriginDag
-	// originWakeEnabled reads runs:wakeorigin: unset is true.
+	// originWakeEnabled reads runs:wakeorigin: unset is true. It never gates a conductor: a run's outcome and a worker's
+	// notice always reach one (originIsConductorTab).
 	originWakeEnabled = func() bool {
 		v := wconfig.GetWatcher().GetFullConfig().Settings.RunsWakeOrigin
 		return v == nil || *v
+	}
+	// originIsConductorTab says a tab is an initiative's conductor (session:conductor, conductor.IsConductorTab). A tab
+	// that cannot be read is no conductor, and the failure is logged.
+	originIsConductorTab = func(ctx context.Context, tabId string) bool {
+		tab, err := wstore.DBGet[*waveobj.Tab](ctx, tabId)
+		if err != nil {
+			log.Printf("runs: reading tab %s to see whether it is a conductor: %v", tabId, err)
+			return false
+		}
+		if tab == nil {
+			return false
+		}
+		_, ok := conductor.IsConductorTab(tab.Meta)
+		return ok
 	}
 	// originWake wakes a sleeping origin and delivers the message once it has reported in.
 	originWake = wakeAgent
@@ -117,10 +133,13 @@ func loadOriginDag(ctx context.Context, dagORef string) *waveobj.TaskGroup {
 // working or asking waits for a later pass, and so does one whose tab exists but has no agent in the roster (not
 // started yet, or relaunching); one whose tab is gone, and a cancelled run, is stamped without a message. A pass that
 // finds nothing to tell reads no roster.
+//
+// With runs:wakeorigin off only a run whose origin is an initiative's conductor is told: a conductor that never heard a
+// run end could not drive its initiative. Such a conductor is woken when it sleeps, and one at its prompt whose
+// context has passed its threshold is compacted first (compactConductorFirst, at a chunk boundary), the run's notice
+// waiting for the pass after the compaction has landed.
 func notifyOrigins(ctx context.Context) {
-	if !originWakeEnabled() {
-		return
-	}
+	wakeOn := originWakeEnabled()
 	runs, err := originNoticeRuns(ctx)
 	if err != nil {
 		log.Printf("runs: reading the runs whose origin is to hear of them: %v", err)
@@ -128,6 +147,15 @@ func notifyOrigins(ctx context.Context) {
 	}
 	var rows []agentRow
 	rosterRead := false
+	conductors := map[string]bool{} // origin tab ids read this pass
+	isConductor := func(tabId string) bool {
+		c, ok := conductors[tabId]
+		if !ok {
+			c = originIsConductorTab(ctx, tabId)
+			conductors[tabId] = c
+		}
+		return c
+	}
 	for _, run := range runs {
 		if ctx.Err() != nil {
 			return
@@ -138,6 +166,9 @@ func notifyOrigins(ctx context.Context) {
 		cancelled := run.Status == jarvis.RunStatus_Cancelled
 		if final, _, _ := runqueue.Outcome(run); !final && !cancelled {
 			continue
+		}
+		if !wakeOn && (run.OriginTabId == "" || !isConductor(run.OriginTabId)) {
+			continue // the setting is off and this run's origin is no conductor: left for a pass with it on
 		}
 		if cancelled || run.OriginTabId == "" {
 			stampOrigin(ctx, run)
@@ -174,6 +205,9 @@ func notifyOrigins(ctx context.Context) {
 				continue
 			}
 		} else {
+			if isConductor(run.OriginTabId) && compactConductorFirst(ctx, row, true) {
+				continue // its compaction is on its way: the notice goes on a pass after it has landed
+			}
 			deliverAgentMessage(row.blockId, msg)
 		}
 		stampOrigin(ctx, run)

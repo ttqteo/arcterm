@@ -14,6 +14,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/agentworker"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -94,6 +95,18 @@ func firstAnswerLine(answer string) string {
 	return ""
 }
 
+// factsTabIsConductor says a tab the roster facts hold is an initiative's conductor (conductor.IsConductorTab on its
+// meta). A tab the facts do not hold is not.
+func factsTabIsConductor(facts *agentRosterFacts, tabId string) bool {
+	for i := range facts.Tabs {
+		if tab := facts.Tabs[i].Tab; tab != nil && tab.OID == tabId {
+			_, ok := conductor.IsConductorTab(tab.Meta)
+			return ok
+		}
+	}
+	return false
+}
+
 // workerLabel is what the notice calls a worker: its title, else its name, on one line.
 func workerLabel(row *agentRow) string {
 	title := strings.TrimSpace(row.Title)
@@ -121,7 +134,8 @@ func ownWorkersWorking(rows []agentRow, tabId string) bool {
 // notifyWorkerParents tells each worker's parent, once, that the turn it gave the worker ended. A pass on a machine with
 // no worker reads nothing. Otherwise it reads the roster once, and for each worker row whose block has a notice owed
 // asks agentworker.DecideNotice: a worker still working, asking, reading a brainstorm check or running workers of its
-// own, and a parent that is working, asking or asleep with wakeorigin off, are waited on; a parent whose tab exists
+// own, and a parent that is working, asking or asleep with wakeorigin off (a conductor parent is woken whatever the
+// setting says), are waited on; a parent whose tab exists
 // but has no roster row (a shell not running yet, an agent relaunching) is held with backoff as a run's origin is, and
 // never orphans the worker; only a tab that no longer exists does. A parent told in this pass counts as working for the
 // rest of it, so a second worker's notice waits for the next one rather than landing in the turn the first opened.
@@ -170,6 +184,8 @@ func notifyWorkerParents(ctx context.Context) {
 		parent := originRow(rows, row.ParentTab)
 		if parent != nil {
 			f.ParentTabExists, f.ParentInRoster, f.ParentState = true, true, parent.State
+			// runs:wakeorigin never keeps a conductor asleep through its workers' notices
+			f.WakeOrigin = f.WakeOrigin || factsTabIsConductor(facts, parent.TabId)
 			if told[parent.TabId] {
 				f.ParentState = wshrpc.AgentsState_Working
 			}

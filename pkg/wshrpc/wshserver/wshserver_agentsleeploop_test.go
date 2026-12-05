@@ -406,7 +406,13 @@ func compactWorld(t *testing.T) (*loopWorld, *[]string) {
 	swap(t, &compacts, map[string]pendingCompact{})
 	swap(t, &compactsGaveUp, map[string]time.Time{})
 	sent := &[]string{}
-	swap(t, &sendCompact, func(blockId string) bool { *sent = append(*sent, blockId); return true })
+	swap(t, &sendCompact, func(blockId, instructions string) bool {
+		if instructions != agentsleep.CompactInstructions {
+			t.Errorf("the idle sleep's compaction kept %q, want agentsleep.CompactInstructions", instructions)
+		}
+		*sent = append(*sent, blockId)
+		return true
+	})
 	return w, sent
 }
 
@@ -539,7 +545,13 @@ func TestPersonSleepCompactsFirst(t *testing.T) {
 	now := time.Now()
 	swap(t, &compacts, map[string]pendingCompact{})
 	sent := 0
-	swap(t, &sendCompact, func(string) bool { sent++; return true })
+	swap(t, &sendCompact, func(_, instructions string) bool {
+		if instructions != agentsleep.CompactInstructions {
+			t.Errorf("the person's Sleep compaction kept %q, want agentsleep.CompactInstructions", instructions)
+		}
+		sent++
+		return true
+	})
 	swap(t, &currentSleepSettings, func() agentsleep.Settings {
 		return agentsleep.Settings{Enabled: true, After: 30 * time.Minute, Compact: true, CompactAt: 100_000}
 	})
@@ -567,7 +579,7 @@ func TestPersonSleepAsksAboutBackgroundWorkBeforeCompacting(t *testing.T) {
 	now := time.Now()
 	swap(t, &compacts, map[string]pendingCompact{})
 	sent := 0
-	swap(t, &sendCompact, func(string) bool { sent++; return true })
+	swap(t, &sendCompact, func(string, string) bool { sent++; return true })
 	swap(t, &currentSleepSettings, func() agentsleep.Settings {
 		return agentsleep.Settings{Enabled: true, After: 30 * time.Minute, Compact: true, CompactAt: 100_000}
 	})
@@ -582,7 +594,7 @@ func TestPersonSleepAsksAboutBackgroundWorkBeforeCompacting(t *testing.T) {
 func TestPersonSleepGoesStraightToSleepWithoutAPayingCompaction(t *testing.T) {
 	now := time.Now()
 	swap(t, &compacts, map[string]pendingCompact{})
-	swap(t, &sendCompact, func(string) bool { t.Error("sent a compaction"); return true })
+	swap(t, &sendCompact, func(string, string) bool { t.Error("sent a compaction"); return true })
 	swap(t, &currentSleepSettings, func() agentsleep.Settings {
 		return agentsleep.Settings{Enabled: true, After: 30 * time.Minute, Compact: true, CompactAt: 100_000}
 	})
