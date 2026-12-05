@@ -133,6 +133,9 @@ func TestTokengateCappedRefusesBeforeTheCard(t *testing.T) {
 	if _, capped := tokengateCapped(dir, transcript, "Workflow"); capped {
 		t.Fatal("the cap counts Agent calls; a workflow is not refused by it")
 	}
+	if _, capped := tokengateCapped(dir, transcript, "Worker"); capped {
+		t.Fatal("a worker is an agent tab of its own, no Agent call: the cap leaves it")
+	}
 	if _, capped := tokengateCapped(dir, "", "Agent"); capped {
 		t.Fatal("no transcript, no session to count")
 	}

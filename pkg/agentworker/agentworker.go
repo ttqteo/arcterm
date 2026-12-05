@@ -4,7 +4,8 @@
 // Package agentworker holds the pure decisions of agent workers: an agent another agent started with
 // `wsh agents start` (spec docs/superpowers/specs/2026-12-05-kael-sync-agent-workers-design.md). The side effects
 // (the roster, wake, sleep, tab create and delete) live in pkg/wshrpc/wshserver behind seams; this package imports
-// only the standard library, waveobj and wshrpc, so wshserver, jarvis and agentsleep may all import it.
+// only the standard library, waveobj, wshrpc and memgate (itself standard library only, for the one GB spelling), so
+// wshserver, jarvis and agentsleep may all import it.
 package agentworker
 
 import (
