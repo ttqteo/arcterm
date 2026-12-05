@@ -20,6 +20,7 @@
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { KeyCap } from "@/app/element/keycap";
 import { layerFade, MOTION, sentRise, springPop } from "@/app/element/motiontokens";
+import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -164,7 +165,13 @@ import { backgroundTasksByIdAtom } from "./subagentsstore";
 import { leftAtEnd } from "./transcriptplace";
 import { runningBackgroundTasks, turnStats, type TurnStats } from "./transcriptprojection";
 import { TranscriptSkeleton } from "./transcriptskeleton";
-import { readTurns, unreadAgentsAtom, unreadHoldAtom, useAgentOnScreen } from "./unreadagentsstore";
+import {
+    readTurns,
+    unreadAgentsAtom,
+    unreadHoldAtom,
+    unreadOpenTakenAtom,
+    useAgentOnScreen,
+} from "./unreadagentsstore";
 import { useWaking } from "./wakingstore";
 import { WorkingGlyph } from "./workingglyph";
 
@@ -812,6 +819,19 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     const readsFork = forkPath !== "";
     const path = readsFork ? forkPath : ownPath;
     const { view, catchingUp, error, loadEarlier } = readsFork ? fork : own;
+    // a diagnostic, to find what makes Chat jump while nobody scrolls: the conversation drawn over from a fresh read of
+    // its transcript (ChatConversation's key), which puts every row back and resets its window to the last rows
+    const lastRead = useRef<{ path: string; epoch: number } | null>(null);
+    useEffect(() => {
+        if (view == null) {
+            return;
+        }
+        const prev = lastRead.current;
+        lastRead.current = { path: view.path, epoch: view.epoch };
+        if (prev != null && prev.path === view.path && prev.epoch !== view.epoch) {
+            getApi().sendLog(`[chat-remount] ${agent.id.slice(0, 8)} drawn over: its transcript was read again`);
+        }
+    }, [view?.path, view?.epoch]);
     const requestAppend = own.requestAppend;
     // once its own holds the history the fork is an agent like any other: a later /clear starts a session of its own,
     // never the one it was forked from
@@ -867,11 +887,18 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
             }
         };
     }, [screen.shown, placeId, agent.id]);
+    const openTaken = useAtomValue(unreadOpenTakenAtom).has(agent.id);
     const unreadOpen = useMemo(
-        () => (onScreen.count > 0 ? { count: onScreen.count, seq: onScreen.seq } : null),
-        [onScreen]
+        () => (onScreen.count > 0 ? { count: onScreen.count, seq: onScreen.seq, taken: openTaken } : null),
+        [onScreen, openTaken]
     );
-    const { scrollRef, onScroll, atBottom, jumpToBottom } = useStickToBottom(entries, placeId, unreadOpen != null);
+    // a Chat mounted again while its agent stays on screen opens where the reader was (its kept place), as one with
+    // nothing unread does: only the first goes to the unread turns
+    const { scrollRef, onScroll, atBottom, jumpToBottom } = useStickToBottom(
+        entries,
+        placeId,
+        unreadOpen != null && !unreadOpen.taken
+    );
     // ⌘↓ on a Mac draws the pill's own ↓ again; Ctrl+End elsewhere says something the arrow does not
     const jumpKeyIsArrow = formatChordString(CHAT_JUMP_KEYS).includes("↓");
     // the jump-to-latest key (agent:chat-jump-latest) presses the ↓ below, and passes while the ↓ is not drawn
