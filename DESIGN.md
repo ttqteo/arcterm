@@ -459,6 +459,16 @@ Theme set, via `element/fileicon.tsx` (`<FileIcon path dir expanded />`).
   at once; a detail (a sentence, several lines) shows immediately too, with no
   delay. `data-tip-placement` overrides where it opens. Put a detail's `title` on
   the small thing it explains, never on a row as wide as the text under it.
+  A title with a blank line in it is a heading and its detail: the first
+  paragraph medium-weight, the rest quieter under a rule; a detail line with a
+  tab is a key and a one-line value in two columns (`3 servers running in the
+  background\n\n:5180\tvite …`), so a list lines up instead of wrapping a path.
+  Color only where it carries meaning: the element keeps a plain `title` and adds
+  `data-tip`, the same text with tone marks written by `tipTone` / `tipDot`
+  (`element/titletip.ts`): a port in the server green, an agent's state with its
+  dot's color, a meter's percent in its level's color. A shortcut shows as keycaps.
+  Every tip, the title tip, `<Tooltip>`, the terminal's link tip and chart tips,
+  wears the one chip `TOOLTIP_SURFACE` (`element/tooltip.tsx`).
 - **Shortcut labels** — on Windows a shortcut is spelled out in words joined by
   `+`, each key capitalized: `Ctrl+Enter`, `Ctrl+Shift+P`, `Alt+Backspace`, `Esc`.
   No key symbols there (`⏎`, `↵`, `^`, `⌫`, `⌃`, `⇧`): a Windows user does not

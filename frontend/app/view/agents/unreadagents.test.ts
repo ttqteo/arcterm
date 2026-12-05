@@ -12,6 +12,7 @@ import {
     parseUnread,
     sameCounts,
     seenAtSight,
+    stillShown,
     unreadLabel,
     unreadTotal,
     viewingIds,
@@ -261,5 +262,15 @@ describe("unreadTotal", () => {
         ]);
         expect(unreadTotal(unread, ["a", "b", "z"])).toBe(4);
         expect(unreadTotal(unread, [])).toBe(0);
+    });
+});
+
+describe("stillShown", () => {
+    it("drops the agents that left the screen", () => {
+        expect([...stillShown(new Set(["a", "b"]), new Set(["b", "c"]))]).toEqual(["b"]);
+    });
+    it("is the same set when every agent is still on screen", () => {
+        const ids = new Set(["a"]);
+        expect(stillShown(ids, new Set(["a", "b"]))).toBe(ids);
     });
 });

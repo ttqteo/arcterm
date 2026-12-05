@@ -47,8 +47,9 @@ import { runningBackgroundTasks, type BackgroundTask } from "./transcriptproject
 export const UNGROUPED_PROJECT = "ungrouped";
 
 /** Where an agent row's list item lives, for the Flat list's second line: its project, and the board when the agent is a
- *  bubble of one the list does not show as a row (flatlist.ts sets it; the tree builders never do). */
-export type RowWhere = { project: string; board?: { project: string; boardId: string; name: string } };
+ *  bubble of one the list does not show as a row (flatlist.ts sets it; the tree builders never do). `home`: the project is
+ *  No folder, which the row draws a step fainter than a project. */
+export type RowWhere = { project: string; home?: true; board?: { project: string; boardId: string; name: string } };
 
 export type AgentTreeRow =
     | { kind: "group"; project: string; count: number; attn: number; running: number }

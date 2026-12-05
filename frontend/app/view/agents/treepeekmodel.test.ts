@@ -232,6 +232,63 @@ describe("peekGroups with a split", () => {
     });
 });
 
+describe("peekGroups with a board", () => {
+    function boardRow(project: string, name: string): ProjectTreeRow {
+        return {
+            kind: "board",
+            project,
+            boardProject: project,
+            boardId: "b1",
+            name,
+            chatId: "chat",
+            chat: "",
+            activets: 1,
+            bubbles: 2,
+        } as ProjectTreeRow;
+    }
+    const nestedRow = (agent: AgentVM, depth: number) =>
+        ({ kind: "parent", agent, project: "p", depth }) as ProjectTreeRow;
+    const board = { key: "p/b1", name: "Arch", boardProject: "p", boardId: "b1", chatId: "chat" };
+
+    it("lists a board's bubbles under it, leaving out a run nested under one, until a top-level row", () => {
+        const a = vm("a");
+        const b = vm("b", { state: "working" });
+        const c = vm("c");
+        const run = vm("run");
+        const after = vm("after");
+        const rows = [
+            group("p"),
+            parent(a, "p"),
+            boardRow("p", "Arch"),
+            nestedRow(b, 1),
+            nestedRow(run, 2),
+            nestedRow(c, 1),
+            parent(after, "p"),
+        ];
+        expect(peekGroups(rows, byIdOf([a, b, c, run, after]), nameOf)[0].rows).toEqual([
+            { id: "a", name: "name a", dot: "idle", terminal: false, digit: 1 },
+            { id: "b", name: "name b", dot: "working", terminal: false, digit: 2, board },
+            { id: "c", name: "name c", dot: "idle", terminal: false, digit: 4, board },
+            { id: "after", name: "name after", dot: "idle", terminal: false, digit: 5 },
+        ]);
+    });
+
+    it("still leaves out a run nested under an agent outside any board", () => {
+        const a = vm("a");
+        const run = vm("run");
+        const rows = [group("p"), parent(a, "p"), nestedRow(run, 1)];
+        expect(peekGroups(rows, byIdOf([a, run]), nameOf)[0].rows.map((r) => r.id)).toEqual(["a"]);
+    });
+
+    it("runs a board's bubbles' dots together on the strip", () => {
+        const rows = [group("p"), boardRow("p", "Arch"), nestedRow(vm("b"), 1), nestedRow(vm("c"), 1)];
+        const items = peekStripItems(peekGroups(rows, byIdOf([vm("b"), vm("c")]), nameOf));
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({ key: "board:p:p/b1", board: "p/b1" });
+        expect(items[0].dots.map((d) => d.id)).toEqual(["b", "c"]);
+    });
+});
+
 describe("peekStripItems", () => {
     it("marks where a new project starts", () => {
         const groups = [

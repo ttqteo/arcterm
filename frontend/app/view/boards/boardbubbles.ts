@@ -103,6 +103,30 @@ export function aloneUnlessInFront(b: Bubbles, id: string, front: string | null)
     return board != null && board !== front ? id : null;
 }
 
+// A double-click on a bubble's tree row (bubbleAloneAtom after it): a bubble of the board in front shows alone, its chat
+// the whole stage while the board stays open behind it; one shown alone while its board is open goes back over the board.
+// `front` and `alone` are read before the click's pick moves the focus. undefined: nothing changes (no bubble, or a bubble
+// whose board is closed, which its pick already shows alone).
+export function toggledAlone(
+    b: Bubbles,
+    id: string,
+    front: string | null,
+    alone: string | null,
+    openBoards: ReadonlySet<string>
+): string | null | undefined {
+    const board = boardOfBubble(b, id);
+    if (board == null) {
+        return undefined;
+    }
+    if (front === board) {
+        return id;
+    }
+    if (alone === id && openBoards.has(board)) {
+        return null;
+    }
+    return undefined;
+}
+
 // A board's bubbles that can show: attached, in the roster, an agent (no terminal or background agent) with a terminal.
 // In attach order.
 export function liveBubbles(b: Bubbles, board: string, roster: readonly BubbleTab[]): string[] {

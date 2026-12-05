@@ -17,6 +17,7 @@
 // puts the rest under "+N" instead of painting them over their neighbours. A press on the strip, away from a tab, drags
 // the window like the float bar.
 
+import { tipDot, tipPlain, tipTone, type TipTone } from "@/app/element/titletip";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -24,6 +25,7 @@ import { useBindingKeys } from "@/app/store/keybindings/store";
 import { STATE_LABEL } from "@/app/view/agents/agentheader";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { askingLabel } from "@/app/view/agents/agentsviewmodel";
+import type { ShownState } from "@/app/view/agents/bgactivity";
 import { floatTabPinsAtom, setTabPinned } from "@/app/view/agents/floattabsstore";
 import { floatTabs, floatTabUnits, restState, tabUnread, type FloatTab } from "@/app/view/agents/sproutroster";
 import { StatusDot } from "@/app/view/agents/statusdot";
@@ -45,6 +47,25 @@ function tabTitle(t: FloatTab): string {
         return name;
     }
     return `${name} · ${a.state === "asking" ? askingLabel(a) : STATE_LABEL[a.state]}`;
+}
+
+// a hidden tab as a line of the "+N" tip: the agent's state as its dot shows it (statusdot.tsx), its word in the same
+// color (titletip.ts tipTone)
+const STATE_TONE: Record<ShownState, TipTone> = {
+    asking: "warn",
+    working: "working",
+    waiting: "working",
+    idle: "muted",
+};
+
+function tabTip(t: FloatTab): string {
+    const a = t.agent;
+    const name = t.pinned ? `${t.label} (pinned)` : t.label;
+    if (a.kind === "terminal") {
+        return name;
+    }
+    const tone = STATE_TONE[a.state];
+    return `${tipDot(tone)} ${name} ${tipTone(tone, a.state === "asking" ? askingLabel(a) : STATE_LABEL[a.state])}`;
 }
 
 // the floor's least width: the sprite and a step (its min-w-[64px])
@@ -109,6 +130,7 @@ export function FloatLedge({ model }: { model: AgentsViewModel }) {
             e
         );
     const hidden = restState(tabs.rest);
+    const restTip = [`${tabs.rest.length} more`, "", ...tabs.rest.map(tabTip)].join("\n");
     // the hologram's fixed box (petview.tsx draws it in): empty, and so hidden, while Jarvis is Sprout or hidden
     const setJarvisSlot = useCallback((el: HTMLDivElement | null) => globalStore.set(floatJarvisSlotAtom, el), []);
     return (
@@ -188,7 +210,8 @@ export function FloatLedge({ model }: { model: AgentsViewModel }) {
                                 data-float-tabs-more
                                 data-float-tabs-more-state={hidden ?? undefined}
                                 aria-label={`${tabs.rest.length} more${hidden === "asking" ? ", one asks you" : hidden === "working" ? ", one of them working" : ""}`}
-                                title={tabs.rest.map(tabTitle).join("\n")}
+                                title={tipPlain(restTip)}
+                                data-tip={restTip}
                                 onClick={showRest}
                                 className="relative flex h-[26px] flex-none cursor-pointer items-center rounded-[7px] px-1.5 text-[11px] text-muted tabular-nums hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >

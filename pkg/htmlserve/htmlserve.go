@@ -217,7 +217,10 @@ const scrollScript = `<script>(function () {
 // opaque white canvas (a frame whose scheme differs from its parent's is never see-through), white behind dark text. It
 // also gives the page the app's scrollbars (tailwindsetup.css): out of sight until the pointer is over what scrolls, a
 // thin thumb then, in --arc-ink-faint. That style goes first in the head, so a page that styles its own scrollbars keeps
-// them. Every page gets it, but only Chat's visual frame listens: a page
+// them. A frame whose address carries arc-frame=chat (Chat's visual) scrolls sideways only: a page wider than the
+// column gets a horizontal scrollbar, never a vertical one (WebKit drew that as a white strip down the frame's right
+// edge), and the height it reports adds the horizontal scrollbar's, so the bar does not cover the page's last line.
+// Every page gets the bridge, but only Chat's visual frame listens: a page
 // opened in the File tab that calls sendPrompt is not heard. The theme keys are held to a short name and the values to
 // a short string, so a message cannot set anything but a custom property of this prefix. A page whose own
 // Content-Security-Policy refuses inline scripts has no bridge, and Chat keeps the height it last knew.
@@ -238,19 +241,23 @@ const bridgeScript = `<script>(function () {
     "::-webkit-scrollbar-thumb{background-color:var(--arc-sb);border-radius:4px;border:2px solid transparent;background-clip:padding-box}" +
     "::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{background-color:var(--arc-muted,rgba(128,128,128,.7));border-width:1px}" +
     "::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}";
+  var chat = /(?:^#|&)arc-frame=chat(?:&|$)/.test(location.hash);
+  if (chat) sb.textContent = "html{overflow-x:auto;overflow-y:hidden!important}" + sb.textContent;
   var head = document.head || document.documentElement;
   head.insertBefore(sb, head.firstChild);
   var last = 0, raf = 0;
   function report() {
     raf = 0;
-    var b = document.body;
+    var b = document.body, de = document.documentElement;
     var h = Math.ceil(document.documentElement.getBoundingClientRect().height) || (b ? Math.ceil(b.scrollHeight) : 0);
+    if (h && chat) h += Math.max(0, innerHeight - de.clientHeight);
     if (!h || h === last) return;
     last = h;
     p.postMessage({ type: "arc-html-height", h: h }, "*");
   }
   function soon() { if (!raf) raf = requestAnimationFrame(report); }
   addEventListener("load", soon);
+  if (chat) addEventListener("resize", soon);
   if (window.ResizeObserver) {
     var ro = new ResizeObserver(soon);
     ro.observe(document.documentElement);

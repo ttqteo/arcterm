@@ -39,6 +39,22 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A double-click on an agent's row while its board is open shows the agent alone, its chat the whole stage; the board
+  stays open, and another double-click puts the chat back over it.
+- A `/btw` card in Chat is quieter: while it asks it shows only the pulsing lines, and "not in the conversation" moved
+  from its footer into the btw tag's tooltip.
+- Tooltips look the same everywhere, and one that lists things (the servers an agent left running, token use,
+  hidden tabs) puts its heading first and each item on its own line, a long command cut short instead of wrapping.
+  Color marks what matters: ports in green, each hidden tab's state in its dot's color, token use by its level;
+  shortcuts show as keycaps.
+- A board's tools (Copy view, Export, Model frame, Edit) moved up into its header, so the row of drawings under it
+  has the whole width. Reading a drawing part by part is now a pager at the foot of the canvas, with a dot per part
+  and the part's name as a menu of every part; it stays clear of an open chat window.
+- New agent shows only the projects you used in the last 7 days, have an agent running in, or picked, plus your 3
+  most recent; the rest are behind "+N more" (or `/`). The project chips are lighter, with no outline.
+- In the flat Agent list, the project under a row's name is quieter, in the same grey as the model beside it, and an
+  agent or terminal with no project reads "no folder", fainter still, so it no longer looks like a project of that name.
+  When the line is short, the model gives way and the project reads whole, instead of both being cut.
 - The phone's chat reads like the desk's Chat: a stretch of tool calls folds into one row with a summary and its time
   (tap it for its steps), slash commands, skills and `!` commands show as chips and cards, a command opens to its output,
   a subagent step names its type, and compactions, interrupts and Arc's own messages have their own rows. Edits, reads
@@ -54,6 +70,19 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board an agent draws joins the Agent list right above that agent's row instead of at the top, so opening it no
+  longer lifts the agent you are reading to the top of the list.
+- Chat no longer jumps back up to the start of the last reply while you read it: it goes to your unread turns once
+  when the agent comes on screen, and a Chat drawn again after that (its transcript read again, its window opened
+  over a board) stays where you were.
+- With the Agent tree folded, its peek card lists the agents on a board in a frame under the board's name (a click
+  on the name opens the board), and the strip joins their dots; before, they were missing from both.
+- A visual in Chat that is wider than the conversation scrolls sideways instead of being cut off at the right edge.
+- Right after arcterm starts, an agent it brings back (or one asleep) keeps its conversation's name in the tree instead
+  of reading its project's name until it reports in.
+- A failed step in Chat keeps what it was run on readable: the long error beside it is cut short first.
+- A tree row too narrow for an agent's server port no longer shows it cut (":518("): it shows only whole ports, or just
+  how many.
 - A question that was escalated to you can be answered from the phone, and the phone no longer buzzes a second time when
   a question escalates.
 - Approve and Deny on the phone answer the permission prompt it showed: a tap that the agent has moved past is refused instead of answering its newer prompt.

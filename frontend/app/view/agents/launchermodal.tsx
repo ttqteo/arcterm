@@ -131,7 +131,7 @@ import {
     sessionTitle,
 } from "./launcherresume";
 import { ResumeList } from "./launcherresumelist";
-import { ColumnLabel, digitOf, FilterLine, Keycap, NoTaskBox } from "./launcherrows";
+import { ChipDigit, ColumnLabel, digitOf, FilterLine, NoTaskBox } from "./launcherrows";
 import { handBack, queueLauncherRun, startLauncherRun } from "./launcherrun";
 import { RunColumn, RunFields } from "./launcherrunfields";
 import {
@@ -189,6 +189,7 @@ import {
     projectsAtom,
     recentFirst,
     recentProjectsAtom,
+    recentProjectTimesAtom,
     type ProjectRow,
 } from "./projectsstore";
 import { activeClaudeAccountAtom, claudeIdentityAtom } from "./ratelimitstore";
@@ -441,6 +442,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const open = door != null;
     const rows = useAtomValue(projectListAtom);
     const recent = useAtomValue(recentProjectsAtom);
+    const recentTimes = useAtomValue(recentProjectTimesAtom);
     const harnesses = useAtomValue(harnessesAtom);
     const channels = useAtomValue(channelsAtom);
     const profiles = useAtomValue(resolvedProfileAtom);
@@ -525,8 +527,6 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const candidates = useMemo(() => recentFirst(rows, recent), [rows, recent]);
     const visible = filterProjects(candidates, filter);
     const homeShown = homeOffered(kind, runtime, noFolder);
-    const { shown: shownProjects, more: moreProjects } = projectChips(visible, pickedName, filter);
-    const picks = projectColumnPicks(shownProjects, homeShown, filter);
     // each chip counts the awake agents in its project, read once per opening: the dialog does not follow the roster
     const live = useMemo(() => {
         if (!open) {
@@ -536,6 +536,14 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
         const lineage = globalStore.get(model.lineageAtom);
         return liveCounts(agents.filter((a) => a.sleeping == null).map((a) => agentProject(lineage, agents, a)));
     }, [open, model]);
+    // the clock the 7-day window reads, once per opening, so the chips hold still while the dialog is up
+    const openedAt = useMemo(() => Date.now(), [open]);
+    const { shown: shownProjects, more: moreProjects } = projectChips(visible, pickedName, filter, {
+        times: recentTimes,
+        live,
+        now: openedAt,
+    });
+    const picks = projectColumnPicks(shownProjects, homeShown, filter);
     // Home is picked only by hand: when it is not on offer, the pick falls back to a registered project
     const atHome = homeShown && pickedName === HOME_PICK;
     const project: ProjectRow | null = atHome
@@ -1518,10 +1526,9 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     // a project's chip: its digit while it has one, its name, and how many awake agents it holds
     const chip = (selected: boolean) =>
         cn(
-            "flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-[7px] border pl-[5px] pr-2.5 text-[12.5px] font-semibold",
-            selected
-                ? "border-edge-strong bg-surface-selected text-primary"
-                : "border-edge-mid text-muted-foreground hover:bg-surface-hover hover:text-primary",
+            // borderless (board A of the launcher-project-chips canvas): a chip is its name, the pick a grey fill
+            "flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-[12.5px] font-semibold",
+            selected ? "bg-surface-selected text-primary" : "text-secondary hover:bg-surface-hover hover:text-primary",
             // the picked chip of the focused group is the keyboard's cursor
             selected && projectFocused && "ring-1 ring-inset ring-accent-700"
         );
@@ -1800,7 +1807,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                     // scroll inside the same height
                                     <div
                                         className={cn(
-                                            "flex max-h-[96px] flex-wrap content-start gap-1.5 overflow-y-auto",
+                                            "flex max-h-[96px] flex-wrap content-start items-center gap-0.5 overflow-y-auto",
                                             ownFolder && "opacity-40"
                                         )}
                                     >
@@ -1817,11 +1824,10 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                                     onClick={() => pickProject(p.name)}
                                                     className={chip(selected)}
                                                 >
-                                                    {i < CHIP_PROJECTS ? (
-                                                        <Keycap k={digitOf(i)} lit={projectFocused} />
-                                                    ) : (
-                                                        <span aria-hidden className="w-0.5" />
-                                                    )}
+                                                    <ChipDigit
+                                                        k={i < CHIP_PROJECTS ? digitOf(i) : ""}
+                                                        lit={projectFocused}
+                                                    />
                                                     <span className="max-w-[220px] truncate">{p.name}</span>
                                                     {count > 0 ? (
                                                         <span
@@ -1836,6 +1842,10 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                                 </div>
                                             );
                                         })}
+                                        {picks.includes(HOME_PICK) && shownProjects.length > 0 ? (
+                                            // No folder is no project: a rule sets it apart from them
+                                            <span aria-hidden className="mx-1.5 h-3.5 w-px shrink-0 bg-edge-mid" />
+                                        ) : null}
                                         {picks.includes(HOME_PICK) ? (
                                             // 0 in place of a digit, so a project added never moves it; its own data
                                             // attribute, since No folder is no registered project. Its folder is in the
@@ -1848,7 +1858,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                                 onClick={() => pickProject(HOME_PICK)}
                                                 className={chip(atHome)}
                                             >
-                                                <Keycap k="0" lit={projectFocused} />
+                                                <ChipDigit k="0" lit={projectFocused} />
                                                 <FolderMinus size={13} strokeWidth={2} className="-mr-0.5 shrink-0" />
                                                 {NO_FOLDER_LABEL}
                                             </div>
@@ -1860,7 +1870,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                                                 data-launcher-more-projects={moreProjects}
                                                 title="Search every project (/)"
                                                 onClick={openProjectSearch}
-                                                className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] border border-dashed border-edge-strong px-2.5 text-[12px] text-muted hover:bg-surface-hover hover:text-primary"
+                                                className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 text-[12.5px] text-muted hover:bg-surface-hover hover:text-primary"
                                             >
                                                 +{moreProjects} more
                                                 <span className="font-mono text-[10px] text-ink-faint">/</span>

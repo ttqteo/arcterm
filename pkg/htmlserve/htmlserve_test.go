@@ -281,6 +281,16 @@ func TestBridgeTakesTheSchemeFromTheHash(t *testing.T) {
 	}
 }
 
+// Chat's frame (#arc-frame=chat) scrolls a wide page sideways and never up and down, and its height leaves room for the
+// horizontal scrollbar; the File tab's frame, without the marker, scrolls as the page says.
+func TestBridgeScrollsChatsFrameSideways(t *testing.T) {
+	for _, want := range []string{"arc-frame=chat", "html{overflow-x:auto;overflow-y:hidden!important}", "innerHeight - de.clientHeight", "if (chat) sb.textContent"} {
+		if !strings.Contains(bridgeScript, want) {
+			t.Errorf("the bridge never mentions %s", want)
+		}
+	}
+}
+
 // A page in a frame scrolls with the app's scrollbars, hidden until the pointer is over it, and that style goes first in
 // the head so a page's own scrollbar rules still win.
 func TestBridgeGivesThePageTheAppsScrollbars(t *testing.T) {

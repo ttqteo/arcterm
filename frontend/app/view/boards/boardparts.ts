@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A board's parts: the regions you read one at a time. A dense board fitted to the canvas shows its text at 6 or 7px;
-// a part opens at a size its text reads at (partViewport), from the one the pointer is over (partAt) or the header's
-// stepper. The parts are the board's frames when it has two or more
+// a part opens at a size its text reads at (partViewport), from the one the pointer is over (partAt) or the parts
+// pager (boardpager.tsx). The parts are the board's frames when it has two or more
 // (drawn by hand with Excalidraw's frame tool), else the clusters its shapes form on the board: shapes closer than a
 // gap join one part, and the gap widens until there are at most MAX_PARTS. Arrows and lines join nothing, since they
 // cross between parts. A part is named by its top-most text, the drawer's prompt asks for a title there.

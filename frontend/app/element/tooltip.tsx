@@ -14,10 +14,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { easeFluidCss, MOTION } from "./motiontokens";
 
-// the one tooltip look: floating chrome, so the strong edge and the popover shadow scale. the terminal's
-// link tooltip wears it too.
+// The one tooltip chip, worn by every tip in the app: the hover title tip (titletiphost.tsx), this component, the
+// terminal's link tip and the council charts' tips. Solid surface-raised (DESIGN.md "Tooltips"), the strong edge so it
+// stands off a raised panel of the same color, and the small popover shadow: a chip, not a dialog.
 export const TOOLTIP_SURFACE =
-    "z-50 rounded-md border border-edge-strong bg-surface-raised px-2 py-1 text-[11.5px] leading-snug text-foreground shadow-popover-sm";
+    "z-50 rounded-[7px] border border-edge-strong bg-surface-raised px-2.5 py-1.5 text-[12px] leading-[1.4] text-primary shadow-popover-sm";
 
 interface TooltipProps {
     children: React.ReactNode;
@@ -76,7 +77,7 @@ function TooltipInner({
             }
         },
         placement,
-        middleware: [offset(10), flip(), shift({ padding: 12 })],
+        middleware: [offset(6), flip(), shift({ padding: 8 })],
         whileElementsMounted: autoUpdate,
     });
 

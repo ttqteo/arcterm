@@ -17,23 +17,45 @@
 //
 // Placement: below the element, beside it in the nav rail, or whatever the nearest data-tip-placement says.
 //
+// Color (titletip.ts tipTone): an element with data-tip beside its title shows that text instead, its tone marks
+// drawn in the app's status colors, a dot as a small round mark. A shortcut shows as keycaps.
+//
+// Layout (titletip.ts layoutTitle): a blank line in a title makes what comes before it a heading and the rest its
+// detail under a rule, quieter; a detail line with a tab is a key and a one-line value in two columns, so a list of
+// ports and commands lines up instead of wrapping a path across the chip.
+//
 // Reveal: once placed, the chip fades and scales in from the side facing its anchor (motiontokens.tooltipReveal,
 // 90 ms). Each anchor gets its own reveal, keyed by the element, so moving to another control replays it while new
 // text on the same control (a chip whose title updates as you hover) does not. It leaves at once.
 
+import { cn } from "@/util/util";
 import { autoUpdate, computePosition, flip, offset, shift, type Placement } from "@floating-ui/react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tooltipReveal } from "./motiontokens";
-import { isFrameTag, keyDismissesTip, splitTitle, tooltipOrigin } from "./titletip";
+import {
+    isFrameTag,
+    keyDismissesTip,
+    keyTokens,
+    layoutTitle,
+    tipSegments,
+    tooltipOrigin,
+    type TipLine,
+    type TipTone,
+} from "./titletip";
+import { TOOLTIP_SURFACE } from "./tooltip";
 
 const STASH = "data-arc-title";
 
 interface Tip {
     anchor: HTMLElement;
     text: string;
+    // text came from data-tip and carries tone marks (titletip.ts tipTone)
+    rich: boolean;
     placement: Placement;
 }
+
+const RICH = "data-tip";
 
 const anchorKeys = new WeakMap<HTMLElement, number>();
 let lastAnchorKey = 0;
@@ -99,20 +121,21 @@ export function TitleTipHost() {
             if (el == null || !(el instanceof HTMLElement)) {
                 return;
             }
-            const text = el.hasAttribute("title") ? lift(el) : (el.getAttribute(STASH) ?? "");
+            const plain = el.hasAttribute("title") ? lift(el) : (el.getAttribute(STASH) ?? "");
+            const rich = el.getAttribute(RICH);
+            const text = rich ?? plain;
             if (text.trim() === "") {
                 return;
             }
             currentRef.current = el;
             const observer = new MutationObserver(() => {
-                if (el.hasAttribute("title")) {
-                    const next = lift(el);
-                    setTip((t) => (t?.anchor === el ? { ...t, text: next } : t));
-                }
+                const next = el.hasAttribute("title") ? lift(el) : (el.getAttribute(STASH) ?? "");
+                const nextRich = el.getAttribute(RICH);
+                setTip((t) => (t?.anchor === el ? { ...t, text: nextRich ?? next, rich: nextRich != null } : t));
             });
-            observer.observe(el, { attributes: true, attributeFilter: ["title"] });
+            observer.observe(el, { attributes: true, attributeFilter: ["title", RICH] });
             observerRef.current = observer;
-            setTip({ anchor: el, text, placement: placementFor(el) });
+            setTip({ anchor: el, text, rich: rich != null, placement: placementFor(el) });
         };
         const onOut = (e: PointerEvent) => {
             const el = currentRef.current;
@@ -179,7 +202,7 @@ export function TitleTipHost() {
     if (tip == null) {
         return null;
     }
-    const { label, keys } = splitTitle(tip.text);
+    const { label, keys, detail } = layoutTitle(tip.text);
     const shown = revealed?.anchor === tip.anchor ? revealed : null;
     return (
         <div
@@ -196,13 +219,130 @@ export function TitleTipHost() {
                     initial="initial"
                     animate={shown != null ? "animate" : "initial"}
                     style={{ transformOrigin: shown?.origin }}
-                    className="flex items-baseline gap-2.5 rounded-[6px] border border-edge-mid bg-surface-raised px-2 py-[5px] text-[12px] leading-[1.4] text-primary shadow-popover"
+                    className={TOOLTIP_SURFACE}
                 >
-                    {/* a path has no space to wrap at: it breaks anywhere rather than run out of the chip */}
-                    <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{label}</span>
-                    {keys ? <span className="flex-none whitespace-nowrap text-[11.5px] text-muted">{keys}</span> : null}
+                    <div className="flex items-baseline gap-2.5">
+                        {/* a path has no space to wrap at: it breaks anywhere rather than run out of the chip */}
+                        <span
+                            className={cn(
+                                "min-w-0 whitespace-pre-line [overflow-wrap:anywhere]",
+                                detail.length > 0 && "font-medium"
+                            )}
+                        >
+                            <TipText text={label} rich={tip.rich} />
+                        </span>
+                        {keys ? <TipKeys keys={keys} /> : null}
+                    </div>
+                    {detail.length > 0 ? <TipDetail lines={detail} rich={tip.rich} /> : null}
                 </motion.div>
             </MotionConfig>
         </div>
+    );
+}
+
+// The detail under a heading: runs of key/value lines share one grid so their columns line up, the value cut to one
+// line; a plain line wraps.
+function TipDetail({ lines, rich }: { lines: TipLine[]; rich: boolean }) {
+    const groups: TipLine[][] = [];
+    for (const line of lines) {
+        const last = groups[groups.length - 1];
+        if (last != null && line.kind === "pair" && last[0].kind === "pair") {
+            last.push(line);
+        } else {
+            groups.push([line]);
+        }
+    }
+    return (
+        <>
+            <div aria-hidden className="-mx-2.5 my-1.5 h-px bg-edge-mid" />
+            <div className="flex flex-col gap-[3px] text-[11.5px] text-secondary">
+                {groups.map((group, i) =>
+                    group[0].kind === "pair" ? (
+                        <div key={i} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-[3px]">
+                            {group.map((line, j) =>
+                                line.kind === "pair" ? (
+                                    <div key={j} className="contents">
+                                        <span className="whitespace-nowrap tabular-nums text-primary">
+                                            <TipText text={line.key} rich={rich} />
+                                        </span>
+                                        <span className="truncate">
+                                            <TipText text={line.value} rich={rich} />
+                                        </span>
+                                    </div>
+                                ) : null
+                            )}
+                        </div>
+                    ) : (
+                        <span key={i} className="whitespace-pre-line [overflow-wrap:anywhere]">
+                            {group[0].kind === "text" ? <TipText text={group[0].text} rich={rich} /> : null}
+                        </span>
+                    )
+                )}
+            </div>
+        </>
+    );
+}
+
+const TONE_TEXT: Record<TipTone, string> = {
+    ok: "text-success",
+    working: "text-working",
+    warn: "text-warning",
+    hot: "text-error",
+    accent: "text-accent-soft",
+    muted: "text-muted",
+};
+
+const TONE_DOT: Record<TipTone, string> = {
+    ok: "bg-success",
+    working: "bg-working",
+    warn: "bg-warning",
+    hot: "bg-error",
+    accent: "bg-accent",
+    muted: "bg-muted",
+};
+
+// a piece of tip text: plain as given, or with its tone marks drawn when it came from data-tip
+function TipText({ text, rich }: { text: string; rich: boolean }) {
+    if (!rich) {
+        return <>{text}</>;
+    }
+    return (
+        <>
+            {tipSegments(text).map((seg, i) =>
+                "dot" in seg ? (
+                    <span
+                        key={i}
+                        aria-hidden
+                        className={cn("inline-block size-[6px] rounded-full align-middle", TONE_DOT[seg.dot])}
+                    />
+                ) : seg.tone != null ? (
+                    <span key={i} className={TONE_TEXT[seg.tone]}>
+                        {seg.text}
+                    </span>
+                ) : (
+                    seg.text
+                )
+            )}
+        </>
+    );
+}
+
+// the trailing shortcut as keycaps, a connector between them as plain text
+function TipKeys({ keys }: { keys: string }) {
+    return (
+        <span className="ml-auto flex flex-none items-baseline gap-1 whitespace-nowrap text-[11px] text-muted">
+            {keyTokens(keys).map((t, i) =>
+                t.key ? (
+                    <kbd
+                        key={i}
+                        className="rounded-[4px] border border-edge-strong bg-surface px-1 font-sans leading-[1.35] text-secondary"
+                    >
+                        {t.text}
+                    </kbd>
+                ) : (
+                    <span key={i}>{t.text}</span>
+                )
+            )}
+        </span>
     );
 }

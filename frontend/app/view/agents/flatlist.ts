@@ -9,8 +9,10 @@
 
 import {
     ALL_PROJECTS,
+    HOME_PROJECT,
     projectLabel,
     projectTree,
+    rowProjectLabel,
     type ProjectTreeInput,
     type ProjectTreeRow,
 } from "./agentsidebarmodel";
@@ -85,7 +87,8 @@ function withWhere(row: ProjectTreeRow, filtered: boolean): ProjectTreeRow {
         return row;
     }
     const where: RowWhere = {
-        project: filtered ? "" : projectLabel(row.project),
+        project: filtered ? "" : rowProjectLabel(row.project),
+        ...(!filtered && row.project === HOME_PROJECT ? { home: true as const } : {}),
         ...(board != null ? { board } : {}),
     };
     return { ...row, where };
@@ -127,7 +130,7 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
                 trail.push(r);
                 break;
             case "terminal": {
-                const place = filtered ? r.place : [projectLabel(r.project), r.place].filter(Boolean).join(" › ");
+                const place = filtered ? r.place : [rowProjectLabel(r.project), r.place].filter(Boolean).join(" › ");
                 trail.push({ ...r, place: place || undefined });
                 break;
             }

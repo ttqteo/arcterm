@@ -79,15 +79,10 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boardOfBubble } from "../boards/boardbubbles";
-import { boardBubblesAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
+import { boardOfBubble, toggledAlone } from "../boards/boardbubbles";
+import { boardBubblesAtom, bubbleAloneAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
-import {
-    hiddenBoardsAtom,
-    openBoard,
-    dismissBoard,
-    removeFromBoard,
-} from "../boards/boardsplitstore";
+import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import {
@@ -116,12 +111,14 @@ import {
     notableBranch,
     projectClose,
     projectLabel,
+    rowProjectLabel,
     terminalRowState,
     terminalShows,
     treeBoards,
     treeNavIds,
     type CouncilRowSeat,
     type CouncilRowVM,
+    type ProjectTreeInput,
     type ProjectTreeRow,
     type TabSplitCell,
     type TerminalRowState,
@@ -332,7 +329,16 @@ import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolss
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { useTreeMoveLog } from "./treemoveslog";
-import { applyDrop, canDrop, dropTarget, reconcileOrder, treeItemKey, type DropGap, type TreeMode } from "./treeorder";
+import {
+    applyDrop,
+    canDrop,
+    dropTarget,
+    orderAnchors,
+    reconcileOrder,
+    treeItemKey,
+    type DropGap,
+    type TreeMode,
+} from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel, unreadTotal } from "./unreadagents";
@@ -1529,17 +1535,19 @@ interface RowPicks {
 }
 
 // Where an agent's row lives, at the head of its second line in the Flat list (flatlist.ts's `where`): the project in
-// the secondary ink, and for a bubble of a board the list does not show ` › ` and that board's name, a link that opens
+// the line's own muted ink (No folder a step fainter: it names no project), and for a bubble of a board the list does not show ` › ` and that board's name, a link that opens
 // the board. The project is the display string already (projectLabel); it truncates from the end, the board link too.
 function WhereLabel({ model, agentId, where }: { model: AgentsViewModel; agentId: string; where: RowWhere }) {
     const board = where.board;
     return (
         <span
             data-tree-where={agentId}
-            className="flex min-w-0 items-center gap-[3px] text-secondary"
+            className="flex min-w-0 items-center gap-[3px]"
             title={board != null ? `${where.project} › ${board.name}` : where.project}
         >
-            {where.project !== "" ? <span className="truncate">{where.project}</span> : null}
+            {where.project !== "" ? (
+                <span className={cn("truncate", where.home && "text-ink-faint")}>{where.project}</span>
+            ) : null}
             {board != null ? (
                 <>
                     {where.project !== "" ? (
@@ -1565,11 +1573,17 @@ function WhereLabel({ model, agentId, where }: { model: AgentsViewModel; agentId
 }
 
 // The project a row that heads a cluster (a board, a run with no lead, a split) or a service sits in, at its right in
-// the Flat list: faint, since the row's own words come first.
+// the Flat list: muted, since the row's own words come first, and No folder a step fainter.
 function RowProject({ project }: { project: string }) {
     return (
-        <span data-tree-row-project={project} className="max-w-[40%] flex-none truncate text-[10.5px] text-muted">
-            {projectLabel(project)}
+        <span
+            data-tree-row-project={project}
+            className={cn(
+                "max-w-[40%] flex-none truncate text-[10.5px]",
+                project === HOME_PROJECT ? "text-ink-faint" : "text-muted"
+            )}
+        >
+            {rowProjectLabel(project)}
         </span>
     );
 }
@@ -1759,15 +1773,27 @@ function ParentRow({
         />
     ) : null;
 
-    // a double-click opens the row: the agent chosen and typing in its terminal, as Ctrl+Tab from a terminal brings it.
+    // a double-click opens the row: the agent chosen and typing in its terminal, as Ctrl+Tab from a terminal brings it. On
+    // a bubble of the board in front it also shows the agent alone, its chat the whole stage with the board still open
+    // behind; a second double-click puts it back over the board (boardbubbles.ts toggledAlone).
     // Folding a lead's workers or an agent's subagents is its chip's. A click on a button inside the row is that button's.
     const openRow = !renaming
         ? (e: React.MouseEvent) => {
               if (!(e.target as HTMLElement).closest("button")) {
+                  const alone = toggledAlone(
+                      globalStore.get(boardBubblesAtom),
+                      agent.id,
+                      globalStore.get(stageShownAtom(model)),
+                      globalStore.get(bubbleAloneAtom),
+                      new Set(globalStore.get(openBoardsAtom).keys())
+                  );
                   globalStore.set(model.typingFollowsAtom, agent.id);
                   // and its Chat to the end of the conversation (a click alone keeps the place it was read at)
                   requestChatJump(agent.id);
                   select();
+                  if (alone !== undefined) {
+                      globalStore.set(bubbleAloneAtom, alone);
+                  }
               }
           }
         : undefined;
@@ -2021,11 +2047,11 @@ function ParentRow({
                 ) : (
                     // under the name: the runs it started, its model, a branch other than the default, its subagents
                     // chip and its badges; while it brainstorms, the brainstorm's line in place of the model and the
-                    // branch. @container: the subagents chip drops its word when this line is narrow, and the model
-                    // truncates
+                    // branch. @container: the subagents chip drops its word when this line is narrow. The project comes
+                    // before the model: the model shows whole or not at all, and goes first when the line is short
                     <div className={cn(CONVERSATION_META, "@container mt-[3px]", dim && "text-ink-faint")}>
                         {where != null ? <WhereLabel model={model} agentId={agent.id} where={where} /> : null}
-                        {where != null && (shownModel || shownBranch) && brainstormFile == null ? (
+                        {where != null && !shownModel && shownBranch && brainstormFile == null ? (
                             <span aria-hidden className="flex-none text-ink-faint">
                                 ·
                             </span>
@@ -2049,7 +2075,18 @@ function ParentRow({
                             />
                         ) : (
                             <>
-                                {shownModel ? <span className="min-w-0 truncate">{shownModel}</span> : null}
+                                {shownModel ? (
+                                    <WholeOrHidden part="model">
+                                        {where != null ? (
+                                            <span aria-hidden className="text-ink-faint">
+                                                ·
+                                            </span>
+                                        ) : null}
+                                        {shownModel}
+                                    </WholeOrHidden>
+                                ) : null}
+                                {/* the dot before the branch says it again, so the branch still reads apart from the
+                                    project when the model has given way */}
                                 {shownModel && shownBranch ? (
                                     <span aria-hidden className="flex-none text-ink-faint">
                                         ·
@@ -2837,6 +2874,23 @@ const GLYPH_COLOR: Record<ShownState, string> = {
     asking: "text-warning",
     idle: "text-muted",
 };
+
+// A part of a row's meta line shown whole or not at all. When the line has no room for it, it wraps onto a second line
+// that the box clips: the zero-width first child holds the first line, so the part itself is what wraps. It shrinks
+// ahead of everything else on the line (shrink-[1000]), so the project keeps its room until this part has gone.
+function WholeOrHidden({ part, children }: { part: string; children: React.ReactNode }) {
+    return (
+        <span
+            data-tree-whole={part}
+            className="flex h-[1lh] min-w-0 shrink-[1000] flex-wrap content-start items-center overflow-hidden"
+        >
+            <span aria-hidden className="h-[1lh] w-0" />
+            <span data-tree-whole-part className="flex flex-none items-center gap-[5px] whitespace-nowrap">
+                {children}
+            </span>
+        </span>
+    );
+}
 
 function BranchLabel({ branch }: { branch: string }) {
     return (
@@ -4033,7 +4087,7 @@ function BoardRow({
     // its bubbles' rows follow it, the chat it reads among them, so it does not name the chat again
     const chat = row.chat !== "" && row.bubbles == null ? row.chat : "";
     const cells = shown ? rowCols(fields, { ram: rollup.ram }) : [];
-    const where = showProject ? projectLabel(row.project) : "";
+    const where = showProject ? rowProjectLabel(row.project) : "";
     return (
         <div
             data-tree-board={row.boardId}
@@ -4090,7 +4144,10 @@ function BoardRow({
             {where !== "" || chat !== "" || cells.length > 0 ? (
                 <div className={cn(CONVERSATION_META, "mt-[3px]")}>
                     {where !== "" ? (
-                        <span data-tree-row-project={row.project} className="min-w-0 truncate text-secondary">
+                        <span
+                            data-tree-row-project={row.project}
+                            className={cn("min-w-0 truncate", row.project === HOME_PROJECT && "text-ink-faint")}
+                        >
                             {where}
                         </span>
                     ) : null}
@@ -4539,44 +4596,48 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const laterMarks = useAtomValue(laterMarksAtom);
     const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
     const runOrigin = useAtomValue(useMemo(() => runOriginStateAtom(model), [model]));
-    const rows = sidebarRows(
-        {
-            tree,
-            terminals,
-            filter,
-            collapsed: collapsedList,
-            roots,
-            queue,
-            starting,
-            parked,
-            services,
-            serviceTabs,
-            splits,
-            boards,
-            bubbles,
-            foldedBoards,
-            boardNames,
-            roster: [...agents, ...terminals],
-            councils,
-            pinned: pinnedList,
-            asleepOpen,
-            focusId,
-            waking,
-            pinnedAgents,
-            laterAgents,
-            // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
-            now: minute * 60_000,
-            // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
-            runs: runOrigin.marks,
-        },
-        { mode, order: treeOrder, asleepOpen }
-    );
-    // an item the list shows for the first time takes its place at the front of the hand-set order (reconcileOrder
-    // hands back the stored array itself when nothing is new)
-    const itemKeys = rows.flatMap((r) => treeItemKey(r) ?? []);
+    const treeInput: ProjectTreeInput = {
+        tree,
+        terminals,
+        filter,
+        collapsed: collapsedList,
+        roots,
+        queue,
+        starting,
+        parked,
+        services,
+        serviceTabs,
+        splits,
+        boards,
+        bubbles,
+        foldedBoards,
+        boardNames,
+        roster: [...agents, ...terminals],
+        councils,
+        pinned: pinnedList,
+        asleepOpen,
+        focusId,
+        waking,
+        pinnedAgents,
+        laterAgents,
+        // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
+        now: minute * 60_000,
+        // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
+        runs: runOrigin.marks,
+    };
+    // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (a
+    // board just drawn, right above the item its chat is in), else at the front. The list is drawn with that order at
+    // once, not a frame later, so a new board never shows at the top first; the store follows in the effect.
+    // reconcileOrder hands back the stored array itself when nothing is new.
+    const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, asleepOpen });
+    const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
+    const anchors = orderAnchors(storedRows);
+    const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
+    const rows =
+        placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, asleepOpen });
     const itemKeysKey = itemKeys.join("\n");
     useEffect(() => {
-        const next = reconcileOrder(globalStore.get(treeOrderAtom), itemKeys);
+        const next = reconcileOrder(globalStore.get(treeOrderAtom), itemKeys, anchors);
         if (next !== globalStore.get(treeOrderAtom)) {
             globalStore.set(treeOrderAtom, next);
         }

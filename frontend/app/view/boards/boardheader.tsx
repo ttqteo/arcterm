@@ -1,18 +1,15 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// The board cell's header, the first of its two rows: what the board is and where it lives. The board's name (a
-// switcher while its chat has more than one board) and its facts, then History (the board's turns, boardhistory.tsx),
-// the chat the board reads (a picker of the project's live Claude chats, which moves the board to another), and Close. While a part of the drawing in view is read (boardparts.ts), the
-// facts give way to the part's name. The second row is the strip (boardstrip.tsx): the drawing in view and what you do
-// with it, its drawings row, the parts stepper (PartsStepper, below) and the tools.
+// The board cell's header, the first of its two rows: what the board is, what you do with it and where it lives. The
+// board's name (a switcher while its chat has more than one board) and its facts, then the drawing tools
+// (boardstrip.tsx BoardTools), History (the board's turns, boardhistory.tsx), the chat the board reads (a picker of the
+// project's live Claude chats, which moves the board to another), and Close. The second row is the strip
+// (boardstrip.tsx), the drawings row alone; the parts stepper floats on the canvas (boardpager.tsx).
 
-import { microFade } from "@/app/element/motiontokens";
 import { cn } from "@/util/util";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Shapes, Trash2, X } from "lucide-react";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { Check, ChevronDown, MessageSquare, Shapes, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { stepPart, type BoardPart } from "./boardparts";
 import { boardFacts } from "./boardtalkmodel";
 
 export interface BoardHeaderProps {
@@ -23,11 +20,9 @@ export interface BoardHeaderProps {
     chat?: { id: string; title: string; alive: boolean };
     chats?: readonly { id: string; name: string }[]; // the live Claude chats of the board's project, to move it to
     onChat?: (tabId: string) => void;
+    tools?: ReactNode; // the drawing tools (boardstrip.tsx BoardTools), before History
     history?: ReactNode; // the History menu (boardhistory.tsx), before the chat picker
     onClose: () => void;
-    parts?: readonly BoardPart[];
-    part?: number | null;
-    onPart?: (part: number | null) => void;
 }
 
 function HeaderButton({
@@ -239,30 +234,19 @@ export function BoardHeader({
     chat,
     chats,
     onChat,
+    tools,
     history,
-    parts = [],
-    part = null,
-    onPart,
 }: BoardHeaderProps) {
-    const reading = part != null && onPart != null ? parts[part] : undefined;
     return (
         <div
             data-board-header
-            // the board's own row, on the surface tone; the strip under it (the drawing in view) is on the canvas's
-            className="flex h-9 flex-none select-none items-center gap-2 bg-surface px-3 text-[12px] text-muted"
+            // the board's own row, on the surface tone; the strip under it (the drawings) is on the canvas's. A
+            // @container: the tools drop their words when it is narrow
+            className="@container flex h-9 flex-none select-none items-center gap-2 bg-surface px-3 text-[12px] text-muted"
         >
             <Shapes size={14} strokeWidth={2} aria-hidden className="flex-none" />
             <BoardSwitcher board={board} boards={boards} onSwitch={onSwitch} />
-            {reading != null ? (
-                <>
-                    <span aria-hidden className="flex-none">
-                        ›
-                    </span>
-                    <span data-board-part-name title={reading.label} className="min-w-0 truncate text-primary">
-                        {reading.label}
-                    </span>
-                </>
-            ) : board != null ? (
+            {board != null ? (
                 <>
                     <span aria-hidden className="flex-none">
                         ·
@@ -273,6 +257,12 @@ export function BoardHeader({
                 </>
             ) : null}
             <div className="flex-1" />
+            {tools != null ? (
+                <>
+                    {tools}
+                    <span aria-hidden className="h-3.5 w-px flex-none bg-edge-mid" />
+                </>
+            ) : null}
             {history}
             {chat != null && chats != null && onChat != null ? (
                 <ChatPicker chat={chat} chats={chats} onChat={onChat} />
@@ -281,101 +271,5 @@ export function BoardHeader({
                 <X size={14} strokeWidth={2} />
             </HeaderButton>
         </div>
-    );
-}
-
-// The parts stepper (boardparts.ts) of the drawing in view: on the whole drawing a ‹ N parts › that starts the reading,
-// while a part is read Whole drawing, ‹ n/N › and in Edit a Delete. It sits in the strip, beside the drawings row whose
-// drawing it steps through (boardstrip.tsx `parts`); the header names the part being read.
-export function PartsStepper({
-    parts,
-    part,
-    onPart,
-    onDeletePart,
-}: {
-    parts: readonly BoardPart[];
-    part: number | null;
-    onPart: (part: number | null) => void;
-    // while a part is read in Edit: takes its shapes off the board (a part drawn by mistake); the toast holds an Undo.
-    // Left out in view mode, where the stepper only reads.
-    onDeletePart?: (part: BoardPart) => void;
-}) {
-    const reading = part != null ? parts[part] : undefined;
-    if (reading == null && parts.length < 2) {
-        return null;
-    }
-    // the middle of the stepper is as wide in both states and for every part ("12 parts", "3/12"), so its arrows hold
-    // their place while you step and as reading starts or ends
-    const middleCh = `${String(parts.length).length + 6}ch`;
-    return (
-        <span data-board-parts-stepper={reading == null ? "" : undefined} className="flex flex-none items-center">
-            <MotionConfig reducedMotion="user">
-                <AnimatePresence initial={false}>
-                    {reading != null && onDeletePart != null ? (
-                        <motion.span
-                            key="delete-part"
-                            variants={microFade}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                            className="flex"
-                        >
-                            <HeaderButton
-                                label="Delete this part (Undo on its toast)"
-                                attr="data-board-part-delete"
-                                onClick={() => onDeletePart(reading)}
-                            >
-                                <Trash2 size={13} strokeWidth={2} />
-                            </HeaderButton>
-                        </motion.span>
-                    ) : null}
-                </AnimatePresence>
-            </MotionConfig>
-            {reading != null ? (
-                <button
-                    type="button"
-                    data-board-part-whole
-                    title="Whole drawing (Esc)"
-                    onClick={() => onPart(null)}
-                    className="mr-1 flex-none cursor-pointer rounded-[6px] px-1.5 py-0.5 text-muted hover:bg-surface-hover hover:text-primary"
-                >
-                    Whole drawing
-                </button>
-            ) : null}
-            <HeaderButton
-                label={reading != null ? "Previous part (←)" : "Last part (←)"}
-                attr={reading != null ? "data-board-part-prev" : "data-board-parts-prev"}
-                onClick={() => onPart(stepPart(parts.length, part, -1))}
-            >
-                <ChevronLeft size={14} strokeWidth={2} />
-            </HeaderButton>
-            {reading != null ? (
-                <span
-                    data-board-part-index
-                    style={{ minWidth: middleCh }}
-                    className="flex-none text-center tabular-nums"
-                >
-                    {part + 1}/{parts.length}
-                </span>
-            ) : (
-                <button
-                    type="button"
-                    data-board-parts-count
-                    title="Read the drawing part by part (→)"
-                    onClick={() => onPart(0)}
-                    style={{ minWidth: middleCh }}
-                    className="flex-none cursor-pointer rounded-[6px] py-0.5 text-center tabular-nums hover:bg-surface-hover hover:text-primary"
-                >
-                    {parts.length} parts
-                </button>
-            )}
-            <HeaderButton
-                label={reading != null ? "Next part (→)" : "First part (→)"}
-                attr={reading != null ? "data-board-part-next" : "data-board-parts-next"}
-                onClick={() => onPart(stepPart(parts.length, part, 1))}
-            >
-                <ChevronRight size={14} strokeWidth={2} />
-            </HeaderButton>
-        </span>
     );
 }

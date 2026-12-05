@@ -54,7 +54,6 @@ import {
     ChevronRight,
     Copy,
     Diamond,
-    EyeOff,
     Flag,
     GitFork,
     Link,
@@ -192,7 +191,7 @@ import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuest
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { compactionsByIdAtom } from "./subagentsstore";
 import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
-import { markTurnsUnread } from "./unreadagentsstore";
+import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
 /** A sent card shows this many of its lines until it is opened. */
@@ -602,8 +601,8 @@ function asSentence(text: string): string {
 }
 
 // a /btw you asked from Chat, as one card in Claude's column, since it is mostly an answer: your question as its header,
-// the side answer the arc mod's fork of the session gave as Markdown under it, or why there is none, and a footer saying
-// Claude never reads it. `btw` null is the card while the fork still asks (chatpane.tsx PendingCommand), so the
+// the side answer the arc mod's fork of the session gave as Markdown under it, or why there is none; the btw tag's tip
+// says Claude never reads it. `btw` null is the card while the fork still asks (chatpane.tsx PendingCommand), so the
 // transcript's copy that takes its place changes only the body.
 export function BtwCard({
     question,
@@ -624,7 +623,10 @@ export function BtwCard({
             className="mb-1 flex min-w-0 flex-col self-stretch overflow-hidden rounded-[12px] border border-edge-mid bg-surface-raised"
         >
             <div className="flex min-h-[38px] items-center gap-2 py-[6px] pr-[10px] pl-[16px]">
-                <span className="flex-none rounded-[5px] border border-edge-strong bg-pill px-1.5 text-[11px] leading-[17px] font-medium text-muted">
+                <span
+                    title="Not in the conversation: Claude doesn't read side answers"
+                    className="flex-none rounded-[5px] border border-edge-strong bg-pill px-1.5 text-[11px] leading-[17px] font-medium text-muted"
+                >
                     btw
                 </span>
                 <span className="min-w-0 flex-1 text-[13.5px] font-medium text-primary [overflow-wrap:anywhere]">
@@ -636,13 +638,10 @@ export function BtwCard({
             </div>
             <div className="flex flex-col gap-3 border-t border-edge-faint px-[16px] pt-[12px] pb-[16px]">
                 {btw == null ? (
-                    <>
-                        <span className="text-[12px] text-muted">Asking on the side…</span>
-                        <div className="flex flex-col gap-[9px]">
-                            <SkeletonLine className="h-[10px] w-[92%] rounded-[4px]" />
-                            <SkeletonLine className="h-[10px] w-[70%] rounded-[4px]" />
-                        </div>
-                    </>
+                    <div className="flex flex-col gap-[9px]">
+                        <SkeletonLine className="h-[10px] w-[92%] rounded-[4px]" />
+                        <SkeletonLine className="h-[10px] w-[70%] rounded-[4px]" />
+                    </div>
                 ) : "answer" in btw ? (
                     <CouncilText text={btw.answer} className="text-[13.5px] leading-[1.6] text-ink-hi" />
                 ) : (
@@ -651,10 +650,6 @@ export function BtwCard({
                         <span className="text-[12.5px] leading-[1.55] text-muted">{asSentence(btw.failure)}</span>
                     </div>
                 )}
-            </div>
-            <div className="flex items-center gap-[7px] border-t border-edge-faint px-[16px] py-[8px] text-[11.5px] text-muted">
-                <EyeOff size={12} strokeWidth={2} aria-hidden className="flex-none" />
-                <span>Not in the conversation: Claude doesn't read side answers</span>
             </div>
         </div>
     );
@@ -1720,8 +1715,14 @@ export function ChatConversation({
 
     // opened again under a kept place: draw back to the item holding it and scroll it to the top, at the same depth
     useLayoutEffect(() => {
-        // unread turns on open: the jump to the first of them wins over the kept place
-        if (placeId == null || placedFor.current === placeId || items.length === 0 || unreadOpen != null) {
+        // unread turns on open: the jump to the first of them wins over the kept place, unless a Chat of the agent
+        // already made it since the agent came on screen (this one mounted again: back where the reader was)
+        if (
+            placeId == null ||
+            placedFor.current === placeId ||
+            items.length === 0 ||
+            (unreadOpen != null && !unreadOpen.taken)
+        ) {
             return;
         }
         const kept = transcriptPlace(placeId);
@@ -1767,6 +1768,15 @@ export function ChatConversation({
         if (rule == null || jumpedSeq === rule.seq || root == null || scroller == null) {
             return;
         }
+        // mounted again while the agent stays on screen, after a Chat of it already went to these turns: no second jump
+        // (the kept place puts the reader back); the turns are read from here as the reader scrolls
+        if (unreadOpen?.taken === true) {
+            setJumpedSeq(rule.seq);
+            getApi().sendLog(
+                `[chat-unread] mounted again, no jump: already opened at the unread turns (${placeId ?? "no place"})`
+            );
+            return;
+        }
         const at = rule.key === "" ? -1 : items.findIndex((it) => it.key === rule.key);
         const need = items.length - at;
         if (at >= 0 && need > visible.length) {
@@ -1775,6 +1785,9 @@ export function ChatConversation({
         }
         placedFor.current = placeId;
         setJumpedSeq(rule.seq);
+        if (unread != null) {
+            takeUnreadOpen(unread.agentId);
+        }
         // a diagnostic, to see what opens Chat above the end: the count it came with and the turns it found for it
         getApi().sendLog(
             `[chat-unread] opens at ${rule.n} of ${rule.of} unread turns (seq ${rule.seq}, ${placeId ?? "no place"})`
@@ -1790,7 +1803,7 @@ export function ChatConversation({
             pinnedBandReach(root, scroller) -
             UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
-    }, [rule, jumpedSeq, items, visible.length, placeId]);
+    }, [rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
     // keeps where the reader is, at most once a frame while they scroll: the item at the top of the view and how far
