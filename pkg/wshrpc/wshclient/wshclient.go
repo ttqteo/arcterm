@@ -902,6 +902,12 @@ func DumeStatusCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.DumeSta
 	return resp, err
 }
 
+// command "effortauto", wshserver.EffortAutoCommand
+func EffortAutoCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortAutoData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortAutoRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortAutoRtnData](w, "effortauto", data, opts)
+	return resp, err
+}
+
 // command "effortbackfillbase", wshserver.EffortBackfillBaseCommand
 func EffortBackfillBaseCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortBackfillBaseData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortBackfillBaseRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortBackfillBaseRtnData](w, "effortbackfillbase", data, opts)
@@ -938,6 +944,12 @@ func EffortGetCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortGetData, opts 
 	return resp, err
 }
 
+// command "efforthandoff", wshserver.EffortHandoffCommand
+func EffortHandoffCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortHandoffData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "efforthandoff", data, opts)
+	return err
+}
+
 // command "effortlist", wshserver.EffortListCommand
 func EffortListCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortListData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortListRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortListRtnData](w, "effortlist", data, opts)
@@ -953,6 +965,12 @@ func EffortMutateCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortMutateData,
 // command "effortpin", wshserver.EffortPinCommand
 func EffortPinCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortPinData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortPinRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortPinRtnData](w, "effortpin", data, opts)
+	return resp, err
+}
+
+// command "effortreground", wshserver.EffortRegroundCommand
+func EffortRegroundCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortRegroundData, opts *wshrpc.RpcOpts) (string, error) {
+	resp, err := sendRpcRequestCallHelper[string](w, "effortreground", data, opts)
 	return resp, err
 }
 

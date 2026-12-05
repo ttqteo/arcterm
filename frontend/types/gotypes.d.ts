@@ -1802,6 +1802,18 @@ declare global {
         runoref: string;
     };
 
+    // wshrpc.CommandEffortAutoData
+    type CommandEffortAutoData = {
+        effortoid: string;
+        goal?: string;
+    };
+
+    // wshrpc.CommandEffortAutoRtnData
+    type CommandEffortAutoRtnData = {
+        tabid: string;
+        reopened?: boolean;
+    };
+
     // wshrpc.CommandEffortBackfillBaseData
     type CommandEffortBackfillBaseData = {
         effortoid?: string;
@@ -1875,6 +1887,15 @@ declare global {
         effort: Effort;
     };
 
+    // wshrpc.CommandEffortHandoffData
+    type CommandEffortHandoffData = {
+        effortoid: string;
+        done: string;
+        notdoing: string;
+        failedif: string;
+        landing: string;
+    };
+
     // wshrpc.CommandEffortListData
     type CommandEffortListData = {
         project?: string;
@@ -1912,6 +1933,11 @@ declare global {
         pinned: boolean;
         capreached?: boolean;
         oldest?: EffortPinRef;
+    };
+
+    // wshrpc.CommandEffortRegroundData
+    type CommandEffortRegroundData = {
+        sourceblock: string;
     };
 
     // wshrpc.CommandEffortStaleData
@@ -4431,6 +4457,7 @@ declare global {
         createdts: number;
         updatedts: number;
         pinnedts?: number;
+        conductor?: EffortConductor;
     };
 
     // waveobj.EffortChunk
@@ -4474,6 +4501,24 @@ declare global {
         priority?: string;
         workrefs?: ChunkWorkRef[];
         blocked?: EffortChunkBlocked;
+    };
+
+    // waveobj.EffortConductor
+    type EffortConductor = {
+        tab: string;
+        harness?: string;
+        goal?: string;
+        done?: string;
+        notdoing?: string;
+        failedif?: string;
+        landing?: string;
+        baseline?: number;
+        handoffts?: number;
+        pending?: string[];
+        duetold?: string[];
+        pausedts?: number;
+        checkin?: boolean;
+        finished?: boolean;
     };
 
     // waveobj.EffortEvent
@@ -5263,6 +5308,7 @@ declare global {
         "session:later"?: {[key: string]: number};
         "session:pins"?: {[key: string]: number};
         "session:helper"?: boolean;
+        "session:conductor"?: boolean;
         "code:pins"?: {[key: string]: string[]};
         "launch:parked"?: ParkedLaunch[];
         "brainstorm:checkstate"?: string;
