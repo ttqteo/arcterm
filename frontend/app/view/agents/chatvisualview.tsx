@@ -262,7 +262,8 @@ function ChatVisual({ path, agentId }: { path: string; agentId: string }) {
         return () => observer.disconnect();
     }, []);
 
-    // the frame is the page's own height, so the chat scrolls past it and nothing scrolls inside it; no header over it,
+    // the frame is the page's own height, so the chat scrolls past it; inside it the page scrolls only sideways (the
+    // bridge's arc-frame=chat, in frameSrc), so a page wider than the column can be read to its right edge; no header over it,
     // as the page is plainly a visual and its file name is in the block the agent wrote
     const height = frameHeight(reported);
     return (
@@ -281,9 +282,6 @@ function ChatVisual({ path, agentId }: { path: string; agentId: string }) {
                     // the page runs its own scripts at wavesrv's origin, never the app's, and reaches nothing but its own
                     // folder (htmlserve's CSP), the same frame the File tab draws
                     sandbox="allow-scripts allow-same-origin"
-                    // a page a few px taller than the height it reports would otherwise get a scrollbar, which WebKit
-                    // drew as a white strip down the frame's right edge
-                    scrolling="no"
                     style={{ height, width: frameWidth ?? "100%" }}
                     className="block border-0"
                 />

@@ -298,14 +298,14 @@ describe("themeVarsChanged", () => {
 describe("frameSrc", () => {
     it("hands the app's color-scheme to the page in the hash", () => {
         expect(frameSrc("http://127.0.0.1:1/v/a/page.html", "dark")).toBe(
-            "http://127.0.0.1:1/v/a/page.html#arc-scheme=dark"
+            "http://127.0.0.1:1/v/a/page.html#arc-frame=chat&arc-scheme=dark"
         );
-        expect(frameSrc("http://x/p.html", " light ")).toBe("http://x/p.html#arc-scheme=light");
-        expect(frameSrc("http://x/p.html", "dark only")).toBe("http://x/p.html#arc-scheme=dark");
+        expect(frameSrc("http://x/p.html", " light ")).toBe("http://x/p.html#arc-frame=chat&arc-scheme=light");
+        expect(frameSrc("http://x/p.html", "dark only")).toBe("http://x/p.html#arc-frame=chat&arc-scheme=dark");
     });
 
-    it("leaves the address alone when no scheme is read", () => {
-        expect(frameSrc("http://x/p.html", "")).toBe("http://x/p.html");
-        expect(frameSrc("http://x/p.html", "normal")).toBe("http://x/p.html");
+    it("marks the frame as Chat's alone when no scheme is read", () => {
+        expect(frameSrc("http://x/p.html", "")).toBe("http://x/p.html#arc-frame=chat");
+        expect(frameSrc("http://x/p.html", "normal")).toBe("http://x/p.html#arc-frame=chat");
     });
 });

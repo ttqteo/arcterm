@@ -97,12 +97,13 @@ export function frameHeight(reported: number | undefined): number {
     return Math.min(Math.max(reported, FRAME_MIN), FRAME_MAX);
 }
 
-// the frame's address: the served page, with the app's color-scheme in its hash for the bridge (htmlserve.go) to set on
-// the page's root before its first paint. A page with none in the dark app is otherwise drawn on an opaque white canvas.
-// A scheme other than dark or light (none read) leaves the address as it is.
+// the frame's address: the served page, with a hash the bridge (htmlserve.go) reads. arc-frame=chat makes the page
+// scroll sideways only, so a page wider than the column can be scrolled to its right edge. The app's color-scheme is set
+// on the page's root before its first paint: a page with none in the dark app is otherwise drawn on an opaque white
+// canvas. A scheme other than dark or light (none read) is left out.
 export function frameSrc(served: string, scheme: string): string {
     const s = scheme.trim().split(/\s+/)[0];
-    return s === "dark" || s === "light" ? `${served}#arc-scheme=${s}` : served;
+    return s === "dark" || s === "light" ? `${served}#arc-frame=chat&arc-scheme=${s}` : `${served}#arc-frame=chat`;
 }
 
 // the app colours a visual gets, as the bridge's --arc-<key>: key → the app's CSS custom property
