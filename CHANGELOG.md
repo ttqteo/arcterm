@@ -42,6 +42,7 @@ and a picture given to a line that is not big.
   most recent; the rest are behind "+N more" (or `/`). The project chips are lighter, with no outline.
 - In the flat Agent list, the project under a row's name is quieter, in the same grey as the model beside it, and an
   agent or terminal with no project reads "no folder", fainter still, so it no longer looks like a project of that name.
+  When the line is short, the model gives way and the project reads whole, instead of both being cut.
 - The phone's chat reads like the desk's Chat: a stretch of tool calls folds into one row with a summary and its time
   (tap it for its steps), slash commands, skills and `!` commands show as chips and cards, a command opens to its output,
   a subagent step names its type, and compactions, interrupts and Arc's own messages have their own rows. Edits, reads

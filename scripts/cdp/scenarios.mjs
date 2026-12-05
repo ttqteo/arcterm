@@ -55071,6 +55071,21 @@ const agentListFlat = {
                         return el != null && getComputedStyle(el).color === getComputedStyle(el.parentElement).color;
                     })(),
                     homeWhere: text('[data-tree-where="${ALF.home}"]'),
+                    // the project comes before the model: a long project reads whole and the model gives way, whole
+                    // (wrapped out of its clipped box), never cut; a short project keeps its model
+                    ...(() => {
+                        const model = (id) => {
+                            const box = document.querySelector('[data-agent-row="' + id + '"] [data-tree-whole="model"]');
+                            const part = box?.querySelector("[data-tree-whole-part]");
+                            return box == null || part == null ? null : part.offsetTop < box.clientHeight;
+                        };
+                        const proj = document.querySelector('[data-tree-where="${ALF.gold}"] span');
+                        return {
+                            goldProjectWhole: proj != null && proj.scrollWidth <= proj.clientWidth,
+                            goldModelShown: model(${q(ALF.gold)}),
+                            arcModelShown: model(${q(ALF.arc1)}),
+                        };
+                    })(),
                     homeFaint: document.querySelector('[data-tree-where="${ALF.home}"] span')?.classList.contains("text-ink-faint") ?? false,
                     bubbleWhere: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => document.querySelector('[data-tree-where="' + id + '"]') != null),
                     boardProject: document.querySelector('[data-tree-board="${ALF_BOARD.id}"] [data-tree-row-project]')?.getAttribute("data-tree-row-project") ?? null,
@@ -55079,13 +55094,16 @@ const agentListFlat = {
             })()`);
             await h.shot(ALF_SHOT(1, "Tree"));
             rec(
-                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; the bubbles carry no where; the board row and the run row name their projects",
+                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; portfolio-journal reads whole and its model gives way, arcterm keeps its model; the bubbles carry no where; the board row and the run row name their projects",
                 up &&
                     flat1.mode === "flat" &&
                     flat1.folders === 0 &&
                     flat1.goldWhere === "portfolio-journal" &&
                     flat1.goldMuted &&
                     flat1.homeWhere === "no folder" &&
+                    flat1.goldProjectWhole &&
+                    flat1.goldModelShown === false &&
+                    flat1.arcModelShown === true &&
                     flat1.homeFaint &&
                     flat1.bubbleWhere.every((w) => w === false) &&
                     flat1.boardProject === ALF_BOARD.project &&
