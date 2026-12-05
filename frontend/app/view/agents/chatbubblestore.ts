@@ -25,6 +25,10 @@ import { projectsAtom } from "./projectsstore";
 
 export const bubbleOpenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
+// the open window that is shrinking back into its bubble (foldBubbleMoving): still open, drawn with bubble-window-out
+// until that motion ends
+export const bubbleFoldingAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
 // split mode: an open window shows as a fixed column beside the board instead of floating over it
 export const bubbleSplitAtom = atomWithStorage<boolean>("agent.bubble.split", false, undefined, {
     getOnInit: true,
@@ -32,11 +36,49 @@ export const bubbleSplitAtom = atomWithStorage<boolean>("agent.bubble.split", fa
 
 /** A click on a bubble: its window opens, or folds when it is open, and opening one folds any other. */
 export function toggleBubble(id: string): void {
-    globalStore.set(bubbleOpenAtom, toggleOpen(globalStore.get(bubbleOpenAtom), id));
+    const open = globalStore.get(bubbleOpenAtom);
+    if (open.has(id)) {
+        foldBubbleMoving(id);
+        return;
+    }
+    globalStore.set(bubbleFoldingAtom, null);
+    globalStore.set(bubbleOpenAtom, toggleOpen(open, id));
 }
 
-/** The Fold button: back to the bubble. */
+// past bubble-window-out's 0.2s, so the motion's own end folds first
+const FOLD_MOTION_LIMIT_MS = 400;
+
+function reducedMotion(): boolean {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** The Fold button, or a click on the open window's bubble: the window shrinks back into its bubble
+ *  (bubble-window-out, tailwindsetup.css) and folds when that ends (agentsurface.tsx calls foldBubble on its
+ *  animationend), or at FOLD_MOTION_LIMIT_MS when no end comes. At once when motion is reduced, since no animation runs to end. A second press while it shrinks does
+ *  nothing more. */
+export function foldBubbleMoving(id: string): void {
+    if (!globalStore.get(bubbleOpenAtom).has(id)) {
+        return;
+    }
+    if (reducedMotion()) {
+        foldBubble(id);
+        return;
+    }
+    globalStore.set(bubbleFoldingAtom, id);
+    // the motion's end may never come (the surface hidden under it stops it): the window folds by then all the same
+    setTimeout(() => {
+        if (globalStore.get(bubbleFoldingAtom) === id) {
+            foldBubble(id);
+        }
+    }, FOLD_MOTION_LIMIT_MS);
+}
+
+/** Back to the bubble at once: the end of the fold's motion, and every fold the person did not press (the board left
+ *  the stage, the agent docked or ended). */
 export function foldBubble(id: string): void {
+    if (globalStore.get(bubbleFoldingAtom) != null) {
+        globalStore.set(bubbleFoldingAtom, null);
+    }
     const open = globalStore.get(bubbleOpenAtom);
     if (open.has(id)) {
         const next = new Set(open);
