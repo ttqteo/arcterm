@@ -68,8 +68,9 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 
 **Where it shows**
 
-- The worker's tab carries `agent:parenttab` (the parent's tab id) as tab meta; it is the only new meta key, added
-  the way `main` adds meta keys (Go definition, then `task generate`). The Agent tree nests a worker under its parent
+- The worker's tab carries `agent:parenttab` (the parent's tab id) as tab meta; it is the only new tab key (the
+  notice and orphan marks below are block meta), each added the way `main` adds meta keys (Go definition, then
+  `task generate`). The Agent tree nests a worker under its parent
   through the same lineage that nests a quick run under its origin (`runlineage.ts` `Lineage.origins`,
   `agenttreemodel.ts` `buildAgentTree`, `rowDepth`, per-depth guides): a worker is one more kind of origin. A worker's
   workers nest one level further; there is no depth limit. The loop and "no plain row" rules of the run nesting
@@ -126,9 +127,9 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
   (`sendLeadTabUpdates`) and its broadcast tests go, because DeleteTab owns that now.
 - **A closed worker leaves its chunk** (Kael `537deb792`). A parent that attached its worker to a chunk
   (`wsh effort chunk attach --agent <tab>`, full or short id) would leave an `agent:` workref nothing works on.
-  When a worker's tab closes, its `agent:` workrefs are detached from the initiative its own tab or its parent's
-  names (`session:effort`), whatever the chunk's status. The chunk keeps its status and gets the detach note, as a
-  sealed run's does (`jarvisstate/effortlink.go`). It runs from DeleteTab's close hook, before the tab goes. The
+  When a worker's tab closes, its `agent:` workrefs are detached from every initiative that holds one, whatever the
+  chunk's status, as `jarvisstate.DetachRunEverywhere` releases a run's. The chunk keeps its status and gets the
+  detach note. It runs from DeleteTab's close hook, before the tab goes. The
   record is fixed rather than the tree taught to skip dead refs, so one detach serves every reader.
 
 **Starting a block** (Kael `f14319383`, its blockcontroller half)
@@ -190,7 +191,7 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 | `scripts/cdp/scenarios-agent-workers.mjs` | `run-nesting` gains a worker under its parent and a worker's worker (dev-mock roster) |
 | `agentworker/lifecycle.go` `backgroundTasksRunning` + `brainstormcheck.SessionReading`, `BackgroundEndedSilently` (`6d7522391`) | the notice's "turn still open" test and an agentsleep `Candidate` fact read `SessionReading`; `failBrainstormSession` settles the worker |
 | `wcore.DeleteTab` `sendTabUpdates` (`537deb792`) | same; `orchestrate/leadclose.go` drops `sendLeadTabUpdates` |
-| `conductor.tabClosed` `detachWorker` (`537deb792`) | `pkg/agentworker`'s close hook, initiative from `session:effort` of the worker or its parent |
+| `conductor.tabClosed` `detachWorker` (`537deb792`) | `pkg/agentworker`'s close hook through `wcore.AgentTabCloseHook`, `jarvisstate.DetachAgentEverywhere` beside `DetachRunEverywhere` |
 | `blockcontroller/shellcontroller.go` `destroyed`, `adoptStarted`, synchronous `run` (`f14319383`) | same |
 
 ## Docs and changelog
