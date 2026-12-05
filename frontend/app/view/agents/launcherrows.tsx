@@ -37,6 +37,22 @@ export function Keycap({ k, lit }: { k: string; lit: boolean }) {
     );
 }
 
+// A project chip's digit, bare: on a borderless chip a keycap box would outweigh the name. Brighter while the chips
+// have the keyboard, as a keycap lights. An older pick past the nine has none.
+export function ChipDigit({ k, lit }: { k: string; lit: boolean }) {
+    if (k === "") {
+        return null;
+    }
+    return (
+        <span
+            aria-hidden
+            className={cn("w-2 shrink-0 font-mono text-[10px] font-normal", lit ? "text-secondary" : "text-ink-faint")}
+        >
+            {k}
+        </span>
+    );
+}
+
 export function digitOf(i: number): string {
     return i < 9 ? String(i + 1) : "";
 }

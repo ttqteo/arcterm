@@ -98,8 +98,24 @@ export const RECENT_PROJECTS_CAP = 20;
 // orders by. The key predates the New Run window sharing it, when only the agent launcher kept it.
 export const recentProjectsAtom = atomWithStorage<string[]>("agent.launch.recentprojects", []);
 
+// When each recent project was last launched into or run in (ms), which the New agent dialog reads to keep its chips to
+// the projects in use. A project used before this was kept has no time: it counts as not used lately.
+export const recentProjectTimesAtom = atomWithStorage<Record<string, number>>("agent.launch.recentprojecttimes", {});
+
 export function noteRecentProject(name: string): void {
     globalStore.set(recentProjectsAtom, pushRecentProject(globalStore.get(recentProjectsAtom), name));
+    globalStore.set(
+        recentProjectTimesAtom,
+        stampRecentProject(globalStore.get(recentProjectTimesAtom), name, Date.now())
+    );
+}
+
+// Records the use and keeps the newest RECENT_PROJECTS_CAP times, as the recent list keeps its names.
+export function stampRecentProject(times: Record<string, number>, name: string, now: number): Record<string, number> {
+    const kept = Object.entries({ ...(times ?? {}), [name]: now })
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, RECENT_PROJECTS_CAP);
+    return Object.fromEntries(kept);
 }
 
 export function pushRecentProject(recent: string[], name: string): string[] {
