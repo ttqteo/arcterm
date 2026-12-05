@@ -24,6 +24,42 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 
 ## 2026-12-05
 
+- [ ] (arcterm) **A real claude agent runs `wsh agents start`.** Every part of the start is stubbed in the tests (the
+  gate, the tab, the process); nothing here has opened a real worker. In a claude agent's terminal, ask it to run
+  `wsh agents start "say hi and stop"`: it prints a tab id, a new tab opens in the same project with a claude running
+  the prompt, and the agent's own tab is untouched. Then try `--harness pi` (a pi agent opens). From a parent that runs
+  with `--dangerously-skip-permissions`, `--permission-mode ask` opens a worker that asks before it acts; from a parent
+  that does not, `--permission-mode skip` is refused, saying the worker cannot run looser. With `--worktree` on Windows
+  the worker's folder is a worktree on `worker/<parent>-1` with the junctions in place (`node_modules`), and it starts.
+
+- [ ] (arcterm) **A burst of three `wsh agents start` brings the Token burn card.** The gate's decision is stubbed in
+  the tests. From one agent, start three workers in a row within ten seconds: the third waits on the **Token burn**
+  card over every screen (its sentence says "start a worker"). Answer yes and it starts; answer no and the command exits
+  non-zero with the reason and opens no tab. One start alone, with the gate's checks under their limits, opens at once
+  with no card.
+
+- [ ] (arcterm) **A worker's notice, sleep and wake.** The three run apart in the tests (the notice pass, the sleep
+  loop, the wake). Start a worker with a prompt that takes a minute: its row sits one level under the agent. When its
+  turn ends the parent gets the line `Worker <tab> ("<name>") is idle after the turn you gave it. Read its answer:
+  wsh agents read <tab>` once, never twice, and a parent that was working gets it when its own turn ends. The worker
+  then goes to sleep at once (a moon and `sleeping`, its terminal shows **Wake**). With the parent asleep too and
+  `runs:wakeorigin` on, the parent wakes for the line. A `wsh agents send <tab> "<text>"` to the sleeping worker wakes
+  it and it answers; typing a turn into a worker yourself sends the parent nothing, and the worker sleeps after 5
+  minutes idle with **Sleep idle agents** off.
+
+- [ ] (arcterm) **Two quick sends to a sleeping worker start one process.** The block-start race is covered by a
+  stand-in process in `blockcontroller`; no real claude has been woken twice. Put a worker to sleep, then run
+  `wsh agents send <tab> "one"` and `wsh agents send <tab> "two"` back to back from the parent's terminal: the worker
+  wakes once, in one terminal, and answers both prompts in its one session (no second claude in the task manager, no
+  doubled terminal output).
+
+- [ ] (arcterm) **`wsh agents close` and the hour close.** Only the tests ran them. `wsh agents close <tab>` on an idle
+  worker and on a sleeping one prints `closed worker <tab>` and the row leaves the tree at once (no dead card), and its
+  conversation is in Library. On a worker that is working it is refused ("wait for its turn to end"), and so on a tab
+  the caller did not start. A worker left asleep for an hour after its notice, untouched, closes by itself; one woken
+  at +55 minutes that goes back to sleep closes an hour after its new sleep; one you typed into stays. Its chunk, when
+  the parent attached it (`wsh effort chunk attach --agent <tab>`), is detached with a note.
+
 - [ ] (arcterm) **A worker nests under the agent that started it, and its orphan item lands in the cockpit** (the
   Agent tree through `lineageOf`'s `parentTabId`; the `worker-orphan` row in the Brief's Waiting list, the Cockpit's Needs
   you strip, the palette and the creature's peek). The scenarios (`run-nesting` step 3, `agent-workers`) check the end

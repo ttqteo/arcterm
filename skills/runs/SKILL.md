@@ -57,6 +57,13 @@ Message a live agent (claude or pi) with `wsh agents`:
   so, never as done: the turn there may still be running, so `wsh agents read <machine>:<tab>` once it is back.
 - `wsh agents send <tab> "<text>"` hands the agent a prompt; `--file <path>` reads the text from a file, `--wait` blocks until it has answered.
 - `wsh agents read <tab>` prints the agent's last answer.
+- `wsh agents start "<prompt>"` starts a worker: an agent of yours in its own tab, nested under you, which takes the
+  prompt as its first turn and prints its tab id. You hear one line when it is idle after a turn you gave it; read its
+  answer with `wsh agents read <tab>`, and hand it the next turn with `wsh agents send`. `--file`, `--harness`
+  (claude or pi), `--model`, `--effort`, `--permission-mode` (skip or ask, never looser than yours), `--cwd` and
+  `--worktree` are its flags. A start asks the person's Token burn gate and is refused saying why when it is not run,
+  when memory is short, or when you are an agent of a run.
+- `wsh agents close <tab>` closes a worker of yours that is idle or asleep.
 - `wsh read <id>` prints what an arcterm id holds, without sending anything: a live agent's last turns (its last answer in
   full), a run (as `wsh runs show`), a council's report and whole discussion with its follow-up questions, a judge
   pair's whole conversation and what it agreed, asked and left open (any pair: live, ended or synced from another
