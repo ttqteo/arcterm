@@ -88,6 +88,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Clicking a file:line link again, after scrolling away in the file it opened, scrolls back to that line in Preview and
+  Source, instead of leaving you where you were.
 - A board's chat window opens where you left its conversation when you come back from another agent, instead of
   somewhere else in it.
 - Remove from board on a board's last chat unlinks them for good: opening the board no longer attaches that chat again,

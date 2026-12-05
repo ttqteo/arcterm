@@ -46,7 +46,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import { hasChatBox } from "./chatinsert";
 import { quoteFileInChat } from "./chatquote";
 import { DocFindBar } from "./docfindbar";
-import { savedScroll, saveScroll } from "./filescroll";
+import { openKey, savedScroll, saveScroll } from "./filescroll";
 import { FileTabDiff } from "./filetabdiff";
 import { afterReread, canOpenInOsApp, formatSize, readPanelFile, type PanelFile } from "./filetabload";
 import { frameToTop, HtmlFrame } from "./htmlframe";
@@ -389,7 +389,9 @@ export function FileTab({
         body = (
             <Suspense fallback={null}>
                 <MonacoCodeEditor
-                    key={`${ref.abs}:${line ?? ""}`}
+                    // a link to a line remounts on each open, so following it again goes back to the line; the file
+                    // opened without one keeps its editor and the reader's place
+                    key={line == null ? ref.abs : `${ref.abs}:${openKey(ref)}`}
                     // "file/" keeps these models apart from the Code and Diff surfaces'; the extension stays last so
                     // Monaco still picks the language
                     path={`file/${ref.abs}`}

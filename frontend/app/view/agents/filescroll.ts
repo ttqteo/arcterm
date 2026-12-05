@@ -16,3 +16,17 @@ export function savedScroll(ref: FileRef, view: FileView): number | undefined {
 export function saveScroll(ref: FileRef, view: FileView, top: number): void {
     places.set(ref, { ...places.get(ref), [view]: top });
 }
+
+// One number per open: following the same file:line link again is a new ref, so a view keyed on this remounts and goes
+// back to the line, where a key of the path and line would match the old one and leave the reader where they scrolled.
+const opens = new WeakMap<FileRef, number>();
+let lastOpen = 0;
+
+export function openKey(ref: FileRef): number {
+    let n = opens.get(ref);
+    if (n == null) {
+        n = ++lastOpen;
+        opens.set(ref, n);
+    }
+    return n;
+}
