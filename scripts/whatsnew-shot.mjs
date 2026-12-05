@@ -33,7 +33,8 @@ if (topic === "") {
 }
 const h = await attach(opts.port);
 try {
-    const shot = await captureWhatsnewShot(h, topic, { ...opts, root: ROOT });
+    // asked for by hand: write into the tree even when CHANGELOG already ships a picture for the topic (a retake)
+    const shot = await captureWhatsnewShot(h, topic, { ...opts, replace: true, root: ROOT });
     console.log(`wrote public/whatsnew/${shot.file} (${Math.round(shot.bytes / 1024)} KB, ${shot.clip.width}x${shot.clip.height} CSS px)`);
     console.log(`end the big CHANGELOG line with: ${shot.comment}`);
 } catch (e) {

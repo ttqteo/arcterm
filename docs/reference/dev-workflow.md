@@ -273,7 +273,9 @@ replaces that word with the build date; if the top section already has a date, o
 - Make the picture from the dev app with the feature on screen: `node scripts/whatsnew-shot.mjs <topic> [--selector
   <css>]` (`CDP_PORT` for a worktree app) writes `public/whatsnew/<next minor>-<topic>.webp`, 2:1 and under 120 KB, and
   prints the comment; in the scenario that shows the feature, `await h.whatsnewShot("<topic>", { selector })` does the
-  same, so a Final run leaves it in the run's tree.
+  same, so a Final run leaves it in the run's tree. Once a CHANGELOG line ends with `<!-- shot: <any version>-<topic>.webp
+  -->`, the scenario's call writes to the run's out dir (`ARC_FINAL_OUT`, else the temp dir) instead, so a rerun leaves no
+  new picture in the tree; a retake is `whatsnew-shot.mjs`, which always writes into the tree.
 - A merge conflict in it keeps both sides' lines.
 
 ## Engine plans for this repo
