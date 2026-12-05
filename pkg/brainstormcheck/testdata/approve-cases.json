@@ -1,0 +1,219 @@
+[
+  {
+    "name": "three of four builder questions unanswered",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "yours", "body": "" },
+        { "id": "b", "title": "Title b", "state": "yours", "body": "" },
+        { "id": "n", "title": "Title n", "state": "guess", "kind": "note", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1" }, { "q": "q2" }, { "q": "q3" }, { "q": "q4", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "Answer the builder’s 3 questions, then review what they change"
+  },
+  {
+    "name": "one builder question unanswered",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "yours", "body": "" },
+        { "id": "b", "title": "Title b", "state": "yours", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1" }], "calls": [], "answered": [] }
+    },
+    "want": "Answer the builder’s 1 question, then review what it changes"
+  },
+  {
+    "name": "unanswered builder question and an open talk question",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "question": { "n": 16, "text": "Q", "part": "a" },
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "yours", "body": "" },
+        { "id": "b", "title": "Title b", "state": "yours", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1" }], "calls": [], "answered": [] }
+    },
+    "want": "Answer the builder’s 1 question, then review what it changes, and answer question 16"
+  },
+  {
+    "name": "the review board: eight changes, a guess and the talk question",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "done": true,
+      "question": { "n": 16, "text": "What is the graph model for?", "part": "graph" },
+      "parts": [
+        { "id": "intent", "title": "Title intent", "state": "yours", "body": "" },
+        { "id": "constraints", "title": "Title constraints", "state": "guess", "was": "Was constraints.", "body": "Now constraints." },
+        { "id": "direction", "title": "Title direction", "state": "guess", "was": "Was direction.", "body": "Now direction." },
+        { "id": "torch", "title": "Title torch", "state": "guess", "gist": "A shared torch base.", "body": "" },
+        { "id": "grain", "title": "Title grain", "state": "guess", "was": "Was grain.", "body": "Now grain." },
+        { "id": "role", "title": "Title role", "state": "guess", "was": "Was role.", "body": "Now role." },
+        { "id": "damping", "title": "Title damping", "state": "guess", "was": "Was damping.", "body": "Now damping." },
+        { "id": "purpose", "title": "Title purpose", "state": "guess", "was": "Was purpose.", "body": "Now purpose." },
+        { "id": "evaluation", "title": "Title evaluation", "state": "guess", "was": "Was evaluation.", "body": "Now evaluation." },
+        { "id": "model", "title": "Title model", "state": "guess", "was": "Was model.", "body": "Now model." },
+        { "id": "graph", "title": "Title graph", "state": "asked", "body": "" },
+        { "id": "order", "title": "Title order", "state": "yours", "body": "" },
+        { "id": "engine", "title": "Title engine", "state": "yours", "kind": "note", "body": "" },
+        { "id": "research", "title": "Title research", "state": "yours", "kind": "note", "body": "" },
+        { "id": "builder", "title": "Title builder", "state": "yours", "body": "" }
+      ],
+      "check": {
+        "yours": [
+          { "q": "What should the forecast act on?", "a": "Add a per-entity event_count field", "into": ["grain", "role"] },
+          { "q": "Re-grade severity?", "a": "Neither", "into": ["purpose"] },
+          { "q": "A day with no row?", "a": "Zero", "into": ["grain"] }
+        ],
+        "calls": [{ "text": "p1", "part": "purpose" }, { "text": "m1", "part": "model" }],
+        "answered": []
+      }
+    },
+    "want": "Review 8 changes, confirm 1 guess, answer question 16"
+  },
+  {
+    "name": "one change and two decisions still open",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "guess", "was": "w", "body": "" },
+        { "id": "b", "title": "Title b", "state": "open", "body": "" },
+        { "id": "c", "title": "Title c", "state": "asked", "body": "" },
+        { "id": "d", "title": "Title d", "state": "yours", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "Review 1 change, 2 decisions still open"
+  },
+  {
+    "name": "one change and one guess",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "guess", "was": "w", "body": "" },
+        { "id": "b", "title": "Title b", "state": "guess", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "Review 1 change, confirm 1 guess"
+  },
+  {
+    "name": "one open decision is named",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [{ "id": "a", "title": "Title a", "state": "open", "body": "" }],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "“Title a” still open"
+  },
+  {
+    "name": "a part title with curly quotes",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [{ "id": "a", "title": "The “quoted” part", "state": "open", "body": "" }],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "“The “quoted” part” still open"
+  },
+  {
+    "name": "the part the talk question is about is not also counted open",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "question": { "n": 3, "text": "Q", "part": "a" },
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "asked", "body": "" },
+        { "id": "b", "title": "Title b", "state": "yours", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "Answer question 3"
+  },
+  {
+    "name": "ten guesses",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "g0", "title": "Title g0", "state": "guess", "body": "" },
+        { "id": "g1", "title": "Title g1", "state": "guess", "body": "" },
+        { "id": "g2", "title": "Title g2", "state": "guess", "body": "" },
+        { "id": "g3", "title": "Title g3", "state": "guess", "body": "" },
+        { "id": "g4", "title": "Title g4", "state": "guess", "body": "" },
+        { "id": "g5", "title": "Title g5", "state": "guess", "body": "" },
+        { "id": "g6", "title": "Title g6", "state": "guess", "body": "" },
+        { "id": "g7", "title": "Title g7", "state": "guess", "body": "" },
+        { "id": "g8", "title": "Title g8", "state": "guess", "body": "" },
+        { "id": "g9", "title": "Title g9", "state": "guess", "body": "" },
+        { "id": "y", "title": "Title y", "state": "yours", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": "Confirm 10 guesses"
+  },
+  {
+    "name": "notes never count",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "yours", "body": "" },
+        { "id": "n1", "title": "Title n1", "state": "guess", "kind": "note", "body": "" },
+        { "id": "n2", "title": "Title n2", "state": "open", "kind": "note", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": ""
+  },
+  {
+    "name": "the agent writing comes before anything else",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "working": "w",
+      "parts": [],
+      "check": { "yours": [{ "q": "q1" }], "calls": [], "answered": [] }
+    },
+    "want": "The agent is writing; this opens when it is done"
+  },
+  {
+    "name": "everything yours and answered",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "parts": [
+        { "id": "a", "title": "Title a", "state": "yours", "body": "" },
+        { "id": "b", "title": "Title b", "state": "yours", "body": "" },
+        { "id": "n", "title": "Title n", "state": "guess", "kind": "note", "body": "" }
+      ],
+      "check": { "yours": [{ "q": "q1", "a": "yes" }], "calls": [], "answered": [] }
+    },
+    "want": ""
+  },
+  {
+    "name": "a run that started settles it whatever else the file holds",
+    "file": {
+      "v": 1,
+      "title": "Lag alerts",
+      "run": "r1",
+      "working": "w",
+      "parts": [],
+      "check": { "yours": [{ "q": "q1" }], "calls": [], "answered": [] }
+    },
+    "want": ""
+  },
+  {
+    "name": "no check and no parts",
+    "file": { "v": 1, "title": "Lag alerts", "parts": [] },
+    "want": ""
+  }
+]

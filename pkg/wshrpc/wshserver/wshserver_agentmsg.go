@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -402,6 +404,11 @@ func (ws *WshServer) AgentsSendCommand(ctx context.Context, data wshrpc.CommandA
 	if agentmsg.SendBackLocked(senderBlock, target.blockId) {
 		return nil, errors.New(sendLockedText(target.Name))
 	}
+	if strings.TrimSpace(data.Text) == brainstormcheck.LineApproved {
+		if err := refuseUnsettledApproval(facts, target); err != nil {
+			return nil, err
+		}
+	}
 	// taken before the delivery: the turn it opens ends after this instant, however fast it ends
 	sentAt := time.Now().UnixMilli()
 	rtn, err := sendEnvelope(ctx, rows, target, senderBlock, sender.OID, sender.Name, data.Text)
@@ -417,6 +424,40 @@ func (ws *WshServer) AgentsSendCommand(ctx context.Context, data wshrpc.CommandA
 		}
 	}
 	return rtn, nil
+}
+
+// refuseUnsettledApproval refuses an agent's `brainstorm: approved` to a brainstorm the pane's Approve would still hold
+// back (brainstormcheck.ApproveBlocker, the pane's rule). The brainstorming agent stops on the line whatever its design
+// holds, and what was left unsettled then waits on the user: a conductor approved parts its builder answers had turned
+// back into guesses. A tab with no brainstorm attached has no design to check, and a file that cannot be read is no
+// design either (the pane's own rule already ran for what it could read), so the line passes for both; a file that
+// reads but that the pane could not parse is refused, since nothing there can be approved.
+func refuseUnsettledApproval(facts *agentRosterFacts, target *agentRow) error {
+	file := ""
+	for _, tf := range facts.Tabs {
+		if tf.Tab.OID == target.TabId {
+			file = tf.Tab.Meta.GetString(waveobj.MetaKey_SessionBrainstorm, "")
+			break
+		}
+	}
+	if file == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		log.Printf("agents send: not checking agent %q's design before its approve: %v\n", target.Name, err)
+		return nil
+	}
+	blocker, err := brainstormcheck.ApproveBlocker(raw)
+	if err != nil {
+		return fmt.Errorf("EC-NOT-SETTLED: agent %q's design (%s) cannot be checked before approving: %w. Fix the file, then send %q again; nothing was sent",
+			target.Name, file, err, brainstormcheck.LineApproved)
+	}
+	if blocker != "" {
+		return fmt.Errorf("EC-NOT-SETTLED: agent %q's design (%s) is not ready to approve: %s. Settle it, then send %q again; nothing was sent",
+			target.Name, file, blocker, brainstormcheck.LineApproved)
+	}
+	return nil
 }
 
 // sendLockedText is the refusal for a send to an agent that messaged the sender this turn.
