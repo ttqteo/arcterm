@@ -8,9 +8,9 @@ import { brainstormAnswers, brainstormSentAtom, SENT_STORAGE_KEY } from "./chatb
 import { fixLine, skipLine, VERDICT_TOPIC, type Verdict } from "./chatverdict";
 import { sendAgentLine, sendVerdict } from "./chatverdictsend";
 
-// the loaded transcript comes from the Chat window's cache (railtranscript.tsx); a test passes its own entries through
+// the loaded transcript comes from the Chat window's cache (transcriptviewcache.ts); a test passes its own entries through
 // the io, so the pane's module graph is not loaded for it
-vi.mock("./railtranscript", () => ({ cachedTranscriptEntries: () => null }));
+vi.mock("./transcriptviewcache", () => ({ cachedTranscriptEntries: () => null }));
 
 const AGENT = { id: "a1", name: "lag-alerts", blockId: "blk-1", project: "siem" } as AgentVM;
 

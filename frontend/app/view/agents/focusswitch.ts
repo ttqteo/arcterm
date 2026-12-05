@@ -18,11 +18,51 @@ import type { AgentsViewModel } from "./agents";
 /** The agent a switch is on its way to while React draws it; null when no switch is drawing. */
 export const focusIntentAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
-/** Runs `apply`, a switch's writes to focusIdAtom and what goes with it, in a transition, and marks `to`'s row at once.
- *  A switch to the agent already focused marks nothing: no focus change would clear the mark. */
-export function switchFocus(model: Pick<AgentsViewModel, "focusIdAtom">, to: string, apply: () => void): void {
-    globalStore.set(focusIntentAtom, to === globalStore.get(model.focusIdAtom) ? null : to);
-    startTransition(apply);
+// A switch to an agent whose Chat has nothing kept waits for its first read (`ready`, transcriptviewcache.ts chatReady)
+// before it draws, so the old agent stays on screen in place of a skeleton; at most this long (ms), past which it draws
+// and Chat shows the skeleton for what is left of the read
+const WAIT_CAP_MS = 1500;
+let latestSwitch = 0;
+
+/** Runs `apply`, a switch's writes to focusIdAtom and what goes with it, in a transition, and marks `to`'s row at once;
+ *  with `ready`, once it settles. A switch to the agent already focused marks nothing: no focus change would clear the
+ *  mark. A later switch drops one still waiting, and so does a focus moved meanwhile by anything else (a launch, a
+ *  notification): the wait never takes the focus back. */
+export function switchFocus(
+    model: Pick<AgentsViewModel, "focusIdAtom">,
+    to: string,
+    apply: () => void,
+    ready?: Promise<unknown>
+): void {
+    const from = globalStore.get(model.focusIdAtom);
+    globalStore.set(focusIntentAtom, to === from ? null : to);
+    const mine = ++latestSwitch;
+    if (ready == null) {
+        startTransition(apply);
+        return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cap = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, WAIT_CAP_MS);
+    });
+    void Promise.race([ready.catch(() => {}), cap]).then(() => {
+        clearTimeout(timer);
+        if (mine !== latestSwitch) {
+            return;
+        }
+        if (globalStore.get(model.focusIdAtom) !== from) {
+            if (globalStore.get(focusIntentAtom) === to) {
+                globalStore.set(focusIntentAtom, null);
+            }
+            return;
+        }
+        startTransition(apply);
+    });
+}
+
+/** The agent a step of the arrows starts from: the one a switch is on its way to, else the focused one. */
+export function stepFrom(model: Pick<AgentsViewModel, "focusIdAtom">): string | undefined {
+    return globalStore.get(focusIntentAtom) ?? globalStore.get(model.focusIdAtom);
 }
 
 /** Pure: the row the tree reads as selected. None while the centre shows a council, an Overview or a held agent in

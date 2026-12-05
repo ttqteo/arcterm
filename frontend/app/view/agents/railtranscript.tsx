@@ -32,75 +32,31 @@ import {
     shouldStream,
     showsCompactions,
     tailWindow,
-    type LoadedWindow,
-    type ReadAnswer,
 } from "./railtranscriptmodel";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
-import { TranscriptCache } from "./transcriptcache";
 import { projectorFor } from "./transcriptregistry";
 import { TranscriptSkeleton } from "./transcriptskeleton";
+import { answerOf, FIRST_LINES, nextEpoch, viewCache, wholeFile, type TranscriptView } from "./transcriptviewcache";
 
 // lines in each earlier chunk (Conversation History reads the same tail)
 const CHUNK_LINES = 2000;
-// lines in the first read: what a switch to the agent waits for. The last 2000 lines of a Claude transcript were 1–14 MB
-// (12 recent ones, 2026-12-05), sent over the websocket and parsed line by line before Chat drew anything; the last 300
-// hold the turns a switch shows. Earlier lines come as the reader asks (Show earlier, the top of the rail's tab) or as
-// Chat needs them for a kept place or the first unread turn (chatconversation.tsx).
-const FIRST_LINES = 300;
 const NO_ENTRIES: AgentEntry[] = [];
-
-// the tab's loaded part and what is drawn from it. `entries` are the projection of every loaded line, `keyOffset` how many
-// entries the loads have put in front of the first read's, less those the cache's trim took off the front (so an entry's
-// index less keyOffset names the same entry while the window lasts: CompactTranscript's keys and folds stay with their
-// items, and Chat's kept reading place with its message), and `epoch` changes on each fresh read of the tail, which starts
-// the draw over
-interface View {
-    path: string;
-    win: LoadedWindow;
-    entries: AgentEntry[];
-    keyOffset: number;
-    epoch: number;
-    scroll?: { index: number; nonce: number };
-}
-
-// the windows read most recently, by transcript: an agent switched back to shows its kept window at once and reads only
-// what was written since (transcriptcache.ts). Kept without a pending scroll, which belonged to the press that asked it
-const viewCache = new TranscriptCache<View>(8);
-
-/** The entries of the window most recently loaded for a transcript (the Chat pane and the rail read the same one), or
- *  null when none is kept. A caller that holds no entries of its own reads them here, such as a Brainstorm action
- *  counting the user messages that already hold the text it sends (chatpending.ts userTextCount). */
-export function cachedTranscriptEntries(path: string | undefined, runtime: string | undefined): AgentEntry[] | null {
-    return path ? (viewCache.get(path, runtime)?.entries ?? null) : null;
-}
-
-// epochs count across every reader, so a kept window's epoch never matches a fresh read's in another one
-let nextEpoch = 0;
 
 // the focus bump the tab last handled, kept outside the component: the bump of a key press can land before the tab
 // mounts (it was not showing), and a later mount from a plain tab click sees that same value and must not take focus
 let handledFocusBump = 0;
 
-function answerOf(rtn: CommandGetAgentTranscriptRtnData): ReadAnswer {
-    return { lines: rtn.lines ?? [], start: rtn.start, total: rtn.total, end: rtn.end, partial: rtn.partial };
-}
-
-// pi's parent-linked active branch needs the whole file, so it reads it whole and never loads earlier (as livetranscript.ts)
-function wholeFile(runtime: string | undefined, path: string): boolean {
-    return runtime?.toLowerCase() === "pi" || path.replace(/\\/g, "/").includes("/.pi/agent/sessions/");
-}
-
 type Load = "loaded" | "reread" | "stale" | "failed";
 
 // exported: the chat pane (chatpane.tsx) reads the same windowed transcript, there is no second reader
 export function useTranscriptWindow(path: string, runtime: string | undefined) {
-    const [view, setView] = useState<View | null>(null);
+    const [view, setView] = useState<TranscriptView | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [noEarlier, setNoEarlier] = useState(false);
     // the transcript whose first read since it was shown has landed (or failed): until then a kept window is behind on
     // what the agent wrote meanwhile, and Chat draws a skeleton rather than open those rows one by one as they catch up
     const [caughtUp, setCaughtUp] = useState<string | null>(null);
-    const viewRef = useRef<View | null>(null);
+    const viewRef = useRef<TranscriptView | null>(null);
     const ctx = useRef({ path, runtime });
     ctx.current = { path, runtime };
     const token = useRef(0); // changes with the transcript: an answer for an older one is dropped
@@ -115,7 +71,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
     const lastShown = useRef<number | null>(null); // the key (entry index less keyOffset) of the marker the last press showed
     const latest = useRef<() => void>(() => {});
 
-    const commit = (next: View | null) => {
+    const commit = (next: TranscriptView | null) => {
         viewRef.current = next;
         setView(next);
         if (next != null) {
@@ -146,7 +102,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
             lastShown.current = null;
             setNoEarlier(false);
             setError(null);
-            commit({ path: at, win, entries: project(win.lines), keyOffset: 0, epoch: ++nextEpoch });
+            commit({ path: at, win, entries: project(win.lines), keyOffset: 0, epoch: nextEpoch() });
         } catch (e) {
             if (mine === token.current) {
                 fail("reading transcript", e);
@@ -376,7 +332,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
                 if (win !== left.win) {
                     const entries = projectorFor(runtime, path).project(win.lines);
                     const keyOffset = keyOffsetAfter(left.keyOffset, left.entries.length, entries.length);
-                    viewCache.put(path, runtime, { path, win, entries, keyOffset, epoch: ++nextEpoch });
+                    viewCache.put(path, runtime, { path, win, entries, keyOffset, epoch: nextEpoch() });
                 }
             }
         };
