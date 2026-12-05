@@ -1,6 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import {
@@ -1851,6 +1852,20 @@ describe("approveBlocker", () => {
     it("is null once everything is yours and answered, or once a run started", () => {
         expect(approveBlocker(file({ parts: yoursAll, check: answered }))).toBeNull();
         expect(approveBlocker(file({ check, run: "r1", working: "w" }))).toBeNull();
+    });
+
+    // the cases Go's brainstormcheck.ApproveBlocker also runs (approve_test.go), which refuses `brainstorm: approved` to an
+    // agent whose design this would hold back; "" there is null here
+    const sharedCases = JSON.parse(
+        readFileSync(new URL("../../../../pkg/brainstormcheck/testdata/approve-cases.json", import.meta.url), "utf-8")
+    ) as { name: string; file: unknown; want: string }[];
+
+    it.each(sharedCases)("says what Go's refusal says: $name", ({ file: raw, want }) => {
+        const parsed = parseBrainstorm(JSON.stringify(raw));
+        expect(parsed.ok).toBe(true);
+        if (parsed.ok) {
+            expect(approveBlocker(parsed.file, null, null) ?? "").toBe(want);
+        }
     });
 
     it("stays off while a run Approve started has not reached the file", () => {
