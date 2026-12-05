@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
     ASK_GONE_NOTICE,
     askInline,
+    cachedTree,
     chatAskCard,
-    chatItems,
     chatTab,
     composerFor,
     drawPlan,
@@ -30,13 +30,6 @@ const agent = (state, over = {}) => ({
     line: "Wants to run: ssh deploy@siem-236",
     ...over,
 });
-const editDetail = {
-    kind: "edit",
-    files: [
-        { path: "a.go", badge: "M", adds: 12, dels: 2, lines: [] },
-        { path: "b.go", badge: "A", adds: 6, dels: 0, lines: [] },
-    ],
-};
 
 const text = (value) => ({ type: "text", value });
 const para = (...children) => ({ type: "paragraph", children });
@@ -176,125 +169,31 @@ describe("replyTree", () => {
     });
 });
 
-describe("chatItems", () => {
-    it("draws users, replies and actions, and leaves out other entries", () => {
-        const items = chatItems([
-            { kind: "user", text: "add a heartbeat" },
-            { kind: "action", verb: "read", target: "handler.go", summary: "193 lines" },
-            { kind: "action", verb: "ran", target: "go test ./pkg/remotemode", outcome: "ok", summary: "31 passing" },
-            { kind: "action", verb: "ran", target: "go vet", outcome: "fail" },
-            { kind: "compaction" },
-            { kind: "message", text: "Done." },
-        ]);
-        // every item carries its key (a content signature); the rest is what the row draws
-        expect(items.map((item) => ({ ...item, key: undefined }))).toEqual([
-            { kind: "user", text: "add a heartbeat" },
-            { kind: "action", mark: "pending", verb: "Read", target: "handler.go", summary: "193 lines" },
-            { kind: "action", mark: "ok", verb: "Ran", target: "go test ./pkg/remotemode", summary: "31 passing" },
-            { kind: "action", mark: "fail", verb: "Ran", target: "go vet", summary: "" },
-            { kind: "reply", text: "Done.", tree: { type: "root", children: [para(text("Done."))] } },
-        ]);
-        expect(items.every((i) => typeof i.key === "string" && i.key !== "")).toBe(true);
+describe("cachedTree", () => {
+    it("parses a reply once and hands back the same tree for the same text", () => {
+        const cache = new Map();
+        const a = cachedTree(cache, "One **two**.");
+        expect(a).toEqual(replyTree("One **two**."));
+        expect(cachedTree(cache, "One **two**.")).toBe(a);
+        expect([...cache.keys()]).toEqual(["One **two**."]);
     });
 
-    it("carries an edit's adds and dels from its detail", () => {
-        const [item] = chatItems([{ kind: "action", verb: "edited", target: "handler.go", detail: editDetail }]);
-        expect(item).toMatchObject({ kind: "action", verb: "Edited", target: "handler.go", adds: 18, dels: 2 });
+    it("parses a reply whose text changed", () => {
+        const cache = new Map();
+        const first = cachedTree(cache, "Part");
+        const grown = cachedTree(cache, "Part, then more.");
+        expect(grown).not.toBe(first);
+        expect(grown).toEqual(replyTree("Part, then more."));
     });
 
-    it("marks an action with no outcome pending", () => {
-        const [item] = chatItems([{ kind: "action", verb: "ran", target: "ssh deploy@siem-236" }]);
-        expect(item.mark).toBe("pending");
-    });
-
-    it("gives a duration as the summary when there is no other", () => {
-        const [item] = chatItems([
-            { kind: "action", verb: "ran", target: "docker build", outcome: "ok", durationMs: 130_000 },
-        ]);
-        expect(item.summary).toBe("2m 10s");
-    });
-});
-
-// what the stream's lines project to, as the entries chatItems reads
-const transcript = [
-    { kind: "user", text: "add a heartbeat" },
-    { kind: "action", verb: "read", target: "handler.go", outcome: "ok", summary: "193 lines" },
-    { kind: "action", verb: "edited", target: "handler.go", outcome: "ok", detail: editDetail },
-    { kind: "message", text: "Added it." },
-];
-const keysOf = (entries) => chatItems(entries).map((i) => i.key);
-// a deep copy, as projectFor hands back on every draw
-const copy = (v) => JSON.parse(JSON.stringify(v));
-
-describe("chatItems keys", () => {
-    it("are equal across two projections of the same lines", () => {
-        const again = copy(transcript);
-        expect(keysOf(again)).toEqual(keysOf(transcript));
-        expect(new Set(keysOf(transcript)).size).toBe(transcript.length);
-    });
-
-    it("keep the old items' keys when a line is appended", () => {
-        const more = [...transcript, { kind: "user", text: "and a test" }];
-        expect(keysOf(more).slice(0, transcript.length)).toEqual(keysOf(transcript));
-    });
-
-    it("change for a reply that grew, a call that got its outcome, and nothing else", () => {
-        const grown = copy(transcript);
-        grown[3].text = "Added it, and the test.";
-        const [a, b, c, d] = keysOf(transcript);
-        const [a2, b2, c2, d2] = keysOf(grown);
-        expect([a2, b2, c2]).toEqual([a, b, c]);
-        expect(d2).not.toBe(d);
-
-        const pending = [{ kind: "action", verb: "ran", target: "go test" }];
-        const done = [{ kind: "action", verb: "ran", target: "go test", outcome: "ok", summary: "31 passing" }];
-        expect(keysOf(done)).not.toEqual(keysOf(pending));
-    });
-
-    it("do not depend on how long a running call has run", () => {
-        const at = (startedAt) => keysOf([{ kind: "action", verb: "ran", target: "go test", startedAt }]);
-        expect(at(1_000)).toEqual(at(9_000));
-    });
-
-    it("keep a reply's text on the item", () => {
-        const [reply] = chatItems([{ kind: "message", text: "**Done.**" }]);
-        expect(reply.text).toBe("**Done.**");
-    });
-});
-
-describe("chatItems reply trees", () => {
-    it("reuses the tree of a reply whose text is unchanged, and records every reply's tree for the next draw", () => {
-        const first = new Map();
-        const [a] = chatItems([{ kind: "message", text: "One **two**." }], new Map(), first);
-        expect([...first.keys()]).toEqual(["One **two**."]);
-        expect(first.get("One **two**.")).toBe(a.tree);
-
-        const second = new Map();
-        const items = chatItems(
-            [
-                { kind: "message", text: "One **two**." },
-                { kind: "message", text: "Another." },
-            ],
-            first,
-            second
-        );
-        // the old text came from prevTrees (the very same object), the new one was parsed
-        expect(items[0].tree).toBe(a.tree);
-        expect(items[1].tree).not.toBe(a.tree);
-        expect([...second.keys()]).toEqual(["One **two**.", "Another."]);
-    });
-
-    it("parses a reply whose text changed, and leaves a reply that is gone out of the next draw's map", () => {
-        const first = new Map();
-        chatItems([{ kind: "message", text: "Part" }], new Map(), first);
-        const second = new Map();
-        const [grown] = chatItems([{ kind: "message", text: "Part, then more." }], first, second);
-        expect(grown.tree).toEqual(replyTree("Part, then more."));
-        expect([...second.keys()]).toEqual(["Part, then more."]);
-    });
-
-    it("works with no maps", () => {
-        expect(chatItems([{ kind: "message", text: "Hi" }])[0].tree).toEqual(replyTree("Hi"));
+    it("starts over once it holds a few hundred replies, so a long session does not keep them all", () => {
+        const cache = new Map();
+        for (let i = 0; i < 300; i++) {
+            cachedTree(cache, `reply ${i}`);
+        }
+        expect(cache.size).toBe(300);
+        cachedTree(cache, "one more");
+        expect([...cache.keys()]).toEqual(["one more"]);
     });
 });
 
@@ -376,22 +275,20 @@ describe("drawPlan", () => {
 
 describe("liveElapsed", () => {
     const START = Date.parse("2026-11-03T12:00:00Z");
+    const running = { verb: "ran", target: "go test", startedAt: START };
 
     it("counts a running call from its start", () => {
-        const [item] = chatItems([{ kind: "action", verb: "ran", target: "go test", startedAt: START }]);
-        expect(liveElapsed(item, START + 48_000)).toBe("48s");
-        expect(liveElapsed(item, START + 130_000)).toBe("2m 10s");
-        expect(liveElapsed(item, START + 3_900_000)).toBe("1h 5m");
+        expect(liveElapsed(running, START + 48_000)).toBe("48s");
+        expect(liveElapsed(running, START + 130_000)).toBe("2m 10s");
+        expect(liveElapsed(running, START + 3_900_000)).toBe("1h 5m");
     });
 
     it("shows at least a second when the phone's clock is behind", () => {
-        const [item] = chatItems([{ kind: "action", verb: "ran", target: "go test", startedAt: START }]);
-        expect(liveElapsed(item, START - 5_000)).toBe("1s");
+        expect(liveElapsed(running, START - 5_000)).toBe("1s");
     });
 
     it("is empty when the start is unknown", () => {
-        const [item] = chatItems([{ kind: "action", verb: "ran", target: "go test" }]);
-        expect(liveElapsed(item, START)).toBe("");
+        expect(liveElapsed({ verb: "ran", target: "go test" }, START)).toBe("");
     });
 });
 

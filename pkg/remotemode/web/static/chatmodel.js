@@ -14,8 +14,6 @@ const ENDED = {
     exited: (name) => `${name} exited, so it is off the phone.`,
 };
 
-const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-
 // the mdast nodes a reply keeps (chat.js draws exactly these) and highlight, for the ==...== marks
 // agents put around the sentences to read; any other node gives way to its children or its text
 const KEPT = new Set([
@@ -147,7 +145,8 @@ export function replyTree(text) {
     return keep(parseMarkdown(text ?? ""))[0];
 }
 
-function duration(ms) {
+/** A span as the phone says it: "48s", "2m 10s", "1h 5m"; "" for none. */
+export function duration(ms) {
     if (!(ms > 0)) {
         return "";
     }
@@ -163,68 +162,30 @@ function duration(ms) {
     return rest ? `${Math.floor(s / 60)}m ${rest}s` : `${Math.floor(s / 60)}m`;
 }
 
-function actionItem(e) {
-    const item = {
-        kind: "action",
-        mark: e.outcome === "ok" ? "ok" : e.outcome === "fail" ? "fail" : "pending",
-        verb: capitalize(e.verb),
-        target: e.target ?? "",
-        summary: e.summary || duration(e.durationMs),
-        // arcterm's projectors stamp every call with its tool_use time; only a live row reads it
-        startedTs: e.startedAt,
-    };
-    if (e.detail?.kind === "edit") {
-        item.adds = e.detail.files.reduce((n, f) => n + (f.adds ?? 0), 0);
-        item.dels = e.detail.files.reduce((n, f) => n + (f.dels ?? 0), 0);
-    }
-    return item;
+/** How long a call still running has run (its `startedAt`, the time of its tool_use), or "" when that is unknown. */
+export function liveElapsed(action, now) {
+    return action.startedAt > 0 ? duration(Math.max(SECOND, now - action.startedAt)) : "";
 }
 
-/** How long a call still running has run, or "" when its start is unknown. */
-export function liveElapsed(item, now) {
-    return item.startedTs > 0 ? duration(Math.max(SECOND, now - item.startedTs)) : "";
-}
-
-// An item's key is a content signature: the fields its row draws, as JSON. Two projections of the same lines
-// give the same keys, and a row whose content changed (a reply that grew, a call that got its outcome) gets
-// a new one. What a row ticks on its own (a running call's elapsed time) is not in it.
-const signature = (...fields) => JSON.stringify(fields);
+// the most reply trees kept at once: a draw that redraws an item reads its replies back instead of parsing them again
+const MAX_TREES = 300;
 
 /**
- * The chat's rows: the owner's messages, one-line tool calls and replies. Other entries are left out. Each
- * item carries its `key` (a content signature, see drawPlan) and a reply its `text`. A reply's tree comes
- * from prevTrees (a Map from reply text to the tree the last draw parsed) when its text is there, else it is
- * parsed; every reply's tree lands in nextTrees, which the caller passes as prevTrees to the next draw, so a
- * reply is parsed again only when its text changed.
+ * A reply's markdown tree. `cache` is a Map from the reply's text to its tree: a reply whose text is in it is not
+ * parsed again, and one that is not is parsed and kept. The cache is emptied once it holds MAX_TREES replies, so a
+ * long session does not keep every reply it ever drew.
  */
-export function chatItems(entries, prevTrees = new Map(), nextTrees = new Map()) {
-    const items = [];
-    for (const e of entries ?? []) {
-        if (e.kind === "user") {
-            items.push({ kind: "user", text: e.text, key: signature("user", e.text) });
-        } else if (e.kind === "action") {
-            const item = actionItem(e);
-            items.push({
-                ...item,
-                key: signature(
-                    "action",
-                    item.mark,
-                    item.verb,
-                    item.target,
-                    item.summary,
-                    item.adds ?? null,
-                    item.dels ?? null
-                ),
-            });
-        } else if (e.kind === "message") {
-            const tree = prevTrees.get(e.text) ?? replyTree(e.text);
-            if (tree.children.length) {
-                nextTrees.set(e.text, tree);
-                items.push({ kind: "reply", text: e.text, tree, key: signature("reply", e.text) });
-            }
-        }
+export function cachedTree(cache, text) {
+    const kept = cache.get(text);
+    if (kept) {
+        return kept;
     }
-    return items;
+    const tree = replyTree(text);
+    if (cache.size >= MAX_TREES) {
+        cache.clear();
+    }
+    cache.set(text, tree);
+    return tree;
 }
 
 /**
