@@ -1003,7 +1003,7 @@ export default function (kit) {
                 const back = await until(async () => (await attr("boardPart")) === "");
                 const recounted = await until(async () => (await count(`${STAGE(B3)} [data-board-parts-count]`)) === 1);
                 await shot("8b-whole");
-                // the header's › from the whole board starts at the first part
+                // the pager's › from the whole board starts at the first part
                 const started = (await click(`${STAGE(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
                 await click(`${STAGE(B3)} [data-board-close]`);
                 await until(async () => (await box(STAGE(B3))) == null);
@@ -1082,7 +1082,7 @@ export default function (kit) {
                 );
             });
 
-            await run("8c. reading a part, in Edit the header's Delete takes the part's shapes off the board, the view goes back to the whole drawing with one part fewer, and the toast's Undo brings it back", async (name) => {
+            await run("8c. reading a part, in Edit the pager's Delete takes the part's shapes off the board, the view goes back to the whole drawing with one part fewer, and the toast's Undo brings it back", async (name) => {
                 const CV = `${STAGE(B3)} ${CANVAS(B3)}`;
                 const attr = (key) => h.ev(`document.querySelector(${q(CV)})?.dataset.${key} ?? null`);
                 const live = (id) => canvasPage(`return (app()?.scene.getNonDeletedElements() ?? []).some((e) => e.id === ${q(id)});`);
@@ -1118,6 +1118,74 @@ export default function (kit) {
                     name,
                     ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undoShown && undone && back && inFile,
                     { ready, counted, opened, named, noDeleteInView, editOn, stillReading, editOff, deleted, gone, whole, offFile, undoShown, undone, back, inFile }
+                );
+            });
+
+            // --- 8d. the parts pager floats at the canvas's foot, clear of the bubbles and of an open chat window ---
+            await run("8d. the board's tools sit in its header and the strip holds the drawings alone; the parts pager floats at the canvas's foot, centred left of the bubbles, and an open chat window pushes it left of the window", async (name) => {
+                const AREA = `${STAGE(B3)} [data-board-canvas-area]`;
+                const PAGER = `${STAGE(B3)} [data-board-pager]`;
+                await openBoardOn(B3);
+                const ready = await canvasReady(B3);
+                const counted = await until(async () => (await text(`${STAGE(B3)} [data-board-parts-count]`)) === "3 parts");
+                const toolsInHeader =
+                    (await count(`${STAGE(B3)} [data-board-header] [data-board-edit]`)) === 1 &&
+                    (await count(`${STAGE(B3)} [data-board-header] [data-board-model-toggle]`)) === 1 &&
+                    (await count(`${STAGE(B3)} [data-board-strip] [data-board-edit]`)) === 0 &&
+                    (await count(`${STAGE(B3)} [data-board-strip] [data-board-parts-count]`)) === 0;
+                await polishNap(500);
+                const area = await box(AREA);
+                const pager = await box(PAGER);
+                const bubbles = await box("[data-chat-bubbles]");
+                // Excalidraw's zoom controls in the canvas's lower left: the union of what its footer row draws
+                const zoomBox = () =>
+                    h.ev(`(() => {
+                        const row = document.querySelector(${q(`${STAGE(B3)} .layer-ui__wrapper__footer-left`)});
+                        const bs = [...(row?.children ?? [])].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
+                        if (bs.length === 0) return null;
+                        return { l: Math.round(Math.min(...bs.map((b) => b.left))), t: Math.round(Math.min(...bs.map((b) => b.top))), r: Math.round(Math.max(...bs.map((b) => b.right))), b: Math.round(Math.max(...bs.map((b) => b.bottom))) };
+                    })()`);
+                // beside the zoom controls, or lifted over them: never on them
+                const offZoom = (p, z) => p != null && (z == null || p.l >= z.r || p.b <= z.t);
+                const zoom = await zoomBox();
+                await shot("8d-pager-whole");
+                // at the foot, inside the canvas, and clear of the bubble stack in its corner
+                const atFoot = area != null && pager != null && pager.b <= area.b - 8 && pager.b >= area.b - 32 && offZoom(pager, zoom);
+                const clearOfBubbles = pager != null && (bubbles == null || pager.r <= bubbles.l);
+                // reading a part, then the chat window of the board's bubble opens over the canvas's right side
+                const opened = (await click(`${PAGER} [data-board-parts-next]`)) && (await until(async () => (await text(`${PAGER} [data-board-part-index]`)) === "1/3"));
+                const named = (await text(`${PAGER} [data-board-part-name]`)) === "Harness";
+                const bubbleId = await h.ev(`document.querySelector("[data-chat-bubbles] [data-chat-bubble]")?.getAttribute("data-chat-bubble") ?? null`);
+                await AC.agentPage(
+                    h,
+                    `const C = await mod("app/view/agents/chatbubblestore.ts");
+                    globalStore.set(C.bubbleOpenAtom, new Set([${q(bubbleId ?? "")}]));
+                    return true;`
+                );
+                const windowed = bubbleId != null && (await until(async () => (await lookOf(bubbleId)) === "window", 4000));
+                await polishNap(700);
+                const win = await box(`[data-agent-terminal="${bubbleId}"]`);
+                const moved = await box(PAGER);
+                await shot("8d-pager-window");
+                // the foot left clear runs from the zoom controls to the window: the pager stands centred in it, clear of
+                // both, while it fits there with its 12px margins (boardcover.ts pagerPlace); else it may meet the window
+                // but still never covers the zoom controls
+                const zoomNow = await zoomBox();
+                const from = zoomNow != null && area != null ? zoomNow.r - area.l : 0;
+                const seen = win != null && area != null ? win.l - area.l : null;
+                const fits = moved != null && seen != null && seen - from >= moved.w + 24;
+                const clearOfWindow =
+                    moved != null &&
+                    seen != null &&
+                    offZoom(moved, zoomNow) &&
+                    (!fits || (moved.r <= win.l && near((moved.l + moved.r) / 2, area.l + (from + seen) / 2, 3)));
+                await foldWindows();
+                await click(`${STAGE(B3)} [data-board-close]`);
+                await until(async () => (await box(STAGE(B3))) == null);
+                rec(
+                    name,
+                    ready && counted && toolsInHeader && atFoot && clearOfBubbles && opened && named && windowed && clearOfWindow,
+                    { ready, counted, toolsInHeader, area, pager, bubbles, zoom, atFoot, clearOfBubbles, opened, named, windowed, win, zoomNow, moved, seen, fits, clearOfWindow }
                 );
             });
 

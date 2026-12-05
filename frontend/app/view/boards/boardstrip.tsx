@@ -1,15 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// The strip above an open board's canvas, the same in the board cell and in Library → Boards: the board's drawings row on
-// its left (one chip per drawing, a click moves the view there), then Copy view (the canvas as it shows now, at its
-// zoom, on the clipboard), Export (the drawing in view to a PNG or SVG file), Model frame (the drawing in view is the
-// board's model, which every turn builds into: a setting of the board, so it shows in View as well as Edit), and in
-// Edit only Delete (the drawing in view, with an Undo on its toast), then the Edit switch pinned at its right end. The
-// row reads and writes the board's atoms only (boardstore.ts): the canvas publishes the row (each drawing's `main` too)
-// and eases to a pick. Copy, Export, Delete and Model frame call the open canvas directly (boardcommands.ts), inside the
-// press, as a clipboard write must start there. A board opens in view mode; Edit is what brings the drawing tools,
-// selection and a selection's ask back.
+// The strip above an open board's canvas: the board's drawings row (one chip per drawing, a click moves the view there).
+// Its tools sit in the board's header (BoardTools): Copy view (the canvas as it shows now, at its zoom, on the
+// clipboard), Export (the drawing in view to a PNG or SVG file), Model frame (the drawing in view is the board's model,
+// which every turn builds into: a setting of the board, so it shows in View as well as Edit), and in Edit only Delete
+// (the drawing in view, with an Undo on its toast), then the Edit switch. Both read and write the board's atoms only
+// (boardstore.ts): the canvas publishes the row (each drawing's `main` too) and eases to a pick. Copy, Export, Delete
+// and Model frame call the open canvas directly (boardcommands.ts), inside the press, as a clipboard write must start
+// there. A board opens in view mode; Edit is what brings the drawing tools, selection and a selection's ask back.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { cardVariants, indicatorSlide, microFade, popoverReveal } from "@/app/element/motiontokens";
@@ -170,7 +169,7 @@ function ExportMenu({ boardId, drawingId }: { boardId: string; drawingId: string
 
 // Model frame: the drawing in view is (pressed) or is not the board's model, the one frame every turn assembles into.
 // Pressing it makes this drawing the model and takes the mark off any other, or, on the model itself, takes it off. In a
-// narrow strip the word goes and the icon stays (the name is its label).
+// narrow header the word goes and the icon stays (the name is its label).
 function ModelFrameToggle({ boardId, drawingId, on }: { boardId: string; drawingId: string | null; on: boolean }) {
     const label = on
         ? "This drawing is the model: every turn builds into it. Press to stop"
@@ -187,72 +186,62 @@ function ModelFrameToggle({ boardId, drawingId, on }: { boardId: string; drawing
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => drawingId != null && boardCommands(boardId)?.setModelFrame(drawingId, !on)}
             className={cn(
-                "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 rounded-[6px] px-[5px] text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50 @[460px]:px-2",
+                "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 rounded-[6px] px-[5px] text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-50 @[640px]:px-2",
                 on
                     ? "bg-surface-selected text-primary"
                     : "text-secondary hover:bg-surface-hover hover:text-primary disabled:hover:bg-transparent disabled:hover:text-secondary"
             )}
         >
             <Frame size={13} strokeWidth={2} aria-hidden />
-            <span className="hidden @[460px]:inline">Model frame</span>
+            <span className="hidden @[640px]:inline">Model frame</span>
         </button>
     );
 }
 
-// `parts`: the parts stepper of the drawing in view (boardheader.tsx PartsStepper), drawn right after the drawings row
-// whose drawing it steps through; left out where nothing reads parts (Library → Boards)
-export function BoardStrip({ boardId, parts }: { boardId: string; parts?: ReactNode }) {
+// The drawing tools of the drawing in view, at the right of the board's header (boardheader.tsx `tools`): in Edit
+// Delete, then Copy view, Export, Model frame and the Edit switch. The header is a @container, so Model frame drops its
+// word when the header is narrow.
+export function BoardTools({ boardId }: { boardId: string }) {
     const [editing, setEditing] = useAtom(boardEditingAtom(boardId));
     const row = useAtomValue(boardDrawingsAtom(boardId));
     const inView = row?.inView ?? null;
     const modelInView = inView != null && row?.drawings.find((d) => d.id === inView)?.main === true;
     return (
-        <div
-            data-board-strip
-            className="@container flex h-[34px] flex-none items-center gap-2 border-b border-edge-mid bg-background px-[6px]"
-        >
-            <div className="flex min-w-0 flex-1 items-center gap-1">
-                <div className="min-w-0 shrink">
-                    <DrawingsRow boardId={boardId} />
-                </div>
-                {parts}
-            </div>
-            <span className="flex flex-none items-center gap-0.5">
-                {/* Delete changes the board, so it shows in Edit only: left of the read-only pair, which holds still
-                    as it fades in and out */}
-                <MotionConfig reducedMotion="user">
-                    <AnimatePresence initial={false}>
-                        {editing ? (
-                            <motion.span
-                                key="delete"
-                                variants={microFade}
-                                initial="initial"
-                                animate="animate"
-                                exit="exit"
-                                className="flex"
+        <span data-board-tools className="flex flex-none items-center gap-0.5">
+            {/* Delete changes the board, so it shows in Edit only: left of the read-only pair, which holds still as it
+                fades in and out */}
+            <MotionConfig reducedMotion="user">
+                <AnimatePresence initial={false}>
+                    {editing ? (
+                        <motion.span
+                            key="delete"
+                            variants={microFade}
+                            initial="initial"
+                            animate="animate"
+                            exit="exit"
+                            className="flex"
+                        >
+                            <StripIcon
+                                label="Delete the drawing in view"
+                                attr="data-board-delete"
+                                disabled={inView == null}
+                                onClick={() => inView != null && boardCommands(boardId)?.deleteDrawing(inView)}
                             >
-                                <StripIcon
-                                    label="Delete the drawing in view"
-                                    attr="data-board-delete"
-                                    disabled={inView == null}
-                                    onClick={() => inView != null && boardCommands(boardId)?.deleteDrawing(inView)}
-                                >
-                                    <Trash2 size={13} strokeWidth={2} aria-hidden />
-                                </StripIcon>
-                            </motion.span>
-                        ) : null}
-                    </AnimatePresence>
-                </MotionConfig>
-                <StripIcon
-                    label="Copy the view as a picture, at its zoom"
-                    attr="data-board-copy-view"
-                    onClick={() => copyView(boardId)}
-                >
-                    <Camera size={13} strokeWidth={2} aria-hidden />
-                </StripIcon>
-                <ExportMenu boardId={boardId} drawingId={inView} />
-                <ModelFrameToggle boardId={boardId} drawingId={inView} on={modelInView} />
-            </span>
+                                <Trash2 size={13} strokeWidth={2} aria-hidden />
+                            </StripIcon>
+                        </motion.span>
+                    ) : null}
+                </AnimatePresence>
+            </MotionConfig>
+            <StripIcon
+                label="Copy the view as a picture, at its zoom"
+                attr="data-board-copy-view"
+                onClick={() => copyView(boardId)}
+            >
+                <Camera size={13} strokeWidth={2} aria-hidden />
+            </StripIcon>
+            <ExportMenu boardId={boardId} drawingId={inView} />
+            <ModelFrameToggle boardId={boardId} drawingId={inView} on={modelInView} />
             <button
                 type="button"
                 data-board-edit
@@ -260,7 +249,7 @@ export function BoardStrip({ boardId, parts }: { boardId: string; parts?: ReactN
                 title={editing ? "Stop editing" : "Edit the board: draw, move and select shapes"}
                 onClick={() => setEditing(!editing)}
                 className={cn(
-                    "flex h-[22px] flex-none cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "ml-0.5 flex h-[22px] flex-none cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                     editing
                         ? "bg-surface-selected text-primary"
                         : "text-secondary hover:bg-surface-hover hover:text-primary"
@@ -269,6 +258,22 @@ export function BoardStrip({ boardId, parts }: { boardId: string; parts?: ReactN
                 <PenLine size={12} strokeWidth={2} aria-hidden />
                 Edit
             </button>
+        </span>
+    );
+}
+
+// The strip directly above the canvas: the board's drawings row, the whole width to itself (the tools are in the header,
+// the parts stepper floats on the canvas, boardpager.tsx). It is drawn while the board has no drawing too, so the canvas
+// under it does not move when the first one comes.
+export function BoardStrip({ boardId }: { boardId: string }) {
+    return (
+        <div
+            data-board-strip
+            className="flex h-[34px] flex-none items-center border-b border-edge-mid bg-background px-[6px]"
+        >
+            <div className="min-w-0">
+                <DrawingsRow boardId={boardId} />
+            </div>
         </div>
     );
 }
