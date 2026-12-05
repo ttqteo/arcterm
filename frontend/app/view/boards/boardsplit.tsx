@@ -3,9 +3,10 @@
 
 // A board on the stage: it takes the whole terminal grid with the agents attached to it as bubbles in its corner
 // (agentsurface.tsx draws the cell; boardbubbles.ts holds the rules). It reads one chat, the board's tie, and its header
-// moves it to another by making that agent a bubble of the board (boardbubblesstore.ts). Above the canvas sits the strip
-// (boardstrip.tsx: the drawings row and the Edit switch), under it the status line (boardstatus.tsx), there only while the
-// drawer works or the latest turn failed. Questions about the board go through Chat (`@board`). It holds no xterm, so it
+// moves it to another by making that agent a bubble of the board (boardbubblesstore.ts); the drawing tools and the Edit
+// switch sit in it too. Above the canvas sits the strip (boardstrip.tsx: the drawings row), at its foot the parts pager
+// (boardpager.tsx), under it the status line (boardstatus.tsx), there only while the drawer works or the latest turn
+// failed. Questions about the board go through Chat (`@board`). It holds no xterm, so it
 // mounts only while shown and goes when the stage does.
 //
 // The canvas is mounted only while the Agent surface is on screen. The surface keeps its cells mounted when another
@@ -23,13 +24,14 @@ import { attachToBoard } from "./boardbubblesstore";
 import { BoardCanvas } from "./boardcanvas";
 import { boardCommands } from "./boardcommands";
 import { boardKey } from "./boardentries";
-import { BoardHeader, PartsStepper } from "./boardheader";
+import { BoardHeader } from "./boardheader";
 import { BoardHistory } from "./boardhistory";
+import { PartsPager } from "./boardpager";
 import type { BoardPart } from "./boardparts";
 import { closeBoard, switchBoard, type BoardSplit } from "./boardsplitstore";
 import { BoardStatus } from "./boardstatus";
 import { boardEditingAtom, boardsOfAgent, useBoardList, useBoardTalk } from "./boardstore";
-import { BoardStrip } from "./boardstrip";
+import { BoardStrip, BoardTools } from "./boardstrip";
 import { agentAlive } from "./boardtalkmodel";
 
 function errorText(e: unknown): string {
@@ -60,7 +62,7 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
     // the part of the board being read, null for the whole board (boardparts.ts)
     const [parts, setParts] = useState<BoardPart[]>([]);
     const [part, setPart] = useState<number | null>(null);
-    // the Edit switch (boardstore.ts): a part is deleted from the header only in Edit
+    // the Edit switch (boardstore.ts): a part is deleted from the pager only in Edit
     const editing = useAtomValue(boardEditingAtom(boardId));
 
     // the canvas is gone while another surface shows: the part it was reading goes with it
@@ -121,27 +123,24 @@ function OpenCell({ model, split, onClose }: { model: AgentsViewModel; split: Bo
                 // the picked agent becomes the board's bubble and so the chat it reads (D13 moves the tie): a tie moved
                 // behind the bubbles' back would be moved back by the reader sync on the next roster change
                 onChat={(tabId) => attachToBoard(split, tabId, roster)}
+                tools={<BoardTools boardId={boardId} />}
                 history={<BoardHistory boardId={boardId} talk={talk} />}
-                parts={parts}
-                part={part}
-                onPart={setPart}
             />
-            {/* the strip (the drawings row, the parts stepper and Edit) directly above the canvas, the status line under it */}
-            <BoardStrip
-                boardId={boardId}
-                parts={
-                    <PartsStepper
+            {/* the strip (the drawings row) directly above the canvas, the status line under it */}
+            <BoardStrip boardId={boardId} />
+            {/* data-board-canvas-area: the canvas itself, without the header and the strip */}
+            <div data-board-canvas-area className="relative min-h-0 min-w-0 flex-1">
+                {onAgentSurface ? (
+                    <BoardCanvas project={project} boardId={boardId} part={part} onPart={setPart} onParts={setParts} />
+                ) : null}
+                {/* the parts pager floats at the canvas's foot, over it; it goes with the canvas */}
+                {onAgentSurface ? (
+                    <PartsPager
                         parts={parts}
                         part={part}
                         onPart={setPart}
                         onDeletePart={editing ? (p) => boardCommands(boardId)?.deletePart(p) : undefined}
                     />
-                }
-            />
-            {/* data-board-canvas-area: the canvas itself, without the header and the strip */}
-            <div data-board-canvas-area className="relative min-h-0 min-w-0 flex-1">
-                {onAgentSurface ? (
-                    <BoardCanvas project={project} boardId={boardId} part={part} onPart={setPart} onParts={setParts} />
                 ) : null}
                 <MotionConfig reducedMotion="user">
                     <AnimatePresence initial={false}>
