@@ -19,7 +19,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { useCheckTimes } from "./brainstormchecktimes";
 import { checkClock, checkSpan } from "./brainstormmodel";
-import { approveAndOpenRun, sendBrainstorm } from "./brainstormsend";
+import { approveAndOpenRun, handOffKickoff, sendBrainstorm } from "./brainstormsend";
 import type { BrainstormState } from "./brainstormstore";
 import { ERROR_LINE, SMALL_DOT, useAction, useAnswer } from "./brainstormui";
 import { builderQuestionHead, type BuilderQuestionCard, type CheckCard, type Gist } from "./chatbrainstorm";
@@ -294,15 +294,25 @@ function ReviewActions({
                 >
                     Keep talking
                 </button>
+                {/* a kickoff has no run to open: its button hands the initiative to its conductor */}
                 <button
                     type="button"
                     data-chat-bscard-approve
                     disabled={off || blocker != null}
-                    title={blocker ?? "Approve the design and open the run launcher"}
-                    onClick={() => void act.run(() => approveAndOpenRun(model, agent, state))}
+                    title={
+                        blocker ??
+                        (card.kickoff != null
+                            ? "Hand the initiative to its conductor"
+                            : "Approve the design and open the run launcher")
+                    }
+                    onClick={() =>
+                        void act.run(() =>
+                            card.kickoff != null ? handOffKickoff(agent, state) : approveAndOpenRun(model, agent, state)
+                        )
+                    }
                     className={cn(PRIMARY_BTN, FOCUS_RING)}
                 >
-                    Approve
+                    {card.kickoff != null ? "Hand off" : "Approve"}
                 </button>
             </div>
             {act.error ? (
@@ -337,7 +347,7 @@ export function ChatBrainstormCheck({
         <CardShell
             kind="check"
             state={card.state}
-            head="Builder check"
+            head={card.kickoff != null ? "Hand off to the conductor" : "Builder check"}
             icon={<ListChecks size={14} strokeWidth={2} className="flex-none" aria-hidden />}
             agent={agent}
             stage={card.stage}
@@ -350,6 +360,24 @@ export function ChatBrainstormCheck({
             ) : null}
             {card.stage === "asking" && card.question != null ? (
                 <BuilderQuestion key={card.question.n} agent={agent} q={card.question} disabled={disabled} />
+            ) : null}
+            {card.kickoff != null ? (
+                <div data-chat-bscard-kickoff className="flex flex-col">
+                    {card.kickoff.map((r) => (
+                        <div
+                            key={r.label}
+                            data-chat-bscard-kickoff-row={r.label}
+                            className="flex items-baseline gap-[12px] border-t border-edge-faint py-[6px] first:border-t-0"
+                        >
+                            <span className="w-[84px] flex-none text-[12px] font-semibold text-secondary">
+                                {r.label}
+                            </span>
+                            <span className="min-w-0 flex-1 whitespace-pre-line text-[13px] leading-[1.5] text-ink-mid">
+                                {r.text}
+                            </span>
+                        </div>
+                    ))}
+                </div>
             ) : null}
             {review && card.rows.length > 0 ? (
                 <div className="flex flex-col gap-[8px]">

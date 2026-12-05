@@ -6,7 +6,7 @@
 // current), and every action is one line typed into the agent (brainstormsend).
 
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
-import { cardVariants, turnTransition, viewFade } from "@/app/element/motiontokens";
+import { cardVariants, composerReveal, turnTransition, viewFade } from "@/app/element/motiontokens";
 import { PaneReveal } from "@/app/element/panereveal";
 import * as WOS from "@/app/store/wos";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -19,7 +19,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { getProcExitAtom } from "./agentcontrollerstore";
 import type { AgentsViewModel } from "./agents";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
-import { Check } from "./brainstormcheck";
+import { Check, KickoffBar } from "./brainstormcheck";
 import { useCheckTimes } from "./brainstormchecktimes";
 import { BrainstormHints } from "./brainstormhintscard";
 import {
@@ -34,6 +34,7 @@ import {
     exitedSummary,
     historyRows,
     isNote,
+    kickoffReady,
     leftPanel,
     lineBox,
     mainView,
@@ -276,6 +277,11 @@ function Design({
                         {view === "design" ? (
                             <LineBar agent={agent} box={lineBox(f, check.kind === "pending")} lock={lock} />
                         ) : null}
+                        {/* a kickoff has no builder check and so never reaches Check, where ApproveBar stands: its
+                            approve bar stands under the design instead */}
+                        <PaneReveal open={view === "design" && kickoffReady(f)} variants={composerReveal}>
+                            {f.kickoff != null ? <KickoffBar agent={agent} s={s} f={f} kickoff={f.kickoff} /> : null}
+                        </PaneReveal>
                     </>
                 }
                 rail={
