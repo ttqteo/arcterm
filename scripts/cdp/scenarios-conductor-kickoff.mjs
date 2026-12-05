@@ -9,6 +9,14 @@
 //          [data-brainstorm-handoff]
 //   Chat   [data-agent-chat="<tab>"] [data-chat-bscard-kind="check"] with [data-chat-bscard-kickoff-row="<label>"] and
 //          [data-chat-bscard-approve], which reads Hand off on a kickoff
+//
+// Steps 1 to 4 leave the agent on its Brainstorm view. Brainstorm, Canvas, Review and Terminal/Chat share the one slot
+// (agentview.ts), and while another view holds it the surface draws no cell, so no Chat layer exists: step 5 puts the agent
+// back on Chat the way the header's Chat segment does (chatmodestore.ts selectCellView). Chat draws the card inside the
+// conversation, and a conversation with no message yet draws its empty state instead, so step 5 also gives the agent's
+// status a transcript (`transcriptpath`, as a real agent's hook reports it).
+import { join } from "node:path";
+import * as AC from "./agent-page-fixtures.mjs";
 import { rpcCalls, stubRpc, unstubRpc } from "./council/fixtures.mjs";
 
 const TOPIC = "conductor-kickoff-lag-alerts";
@@ -17,6 +25,8 @@ const APPROVED = "brainstorm: approved";
 const REFUSAL = "EC-CONDUCTOR-KICKOFF: the done line is empty; write what done looks like, then hand off again";
 const LANDING_MAIN = "Main, each chunk as it lands.";
 const NO_LANDING_TITLE = "Answer the landing question";
+// what step 4's file adds to the done line: step 5 waits for the pane to drop it before it leaves the pane
+const STEP4_EDIT = "Checked on staging.";
 
 const KICKOFF = {
     effort: "e1c0ffee-0000-4000-8000-00000000d0d0",
@@ -87,6 +97,7 @@ export default function (kit) {
         BS_TYPED_REMOVE,
         BS_POLL_WAIT_MS,
         polishWaitFor,
+        polishNap,
         skipStep,
     } = kit;
 
@@ -192,7 +203,7 @@ export default function (kit) {
 
             await run("4. a refused hand off shows its text and sends nothing", async () => {
                 // the agent writes the file again: the line Arc sent is taken and the bar is back
-                bsWrite(ctx, kickoffFile({ ...KICKOFF, done: `${KICKOFF.done} Checked on staging.` }));
+                bsWrite(ctx, kickoffFile({ ...KICKOFF, done: `${KICKOFF.done} ${STEP4_EDIT}` }));
                 const back = await wait(`${HANDOFF_BTN}?.disabled === false`);
                 await stubRpc(h, [HANDOFF], { [HANDOFF]: { reject: REFUSAL } });
                 const before = (await calls()).length;
@@ -211,11 +222,41 @@ export default function (kit) {
             });
 
             await run("5. the Chat card reads Hand off and hands off", async () => {
-                // the same file, answered by the stub again; the agent is shown in Chat, where the brainstorm's card is drawn
+                // the same file, answered by the stub again. The pane reads it before the agent leaves the pane: step 4 left
+                // the bar enabled on its own edit, so an enabled button proves nothing, and the edit going does
                 bsWrite(ctx, kickoffFile(KICKOFF));
                 await stubRpc(h, [HANDOFF]);
-                await h.ev(`window.__arcChatMode.set(${JSON.stringify(ctx.tabId)}, "chat")`);
+                const read = await wait(
+                    `${HANDOFF_BTN}?.disabled === false && !(${BAR}?.innerText ?? "").includes(${JSON.stringify(STEP4_EDIT)})`
+                );
+                // Chat draws the card inside a conversation that holds a message: the agent's status names a transcript, as
+                // a real agent's hook reports it
+                const at = Date.now();
+                const transcript = AC.writeTranscript(join(ctx.cwd, "transcript"), TOPIC, [
+                    AC.userText("write up the kickoff for the lag alerts initiative", {
+                        cwd: ctx.cwd,
+                        ts: new Date(at - 60_000).toISOString(),
+                    }),
+                    AC.assistantText("The kickoff is written: what done looks like, what is out, what fails it, where it lands.", {
+                        cwd: ctx.cwd,
+                        ts: new Date(at - 50_000).toISOString(),
+                    }),
+                ]);
+                await h.rpc("eventpublish", {
+                    event: "agent:status",
+                    scopes: [`block:${ctx.blockId}`],
+                    persist: 1,
+                    data: { oref: `block:${ctx.blockId}`, state: "idle", agent: "claude", cwd: ctx.cwd, transcriptpath: transcript, ts: Date.now() },
+                });
+                // the header's Chat segment: Chat as the chat mode, and the terminal slot back from the Brainstorm view
+                await AC.agentPage(
+                    h,
+                    `const M = await mod("app/view/agents/chatmodestore.ts"); M.selectCellView(${JSON.stringify(ctx.tabId)}, "chat", Date.now()); return true;`
+                );
+                const layer = await wait(`document.querySelector('[data-agent-chat="${ctx.tabId}"]') != null`);
                 const shown = await wait(`${chatCard(ctx.tabId)}?.getAttribute("data-chat-bscard-state") === "waiting"`);
+                // the card's entrance spring is over before the frame is taken
+                await polishNap(600);
                 const card = await h.ev(readCard(ctx.tabId));
                 await h.shot("cdp-shots/conductor-kickoff-5.png");
                 const before = (await calls()).length;
@@ -244,7 +285,7 @@ export default function (kit) {
                         made[0].data?.effortoid === KICKOFF.effort &&
                         made[0].data?.landing === "main" &&
                         typed.ok,
-                    { shown, card, clicked, made, ...typed.detail }
+                    { read, layer, shown, card, clicked, made, ...typed.detail }
                 );
             });
             return steps;
