@@ -55077,7 +55077,7 @@ const agentListFlat = {
                         const model = (id) => {
                             const box = document.querySelector('[data-agent-row="' + id + '"] [data-tree-whole="model"]');
                             const part = box?.querySelector("[data-tree-whole-part]");
-                            return box == null || part == null ? null : part.offsetTop < box.clientHeight;
+                            return box == null || part == null ? null : part.getBoundingClientRect().top < box.getBoundingClientRect().bottom;
                         };
                         const proj = document.querySelector('[data-tree-where="${ALF.gold}"] span');
                         return {
