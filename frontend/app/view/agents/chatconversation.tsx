@@ -1780,8 +1780,11 @@ export function ChatConversation({
             at = i;
         }
         if (at < 0) {
-            // kept above the lines read so far (the first read is the transcript's last few hundred lines): read
-            // earlier, and this runs again when they bring items
+            // kept above the lines read so far (the first read is the transcript's last few dozen lines): wait for the
+            // fill that follows it (catchingUp), then read earlier; this runs again when they bring items
+            if (catchingUp) {
+                return;
+            }
             if (onLoadEarlier != null) {
                 onLoadEarlier();
                 return;
@@ -1809,7 +1812,7 @@ export function ChatConversation({
                 (el.getBoundingClientRect().top - box.top) * layoutPerScreenPx(scroller.offsetHeight, box.height) +
                 place.offset;
         }
-    }, [sized, placeId, items.length, visible.length, keyOffset, unreadOpen]);
+    }, [sized, placeId, items.length, visible.length, keyOffset, unreadOpen, catchingUp]);
 
     // Opened on screen with unread turns: draw back to the first of them and scroll its rule to the top of the view, then
     // let go of the tail (useStickToBottom), so what arrives at the end no longer pulls the view down. With none found to

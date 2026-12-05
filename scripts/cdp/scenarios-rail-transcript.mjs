@@ -1,6 +1,6 @@
 // The Agent panel's Transcript tab (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md), on a long compacted
 // session: about 50 MB and more than 8,400 lines, with large tool results and base64 images, two compactions (the older
-// more than 5,000 lines from the end), so the first read holds only the last 300 lines and everything before is loaded
+// more than 5,000 lines from the end), so the first reads hold only the last 300 lines (50, then 250 more) and everything before is loaded
 // back on demand, 2,000 lines a chunk. The fixture agent's terminal is a real block (focus goes to its xterm); a second fixture agent names a
 // transcript that is not there, a third none. kit holds scenarios.mjs's helpers.
 
@@ -293,7 +293,7 @@ export default function (kit) {
                 const tabs1f = await h.ev(TAB_LABELS);
                 const stored = await h.ev(`localStorage.getItem("agent.rail.wideWidth")`);
                 rec(
-                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 300 lines (railtranscript.tsx FIRST_LINES); a file opened from a tool line opens at the same width",
+                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 300 lines (transcriptviewcache.ts FIRST_LINES, then up to FILL_LINES); a file opened from a tool line opens at the same width",
                     JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript"]) &&
                         Math.abs(w1a - 300) <= 2 &&
                         opened1 &&
