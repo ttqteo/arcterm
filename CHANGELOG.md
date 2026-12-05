@@ -39,6 +39,9 @@ and a picture given to a line that is not big.
 - The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it
   into "longer than usual" once a run goes well past that, and tells the next job in line its turn ("turn in ~40s")
   when it waits on a busy slot. A wait on low memory shows no time: nothing in the queue can tell when RAM frees.
+- In Chat, `@` lists your other machine on the tailnet too: `@desktop`, `@máy` or `@m` shows its row, a pick steps
+  into its agents (awake first), and an agent picked there goes in as `<machine>:<tab>`, which the agent reads over
+  the tailnet with `wsh agents read`.
 
 ### Changed
 
