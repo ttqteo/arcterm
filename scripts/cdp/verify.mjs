@@ -84,6 +84,21 @@ await h.cdp("Emulation.setDeviceMetricsOverride", VERIFY_VIEWPORT);
 // the Jarvis tour's first-visit offer would sit under the header in every Jarvis scenario's shots; the
 // jarvis-tour scenario clears this itself to see the offer. The Brief reads it when it mounts (jarvistour.ts).
 await h.ev("localStorage.setItem('jarvis.tour.offered', 'true')").catch(() => {});
+// The Agent list is Flat by default since 2026-12-04 (treeviewstore.ts), and the scenarios written before it read the
+// project folders only By project draws (project-overview, tools-tree, pair-tree…): every scenario starts By project.
+// The page reads the mode once at boot, so a change reloads it; one that wants Flat sets it itself (agent-list-flat).
+// It is checked before each scenario, since one may leave it Flat. The value found is put back at the end, so a --live
+// run leaves the person's dev app as it was.
+const TREE_MODE_KEY = "agent.tree.mode";
+const TREE_MODE_PINNED = JSON.stringify("project");
+const readTreeMode = () => h.ev(`localStorage.getItem(${JSON.stringify(TREE_MODE_KEY)})`).catch(() => undefined);
+const treeModeBefore = await readTreeMode();
+async function pinTreeMode(name) {
+    const now = await readTreeMode();
+    if (now === undefined || now === TREE_MODE_PINNED) return;
+    await h.ev(`localStorage.setItem(${JSON.stringify(TREE_MODE_KEY)}, ${JSON.stringify(TREE_MODE_PINNED)})`);
+    await h.reload().catch((e) => console.log(`${name}: the reload after pinning the Agent list By project failed: ${e?.message ?? e}`));
+}
 // the browser app (scripts/cdp/browser-app.mjs) has no Tauri host: a scenario marked host: true is skipped there. Its
 // headless Chrome has no focused window either, where the dev app's has, so focus is emulated, and re-emulated after
 // each scenario since one may end it (agent-grid does)
@@ -116,6 +131,7 @@ for (const scenario of chosen) {
     try {
         // the last scenario's teardown may have reloaded the page: start once it can be driven again
         if (!(await h.ready())) console.log(`${scenario.name}: the page was not ready after 30s; running it anyway`);
+        await pinTreeMode(scenario.name);
         ctx = await scenario.arrange(h);
         await h.goto(scenario.surface);
         // gotoShot: false is a scenario whose surface opens on a state its own shots replace (Settings reopens the page
@@ -143,6 +159,14 @@ for (const scenario of chosen) {
     }
 }
 await h.cdp("Emulation.clearDeviceMetricsOverride").catch(() => {});
+// the Agent list's mode as the run found it (pinned By project above); a reload makes the page read it
+if (treeModeBefore !== undefined && treeModeBefore !== (await readTreeMode())) {
+    const put = treeModeBefore == null
+        ? `localStorage.removeItem(${JSON.stringify(TREE_MODE_KEY)})`
+        : `localStorage.setItem(${JSON.stringify(TREE_MODE_KEY)}, ${JSON.stringify(treeModeBefore)})`;
+    await h.ev(put).catch(() => {});
+    await h.reload().catch(() => {});
+}
 h.close();
 
 console.log(formatResults(results));

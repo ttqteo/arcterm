@@ -75657,10 +75657,6 @@ const projectOverview = {
             ctx.workspaceId = ws.workspacedata.oid;
             ctx.term = await ovTerminalTab(h, ctx, OV_TERM_NAME, ctx.dirA);
             ctx.termOther = await ovTerminalTab(h, ctx, OV_OTHER_TERM_NAME, ctx.dirB);
-            // the steps read the project's folder rows, which only By project draws: the Agent list is Flat by default
-            // (treeviewstore.ts), read once at boot, so it is set before the reload below and put back in teardown
-            ctx.prevTreeMode = await h.ev(`localStorage.getItem("agent.tree.mode")`);
-            await h.ev(`localStorage.setItem("agent.tree.mode", ${JSON.stringify(JSON.stringify("project"))})`);
             // the frontend boots with the projects, the channels and the tab; the sessions mock is the document's, so it
             // goes in after this reload, and the runner's entry into Agent starts the scan that reads it
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
@@ -76327,15 +76323,6 @@ const projectOverview = {
             if (ctx.prevFixture != null) writeFileSync(TREE_RAIL_FIXTURE, ctx.prevFixture);
             else rmSync(TREE_RAIL_FIXTURE, { force: true });
         });
-        if (ctx.prevTreeMode !== undefined) {
-            await step("put the Agent list mode back", () =>
-                h.ev(
-                    ctx.prevTreeMode == null
-                        ? `localStorage.removeItem("agent.tree.mode")`
-                        : `localStorage.setItem("agent.tree.mode", ${JSON.stringify(ctx.prevTreeMode)})`
-                )
-            );
-        }
         await step("reload onto the restored roster", async () => {
             if (!(await ahReload(h))) throw new Error("the app did not come back within 60s of the reload");
         });
