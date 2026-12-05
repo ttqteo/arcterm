@@ -142,7 +142,18 @@ import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPa
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { ChatPlanReview } from "./chatplanreview";
+import {
+    centreRange,
+    clearQuoteSource,
+    flagMissing,
+    openFold,
+    paintQuoteSource,
+    quoteAt,
+    rangeOfProbe,
+    scrollToTurn,
+} from "./chatquotejump";
 import { ChatQuoteMenu } from "./chatquotemenu";
+import { findQuoteSource } from "./chatquotesource";
 import { ChatRunCard } from "./chatruncard";
 import {
     itemTimes,
@@ -1806,6 +1817,74 @@ export function ChatConversation({
     }, [rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
+    // A click on a quote in your bubble goes to the turn it came from (chatquotesource.ts): the window draws back to it if
+    // it left it out, then its passage is scrolled to the middle and painted (chatquotejump.ts). A quote whose source is
+    // not above it (gone with the history not loaded, or reworded) says so under itself. `seq` tells two clicks on the
+    // same quote apart.
+    const [quoteJump, setQuoteJump] = useState<{ key: string; probe: string; seq: number } | null>(null);
+    const quoteDone = useRef(0);
+    const quoteFrame = useRef(0);
+    const onQuoteClick = (e: React.MouseEvent) => {
+        const quote = quoteAt(e.target);
+        // a drag that selected text in the quote ends in a click too: it is for Reply, not a jump
+        if (quote == null || (window.getSelection()?.toString() ?? "") !== "") {
+            return;
+        }
+        const key = quote.closest<HTMLElement>("[data-chat-item]")?.dataset.chatItem;
+        const from = items.findIndex((it) => it.key === key);
+        const found = from < 0 ? null : findQuoteSource(items, from, quote.innerText);
+        if (found == null || roundFold.hidden.has(items[found.index].key)) {
+            flagMissing(quote);
+            return;
+        }
+        setQuoteJump((j) => ({ key: items[found.index].key, probe: found.probe, seq: (j?.seq ?? 0) + 1 }));
+    };
+    useLayoutEffect(() => {
+        const root = rootRef.current;
+        const scroller = scrollParent(root);
+        if (quoteJump == null || quoteDone.current === quoteJump.seq || root == null || scroller == null) {
+            return;
+        }
+        const at = items.findIndex((it) => it.key === quoteJump.key);
+        const need = items.length - at;
+        // the window's count, not what a folded round leaves of it: the source itself was never in a folded round
+        if (at >= 0 && need > windowed.length) {
+            setWin((w) => ({ ...w, shown: need })); // drawn on the next render, when this runs again
+            return;
+        }
+        quoteDone.current = quoteJump.seq;
+        const el = root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(quoteJump.key)}"]`);
+        if (el == null) {
+            return;
+        }
+        // a fold that hides the passage is opened, and the passage looked for again once the turn has grown
+        let opens = 0;
+        const go = () => {
+            quoteFrame.current = 0;
+            const range = rangeOfProbe(el, quoteJump.probe);
+            if (range == null && opens < 2 && openFold(el)) {
+                opens++;
+                quoteFrame.current = requestAnimationFrame(go);
+                return;
+            }
+            if (range == null) {
+                // the turn holds the quote but draws it otherwise (a formula): the turn itself is the place
+                scrollToTurn(root, el, !reduceMotion);
+                return;
+            }
+            centreRange(root, scroller, range, !reduceMotion);
+            paintQuoteSource(range, scroller);
+        };
+        go();
+    }, [quoteJump, items, windowed.length, reduceMotion]);
+    useEffect(
+        () => () => {
+            cancelAnimationFrame(quoteFrame.current);
+            clearQuoteSource();
+        },
+        []
+    );
+
     // keeps where the reader is, at most once a frame while they scroll: the item at the top of the view and how far
     // into it, or nothing once they are at the end. Not before the kept place was restored, nor while the view has no size
     useLayoutEffect(() => {
@@ -2591,6 +2670,9 @@ export function ChatConversation({
         <div
             ref={rootRef}
             data-chat-conversation
+            onClick={onQuoteClick}
+            // reads the quote under the pointer once, so the hand shows only on one that goes somewhere (quoteAt)
+            onMouseOver={(e) => quoteAt(e.target)}
             className={cn(
                 "mx-auto flex w-full max-w-[760px] flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
                 className

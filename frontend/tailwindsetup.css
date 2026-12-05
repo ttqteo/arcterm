@@ -956,6 +956,52 @@ svg [aria-label="tip"] g path {
 ::highlight(session-find-current) {
     background-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
 }
+/* A quote in your Chat bubble goes to the passage it came from (chatquotejump.ts): the hand and an accent edge on one
+   that goes somewhere, the passage painted and then lighter before it goes, and a moment's note under a quote whose
+   source is not above it. */
+[data-quote-source="jump"] {
+    cursor: pointer;
+    transition: border-color 120ms ease-out;
+}
+[data-quote-source="jump"]:hover {
+    border-left-color: var(--color-accent);
+}
+[data-quote-source-missing]::after {
+    content: attr(data-quote-source-missing);
+    display: block;
+    margin-top: 2px;
+    font-size: 11.5px;
+    font-style: normal;
+    color: var(--color-muted);
+    animation: chat-quote-missing 2000ms ease-out both;
+}
+/* fades in, holds, fades out over QUOTE_MISSING_MS (chatquotejump.ts) */
+@keyframes chat-quote-missing {
+    0% {
+        opacity: 0;
+    }
+    8%,
+    85% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-quote-source-missing]::after {
+        animation: none;
+    }
+    [data-quote-source="jump"] {
+        transition: none;
+    }
+}
+::highlight(chat-quote-source) {
+    background-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+::highlight(chat-quote-source-fading) {
+    background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
 /* Web links in the message box, Chat's and the launcher's (chateditorurls.tsx); the hand only while Ctrl (Cmd) is held. */
 ::highlight(composer-url) {
     color: var(--color-link);
