@@ -6,15 +6,24 @@
 // like the chat mode, because any opener (the board card, the toast, Library, `wsh ui`, the tree's board row) opens one
 // without holding a cell.
 
+import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import { setAgentView } from "../agents/agentview";
 import { setChatMode } from "../agents/chatmodestore";
 import type { GridModel } from "../agents/gridstore";
+import { untieBoardChat } from "./boardactions";
 import { boardOfBubble, boardReader, canBeBubble, liveBubbles } from "./boardbubbles";
 import { attachToBoard, boardBubblesAtom, boardStageAtom, bubbleAloneAtom, detachFromBoard } from "./boardbubblesstore";
-import { boardEntriesAtom, boardKey, openBoardsAtom, parseBoardEntries, type BoardSplit } from "./boardentries";
+import {
+    boardEntriesAtom,
+    boardKey,
+    openBoardsAtom,
+    parseBoardEntries,
+    parseBoardKey,
+    type BoardSplit,
+} from "./boardentries";
 import { boardListAtom } from "./boardstore";
 
 export type { BoardSplit } from "./boardentries";
@@ -121,8 +130,27 @@ export function dockBubble(model: BoardOpenModel, agentId: string): void {
 
 // Remove from board (a bubble's row menu in the tree): the agent is no bubble of its board any more, and the focus stays
 // where it is. A stage the agent held clears, so with the focus on it, it shows alone, not over a board it has left.
+// When the board is left with no reader and was tied to the agent, the tie is cut in wavesrv (untieBoardChat): a tie kept
+// would have the board read that chat still, list it under that chat, and attach it again on the next open. With another
+// reader left the reader sync moves the tie to it.
 export function removeFromBoard(model: GridModel, agentId: string): void {
-    detachFromBoard(agentId, globalStore.get(model.agentsAtom));
+    const roster = globalStore.get(model.agentsAtom);
+    const key = boardOfBubble(globalStore.get(boardBubblesAtom), agentId);
+    detachFromBoard(agentId, roster);
+    const ref = key != null ? parseBoardKey(key) : undefined;
+    if (
+        ref != null &&
+        boardTie(ref) === agentId &&
+        boardReader(globalStore.get(boardBubblesAtom), key, roster) == null
+    ) {
+        untieBoardChat(ref, agentId).catch((err: unknown) =>
+            pushToast({
+                title: "The board still reads that chat",
+                message: err instanceof Error ? err.message : String(err),
+                level: "warn",
+            })
+        );
+    }
     if (globalStore.get(boardStageAtom)?.holder === agentId) {
         globalStore.set(boardStageAtom, null);
     }

@@ -87,6 +87,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Remove from board on a board's last chat unlinks them for good: opening the board no longer attaches that chat again,
+  and the board shows No chat until you pick one or drag an agent onto it.
 - In Chat, a selection dragged from the margin beside or under the text starts at the line you pressed beside, instead
   of far up the conversation and taking in everything from there.
 - A Canvas card in Chat draws its board pictures as soon as it comes on screen, instead of sitting empty for a while,

@@ -22,6 +22,7 @@ type BoardCommands interface {
 	BoardUndoDoneCommand(ctx context.Context, data CommandBoardTurnData) error
 	BoardAgentDrawCommand(ctx context.Context, data CommandBoardAgentDrawData) (*BoardAgentDrawRtnData, error)
 	BoardTakeOverCommand(ctx context.Context, data CommandBoardTakeOverData) (*BoardInfo, error)
+	BoardUntieCommand(ctx context.Context, data CommandBoardTakeOverData) error
 	BoardDeleteCommand(ctx context.Context, data CommandBoardRefData) error
 }
 
@@ -99,7 +100,7 @@ type CommandBoardAnswerAckData struct {
 	Undo string `json:"undo,omitempty"`
 }
 
-// CommandBoardTakeOverData ties a board to a chat: TabId, a live Claude agent of the board's project, takes the board
+// CommandBoardTakeOverData ties a board to a chat (BoardTakeOverCommand), or unties it from one (BoardUntieCommand): TabId, a live Claude agent of the board's project, takes the board
 // over, whether its chat ended (Library's Open beside Chat) or is still running (the board cell's Chat picker).
 type CommandBoardTakeOverData struct {
 	Project string `json:"project"`
