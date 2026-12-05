@@ -204,6 +204,19 @@ export function PlanReviewSection({
 
     const count = proposed > 0 ? `${proposed} proposed` : "all decided";
     const foot = planFoot(waiting.length);
+    // a bulk drop is a quiet word at the right of the Continue hint, away from the accept the eye lands on; with no
+    // Continue (and so no hint) it ends the button row
+    const dropAll =
+        foot.drop != null ? (
+            <button
+                type="button"
+                disabled={busy}
+                onClick={() => void drop(waiting)}
+                className={cn(TEXT_BTN, "ml-auto")}
+            >
+                {foot.drop}
+            </button>
+        ) : null;
     const openLabel = chat ? null : openPlanRow(rows, pick);
 
     const renameInput = (r: PlanRow) => (
@@ -492,19 +505,14 @@ export function PlanReviewSection({
                                     >
                                         {foot.accept}
                                     </button>
-                                    {foot.drop != null ? (
-                                        // a bulk drop is a quiet word at the end, away from the accept the eye lands on
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => void drop(waiting)}
-                                            className={cn(TEXT_BTN, "ml-auto")}
-                                        >
-                                            {foot.drop}
-                                        </button>
-                                    ) : null}
+                                    {canContinue ? null : dropAll}
                                 </div>
-                                {canContinue ? <div className="text-[10.5px] text-ink-mid">{foot.hint}</div> : null}
+                                {canContinue ? (
+                                    <div className="flex items-center gap-[6px]">
+                                        <div className="min-w-0 flex-1 text-[10.5px] text-ink-mid">{foot.hint}</div>
+                                        {dropAll}
+                                    </div>
+                                ) : null}
                             </div>
                         </motion.div>
                     ) : null}
