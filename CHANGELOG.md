@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A `/btw` card in Chat is quieter: while it asks it shows only the pulsing lines, and "not in the conversation" moved
+  from its footer into the btw tag's tooltip.
 - Tooltips look the same everywhere, and one that lists things (the servers an agent left running, token use,
   hidden tabs) puts its heading first and each item on its own line, a long command cut short instead of wrapping.
   Color marks what matters: ports in green, each hidden tab's state in its dot's color, token use by its level;
