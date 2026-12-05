@@ -529,6 +529,116 @@ describe("tailMode", () => {
     });
 });
 
+describe("a row's mark", () => {
+    const VAULT_SYNC = readFileSync(
+        new URL("../../../cmd/remotepreview/testdata/vault-sync.jsonl", import.meta.url),
+        "utf8"
+    )
+        .split("\n")
+        .filter(Boolean);
+    const piBuild = (lines) => {
+        const { items } = chatItemsFor("pi", lines);
+        return items;
+    };
+    const marksOf = (items, mode = "") =>
+        items.flatMap((item) =>
+            item.kind === "agent"
+                ? itemView(item, mode)
+                      .parts.filter((p) => p.type === "work")
+                      .flatMap((p) => p.rows.map((r) => r.mark))
+                : []
+        );
+
+    it("is settled for a pi read and grep that came back with no outcome in a finished chat", () => {
+        // pi sets an outcome only for bash and for failures: a read and a grep that succeeded have none
+        const view = piBuild(VAULT_SYNC).flatMap((i) => (i.kind === "agent" ? itemView(i).parts : []));
+        const rows = view.filter((p) => p.type === "work").flatMap((p) => p.rows);
+        expect(rows.map((r) => [r.verb, r.mark])).toEqual([
+            ["Searched", "settled"],
+            ["Read", "settled"],
+            ["", "ok"],
+            ["", "ok"],
+        ]);
+    });
+
+    it("is settled for a claude call an interrupt cut off in a finished turn", () => {
+        const b = build([
+            prompt("go"),
+            toolUse("t1", "Read", { file_path: "/p/a.go" }),
+            toolResult("t1", "x\n"),
+            toolUse("t2", "Bash", { command: "go test ./..." }, "2026-12-04T05:00:03.000Z"),
+            L({
+                type: "user",
+                uuid: "int-1",
+                timestamp: "2026-12-04T05:00:04.000Z",
+                message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] },
+            }),
+        ]);
+        const rows = b.items.flatMap((i) => (i.kind === "agent" ? itemView(i, "").parts : []));
+        const marks = rows.filter((p) => p.type === "work").flatMap((p) => p.rows.map((r) => r.mark));
+        expect(marks).toContain("settled");
+        expect(marks).not.toContain("pending");
+    });
+
+    it("stays pending for a live stretch's call that has no result yet", () => {
+        const b = build([
+            prompt("go"),
+            toolUse("t1", "Read", { file_path: "/p/a.go" }),
+            toolResult("t1", "x\n"),
+            toolUse("t2", "Bash", { command: "go test" }, "2026-12-04T05:00:03.000Z"),
+        ]);
+        const last = b.items[b.items.length - 1];
+        const live = itemView(last, "live").parts.at(-1);
+        expect(live.rows.at(-1)).toMatchObject({ running: true, mark: "pending" });
+        // the permission card's left-out call keeps the rest of its stretch as it was drawn
+        const left = itemView(last, "permission").parts.at(-1);
+        expect(left.rows.map((r) => r.mark)).toEqual(["ok"]);
+    });
+
+    it("is settled for a fold that mixes ok and no-outcome calls in a finished stretch", () => {
+        // two reads of one file are one row: the first came back (ok), the second was cut off by the interrupt
+        const b = build([
+            prompt("go"),
+            toolUse("t1", "Read", { file_path: "/p/a.go" }),
+            toolResult("t1", "x\n"),
+            toolUse("t2", "Read", { file_path: "/p/a.go" }, "2026-12-04T05:00:03.000Z"),
+            L({
+                type: "user",
+                uuid: "int-1",
+                timestamp: "2026-12-04T05:00:04.000Z",
+                message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] },
+            }),
+        ]);
+        const actions = b.items
+            .flatMap((i) => (i.kind === "agent" ? i.parts : []))
+            .flatMap((p) => p.work?.actions ?? []);
+        expect(actions.map((a) => a.outcome ?? null)).toEqual(["ok", null]);
+        expect(marksOf(b.items)).toEqual(["settled"]);
+        // the same row of a live stretch is still waiting on its second call
+        expect(marksOf(b.items, "live")).toEqual(["pending"]);
+    });
+
+    it("is fail when any call of a row failed or was blocked", () => {
+        const b = build([
+            prompt("go"),
+            toolUse("t1", "Bash", { command: "go test" }),
+            L({
+                type: "user",
+                uuid: "res-t1",
+                timestamp: "2026-12-04T05:00:02.000Z",
+                message: {
+                    role: "user",
+                    content: [{ type: "tool_result", tool_use_id: "t1", content: "boom", is_error: true }],
+                },
+            }),
+            toolUse("t2", "Read", { file_path: "/p/a.go" }, "2026-12-04T05:00:03.000Z"),
+        ]);
+        const marks = marksOf(b.items);
+        expect(marks).toContain("fail");
+        expect(marksOf(b.items, "live")).toContain("fail");
+    });
+});
+
 describe("shortCount", () => {
     it("reads a token count as the desk does", () => {
         expect(shortCount(860)).toBe("860");

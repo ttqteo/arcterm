@@ -5,6 +5,7 @@
 //   icon.png    the 256 px frame of src-tauri/icons/icon.ico
 //   projectors.js  the cockpit's claude and pi transcript projectors, bundled by esbuild (a
 //               transitive dependency through vite) from frontend/app/view/agents/remoteprojectors.ts
+//               (it also carries the desk's Chat model, chatItemsFor, and the step helpers)
 //   markdown.js the cockpit's markdown parser (mdast-util-from-markdown with GFM, under remark-gfm),
 //               bundled the same way from frontend/app/view/agents/remotemarkdown.ts
 // The outputs are committed (go build must work in a fresh tree) and never hand-edited.

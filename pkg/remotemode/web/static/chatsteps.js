@@ -9,7 +9,8 @@
 import { liveElapsed } from "./chatmodel.js";
 import { cardKey, foldKey, isOpen, itemView, stepKey } from "./chatstepsmodel.js";
 
-const MARKS = { ok: "✓", fail: "✗", pending: "·" };
+// a settled row (a call with no result in a stretch that no longer grows) draws an empty mark, which keeps its column
+const MARKS = { ok: "✓", fail: "✗", pending: "·", settled: "" };
 const ICON_CHEVRON = '<path d="M6 9l6 6 6-6"></path>';
 
 /**
