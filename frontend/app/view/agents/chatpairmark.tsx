@@ -76,9 +76,15 @@ export function useAgentPairViews(agent: Pick<AgentVM, "id"> | undefined, projec
 
 // ---- the bar ----
 
+/** plain marker classes (no style of their own) on a row the bar covers and a row the band tints: a row reaches its bar or
+ *  band over the gap under it only when its next sibling carries the same marker */
+const BAR_ROW = "chat-pair-bar-row";
+const BAND_ROW = "chat-pair-band-row";
+
 /** The class of a row the round's bar covers (undefined for a row it does not): a 2px bar hanging in the left gutter, 12px
  *  outside the column as the sketch draws it, drawn by the row's `::before`. It reaches down over the 16px gap under the
- *  row, so the covered rows read as one bar (past the last row too, which is the bar running to the bottom). Accent while
+ *  row when the row after it carries the bar too (BAR_ROW), so the covered rows read as one bar; the last covered row's bar
+ *  stops 4px under it, short of what follows (the Working line sits only the column's 8px under the last row). Accent while
  *  the round lives, grey once it ended, the colour easing between the two; reduced motion: no transition. This makes the
  *  row positioned, and the bar is clipped by any `overflow` the row sets: a row that clips (Arriving does while it opens)
  *  shows no bar until it stops. */
@@ -87,14 +93,17 @@ export function pairBarClass(owner: PairBar | undefined): string | undefined {
         return undefined;
     }
     return cn(
-        "relative before:pointer-events-none before:absolute before:-left-3 before:top-0 before:-bottom-4 before:w-[2px]",
+        BAR_ROW,
+        "relative before:pointer-events-none before:absolute before:-left-3 before:top-0 before:-bottom-1 before:w-[2px]",
+        "[&:has(+.chat-pair-bar-row)]:before:-bottom-4",
         "motion-safe:before:transition-colors motion-safe:before:duration-[360ms]",
         owner.ended ? "before:bg-ink-faint" : "before:bg-accent"
     );
 }
 
 /** The class of a row in a judge round's session (pairmark.ts `tinted`): the accent's soft fill behind the whole row, from
- *  the bar's line to as far out on the right and down over the 16px gap under it, so the session's rows read as one band
+ *  the bar's line to as far out on the right and down over the 16px gap under it when the row after it is tinted too
+ *  (BAND_ROW; the band's last row stops 4px under it, as the bar does), so the session's rows read as one band
  *  (the judge's asks and the agent's replies on it; your bubble keeps its own grey). The fill is the row's `::after` under its content (`isolate` keeps it above the page), and it is
  *  the row's class, never part of the item's kept element, so the session growing only recolours the rows it reaches.
  *  `underMessage`: the row is a ⚖ line, which sits UNDER_MESSAGE px under its message, inside the gap the message's row
@@ -104,7 +113,9 @@ export function pairTintClass(tinted: boolean, underMessage = false): string | u
         return undefined;
     }
     return cn(
-        "relative isolate after:pointer-events-none after:absolute after:-inset-x-3 after:-bottom-4 after:-z-10 after:bg-accentbg",
+        BAND_ROW,
+        "relative isolate after:pointer-events-none after:absolute after:-inset-x-3 after:-bottom-1 after:-z-10 after:bg-accentbg",
+        "[&:has(+.chat-pair-band-row)]:after:-bottom-4",
         underMessage ? "after:top-2" : "after:top-0"
     );
 }
