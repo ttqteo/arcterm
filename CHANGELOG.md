@@ -58,6 +58,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Right after arcterm starts, an agent it brings back (or one asleep) keeps its conversation's name in the tree instead
+  of reading its project's name until it reports in.
+- A failed step in Chat keeps what it was run on readable: the long error beside it is cut short first.
 - A question that was escalated to you can be answered from the phone, and the phone no longer buzzes a second time when
   a question escalates.
 - Approve and Deny on the phone answer the permission prompt it showed: a tap that the agent has moved past is refused instead of answering its newer prompt.
