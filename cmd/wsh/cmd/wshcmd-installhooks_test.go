@@ -807,6 +807,7 @@ func TestCompactionHooksAreManaged(t *testing.T) {
 		{Event: "PreCompact", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "compact", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "compact", Args: "jarvis dag rules --inject", Timeout: 15},
+		{Event: "SessionStart", Matcher: "compact", Args: "effort reground --inject", Timeout: 15},
 		{Event: "SessionStart", Matcher: "compact", Args: "pair context --inject", Timeout: 10},
 		{Event: "SessionStart", Matcher: "clear", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "resume", Args: "agent-hook", Timeout: 10},
@@ -828,10 +829,14 @@ func TestCompactionHooksAreManaged(t *testing.T) {
 	if !isManagedCommand(`"C:\bin\wsh-0.14.10-windows.x64.exe" jarvis dag rules --inject`) {
 		t.Fatal("the rules hook command is not recognized as arcterm-managed")
 	}
+	// the conductor's re-ground hook is ours too, or every re-run would add another copy
+	if !isManagedCommand(`"C:\bin\wsh-0.14.10-windows.x64.exe" effort reground --inject`) {
+		t.Fatal("the conductor re-ground hook command is not recognized as arcterm-managed")
+	}
 	merged := mergeAgentHooks(mergeAgentHooks(map[string]any{}, testWsh), testWsh)
 	groups, _ := merged["hooks"].(map[string]any)["SessionStart"].([]any)
-	if len(groups) != 6 {
-		t.Fatalf("SessionStart groups after two merges = %d, want the compact idle, rules, pair context, clear, resume and startup hooks", len(groups))
+	if len(groups) != 7 {
+		t.Fatalf("SessionStart groups after two merges = %d, want the compact idle, rules, re-ground, pair context, clear, resume and startup hooks", len(groups))
 	}
 }
 

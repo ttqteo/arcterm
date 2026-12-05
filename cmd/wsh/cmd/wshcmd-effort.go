@@ -191,6 +191,10 @@ var effortShowCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		// the kickoff settled on the initiative's conductor: --json prints that record, not the effort
+		if kickoff, _ := cmd.Flags().GetBool("kickoff"); kickoff {
+			return effortShowKickoffDo(os.Stdout, rtn.Effort, isJSON(cmd))
+		}
 		if isJSON(cmd) {
 			return jsonOut(rtn)
 		}
@@ -977,6 +981,7 @@ func init() {
 	effortListCmd.Flags().Bool("topics", false, "only the efforts others are linked under (the parents a new effort can join)")
 	effortListCmd.Flags().Bool("json", false, "JSON output")
 	effortShowCmd.Flags().Bool("json", false, "JSON output")
+	effortShowCmd.Flags().Bool("kickoff", false, "print the kickoff the person settled with the initiative's conductor (done, not doing, failed if, landing)")
 	effortPinCmd.Flags().Bool("replace-oldest", false, "at the cap, unpin the oldest pin to make room")
 	effortPinCmd.Flags().Bool("json", false, "JSON output")
 	effortUnpinCmd.Flags().Bool("json", false, "JSON output")
