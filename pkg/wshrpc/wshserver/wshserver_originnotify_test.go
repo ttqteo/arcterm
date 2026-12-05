@@ -603,18 +603,120 @@ func TestOriginMessage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := originMessage(tt.run, tt.dag); got != tt.want {
+			if got := originMessage(tt.run, tt.dag, false); got != tt.want {
 				t.Errorf("originMessage:\n got: %q\nwant: %q", got, tt.want)
 			}
 		})
 	}
 }
 
+// A conductor's run outcome keeps the outcome and plan lines of any origin's and ends with the conductor skill's row
+// for that outcome: the conductor starts the next chunk's run without a person, so "report to the user" and "do not
+// start another run" are never said to it.
+func TestOriginMessageForAConductor(t *testing.T) {
+	const id = "4f2a9c1e-0000-4000-8000-000000000000"
+	dag := &waveobj.TaskGroup{
+		PlanPath: `C:\work\arc\docs\superpowers\plans\2026-10-14-brainstorm.md`,
+		Tasks:    []waveobj.TaskNode{{State: "done"}, {State: "done"}},
+	}
+	run := func(land *waveobj.RunLand) *waveobj.Run {
+		return &waveobj.Run{ID: id, Goal: "Brainstorm ideas", Status: "done", ProjectPath: `C:\work\arc`, BaseBranch: "main", Land: land}
+	}
+	const landedClose = "Read its report with wsh runs show 4f2a9c1e, check the chunk against the kickoff, tick it if nothing it was for is left, re-plan the chunks that depended on it from what landed, and start what is now ready. Go on to the next open chunk without waiting for the person."
+	const heldClose = "Diagnose with wsh runs show 4f2a9c1e. Do not force the land. Retry the chunk once with a changed plan, and park it on a second failure, as arc:conductor says. Keep working the chunks that do not depend on it."
+
+	tests := []struct {
+		name string
+		run  *waveobj.Run
+		dag  *waveobj.TaskGroup
+		want string
+	}{
+		{
+			name: "landed",
+			run:  run(&waveobj.RunLand{State: "landed"}),
+			dag:  dag,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" landed: merged into main (2/2 tasks).\n" +
+				"Plan: docs/superpowers/plans/2026-10-14-brainstorm.md\n" + landedClose,
+		},
+		{
+			name: "landed with no dag",
+			run:  run(&waveobj.RunLand{State: "landed"}),
+			dag:  nil,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" landed: merged into main.\n" + landedClose,
+		},
+		{
+			name: "held",
+			run:  run(&waveobj.RunLand{State: "held", Reason: "merge conflict in pkg/a.go"}),
+			dag:  dag,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" held: merge conflict in pkg/a.go.\n" +
+				"Plan: docs/superpowers/plans/2026-10-14-brainstorm.md\n" + heldClose,
+		},
+		{
+			name: "held with no reason and no dag",
+			run:  run(&waveobj.RunLand{State: "held"}),
+			dag:  nil,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" held.\n" + heldClose,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := originMessage(tt.run, tt.dag, true)
+			if got != tt.want {
+				t.Errorf("originMessage for a conductor:\n got: %q\nwant: %q", got, tt.want)
+			}
+			for _, never := range []string{"Do not start another run", "report to the user", "propose the fix to the user"} {
+				if strings.Contains(got, never) {
+					t.Errorf("a conductor's message says %q: %q", never, got)
+				}
+			}
+		})
+	}
+}
+
+// The origin pass hands originMessage the conductor flag it already read: a conductor's run ends with the conductor
+// text, an ordinary session's with today's.
+func TestNotifyOriginsTellsAConductorToCarryOn(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	conducted := runFrom(agentsTabB, "Run for the conductor")
+	ordinary := runFrom(agentsTabC, "Run for another session")
+	w.add(conducted, ordinary)
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 2 {
+		t.Fatalf("deliveries = %+v, want one per run", *w.sent)
+	}
+	byBlock := map[string]string{}
+	for _, d := range *w.sent {
+		byBlock[d.blockId] = d.text
+	}
+	if text := byBlock[agentsBlockB]; !strings.Contains(text, "Go on to the next open chunk") || strings.Contains(text, "Do not start another run") {
+		t.Errorf("the conductor's landed notice = %q, want the carry-on text and never \"Do not start another run\"", text)
+	}
+	if text := byBlock[agentsBlockC]; !strings.HasSuffix(text, "then report to the user in a few lines. Do not start another run.") {
+		t.Errorf("the other session's landed notice = %q, want today's closing advice", text)
+	}
+
+	held := runFrom(agentsTabB, "Held for the conductor")
+	held.Land = &waveobj.RunLand{State: "held", Reason: "merge conflict"}
+	w.add(held)
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 3 {
+		t.Fatalf("deliveries = %+v, want the held run told too", *w.sent)
+	}
+	if text := (*w.sent)[2].text; !strings.Contains(text, "Retry the chunk once with a changed plan") || strings.Contains(text, "propose the fix to the user") {
+		t.Errorf("the conductor's held notice = %q, want the retry-or-park text and never \"propose the fix to the user\"", text)
+	}
+}
+
 func TestOriginMessageIsPlainText(t *testing.T) {
-	for _, land := range []*waveobj.RunLand{{State: "landed"}, {State: "held", Reason: "x"}} {
-		msg := originMessage(&waveobj.Run{ID: "4f2a9c1e", Goal: "g", Land: land}, nil)
-		if !strings.HasPrefix(msg, "[arc] Run ") {
-			t.Errorf("message %q must start with [arc], never a slash", msg)
+	for _, conducted := range []bool{false, true} {
+		for _, land := range []*waveobj.RunLand{{State: "landed"}, {State: "held", Reason: "x"}} {
+			msg := originMessage(&waveobj.Run{ID: "4f2a9c1e", Goal: "g", Land: land}, nil, conducted)
+			if !strings.HasPrefix(msg, "[arc] Run ") {
+				t.Errorf("message %q must start with [arc], never a slash", msg)
+			}
 		}
 	}
 }

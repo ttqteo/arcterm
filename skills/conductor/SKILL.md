@@ -201,8 +201,8 @@ owed while you worked arrive joined in one message, and each is handled.
 
 | Line | What it asks of you |
 |---|---|
-| `[arc] Run <id8> "<goal>" landed: merged into <target> (…)` | Read the report (`wsh runs show <id8>`), tick the chunk, re-plan the chunks that depended on it from what landed and what it left open, start what is now ready. The message ends with advice for any session that started a run (report to the person, do not start another run): as the conductor, follow this row instead. |
-| `[arc] Run <id8> "<goal>" held: <reason>` | Diagnose with `wsh runs show <id8>`; never force the land. Retry once with a changed plan, or park on a second failure (above). |
+| `[arc] Run <id8> "<goal>" landed: merged into <target> (…)` | Read the report (`wsh runs show <id8>`), check the chunk against the kickoff, tick it if nothing it was for is left, re-plan the chunks that depended on it from what landed and what it left open, start what is now ready, and go on to the next open chunk without waiting for the person. Arc's message to you ends with this same advice, not the "report to the user, do not start another run" other sessions get. |
+| `[arc] Run <id8> "<goal>" held: <reason>` | Diagnose with `wsh runs show <id8>`; never force the land. Retry the chunk once with a changed plan, or park it on a second failure (above), and keep working the chunks that do not depend on it. |
 | `Worker <tab> ("<name>") is idle after the turn you gave it. Read its answer: wsh agents read <tab>` | Read the answer and give it the next turn, or close it. |
 | `initiative: ask from worker <tab8>: <question> …` | A worker's structured ask the Gatekeeper did not settle: answer with `wsh agents answer` (above) or park the chunk. |
 | `initiative: chunk unblocked: <label>` | The person moved a parked chunk back to work: read its newest note (their answer) and work it. |
