@@ -252,7 +252,17 @@ func TestRoundEndTellsTheWorkerWhatItMayRun(t *testing.T) {
 	}
 	r.reply("w", "Running make a.\n"+pairBlock("O1 x")) // the working agent answers the Run now message, as it was sent
 	r.m.Hold("w", "make b")                             // the judge still owes: held, and on no message yet
+	sentW := len(r.link.sent("w"))
 	r.reply("j1", "> Next.\nNothing to add.\n"+judgeBlock("no new points"))
+	// that reply was written on "Next.": "Running make a." still waited for the judge, so the pair goes on until it is
+	// read, and the closing word waits instead of starting a turn of the worker's
+	if view := r.view(v.Id); view.State != StateRelaying {
+		t.Fatalf("state %s, want the pair relaying while the judge has a message unread", view.State)
+	}
+	if got := r.link.sent("w"); len(got) != sentW {
+		t.Fatalf("the worker was sent the judge's early closing word: %q", got[sentW:])
+	}
+	r.reply("j1", "> Running make a.\nNothing to add.\n"+judgeBlock("no new points"))
 	if view := r.view(v.Id); view.State != StateStopped {
 		t.Fatalf("state %s, want the pair stopped", view.State)
 	}

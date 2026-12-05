@@ -90,6 +90,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A judge pair no longer pauses on "no new points" when the judge's last reply was written before it read the working
+  agent's newest message: the judge reads that message first, so a point in it is not lost and the pause no longer
+  offers a Resume that only hands it over.
 - Clicking a file:line link again, after scrolling away in the file it opened, scrolls back to that line in Preview and
   Source, instead of leaving you where you were.
 - A board's chat window opens where you left its conversation when you come back from another agent, instead of
