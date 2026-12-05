@@ -3,8 +3,9 @@
 //
 // Remote mode's scenarios, ported from the kael fork: remote-switch (Settings > Remote and the footer's Remote chip)
 // and remote-phone (the phone page, served by cmd/remotepreview, in a phone-sized headless browser), with its two
-// follow-ups on the same preview: remote-phone-new (the New agent sheet) and remote-phone-stream (the chat that
-// draws only what changed, pages older messages in by itself and answers asks). scenarios.mjs passes the helpers it
+// follow-ups on the same preview: remote-phone-new (the New agent sheet), remote-phone-stream (the chat that
+// draws only what changed, pages older messages in by itself and answers asks) and remote-chat-steps (the chat drawn as
+// the desk's Chat draws it: folded stretches of calls, commands, chips, dividers). scenarios.mjs passes the helpers it
 // keeps to itself (lookEval, polishNap, polishWaitFor) as a kit.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -521,6 +522,13 @@ const PHONE_CHAT_READ = `(() => {
             tail: text(a.querySelector(".act-tail")),
             live: a.classList.contains("live"),
         })),
+        // a stretch of calls folds into one row (the desk's summary and time); its step rows above are drawn only while it is open
+        folds: [...document.querySelectorAll("[data-chat-fold]")].map((f) => ({
+            summary: text(f.querySelector("[data-fold-sentence]")),
+            counts: text(f.querySelector("[data-fold-counts]")),
+            time: text(f.querySelector("[data-fold-time]")),
+            open: f.dataset.chatFoldOpen === "true",
+        })),
         replies: [...document.querySelectorAll("[data-chat-reply]")].map(text),
         md: [...document.querySelectorAll("[data-chat-reply]")].map((r) => {
             const prose = r.cloneNode(true);
@@ -616,6 +624,20 @@ async function phoneChatSettled(page) {
         await polishNap(300);
     }
     return last;
+}
+
+// Opens each folded stretch of the chat drawn now, one tap apiece (a tap redraws its item, so the next is found afresh),
+// and resolves with how many it opened. The step rows of a folded stretch are not drawn, so a reader of them taps first.
+async function phoneOpenFolds(page) {
+    for (let opened = 0; opened < 20; opened++) {
+        const tapped = await page.ev(`(() => {
+            const f = document.querySelector('[data-chat-fold][data-chat-fold-open="false"]');
+            f?.click();
+            return f != null;
+        })()`);
+        if (!tapped) return opened;
+    }
+    return 20;
 }
 
 // the byte offset the preview gives the start of the backlog: lines joined by newlines, so the first `skipped` lines'
@@ -1076,6 +1098,11 @@ const remotePhone = {
         await restartOn("main");
         await openChat("fx-vault-sync");
         await shot("8-chat");
+        // the four calls of its turn are one folded row, with no step row drawn; a tap opens them
+        const folded8 = await chatRead();
+        const opened8 = await phoneOpenFolds(page);
+        await polishNap(200);
+        await shot("8-chat-steps");
         const chat = await chatRead();
         // the first reply's markdown (vault-sync.jsonl a3) draws as elements, with no mark left as text
         const md = chat.md[0] ?? {};
@@ -1097,11 +1124,17 @@ const remotePhone = {
         const cleared = await polishWaitFor(page, `document.querySelector("#chat-msg")?.value === ""`, PHONE_WAIT_MS);
         await shot("8-chat-sent");
         rec(
-            "8. Chat (vault-sync, idle): the user bubble, the action lines, the reply's markdown (bold, italic, inline code, list, link, highlight; no raw marks) and its mono code block, Message vault-sync; Send is recorded",
+            "8. Chat (vault-sync, idle): the user bubble, its two stretches of calls as folded rows (no step row drawn) that a tap opens to their step lines (Searched, Read, then the two commands with git push last), the reply's markdown (bold, italic, inline code, list, link, highlight; no raw marks) and its mono code block, Message vault-sync; Send is recorded",
             chat.name === "vault-sync" &&
                 chat.state.startsWith("idle") &&
                 JSON.stringify(chat.users) === JSON.stringify(["archive the inbox notes marked stale and push"]) &&
-                JSON.stringify(chat.actions.map((a) => a.verb)) === JSON.stringify(["Grep", "Read", "Ran", "Ran"]) &&
+                JSON.stringify(folded8.folds.map((f) => [f.summary, f.open])) ===
+                    JSON.stringify([["Read 2026-09-02 cdp ports.md and searched", false], ["Ran 2 commands", false]]) &&
+                folded8.actions.length === 0 &&
+                opened8 === 2 &&
+                JSON.stringify(chat.folds.map((f) => f.open)) === JSON.stringify([true, true]) &&
+                // a command's line has no verb: the desk shows what it was for (or the command) as the row's text
+                JSON.stringify(chat.actions.map((a) => a.verb)) === JSON.stringify(["Searched", "Read", "", ""]) &&
                 chat.actions[3]?.target === "git push" &&
                 chat.actions[3]?.mark === "ok" &&
                 chat.replies.length === 2 &&
@@ -1118,7 +1151,7 @@ const remotePhone = {
                 sentOk &&
                 cleared &&
                 JSON.stringify(inputs()[0]) === JSON.stringify({ tab: "fx-vault-sync", action: "send", text: "archive the drafts folder too" }),
-            JSON.stringify({ chat, cleared, inputs: inputs() })
+            JSON.stringify({ chat, folded: folded8.folds, opened8, cleared, inputs: inputs() })
         );
 
         // 9. ChatWorking: phone-chat
@@ -1131,10 +1164,16 @@ const remotePhone = {
         const stopped = await recorded("input", 2);
         const live = working.actions.at(-1);
         rec(
-            "9. ChatWorking (phone-chat): working, the live Running line with its elapsed, Add to this turn and Stop in the header; Stop is recorded",
+            "9. ChatWorking (phone-chat): working, the finished stretch folded and the live one open with its Running fold row and the command's line with its elapsed, Add to this turn and Stop in the header; Stop is recorded",
             working.state.startsWith("working") &&
+                JSON.stringify(working.folds.map((f) => [f.summary, f.open])) ===
+                    JSON.stringify([
+                        ["Edited handler.go, ran a command, read handler.go and searched", false],
+                        ["Running node scripts/cdp/verify.mjs remote-phone", true],
+                    ]) &&
+                working.actions.length === 3 &&
                 live?.live === true &&
-                live.verb === "Running" &&
+                live.mark === "pending" &&
                 live.target === "node scripts/cdp/verify.mjs remote-phone" &&
                 /^\d+[hms]/.test(live.tail) &&
                 working.label === "Add to this turn" &&
@@ -1151,6 +1190,9 @@ const remotePhone = {
         await polishWaitFor(page, `document.querySelector("[data-chat-permission]") != null`, PHONE_WAIT_MS);
         await polishNap(300);
         await shot("10-chat-permission");
+        // the stretch is folded when the agent waits on the card: open it, so its step rows are drawn to be read
+        const folded10 = await chatRead();
+        const opened10 = await phoneOpenFolds(page);
         const perm = await chatRead();
         await page.ev(phoneClick("[data-chat-approve]"));
         const approved = await recorded("input", 3);
@@ -1163,13 +1205,17 @@ const remotePhone = {
         await shot("10-chat-denied");
         const restartCmd = "ssh deploy@siem-236 'sudo systemctl restart ingest'";
         rec(
-            "10. ChatPermission (siem-deploy): the card with Bash, the whole command, Approve and Deny, the deny box; Approve then a typed deny are recorded",
+            "10. ChatPermission (siem-deploy): the card with Bash, the whole command, Approve and Deny, the deny box, and no step line with that command in the stretch opened above it; Approve then a typed deny are recorded",
             perm.permission?.tool === "Bash" &&
                 perm.permission.ask === "Wants to run a command" &&
                 perm.permission.target === restartCmd &&
                 perm.permission.note === "The agent is paused until you choose." &&
                 perm.approve &&
                 perm.deny &&
+                // the stretch's step rows are drawn, and none of them is the command the card holds
+                folded10.actions.length === 0 &&
+                opened10 >= 1 &&
+                perm.actions.length > 0 &&
                 !perm.actions.some((a) => a.target === restartCmd) &&
                 perm.placeholder === "Deny and say what to do instead" &&
                 perm.label === "Deny and tell siem-deploy why" &&
@@ -1180,7 +1226,7 @@ const remotePhone = {
                         { tab: "fx-siem-deploy", action: "approve", text: "" },
                         { tab: "fx-siem-deploy", action: "deny", text: reason },
                     ]),
-            JSON.stringify({ perm, inputs: inputs() })
+            JSON.stringify({ perm, folded: folded10.folds, opened10, inputs: inputs() })
         );
 
         // 11. Needs input: docs-worker, alone in the input fixture
@@ -2146,8 +2192,10 @@ const remotePhoneNew = {
 // Fixture `chat` of cmd/remotepreview: fx-stream, an idle claude agent the phone can take, whose first connection's
 // backlog (the last 200 of its first 248 lines) leaves out the last 12 lines of lab-notes.jsonl and then sends them
 // one per 800 ms from that first connection: 9.6 s in all. They project to user, pending action, finished action
-// (which replaces the pending row), reply, ... so only some of them add a chat item. Steps 1 to 3 each wait for the
-// next appended item rather than for a clock, and need seven of the nine that come (about 5 s in). fx-asking and
+// (which replaces the pending row), reply, ... The chat's items are the desk's: a prompt is an item, and everything the
+// agent does until the next prompt (its calls and its reply) is one item that grows, so of every four lines two add an
+// item (the prompt and the first call) and six come in all. Steps 1 to 3 each wait for the next appended item rather than
+// for a clock, and need five of the six (about 7 s in). fx-asking and
 // fx-asking-gone are handed agents in state asking a Token burn question; the second's answer always reports gone.
 // A delivered answer is consumed, so step 8 restarts the preview to have fx-asking's question again.
 const PHONE_ASK_GONE_TEXT = "That question was already answered or withdrawn, so nothing was sent.";
@@ -2155,8 +2203,9 @@ const PHONE_ASK_NOTE = "Asking you · pick an answer above";
 const PHONE_ASK_OPTIONS = ["Allow", "Allow this turn", "Allow this session", "Don't spawn"];
 const PHONE_STREAM_HELD = 12;
 const PHONE_STREAM_TAB = "fx-stream";
-// the chat body's item nodes: user bubbles, action rows and replies, never the card, the notice or the earlier line
-const PHONE_CHAT_ITEMS = `document.querySelectorAll("[data-chat-body] > [data-chat-user], [data-chat-body] > [data-chat-action], [data-chat-body] > [data-chat-reply]")`;
+// the chat body's item nodes: a prompt, or an agent's calls and replies up to the next prompt (one node that is drawn
+// again whole as it grows), never the card, the notice or the earlier line
+const PHONE_CHAT_ITEMS = `document.querySelectorAll("[data-chat-body] > [data-chat-item]")`;
 const PHONE_CHAT_BODY = `document.querySelector("[data-chat-body]")`;
 // how far the body's end lies below the reader
 const PHONE_CHAT_GAP = `(() => { const b = ${PHONE_CHAT_BODY}; return b.scrollHeight - b.scrollTop - b.clientHeight; })()`;
@@ -2263,7 +2312,8 @@ const remotePhoneStream = {
         })()`);
         rec(
             "1. fx-stream scrolled to the middle with its item nodes tagged: after three appended items every tagged node is still in the page and the scroll position moved by at most 1 px",
-            tag.items > 100 &&
+            // the backlog's 200 lines are 50 prompts and 50 agent turns, 100 items
+            tag.items >= 100 &&
                 tag.tagged === tag.items - 1 &&
                 tag.top > tag.view &&
                 tag.top < tag.height - 2 * tag.view &&
@@ -2454,6 +2504,480 @@ const remotePhoneStream = {
     },
 };
 
+// --- remote-chat-steps: the chat drawn as the desk's Chat draws it -------------------------------------------------
+// Fixture `chat` of cmd/remotepreview: fx-kinds ("chat-steps"), an idle claude agent the phone can take, showing
+// testdata/transcript-kinds.jsonl: a prompt, a slash command, a skill, a `!` command, one working turn of 16 calls that
+// folds (15 step rows: three edits, a Bash step with output, an Agent spawn), the spawn's finished-task notice, a reply,
+// a compaction, an interrupt, a message Arc typed and a last reply. Its first connection's backlog leaves out the last 5
+// lines (the compaction and its summary, the interrupt, Arc's message, the last reply) and sends them one per 800 ms,
+// 4 s in all. Steps 1 to 5 read the first 40 lines, the fold of step 2 is opened and the reader put in place while the
+// held lines are still coming, and steps 6 and 7 read what those lines did.
+const KINDS_TAB = "fx-kinds";
+// the phone's screen height for this scenario: the chat before its held lines is 545 px tall and its stretch starts 265 px
+// down, so the body must be less than 280 px tall for the stretch to reach the top of the view
+const KINDS_SCREEN_HEIGHT = 400;
+const KINDS_PROMPT = "the phone chat shows every tool call as its own line. fold a working turn like the desk's Chat does, and keep edits to one line";
+const KINDS_FOLD_TEXT = "Edited 3 files, ran a command, spawned an agent, read 6 files and searched 4 times";
+const KINDS_FOLD_COUNTS = "+9 −5";
+const KINDS_FOLD_TIME = "· 35s";
+const KINDS_STEP_ROWS = 15;
+const KINDS_BASH_CHIP = "Run the chat model tests";
+const KINDS_BASH_COMMAND = "npx vitest run pkg/remotemode/web/chatmodel.test.js";
+const KINDS_SUB_TYPE = "Explore";
+const KINDS_SUB_DESC = "Map how the desk draws a stretch's steps";
+const KINDS_BANG_COMMAND = "git log --oneline -5";
+const KINDS_BANG_FIRST = "15584bf97 docs: phone chat steps spec follows the plan review";
+const KINDS_ARC_HEADER = "message · from lead";
+const KINDS_ARC_TEXT = "The scenario reads the fold's summary and its time.";
+const KINDS_LAST_REPLY = "Understood. Edits stay one line";
+
+// the chat's own nodes: the body's items, in order
+const KINDS_ITEMS = `[...${PHONE_CHAT_BODY}.children].filter((n) => n.hasAttribute("data-chat-item"))`;
+const KINDS_STRETCH_ITEM = `document.querySelector("[data-chat-stretch]")?.closest("[data-chat-item]")`;
+
+// which of the lines the preview holds back have drawn: the compaction, the interrupt, Arc's message, the last reply
+const KINDS_LANDED = `(() => {
+    const q = (s) => document.querySelector(s);
+    return {
+        compaction: q('[data-chat-divider="compaction"]') != null,
+        interrupted: q('[data-chat-divider="interrupted"]') != null,
+        sent: q("[data-chat-sent]") != null,
+        last: [...document.querySelectorAll("[data-chat-reply]")].some((r) => r.textContent.includes(${JSON.stringify(KINDS_LAST_REPLY)})),
+    };
+})()`;
+
+// the fold rows as drawn, and how many step rows and opened outputs the chat holds
+const KINDS_FOLDS = `(() => {
+    const text = (el) => (el?.textContent || "").trim();
+    return {
+        folds: [...document.querySelectorAll("[data-chat-fold]")].map((f) => ({
+            open: f.dataset.chatFoldOpen === "true",
+            expanded: f.getAttribute("aria-expanded"),
+            summary: text(f.querySelector("[data-fold-sentence]")),
+            more: text(f.querySelector(".fold-more")),
+            counts: text(f.querySelector("[data-fold-counts]")).replace(/\\s+/g, " "),
+            time: text(f.querySelector("[data-fold-time]")),
+        })),
+        steps: document.querySelectorAll("[data-chat-step]").length,
+        outputs: document.querySelectorAll("[data-chat-step-output]").length,
+    };
+})()`;
+
+// one step row as drawn: the line it makes, and whether anything opens under it
+const KINDS_STEP_READ = `const text = (el) => (el?.textContent || "").trim();
+    const stepRead = (s) => {
+        const act = s.querySelector("[data-chat-action]");
+        return {
+            kind: s.dataset.chatStepKind,
+            verb: text(act?.querySelector(".act-verb")),
+            target: text(act?.querySelector(".act-target")),
+            count: text(act?.querySelector(".act-count")),
+            tail: text(act?.querySelector(".act-tail")).replace(/\\s+/g, " "),
+            button: act?.tagName === "BUTTON",
+            expanded: act?.getAttribute("aria-expanded") ?? null,
+            sub: text(s.querySelector(".step-sub")),
+            output: s.querySelector("[data-chat-step-output]") != null,
+            height: Math.round(s.getBoundingClientRect().height * 10) / 10,
+        };
+    };`;
+
+const remoteChatSteps = {
+    name: "remote-chat-steps",
+    surface: "cockpit",
+    async arrange() {
+        return phoneArrange();
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        const records = (what) => ctx.records.filter((r) => r.what === what);
+        const recorded = async (what, n) => {
+            for (const start = Date.now(); records(what).length < n && Date.now() - start < PHONE_WAIT_MS; ) await polishNap(200);
+            return records(what).length >= n;
+        };
+
+        await phoneStartPreview(ctx, "chat");
+        const page = (ctx.page = await phoneLaunchBrowser(ctx, h.shots));
+        // a short screen: the whole chat of 40 lines is less than one 844 px screen tall, so nothing in it could scroll, and
+        // steps 2 and 8 need the stretch to be brought to the top of the view and then to lie above it
+        await page.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: KINDS_SCREEN_HEIGHT, deviceScaleFactor: 2, mobile: true });
+        const shot = (n) => page.shot(`cdp-shots/remote-chat-steps-${n}.png`);
+        // polls inside the page every 25 ms, for the steps that race the held lines (polishWaitFor looks every 250 ms)
+        const soon = (expr, ms = PHONE_WAIT_MS) =>
+            page.ev(`new Promise((resolve) => {
+                const start = Date.now();
+                const look = () => {
+                    if (${expr}) resolve(true);
+                    else if (Date.now() - start > ${ms}) resolve(false);
+                    else setTimeout(look, 25);
+                };
+                look();
+            })`);
+        const LIST_READY = `document.querySelector('[data-agent-row="${KINDS_TAB}"]') != null && document.querySelectorAll("[data-handed-row]").length === 2`;
+        const edge = `${PHONE_CHAT_BODY}.getBoundingClientRect().top`;
+
+        await phoneLoad(page, ctx.url);
+        await polishWaitFor(page, LIST_READY, PHONE_WAIT_MS);
+        await polishNap(300);
+
+        // 1. take fx-kinds: as soon as the chat draws, the stretch of 16 calls is one folded row with the desk's summary and time
+        const take0 = records("take").length;
+        await page.ev(phoneClick(`[data-agent-row="${KINDS_TAB}"]`));
+        const drawn = await soon(`document.querySelector("[data-chat-fold]") != null`);
+        const fold1 = await page.ev(KINDS_FOLDS);
+        const landed1 = await page.ev(KINDS_LANDED);
+        const chat1 = await page.ev(PHONE_CHAT_READ);
+        await shot("1-folded");
+        const took = await recorded("take", take0 + 1);
+        rec(
+            "1. fx-kinds taken: the chat draws one fold row for the 16 calls (the desk's summary, its +adds −dels and 35s), closed, with no step row or output drawn, and the prompt as the only bubble",
+            took &&
+                JSON.stringify(records("take")[take0]?.data) === JSON.stringify({ tab: KINDS_TAB }) &&
+                drawn &&
+                fold1.folds.length === 1 &&
+                fold1.folds[0].summary === KINDS_FOLD_TEXT &&
+                fold1.folds[0].more === "" &&
+                fold1.folds[0].counts === KINDS_FOLD_COUNTS &&
+                fold1.folds[0].time === KINDS_FOLD_TIME &&
+                !fold1.folds[0].open &&
+                fold1.folds[0].expanded === "false" &&
+                fold1.steps === 0 &&
+                fold1.outputs === 0 &&
+                same(chat1.users, [KINDS_PROMPT]) &&
+                chat1.actions.length === 0 &&
+                chat1.name === "chat-steps",
+            JSON.stringify({ drawn, fold: fold1, landed: landed1, users: chat1.users, actions: chat1.actions.length, name: chat1.name })
+        );
+
+        // 2. tap the fold: its 15 step rows draw under it and the tapped row stays where it was; an edit is one line with
+        // no diff and nothing to open. The stretch's item is brought to the top of the view first, so no node above it is
+        // there to hold the place instead of the tapped row.
+        const prep2 = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            const item = ${KINDS_STRETCH_ITEM};
+            body.scrollTop += item.getBoundingClientRect().top - ${edge};
+            const first = ${KINDS_ITEMS}.find((n) => n.getBoundingClientRect().bottom > ${edge} + 1);
+            return { topmost: first === item, scrollTop: body.scrollTop, items: ${KINDS_ITEMS}.length, height: body.scrollHeight, view: body.clientHeight };
+        })()`);
+        const tap2 = await page.ev(`(() => {
+            const fold = document.querySelector("[data-chat-fold]");
+            const before = fold.getBoundingClientRect().top - ${edge};
+            const landed = ${KINDS_LANDED};
+            fold.click();
+            const after = document.querySelector("[data-chat-fold]").getBoundingClientRect().top - ${edge};
+            return { before, after, landed, openedAt: Date.now() };
+        })()`);
+        const read2 = await page.ev(`(() => {
+            ${KINDS_STEP_READ}
+            const rows = [...document.querySelectorAll("[data-chat-step]")].map(stepRead);
+            return { fold: ${KINDS_FOLDS}, rows };
+        })()`);
+        await shot("2-open");
+        const edits = read2.rows.filter((r) => r.kind === "edit");
+        const lines = read2.rows.filter((r) => r.kind === "read" || r.kind === "search");
+        const lineHeight = Math.max(...lines.map((r) => r.height));
+        rec(
+            "2. tapping the fold opens its 15 step rows and the tapped row moves by at most 1 px (the stretch's item at the top of the view); an edit row is one line, not a button, with no output and no diff",
+            prep2.topmost &&
+                read2.fold.folds.length === 1 &&
+                read2.fold.folds[0].open &&
+                read2.fold.folds[0].expanded === "true" &&
+                read2.fold.steps === KINDS_STEP_ROWS &&
+                read2.fold.outputs === 0 &&
+                Math.abs(tap2.after - tap2.before) <= 1 &&
+                edits.length === 3 &&
+                same(edits.map((r) => [r.verb, r.target, r.count]), [["Edited", "chat.js", "×2"], ["Edited", "phone.css", ""], ["Edited", "chatmodel.test.js", ""]]) &&
+                edits.every((r) => !r.button && !r.output && /^\+\d+ −\d+$/.test(r.tail) && r.height <= lineHeight + 1) &&
+                lines.length > 0,
+            JSON.stringify({ prep: prep2, tap: tap2, opened: read2.fold.folds[0], steps: read2.fold.steps, edits, lineHeight, beforeFirstHeld: !tap2.landed.compaction })
+        );
+
+        // 3. the Bash step: a row to open, closed; a tap opens its command and output under it
+        const bash0 = await page.ev(`(() => {
+            ${KINDS_STEP_READ}
+            const step = document.querySelector('[data-chat-step][data-chat-step-kind="command"]');
+            return { ...stepRead(step), opens: [...document.querySelectorAll("[data-chat-step] button.act")].length };
+        })()`);
+        const tap3 = await page.ev(`(() => {
+            const row = document.querySelector('[data-chat-step][data-chat-step-kind="command"] button.act');
+            // a finger taps a row it can see: the row is 40 px below the top of the view
+            ${PHONE_CHAT_BODY}.scrollTop += row.getBoundingClientRect().top - ${edge} - 40;
+            const before = row.getBoundingClientRect().top - ${edge};
+            row.click();
+            const after = document.querySelector('[data-chat-step][data-chat-step-kind="command"] button.act').getBoundingClientRect().top - ${edge};
+            const body = document.querySelector("[data-chat-step-output]");
+            return {
+                before,
+                after,
+                expanded: document.querySelector('[data-chat-step][data-chat-step-kind="command"] button.act').getAttribute("aria-expanded"),
+                outputs: document.querySelectorAll("[data-chat-step-output]").length,
+                command: (body?.querySelector(".step-command")?.textContent || "").trim(),
+                output: (body?.querySelector(".step-output")?.textContent || "").trim(),
+            };
+        })()`);
+        rec(
+            "3. the Bash step (Run the chat model tests) is the one row that opens: a tap draws its command and output under it, and the row stays where it was",
+            bash0.button &&
+                bash0.target === KINDS_BASH_CHIP &&
+                bash0.expanded === "false" &&
+                !bash0.output &&
+                bash0.opens === 1 &&
+                tap3.expanded === "true" &&
+                tap3.outputs === 1 &&
+                tap3.command === KINDS_BASH_COMMAND &&
+                /9 passed/.test(tap3.output) &&
+                tap3.before >= 0 &&
+                Math.abs(tap3.after - tap3.before) <= 1,
+            JSON.stringify({ bash0, tap3 })
+        );
+
+        // 4. the slash command and the skill are chips, and the `!` card opens to its output when tapped
+        const chips4 = await page.ev(`(() => {
+            const text = (el) => (el?.textContent || "").trim();
+            const chip = (kind) => {
+                const c = document.querySelector('[data-chat-command="' + kind + '"]');
+                return c
+                    ? {
+                          name: text(c.querySelector(".cmd-name")),
+                          args: text(c.querySelector(".cmd-args")),
+                          skill: c.querySelector(".cmd-skill") != null,
+                          button: c.querySelector("button") != null,
+                          bubble: c.closest("[data-chat-user]") != null || c.hasAttribute("data-chat-user"),
+                      }
+                    : null;
+            };
+            const bang = document.querySelector("[data-chat-bang]");
+            return {
+                command: chip("command"),
+                skill: chip("skill"),
+                commands: document.querySelectorAll("[data-chat-command]").length,
+                bang: bang
+                    ? {
+                          text: text(bang.querySelector(".cmd-text")),
+                          lines: text(bang.querySelector(".cmd-lines")),
+                          expanded: bang.querySelector("button.cmd-head")?.getAttribute("aria-expanded") ?? null,
+                          output: bang.querySelector("[data-chat-bang-output]") != null,
+                      }
+                    : null,
+            };
+        })()`);
+        const tap4 = await page.ev(`(() => {
+            const head = document.querySelector("[data-chat-bang] button.cmd-head");
+            ${PHONE_CHAT_BODY}.scrollTop += head.getBoundingClientRect().top - ${edge} - 40;
+            const before = head.getBoundingClientRect().top - ${edge};
+            head.click();
+            const bang = document.querySelector("[data-chat-bang]");
+            const after = bang.querySelector("button.cmd-head").getBoundingClientRect().top - ${edge};
+            return {
+                before,
+                after,
+                expanded: bang.querySelector("button.cmd-head").getAttribute("aria-expanded"),
+                output: (bang.querySelector("[data-chat-bang-output] .cmd-output")?.textContent || "").split("\\n"),
+            };
+        })()`);
+        rec(
+            "4. /add-dir ../mit-obsidian and the skill /arc:ux-check are chips (not bubbles); the ! git log card reads 5 lines, closed, and a tap opens its five lines of output",
+            chips4.command?.name === "/add-dir" &&
+                chips4.command.args === "../mit-obsidian" &&
+                !chips4.command.skill &&
+                !chips4.command.button &&
+                chips4.skill?.name === "/arc:ux-check" &&
+                chips4.skill.args === "phone chat folds" &&
+                chips4.skill.skill &&
+                chips4.commands === 3 &&
+                !chips4.command.bubble &&
+                !chips4.skill.bubble &&
+                chips4.bang?.text === KINDS_BANG_COMMAND &&
+                chips4.bang.lines === "5 lines" &&
+                chips4.bang.expanded === "false" &&
+                !chips4.bang.output &&
+                tap4.expanded === "true" &&
+                tap4.output.length === 5 &&
+                tap4.output[0] === KINDS_BANG_FIRST &&
+                tap4.before >= 0 &&
+                Math.abs(tap4.after - tap4.before) <= 1,
+            JSON.stringify({ chips4, tap4 })
+        );
+
+        // 5. the subagent step reads its type and description, and the finished-task notice is its own row
+        const sub5 = await page.ev(`(() => {
+            ${KINDS_STEP_READ}
+            const subs = [...document.querySelectorAll("[data-chat-subagent]")].map(stepRead);
+            const notice = document.querySelector("[data-chat-notice]");
+            return {
+                subs,
+                notice: { text: text(notice?.querySelector(".task-text")), word: text(notice?.querySelector(".task-word")), label: text(notice?.querySelector(".task-label")), status: notice?.dataset.status ?? null },
+                notices: document.querySelectorAll("[data-chat-notice]").length,
+            };
+        })()`);
+        rec(
+            "5. the subagent step reads Explore with its description under it and does not open; the finished-task notice is a row of its own with its outcome",
+            sub5.subs.length === 1 &&
+                sub5.subs[0].kind === "subagent" &&
+                sub5.subs[0].target === KINDS_SUB_TYPE &&
+                sub5.subs[0].sub === KINDS_SUB_DESC &&
+                !sub5.subs[0].button &&
+                !sub5.subs[0].output &&
+                sub5.notices === 1 &&
+                sub5.notice.text === `Agent "${KINDS_SUB_DESC}" finished` &&
+                sub5.notice.word === "completed" &&
+                sub5.notice.label === "Task",
+            JSON.stringify(sub5)
+        );
+
+        // The reader for steps 7 and 8, put in place before the held lines are all in: a node under the thumb, 120 px
+        // above the end (further than STICK_PX, so the list does not follow what arrives). Its fold is the one step 2 opened.
+        const reader = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            body.scrollTop = Math.max(0, body.scrollHeight - body.clientHeight - 120);
+            const top = ${edge};
+            const node = [...body.querySelectorAll(".fold, .step, .bubble, .cmd, .reply, .divider, .sent, .task-row")].find((n) => n.getBoundingClientRect().bottom > top + 2);
+            window.__reader = node;
+            window.__fold = document.querySelector("[data-chat-fold]");
+            return {
+                landed: ${KINDS_LANDED},
+                node: node?.className ?? null,
+                at: node.getBoundingClientRect().top - top,
+                scrollTop: body.scrollTop,
+                gap: ${PHONE_CHAT_GAP},
+            };
+        })()`);
+
+        // The last held line has landed: read what the lines did to the open fold and the reader (step 7) before anything
+        // moves the page, then take the page to the end, where Arc's card and the dividers are, for the shot of step 6.
+        const arrived = await soon(`${KINDS_LANDED}.last`);
+        const after7 = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            const node = window.__reader;
+            const fold = document.querySelector("[data-chat-fold]");
+            return {
+                connected: node.isConnected,
+                at: node.getBoundingClientRect().top - ${edge},
+                foldKept: fold === window.__fold,
+                open: fold?.dataset.chatFoldOpen,
+                steps: document.querySelectorAll("[data-chat-step]").length,
+                outputs: document.querySelectorAll("[data-chat-step-output]").length,
+                gap: ${PHONE_CHAT_GAP},
+                scrollTop: body.scrollTop,
+            };
+        })()`);
+        await page.ev(`(${PHONE_CHAT_BODY}.scrollTop = ${PHONE_CHAT_BODY}.scrollHeight, true)`);
+        await polishNap(300);
+        await shot("6-landed");
+
+        // 6. once the held lines have landed: Arc's message card, a compaction divider and an interrupt divider
+        const read6 = await page.ev(`(() => {
+            const text = (el) => (el?.textContent || "").trim();
+            const sent = document.querySelector("[data-chat-sent]");
+            const divider = (kind) => {
+                const d = document.querySelector('[data-chat-divider="' + kind + '"]');
+                return d ? text(d.querySelector(".pill")) : null;
+            };
+            return {
+                sent: sent
+                    ? {
+                          from: sent.dataset.chatFrom,
+                          header: text(sent.querySelector(".sent-header")),
+                          tab: text(sent.querySelector(".sent-tab")),
+                          origin: text(sent.querySelector(".sent-from")),
+                          body: text(sent.querySelector(".reply")),
+                          bubble: sent.closest("[data-chat-user]") != null || sent.hasAttribute("data-chat-user"),
+                      }
+                    : null,
+                sents: document.querySelectorAll("[data-chat-sent]").length,
+                compaction: divider("compaction"),
+                interrupted: divider("interrupted"),
+                dividers: document.querySelectorAll("[data-chat-divider]").length,
+                users: [...document.querySelectorAll("[data-chat-user]")].map(text),
+                replies: [...document.querySelectorAll("[data-chat-reply]")].map(text),
+                landed: ${KINDS_LANDED},
+            };
+        })()`);
+        rec(
+            "6. the held lines landed: Arc's message card (header, the sender's tab, its text; not a bubble), a Compacted divider with its tokens and trigger, an Interrupted divider, and the last reply",
+            arrived &&
+                read6.sent?.from === "cockpit" &&
+                read6.sent.header === KINDS_ARC_HEADER &&
+                read6.sent.tab === "fx-lead" &&
+                read6.sent.origin === "from the cockpit" &&
+                read6.sent.body.includes(KINDS_ARC_TEXT) &&
+                !read6.sent.bubble &&
+                read6.sents === 1 &&
+                /^Compacted · .*tokens · auto$/.test(read6.compaction ?? "") &&
+                read6.interrupted === "Interrupted" &&
+                read6.dividers === 2 &&
+                same(read6.users, [KINDS_PROMPT]) &&
+                read6.replies.at(-1)?.startsWith(KINDS_LAST_REPLY),
+            JSON.stringify(read6)
+        );
+
+        // 7. what the held lines did to the open fold and the reader (read above, as the last of them landed)
+        rec(
+            "7. the fold opened in step 2, before the last held line landed, is still open with its 15 rows and its opened command once the lines have landed, and the node under the reader, put 120 px above the end first, moved by at most 1 px",
+            tap2.landed.last === false &&
+                reader.landed.last === false &&
+                reader.gap > 48 &&
+                after7.open === "true" &&
+                after7.steps === KINDS_STEP_ROWS &&
+                after7.outputs === 1 &&
+                after7.connected &&
+                Math.abs(after7.at - reader.at) <= 1 &&
+                after7.gap > reader.gap,
+            JSON.stringify({ openedWith: tap2.landed, readerSetWith: reader.landed, reader, after: after7 })
+        );
+
+        // 8. the reader scrolled below the stretch, which lies above the view: closing and opening its fold keeps the node under the reader
+        const toggle = () =>
+            page.ev(`(() => {
+                const reader = window.__reader;
+                const before = reader.getBoundingClientRect().top - ${edge};
+                const fold = document.querySelector("[data-chat-fold]");
+                const foldAbove = fold.getBoundingClientRect().bottom <= ${edge};
+                fold.click();
+                const now = document.querySelector("[data-chat-fold]");
+                return {
+                    foldAbove,
+                    connected: reader.isConnected,
+                    shift: reader.getBoundingClientRect().top - ${edge} - before,
+                    open: now.dataset.chatFoldOpen,
+                    steps: document.querySelectorAll("[data-chat-step]").length,
+                };
+            })()`);
+        const prep8 = await page.ev(`(() => {
+            const body = ${PHONE_CHAT_BODY};
+            const item = ${KINDS_STRETCH_ITEM};
+            const next = item.nextElementSibling;
+            body.scrollTop += next.getBoundingClientRect().top - ${edge};
+            const first = ${KINDS_ITEMS}.find((n) => n.getBoundingClientRect().bottom > ${edge} + 1);
+            window.__reader = first;
+            return { below: item.getBoundingClientRect().bottom <= ${edge} + 1, topmost: first === next, scrollTop: body.scrollTop, view: body.clientHeight, gap: ${PHONE_CHAT_GAP} };
+        })()`);
+        const close8 = await toggle();
+        await polishNap(100);
+        const reopen8 = await toggle();
+        await shot("8-reopened");
+        rec(
+            "8. with the reader below the stretch, which is off the top of the view, closing its fold and opening it again moves the node under the reader by at most 1 px each time",
+            prep8.below &&
+                prep8.topmost &&
+                close8.foldAbove &&
+                close8.connected &&
+                close8.open === "false" &&
+                close8.steps === 0 &&
+                Math.abs(close8.shift) <= 1 &&
+                reopen8.connected &&
+                reopen8.open === "true" &&
+                reopen8.steps === KINDS_STEP_ROWS &&
+                Math.abs(reopen8.shift) <= 1,
+            JSON.stringify({ prep8, close8, reopen8 })
+        );
+        return steps;
+    },
+    async teardown(_h, ctx) {
+        await phoneTeardown(ctx);
+    },
+};
+
 // --- remote-hand: Hand to phone in the Agent header's More menu, and the On phone pill ---------------------------
 // A dev roster (devMockAgentsAtom) holds one plain claude agent. Its block is not a real one, so the pane's start error
 // is cleared once it has tried. Step 2 sets a handed-over status into remoteStatusAtom; step 3 picks Hand to phone
@@ -2627,5 +3151,5 @@ const remoteHand = {
 
 export default function remoteScenarios(kit) {
     ({ lookEval, polishNap, polishWaitFor } = kit);
-    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteHand];
+    return [remoteSwitchScenario, remotePhone, remotePhoneNew, remotePhoneStream, remoteChatSteps, remoteHand];
 }

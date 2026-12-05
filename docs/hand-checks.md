@@ -22,6 +22,19 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-05
+
+- [ ] (arcterm) **The phone's chat of a real long session, on a real iPhone.** Only `cmd/remotepreview`'s fixtures in
+  headless Chrome (`remote-chat-steps`, `remote-phone` steps 8-10) have drawn it, on a 390 px page that is not a
+  phone's touch. Hand over a claude agent that has done a long turn (dozens of reads, edits and commands, a compaction
+  and an interrupt behind it) and open its chat: each stretch of calls is one folded row with its summary and time, no
+  step row until you tap it. Tap a fold: its steps open under your finger and the fold stays where it was. Tap a
+  command step: its output opens; an edit, a read and a search stay one line and do not open. A slash command is a chip
+  and a `!` command a card that opens. Scroll back through the history and open and close a fold above where you read:
+  what you read does not jump. Send a prompt that makes the agent work a long turn while you read earlier in the
+  chat: the stretch it works in is open with its last step running, new lines arrive below, and the page keeps its
+  place until you scroll to the end. A fold you opened stays open when the lines arrive. `8b202b033`
+
 ## 2026-12-04
 
 - [ ] (arcterm) **The phone's list by project, on a real iPhone.** Only `cmd/remotepreview`'s fixtures in headless

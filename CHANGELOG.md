@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The phone's chat reads like the desk's Chat: a stretch of tool calls folds into one row with a summary and its time
+  (tap it for its steps), slash commands, skills and `!` commands show as chips and cards, a command opens to its output,
+  a subagent step names its type, and compactions, interrupts and Arc's own messages have their own rows. Edits, reads
+  and searches stay one line, with no diff.
 - A pi session on a model with a 1M-token window compacts once it has used 20% of the window, when it settles,
   instead of carrying hundreds of thousands of stale tokens until the window is nearly full.
 - A chat window open over a board now stays open while you drag, scroll or draw on the board, instead of shrinking to a
