@@ -76,6 +76,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Chat, a judge round's tinted band and bar end just under its last row instead of running into the
+  Working line below it.
 - A board an agent draws joins the Agent list right above that agent's row instead of at the top, so opening it no
   longer lifts the agent you are reading to the top of the list.
 - Chat no longer jumps back up to the start of the last reply while you read it: it goes to your unread turns once
