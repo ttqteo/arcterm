@@ -188,7 +188,7 @@ export function FloatLedge({ model }: { model: AgentsViewModel }) {
                                 data-float-tabs-more
                                 data-float-tabs-more-state={hidden ?? undefined}
                                 aria-label={`${tabs.rest.length} more${hidden === "asking" ? ", one asks you" : hidden === "working" ? ", one of them working" : ""}`}
-                                title={tabs.rest.map(tabTitle).join("\n")}
+                                title={[`${tabs.rest.length} more`, "", ...tabs.rest.map(tabTitle)].join("\n")}
                                 onClick={showRest}
                                 className="relative flex h-[26px] flex-none cursor-pointer items-center rounded-[7px] px-1.5 text-[11px] text-muted tabular-nums hover:bg-surface-hover hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >

@@ -17,15 +17,21 @@
 //
 // Placement: below the element, beside it in the nav rail, or whatever the nearest data-tip-placement says.
 //
+// Layout (titletip.ts layoutTitle): a blank line in a title makes what comes before it a heading and the rest its
+// detail under a rule, quieter; a detail line with a tab is a key and a one-line value in two columns, so a list of
+// ports and commands lines up instead of wrapping a path across the chip.
+//
 // Reveal: once placed, the chip fades and scales in from the side facing its anchor (motiontokens.tooltipReveal,
 // 90 ms). Each anchor gets its own reveal, keyed by the element, so moving to another control replays it while new
 // text on the same control (a chip whose title updates as you hover) does not. It leaves at once.
 
+import { cn } from "@/util/util";
 import { autoUpdate, computePosition, flip, offset, shift, type Placement } from "@floating-ui/react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tooltipReveal } from "./motiontokens";
-import { isFrameTag, keyDismissesTip, splitTitle, tooltipOrigin } from "./titletip";
+import { isFrameTag, keyDismissesTip, layoutTitle, tooltipOrigin, type TipLine } from "./titletip";
+import { TOOLTIP_SURFACE } from "./tooltip";
 
 const STASH = "data-arc-title";
 
@@ -179,7 +185,7 @@ export function TitleTipHost() {
     if (tip == null) {
         return null;
     }
-    const { label, keys } = splitTitle(tip.text);
+    const { label, keys, detail } = layoutTitle(tip.text);
     const shown = revealed?.anchor === tip.anchor ? revealed : null;
     return (
         <div
@@ -196,13 +202,64 @@ export function TitleTipHost() {
                     initial="initial"
                     animate={shown != null ? "animate" : "initial"}
                     style={{ transformOrigin: shown?.origin }}
-                    className="flex items-baseline gap-2.5 rounded-[6px] border border-edge-mid bg-surface-raised px-2 py-[5px] text-[12px] leading-[1.4] text-primary shadow-popover"
+                    className={TOOLTIP_SURFACE}
                 >
-                    {/* a path has no space to wrap at: it breaks anywhere rather than run out of the chip */}
-                    <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{label}</span>
-                    {keys ? <span className="flex-none whitespace-nowrap text-[11.5px] text-muted">{keys}</span> : null}
+                    <div className="flex items-baseline gap-2.5">
+                        {/* a path has no space to wrap at: it breaks anywhere rather than run out of the chip */}
+                        <span
+                            className={cn(
+                                "min-w-0 whitespace-pre-line [overflow-wrap:anywhere]",
+                                detail.length > 0 && "font-medium"
+                            )}
+                        >
+                            {label}
+                        </span>
+                        {keys ? (
+                            <span className="ml-auto flex-none whitespace-nowrap text-[11.5px] text-muted">{keys}</span>
+                        ) : null}
+                    </div>
+                    {detail.length > 0 ? <TipDetail lines={detail} /> : null}
                 </motion.div>
             </MotionConfig>
         </div>
+    );
+}
+
+// The detail under a heading: runs of key/value lines share one grid so their columns line up, the value cut to one
+// line; a plain line wraps.
+function TipDetail({ lines }: { lines: TipLine[] }) {
+    const groups: TipLine[][] = [];
+    for (const line of lines) {
+        const last = groups[groups.length - 1];
+        if (last != null && line.kind === "pair" && last[0].kind === "pair") {
+            last.push(line);
+        } else {
+            groups.push([line]);
+        }
+    }
+    return (
+        <>
+            <div aria-hidden className="-mx-2.5 my-1.5 h-px bg-edge-mid" />
+            <div className="flex flex-col gap-[3px] text-[11.5px] text-secondary">
+                {groups.map((group, i) =>
+                    group[0].kind === "pair" ? (
+                        <div key={i} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-[3px]">
+                            {group.map((line, j) =>
+                                line.kind === "pair" ? (
+                                    <div key={j} className="contents">
+                                        <span className="whitespace-nowrap tabular-nums text-primary">{line.key}</span>
+                                        <span className="truncate">{line.value}</span>
+                                    </div>
+                                ) : null
+                            )}
+                        </div>
+                    ) : (
+                        <span key={i} className="whitespace-pre-line [overflow-wrap:anywhere]">
+                            {group[0].kind === "text" ? group[0].text : null}
+                        </span>
+                    )
+                )}
+            </div>
+        </>
     );
 }

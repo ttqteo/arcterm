@@ -104,14 +104,15 @@ export function ServerMark({ servers, ports, count }: { servers: DevServerRow[];
     if (servers.length === 0) {
         return null;
     }
-    const title =
-        servers.map((s) => `${portsLabel(s.ports)} ${serverLabel(s)}`).join("\n") + "\nrunning in the background";
+    // a heading, then a port and its command a line each, split at a tab so the tip lines them up (titletip.ts)
+    const summary = `${servers.length} ${servers.length === 1 ? "server" : "servers"} running in the background`;
+    const title = [summary, "", ...servers.map((s) => `${portsLabel(s.ports)}\t${serverLabel(s)}`)].join("\n");
     const all = servers.flatMap((s) => s.ports);
     return (
         <span
             data-agent-servers={servers.length}
             role="img"
-            aria-label={`${servers.length} ${servers.length === 1 ? "server" : "servers"} running in the background`}
+            aria-label={summary}
             title={title}
             className={cn(
                 "flex items-center gap-[3px] whitespace-nowrap text-[10.5px] tabular-nums text-success",
