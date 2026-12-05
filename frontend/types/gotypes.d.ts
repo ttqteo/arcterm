@@ -6918,6 +6918,8 @@ declare global {
         shotsdir?: string;
         reason?: string;
         shots: number;
+        files?: string[];
+        steps?: VerifyStepData[];
         started: number;
         ended: number;
         changedfile?: string;

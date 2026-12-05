@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Final check's screenshots, every finished round (.superpowers/design/final-shots: Viewer and States
-// boards). Opened from the run sheet; everything it shows is derived in finalshotsmodel.ts.
+// boards). Opened from the run sheet; everything it shows is derived in finalshotsmodel.ts. The rail's Verify tile opens
+// the same viewer (ShotsViewer) on its one round, from verifymodel.ts's verifyShots.
 
-import { MOTION } from "@/app/element/motiontokens";
+import { MOTION, microFade, springPop } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { focusTrapTarget, takeModalFocus } from "@/app/modals/modalfocus";
 import { registerModal } from "@/app/modals/modalstack";
@@ -89,6 +90,38 @@ export function FinalShotsViewer({
     onClose: () => void;
 }): JSX.Element {
     const rounds = useMemo(() => shotRounds(group), [group]);
+    return (
+        <ShotsViewer
+            title="Final check"
+            rounds={rounds}
+            initial={initial}
+            emptyText={(r) =>
+                emptyRoundText(
+                    [...(group.pastfinals ?? []), group.final].find((f) => f != null && f.round === r?.round)
+                )
+            }
+            onClose={onClose}
+        />
+    );
+}
+
+/** The viewer over rounds of screenshots from any source: the Final check's rounds, or the rail Verify tile's one
+ * (`roundless`: a hand run of `task verify:ui` has no rounds, so the header names none). */
+export function ShotsViewer({
+    title,
+    rounds,
+    roundless = false,
+    initial,
+    emptyText,
+    onClose,
+}: {
+    title: string;
+    rounds: ShotRound[];
+    roundless?: boolean;
+    initial: { round: number; scenario?: string };
+    emptyText: (round: ShotRound | undefined) => string;
+    onClose: () => void;
+}): JSX.Element {
     const [roundNo, setRoundNo] = useState(initial.round);
     const round = rounds.find((r) => r.round === roundNo) ?? rounds[rounds.length - 1];
     const [sel, setSel] = useState(() => ({
@@ -100,6 +133,9 @@ export function FinalShotsViewer({
     const [stepsToggle, setStepsToggle] = useState<boolean | null>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const drawer = usePartMotion(stepsDrawer);
+    // the scrim fades and the panel pops in; a caller that wraps the viewer in AnimatePresence gets them leaving too
+    const scrim = usePartMotion(microFade);
+    const pop = usePartMotion(springPop);
 
     // a dag update can shrink the round on screen
     const { s, k } = round ? clampSelection(round, sel.s, sel.k) : { s: 0, k: 0 };
@@ -201,7 +237,8 @@ export function FinalShotsViewer({
 
     // portaled: the run sheet's panel is transformed, which would make it the containing block of a fixed child
     return createPortal(
-        <div
+        <motion.div
+            {...scrim}
             className="fixed inset-0 z-[70] bg-black/60"
             onMouseDown={(e) => {
                 if (e.target === e.currentTarget) {
@@ -209,26 +246,30 @@ export function FinalShotsViewer({
                 }
             }}
         >
-            <div
+            <motion.div
+                {...pop}
                 ref={panelRef}
                 role="dialog"
                 aria-modal="true"
-                aria-label="Final check screenshots"
+                aria-label={`${title} screenshots`}
                 tabIndex={-1}
                 data-final-shots-viewer=""
                 className="absolute inset-4 flex flex-col overflow-hidden rounded-xl border border-edge-mid bg-modalbg text-foreground shadow-popover outline-none"
             >
-                <ViewerHeader rounds={rounds} round={round} onPick={pickRound} onClose={onClose} />
+                <ViewerHeader
+                    title={title}
+                    rounds={rounds}
+                    round={round}
+                    roundless={roundless}
+                    onPick={pickRound}
+                    onClose={onClose}
+                />
                 {round == null || round.scenarios.length === 0 ? (
                     <div
                         data-final-shots-empty=""
                         className="flex flex-1 items-center justify-center text-xs text-ink-mid"
                     >
-                        {emptyRoundText(
-                            [...(group.pastfinals ?? []), group.final].find(
-                                (f) => f != null && f.round === round?.round
-                            )
-                        )}
+                        {emptyText(round)}
                     </div>
                 ) : (
                     <>
@@ -276,27 +317,31 @@ export function FinalShotsViewer({
                         </div>
                     </>
                 )}
-            </div>
-        </div>,
+            </motion.div>
+        </motion.div>,
         document.body
     );
 }
 
 function ViewerHeader({
+    title,
     rounds,
     round,
+    roundless,
     onPick,
     onClose,
 }: {
+    title: string;
     rounds: ShotRound[];
     round: ShotRound | undefined;
+    roundless: boolean;
     onPick: (n: number) => void;
     onClose: () => void;
 }) {
     return (
         <div className="flex h-12 flex-none items-center gap-3 border-b border-edge-mid pl-4 pr-2.5">
-            <span className="text-[13px] font-semibold">Final check</span>
-            {rounds.length > 1 ? (
+            <span className="text-[13px] font-semibold">{title}</span>
+            {roundless ? null : rounds.length > 1 ? (
                 <div role="group" aria-label="Round" className="flex overflow-hidden rounded-md border border-edge-mid">
                     {rounds.map((r) => {
                         const on = r.round === round?.round;

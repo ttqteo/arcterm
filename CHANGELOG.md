@@ -50,6 +50,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The rail Verify tile's "Open the N screenshots" opens them in the screenshot viewer, on that scenario with its steps
+  beside the shot and the other scenarios of the same run as tabs, instead of the contact sheet in the File tab.
 - Plan to review on the rail lists each proposed chunk on one line with Accept and Drop always shown, and opens one at a
   time (the first, until you open another) with its whole title, note, priority, Rename, Accept and Drop. Its card no
   longer repeats its heading, the initiative and the agent's name, or the whole title under Continue; with one proposal
