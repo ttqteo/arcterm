@@ -107,20 +107,25 @@ const (
 	quotaLine = "5-hour window 72% used, resets at 18:40. This agent starts anyway."
 )
 
-// the chat fixture's tabs: a listed agent whose last lines arrive while the page watches, and two handed agents
-// asking a Token burn question
+// the chat fixture's tabs: two listed agents whose last lines arrive while the page watches (fx-stream and fx-kinds),
+// and two handed agents asking a Token burn question
 const (
 	streamTab      = "fx-stream"
+	kindsTab       = "fx-kinds"
 	askingTab      = "fx-asking"
 	askingGoneTab  = "fx-asking-gone"
 	streamHeld     = 12
 	streamHoldStep = 800 * time.Millisecond
+	// fx-kinds holds back the lines after its folding turn (the compaction, the interrupt, Arc's message and the last
+	// reply), so five steps of streamHoldStep, 4 s, pass before the last of them lands: time to open its fold first
+	kindsHeld = 5
 )
 
 // the transcript a tab shows when it is not the one named after its agent
 var tabTranscripts = map[string]string{
 	askingTab:     "phone-chat",
 	askingGoneTab: "phone-chat",
+	kindsTab:      "transcript-kinds",
 }
 
 // each hand-over's recorded transcript, testdata/<agent name>.jsonl
@@ -215,6 +220,7 @@ func newPreview(fixture string, now time.Time, out io.Writer) (*preview, error) 
 	}
 	if fixture == fixtureChat {
 		p.held[streamTab] = streamHeld
+		p.held[kindsTab] = kindsHeld
 	}
 	for _, a := range p.handed {
 		lines, err := transcriptOf(a.Tab, a.Name)
@@ -369,7 +375,7 @@ func (p *preview) shown(tab string, n int, now time.Time) (int, time.Time) {
 // stream sends the agent and its backlog, then holds the stream open until the page leaves. The backlog is
 // the last 200 lines on a first connection (from below 0) and the lines from byte offset from on after a
 // reconnect, as the real stream has it; either way it carries the offsets of its first line and its end, so
-// the page's cursor and Last-Event-ID are real. A tab with held lines (the chat fixture's fx-stream) leaves
+// the page's cursor and Last-Event-ID are real. A tab with held lines (the chat fixture's fx-stream and fx-kinds) leaves
 // them out until their time, then sends each as a chunk of its own after the backlog; its backlog and a
 // reconnect's hold only the lines that exist by then.
 func (p *preview) stream(ctx context.Context, tab string, from int64, sink remotemode.StreamSink) error {
@@ -855,8 +861,9 @@ func fixtureProjects(now time.Time) []remotemode.ProjectChoice {
 // The joined fixture lists three more first, asking claude agents the phone can take, each in a block that owns one
 // of main's questions (joinedAgents).
 //
-// The chat fixture's roster is its two asking hand-overs and fx-stream, an idle claude agent the phone can take,
-// whose transcript is lab-notes' and whose last lines arrive after the backlog (preview.held).
+// The chat fixture's roster is its two asking hand-overs, fx-stream and fx-kinds: idle claude agents the phone can take
+// (listed, not handed). fx-stream's transcript is lab-notes' and fx-kinds' is testdata/transcript-kinds.jsonl, one of
+// each kind the phone's chat draws; the last lines of both arrive after the backlog (preview.held).
 //
 // Every agent carries its tab's block as its oref, as a hand-over does, which is what a waiting question is joined
 // to its agent's row by.
@@ -915,6 +922,10 @@ func fixtureRoster(name string, now time.Time) []remotemode.ListedAgent {
 			{
 				Tab: streamTab, Name: "lab-notes", Project: "mit-thesis", Runtime: "claude",
 				State: remotemode.PhoneIdle, Since: ago(25 * time.Minute), Takeable: true, Line: "Rewrote the related-work paragraph and added the two missing citations.",
+			},
+			{
+				Tab: kindsTab, Name: "chat-steps", Project: "waveterm", Runtime: "claude",
+				State: remotemode.PhoneIdle, Since: ago(9 * time.Minute), Takeable: true, Line: "Understood. Edits stay one line, and the fold row reads as the desk's does.",
 			},
 		}
 	}

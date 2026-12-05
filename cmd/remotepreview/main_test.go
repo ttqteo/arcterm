@@ -158,8 +158,8 @@ func (s *previewSink) Lines(c remotemode.TranscriptChunk) error {
 
 func TestPreviewStreamProjectsBoards(t *testing.T) {
 	files, err := fs.Glob(testdata, "testdata/*.jsonl")
-	if err != nil || len(files) != 5 {
-		t.Fatalf("want 5 embedded transcripts, got %v, %v", files, err)
+	if err != nil || len(files) != 6 {
+		t.Fatalf("want 6 embedded transcripts, got %v, %v", files, err)
 	}
 	for _, f := range files {
 		lines := previewLines(t, f)
@@ -1294,14 +1294,21 @@ func TestFixtureChat(t *testing.T) {
 		t.Fatalf("the two questions must differ: %+v", list.Questions)
 	}
 
-	// the roster: the two asking hand-overs, and fx-stream, which the phone can take and which has lab-notes' transcript
+	// the roster: the two asking hand-overs, then fx-stream and fx-kinds, which the phone can take (they are not
+	// hand-overs) and which have lab-notes' and transcript-kinds' transcripts
 	agents := fixtureAgents(fixtureChat, now)
-	if len(agents) != 3 {
-		t.Fatalf("want 3 listed agents, got %+v", agents)
+	if len(agents) != 4 {
+		t.Fatalf("want 4 listed agents, got %+v", agents)
 	}
-	stream := agents[2]
+	stream, kinds := agents[2], agents[3]
 	if stream.Tab != "fx-stream" || stream.Runtime != "claude" || stream.State != remotemode.PhoneIdle || stream.Handed || !stream.Takeable {
 		t.Fatalf("fx-stream: %+v", stream)
+	}
+	if kinds.Tab != "fx-kinds" || kinds.Runtime != "claude" || kinds.State != remotemode.PhoneIdle || kinds.Handed || !kinds.Takeable {
+		t.Fatalf("fx-kinds: %+v", kinds)
+	}
+	if kinds.ORef != "block:fx-kinds" || kinds.Name == "" || kinds.Project == "" || kinds.Line == "" || kinds.Since <= 0 {
+		t.Fatalf("fx-kinds must read as a listed idle agent with its block's oref: %+v", kinds)
 	}
 	for _, a := range agents[:2] {
 		if !a.Handed || !a.Takeable || a.State != remotemode.PhoneAsking {
@@ -1322,8 +1329,95 @@ func TestFixtureChat(t *testing.T) {
 			t.Fatalf("%s must have phone-chat's transcript, got %d lines", tab, len(p.transcripts[tab]))
 		}
 	}
-	if p.held["fx-stream"] != 12 || len(mustPreview(t, fixtureMain).held) != 0 {
-		t.Fatalf("only the chat fixture holds lines back: chat %v", p.held)
+	// fx-kinds shows transcript-kinds' lines; its last five are held back, so the scenario that opens its fold has
+	// 4 s (five steps of 800 ms) before the last of them lands
+	kindsLines := previewLines(t, "testdata/transcript-kinds.jsonl")
+	if !slices.Equal(p.transcripts["fx-kinds"], kindsLines) {
+		t.Fatalf("fx-kinds must have transcript-kinds' %d lines, got %d lines", len(kindsLines), len(p.transcripts["fx-kinds"]))
+	}
+	if p.held["fx-stream"] != 12 || p.held["fx-kinds"] != 5 || len(p.held) != 2 || len(mustPreview(t, fixtureMain).held) != 0 {
+		t.Fatalf("only the chat fixture holds lines back, fx-stream's 12 and fx-kinds' 5: chat %v", p.held)
+	}
+	// the held lines are everything after the folding turn: the compaction, the interrupt, Arc's message and the
+	// last reply, so the fold is in the backlog and the rest lands on the open chat
+	tail := kindsLines[len(kindsLines)-p.held["fx-kinds"]:]
+	for i, want := range []string{`"subtype":"compact_boundary"`, `"isCompactSummary":true`, "[Request interrupted by user]", "[Message from agent", `"type":"assistant"`} {
+		if !strings.Contains(tail[i], want) {
+			t.Fatalf("fx-kinds held line %d: want %s, got %s", i, want, tail[i])
+		}
+	}
+}
+
+// TestTranscriptKinds checks that transcript-kinds.jsonl holds, in order, every kind the phone's chat draws: the
+// records Claude Code writes for each, every one with a uuid of its own, and a working turn of more than twelve calls.
+func TestTranscriptKinds(t *testing.T) {
+	lines := previewLines(t, "testdata/transcript-kinds.jsonl")
+	seen := map[string]bool{}
+	calls := map[string]int{}
+	for i, line := range lines {
+		var rec struct {
+			Uuid    string
+			Type    string
+			Message struct{ Content json.RawMessage }
+		}
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("line %d: %v", i+1, err)
+		}
+		if rec.Uuid == "" || seen[rec.Uuid] {
+			t.Fatalf("line %d: want a uuid of its own, got %q", i+1, rec.Uuid)
+		}
+		seen[rec.Uuid] = true
+		var blocks []struct{ Type, Name string }
+		if json.Unmarshal(rec.Message.Content, &blocks) == nil {
+			for _, b := range blocks {
+				if b.Type == "tool_use" {
+					calls[b.Name]++
+				}
+			}
+		}
+	}
+	if n := calls["Read"] + calls["Grep"] + calls["Glob"] + calls["Edit"]; n < 12 {
+		t.Fatalf("want a working turn of at least 12 reads, searches and edits, got %d (%v)", n, calls)
+	}
+	if calls["Bash"] != 1 || calls["Agent"] != 1 || calls["Edit"] < 2 {
+		t.Fatalf("want one Bash call, one Agent spawn and edits, got %v", calls)
+	}
+
+	// each kind's marker, in the order the plan lists them
+	kinds := []struct{ what, marker string }{
+		{"a prompt", `"content":"the phone chat shows every tool call`},
+		{"a slash command with args", "<command-name>/add-dir</command-name>\\n<command-args>../mit-obsidian</command-args>"},
+		{"a skill", "<command-name>/arc:ux-check</command-name>"},
+		{"a ! command", "<bash-input>git log --oneline -5</bash-input>"},
+		{"its output", "<bash-stdout>15584bf97 "},
+		{"a read", `"name":"Read"`},
+		{"an edit", `"name":"Edit"`},
+		{"a Bash call", `"name":"Bash"`},
+		{"an Agent spawn", `"subagent_type":"Explore"`},
+		{"its finish", "<task-notification>"},
+		{"a reply", `"type":"text","text":"The desk folds a stretch`},
+		{"a compaction", `"subtype":"compact_boundary"`},
+		{"its summary", `"isCompactSummary":true`},
+		{"an interrupt", "[Request interrupted by user]"},
+		{"a message Arc typed", `[Message from agent \"lead\" (tab fx-lead), sent with wsh agents send.`},
+		{"a last reply", `"type":"text","text":"Understood.`},
+	}
+	at := -1
+	for _, k := range kinds {
+		next := -1
+		for i := at + 1; i < len(lines); i++ {
+			if strings.Contains(lines[i], k.marker) {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			t.Fatalf("%s: no line after line %d holds %s", k.what, at+1, k.marker)
+		}
+		at = next
+	}
+	if at != len(lines)-1 {
+		t.Fatalf("the last reply must be the last line, it is line %d of %d", at+1, len(lines))
 	}
 }
 
