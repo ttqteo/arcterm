@@ -187,6 +187,29 @@ describe("attentionAct: the session ideas' line", () => {
     });
 });
 
+// a worker whose parent's tab is gone raised its answer as an item (pkg/jarvis/attention.go): the item names the worker's
+// tab in its oref, and Acknowledge clears it
+describe("attentionAct: an orphaned worker's answer", () => {
+    const orphan = (over: Partial<AttentionActInput> = {}): AttentionActInput =>
+        a({ wireKind: "worker-orphan", channelId: "", runId: null, oref: "tab:aaaa1111-bbbb", ...over });
+
+    it("is Acknowledge, which needs no run, with no second act", () => {
+        expect(attentionAct(orphan())).toEqual({ label: "Acknowledge", kind: "ack-orphan" });
+        expect(attentionSecondAct(orphan())).toBeNull();
+    });
+
+    it("opens rather than acting when the item names no worker tab to acknowledge", () => {
+        const open = { label: "Open", kind: "open" };
+        expect(attentionAct(orphan({ oref: "" }))).toEqual(open);
+        expect(attentionAct(orphan({ oref: undefined }))).toEqual(open);
+        expect(attentionAct(orphan({ oref: "agent:aaaa1111-bbbb" }))).toEqual(open);
+    });
+
+    it("does not touch another kind that carries a tab oref", () => {
+        expect(attentionAct(a({ wireKind: "escalation", oref: "tab:aaaa1111-bbbb" })).kind).toBe("open");
+    });
+});
+
 describe("attentionAct: the Clean Slate's line", () => {
     it("is Resume, whatever else the item carries, with no second act", () => {
         const slate = a({ wireKind: "clean-slate", channelId: "", runId: null, oref: "cleanslate" });

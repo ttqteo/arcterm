@@ -89,6 +89,7 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
                 brainstormFile: row.brainstormFile,
                 forkOf: row.forkOf,
                 forkedAt: row.forkedAt,
+                parentTabId: row.parentTab,
                 builderCheck: row.builderCheck,
                 brainstormJudge: row.brainstormJudge,
                 sessionId: status.sessionid,

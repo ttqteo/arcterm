@@ -7,7 +7,7 @@
 
 import { formatAge, type AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { CLEAN_SLATE_REF, SESSION_IDEAS_REF } from "./address";
-import { attentionAct, attentionSecondAct, type AttentionAct } from "./attentionact";
+import { attentionAct, attentionSecondAct, orphanTabOf, type AttentionAct } from "./attentionact";
 import { buildEffortCards, type EffortCardModel } from "./effortmodel";
 import { openAgentFor } from "./initiativework";
 import { planReviewORef } from "./planreviewtarget";
@@ -171,7 +171,8 @@ export interface QueueRow {
     // why a held land is held: a failed final stage makes its button Land anyway (attentionact.ts)
     reason?: string;
     // the bug-reports row's three forms ride on these two (attentionact.ts): "agent:<tab>" while an agent holds the
-    // reports, and the repo's path (none while no arcterm repo is known)
+    // reports, and the repo's path (none while no arcterm repo is known); an orphaned worker's row carries its tab here,
+    // "tab:<id>", for its Acknowledge
     oref?: string;
     projectPath?: string;
     // a blocked initiative chunk: what Unblock and Done write to, and the open that lands on it
@@ -216,6 +217,7 @@ const QUEUE_KIND_LABEL: Record<string, string> = {
     "bug-reports": "Báo lỗi",
     "session-ideas": "ideas",
     "clean-slate": "stopped",
+    "worker-orphan": "Worker's parent ended",
 };
 
 export function buildAttentionQueue(input: {
@@ -257,6 +259,11 @@ export function buildAttentionQueue(input: {
                 : a.kind === "clean-slate"
                   ? { kind: "cleanslate", oref: CLEAN_SLATE_REF }
                   : null;
+        // an orphaned worker's answer names no channel: its oref is the worker's tab ("tab:<id>"), which the row opens and
+        // whose Acknowledge clears the item (attentionact.ts)
+        const orphan = a.kind === "worker-orphan";
+        const orphanNav: QueueNav | null =
+            orphan && orphanTabOf(a.oref) !== "" ? { kind: "agent", oref: a.oref! } : null;
         return {
             key: a.key,
             kind: QUEUE_KIND_LABEL[a.kind] ?? a.kind,
@@ -274,6 +281,7 @@ export function buildAttentionQueue(input: {
                 planNav != null ||
                 councilORef != null ||
                 ideasNav != null ||
+                orphanNav != null ||
                 bugs
                     ? a.action
                     : null,
@@ -288,13 +296,15 @@ export function buildAttentionQueue(input: {
                           ? ideasNav
                           : bugNav != null
                             ? bugNav
-                            : channelId !== ""
-                              ? {
-                                    kind: "channel",
-                                    channelId,
-                                    runId: a.runid != null && a.runid !== "" ? a.runid : null,
-                                }
-                              : null,
+                            : orphanNav != null
+                              ? orphanNav
+                              : channelId !== ""
+                                ? {
+                                      kind: "channel",
+                                      channelId,
+                                      runId: a.runid != null && a.runid !== "" ? a.runid : null,
+                                  }
+                                : null,
             tone: a.kind === "dag-blocked" ? "error" : "asking",
             // a due chunk IS the initiative's row (detail carries the title), as a blocked chunk is below; so is
             // a plan to review, whose source is the initiative's title
@@ -315,6 +325,8 @@ export function buildAttentionQueue(input: {
             // Work on links the agent it starts to the initiative; while that agent is open the button goes to it
             agentOpen: dueORef != null && !!a.effortoid && openAgentFor(a.effortoid, input.roster ?? []) != null,
             ...(bugs ? { oref: a.oref ?? "", projectPath: a.projectpath ?? "" } : {}),
+            // the worker's tab, for Acknowledge (attentionrun.ts)
+            ...(orphan ? { oref: a.oref ?? "" } : {}),
         };
     });
     // Blocked chunks and blocked records are attention the server's attention leg never sees. They follow the wire
@@ -402,6 +414,7 @@ export type KindWord =
     | "council"
     | "ideas"
     | "stopped"
+    | "orphan"
     | "báo lỗi";
 
 // the same word from a wire kind alone, for a surface that holds no QueueRow (the tray popover's waits)
@@ -432,6 +445,8 @@ export function kindWord(wireKind: string, retry = false): KindWord {
             return "ideas";
         case "clean-slate":
             return "stopped";
+        case "worker-orphan":
+            return "orphan";
         case "bug-reports":
             return "báo lỗi";
         default:
@@ -525,6 +540,7 @@ const KIND_PLURAL: Record<KindWord, string> = {
     council: "councils",
     ideas: "ideas",
     stopped: "stopped",
+    orphan: "orphans",
     // Vietnamese has no plural: the row is one, so the count is a count of one row anyway
     "báo lỗi": "báo lỗi",
 };

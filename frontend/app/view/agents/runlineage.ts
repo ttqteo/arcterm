@@ -59,8 +59,9 @@ export interface RunInfo {
 export interface Lineage {
     roles: Record<string, RunRole>; // by agent id
     runs: Record<string, RunInfo>; // by lead run id
-    // by agent id: the tab of the session that started a plain agent's run with `wsh runs start` (Run.origintabid),
-    // which the Agent tree nests it under (buildAgentTree)
+    // by agent id: the tab of the session that started a plain agent's run with `wsh runs start` (Run.origintabid), or
+    // the tab of the agent that started a worker with `wsh agents start` (AgentVM.parentTabId), which the Agent tree
+    // nests it under (buildAgentTree)
     origins?: Record<string, string>;
 }
 
@@ -169,12 +170,21 @@ function dagTaskRoleOf(runId: string, runs: Record<string, RunInfo>): RunRole | 
 // lineageOf is the lineage of the roster's agents. A worker tab joins the roster before its own run object loads;
 // the lead's dag already names that run, so the tab is placed in its task's row from its first frame instead of
 // rendering as a row of its own that moves once the run arrives.
-export function lineageOf(agents: Pick<AgentVM, "id" | "runId" | "blockId">[], reads: LineageReads): Lineage {
+// An agent with no run whose tab names the agent that started it (a worker, `wsh agents start`: parentTabId) nests under
+// that agent the way a quick run does: one more origin, and the tree's loop and gone-origin rules apply as they are.
+export function lineageOf(
+    agents: Pick<AgentVM, "id" | "runId" | "blockId" | "parentTabId">[],
+    reads: LineageReads
+): Lineage {
     const roles: Record<string, RunRole> = {};
     const runs: Record<string, RunInfo> = {};
     const unplaced: { id: string; runId: string }[] = [];
+    const origins: Record<string, string> = {};
     for (const a of agents) {
         if (!a.runId) {
+            if (a.parentTabId) {
+                origins[a.id] = a.parentTabId;
+            }
             continue;
         }
         const run = reads.run(a.runId);
@@ -196,7 +206,6 @@ export function lineageOf(agents: Pick<AgentVM, "id" | "runId" | "blockId">[], r
         runs[leadRunId] = { ...info, channelId: info.channelId || run.channeloid || "" };
     }
     // after the loop, so a tab is placed whichever side of its lead it sits in the roster
-    const origins: Record<string, string> = {};
     for (const a of unplaced) {
         const role = dagTaskRoleOf(a.runId, runs);
         if (role != null) {

@@ -35,6 +35,8 @@ const KIND_GROUP: Record<string, NeedsGroup> = {
     council: "reviews",
     // the ideas a scan found in the sessions wait on a look and a Keep or Drop, like a learned rule's accept
     "session-ideas": "reviews",
+    // an orphaned worker's answer waits on a read and an Acknowledge, and holds nothing up
+    "worker-orphan": "reviews",
     "chunk-due": "due",
     "bug-reports": "bugs",
     "clean-slate": "stopped",
@@ -131,6 +133,11 @@ export function needsTarget(row: NeedsRow): NeedsTarget | null {
     if (kind === "bug-reports") {
         const agentId = oref?.startsWith("agent:") ? oref.slice("agent:".length) : "";
         return agentId !== "" ? { kind: "agent", agentId } : { kind: "cockpit" };
+    }
+    // an orphaned worker's answer: its oref is the worker's tab ("tab:<id>"), which the row opens
+    if (kind === "worker-orphan") {
+        const agentId = oref?.startsWith("tab:") ? oref.slice("tab:".length) : "";
+        return agentId !== "" ? { kind: "agent", agentId } : null;
     }
     // the ideas from your sessions name no channel or oref: the kind is the address (`sessionideas`)
     if (kind === "session-ideas") {

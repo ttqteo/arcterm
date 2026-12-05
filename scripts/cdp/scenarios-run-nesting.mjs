@@ -9,6 +9,10 @@
 //   1. the tree draws the starter, its run one level in, that run's own run two levels in, then a run started from the
 //      cockpit and one whose origin tab is gone, both at the top; each nested row on one guide per level, 28px and 45px in
 //   2. the starter's tab gone from the roster: its run is a top-level row again, and the run under it is one level in
+//   3. a worker an agent started with `wsh agents start` nests the same way, with no run behind it: its roster row names
+//      its parent (parentTabId, the tab's agent:parenttab), so a worker sits under the starter one level in (28px) and
+//      that worker's own worker two levels in (45px), on one guide per level
+//      (docs/superpowers/specs/2026-12-05-kael-sync-agent-workers-design.md, "Where it shows")
 //
 // DOM contract: the tree is [data-agent-tree], an agent's row [data-agent-row="<tab>"] with [data-tree-depth].
 // kit is scenarios.mjs's RT_KIT (polishWaitFor).
@@ -24,8 +28,11 @@ const IDS = {
     grand: "fx-nest-grand",
     cockpit: "fx-nest-cockpit",
     orphan: "fx-nest-orphan",
+    // step 3: workers an agent started (no run), each naming the tab that started it
+    worker: "fx-nest-worker",
+    workerOfWorker: "fx-nest-worker-worker",
 };
-const ORDER = [IDS.starter, IDS.run, IDS.grand, IDS.cockpit, IDS.orphan];
+const ORDER = [IDS.starter, IDS.run, IDS.grand, IDS.cockpit, IDS.orphan, IDS.worker, IDS.workerOfWorker];
 const runOf = (id) => `fx-run-${id.slice("fx-nest-".length)}`;
 
 // the roster in the order the tree must not simply copy: the nested runs come after the top-level rows they go under
@@ -39,6 +46,15 @@ const roster = (now, without = []) =>
     ]
         .filter((a) => !without.includes(a.id))
         .map((a) => ({ agent: "claude", model: "sonnet 4.5", project: PROJECT, ...a }));
+
+// step 3's roster: the starter, a worker it started and that worker's own worker, the deepest first so the tree must place
+// each by its parent rather than copy the roster. A worker has no run: lineageOf reads its parent off the row itself
+const workerRoster = (now) =>
+    [
+        { id: IDS.workerOfWorker, name: "Worker of the worker", task: "Count the words", state: "working", activeMs: 20_000, parentTabId: IDS.worker },
+        { id: IDS.starter, name: "Plan the release", task: "Plan the release", state: "idle", idleSince: now - 120_000 },
+        { id: IDS.worker, name: "Worker of the planner", task: "Write the notes", state: "working", activeMs: 60_000, parentTabId: IDS.starter },
+    ].map((a) => ({ agent: "claude", model: "sonnet 4.5", project: PROJECT, ...a }));
 
 // each fixture agent's run: what lineageOf reads its origin from
 const runs = (now) =>
@@ -137,6 +153,23 @@ export default function (kit) {
                     "2. with the starter's tab gone, its run is a top-level row in roster order and the run under it is one level in",
                     moved && shape(gone) === wantGone && at(gone, IDS.run)?.guides === 0 && at(gone, IDS.grand)?.pad === 28,
                     { moved, rows: gone }
+                );
+
+                await AC.setRoster(h, workerRoster(ctx.now));
+                const wantWorkers = `${IDS.starter}@0 ${IDS.worker}@1 ${IDS.workerOfWorker}@2`;
+                const nested = await polishWaitFor(h, `${READ_ROWS}.map((r) => r.id + "@" + r.depth).join(" ") === ${JSON.stringify(wantWorkers)}`, WAIT_MS);
+                const workers = await h.ev(READ_ROWS);
+                await h.shot(`cdp-shots/${NAME}-3-workers.png`);
+                rec(
+                    "3. a worker an agent started sits under it one level in (28px, one guide) and that worker's own worker two levels in (45px, two guides), whatever order the roster lists them in",
+                    nested &&
+                        shape(workers) === wantWorkers &&
+                        at(workers, IDS.starter)?.guides === 0 &&
+                        at(workers, IDS.worker)?.pad === 28 &&
+                        at(workers, IDS.worker)?.guides === 1 &&
+                        at(workers, IDS.workerOfWorker)?.pad === 45 &&
+                        at(workers, IDS.workerOfWorker)?.guides === 2,
+                    { nested, rows: workers }
                 );
                 return steps;
             },

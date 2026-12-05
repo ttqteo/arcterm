@@ -3,7 +3,7 @@
 //
 // How a waiting item's in-place button runs (the button attentionact.ts chose): Approve and Retry act on the
 // exact task the server named, Accept, Land again and Land anyway on the run, Start now and Remove on a blocked
-// queue entry, Next week on the session ideas' line.
+// queue entry, Next week on the session ideas' line, Acknowledge on an orphaned worker's tab.
 // The Brief's Waiting list and the Cockpit's Needs-you strip both call this, so the two cannot drift apart; each
 // brings its own feedback, because the Brief answers in its undo bar and the Cockpit has none. The creature's peek
 // has its own runner (petactrun.ts), which keeps its failures on the act that caused them.
@@ -14,7 +14,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadAttention } from "@/app/view/agents/attentionstore";
 import { fireAndForget } from "@/util/util";
-import type { AttentionAct, AttentionActInput } from "./attentionact";
+import { orphanTabOf, type AttentionAct, type AttentionActInput } from "./attentionact";
 import { confirmForceLand, landAgain } from "./landrun";
 
 // Start now runs the whole start (worktree, Setup) before it answers: the budget the run launcher gives a create
@@ -44,6 +44,8 @@ export function attentionDoneText(
             return `Retrying ${row.taskId}`;
         case "ack-run":
             return `Accepted · ${what}`;
+        case "ack-orphan":
+            return `Acknowledged · ${what}`;
         case "land-run":
         case "force-land":
             return `Landed · ${what}`;
@@ -73,6 +75,15 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
         case "ack-run":
             await RpcApi.AckRunCommand(TabRpcClient, { channelid: row.channelId, runid: row.runId! });
             return;
+        case "ack-orphan": {
+            // the item's oref names the worker's tab ("tab:<id>"); attentionAct offers this only when it does
+            const tab = orphanTabOf(row.oref);
+            if (tab === "") {
+                throw new Error("This item names no worker tab to acknowledge");
+            }
+            await RpcApi.AgentsAckOrphanCommand(TabRpcClient, { tab });
+            return;
+        }
         case "land-run":
         case "force-land": {
             // a held answer is not an rpc error, so it throws here and the feedback reads the reason rather than "Landed"

@@ -413,6 +413,48 @@ describe("buildNeedsYouRows: the waiting bug reports", () => {
     });
 });
 
+// a worker whose parent's tab is gone raised its answer as an item (pkg/jarvis/attention.go): it names no channel, and its
+// oref is the worker's tab
+describe("buildNeedsYouRows: an orphaned worker's answer", () => {
+    const orphan = (over: Partial<AttentionItem> = {}): AttentionItem =>
+        item({
+            kind: "worker-orphan",
+            key: "worker-orphan:tab-w",
+            channelid: "",
+            runid: "",
+            taskid: "",
+            oref: "tab:tab-w",
+            source: "Write the notes",
+            text: "Its parent ended: the notes are in docs/notes.md",
+            action: "Acknowledge",
+            ...over,
+        });
+    const rowsOf = (attention: AttentionItem[], extra: Partial<Parameters<typeof buildNeedsYouRows>[0]> = {}) =>
+        buildNeedsYouRows({ ...base, attention, ...extra });
+
+    it("reads Worker's parent ended and offers Acknowledge, which acts on the worker's tab", () => {
+        const [row] = rowsOf([orphan()]);
+        expect(row.kindLabel).toBe("Worker's parent ended");
+        expect(row.tone).toBe("asking");
+        expect(row.act).toEqual({ label: "Acknowledge", kind: "ack-orphan" });
+        expect(row.secondAct).toBeNull();
+        expect(row.run).toMatchObject({ wireKind: "worker-orphan", oref: "tab:tab-w" });
+    });
+
+    it("opens the worker's tab, which need not be in the roster", () => {
+        expect(rowsOf([orphan()])[0].open).toEqual({ kind: "agent", agentId: "tab-w" });
+    });
+
+    it("is scoped by the worker's project while its tab is in the roster", () => {
+        const roster = [agent({ id: "tab-w", state: "idle", project: "alpha" })];
+        expect(rowsOf([orphan()], { filter: "alpha", roster })).toHaveLength(1);
+        expect(rowsOf([orphan()], { filter: "beta", roster })).toHaveLength(0);
+        // the item names no project of its own, so with its tab gone it shows under all only
+        expect(rowsOf([orphan()], { filter: "alpha" })).toHaveLength(0);
+        expect(rowsOf([orphan()], { filter: "all" })).toHaveLength(1);
+    });
+});
+
 describe("buildNeedsYouRows: a blocked queue entry", () => {
     const blocked = item({
         kind: "run-queue-blocked",

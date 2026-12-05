@@ -24,6 +24,17 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 
 ## 2026-12-05
 
+- [ ] (arcterm) **A worker nests under the agent that started it, and its orphan item lands in the cockpit** (the
+  Agent tree through `lineageOf`'s `parentTabId`; the `worker-orphan` row in the Brief's Waiting list, the Cockpit's Needs
+  you strip, the palette and the creature's peek). The scenarios (`run-nesting` step 3, `agent-workers`) check the end
+  states from fixtures only; nothing has been watched moving. With a real claude agent that ran `wsh agents start`: its
+  worker's row sits one level in under it on a guide, a worker's own worker two levels in, and when you close the
+  parent's tab the worker's row slides up to the top level at the pace of any row leaving a nest, with no jump in the
+  rows around it. When that worker finishes a turn the parent owed a notice for, its orphan item appears in the Waiting
+  list as "Worker's parent ended" with the worker's name and the first line of its answer. Acknowledge makes the row
+  leave the Brief with an "Acknowledged" toast and, in the Needs you strip and the creature's peek, the same
+  at once; clicking the row (not the button) opens the worker's tab.
+
 - [ ] (arcterm) **The phone's chat of a real long session, on a real iPhone.** Only `cmd/remotepreview`'s fixtures in
   headless Chrome (`remote-chat-steps`, `remote-phone` steps 8-10) have drawn it, on a 390 px page that is not a
   phone's touch. Hand over a claude agent that has done a long turn (dozens of reads, edits and commands, a compaction

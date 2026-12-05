@@ -124,6 +124,39 @@ describe("lineageOf", () => {
         expect(lineage.origins).toEqual({ q: "origin-tab" });
     });
 
+    // a worker an agent started with `wsh agents start` is a plain agent with no run: its tab names the parent that started it
+    it("records the tab that started a worker, and none for an agent no one started", () => {
+        const lineage = lineageOf(
+            [
+                { id: "parent" },
+                { id: "w", parentTabId: "parent" },
+                { id: "ww", parentTabId: "w" },
+                { id: "plain", parentTabId: undefined },
+            ],
+            reads([])
+        );
+        expect(lineage.origins).toEqual({ w: "parent", ww: "w" });
+        expect(lineage.roles).toEqual({});
+    });
+
+    it("keeps a worker's parent next to a quick run's origin, each under its own agent", () => {
+        const quick = { oid: "quick-run", mode: "quick", origintabid: "origin-tab" } as Run;
+        const lineage = lineageOf(
+            [
+                { id: "q", runId: "quick-run" },
+                { id: "w", parentTabId: "parent" },
+            ],
+            reads([quick])
+        );
+        expect(lineage.origins).toEqual({ q: "origin-tab", w: "parent" });
+    });
+
+    it("places an agent by its run before its parent: a run's lead or task tab nests under its run", () => {
+        const lineage = lineageOf([lead, { ...worker, parentTabId: "parent" }], reads([leadRun]));
+        expect(lineage.roles.w).toEqual(workerRole);
+        expect(lineage.origins).toEqual({});
+    });
+
     it("leaves a tab no dag in view names as a plain agent", () => {
         expect(lineageOf([worker], reads([])).roles.w).toBeUndefined();
         expect(lineageOf([lead, { id: "x", runId: "other-run" }], reads([leadRun])).roles.x).toBeUndefined();

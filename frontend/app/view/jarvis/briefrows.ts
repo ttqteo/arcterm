@@ -118,8 +118,16 @@ const joined = (parts: (string | undefined)[]) => parts.filter((p) => p != null 
 // reminder or a pile to sort, red for anything stuck. One amber for every row made the column say nothing.
 // a Clean Slate in force too: every run and agent it stopped waits on your Resume
 const ANSWER_KINDS = new Set(["dag-gate", "ask", "escalation", "plan-review", "council", "clean-slate"]);
-// the waiting bug reports are one too: nothing is held up while they wait; so are the ideas waiting from your sessions
-const REMINDER_KINDS = new Set(["chunk-due", "run-unverified", "learn-proposal", "bug-reports", "session-ideas"]);
+// the waiting bug reports are one too: nothing is held up while they wait; so are the ideas waiting from your sessions,
+// and an orphaned worker's answer, which only waits to be read and acknowledged
+const REMINDER_KINDS = new Set([
+    "chunk-due",
+    "run-unverified",
+    "learn-proposal",
+    "bug-reports",
+    "session-ideas",
+    "worker-orphan",
+]);
 
 function queueTone(q: QueueRow): LineTone {
     if (q.tone === "error") {

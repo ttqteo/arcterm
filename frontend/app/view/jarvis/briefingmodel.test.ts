@@ -1269,8 +1269,53 @@ describe("buildAttentionQueue: the ideas from your sessions", () => {
     });
 });
 
+// a worker whose parent's tab is gone raised its answer (pkg/jarvis/attention.go): it names no channel, its oref is the worker's
+// tab, the row opens that tab, and Acknowledge clears the item
+describe("buildAttentionQueue: an orphaned worker's answer", () => {
+    const orphan = (over: Partial<AttentionItem> = {}): AttentionItem =>
+        ({
+            kind: "worker-orphan",
+            key: "worker-orphan:tab-w",
+            source: "Write the notes",
+            text: "Its parent ended: the notes are in docs/notes.md",
+            action: "Acknowledge",
+            phaseidx: 0,
+            waitingsince: 1000,
+            oref: "tab:tab-w",
+            ...over,
+        }) as AttentionItem;
+
+    it("draws Acknowledge, its line as the title and the worker as the source, and opens the worker's tab", () => {
+        const [row] = buildAttentionQueue({ attention: [orphan()], efforts: [] });
+        expect(row.kind).toBe("Worker's parent ended");
+        expect(row.title).toBe("Its parent ended: the notes are in docs/notes.md");
+        expect(row.source).toBe("Write the notes");
+        expect(row.action).toBe("Acknowledge");
+        expect(row.nav).toEqual({ kind: "agent", oref: "tab:tab-w" });
+        expect(queueOpenTarget(row.nav)).toEqual({ kind: "oref", oref: "tab:tab-w" });
+        expect(queueAction(row)).toEqual({ label: "Acknowledge", kind: "ack-orphan" });
+        expect(queueActions(row)).toEqual([{ label: "Acknowledge", kind: "ack-orphan" }]);
+        // the act reads the worker's tab from the row
+        expect(row.oref).toBe("tab:tab-w");
+    });
+
+    it("stays a static row, with no button, when the item names no worker tab", () => {
+        const [row] = buildAttentionQueue({ attention: [orphan({ oref: "" })], efforts: [] });
+        expect(row.action).toBeNull();
+        expect(row.nav).toBeNull();
+        expect(queueAction(row)).toEqual({ label: "Open", kind: "open" });
+    });
+
+    it("counts as its own word in the queue's summary", () => {
+        const q = buildAttentionQueue({ attention: [orphan()], efforts: [] });
+        expect(queueKindLabel(q[0])).toBe("orphan");
+        expect(summarizeAttentionQueue(q, 1000 + 5 * 60_000)).toBe("orphan · oldest 5m");
+    });
+});
+
 describe("kindWord", () => {
     it("is the Brief's short kind for a wire kind", () => {
+        expect(kindWord("worker-orphan")).toBe("orphan");
         expect(kindWord("session-ideas")).toBe("ideas");
         expect(kindWord("bug-reports")).toBe("báo lỗi");
         expect(kindWord("ask")).toBe("ask");
