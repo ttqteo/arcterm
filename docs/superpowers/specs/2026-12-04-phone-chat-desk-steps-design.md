@@ -66,10 +66,14 @@ Items are the desk's `chatItems` kinds (`chatmodel.ts:104`): `you`, `sent`, `age
     keeps no output for does not open.
   - Edits, reads, searches and every other tool stay one line and do not open: no diffs, no file contents.
   - A subagent step (verb `spawned` with a `subagent`, `stepOf`, `chatsteps.ts:248`) reads the subagent's type and
-    description; its finished-task notice is a one-line row with the outcome.
+    description.
   - Any other part (a verdict, pair blocks): drawn as prose, so nothing the desk shows goes missing; the ask part is
     drawn by the existing inline ask card (`chatAskCard`), unchanged.
-- **`marker`**: the compaction divider and the interrupted divider, one line each, as the desk's.
+- **`marker`**: the compaction divider and the interrupted divider, one line each, as the desk's; a finished-task
+  notice (`notification`, `chatmodel.ts:101`) is a one-line row with the outcome. The memory-lint marker is skipped.
+- The other `you` variants: a `terminal` command is its chip; a `/btw` is its chip with the side answer under it; a
+  `chunk` is a one-line divider over the bubble; a `switchNote` message is drawn as Arc's card, not the person's
+  bubble. `asleep` and `lost` come from desk stores the phone does not have and never appear.
 
 Out of the bundle's reach, and out of scope: live narration thinking (the desk reads it from a live-reply file the
 phone does not get, `chatlive.ts:26`), queued prompts (a desk store, `chatpending.ts:33`, not in the transcript), and
@@ -80,7 +84,9 @@ memory-lint cards.
 - The phone keeps the history it has paged in before the tail (`transcriptpages.js`, capped at 2000 lines), so the
   desk's item keys (`kind:entryIndex`, `chatmodel.ts:167`) shift whenever an older page lands or the cap trims. The
   phone gives each item a key that does not depend on position: the record uuid of its first entry (prompts and
-  replies carry one), else its first tool-use id, else today's content signature.
+  replies carry one), else its first tool-use id, else today's content signature. The draw's node reuse keys each item
+  by that key plus a signature of what it holds (its steps, prose and open folds), so an item that grows or has a fold
+  toggled is redrawn while the others keep their nodes.
 - What the reader opened (a fold, a command's output, a `!` card) is kept by that key in the chat's state, so it stays
   open when new lines arrive, a page is prepended or the view redraws. It resets when the chat is left (as today, `st`
   is rebuilt on each open).
@@ -110,14 +116,19 @@ rules (`phone.css:848`), from the page's tokens (`tokens.css`, generated from `@
 - The bundle purity test and the Taskfile sources test above.
 - Desk: the moved `parseDocReview` and `normPath` keep their tests passing where they are; nothing else in the desk
   changes.
-- CDP: `scripts/cdp/scenarios-remote.mjs` gains a scenario (`remote-chat-steps`) whose fixture hands over an agent with
-  `transcript-kinds.jsonl` (a `tabTranscripts` entry, `cmd/remotepreview/main.go:115`). Steps: the folded stretch reads
-  its summary; tapping it opens the step rows; an edit row is one line with no diff; the Bash step opens to its output;
-  the slash command chip, the `!` card, the subagent row, Arc's message card and both dividers are there; a new line
-  arriving keeps an opened fold open. `remote-phone-stream`'s item readers (`PHONE_CHAT_ITEMS`, `:1797`) are updated
-  to the new item markup. `cmd/remotepreview/main_test.go`'s exact-list tests follow the new fixture.
+- CDP: `scripts/cdp/scenarios-remote.mjs` gains a scenario (`remote-chat-steps`) on the preview's chat fixture, which
+  gains a takeable agent `fx-kinds` showing `transcript-kinds.jsonl` (a `tabTranscripts` entry,
+  `cmd/remotepreview/main.go:121`) and holding its last lines back so they land after the take, as `fx-stream` does.
+  It is a listed agent the phone takes, not a hand-over, so the chat fixture keeps its two hand-overs. Steps: the folded
+  stretch reads its summary; tapping it opens the step rows; an edit row is one line with no diff; the Bash step opens
+  to its output; the slash command chip, the `!` card (opened by a tap), the subagent row, the finished-task row, Arc's
+  message card and both dividers are there; lines arriving keep an opened fold open and the reader's place; toggling
+  a fold above the reader keeps the reader's place. `remote-phone-stream`'s item reader (`PHONE_CHAT_ITEMS`, `:2159`)
+  and `remote-phone`'s chat reader (`PHONE_CHAT_READ`, `:507`, its steps 8–10: folded actions, the live step, the
+  permission card) are updated to the new markup. `cmd/remotepreview/main_test.go`'s chat-fixture tests
+  (`TestFixtureChat`, the embedded transcript count) follow the new fixture.
 
 ## Docs
 
-`docs/remote-phone.md`'s chat section says what the chat shows and that edits stay one line. A hand check in
+`docs/remote-phone.md`'s "Hand an agent to the phone" section (it has no chat section) says what the chat shows and that edits stay one line. A hand check in
 `docs/hand-checks.md` for reading a real long session on an iPhone (folds, opening a command, scrolling while it works).
