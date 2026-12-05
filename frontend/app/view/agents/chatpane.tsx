@@ -1375,7 +1375,9 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                     // read's J/K/Space/Q act (bindings.ts)
                     data-chat-scroller
                     tabIndex={-1}
-                    className="flex h-full flex-col overflow-y-auto outline-none"
+                    // its rows keep the scroll themselves as one above the view changes height (chatfarrows.ts): the
+                    // browser's anchoring on top of that would move it twice
+                    className="flex h-full flex-col overflow-y-auto outline-none [overflow-anchor:none]"
                 >
                     {/* The scroller has no padding of its own: its margins are this box's. A press on the scroller's own
                         box (its padding, beside or under the column) put WebKit's selection anchor where that point would

@@ -193,6 +193,7 @@ import { fallAsleepLabel, fallingAsleepOf } from "./fallasleepstore";
 import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
 import { sidebarRows } from "./flatlist";
+import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./focusswitch";
 import { foldedKeys, foldHas, foldVariants, newlyOpened, rowFolds, type FoldCustom } from "./foldmotion";
 import { isTreeItemDrag, type TreeDragItem } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
@@ -361,25 +362,32 @@ export const rowSelectionAtom = atom<RowSelection>(NO_ROW_SELECTION) as Primitiv
 
 // choosing an agent's row brings its terminal back from a council, an Overview or one of its subagents; one whose Chat reads
 // with focus read takes the keyboard in its conversation, so J/K step its blocks without a click there first (the
-// arrows in the tree do not come through here, so they still move from agent to agent), unless the pick is to type into it
+// arrows in the tree do not come through here, so they still move from agent to agent), unless the pick is to type into it.
+// The pick draws in a transition, its row marked at once (focusswitch.ts), so the conversation is looked for over more
+// frames than a pick drawn at once needs: the old agent stays on screen until the new one has drawn.
+const PICK_CONVERSATION_FRAMES = 90;
 export function selectAgentRow(model: AgentsViewModel, id: string): void {
-    // a board's bubble shows alone unless its board is the one in front (pickFromTree)
-    pickFromTree(model, id);
-    globalStore.set(rowSelectionAtom, selectOnly(id));
-    globalStore.set(model.focusIdAtom, id);
-    globalStore.set(model.focusReplyAtom, false);
-    globalStore.set(focusSubagentAtom, null);
-    showTerminal();
+    switchFocus(model, id, () => {
+        // a board's bubble shows alone unless its board is the one in front (pickFromTree)
+        pickFromTree(model, id);
+        globalStore.set(rowSelectionAtom, selectOnly(id));
+        globalStore.set(model.focusIdAtom, id);
+        globalStore.set(model.focusReplyAtom, false);
+        globalStore.set(focusSubagentAtom, null);
+        showTerminal();
+    });
     if (focusReadOn(id) && globalStore.get(model.typingFollowsAtom) !== id) {
-        focusConversationSoon(id);
+        focusConversationSoon(id, PICK_CONVERSATION_FRAMES);
     }
 }
 
-// the row that reads as selected: the focused agent's, unless the centre is showing a council, an Overview or a held agent instead
+// the row that reads as selected: the agent a switch is drawing toward, else the focused one, unless the centre is showing
+// a council, an Overview or a held agent instead
 function useSelectedRowId(model: AgentsViewModel): string | undefined {
     const focusId = useAtomValue(model.focusIdAtom);
+    const intent = useAtomValue(focusIntentAtom);
     const mode = useAtomValue(centerModeAtom);
-    return mode === "terminal" ? focusId : undefined;
+    return selectedRowId(intent, focusId, mode);
 }
 
 // A live agent's row is the drag source for the grid: dropped on a cell of the Agent surface it splits the view.
@@ -4471,6 +4479,12 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const lineage = useAtomValue(model.lineageAtom);
     const folds = useAtomValue(treeFoldsAtom);
     const focusId = useAtomValue(model.focusIdAtom);
+    // a switch's mark goes in the commit that draws the focus it named, before that frame paints (focusswitch.ts)
+    useLayoutEffect(() => {
+        if (intentSettled(globalStore.get(focusIntentAtom), focusId, globalStore.get(model.focusIdAtom))) {
+            globalStore.set(focusIntentAtom, null);
+        }
+    }, [focusId]);
     const collapsedList = useAtomValue(collapsedProjectsAtom);
     const pinnedList = useAtomValue(pinnedProjectsAtom);
     // the folders whose asleep group is open, and the agents waking, which leave their group (projectTree)

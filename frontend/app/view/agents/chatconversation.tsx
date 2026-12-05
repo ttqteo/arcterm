@@ -113,6 +113,7 @@ import { councilEndedOnce, councilReports, placeCouncilCards } from "./chatcounc
 import { ChatCouncilCard, ChatCouncilEnded, ChatCouncilSummary } from "./chatcouncilcard";
 import { useChatCouncils, useCouncilsEndedOnce } from "./chatcouncilstore";
 import { ChatDocReviewCard, ChatDocReviewDone } from "./chatdocreviewcard";
+import { FAR_ATTR, watchChatRow } from "./chatfarrows";
 import { ChatFileCards } from "./chatfilecards";
 import { splitAttachments } from "./chatfiles";
 import { canForkInChat, forkPointOfProse, forkPointOfYou, type ForkPoint } from "./chatfork";
@@ -904,6 +905,13 @@ function Arriving({
 }) {
     const ref = useRef<HTMLDivElement>(null);
     const arrivedAtMount = useRef(arrive);
+    // a row of the conversation (not a part of one) is skipped while far from the view, and mounts so unless it arrives
+    // (chatfarrows.ts): the attribute is set once here and the watcher's from then on, React never writes it again
+    const farRow = itemKey != null;
+    useLayoutEffect(() => {
+        const el = ref.current;
+        return farRow && el != null ? watchChatRow(el, !arrivedAtMount.current) : undefined;
+    }, []);
     useLayoutEffect(() => {
         const el = ref.current;
         // a row that arrives while the window is hidden is drawn whole: no frame would run its spring (pagehidden.ts)
@@ -947,7 +955,16 @@ function Arriving({
         };
     }, [gap]);
     return (
-        <div ref={ref} data-chat-item={itemKey} className={className} {...attrs}>
+        <div
+            ref={ref}
+            data-chat-item={itemKey}
+            {...{ [FAR_ATTR]: farRow && !arrivedAtMount.current ? "" : undefined }}
+            className={cn(
+                className,
+                farRow && "[contain-intrinsic-size:auto_240px] data-[chat-far]:[content-visibility:auto]"
+            )}
+            {...attrs}
+        >
             {children}
         </div>
     );
