@@ -26,9 +26,10 @@ chips, a subagent step named by its type, dividers for compaction and interrupts
 ## Bundling the desk's model
 
 - `frontend/app/view/agents/remoteprojectors.ts` (the bundle's entry, `scripts/sync-remote-web.mjs:17`) gains
-  `chatItemsFor(runtime, lines)`: project the lines (`projectFor`, claude and pi, as today) and return `chatItems` of
-  them, with the step helpers the phone draws from: `groupCompact` (`compacttimeline.ts:86`), `stepRows`
-  (`chatsteps.ts:188`), `foldOf` (`chatsteps.ts:211`), `stepSummary` and `stretchTime` (`chatstepsummary.ts:199`, `:236`).
+  `chatItemsFor(runtime, lines)`: project the lines (`projectFor`, claude and pi, as today) once and return
+  `{ entries, items }`: the entries (the phone's permission card reads them) and `chatItems` of them; with the step
+  helpers the phone draws from: `groupCompact` (`compacttimeline.ts:86`), `stepRows`, `foldOf` and `stepOf`
+  (`chatsteps.ts:188`, `:211`, `:248`), `stepSummary` and `stretchTime` (`chatstepsummary.ts:199`, `:236`).
 - `chatmodel.ts` reaches React-free code everywhere but two import edges, which this work cuts in the desk code
   (behaviour unchanged):
   - `chatmodel.ts:40` → `chatdocreview.ts` → `docreview.ts`, which imports jotai (`docreview.ts:12`) for two atoms.
@@ -67,13 +68,19 @@ Items are the desk's `chatItems` kinds (`chatmodel.ts:104`): `you`, `sent`, `age
   - Edits, reads, searches and every other tool stay one line and do not open: no diffs, no file contents.
   - A subagent step (verb `spawned` with a `subagent`, `stepOf`, `chatsteps.ts:248`) reads the subagent's type and
     description.
-  - Any other part (a verdict, pair blocks): drawn as prose, so nothing the desk shows goes missing; the ask part is
-    drawn by the existing inline ask card (`chatAskCard`), unchanged.
+  - Any other part: one line naming its kind and what it holds (listed below), so nothing the desk shows goes missing;
+    the ask part is drawn by the existing inline ask card (`chatAskCard`), unchanged.
 - **`marker`**: the compaction divider and the interrupted divider, one line each, as the desk's; a finished-task
   notice (`notification`, `chatmodel.ts:101`) is a one-line row with the outcome. The memory-lint marker is skipped.
 - The other `you` variants: a `terminal` command is its chip; a `/btw` is its chip with the side answer under it; a
   `chunk` is a one-line divider over the bubble; a `switchNote` message is drawn as Arc's card, not the person's
-  bubble. `asleep` and `lost` come from desk stores the phone does not have and never appear.
+  bubble. A `!` command that ran while the agent slept (`asleep`, which `chatItems` reads from the message text,
+  `chatmodel.ts:448-456`, keyed `you:<i>.ran<n>`) is drawn as the `!` card with its "Ran while asleep" line; its stable
+  key keeps the `.ran<n>` suffix so it and the bubble do not share open state. `lost` comes from a desk store the
+  phone does not have and never appears.
+- Parts the phone has no card for (a verdict, a handoff, a run or council start, a board draw, an agent send or
+  answer, a Doc review) are one line each naming the kind and what it holds (the verdict's outcome, the run's or
+  council's name, the board's name), so nothing the desk shows goes missing.
 
 Out of the bundle's reach, and out of scope: live narration thinking (the desk reads it from a live-reply file the
 phone does not get, `chatlive.ts:26`), queued prompts (a desk store, `chatpending.ts:33`, not in the transcript), and
