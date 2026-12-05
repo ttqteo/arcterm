@@ -69,6 +69,10 @@ const (
 	// a Clean Slate in force (pkg/cleanslate): what it stopped waits on one Resume. One row, kept until the Resume ends
 	// it; it opens the report (ORef cleanslate) and its button resumes
 	AttentionCleanSlate = "clean-slate"
+	// an agent worker's answer whose parent ended before it was read (pkg/agentworker): one row per worker, derived from
+	// the marks on its block, so it survives a restart. Its row opens the worker's tab (ORef tab:<id>); the one in-place
+	// act is Acknowledge, which clears the marks.
+	AttentionWorkerOrphan = "worker-orphan"
 )
 
 // mirrors orchestrate.TaskState_*, spelled here for the same reason as the dag statuses above.
@@ -121,6 +125,19 @@ type AttentionInput struct {
 	NowMs        int64
 	// CleanSlate is the Clean Slate in force, nil when none is (or it could not be read)
 	CleanSlate *wshrpc.CleanSlateData
+	// OrphanWorkers are the workers whose parent ended before their answer was read, as gatherOrphanWorkers read their
+	// blocks' marks; each makes an item.
+	OrphanWorkers []OrphanWorker
+}
+
+// OrphanWorker is one worker whose agent block carries agent:orphants: TabId its tab, Name what the cockpit calls it
+// (its session label, else the tab's name), Line the first line of its answer ("" when none was read), Since when it
+// became an orphan, unix ms.
+type OrphanWorker struct {
+	TabId string
+	Name  string
+	Line  string
+	Since int64
 }
 
 // runForWorker finds the run whose phases claim this worker tab oref.
@@ -457,7 +474,8 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	bugReports := bugReportItems(in.BugReports, in.BugReportsSince)
 	ideas := sessionIdeasItems(in.SessionIdeas, in.NowMs)
 	slate := cleanSlateItems(in.CleanSlate)
-	for _, group := range [][]wshrpc.AttentionItem{gates, escalations, asks, queued, plans, unverified, due, learned, councils} {
+	orphans := workerOrphanItems(in.OrphanWorkers)
+	for _, group := range [][]wshrpc.AttentionItem{gates, escalations, asks, queued, plans, unverified, orphans, due, learned, councils} {
 		g := group
 		sort.SliceStable(g, func(i, j int) bool {
 			if g[i].WaitingSince != g[j].WaitingSince {
@@ -467,7 +485,7 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 		})
 	}
 
-	out := make([]wshrpc.AttentionItem, 0, len(gates)+len(escalations)+len(asks)+len(queued)+len(plans)+len(unverified)+len(due)+len(learned)+len(councils)+len(bugReports)+len(ideas)+len(slate))
+	out := make([]wshrpc.AttentionItem, 0, len(gates)+len(escalations)+len(asks)+len(queued)+len(plans)+len(unverified)+len(orphans)+len(due)+len(learned)+len(councils)+len(bugReports)+len(ideas)+len(slate))
 	// a Clean Slate holds everything at once: every run and agent it stopped waits on its one Resume
 	out = append(out, slate...)
 	out = append(out, gates...)
@@ -480,6 +498,8 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	out = append(out, plans...)
 	// an unverified outcome holds nothing at all: the run is done
 	out = append(out, unverified...)
+	// a worker's answer nobody is left to read: the worker is done and asleep, nothing runs while it waits
+	out = append(out, orphans...)
 	// a due chunk is a date you set yourself, about work nothing is running yet
 	out = append(out, due...)
 	// a proposal is a suggestion: nothing is stopped or late if it waits
@@ -490,6 +510,28 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	out = append(out, bugReports...)
 	// a reminder of ideas nobody asked about: nothing is stopped or late if they wait
 	out = append(out, ideas...)
+	return out
+}
+
+// workerOrphanItems is one row per orphaned worker: its name, that its parent ended and the first line of its answer,
+// opening its tab, with Acknowledge to clear it. It waits since the worker became an orphan.
+func workerOrphanItems(orphans []OrphanWorker) []wshrpc.AttentionItem {
+	var out []wshrpc.AttentionItem
+	for _, o := range orphans {
+		text := "Its parent ended"
+		if o.Line != "" {
+			text += ": " + o.Line
+		}
+		out = append(out, wshrpc.AttentionItem{
+			Kind:         AttentionWorkerOrphan,
+			Key:          "worker-orphan:" + o.TabId,
+			Source:       o.Name,
+			Text:         text,
+			Action:       "Acknowledge",
+			ORef:         "tab:" + o.TabId,
+			WaitingSince: o.Since,
+		})
+	}
 	return out
 }
 
@@ -1142,6 +1184,12 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 	} else {
 		in.CleanSlate = slate
 	}
+	// and for the orphaned workers: unreadable tabs mean no rows, logged, as the ideas above
+	if orphans, oerr := gatherOrphanWorkers(ctx); oerr != nil {
+		log.Printf("jarvis attention: tabs unreadable, orphaned worker rows omitted: %v", oerr)
+	} else {
+		in.OrphanWorkers = orphans
+	}
 	queue, qerr := runqueue.List()
 	if qerr != nil {
 		return nil, fmt.Errorf("reading the run queue: %w", qerr)
@@ -1149,6 +1197,66 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 	in.Queue = queue
 	in.Today = time.Now().Format(DueLayout)
 	return BuildAttention(in), nil
+}
+
+// gatherOrphanWorkers reads the workers whose parent ended before their answer was read: the tabs whose agent block (the
+// first) carries agent:orphants. It goes by the mark alone, not by agent:parenttab, so what the mark says is the whole
+// derivation: Acknowledge clears the marks and the row is gone, and so is it when its tab closes. Tabs and the blocks
+// are the Shared reads the roster makes, so a poll decodes only what changed since the last.
+func gatherOrphanWorkers(ctx context.Context) ([]OrphanWorker, error) {
+	tabs, err := wstore.DBGetAllObjsByTypeShared[*waveobj.Tab](ctx, waveobj.OType_Tab)
+	if err != nil {
+		return nil, fmt.Errorf("loading tabs: %w", err)
+	}
+	blockIds := make([]string, 0, len(tabs))
+	for _, tab := range tabs {
+		if len(tab.BlockIds) > 0 {
+			blockIds = append(blockIds, tab.BlockIds[0])
+		}
+	}
+	blocks, err := wstore.DBGetObjsShared[*waveobj.Block](ctx, blockIds)
+	if err != nil {
+		return nil, fmt.Errorf("loading the agent blocks: %w", err)
+	}
+	var out []OrphanWorker
+	for _, tab := range tabs {
+		if len(tab.BlockIds) == 0 {
+			continue
+		}
+		block := blocks[tab.BlockIds[0]]
+		if block == nil {
+			continue
+		}
+		since := metaMillis(block.Meta, waveobj.MetaKey_AgentOrphanTs)
+		if since <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(tab.Meta.GetString(waveobj.MetaKey_SessionLabel, ""))
+		if name == "" {
+			name = tab.Name
+		}
+		out = append(out, OrphanWorker{
+			TabId: tab.OID,
+			Name:  name,
+			Line:  strings.TrimSpace(block.Meta.GetString(waveobj.MetaKey_AgentOrphanLine, "")),
+			Since: since,
+		})
+	}
+	return out, nil
+}
+
+// metaMillis is an integer meta value: the store hands numbers back as float64, one written in this process may still
+// be an int64.
+func metaMillis(meta waveobj.MetaMapType, key string) int64 {
+	switch v := meta[key].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	}
+	return 0
 }
 
 // LivePendingAsks is the registry's pending asks minus the ones whose agent is gone. Closing an

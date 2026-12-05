@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
+	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 func cleanupEffort(t *testing.T, oid string) {
@@ -329,5 +331,96 @@ func TestDetachRunEverywhere(t *testing.T) {
 	again, err := DetachRunEverywhere(ctx, run)
 	if err != nil || len(again) != 0 {
 		t.Fatalf("a second release finds %+v, %v; want nothing", again, err)
+	}
+}
+
+// attachAgentRef puts an agent workref, as `wsh effort chunk attach --agent <id>` writes it, on a chunk.
+func attachAgentRef(t *testing.T, oid, chunk, id string) {
+	t.Helper()
+	err := effortstore.Update(context.Background(), oid, func(e *waveobj.Effort) error {
+		return jarvis.ApplyEffortOps(e, []wshrpc.EffortOp{{Op: "attachWork", Chunk: chunk, Kind: "agent", ORef: "agent:" + id}}, "", 1)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func chunkNoteTexts(c waveobj.EffortChunk) string {
+	var texts []string
+	for _, n := range c.Notes {
+		texts = append(texts, n.Text)
+	}
+	return strings.Join(texts, "\n")
+}
+
+// a closed worker's tab frees every workref that names it, by its full id or the 8 characters `wsh agents list` prints,
+// on a chunk of any status; another agent's ref, a ref too short to name one tab and a run's are left alone
+func TestDetachAgentEverywhere(t *testing.T) {
+	ctx := context.Background()
+	const tab = "7c4e91ab-5d2f-4a60-9b13-0e8f2c6d1a44"
+	const short = "7c4e91ab"
+	const other = "7c4e91ac-0000-4000-8000-000000000000"
+	a := newTestEffort(t,
+		waveobj.EffortChunk{Label: "a-active", Status: "active"},
+		waveobj.EffortChunk{Label: "a-done", Status: "done"})
+	b := newTestEffort(t,
+		waveobj.EffortChunk{Label: "b-pending", Status: "pending"},
+		waveobj.EffortChunk{Label: "b-other", Status: "pending"})
+	attachAgentRef(t, a.OID, "a-active", tab)
+	attachAgentRef(t, a.OID, "a-done", short)
+	attachAgentRef(t, b.OID, "b-pending", short)
+	attachAgentRef(t, b.OID, "b-other", other)
+	attachAgentRef(t, b.OID, "b-other", "7c4e91a") // seven characters: names no one tab
+	if err := AttachRunToChunk(ctx, b.OID, "b-other", "run:"+short); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := DetachAgentEverywhere(ctx, tab); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ oid, label, ref string }{
+		{a.OID, "a-active", "agent:" + tab}, {a.OID, "a-done", "agent:" + short}, {b.OID, "b-pending", "agent:" + short},
+	} {
+		c := chunkOf(t, tc.oid, tc.label)
+		if holdsRun(c, tc.ref) {
+			t.Errorf("chunk %s still holds %s", tc.label, tc.ref)
+		}
+		if !strings.Contains(chunkNoteTexts(c), "detached: "+tc.ref) {
+			t.Errorf("chunk %s has no detach note for %s: %q", tc.label, tc.ref, chunkNoteTexts(c))
+		}
+	}
+	kept := chunkOf(t, b.OID, "b-other")
+	for _, ref := range []string{"agent:" + other, "agent:7c4e91a", "run:" + short} {
+		if !holdsRun(kept, ref) {
+			t.Errorf("chunk b-other lost %s, which does not name the closed tab", ref)
+		}
+	}
+	// the chunks keep the status they have: a closed worker frees its hold, it does not decide what became of the work
+	for _, tc := range []struct{ oid, label, want string }{
+		{a.OID, "a-active", "active"}, {a.OID, "a-done", "done"}, {b.OID, "b-pending", "pending"},
+	} {
+		if got := chunkOf(t, tc.oid, tc.label).Status; got != tc.want {
+			t.Errorf("chunk %s is %q after the detach, want %q", tc.label, got, tc.want)
+		}
+	}
+
+	notes := chunkNoteTexts(chunkOf(t, a.OID, "a-active"))
+	if err := DetachAgentEverywhere(ctx, tab); err != nil {
+		t.Fatalf("a second detach: %v", err)
+	}
+	if got := chunkNoteTexts(chunkOf(t, a.OID, "a-active")); got != notes {
+		t.Errorf("a second detach added notes: %q, was %q", got, notes)
+	}
+}
+
+// a tab that no chunk names changes nothing
+func TestDetachAgentEverywhereWithNoHolder(t *testing.T) {
+	e := newTestEffort(t, waveobj.EffortChunk{Label: "c1", Status: "pending"})
+	attachAgentRef(t, e.OID, "c1", "aaaaaaaa-1111-4000-8000-000000000000")
+	if err := DetachAgentEverywhere(context.Background(), "bbbbbbbb-2222-4000-8000-000000000000"); err != nil {
+		t.Fatal(err)
+	}
+	if !holdsRun(chunkOf(t, e.OID, "c1"), "agent:aaaaaaaa-1111-4000-8000-000000000000") {
+		t.Fatal("another tab's ref was removed")
 	}
 }
