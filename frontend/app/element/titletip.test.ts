@@ -2,7 +2,52 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { isFrameTag, keyDismissesTip, layoutTitle, splitTitle, tooltipOrigin } from "./titletip";
+import {
+    isFrameTag,
+    keyDismissesTip,
+    keyTokens,
+    layoutTitle,
+    splitTitle,
+    tipDot,
+    tipPlain,
+    tipSegments,
+    tipTone,
+    tooltipOrigin,
+} from "./titletip";
+
+describe("tip tones", () => {
+    it("reads tone marks and dots into segments", () => {
+        const rich = `${tipDot("warn")} Fix login ${tipTone("warn", "asks you")}`;
+        expect(tipSegments(rich)).toEqual([
+            { dot: "warn" },
+            { text: " Fix login " },
+            { text: "asks you", tone: "warn" },
+        ]);
+    });
+
+    it("leaves braces that are not a mark as text", () => {
+        expect(tipSegments("a {b} {red:x} {dot:nope}")).toEqual([{ text: "a {b} {red:x} {dot:nope}" }]);
+    });
+
+    it("keeps a mark's braces out of its text", () => {
+        expect(tipTone("ok", "{x}")).toBe("{ok:x}");
+    });
+
+    it("writes the plain title the rich text stands for", () => {
+        expect(tipPlain(`${tipDot("working")} Docs pass ${tipTone("working", "working")}`)).toBe("Docs pass working");
+        expect(tipPlain(`${tipTone("ok", ":5180")}\tvite`)).toBe(":5180\tvite");
+    });
+});
+
+describe("keyTokens", () => {
+    it("boxes keys and leaves connectors plain", () => {
+        expect(keyTokens("^C twice")).toEqual([
+            { text: "^C", key: true },
+            { text: "twice", key: false },
+        ]);
+        expect(keyTokens("[ and ]").map((t) => t.key)).toEqual([true, false, true]);
+    });
+});
 
 describe("layoutTitle", () => {
     it("keeps one paragraph a label, its shortcut split off", () => {

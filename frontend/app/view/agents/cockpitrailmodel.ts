@@ -4,6 +4,7 @@
 // Pure glue for the cockpit's plan-usage meters (UsageMeters). Extracted so the provider gating and
 // meter visibility are unit-testable without rendering.
 
+import { tipTone } from "@/app/element/titletip";
 import { formatReset, formatTokens } from "./agentsviewmodel";
 import type { WindowTokens } from "./windowtokenstore";
 
@@ -63,6 +64,26 @@ export function meterTitle(
     ]
         .filter(Boolean)
         .join(" · ");
+}
+
+// The same reading for the hover tip, its parts in two columns: the window, then its use in the color of its level
+// (usageLevel, as the bar draws it) and its tokens and reset (titletip.ts tipTone).
+export function meterTip(
+    label: string,
+    pct: number,
+    level: "ok" | "warn" | "hot",
+    used: number | undefined,
+    reset: number | undefined,
+    now: number
+): string {
+    const rest = [
+        used != null ? `${formatTokens(used)} tok` : "",
+        reset ? `resets ${formatResetClock(reset, now)}` : "",
+    ]
+        .filter(Boolean)
+        .map((part) => ` · ${part}`)
+        .join("");
+    return `${label}\t${tipTone(level, `${Math.round(pct)}%`)}${rest}`;
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

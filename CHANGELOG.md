@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 
 - Tooltips look the same everywhere, and one that lists things (the servers an agent left running, token use,
   hidden tabs) puts its heading first and each item on its own line, a long command cut short instead of wrapping.
+  Color marks what matters: ports in green, each hidden tab's state in its dot's color, token use by its level;
+  shortcuts show as keycaps.
 - A board's tools (Copy view, Export, Model frame, Edit) moved up into its header, so the row of drawings under it
   has the whole width. Reading a drawing part by part is now a pager at the foot of the canvas, with a dot per part
   and the part's name as a menu of every part; it stays clear of an open chat window.
