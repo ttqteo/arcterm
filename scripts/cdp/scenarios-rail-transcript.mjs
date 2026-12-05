@@ -1,7 +1,7 @@
 // The Agent panel's Transcript tab (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md), on a long compacted
 // session: about 50 MB and more than 8,400 lines, with large tool results and base64 images, two compactions (the older
-// more than 5,000 lines from the end), so the first read holds only the last 2,000 lines and everything before is loaded
-// back on demand. The fixture agent's terminal is a real block (focus goes to its xterm); a second fixture agent names a
+// more than 5,000 lines from the end), so the first read holds only the last 300 lines and everything before is loaded
+// back on demand, 2,000 lines a chunk. The fixture agent's terminal is a real block (focus goes to its xterm); a second fixture agent names a
 // transcript that is not there, a third none. kit holds scenarios.mjs's helpers.
 
 import { randomUUID } from "node:crypto";
@@ -22,8 +22,8 @@ const KEYS = ["agent.rail.visible", "cockpit.rail.sections", "agent.rail.tab", "
 const WIDE_PX = 600;
 
 // the fixture: 1,050 turns of a user message, three tool calls with their results, and the reply (8 lines each), a
-// compaction after turns 375 and 875 (2 lines each). The last 2,000 lines (the first read) hold the newer compaction and
-// about 750 items; the older one is 5,400 lines from the end
+// compaction after turns 375 and 875 (2 lines each). The last 300 lines (the first read) hold about 37 turns; the newer
+// compaction is about 1,400 lines from the end, the older one 5,400
 const TURNS = 1050;
 const TOOLS_PER_TURN = 3;
 const COMPACT_AFTER = [375, 875];
@@ -293,13 +293,13 @@ export default function (kit) {
                 const tabs1f = await h.ev(TAB_LABELS);
                 const stored = await h.ev(`localStorage.getItem("agent.rail.wideWidth")`);
                 rec(
-                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 2,000 lines; a file opened from a tool line opens at the same width",
+                    "1. the strip shows Transcript on the agent (Overview 300px); clicking it opens the rail at the remembered wide width and reads the last 300 lines (railtranscript.tsx FIRST_LINES); a file opened from a tool line opens at the same width",
                     JSON.stringify(tabs1) === JSON.stringify(["Overview*", "Files", "Changes", "Transcript"]) &&
                         Math.abs(w1a - 300) <= 2 &&
                         opened1 &&
                         Math.abs(w1 - want) <= 2 &&
-                        first?.lines === 2000 &&
-                        first.start === ctx.lines - 2000 &&
+                        first?.lines === 300 &&
+                        first.start === ctx.lines - 300 &&
                         items1 > 0 &&
                         linked &&
                         fileOpen &&
@@ -350,6 +350,7 @@ export default function (kit) {
                 await polishNap(400);
                 const open3 = await h.ev(`${ROOT}?.querySelector('[data-rt-mark="1"] [data-fold]')?.getAttribute("aria-expanded")`);
                 const start3 = await h.ev(LOADED_START);
+                const lines3 = (await h.ev(LOADED))?.lines ?? -1;
                 const loaded3 = await scrollUntil(h, `${LOADED_START} < ${start3}`);
                 await polishNap(600);
                 const after3 = await h.ev(`(() => ({
@@ -360,8 +361,8 @@ export default function (kit) {
                 await h.shot("cdp-shots/rail-transcript-tab-earlier-chunk.png");
                 rec(
                     "3. after a fold is opened, scrolling to the top until an earlier chunk loads moves the loaded start back 2,000 lines, and the fold is still open",
-                    mark === true && open3 === "true" && loaded3 && after3.loaded?.start === start3 - 2000 && after3.loaded.lines === 4000 && after3.kept === "true",
-                    JSON.stringify({ mark, open3, start3, loaded3, after3 })
+                    mark === true && open3 === "true" && loaded3 && after3.loaded?.start === start3 - 2000 && after3.loaded.lines === lines3 + 2000 && after3.kept === "true",
+                    JSON.stringify({ mark, open3, start3, lines3, loaded3, after3 })
                 );
 
                 // 4. Compactions: the newest marker at the top, then an earlier chunk loads and the older one, then none
