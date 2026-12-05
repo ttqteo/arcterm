@@ -5,12 +5,26 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
 const (
 	reportFileName = "builder-check.md"
 	lineHead       = "brainstorm: builder questions "
+
+	// StateReading is a builder check's or a judge's record state on the agent's tab from its start until it
+	// answers, fails or is stopped.
+	StateReading = "reading"
 )
+
+// SessionReading reports whether a builder check or a judge Arc runs for the agent in a tab with this meta is still
+// reading: its result reaches that agent later, as a line that opens a turn, so an agent that stopped or slept under
+// it would lose the line or wake cold to it.
+func SessionReading(tabMeta waveobj.MetaMapType) bool {
+	return tabMeta.GetString(waveobj.MetaKey_BrainstormCheckState, "") == StateReading ||
+		tabMeta.GetString(waveobj.MetaKey_BrainstormJudgeState, "") == StateReading
+}
 
 //go:embed builder-check-prompt.md
 var promptTemplate string

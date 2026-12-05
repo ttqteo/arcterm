@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/agentworker"
 )
 
 var t0 = time.Date(2026, 10, 9, 14, 0, 0, 0, time.UTC)
@@ -404,5 +406,114 @@ func TestManualBlocksOnlyOnBackgroundWork(t *testing.T) {
 	both := Blocker(c)
 	if both == "" || !strings.Contains(both, "background") || !strings.Contains(both, "subagent") {
 		t.Fatalf("Blocker with both = %q, want it to name both", both)
+	}
+}
+
+// a worker (an agent another agent started) sleeps after agentworker.WorkerIdle idle, in place of the person's delay
+func worker(tab string, idle time.Duration) Candidate {
+	c := eligible(tab, idle)
+	c.Worker = true
+	return c
+}
+
+var off = Settings{Enabled: false, After: 30 * time.Minute}
+
+func TestWorkerSleepsAfterItsOwnShortDelay(t *testing.T) {
+	if got := Pick([]Candidate{worker("w", agentworker.WorkerIdle-time.Second)}, t0, on, plentyOfRAM); len(got) != 0 {
+		t.Fatalf("a worker idle just under %s slept: %v", agentworker.WorkerIdle, got)
+	}
+	if got := Pick([]Candidate{worker("w", agentworker.WorkerIdle)}, t0, on, plentyOfRAM); !reflect.DeepEqual(got, []string{"w"}) {
+		t.Fatalf("a worker idle %s: Pick = %v, want [w]", agentworker.WorkerIdle, got)
+	}
+	// the person's delay does not apply to it, shorter or longer
+	long := Settings{Enabled: true, After: 2 * time.Hour}
+	if got := Pick([]Candidate{worker("w", agentworker.WorkerIdle)}, t0, long, plentyOfRAM); !reflect.DeepEqual(got, []string{"w"}) {
+		t.Fatalf("a 2h delay held a worker: Pick = %v, want [w]", got)
+	}
+	// and an agent that is no worker still waits for the person's delay
+	if got := Pick([]Candidate{eligible("a", agentworker.WorkerIdle)}, t0, on, plentyOfRAM); len(got) != 0 {
+		t.Fatalf("a plain agent idle %s slept under a 30 minute delay: %v", agentworker.WorkerIdle, got)
+	}
+}
+
+func TestWorkerSleepsWithTheSettingOffAndPlainAgentsDoNot(t *testing.T) {
+	cands := []Candidate{eligible("plain", 3*time.Hour), worker("w", agentworker.WorkerIdle), worker("fresh", time.Minute)}
+	if got := Pick(cands, t0, off, plentyOfRAM); !reflect.DeepEqual(got, []string{"w"}) {
+		t.Fatalf("Pick with the setting off = %v, want only the due worker [w]", got)
+	}
+	// the RAM trigger is the setting's: with it off, low memory sleeps no one
+	if got := Pick([]Candidate{eligible("plain", time.Hour), worker("fresh", 2*time.Minute)}, t0, off, 0); len(got) != 0 {
+		t.Fatalf("low RAM with the setting off slept %v", got)
+	}
+}
+
+func TestWorkerKeepsEveryOtherSleepCondition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(c *Candidate)
+	}{
+		{"viewing", func(c *Candidate) { c.Viewing = true }},
+		{"a run owns it", func(c *Candidate) { c.RunOwned = true }},
+		{"its CPU is busy", func(c *Candidate) { c.CPUIdle = false }},
+		{"no session to resume", func(c *Candidate) { c.SessionKnown = false }},
+		{"a subagent runs", func(c *Candidate) { c.SubagentsRunning = true }},
+	} {
+		c := worker("w", time.Hour)
+		tc.edit(&c)
+		if got := Pick([]Candidate{c}, t0, off, plentyOfRAM); len(got) != 0 {
+			t.Errorf("%s: a worker slept: %v", tc.name, got)
+		}
+	}
+}
+
+func TestWorkersRunningKeepsAnAgentAwake(t *testing.T) {
+	for _, c := range []Candidate{eligible("parent", 3*time.Hour), worker("parent", time.Hour)} {
+		c.WorkersRunning = true
+		if got := Pick([]Candidate{c}, t0, on, plentyOfRAM); len(got) != 0 {
+			t.Errorf("worker=%v: an agent with workers of its own running slept: %v", c.Worker, got)
+		}
+		// RAM pressure does not take it either
+		if got := Pick([]Candidate{c}, t0, on, 0); len(got) != 0 {
+			t.Errorf("worker=%v: low RAM slept an agent with workers running: %v", c.Worker, got)
+		}
+		c.WorkersRunning = false
+		if got := Pick([]Candidate{c}, t0, on, plentyOfRAM); len(got) != 1 {
+			t.Errorf("worker=%v: with its workers done it should sleep: %v", c.Worker, got)
+		}
+	}
+}
+
+func TestBrainstormReadingKeepsAnyAgentAwake(t *testing.T) {
+	for _, c := range []Candidate{eligible("plain", 3*time.Hour), worker("w", time.Hour)} {
+		c.BrainstormReading = true
+		if got := Pick([]Candidate{c}, t0, on, plentyOfRAM); len(got) != 0 {
+			t.Errorf("worker=%v: an agent whose brainstorm check is reading slept: %v", c.Worker, got)
+		}
+		if got := Pick([]Candidate{c}, t0, off, 0); len(got) != 0 {
+			t.Errorf("worker=%v: low RAM slept an agent whose brainstorm check is reading: %v", c.Worker, got)
+		}
+		c.BrainstormReading = false
+		if got := Pick([]Candidate{c}, t0, on, plentyOfRAM); len(got) != 1 {
+			t.Errorf("worker=%v: with the check answered it should sleep: %v", c.Worker, got)
+		}
+	}
+}
+
+func TestBlockerNamesWorkersAndBrainstormReads(t *testing.T) {
+	c := Candidate{TabId: "a", Harness: "claude"}
+	c.WorkersRunning = true
+	workers := Blocker(c)
+	if workers != "workers it started are still running" {
+		t.Fatalf("Blocker with workers running = %q", workers)
+	}
+	c.WorkersRunning, c.BrainstormReading = false, true
+	reading := Blocker(c)
+	if reading != "a brainstorm check is still reading" {
+		t.Fatalf("Blocker with a brainstorm check reading = %q", reading)
+	}
+	// the background reasons keep their words and come first
+	c.BackgroundRunning = true
+	if got := Blocker(c); got != "background tasks are still running" {
+		t.Fatalf("Blocker with a background task and a read = %q", got)
 	}
 }
