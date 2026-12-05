@@ -54497,10 +54497,13 @@ function cpkWriteFixtures(dir) {
         "Panel.dc.html": { x: 3040, y: 0, w: 1200, h: 800, title: "Narrow window: the drop-down panel" },
     };
     writeFileSync(join(project, "canvas.json"), JSON.stringify({ boards, order: Object.keys(boards) }));
+    // Main says it has drawn the way the design runtime does (support.js's __dc_booted); Panel never does, so its tile
+    // shows it once the boot grace after its load is over (boarddrawn.ts)
+    const booted = `<script>parent.postMessage({ type: "__dc_booted", rootName: "Root" }, "*")</script>`;
     for (const [name, b] of Object.entries(boards)) {
         writeFileSync(
             join(project, name),
-            `<!doctype html><meta charset="utf-8"><title>${b.title}</title><body style="margin:0;background:#262624;color:#ece9e0;font:32px sans-serif"><h1 style="margin:48px">${b.title}</h1></body>`
+            `<!doctype html><meta charset="utf-8"><title>${b.title}</title><body style="margin:0;background:#262624;color:#ece9e0;font:32px sans-serif"><h1 style="margin:48px">${b.title}</h1>${name === "Main.dc.html" ? booted : ""}</body>`
         );
     }
     const base = Date.now() - 600_000;
@@ -54596,8 +54599,12 @@ const chatCanvasPeek = {
             await AC.focusAgent(h, A);
             const shown = await polishWaitFor(h, `(${card})?.querySelectorAll("[data-chat-canvaspeek-tile] iframe").length === 2`, CPK_WAIT_MS);
             await h.ev(`${card}?.scrollIntoView({ block: "center" })`);
-            // the pictures' pages load and the card's spring is over
-            await polishNap(1200);
+            const drawnAt = Date.now();
+            // a tile shows its page once the page has drawn: Main by its boot message, Panel after the boot grace
+            const drawn = await polishWaitFor(h, `(${card})?.querySelectorAll("[data-chat-canvaspeek-tile] [data-drawn]").length === 2`, CPK_WAIT_MS);
+            const drawnMs = Date.now() - drawnAt;
+            // the pictures' fade and the card's spring are over
+            await polishNap(400);
             const seen = await h.ev(`(() => {
                 const c = ${card};
                 if (!c) return null;
@@ -54612,14 +54619,15 @@ const chatCanvasPeek = {
             })()`);
             await h.shot("cdp-shots/chat-canvas-peek-card.png");
             rec(
-                "1. the turn ends in a Canvas card over its Edited files card: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, and Look at all 2",
+                "1. the turn ends in a Canvas card over its Edited files card: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
                 shown &&
+                    drawn &&
                     seen?.topic === CPK_TOPIC &&
                     JSON.stringify(seen?.tiles) === JSON.stringify(["Main.dc.html", "Panel.dc.html"]) &&
                     seen?.titles?.[0]?.startsWith("Wide window") &&
                     seen?.all === "Look at all 2" &&
                     seen?.aboveFiles === true,
-                { shown, seen }
+                { shown, drawn, drawnMs, seen }
             );
 
             await h.ev(`${card}?.querySelector("[data-chat-canvaspeek-all]")?.click()`);
@@ -70772,7 +70780,7 @@ const chatPlanReview = {
             const noFoot = await until(`${cprFoot(A, "Accept")} == null`);
             await shot("4-decided");
             rec(
-                '4. Drop takes one chunk out of the plan, the footer's Accept accepts the one left; the card stays with its decided rows and Undo, reads "all decided", no longer waits on you and offers no footer; the chip is gone',
+                '4. Drop takes one chunk out of the plan, the footer Accept accepts the one left; the card stays with its decided rows and Undo, reads "all decided", no longer waits on you and offers no footer; the chip is gone',
                 clicked4a && dropped && clicked4b && up4 && JSON.stringify(s4) === JSON.stringify(["pending", "pending", "gone"]) &&
                     c4 != null && !c4.waiting && /all decided/.test(c4.header) && c4.rows.length === 3 &&
                     c4.rows.every((r) => r[0] !== "proposed") && c4.chip == null && noFoot === true,

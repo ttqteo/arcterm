@@ -85,6 +85,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A Canvas card in Chat draws its board pictures as soon as it comes on screen, instead of sitting empty for a while,
+  and a board picture in Chat or the brainstorm rails shows a placeholder until its page has drawn.
 - A triple-click on an agent's question selects just that question, without a highlight band running down past the
   options to the answer field.
 - In Chat, a judge round's tinted band and bar end just under its last row instead of running into the
