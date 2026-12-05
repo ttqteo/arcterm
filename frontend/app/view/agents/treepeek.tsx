@@ -11,11 +11,12 @@ import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, PenTool } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
-import { hiddenBoardsAtom } from "../boards/boardsplitstore";
+import { hiddenBoardsAtom, openBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { activeNavRows } from "./activenav";
 import type { AgentsViewModel } from "./agents";
@@ -31,6 +32,7 @@ import {
     peekGroups,
     peekShown,
     peekStripItems,
+    type PeekBoard,
     type PeekDot,
     type PeekGroup,
     type PeekRow,
@@ -118,6 +120,7 @@ export function usePeekHover(folded: boolean) {
 export function PeekStripDots({ model }: { model: AgentsViewModel }) {
     const groups = usePeekGroups(model);
     const focusId = useAtomValue(model.focusIdAtom);
+    const onStage = useAtomValue(stageShownAtom(model));
     return (
         <span
             data-tree-peek-dots
@@ -144,6 +147,24 @@ export function PeekStripDots({ model }: { model: AgentsViewModel }) {
                         />
                     </span>
                 ));
+                if (item.board != null) {
+                    // a board's bubbles' dots on one pill, as a split's, lit while the board is the one on the stage
+                    return (
+                        <span
+                            key={item.key}
+                            data-tree-peek-board={item.board}
+                            className={cn(
+                                "flex w-[16px] shrink-0 flex-col items-center gap-[6px] rounded-[7px] border py-[4px]",
+                                onStage === item.board
+                                    ? "border-accent/60 bg-accent/20"
+                                    : "border-border bg-surface-raised",
+                                item.gapBefore && "mt-[8px]"
+                            )}
+                        >
+                            {dots}
+                        </span>
+                    );
+                }
                 if (item.split == null) {
                     return (
                         <span key={item.key} className={cn("flex w-full shrink-0", item.gapBefore && "mt-[8px]")}>
@@ -211,40 +232,43 @@ function PeekCard({ model, altHeld, onPicked }: { model: AgentsViewModel; altHel
                         ) : g.label !== "" ? (
                             <div className="truncate px-2 pb-0.5 pt-1.5 text-[11px] text-muted">{g.label}</div>
                         ) : null}
-                        {splitRuns(g.rows).map((run) =>
-                            run.split == null ? (
-                                <Fragment key={run.rows[0].id}>
-                                    {run.rows.map((r) => (
-                                        <PeekRowButton
-                                            key={r.id}
-                                            model={model}
-                                            row={r}
-                                            focusId={focusId}
-                                            altHeld={altHeld}
-                                            onPicked={onPicked}
-                                        />
-                                    ))}
-                                </Fragment>
-                            ) : (
+                        {frameRuns(g.rows).map((run) => {
+                            const rows = run.rows.map((r) => (
+                                <PeekRowButton
+                                    key={r.id}
+                                    model={model}
+                                    row={r}
+                                    focusId={focusId}
+                                    altHeld={altHeld}
+                                    onPicked={onPicked}
+                                />
+                            ));
+                            if (run.board != null) {
+                                return (
+                                    <BoardFrame
+                                        key={`board:${run.board.key}`}
+                                        model={model}
+                                        board={run.board}
+                                        onPicked={onPicked}
+                                    >
+                                        {rows}
+                                    </BoardFrame>
+                                );
+                            }
+                            if (run.split != null) {
                                 // a split's rows in one frame, the accent the tree's split row wears (fainter off screen)
-                                <SplitFrame
-                                    key={`split:${run.split.key}`}
-                                    splitKey={run.split.key}
-                                    shown={run.split.shown}
-                                >
-                                    {run.rows.map((r) => (
-                                        <PeekRowButton
-                                            key={r.id}
-                                            model={model}
-                                            row={r}
-                                            focusId={focusId}
-                                            altHeld={altHeld}
-                                            onPicked={onPicked}
-                                        />
-                                    ))}
-                                </SplitFrame>
-                            )
-                        )}
+                                return (
+                                    <SplitFrame
+                                        key={`split:${run.split.key}`}
+                                        splitKey={run.split.key}
+                                        shown={run.split.shown}
+                                    >
+                                        {rows}
+                                    </SplitFrame>
+                                );
+                            }
+                            return <Fragment key={run.rows[0].id}>{rows}</Fragment>;
+                        })}
                     </div>
                 ))
             )}
@@ -287,18 +311,72 @@ function FoldedHeader({
     );
 }
 
-// a group's rows cut into runs: a split's rows (consecutive, peekGroups) as one run, every other row a run of its own
-function splitRuns(rows: readonly PeekRow[]): { split?: PeekRow["split"]; rows: PeekRow[] }[] {
-    const out: { split?: PeekRow["split"]; rows: PeekRow[] }[] = [];
+// a group's rows cut into runs: a split's rows, or a board's bubbles (each consecutive, peekGroups), as one run, every
+// other row a run of its own
+interface FrameRun {
+    split?: PeekRow["split"];
+    board?: PeekBoard;
+    rows: PeekRow[];
+}
+
+function frameRuns(rows: readonly PeekRow[]): FrameRun[] {
+    const out: FrameRun[] = [];
     for (const r of rows) {
         const last = out[out.length - 1];
         if (r.split != null && last?.split?.key === r.split.key) {
             last.rows.push(r);
+        } else if (r.board != null && last?.board?.key === r.board.key) {
+            last.rows.push(r);
         } else {
-            out.push({ ...(r.split != null ? { split: r.split } : {}), rows: [r] });
+            out.push({
+                ...(r.split != null ? { split: r.split } : {}),
+                ...(r.board != null ? { board: r.board } : {}),
+                rows: [r],
+            });
         }
     }
     return out;
+}
+
+// A board's bubbles in one frame under the board's name, as the tree nests them under its row. The name opens the board
+// on the stage, as the tree's board row does; the frame wears the accent while it is the board in front.
+function BoardFrame({
+    model,
+    board,
+    onPicked,
+    children,
+}: {
+    model: AgentsViewModel;
+    board: PeekBoard;
+    onPicked: () => void;
+    children: ReactNode;
+}) {
+    const shown = useAtomValue(stageShownAtom(model)) === board.key;
+    return (
+        <div
+            data-tree-peek-board={board.key}
+            data-tree-peek-board-shown={shown ? "true" : undefined}
+            className={cn(
+                "my-px flex flex-col gap-px rounded-[8px] border p-px",
+                shown ? "border-accent/60 bg-accent/10" : "border-border"
+            )}
+        >
+            <button
+                type="button"
+                data-tree-peek-board-name
+                title={`Open ${board.name}`}
+                onClick={() => {
+                    openBoard(model, board.chatId !== "" ? board.chatId : undefined, board.boardProject, board.boardId);
+                    onPicked();
+                }}
+                className="flex h-[22px] min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[11px] text-muted hover:bg-surface-hover hover:text-secondary"
+            >
+                <PenTool size={11} aria-hidden className="shrink-0" />
+                <span className="min-w-0 truncate">{board.name}</span>
+            </button>
+            {children}
+        </div>
+    );
 }
 
 function SplitFrame({ splitKey, shown, children }: { splitKey: string; shown: boolean; children: ReactNode }) {
@@ -340,7 +418,7 @@ function PeekRowButton({
             }}
             className={cn(
                 "flex min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[13px]",
-                r.split != null ? "h-[26px]" : "h-[28px]",
+                r.split != null || r.board != null ? "h-[26px]" : "h-[28px]",
                 r.id === focusId ? "bg-surface-selected text-primary" : "hover:bg-surface-hover",
                 r.id !== focusId && (r.dot === "idle" ? "text-secondary" : "text-primary"),
                 r.dot === "unread" && "font-semibold"

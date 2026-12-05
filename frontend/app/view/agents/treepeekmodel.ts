@@ -8,6 +8,7 @@
 
 import { AGENT_DIGITS, projectLabel, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
+import { rowDepth } from "./agenttreemodel";
 
 // a pause on the strip before the card opens, so a pointer crossing from the rail to the terminal never opens it
 export const PEEK_OPEN_DELAY_MS = 180;
@@ -27,6 +28,17 @@ export interface PeekRow {
     // the split it is a cell of (the split's project), with whether that split is the one on screen: the card frames a
     // split's rows together and the strip joins its dots, as the tree draws a split as one row
     split?: { key: string; shown: boolean };
+    // the board it is a bubble of (nestBubbles moved its row under the board's): the card frames a board's bubbles
+    // under the board's name and the strip joins their dots, as the tree nests them under the board's row
+    board?: PeekBoard;
+}
+
+export interface PeekBoard {
+    key: string; // <boardProject>/<boardId>
+    name: string;
+    boardProject: string;
+    boardId: string;
+    chatId: string; // the chat it reads, "" for none: opening the board opens it there
 }
 
 export interface PeekGroup {
@@ -61,7 +73,9 @@ function dotOf(vm: AgentVM, unread: number): PeekDot {
  *  roster no longer knows (a service's tab) is left out but keeps its place in the digit count, so a row's digit is
  *  always the Alt+N that reaches it. A folded project folder lists no rows (the tree's order skips it too) and takes no
  *  digit: it is kept as a `folded` header while it holds anything, and left out when empty. A run nested under the agent
- *  that started it and a brainstorm's check session are left out too, keeping their digits. `unread` is each agent's count of finished turns not read (unreadAgentsAtom). */
+ *  that started it and a brainstorm's check session are left out too, keeping their digits. A board lists no row of
+ *  its own: its bubbles (the rows one level in under it, nestBubbles) carry it as `board`, so the card frames them
+ *  under its name. `unread` is each agent's count of finished turns not read (unreadAgentsAtom). */
 export function peekGroups(
     rows: readonly ProjectTreeRow[],
     byId: ReadonlyMap<string, AgentVM>,
@@ -79,7 +93,7 @@ export function peekGroups(
             index += 1;
         }
     };
-    const tabRow = (id: string, split?: PeekRow["split"]) => {
+    const tabRow = (id: string, split?: PeekRow["split"], board?: PeekBoard) => {
         if (seen.has(id)) {
             return;
         }
@@ -98,9 +112,16 @@ export function peekGroups(
             ...(unreadCount > 0 ? { unread: unreadCount } : {}),
             digit: index <= AGENT_DIGITS ? index : undefined,
             ...(split != null ? { split } : {}),
+            ...(board != null ? { board } : {}),
         });
     };
+    // the board whose bubbles' rows follow, one level in, until a row at the top level ends them
+    let board: PeekBoard | undefined;
     for (const r of rows) {
+        const nested = (r.kind === "parent" && rowDepth(r) > 0) || r.kind === "check";
+        if (!nested) {
+            board = undefined;
+        }
         if (r.kind === "group") {
             const count = r.agents + r.terminals + r.services;
             current = {
@@ -118,11 +139,23 @@ export function peekGroups(
             current = { project: "", label: "", rows: [] };
             groups.push(current);
         }
+        if (r.kind === "board") {
+            board = {
+                key: `${r.boardProject}/${r.boardId}`,
+                name: r.name,
+                boardProject: r.boardProject,
+                boardId: r.boardId,
+                chatId: r.chatId,
+            };
+            continue;
+        }
         if (r.kind !== "split") {
-            // a run another agent's session started (its row nested `depth` in) and a brainstorm's check or judge
-            // session are that agent's helpers: the card lists none, but each keeps its Alt digit
-            const helper = r.kind === "check" || (r.kind === "parent" && r.depth != null);
-            treeNavIds([r]).forEach((id) => (helper ? skipRow(id) : tabRow(id)));
+            // under a board, a row one level in is one of its bubbles, listed in the board's frame. Any other run nested
+            // under an agent (its row `depth` in) and a brainstorm's check or judge session are that agent's helpers:
+            // the card lists none, but each keeps its Alt digit
+            const bubble = board != null && r.kind === "parent" && rowDepth(r) === 1;
+            const helper = !bubble && (r.kind === "check" || (r.kind === "parent" && r.depth != null));
+            treeNavIds([r]).forEach((id) => (helper ? skipRow(id) : tabRow(id, undefined, bubble ? board : undefined)));
             continue;
         }
         // a split's cells in its grid's order
@@ -156,12 +189,13 @@ export interface PeekStripDot {
 export interface PeekStripItem {
     key: string;
     split?: { key: string; shown: boolean };
+    board?: string; // the board's key, for a board's bubbles run together
     gapBefore: boolean;
     dots: PeekStripDot[];
 }
 
-/** Pure: the strip's dots, one per row in order, a gap where a new project starts, each alone except a split's, which
- *  run together into one item (a split's rows are consecutive in its group, peekGroups). */
+/** Pure: the strip's dots, one per row in order, a gap where a new project starts, each alone except a split's or a
+ *  board's bubbles', which run together into one item (both are consecutive in their group, peekGroups). */
 export function peekStripItems(groups: readonly PeekGroup[]): PeekStripItem[] {
     const out: PeekStripItem[] = [];
     groups.forEach((g) =>
@@ -173,9 +207,19 @@ export function peekStripItems(groups: readonly PeekGroup[]): PeekStripItem[] {
                 last.dots.push(dot);
                 return;
             }
+            if (r.board != null && ri > 0 && last?.board === r.board.key) {
+                last.dots.push(dot);
+                return;
+            }
             out.push({
-                key: r.split != null ? `split:${g.project}:${r.split.key}` : r.id,
+                key:
+                    r.split != null
+                        ? `split:${g.project}:${r.split.key}`
+                        : r.board != null
+                          ? `board:${g.project}:${r.board.key}`
+                          : r.id,
                 ...(r.split != null ? { split: r.split } : {}),
+                ...(r.board != null ? { board: r.board.key } : {}),
                 gapBefore: dot.gapBefore,
                 dots: [dot],
             });
