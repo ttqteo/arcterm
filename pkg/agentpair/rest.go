@@ -169,6 +169,7 @@ const WorkerClosedLine = "The working agent's tab was closed: the pair ended"
 // is not named. The ended pairs keep each side's session id, so a resume of the working agent finds its judge again.
 func (m *Manager) CloseWorker(tab string) []string {
 	m.lock()
+	delete(m.requests, tab) // a judge asked for by an agent whose tab closes has nothing left to judge
 	p, worker := m.pairOf(tab)
 	id := ""
 	if p != nil && worker {

@@ -56,6 +56,7 @@ var WaveEventDataTypes = map[string]reflect.Type{
 	wps.Event_RemoteStatus:        reflect.TypeOf((*wshrpc.RemoteStatusData)(nil)),
 	wps.Event_BoardUpdate:         reflect.TypeOf(wshrpc.BoardUpdateData{}),
 	wps.Event_PairUpdate:          reflect.TypeOf(wshrpc.PairUpdateData{}),
+	wps.Event_PairJudgeRequest:    reflect.TypeOf(wshrpc.PairJudgeRequestData{}),
 	wps.Event_SessionIdeasChanged: nil,
 }
 

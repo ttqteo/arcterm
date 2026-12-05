@@ -66,6 +66,9 @@ type Link interface {
 	Tokens(ctx context.Context, tab string, sinceMs int64) (int64, error)
 	// Agent names the tab; an error for a tab that is not an agent.
 	Agent(ctx context.Context, tab string) (AgentFacts, error)
+	// ReplyBeforePrompt is the agent's reply that its newest typed prompt answers, with its transcript record uuid and
+	// when it ended (ms): the reply an agent asking for a judge offered it on. None gives "" and no error.
+	ReplyBeforePrompt(ctx context.Context, tab string) (uuid, text string, ts int64, err error)
 	// RecentTexts is the texts of the agent's last n turns, oldest first.
 	RecentTexts(ctx context.Context, tab string, n int) ([]string, error)
 	// OpenAsk is the question card the agent waits on (an AskUserQuestion it raised that nobody answered yet), nil when
@@ -84,7 +87,9 @@ type Manager struct {
 	Link    Link
 	Dir     string
 	Publish func(wshrpc.PairUpdateData)
-	Now     func() time.Time // nil: time.Now
+	// PublishRequest tells the cockpit to open the judge an agent asked for (request.go), or that the request expired
+	PublishRequest func(wshrpc.PairJudgeRequestData)
+	Now            func() time.Time // nil: time.Now
 
 	mu      sync.Mutex // the index and every write of a pair
 	loaded  bool
@@ -94,6 +99,9 @@ type Manager struct {
 	// sleepOnIdle holds the launched judges whose round ended while they were working or asking: each sleeps at its next
 	// turn end. It is in memory only: a restart drops it, and the idle rule puts such a judge to sleep in the end.
 	sleepOnIdle map[string]bool
+	// requests holds the judges agents asked for (request.go), by the asking agent's tab, until its turn ends. In memory
+	// only: a restart drops them, with no word to the person.
+	requests map[string]judgeRequest
 }
 
 func (m *Manager) now() time.Time {
@@ -113,6 +121,7 @@ func (m *Manager) lock() {
 		m.last = map[string]tabLast{}
 		m.sending = map[string]bool{}
 		m.sleepOnIdle = map[string]bool{}
+		m.requests = map[string]judgeRequest{}
 	}
 	if m.loaded {
 		return
@@ -767,13 +776,14 @@ func answeredAlready(p *Pair, tab, id string) bool {
 	return slices.ContainsFunc(p.Messages, func(m Message) bool { return m.Tab == tab && m.ReplyTo == id })
 }
 
-// Watches reports whether a turn end of the tab is the manager's business: it is in a pair that is not ended, or it is a
-// launched judge whose round ended while it was working and that sleeps at its next turn end.
+// Watches reports whether a turn end of the tab is the manager's business: it is in a pair that is not ended, it is a
+// launched judge whose round ended while it was working and that sleeps at its next turn end, or it asked for a judge.
 func (m *Manager) Watches(tab string) bool {
 	m.lock()
 	defer m.mu.Unlock()
 	p, _ := m.pairOf(tab)
-	return p != nil || m.sleepOnIdle[tab]
+	_, asked := m.requests[tab]
+	return p != nil || m.sleepOnIdle[tab] || asked
 }
 
 // TurnEnded is an agent reporting idle: when a finished round left it to sleep at its turn end, it sleeps; when it is a
@@ -784,6 +794,7 @@ func (m *Manager) TurnEnded(ctx context.Context, tab string) {
 	// back keeps awake, and only drops the request.
 	sleepNow := m.sleepOnIdle[tab]
 	delete(m.sleepOnIdle, tab)
+	req, asked := m.takeRequestLocked(tab)
 	p, _ := m.pairOf(tab)
 	var id string
 	var noSession bool
@@ -793,6 +804,11 @@ func (m *Manager) TurnEnded(ctx context.Context, tab string) {
 		sleepNow = false
 	}
 	m.mu.Unlock()
+	if asked {
+		// the turn the agent asked in is over: its last line is in the transcript, so the pair the cockpit starts now
+		// sees the agent past it
+		m.publishRequest(wshrpc.PairJudgeRequestData{WorkerTab: tab, From: req.from})
+	}
 	if sleepNow {
 		m.sleepJudge(ctx, tab)
 	}

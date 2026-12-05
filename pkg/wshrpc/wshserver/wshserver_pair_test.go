@@ -79,6 +79,11 @@ func (l *fakePairLink) AnswerAt(_ context.Context, tab, uuid string) (string, in
 	return "", 0, fmt.Errorf("no reply %s in the transcript of %s", uuid, tab)
 }
 
+// ReplyBeforePrompt knows no typed prompts: these tests never ask for a judge.
+func (l *fakePairLink) ReplyBeforePrompt(context.Context, string) (string, string, int64, error) {
+	return "", "", 0, nil
+}
+
 // OpenAsk knows no question cards: these tests never ask.
 func (l *fakePairLink) OpenAsk(context.Context, string) (*agentpair.Ask, error) { return nil, nil }
 

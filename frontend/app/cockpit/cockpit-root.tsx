@@ -12,6 +12,7 @@ import { useKeybindings } from "@/app/store/keybindings/store";
 import { getTabModelByTabId } from "@/app/store/tab-model";
 import { AgentsViewModel } from "@/app/view/agents/agents";
 import { bootSurface, lastSurfaceAtom, rememberSurface, startupSurfaceAtom } from "@/app/view/agents/cockpitprefsstore";
+import { setupJudgeRequests } from "@/app/view/agents/pairlaunch";
 import { useApplyCockpitTheme } from "@/app/view/agents/themestore";
 import { useApplyCockpitFonts } from "@/app/view/agents/fontstore";
 import { CockpitShell } from "@/app/view/agents/cockpitshell";
@@ -120,6 +121,8 @@ function CockpitBody({ waveEnv }: { waveEnv: WaveEnv }) {
         };
     }, [model]);
     useEffect(() => setupUiClient(model), [model]);
+    // a judge an agent asked for (wsh pair start) opens at that agent's turn end
+    useEffect(() => setupJudgeRequests(model), [model]);
     useEffect(() => setupFloatMode(model), [model]);
     useEffect(() => setupPageReloadKey(), []);
     useEffect(() => setupMouseHistoryButtons(), []);
