@@ -201,7 +201,7 @@ import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { compactionsByIdAtom } from "./subagentsstore";
-import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
+import { firstItemBelow, keepTranscriptPlace, layoutPerScreenPx, transcriptPlace } from "./transcriptplace";
 import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
@@ -1724,11 +1724,28 @@ export function ChatConversation({
         scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
     }, [firstKey]);
 
+    // Whether the scroller has a size. A board's bubble mounts its Chat hidden (display: none) and opens its window a
+    // moment later: a place restored or an unread jump made before then reads every rect as 0 and is spent on a view
+    // that is not there, so both wait for this
+    const [sized, setSized] = useState(false);
+    useLayoutEffect(() => {
+        const scroller = scrollParent(rootRef.current);
+        if (scroller == null) {
+            return;
+        }
+        const check = () => setSized(scroller.clientHeight > 0);
+        check();
+        const ro = new ResizeObserver(check);
+        ro.observe(scroller);
+        return () => ro.disconnect();
+    }, []);
+
     // opened again under a kept place: draw back to the item holding it and scroll it to the top, at the same depth
     useLayoutEffect(() => {
         // unread turns on open: the jump to the first of them wins over the kept place, unless a Chat of the agent
         // already made it since the agent came on screen (this one mounted again: back where the reader was)
         if (
+            !sized ||
             placeId == null ||
             placedFor.current === placeId ||
             items.length === 0 ||
@@ -1766,9 +1783,13 @@ export function ChatConversation({
                 : undefined;
         const scroller = scrollParent(rootRef.current);
         if (el != null && scroller != null) {
-            scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + place.offset;
+            // a window still scaling in draws the distance shorter than it is laid out (layoutPerScreenPx)
+            const box = scroller.getBoundingClientRect();
+            scroller.scrollTop +=
+                (el.getBoundingClientRect().top - box.top) * layoutPerScreenPx(scroller.offsetHeight, box.height) +
+                place.offset;
         }
-    }, [placeId, items.length, visible.length, keyOffset, unreadOpen]);
+    }, [sized, placeId, items.length, visible.length, keyOffset, unreadOpen]);
 
     // Opened on screen with unread turns: draw back to the first of them and scroll its rule to the top of the view, then
     // let go of the tail (useStickToBottom), so what arrives at the end no longer pulls the view down. With none found to
@@ -1776,7 +1797,7 @@ export function ChatConversation({
     useLayoutEffect(() => {
         const root = rootRef.current;
         const scroller = scrollParent(root);
-        if (rule == null || jumpedSeq === rule.seq || root == null || scroller == null) {
+        if (!sized || rule == null || jumpedSeq === rule.seq || root == null || scroller == null) {
             return;
         }
         // mounted again while the agent stays on screen, after a Chat of it already went to these turns: no second jump
@@ -1808,13 +1829,13 @@ export function ChatConversation({
             scroller.scrollTop = scroller.scrollHeight;
             return;
         }
+        const box = scroller.getBoundingClientRect();
         scroller.scrollTop +=
-            el.getBoundingClientRect().top -
-            scroller.getBoundingClientRect().top -
-            pinnedBandReach(root, scroller) -
+            (el.getBoundingClientRect().top - box.top - pinnedBandReach(root, scroller)) *
+                layoutPerScreenPx(scroller.offsetHeight, box.height) -
             UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
-    }, [rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
+    }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
 
     // A click on a quote in your bubble goes to the turn it came from (chatquotesource.ts): the window draws back to it if
@@ -1904,7 +1925,8 @@ export function ChatConversation({
                 return;
             }
             const drawn = root.querySelectorAll<HTMLElement>(":scope > [data-chat-item]");
-            const viewTop = scroller.getBoundingClientRect().top;
+            const box = scroller.getBoundingClientRect();
+            const viewTop = box.top;
             const at = firstItemBelow(drawn.length, (i) => drawn[i].getBoundingClientRect().bottom, viewTop);
             const item = live.current[at];
             if (at >= drawn.length || item == null) {
@@ -1912,7 +1934,10 @@ export function ChatConversation({
             }
             keepTranscriptPlace(placeId, {
                 key: keyIndex(item.key) - offsetRef.current,
-                offset: viewTop - drawn[at].getBoundingClientRect().top,
+                // in layout px, as the restore adds it: a scroll while the window scales in reads it shorter
+                offset:
+                    (viewTop - drawn[at].getBoundingClientRect().top) *
+                    layoutPerScreenPx(scroller.offsetHeight, box.height),
             });
         };
         const onScroll = () => {

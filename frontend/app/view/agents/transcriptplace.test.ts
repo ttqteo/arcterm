@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { firstItemBelow, keepTranscriptPlace, leftAtEnd, PLACE_CAP, transcriptPlace } from "./transcriptplace";
+import {
+    firstItemBelow,
+    keepTranscriptPlace,
+    layoutPerScreenPx,
+    leftAtEnd,
+    PLACE_CAP,
+    transcriptPlace,
+} from "./transcriptplace";
 
 describe("transcript places", () => {
     it("keeps where a transcript was left, by its id", () => {
@@ -65,5 +72,21 @@ describe("firstItemBelow", () => {
     it("is the item count when the view starts below every item", () => {
         expect(below(30)).toBe(3);
         expect(below(0, [])).toBe(0);
+    });
+});
+
+describe("layoutPerScreenPx", () => {
+    it("is 1 for a box drawn at its laid-out size", () => {
+        expect(layoutPerScreenPx(600, 600)).toBe(1);
+    });
+
+    it("turns a distance read on a box a scale shrinks back into layout px", () => {
+        // a chat window entering at scale(0.94): 5000 layout px read as 4700 on screen
+        expect(4700 * layoutPerScreenPx(600, 564)).toBeCloseTo(5000);
+    });
+
+    it("is 1 for a box with no size (hidden)", () => {
+        expect(layoutPerScreenPx(0, 0)).toBe(1);
+        expect(layoutPerScreenPx(600, 0)).toBe(1);
     });
 });
