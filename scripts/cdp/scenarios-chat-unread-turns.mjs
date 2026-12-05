@@ -164,7 +164,8 @@ export default function (kit) {
                         const items = [...layer.querySelectorAll("[data-chat-conversation] > [data-chat-item]")];
                         const q = items.findIndex((el) => el.textContent.includes("Part ${TURNS - UNREAD + 1} is built"));
                         const reply = items[q + 1];
-                        const viewBottom = scroller.getBoundingClientRect().bottom - parseFloat(getComputedStyle(scroller).paddingBottom);
+                        const content = scroller.querySelector(":scope > [data-chat-scroll-content]");
+                        const viewBottom = scroller.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom);
                         scroller.scrollTop += reply.getBoundingClientRect().bottom - viewBottom + 40;
                         return true;
                     })()`);

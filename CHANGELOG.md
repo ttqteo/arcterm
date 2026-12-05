@@ -87,6 +87,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In Chat, a selection dragged from the margin beside or under the text starts at the line you pressed beside, instead
+  of far up the conversation and taking in everything from there.
 - A Canvas card in Chat draws its board pictures as soon as it comes on screen, instead of sitting empty for a while,
   and a board picture in Chat or the brainstorm rails shows a placeholder until its page has drawn.
 - A triple-click on an agent's question selects just that question, without a highlight band running down past the

@@ -35,6 +35,13 @@ export interface ChatUnread {
     vi: boolean; // the conversation is in Vietnamese: the rule's label is too
 }
 
+// the dock's room under the conversation, the bottom padding of Chat's scroll content (chatpane.tsx useDockPadding), or of
+// the scroller itself where it has no such box
+function dockPadding(scroller: HTMLElement): number {
+    const content = scroller.querySelector<HTMLElement>(":scope > [data-chat-scroll-content]") ?? scroller;
+    return parseFloat(getComputedStyle(content).paddingBottom) || 0;
+}
+
 /** The turns of the conversation that can be unread: from the one your last message started (sinceYourLast), so Chat
  *  never opens above what you sent, unless you marked turns unread yourself (markTurnsUnread), which may sit anywhere. */
 export function useUnreadChatTurns(items: readonly ChatItem[], agentId: string | undefined): readonly ChatTurn[] {
@@ -101,7 +108,7 @@ export function useUnreadReading(
             }
             const found = unreadTurns(turns, count);
             // the view ends where the dock's padding starts: the box floats over what is under it
-            const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+            const pad = dockPadding(scroller);
             const viewBottom = scroller.getBoundingClientRect().bottom - pad;
             const endBottom = (key: string): number | null =>
                 root
