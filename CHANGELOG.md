@@ -50,6 +50,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A board's drawer is no longer refused for a label over 12 words, which on a Vietnamese label meant 12 syllables: it
+  is still asked to keep labels short.
 - A board's chat window shrinks back into its bubble when you fold it (the Fold button or a click on the bubble), instead of vanishing at once.
 - The rail Verify tile's "Open the N screenshots" opens them in the screenshot viewer, on that scenario with its steps
   beside the shot and the other scenarios of the same run as tabs, instead of the contact sheet in the File tab.

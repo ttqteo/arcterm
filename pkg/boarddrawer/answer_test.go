@@ -20,10 +20,8 @@ var checkScene = Scene{
 	Shapes:  6,
 }
 
-const (
-	twelveWords   = "one two three four five six seven eight nine ten eleven twelve"
-	thirteenWords = twelveWords + " thirteen"
-)
+// a label far longer than the prompt asks for: Arc counts no words, so it passes on any board
+const longLabel = "VIỆC KẾ TIẾP: ký kế hoạch kiểm 14 ca (§13.10), trễ từ 28/11, rồi chạy biến thể lành và cổng packet A"
 
 const goodAdd = `[{"type":"rectangle","id":"a","x":0,"y":300,"width":10,"height":10,"label":{"text":"A"}}, {"type":"text","id":"b","x":0,"y":340,"text":"note"},{"type":"arrow","id":"ab","x":0,"y":300,"start":{"id":"a"},"end":{"id":"b"}}]`
 
@@ -74,9 +72,9 @@ func TestParseAnswer(t *testing.T) {
 		}
 	}
 	at := fmt.Sprintf(`,"add":[{"type":"rectangle","id":"a","label":{"text":%q}},{"type":"text","id":"b","text":%q}],"update":[{"id":"note","text":%q},{"id":"box","label":%q}]`,
-		twelveWords, twelveWords, twelveWords, twelveWords)
+		longLabel, longLabel, longLabel, longLabel)
 	if _, err := ParseAnswer(answerWith(`,"edit":true`+at), checkScene, "f1", false); err != nil {
-		t.Errorf("%d words must pass: %v", MaxLabelWords, err)
+		t.Errorf("a long text or label must pass on an ordinary board: %v", err)
 	}
 
 	edit := func(fields string) string { return answerWith(`,"edit":true` + fields) }
@@ -114,10 +112,6 @@ func TestParseAnswer(t *testing.T) {
 		{"new drawing that removes", answerWith(`,"remove":["loose"]`), "", "a new drawing only adds"},
 		{"201 adds", answerWith(`,"add":` + manyAdds(MaxShapes+1)), "", "201 entries"},
 		{"201 adds in an edit", edit(`,"add":` + manyAdds(MaxShapes+1)), "f1", "201 entries"},
-		{"added text over 12 words", answerWith(`,"add":[{"type":"text","id":"t","text":"` + thirteenWords + `"}]`), "", "13 words"},
-		{"added label over 12 words", answerWith(`,"add":[{"type":"ellipse","id":"e","label":{"text":"` + thirteenWords + `"}}]`), "", "13 words"},
-		{"updated label over 12 words", edit(`,"update":[{"id":"box","label":"` + thirteenWords + `"}]`), "f1", "13 words"},
-		{"updated text over 12 words", edit(`,"update":[{"id":"note","text":"` + thirteenWords + `"}]`), "f1", "13 words"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -353,11 +347,6 @@ func TestParseAnswerChartCountsOnceTowardTheEntryLimit(t *testing.T) {
 	if _, err := ParseAnswer(answerWith(`,"add":[`+strings.Join(more, ",")+`]`), checkScene, "", false); err == nil || !strings.Contains(err.Error(), "201 entries") {
 		t.Errorf("201 charts: %v", err)
 	}
-	// a chart's title is laid out by Arc, not written as a label: the 12 words are the drawer's own text
-	title := fmt.Sprintf(`[{"type":"chart","id":"c","kind":"bar","x":0,"y":0,"title":%q,"data":[["a",1]]}]`, thirteenWords)
-	if _, err := ParseAnswer(answerWith(`,"add":`+title), checkScene, "", false); err != nil {
-		t.Errorf("a chart's title is not counted in words: %v", err)
-	}
 }
 
 // what a parsed answer does to its turn: the person's own ask may be flagged, a line that must be drawn never is
@@ -440,13 +429,8 @@ var modelScene = Scene{
 	Locked:  map[string]bool{"keep": true},
 }
 
-// a model board has no cap at all: 300 entries in one answer, a 20-word label, a move of more than 200 drawings
+// a model board has no cap at all: 300 entries in one answer, a move of more than 200 drawings
 func TestParseAnswerModelBoardHasNoCaps(t *testing.T) {
-	twentyWords := twelveWords + " " + twelveWords[:len("one two three four five six seven eight")]
-	if n := len(strings.Fields(twentyWords)); n != 20 {
-		t.Fatalf("the fixture has %d words", n)
-	}
-
 	a, err := ParseAnswer(answerWith(`,"edit":true,"add":`+manyAdds(300)), modelScene, "m1", false)
 	if err != nil || a.Added != 300 || a.DrawingId != "m1" {
 		t.Errorf("300 adds on a model board must pass: %+v %v", a, err)
@@ -467,18 +451,6 @@ func TestParseAnswerModelBoardHasNoCaps(t *testing.T) {
 	if _, err := ParseAnswer(answerWith(`,"edit":true,"add":`+manyAdds(200)+`,"remove":[`+strings.Join(rem, ",")+`]`), ordinary, "f1", false); err == nil ||
 		!strings.Contains(err.Error(), "300 entries") {
 		t.Errorf("300 entries on an ordinary board: %v", err)
-	}
-
-	at := fmt.Sprintf(`,"edit":true,"add":[{"type":"rectangle","id":"r","label":{"text":%q}},{"type":"text","id":"t","text":%q}],"update":[{"id":"a","label":%q},{"id":"loose","text":%q}]`,
-		twentyWords, twentyWords, twentyWords, twentyWords)
-	scene := modelScene
-	scene.FrameOf = map[string]string{"a": "m1", "keep": "m1", "loose": "m1"}
-	if _, err := ParseAnswer(answerWith(at), scene, "m1", false); err != nil {
-		t.Errorf("20-word labels and texts must pass on a model board: %v", err)
-	}
-	scene.Model = ""
-	if _, err := ParseAnswer(answerWith(at), scene, "m1", false); err == nil || !strings.Contains(err.Error(), "20 words") {
-		t.Errorf("20 words on an ordinary board: %v", err)
 	}
 
 	// a move names more than 200 drawings

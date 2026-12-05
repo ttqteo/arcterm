@@ -24,8 +24,8 @@ const (
 	// modelBoardHead opens the line naming the board's model frame, on a model board only
 	modelBoardHead = "This board has a model: "
 	// modelAssemblyRule stands in, on a model board, for the rule that keeps an ordinary board's drawings short
-	modelAssemblyRule = "Here the rule above to keep a drawing short, and the limits it names on entries and words, do not " +
-		"apply: assemble the model as large as it needs, with no cap on what a turn adds. Place new parts so they fit the " +
+	modelAssemblyRule = "Here the rule above to keep a drawing short, and the limit it names on entries, do not apply: " +
+		"assemble the model as large as it needs, with no cap on what a turn adds. Place new parts so they fit the " +
 		"model, connect them to what is there, and when a part needs room move or rearrange the existing shapes with " +
 		"`update` and `x`/`y`."
 )
