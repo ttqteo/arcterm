@@ -108,6 +108,7 @@ export interface SessionInput {
     brainstormFile?: string; // session:brainstorm, the attached brainstorm.json's absolute path
     forkOf?: string; // session:forkof, the transcript a Chat fork resumes
     forkedAt?: number; // session:forkedat, when that fork was made (UnixMilli)
+    parentTab?: string; // agent:parenttab, the tab of the agent that started this one with `wsh agents start`
     builderCheck?: BuilderCheckRecord; // brainstorm:check*, Arc's record of the brainstorm's builder check
     brainstormJudge?: BuilderCheckRecord; // brainstorm:judge*, Arc's record of the brainstorm's judge
     pinned: boolean;
@@ -134,6 +135,7 @@ export interface SessionRowVM {
     brainstormFile?: string; // the brainstorm.json attached to this session
     forkOf?: string; // the transcript this session, a Chat fork, resumes
     forkedAt?: number; // when that fork was made (UnixMilli)
+    parentTab?: string; // the tab of the agent that started this one as its worker
     builderCheck?: BuilderCheckRecord; // Arc's record of that brainstorm's builder check
     brainstormJudge?: BuilderCheckRecord; // Arc's record of that brainstorm's judge
     agent?: string; // session:agent runtime (claude/codex/…); undefined for plain terminals
@@ -240,6 +242,7 @@ function toRow(s: SessionInput, includeService: boolean): SessionRowVM {
         brainstormFile: s.brainstormFile,
         forkOf: s.forkOf,
         forkedAt: s.forkedAt,
+        parentTab: s.parentTab,
         builderCheck: s.builderCheck,
         brainstormJudge: s.brainstormJudge,
         agent: s.agent,

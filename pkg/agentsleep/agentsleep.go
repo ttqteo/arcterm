@@ -12,6 +12,8 @@ import (
 	"cmp"
 	"slices"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/agentworker"
 )
 
 const (
@@ -47,6 +49,15 @@ type Candidate struct {
 	Viewing           bool // the focused agent, or a pane showing in the Agent grid
 	BackgroundRunning bool // a Claude background shell task or Monitor is alive under it
 	SubagentsRunning  bool // a subagent is alive under it
+	// Worker is an agent another agent started (it has a parent): it sleeps after agentworker.WorkerIdle idle, in
+	// place of Settings.After, and whether or not the person's Sleep idle agents setting is on
+	Worker bool
+	// WorkersRunning is a worker of its own, started by this agent, working or asking: ending this agent's process
+	// would leave its notice with nobody to read it
+	WorkersRunning bool
+	// BrainstormReading is a builder check or judge Arc runs for this agent still reading (brainstormcheck.SessionReading):
+	// its result reaches the agent later as a line that opens a turn, and one slept under it wakes cold to it
+	BrainstormReading bool
 	// CPURing.Idle over CPUWindow. For claude it reads only the commands under the agent, its own process left out:
 	// an idle Claude Code can spin a core on its own, which kept it awake, and growing, for good (2026-11-13)
 	CPUIdle bool
@@ -81,27 +92,31 @@ type Settings struct {
 // canSleep is the whole eligibility rule: every condition holds.
 func canSleep(c Candidate) bool {
 	return Harnesses[c.Harness] && c.Idle && !c.IdleSince.IsZero() && !c.RunOwned && !c.InPair && c.SessionKnown &&
-		!c.Viewing && !c.BackgroundRunning && !c.SubagentsRunning && c.CPUIdle && c.TranscriptQuiet
+		!c.Viewing && !c.BackgroundRunning && !c.SubagentsRunning && !c.WorkersRunning && !c.BrainstormReading &&
+		c.CPUIdle && c.TranscriptQuiet
 }
 
-// due is whether an eligible agent has been idle long enough: Settings.After, or RAMTriggerMinIdle when its own
-// process holds BloatedAgent or more.
+// due is whether an eligible agent has been idle long enough: Settings.After (agentworker.WorkerIdle for a worker),
+// or RAMTriggerMinIdle when its own process holds BloatedAgent or more.
 func due(c Candidate, now time.Time, s Settings) bool {
 	idle := now.Sub(c.IdleSince)
-	return idle >= s.After || c.AgentBytes >= BloatedAgent && idle >= RAMTriggerMinIdle
+	after := s.After
+	if c.Worker {
+		after = agentworker.WorkerIdle
+	}
+	return idle >= after || c.AgentBytes >= BloatedAgent && idle >= RAMTriggerMinIdle
 }
 
 // Pick returns the tab ids to sleep this check: every eligible agent idle for Settings.After (or bloated, idle
 // RAMTriggerMinIdle), or, when none is and free RAM is under LowRAM, the one eligible agent idle longest (at least
 // RAMTriggerMinIdle). The RAM trigger sleeps one agent a check so a drop never sleeps more agents than it needs.
+// A worker is due after agentworker.WorkerIdle instead. With the setting off only workers are candidates, and the RAM
+// trigger does not run: the setting is the person's for the agents they run themselves.
 // Ids come back longest idle first, ties by tab id. Pass math.MaxUint64 as freeBytes when free RAM could not be read.
 func Pick(cands []Candidate, now time.Time, s Settings, freeBytes uint64) []string {
-	if !s.Enabled {
-		return nil
-	}
 	var ok []Candidate
 	for _, c := range cands {
-		if canSleep(c) {
+		if canSleep(c) && (s.Enabled || c.Worker) {
 			ok = append(ok, c)
 		}
 	}
@@ -120,7 +135,7 @@ func Pick(cands []Candidate, now time.Time, s Settings, freeBytes uint64) []stri
 	if len(picked) > 0 {
 		return picked
 	}
-	if freeBytes >= LowRAM || len(ok) == 0 {
+	if !s.Enabled || freeBytes >= LowRAM || len(ok) == 0 {
 		return nil
 	}
 	if longest := ok[0]; now.Sub(longest.IdleSince) >= RAMTriggerMinIdle {
@@ -130,8 +145,9 @@ func Pick(cands []Candidate, now time.Time, s Settings, freeBytes uint64) []stri
 }
 
 // Blocker says why the person's own Sleep must ask first ("" when nothing stands in the way): background
-// tasks or subagents still running, which ending the agent's process would end too. It ignores idle time,
-// state, CPU and Viewing; the person chose this agent.
+// tasks or subagents still running, which ending the agent's process would end too, workers it started that are
+// still running, or a brainstorm check still reading for it. It ignores idle time, state, CPU and Viewing; the person
+// chose this agent.
 func Blocker(c Candidate) string {
 	switch {
 	case c.BackgroundRunning && c.SubagentsRunning:
@@ -140,6 +156,10 @@ func Blocker(c Candidate) string {
 		return "background tasks are still running"
 	case c.SubagentsRunning:
 		return "subagents are still running"
+	case c.WorkersRunning:
+		return "workers it started are still running"
+	case c.BrainstormReading:
+		return "a brainstorm check is still reading"
 	}
 	return ""
 }

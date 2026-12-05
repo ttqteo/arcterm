@@ -139,6 +139,61 @@ func DetachRunEverywhere(ctx context.Context, runORef string) ([]waveobj.RunEffo
 	return released, errors.Join(errs...)
 }
 
+// shortAgentIdLen is the shortest id of a tab that names it in an agent workref: the 8 characters `wsh agents list`
+// prints. A shorter one could name several tabs.
+const shortAgentIdLen = 8
+
+// DetachAgentEverywhere removes the workrefs that name a worker's tab from every chunk of every initiative that holds
+// one, whatever the chunk's status: the release a worker's closing makes, so no chunk keeps a ref nothing works on.
+// A ref names the tab by its full id or by a prefix of it at least shortAgentIdLen long, as `wsh effort chunk attach
+// --agent <tab>` takes either. Each chunk keeps its status and gets the detach note. Idempotent. Every initiative is
+// tried, and the errors come back joined.
+func DetachAgentEverywhere(ctx context.Context, tabId string) error {
+	all, err := effortstore.GetAll(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, listed := range all {
+		if len(agentRefsOf(listed, tabId)) == 0 {
+			continue
+		}
+		err := effortstore.Update(ctx, listed.OID, func(e *waveobj.Effort) error {
+			// read again under the effort's lock: the listing may be a moment old
+			refs := agentRefsOf(e, tabId)
+			ops := make([]wshrpc.EffortOp, len(refs))
+			for i, ref := range refs {
+				ops[i] = wshrpc.EffortOp{Op: "detachWork", ORef: ref}
+			}
+			if len(ops) == 0 {
+				return nil
+			}
+			return jarvis.ApplyEffortOps(e, ops, "", time.Now().UnixMilli())
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("effort %s: %w", listed.OID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// agentRefsOf is the distinct agent workrefs of e that name tabId, in the order the chunks hold them.
+func agentRefsOf(e *waveobj.Effort, tabId string) []string {
+	var out []string
+	for _, c := range e.Chunks {
+		for _, w := range c.WorkRefs {
+			id, ok := strings.CutPrefix(w.ORef, "agent:")
+			if !ok || slices.Contains(out, w.ORef) {
+				continue
+			}
+			if id == tabId || (len(id) >= shortAgentIdLen && strings.HasPrefix(tabId, id)) {
+				out = append(out, w.ORef)
+			}
+		}
+	}
+	return out
+}
+
 // chunksHolding is the chunks of e that carry runORef as a workref.
 func chunksHolding(e *waveobj.Effort, runORef string) []waveobj.RunEffortRef {
 	var out []waveobj.RunEffortRef

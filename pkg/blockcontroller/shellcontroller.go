@@ -69,6 +69,9 @@ type ShellController struct {
 	// stopRequested is set when Stop ends a running process: a sleep, a restart (a wake, a Claude account switch's
 	// resume), a close. Its exit is then no crash and no agent ending its work.
 	stopRequested bool
+	// destroyed is set by a destroying Stop. The controller is no longer registered, so a start still in flight must
+	// not leave a process behind: nothing could reach or stop it.
+	destroyed bool
 }
 
 // Constructor that returns the Controller interface
@@ -94,14 +97,19 @@ func (sc *ShellController) Start(ctx context.Context, blockMeta waveobj.MetaMapT
 		return fmt.Errorf("error getting block: %w", err)
 	}
 
-	// Use the existing run method which handles all the start logic
-	go sc.run(ctx, blockData, blockData.Meta, rtOpts, force)
+	// Returns once the process runs or failed to start: a caller that reads the status next (a worker's start, a wake)
+	// must not read a start in flight as stopped and start the block a second time. The process's read, input and wait
+	// loops run on their own, so this holds only for the start itself.
+	sc.run(ctx, blockData, blockData.Meta, rtOpts, force)
 	return nil
 }
 
 func (sc *ShellController) Stop(graceful bool, newStatus string, destroy bool) {
 	sc.Lock.Lock()
 	defer sc.Lock.Unlock()
+	if destroy {
+		sc.destroyed = true
+	}
 
 	if sc.ShellProc == nil || sc.ProcStatus == Status_Done || sc.ProcStatus == Status_Init {
 		if newStatus != sc.ProcStatus {
@@ -271,6 +279,10 @@ func (sc *ShellController) DoRunShellCommand(logCtx context.Context, rc *RunShel
 	if err != nil {
 		return err
 	}
+	// none started: one already runs, or the controller was destroyed meanwhile
+	if shellProc == nil {
+		return nil
+	}
 	return sc.manageRunningShellProcess(shellProc, rc, blockMeta)
 }
 
@@ -291,17 +303,12 @@ func (sc *ShellController) UnlockRunLock() {
 
 func (sc *ShellController) run(logCtx context.Context, bdata *waveobj.Block, blockMeta map[string]any, rtOpts *waveobj.RuntimeOpts, force bool) {
 	blocklogger.Debugf(logCtx, "[conndebug] ShellController.run() %q\n", sc.BlockId)
-	runningShellCommand := false
 	ok := sc.LockRunLock()
 	if !ok {
 		log.Printf("block %q is already executing run()\n", sc.BlockId)
 		return
 	}
-	defer func() {
-		if !runningShellCommand {
-			sc.UnlockRunLock()
-		}
-	}()
+	defer sc.UnlockRunLock()
 	curStatus := sc.GetRuntimeStatus()
 	controllerName := bdata.Meta.GetString(waveobj.MetaKey_Controller, "")
 	if controllerName != BlockController_Shell && controllerName != BlockController_Cmd {
@@ -330,20 +337,21 @@ func (sc *ShellController) run(logCtx context.Context, bdata *waveobj.Block, blo
 				return
 			}
 		}
-		runningShellCommand = true
-		go func() {
-			defer func() {
-				panichandler.PanicHandler("blockcontroller:run-shell-command", recover())
-			}()
-			defer sc.UnlockRunLock()
-			err := sc.DoRunShellCommand(logCtx, &RunShellOpts{TermSize: startTermSize(rtOpts, bdata)}, bdata.Meta)
-			if err != nil {
-				debugLog(logCtx, "error running shell: %v\n", err)
-				sc.failStart(err)
-			}
+		defer func() {
+			panichandler.PanicHandler("blockcontroller:run-shell-command", recover())
 		}()
+		// in the caller's call: DoRunShellCommand returns once the process runs (its loops run on their own) or failed
+		// to start
+		err := sc.DoRunShellCommand(logCtx, &RunShellOpts{TermSize: startTermSize(rtOpts, bdata)}, bdata.Meta)
+		if err != nil {
+			debugLog(logCtx, "error running shell: %v\n", err)
+			sc.failStart(err)
+		}
 	}
 }
+
+// startShellProc is the step that creates the process, a var so tests start a stand-in with no shell.
+var startShellProc = shellexec.StartLocalShellProc
 
 // startFailedExitCode stands in for the exit code of a process that never existed: nonzero, so exit
 // reconcilers treat the failed start as a failure.
@@ -400,6 +408,9 @@ func (bc *ShellController) setupAndStartShellProcess(logCtx context.Context, rc 
 	// already serializes the normal path; this hardens the function against any other entry.)
 	bc.StartLock.Lock()
 	defer bc.StartLock.Unlock()
+	if bc.isDestroyed() {
+		return nil, nil
+	}
 	// create a circular blockfile for the output
 	ctx, cancelFn := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelFn()
@@ -466,16 +477,46 @@ func (bc *ShellController) setupAndStartShellProcess(logCtx context.Context, rc 
 	cmdOpts.ShellPath = connUnion.ShellPath
 	cmdOpts.ShellOpts = getLocalShellOpts(blockMeta)
 	cmdOpts.BlockId = bc.BlockId
-	shellProc, err = shellexec.StartLocalShellProc(logCtx, rc.TermSize, cmdStr, cmdOpts, remoteName)
+	shellProc, err = startShellProc(logCtx, rc.TermSize, cmdStr, cmdOpts, remoteName)
 	if err != nil {
 		return nil, err
 	}
+	if !bc.adoptStarted(shellProc) {
+		return nil, nil
+	}
+	return shellProc, nil
+}
+
+func (bc *ShellController) isDestroyed() bool {
+	bc.Lock.Lock()
+	defer bc.Lock.Unlock()
+	return bc.destroyed
+}
+
+// adoptStarted marks a just-started process running, or ends it when its controller was destroyed while it started:
+// unregistered, it would run on where no stop reaches it, as a second agent beside the block's next one.
+func (bc *ShellController) adoptStarted(shellProc *shellexec.ShellProc) bool {
+	if bc.markRunning(shellProc) {
+		return true
+	}
+	log.Printf("block %q: its controller was destroyed while its process started; ending that process\n", bc.BlockId)
+	shellProc.Close()
+	return false
+}
+
+// markRunning records a started process. False, with nothing recorded, on a destroyed controller.
+func (bc *ShellController) markRunning(shellProc *shellexec.ShellProc) bool {
+	marked := false
 	bc.UpdateControllerAndSendUpdate(func() bool {
+		if bc.destroyed {
+			return false
+		}
 		bc.ShellProc = shellProc
 		bc.ProcStatus = Status_Running
+		marked = true
 		return true
 	})
-	return shellProc, nil
+	return marked
 }
 
 func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellProc, rc *RunShellOpts, blockMeta waveobj.MetaMapType) error {

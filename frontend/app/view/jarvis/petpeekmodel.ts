@@ -53,6 +53,8 @@ const DETAIL_KINDS = new Set([
     "session-ideas",
     // the source is just "Clean Slate": its text ("2 runs paused, 5 agents asleep") is what it stopped
     "clean-slate",
+    // the source is the worker's name: its text ("<name>: its parent ended. <first line of its answer>") is the answer
+    "worker-orphan",
 ]);
 
 // A row names its kind in a word beside its dot, so the kind never rides on colour alone.
@@ -68,6 +70,7 @@ const ROW_KIND_LABEL: Record<string, string> = {
     "bug-reports": "Báo lỗi",
     "session-ideas": "Ideas",
     "clean-slate": "Clean Slate",
+    "worker-orphan": "Worker's parent ended",
 };
 
 export function rowKindLabel(kind: string): string {
@@ -232,6 +235,7 @@ export function rowPeekTarget(row: PeekRow | undefined): PetTarget | null {
 export function enterHintLabel(act: PetAct | null): string {
     switch (act?.verb) {
         case "ack":
+        case "ack-orphan":
             return "acknowledge";
         case "land":
             return act.force ? "land anyway" : "land again";

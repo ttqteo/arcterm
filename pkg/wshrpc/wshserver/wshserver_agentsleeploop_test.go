@@ -834,3 +834,181 @@ func TestSleepTickLeavesAFinishedWorkerResumable(t *testing.T) {
 		t.Errorf("cmd:args at the restart = %v, want %v: the same conversation, not a fresh one", sw.argsAtResync, wantArgs)
 	}
 }
+
+// workerLoopTab is a claude agent tab another agent started: its tab names the parent.
+func workerLoopTab(t *testing.T, tabId, name, blockId, state, parentTab string) agentTabFacts {
+	t.Helper()
+	tf := claudeTab(t, tabId, name, blockId, state)
+	tf.Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: parentTab}
+	return tf
+}
+
+// noWorkerBlocks gives the test an empty set of worker blocks the seed will not refill from the store.
+func noWorkerBlocks(t *testing.T) {
+	t.Helper()
+	resetWorkerBlocks(t)
+	workerBlocksLoadTabs = func(context.Context) ([]*waveobj.Tab, error) { return nil, nil }
+}
+
+// a worker sleeps after 5 minutes idle whatever the person's setting says; an agent that is no worker waits for the
+// setting, and with it off never sleeps
+func TestSleepLoopWorkerSleepsAfterFiveMinutesWithTheSettingOff(t *testing.T) {
+	noWorkerBlocks(t)
+	w := newLoopWorld(t,
+		workerLoopTab(t, agentsTabA, "scout", agentsBlockA, baseds.AgentState_Idle, "parent-tab"),
+		claudeTab(t, agentsTabB, "design", agentsBlockB, baseds.AgentState_Idle))
+	workerBlocksAdd(agentsBlockA)
+	w.enabled = false
+	w.freed[agentsBlockA] = 300 * mib
+
+	w.tickTo(4)
+	if len(w.slept) != 0 {
+		t.Fatalf("slept %v after 4 minutes, want a worker idle 5 minutes first", w.slept)
+	}
+	w.tickAt(5)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v at 5 minutes with the setting off, want the worker alone", w.slept)
+	}
+	// the plain agent stays up for as long as the setting is off, and nothing else happens
+	w.facts.Tabs[0] = asSleeping(w.facts.Tabs[0])
+	w.tickTo(90)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v by 90 minutes, want the plain agent never slept with the setting off", w.slept)
+	}
+	if len(w.notices) != 1 {
+		t.Errorf("notices = %v, want the one for the worker's sleep", w.notices)
+	}
+}
+
+// the worker's rule replaces the person's delay: it applies with the setting on too, and a longer delay does not hold it
+func TestSleepLoopWorkerIgnoresThePersonsDelayWithTheSettingOn(t *testing.T) {
+	noWorkerBlocks(t)
+	w := newLoopWorld(t,
+		workerLoopTab(t, agentsTabA, "scout", agentsBlockA, baseds.AgentState_Idle, "parent-tab"),
+		claudeTab(t, agentsTabB, "design", agentsBlockB, baseds.AgentState_Idle))
+	workerBlocksAdd(agentsBlockA)
+	w.after = 2 * time.Hour
+	w.tickTo(5)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v at 5 minutes, want the worker alone under a 2 hour delay", w.slept)
+	}
+}
+
+func TestSleepLoopWorkerWithoutWorkersReadsNoRosterWithTheSettingOff(t *testing.T) {
+	noWorkerBlocks(t)
+	w := newLoopWorld(t, claudeTab(t, agentsTabA, "design", agentsBlockA, baseds.AgentState_Idle))
+	w.enabled = false
+	reads := 0
+	loaded := loadAgentRosterFacts
+	swap(t, &loadAgentRosterFacts, func(ctx context.Context) (*agentRosterFacts, error) {
+		reads++
+		return loaded(ctx)
+	})
+	w.tickTo(10)
+	if reads != 0 {
+		t.Fatalf("a check with the setting off and no worker read the roster %d times", reads)
+	}
+	// a worker appears: the roster is read for it, and only it is looked at
+	workerBlocksAdd(agentsBlockB)
+	w.tickAt(11)
+	if reads != 1 {
+		t.Fatalf("roster reads = %d with a worker block, want 1", reads)
+	}
+}
+
+// an agent whose workers are running is not slept, and sleeps once they are not
+func TestSleepLoopWorkerWithWorkersRunningStaysAwake(t *testing.T) {
+	noWorkerBlocks(t)
+	w := newLoopWorld(t,
+		claudeTab(t, agentsTabA, "lead", agentsBlockA, baseds.AgentState_Idle),
+		workerLoopTab(t, agentsTabB, "scout", agentsBlockB, baseds.AgentState_Working, agentsTabA))
+	workerBlocksAdd(agentsBlockB)
+	w.tickTo(40)
+	if len(w.slept) != 0 {
+		t.Fatalf("slept %v while the lead's worker was working, want nothing", w.slept)
+	}
+	w.facts.Tabs[1].Status.State = baseds.AgentState_Asking
+	w.tickAt(41)
+	if len(w.slept) != 0 {
+		t.Fatalf("slept %v while the lead's worker was asking, want nothing", w.slept)
+	}
+	w.facts.Tabs[1].Status.State = baseds.AgentState_Idle
+	w.tickAt(42)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v once the worker was idle, want the lead (idle since minute 0) asleep", w.slept)
+	}
+	w.facts.Tabs[0] = asSleeping(w.facts.Tabs[0])
+	w.tickTo(46)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("slept %v at minute 46, want the worker still up: it went idle at minute 42", w.slept)
+	}
+	w.tickAt(47)
+	if !slices.Equal(w.slept, []string{agentsBlockA, agentsBlockB}) {
+		t.Fatalf("slept %v, want the worker asleep 5 minutes after it went idle at minute 42", w.slept)
+	}
+}
+
+// a builder check or judge still reading keeps its agent awake, worker or not: its line lands later, and an agent slept
+// under it wakes cold to it
+func TestSleepLoopWorkerBrainstormReadKeepsAnyAgentAwake(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		worker  bool
+		enabled bool
+		sleepAt int // the minute the agent is idle long enough
+	}{
+		{"a worker with the setting off", true, false, 5},
+		{"an agent that is no worker", false, true, 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			noWorkerBlocks(t)
+			tf := claudeTab(t, agentsTabA, "scout", agentsBlockA, baseds.AgentState_Idle)
+			if tc.worker {
+				tf = workerLoopTab(t, agentsTabA, "scout", agentsBlockA, baseds.AgentState_Idle, "parent-tab")
+				workerBlocksAdd(agentsBlockA)
+			}
+			tf.Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_BrainstormJudgeState: "reading"}
+			if tc.worker {
+				tf.Tab.Meta[waveobj.MetaKey_AgentParentTab] = "parent-tab"
+			}
+			w := newLoopWorld(t, tf)
+			w.enabled = tc.enabled
+			w.tickTo(tc.sleepAt + 25)
+			if len(w.slept) != 0 {
+				t.Fatalf("slept %v while a judge was reading, want nothing", w.slept)
+			}
+			delete(w.facts.Tabs[0].Tab.Meta, waveobj.MetaKey_BrainstormJudgeState)
+			w.tickAt(tc.sleepAt + 26)
+			if !slices.Equal(w.slept, []string{agentsBlockA}) {
+				t.Fatalf("slept %v once the judge answered, want the agent asleep at once", w.slept)
+			}
+		})
+	}
+}
+
+// the 5-minute rule keeps compact-before-sleep: a worker whose compaction pays off is compacted, and slept once the summary lands
+func TestSleepLoopWorkerCompactsThenSleepsWithTheSettingOff(t *testing.T) {
+	noWorkerBlocks(t)
+	w, sent := compactWorld(t)
+	w.facts.Tabs[0].Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: "parent-tab"}
+	workerBlocksAdd(agentsBlockA)
+	w.enabled = false
+	w.tickTo(5)
+	if !slices.Equal(*sent, []string{agentsBlockA}) || len(w.slept) != 0 {
+		t.Fatalf("at 5 min sent %v, slept %v; want a compaction and no sleep yet", *sent, w.slept)
+	}
+	w.facts.Tabs[0].Status.State = baseds.AgentState_Working
+	w.tickAt(6)
+	appendLine(t, w.facts.Tabs[0].Status.TranscriptPath, compactBoundaryLine)
+	w.facts.Tabs[0].Status.State = baseds.AgentState_Idle
+	w.tickAt(7)
+	if !slices.Equal(w.slept, []string{agentsBlockA}) {
+		t.Fatalf("after the summary landed slept %v, want the worker asleep", w.slept)
+	}
+}
+
+// asSleeping is a roster tab whose agent was put to sleep: no process, the sleep mark on its block.
+func asSleeping(tf agentTabFacts) agentTabFacts {
+	tf.ShellRunning, tf.Sleeping, tf.Cmd = false, 1, "claude"
+	return tf
+}

@@ -17,8 +17,10 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentctl"
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
+	"github.com/wavetermdev/waveterm/pkg/agentworker"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
+	"github.com/wavetermdev/waveterm/pkg/brainstormcheck"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
@@ -62,6 +64,9 @@ type agentRow struct {
 	status    baseds.AgentStatusData
 	openAsk   bool
 	hasStream bool
+	// a builder check or judge Arc runs for this agent is still reading: its result arrives later as a line that opens
+	// a turn (brainstormcheck.SessionReading)
+	brainstormReading bool
 }
 
 // loadAgentRosterFacts gathers every tab and what the roster needs to judge it. A var so tests script it
@@ -270,12 +275,14 @@ func buildAgentRoster(facts *agentRosterFacts) []agentRow {
 				State:       agentsState(tf.Status.State, tf.OpenAsk),
 				Cwd:         tf.Status.Cwd,
 				Title:       tf.Status.Title,
+				ParentTab:   agentworker.ParentOf(tf.Tab.Meta),
 			},
-			label:     strings.TrimSpace(tf.Tab.Meta.GetString(waveobj.MetaKey_SessionLabel, "")),
-			blockId:   tf.BlockId,
-			status:    tf.Status,
-			openAsk:   tf.OpenAsk,
-			hasStream: tf.HasStream,
+			label:             strings.TrimSpace(tf.Tab.Meta.GetString(waveobj.MetaKey_SessionLabel, "")),
+			blockId:           tf.BlockId,
+			status:            tf.Status,
+			openAsk:           tf.OpenAsk,
+			hasStream:         tf.HasStream,
+			brainstormReading: brainstormcheck.SessionReading(tf.Tab.Meta),
 		}
 		if asleep {
 			row.State, row.SleptAt, row.FreedBytes = wshrpc.AgentsState_Sleeping, tf.Sleeping, tf.SleepFreed
@@ -395,7 +402,21 @@ func (ws *WshServer) AgentsSendCommand(ctx context.Context, data wshrpc.CommandA
 	if agentmsg.SendBackLocked(senderBlock, target.blockId) {
 		return nil, errors.New(sendLockedText(target.Name))
 	}
-	return sendEnvelope(ctx, rows, target, senderBlock, sender.OID, sender.Name, data.Text)
+	// taken before the delivery: the turn it opens ends after this instant, however fast it ends
+	sentAt := time.Now().UnixMilli()
+	rtn, err := sendEnvelope(ctx, rows, target, senderBlock, sender.OID, sender.Name, data.Text)
+	if err != nil {
+		return nil, err
+	}
+	// a worker owes its parent a notice for the turns the parent hands it, and for no other: the person's own turns and
+	// another agent's messages mark nothing
+	if target.ParentTab == sender.OID {
+		if err := markNoticeOwed(ctx, target.blockId, sentAt); err != nil {
+			short := shortTabId(target.TabId)
+			return nil, fmt.Errorf("your message reached worker %s, but arming its notice failed: %w; do not send it again, and read its answer with wsh agents wait %s", short, err, short)
+		}
+	}
+	return rtn, nil
 }
 
 // sendLockedText is the refusal for a send to an agent that messaged the sender this turn.

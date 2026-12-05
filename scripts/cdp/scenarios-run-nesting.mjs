@@ -8,7 +8,14 @@
 // resyncs, and none is focused.
 //   1. the tree draws the starter, its run one level in, that run's own run two levels in, then a run started from the
 //      cockpit and one whose origin tab is gone, both at the top; each nested row on one guide per level, 28px and 45px in
-//   2. the starter's tab gone from the roster: its run is a top-level row again, and the run under it is one level in
+//   2. the starter's tab gone from the roster: its row is gone, its run is a top-level row again (no guide) and the run under
+//      it follows it one level in (28px, one guide); the cockpit's run and the orphan stay top-level. Where the run lands
+//      among the top-level rows is not asserted: a row that was nested has no stored place, so the tree puts it first
+//      (treeorder.ts reconcileOrder, newest seen first), and that order is kept in the app's `agent.tree.order`
+//   3. a worker an agent started with `wsh agents start` nests the same way, with no run behind it: its roster row names
+//      its parent (parentTabId, the tab's agent:parenttab), so a worker sits under the starter one level in (28px) and
+//      that worker's own worker two levels in (45px), on one guide per level
+//      (docs/superpowers/specs/2026-12-05-kael-sync-agent-workers-design.md, "Where it shows")
 //
 // DOM contract: the tree is [data-agent-tree], an agent's row [data-agent-row="<tab>"] with [data-tree-depth].
 // kit is scenarios.mjs's RT_KIT (polishWaitFor).
@@ -24,8 +31,11 @@ const IDS = {
     grand: "fx-nest-grand",
     cockpit: "fx-nest-cockpit",
     orphan: "fx-nest-orphan",
+    // step 3: workers an agent started (no run), each naming the tab that started it
+    worker: "fx-nest-worker",
+    workerOfWorker: "fx-nest-worker-worker",
 };
-const ORDER = [IDS.starter, IDS.run, IDS.grand, IDS.cockpit, IDS.orphan];
+const ORDER = [IDS.starter, IDS.run, IDS.grand, IDS.cockpit, IDS.orphan, IDS.worker, IDS.workerOfWorker];
 const runOf = (id) => `fx-run-${id.slice("fx-nest-".length)}`;
 
 // the roster in the order the tree must not simply copy: the nested runs come after the top-level rows they go under
@@ -39,6 +49,15 @@ const roster = (now, without = []) =>
     ]
         .filter((a) => !without.includes(a.id))
         .map((a) => ({ agent: "claude", model: "sonnet 4.5", project: PROJECT, ...a }));
+
+// step 3's roster: the starter, a worker it started and that worker's own worker, the deepest first so the tree must place
+// each by its parent rather than copy the roster. A worker has no run: lineageOf reads its parent off the row itself
+const workerRoster = (now) =>
+    [
+        { id: IDS.workerOfWorker, name: "Worker of the worker", task: "Count the words", state: "working", activeMs: 20_000, parentTabId: IDS.worker },
+        { id: IDS.starter, name: "Plan the release", task: "Plan the release", state: "idle", idleSince: now - 120_000 },
+        { id: IDS.worker, name: "Worker of the planner", task: "Write the notes", state: "working", activeMs: 60_000, parentTabId: IDS.starter },
+    ].map((a) => ({ agent: "claude", model: "sonnet 4.5", project: PROJECT, ...a }));
 
 // each fixture agent's run: what lineageOf reads its origin from
 const runs = (now) =>
@@ -85,6 +104,27 @@ const READ_ROWS = `(() => {
 
 const shape = (rows) => (rows ?? []).map((r) => `${r.id}@${r.depth}`).join(" ");
 
+// step 2's claim as a pure function of the rows READ_ROWS reads: the starter's row gone, the run top-level on no guide, the
+// run under it right after it one level in (28px, one guide), the cockpit's run and the orphan top-level on no guide. It
+// also runs in the page as the wait's condition, so it takes the ids it names and closes over nothing
+function goneNesting(rows, ids) {
+    const list = rows ?? [];
+    const at = (id) => list.findIndex((r) => r.id === id);
+    const top = (id) => at(id) >= 0 && list[at(id)].depth === 0 && list[at(id)].guides === 0;
+    const grand = list[at(ids.grand)];
+    return (
+        list.length === 4 &&
+        at(ids.starter) < 0 &&
+        top(ids.run) &&
+        at(ids.grand) === at(ids.run) + 1 &&
+        grand.depth === 1 &&
+        grand.pad === 28 &&
+        grand.guides === 1 &&
+        top(ids.cockpit) &&
+        top(ids.orphan)
+    );
+}
+
 export default function (kit) {
     const { polishWaitFor } = kit;
     return [
@@ -129,14 +169,30 @@ export default function (kit) {
                 );
 
                 await AC.setRoster(h, roster(ctx.now, [IDS.starter]));
-                const wantGone = `${IDS.cockpit}@0 ${IDS.run}@0 ${IDS.grand}@1 ${IDS.orphan}@0`;
-                const moved = await polishWaitFor(h, `${READ_ROWS}.map((r) => r.id + "@" + r.depth).join(" ") === ${JSON.stringify(wantGone)}`, WAIT_MS);
+                const moved = await polishWaitFor(h, `(${goneNesting})(${READ_ROWS}, ${JSON.stringify(IDS)})`, WAIT_MS);
                 const gone = await h.ev(READ_ROWS);
                 await h.shot(`cdp-shots/${NAME}-2-origin-gone.png`);
                 rec(
-                    "2. with the starter's tab gone, its run is a top-level row in roster order and the run under it is one level in",
-                    moved && shape(gone) === wantGone && at(gone, IDS.run)?.guides === 0 && at(gone, IDS.grand)?.pad === 28,
+                    "2. with the starter's tab gone, its run is a top-level row on no guide and the run under it follows it one level in (28px, one guide); the cockpit's run and the orphan stay top-level",
+                    moved && goneNesting(gone, IDS),
                     { moved, rows: gone }
+                );
+
+                await AC.setRoster(h, workerRoster(ctx.now));
+                const wantWorkers = `${IDS.starter}@0 ${IDS.worker}@1 ${IDS.workerOfWorker}@2`;
+                const nested = await polishWaitFor(h, `${READ_ROWS}.map((r) => r.id + "@" + r.depth).join(" ") === ${JSON.stringify(wantWorkers)}`, WAIT_MS);
+                const workers = await h.ev(READ_ROWS);
+                await h.shot(`cdp-shots/${NAME}-3-workers.png`);
+                rec(
+                    "3. a worker an agent started sits under it one level in (28px, one guide) and that worker's own worker two levels in (45px, two guides), whatever order the roster lists them in",
+                    nested &&
+                        shape(workers) === wantWorkers &&
+                        at(workers, IDS.starter)?.guides === 0 &&
+                        at(workers, IDS.worker)?.pad === 28 &&
+                        at(workers, IDS.worker)?.guides === 1 &&
+                        at(workers, IDS.workerOfWorker)?.pad === 45 &&
+                        at(workers, IDS.workerOfWorker)?.guides === 2,
+                    { nested, rows: workers }
                 );
                 return steps;
             },

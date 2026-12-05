@@ -326,7 +326,8 @@ func TestRemoteNewAgentStartsInTheFirstWindowsWorkspace(t *testing.T) {
 		t.Fatalf("SpawnPlainAgent called %d times, want 1", spawn.calls)
 	}
 	want := jarvis.PlainAgentSpec{WorkspaceId: "ws-w1", ProjectName: "alpha", Cwd: dir, Goal: "fix the build", Model: "opus"}
-	if spawn.spec != want {
+	// DeepEqual, not ==: the spec carries meta maps now, which stay nil on the phone's start
+	if !reflect.DeepEqual(spawn.spec, want) {
 		t.Errorf("spec = %+v, want %+v", spawn.spec, want)
 	}
 	// the argv the spawn builds from it: the picked model, then the goal

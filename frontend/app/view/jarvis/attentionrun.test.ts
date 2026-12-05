@@ -13,9 +13,11 @@ const removeQueued = vi.fn();
 const pushModal = vi.fn();
 const sessionIdeasMark = vi.fn();
 const resumeCleanSlate = vi.fn();
+const ackOrphan = vi.fn();
 
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: {
+        AgentsAckOrphanCommand: (...a: any[]) => ackOrphan(...a),
         DagActionCommand: (...a: any[]) => dagAction(...a),
         SessionIdeasMarkCommand: (...a: any[]) => sessionIdeasMark(...a),
         AckRunCommand: (...a: any[]) => ackRun(...a),
@@ -68,6 +70,7 @@ describe("attentionDoneText", () => {
         expect(attentionDoneText("land-run", row())).toBe("Landed · ship the thing");
         expect(attentionDoneText("start-queued", row())).toBe("Started · ship the thing");
         expect(attentionDoneText("remove-queued", row())).toBe("Removed · ship the thing");
+        expect(attentionDoneText("ack-orphan", row())).toBe("Acknowledged · ship the thing");
     });
 });
 
@@ -106,6 +109,27 @@ describe("runAttentionAct", () => {
         await runAttentionAct(attentionAct(r), r, fb);
         expect(ackRun).toHaveBeenCalledWith(expect.anything(), { channelid: "ch1", runid: "r1" });
         expect(fb.done).toHaveBeenCalledWith("Accepted · ship the thing");
+    });
+
+    // the worker's tab rides in the item's oref; the call names it, the list reloads, and the row says so
+    it("acknowledges an orphaned worker's answer on the tab its item names", async () => {
+        const fb = feedback();
+        const r = row({ wireKind: "worker-orphan", channelId: "", runId: null, taskId: "", oref: "tab:aaaa1111-bbbb" });
+        await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(true);
+        expect(ackOrphan).toHaveBeenCalledWith(expect.anything(), { tab: "aaaa1111-bbbb" });
+        expect(loadAttention).toHaveBeenCalledTimes(1);
+        expect(fb.done).toHaveBeenCalledWith("Acknowledged · ship the thing");
+        expect(fb.fail).not.toHaveBeenCalled();
+    });
+
+    it("reports a refused acknowledge and leaves the item in the list", async () => {
+        ackOrphan.mockRejectedValue(new Error("not an orphan"));
+        const fb = feedback();
+        const r = row({ wireKind: "worker-orphan", channelId: "", runId: null, taskId: "", oref: "tab:aaaa1111-bbbb" });
+        await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(false);
+        expect(fb.fail).toHaveBeenCalledWith("not an orphan");
+        expect(fb.done).not.toHaveBeenCalled();
+        expect(loadAttention).not.toHaveBeenCalled();
     });
 
     it("lands a held run again", async () => {

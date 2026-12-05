@@ -38,6 +38,9 @@ type AgentCommands interface {
 	AgentControlCommand(ctx context.Context, data CommandAgentControlData) chan RespOrErrorUnion[AgentControlMsg]                         // stream the cockpit's prompts for a block's agent session to its harness mod
 	AgentsListCommand(ctx context.Context) (*CommandAgentsListRtnData, error)                                                             // the live claude and pi agent tabs
 	AgentsSendCommand(ctx context.Context, data CommandAgentsSendData) (*CommandAgentsSendRtnData, error)                                 // hand a prompt from one agent to another's live session
+	AgentsStartCommand(ctx context.Context, data CommandAgentsStartData) (*CommandAgentsStartRtnData, error)                              // start a worker: a new agent tab the calling agent owns, every start through the Token burn gate
+	AgentsCloseCommand(ctx context.Context, data CommandAgentsCloseData) error                                                            // close an idle or sleeping worker of the caller's
+	AgentsAckOrphanCommand(ctx context.Context, data CommandAgentsAckOrphanData) error                                                    // the person's Acknowledge of an orphaned worker's answer: its attention item goes
 	AgentsAssignCommand(ctx context.Context, data CommandAgentsAssignData) (*CommandAgentsSendRtnData, error)                             // the person's own job to an agent: no envelope, a sleeping agent is woken
 	AgentsReadCommand(ctx context.Context, data CommandAgentsReadData) (*CommandAgentsReadRtnData, error)                                 // a live agent's state and last answer
 	AgentPromptCommand(ctx context.Context, data CommandAgentPromptData) error                                                            // the cockpit's own prompt to a block's agent session: its mod runs it, or it is typed
@@ -76,10 +79,11 @@ type AgentInfo struct {
 	State       string `json:"state"`
 	SleptAt     int64  `json:"sleptat,omitempty"`
 	FreedBytes  uint64 `json:"freedbytes,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`     // the session's own directory: a worktree's, when it works in one
-	Title       string `json:"title,omitempty"`   // the harness's summary of the session's task, the cockpit's label
-	Machine     string `json:"machine,omitempty"` // the machine the agent runs on, set only on another machine's rows
-	Origin      string `json:"origin,omitempty"`  // the project's normalized git origin, set by the peer that serves the row
+	Cwd         string `json:"cwd,omitempty"`       // the session's own directory: a worktree's, when it works in one
+	Title       string `json:"title,omitempty"`     // the harness's summary of the session's task, the cockpit's label
+	Machine     string `json:"machine,omitempty"`   // the machine the agent runs on, set only on another machine's rows
+	Origin      string `json:"origin,omitempty"`    // the project's normalized git origin, set by the peer that serves the row
+	ParentTab   string `json:"parenttab,omitempty"` // a worker's: the tab id of the agent that started it with `wsh agents start`
 }
 
 type CommandAgentsListRtnData struct {
@@ -95,6 +99,39 @@ type CommandAgentsSendData struct {
 type CommandAgentsAssignData struct {
 	Tab  string `json:"tab"` // a tab id or a unique prefix of one
 	Text string `json:"text"`
+}
+
+// CommandAgentsStartData starts a worker for the agent that runs wsh: Prompt is its first turn. Harness ("claude" or
+// "pi"), Model and PermissionMode ("skip" or "ask", stricter than or equal to the parent's) default to the parent's
+// when empty; Effort is the harness's own scale. Cwd is the worker's directory, the parent's when empty; Worktree gives it
+// a new branch off the parent's HEAD there instead.
+type CommandAgentsStartData struct {
+	Prompt         string `json:"prompt"`
+	Harness        string `json:"harness,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	PermissionMode string `json:"permissionmode,omitempty"`
+	Cwd            string `json:"cwd,omitempty"`
+	Worktree       bool   `json:"worktree,omitempty"`
+	FromORef       string `json:"fromoref"` // the caller's block oref, as in CommandAgentsSendData
+}
+
+// CommandAgentsStartRtnData names the worker started. Cwd is its directory; Branch is the new branch, set only with Worktree.
+type CommandAgentsStartRtnData struct {
+	TabId  string `json:"tabid"`
+	Cwd    string `json:"cwd"`
+	Branch string `json:"branch,omitempty"`
+}
+
+// CommandAgentsCloseData closes the worker Tab (a tab id or a unique prefix of one) of the agent whose block is FromORef.
+type CommandAgentsCloseData struct {
+	Tab      string `json:"tab"`
+	FromORef string `json:"fromoref"`
+}
+
+// CommandAgentsAckOrphanData is the person's Acknowledge of the orphaned worker Tab's answer.
+type CommandAgentsAckOrphanData struct {
+	Tab string `json:"tab"`
 }
 
 // CommandBrainstormCheckData starts the builder check: File is the absolute path of the brainstorm.json, BlockId the

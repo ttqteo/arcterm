@@ -34,6 +34,7 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
 
 ### Changed
