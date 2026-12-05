@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -179,17 +180,22 @@ func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData
 
 // refuseBusyChunk refuses a run on a chunk another run is still working: two would build the chunk twice and land
 // over each other. A held (blocked) run does not count, so a chunk's retry can start while it waits. It reads the
-// runs of every channel in the statuses jarvis.RunWorking is true for.
+// runs of every channel in the statuses jarvis.RunWorking is true for. A run works a chunk when its EffortRef names
+// it, or when the chunk's WorkRefs carry the run ("run:<id>", as applyRunChunks writes it): a To review run on
+// several chunks has its EffortRef on the first and holds the others only through their WorkRefs. A ref to a run that
+// is not in the working set (done, cancelled, held, gone) leaves the chunk free.
 func refuseBusyChunk(ctx context.Context, eff *waveobj.Effort, idx int) error {
 	runs, err := wstore.GetRunsByStatus(ctx, jarvis.RunStatus_Planning, jarvis.RunStatus_AwaitingReview, jarvis.RunStatus_Executing)
 	if err != nil {
 		return fmt.Errorf("listing runs to check chunk %q is free: %w", eff.Chunks[idx].Label, err)
 	}
 	for _, r := range runs {
-		if r.EffortRef == nil || effortstore.BareOID(r.EffortRef.EffortOID) != effortstore.BareOID(eff.OID) {
-			continue
+		busy := slices.ContainsFunc(eff.Chunks[idx].WorkRefs, func(w waveobj.ChunkWorkRef) bool { return w.ORef == "run:"+r.ID })
+		if !busy && r.EffortRef != nil && effortstore.BareOID(r.EffortRef.EffortOID) == effortstore.BareOID(eff.OID) {
+			i, err := jarvis.ResolveChunkIndex(eff, r.EffortRef.ChunkLabel)
+			busy = err == nil && i == idx
 		}
-		if i, err := jarvis.ResolveChunkIndex(eff, r.EffortRef.ChunkLabel); err == nil && i == idx {
+		if busy {
 			return fmt.Errorf("EC-CHUNK-BUSY: run %s (%s) is already working chunk %q; cancel it first (wsh runs cancel %s --yes) or wait for it to land",
 				r.ID, r.Status, eff.Chunks[idx].Label, r.ID)
 		}
