@@ -30,6 +30,7 @@ import {
 } from "./councilmodel";
 import { isClosedCouncil, isUnreadCouncil, keptSince, type CouncilOpenedMap } from "./councilopened";
 import { HOME_NAME } from "./launcher";
+import { normPath } from "./normpath";
 import { pinAgentRows } from "./pinmodel";
 import type { Lineage, RunInfo } from "./runlineage";
 import type { QueuedRow } from "./runqueuemodel";
@@ -39,6 +40,8 @@ import type { StartingRun } from "./startingrunsmodel";
 // the project filter's value for no filter (the model's projectFilterAtom)
 export const ALL_PROJECTS = "all";
 export { UNTITLED_COUNCIL };
+// normPath is the pure normpath.ts (so Chat's model reaches it without this file's imports); re-exported for its importers
+export { normPath };
 
 // a total order on strings (code units, not locale), so a tie broken by it never depends on the input's order
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -55,11 +58,6 @@ export function notableBranch(branch: string | undefined): string | undefined {
 
 // the registered projects (projects.json), as the config atom holds them: name -> { path }
 export type ProjectRegistry = Readonly<Record<string, { path?: string }>>;
-
-// a path compared without case, separator or trailing separator
-export function normPath(p: string): string {
-    return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-}
 
 /** Pure: what the project filter hides, for the row under the tree: the agents of every other project (`tree` being
  *  buildAgentTree's output, a group row per project) and how many of them are asking. Nothing is hidden with no filter. */

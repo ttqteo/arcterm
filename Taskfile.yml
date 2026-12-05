@@ -345,7 +345,7 @@ tasks:
             - pi/themes/arc.json
 
     sync:remoteweb:
-        desc: Write the phone page's generated assets under pkg/remotemode/web/static (tokens.css from the @theme block, the woff2 fonts, the 256 px icon, projectors.js bundled from the cockpit's claude and pi projectors, markdown.js bundled from the cockpit's markdown parser) from their single sources (generated, never hand-edited).
+        desc: Write the phone page's generated assets under pkg/remotemode/web/static (tokens.css from the @theme block, the woff2 fonts, the 256 px icon, projectors.js bundled from the cockpit's claude and pi projectors and its Chat model, markdown.js bundled from the cockpit's markdown parser) from their single sources (generated, never hand-edited).
         run: once
         cmds:
             - cmd: node scripts/sync-remote-web.mjs
@@ -355,11 +355,66 @@ tasks:
             - public/fonts/hanken-grotesk-variable.woff2
             - public/fonts/jetbrains-mono-variable.woff2
             - src-tauri/icons/icon.ico
-            - frontend/app/view/agents/remoteprojectors.ts
-            - frontend/app/view/agents/transcriptprojection.ts
-            - frontend/app/view/agents/pitranscriptprojection.ts
-            - frontend/app/view/agents/tooldetail.ts
+            # every module of the projectors.js bundle (the desk's Chat model and the two projectors); the test in
+            # pkg/remotemode/web/projectors.test.js reads esbuild's metafile and fails on one missing here
+            - claude/arc-mod/hooks/btw-core.ts
+            - claude/arc-mod/hooks/memlint-core.ts
+            - claude/arc-view-mod/hooks/prompt-core.ts
+            - claude/arc-view-mod/hooks/wake-core.ts
+            - frontend/app/view/agents/agentrowmodel.ts
             - frontend/app/view/agents/agentsviewmodel.ts
+            - frontend/app/view/agents/ansitext.ts
+            - frontend/app/view/agents/brainstormmodel.ts
+            - frontend/app/view/agents/brainstormrunmodel.ts
+            - frontend/app/view/agents/canvasmodel.ts
+            - frontend/app/view/agents/chatagentsend.ts
+            - frontend/app/view/agents/chatboard.ts
+            - frontend/app/view/agents/chatcouncil.ts
+            - frontend/app/view/agents/chatdocreview.ts
+            - frontend/app/view/agents/chathandoff.ts
+            - frontend/app/view/agents/chatinitiative.ts
+            - frontend/app/view/agents/chatmodel.ts
+            - frontend/app/view/agents/chatruncards.ts
+            - frontend/app/view/agents/chatsleepbash.ts
+            - frontend/app/view/agents/chatsteplist.ts
+            - frontend/app/view/agents/chatsteps.ts
+            - frontend/app/view/agents/chatstepsummary.ts
+            - frontend/app/view/agents/chattagblocks.ts
+            - frontend/app/view/agents/chatverdict.ts
+            - frontend/app/view/agents/compacttimeline.ts
+            - frontend/app/view/agents/councillang.ts
+            - frontend/app/view/agents/councilmarks.ts
+            - frontend/app/view/agents/councilmodel.ts
+            - frontend/app/view/agents/councilsetupmodel.ts
+            - frontend/app/view/agents/docreviewparse.ts
+            - frontend/app/view/agents/finalstage.ts
+            - frontend/app/view/agents/launch.ts
+            - frontend/app/view/agents/modellabel.ts
+            - frontend/app/view/agents/modelname.ts
+            - frontend/app/view/agents/normpath.ts
+            - frontend/app/view/agents/pairblocks.ts
+            - frontend/app/view/agents/pairrelay.ts
+            - frontend/app/view/agents/pitranscriptprojection.ts
+            - frontend/app/view/agents/projectname.ts
+            - frontend/app/view/agents/protomodel.ts
+            - frontend/app/view/agents/raildecided.ts
+            - frontend/app/view/agents/remoteprojectors.ts
+            - frontend/app/view/agents/runcompletion.ts
+            - frontend/app/view/agents/runlineage.ts
+            - frontend/app/view/agents/runqueuemodel.ts
+            - frontend/app/view/agents/runtimeline.ts
+            - frontend/app/view/agents/session-models/sessionviewmodel.ts
+            - frontend/app/view/agents/slashcommands.ts
+            - frontend/app/view/agents/texthash.ts
+            - frontend/app/view/agents/tooldetail.ts
+            - frontend/app/view/agents/transcriptprojection.ts
+            - frontend/app/view/agents/webresult.ts
+            - frontend/app/view/boards/boardforwardmarker.ts
+            - frontend/app/view/boards/boardtalkmodel.ts
+            - frontend/app/view/jarvis/finalshotsmodel.ts
+            - frontend/util/paths.ts
+            - frontend/util/platformutil.ts
+            # markdown.js: its other inputs are node_modules packages
             - frontend/app/view/agents/remotemarkdown.ts
         generates:
             - pkg/remotemode/web/static/tokens.css

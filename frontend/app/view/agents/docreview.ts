@@ -10,39 +10,15 @@
 // convention; it opens as the review view that replaces the agent's terminal, never as the dialog.
 
 import { atom, type PrimitiveAtom } from "jotai";
-import type { AgentAskQuestion, AgentVM } from "./agentsviewmodel";
+import type { AgentVM } from "./agentsviewmodel";
+import { parseDocReview } from "./docreviewparse";
 
-export const DOC_REVIEW_HEADERS = { spec: "Spec review", plan: "Plan review", doc: "Doc review" } as const;
+// the parsing is the pure docreviewparse.ts (no jotai, so Chat's model and the phone's bundle reach it); re-exported
+// here so every other importer keeps reading it from docreview.ts
+export { DOC_REVIEW_HEADERS, parseDocReview } from "./docreviewparse";
+export type { DocReview, DocReviewDoc, DocReviewKind } from "./docreviewparse";
 
-export type DocReviewKind = keyof typeof DOC_REVIEW_HEADERS;
-
-// what the path names: a markdown document, a design-local canvas board (.dc.html), or a LaTeX source
-export type DocReviewDoc = "markdown" | "canvas" | "latex";
-
-export interface DocReview {
-    kind: DocReviewKind;
-    path: string;
-    doc: DocReviewDoc;
-    intro: string[];
-    items: string[];
-    approveIndex: number;
-    requestIndex: number;
-    // a Doc review's `Pages: N` line: the page count the PDF tab warns past
-    pageLimit?: number;
-}
-
-const ITEM_PREFIX = "- ";
-const REQUEST_LABEL = "request changes";
-const RECOMMENDED = /\s*\(recommended\)\s*/i;
-const PAGES_LINE = /^pages:\s*([1-9]\d*)$/i;
 const NUMBERED_ITEM = /^(\d+):\s+(\S[\s\S]*)$/;
-const MARKDOWN: [RegExp, DocReviewDoc] = [/\.md$/i, "markdown"];
-// which files each header may name: a Doc review reads papers and notes, the other two read specs and mockups
-const DOC_PATH: Record<DocReviewKind, [RegExp, DocReviewDoc][]> = {
-    spec: [MARKDOWN, [/\.dc\.html$/i, "canvas"]],
-    plan: [MARKDOWN, [/\.dc\.html$/i, "canvas"]],
-    doc: [MARKDOWN, [/\.tex$/i, "latex"]],
-};
 
 export interface FocusItem {
     n: number | null;
@@ -54,52 +30,6 @@ export interface FocusItem {
 export function focusItem(item: string): FocusItem {
     const m = NUMBERED_ITEM.exec(item);
     return m ? { n: Number(m[1]), text: m[2].trim() } : { n: null, text: item };
-}
-
-const kindOf = (header: string | undefined): DocReviewKind | null => {
-    const h = header?.trim().toLowerCase();
-    return (
-        (Object.keys(DOC_REVIEW_HEADERS) as DocReviewKind[]).find((k) => DOC_REVIEW_HEADERS[k].toLowerCase() === h) ??
-        null
-    );
-};
-
-// Takes the questions alone, readonly, so the live ask (an `AgentAsk`) and an answered ask in the transcript (its
-// `AskQuestionDetail[]`) both pass.
-export function parseDocReview(ask: { questions: readonly AgentAskQuestion[] } | undefined): DocReview | null {
-    const qs = ask?.questions ?? [];
-    if (qs.length !== 1) {
-        return null;
-    }
-    const kind = kindOf(qs[0].header);
-    if (!kind) {
-        return null;
-    }
-    const lines = qs[0].question
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-    const path = (lines[0] ?? "").replace(/^`|`$/g, "");
-    const doc = DOC_PATH[kind].find(([re]) => re.test(path))?.[1];
-    if (!doc) {
-        return null;
-    }
-    const all = lines.slice(1);
-    // the page limit is a line of its own, kept out of the intro; only a Doc review has one
-    const pagesAt = kind === "doc" ? all.findIndex((l) => !l.startsWith(ITEM_PREFIX) && PAGES_LINE.test(l)) : -1;
-    const pageLimit = pagesAt < 0 ? undefined : Number(PAGES_LINE.exec(all[pagesAt])?.[1]);
-    const rest = pagesAt < 0 ? all : all.filter((_, i) => i !== pagesAt);
-    const firstItem = rest.findIndex((l) => l.startsWith(ITEM_PREFIX));
-    const introLines = firstItem < 0 ? rest : rest.slice(0, firstItem);
-    const items = rest.filter((l) => l.startsWith(ITEM_PREFIX)).map((l) => l.slice(ITEM_PREFIX.length).trim());
-    const labels = (qs[0].options ?? []).map((o) => o.label.replace(RECOMMENDED, " ").trim().toLowerCase());
-    const requestIndex = labels.findIndex((l) => l.startsWith(REQUEST_LABEL));
-    const approveIndex = labels.findIndex((_, i) => i !== requestIndex);
-    const review: DocReview = { kind, path, doc, intro: introLines, items, approveIndex, requestIndex };
-    if (pageLimit != null) {
-        review.pageLimit = pageLimit;
-    }
-    return review;
 }
 
 // the id of the agent whose doc-review ask the dialog shows; null = closed
