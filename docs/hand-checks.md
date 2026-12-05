@@ -33,7 +33,7 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   and a `!` command a card that opens. Scroll back through the history and open and close a fold above where you read:
   what you read does not jump. Send a prompt that makes the agent work a long turn while you read earlier in the
   chat: the stretch it works in is open with its last step running, new lines arrive below, and the page keeps its
-  place until you scroll to the end. A fold you opened stays open when the lines arrive. `8b202b033`
+  place until you scroll to the end. A fold you opened stays open when the lines arrive. `534879363`
 
 ## 2026-12-04
 
