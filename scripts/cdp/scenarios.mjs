@@ -70769,18 +70769,18 @@ const chatPlanReview = {
                 { before3b, clicked3b, menu3b, picked3b, up3b, priority: chunk3b?.priority, meta3b }
             );
 
-            // 4. Drop one, then the footer's Accept takes the last (one left, so it names no "all")
+            // 4. Drop one, Accept all the rest
             const clicked4a = await initClick(h, cprBtn(A, CPR_P3, "Drop"));
             const dropped = await until(`(${cprRowOf(A, CPR_P3)})?.dataset.planRow === "dropped"`);
-            const clicked4b = await initClick(h, cprFoot(A, "Accept"));
+            const clicked4b = await initClick(h, cprFoot(A, "Accept all"));
             const up4 = await until(`${cprCard(A)}?.dataset.chatPlan === "decided"`);
             const s4 = [await status(CPR_P1), await status(CPR_P2), await status(CPR_P3)];
             const c4 = await cprRead(h, A);
             // the footer folds away on the spring before it leaves the DOM
-            const noFoot = await until(`${cprFoot(A, "Accept")} == null`);
+            const noFoot = await until(`${cprFoot(A, "Accept all")} == null`);
             await shot("4-decided");
             rec(
-                '4. Drop takes one chunk out of the plan, the footer Accept accepts the one left; the card stays with its decided rows and Undo, reads "all decided", no longer waits on you and offers no footer; the chip is gone',
+                '4. Drop takes one chunk out of the plan, Accept all accepts the other two; the card stays with its decided rows and Undo, reads "all decided", no longer waits on you and offers no footer; the chip is gone',
                 clicked4a && dropped && clicked4b && up4 && JSON.stringify(s4) === JSON.stringify(["pending", "pending", "gone"]) &&
                     c4 != null && !c4.waiting && /all decided/.test(c4.header) && c4.rows.length === 3 &&
                     c4.rows.every((r) => r[0] !== "proposed") && c4.chip == null && noFoot === true,
@@ -70877,6 +70877,14 @@ async function prAct(h, label, name) {
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
     await polishNap(120);
     return initClick(h, prButton(label, name));
+}
+// Undo on a decided row, once it has settled: the form it swapped from folds away on the spring, and a click while
+// the decided line still opens would land on whatever shows where its Undo is not yet drawn
+async function prUndo(h, label) {
+    const undo = `[...((${prRow(label)})?.querySelectorAll("button") ?? [])].find((b) => b.innerText.trim() === "Undo")`;
+    await polishWaitFor(h, `(${prRow(label)})?.children.length === 1 && !!${undo} && !${undo}.disabled`, 5000);
+    await polishNap(150);
+    return initClick(h, undo);
 }
 // the width a row's action shows, 0 while it is folded (its wrapper clips it: the button keeps its own width)
 const prActWidth = (h, label, name) => h.ev(`Math.round((${prButton(label, name)})?.parentElement.getBoundingClientRect().width ?? -1)`);
@@ -70979,8 +70987,8 @@ const initiativePlanReview = {
                 const plan = rail?.querySelector('[data-rail-section="plan"]');
                 const head = (pane?.querySelector('[data-rail-initiative-section="initiative-plan"] h3')?.textContent ?? "").replace(/\\s+/g, " ").trim();
                 return { selected: ${prSelected}, sections: [...(pane?.querySelectorAll("[data-rail-initiative-section]") ?? [])].map((s) => s.dataset.railInitiativeSection),
-                    head, card: /plan to review/i.test(plan?.textContent ?? ""), rows: plan?.querySelectorAll('[data-plan-row="proposed"]').length ?? 0,
-                    count: /4 proposed/i.test(plan?.textContent ?? ""), inView: ${prInView} };
+                    head, card: /not counted until you accept/i.test(plan?.textContent ?? ""), rows: plan?.querySelectorAll('[data-plan-row="proposed"]').length ?? 0,
+                    count: /Plan to review\s*4/.test(head), inView: ${prInView} };
             })()`);
             await polishNap(500);
             await h.shot("cdp-shots/initiative-plan-review-1-rail.png");
@@ -71099,7 +71107,7 @@ const initiativePlanReview = {
             const afterAccept = await stateOf(PR_P1);
             // the row shows the decision as soon as it is held, while the call is still going and its buttons are disabled
             await polishWaitFor(h, `!!(${prRow(PR_P1)})?.querySelector("button:not([disabled])")`, 5000);
-            await initClick(h, `[...((${prRow(PR_P1)})?.querySelectorAll("button") ?? [])].find((b) => b.innerText.trim() === "Undo")`);
+            await prUndo(h, PR_P1);
             const undone = await polishWaitFor(h, `!!(${prRow(PR_P1)}) && ${prRow(PR_P1)}.dataset.planRow === "proposed"`, INIT_WAIT_MS);
             const afterUndo = await stateOf(PR_P1);
             await prAct(h, PR_P1, "Accept");
@@ -71117,7 +71125,7 @@ const initiativePlanReview = {
             const afterDrop = await stateOf(PR_P2);
             rec('6. Drop reads "dropped" and the chunk is gone from the initiative', dropped === true && afterDrop === "gone", { dropped, afterDrop });
             await polishWaitFor(h, `!!(${prRow(PR_P2)})?.querySelector("button:not([disabled])")`, 5000);
-            await initClick(h, `[...((${prRow(PR_P2)})?.querySelectorAll("button") ?? [])].find((b) => b.innerText.trim() === "Undo")`);
+            await prUndo(h, PR_P2);
             const restored = await polishWaitFor(h, `${prRow(PR_P2)}?.dataset.planRow === "proposed"`, INIT_WAIT_MS);
             const back2 = await initChunk(h, ctx.main, PR_P2);
             const order = await initLabels(h, ctx.main);
@@ -71199,7 +71207,7 @@ const initiativePlanReview = {
             const waiting = await waitRows(1);
             const label10 = (await prRows(h)).find((r) => r.state === "proposed")?.label ?? "";
             await uploadsShellUp(h, ctx.agent.blockId);
-            await initClick(h, prFoot("Accept and continue"));
+            const clicked10 = await initClick(h, prFoot("Accept and continue"));
             const p4 = await initUntil(async () => (await stateOf(PR_P4_NEW)) === "pending", 5000);
             // the agent's terminal as plain text, from the block's "term" file (uploadsTermHas): the shell echoes what was sent
             const echoed = (await uploadsTermHas(h, ctx.agent.blockId, `Plan accepted, start with ${PR_P4_NEW}`)).seen;
@@ -71219,7 +71227,7 @@ const initiativePlanReview = {
             rec(
                 '10. Accept and continue, with one proposal left, accepts the renamed chunk and sends "Plan accepted, start with <it>" to the agent; the chip, the Plan to review section of the Initiative tab and the Waiting on you row go',
                 waiting === true && label10 === PR_P4_NEW && p4 === true && echoed === true && chipGone === true && sectionGone === true && tabStays === true && queueGone === true,
-                { waiting, first: label10, p4, echoed, chipGone, sectionGone, tabStays, queueGone }
+                { waiting, first: label10, clicked10, p4, echoed, chipGone, sectionGone, tabStays, queueGone }
             );
             await h.goto("agent");
 
