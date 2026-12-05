@@ -1129,6 +1129,12 @@ export function projectLabel(project: string): string {
     return project === HOME_PROJECT ? "No folder" : project;
 }
 
+/** Pure: a project as a Flat list row names it beside the row's own words. No folder is no project's name, so it reads
+ *  in lower case (and the row draws it a step fainter than a project); every other project is its name. */
+export function rowProjectLabel(project: string): string {
+    return project === HOME_PROJECT ? "no folder" : project;
+}
+
 /** Pure: what a folded folder says it holds: "2 agents · 1 terminal · 1 app", each part only when it is not zero, so a
  *  folder of only services reads "1 app" rather than nothing; "" for none. A held service is an app, as Setup → Tools
  *  and the footer's Servers name it. */
