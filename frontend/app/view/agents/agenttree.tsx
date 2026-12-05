@@ -2030,11 +2030,11 @@ function ParentRow({
                 ) : (
                     // under the name: the runs it started, its model, a branch other than the default, its subagents
                     // chip and its badges; while it brainstorms, the brainstorm's line in place of the model and the
-                    // branch. @container: the subagents chip drops its word when this line is narrow, and the model
-                    // truncates
+                    // branch. @container: the subagents chip drops its word when this line is narrow. The project comes
+                    // before the model: the model shows whole or not at all, and goes first when the line is short
                     <div className={cn(CONVERSATION_META, "@container mt-[3px]", dim && "text-ink-faint")}>
                         {where != null ? <WhereLabel model={model} agentId={agent.id} where={where} /> : null}
-                        {where != null && (shownModel || shownBranch) && brainstormFile == null ? (
+                        {where != null && !shownModel && shownBranch && brainstormFile == null ? (
                             <span aria-hidden className="flex-none text-ink-faint">
                                 ·
                             </span>
@@ -2058,7 +2058,18 @@ function ParentRow({
                             />
                         ) : (
                             <>
-                                {shownModel ? <span className="min-w-0 truncate">{shownModel}</span> : null}
+                                {shownModel ? (
+                                    <WholeOrHidden part="model">
+                                        {where != null ? (
+                                            <span aria-hidden className="text-ink-faint">
+                                                ·
+                                            </span>
+                                        ) : null}
+                                        {shownModel}
+                                    </WholeOrHidden>
+                                ) : null}
+                                {/* the dot before the branch says it again, so the branch still reads apart from the
+                                    project when the model has given way */}
                                 {shownModel && shownBranch ? (
                                     <span aria-hidden className="flex-none text-ink-faint">
                                         ·
@@ -2846,6 +2857,23 @@ const GLYPH_COLOR: Record<ShownState, string> = {
     asking: "text-warning",
     idle: "text-muted",
 };
+
+// A part of a row's meta line shown whole or not at all. When the line has no room for it, it wraps onto a second line
+// that the box clips: the zero-width first child holds the first line, so the part itself is what wraps. It shrinks
+// ahead of everything else on the line (shrink-[1000]), so the project keeps its room until this part has gone.
+function WholeOrHidden({ part, children }: { part: string; children: React.ReactNode }) {
+    return (
+        <span
+            data-tree-whole={part}
+            className="flex h-[1lh] min-w-0 shrink-[1000] flex-wrap content-start items-center overflow-hidden"
+        >
+            <span aria-hidden className="h-[1lh] w-0" />
+            <span data-tree-whole-part className="flex flex-none items-center gap-[5px] whitespace-nowrap">
+                {children}
+            </span>
+        </span>
+    );
+}
 
 function BranchLabel({ branch }: { branch: string }) {
     return (
