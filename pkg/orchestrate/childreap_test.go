@@ -96,15 +96,15 @@ func TestReapFinishedSessionsStopsADoneTaskSessionAndKeepsItsTab(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	sent := stubLeadTabDelete(t, nil)
+	deleted := stubLeadTabDelete(t)
 	stopped := recordStops(t)
 	channelID, run := taskSessionFixture(t, jarvis.RunStatus_Done)
 
 	queueFinishedSession(channelID, run.ID)
 	reapFinishedSessions(context.Background(), time.Now().UnixMilli())
 
-	if !slices.Equal(*stopped, []string{run.ID}) || len(*sent) != 0 {
-		t.Fatalf("want the task session stopped and its tab kept: stopped=%v broadcasts=%d", *stopped, len(*sent))
+	if !slices.Equal(*stopped, []string{run.ID}) || len(*deleted) != 0 {
+		t.Fatalf("want the task session stopped and its tab kept: stopped=%v deletes=%d", *stopped, len(*deleted))
 	}
 	if queuedSession(run.ID) {
 		t.Fatal("a stopped session must leave the queue, or every tick stops it again")
@@ -115,7 +115,7 @@ func TestReapFinishedSessionsKeepsATaskSessionWhoseRunIsStillOpen(t *testing.T) 
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, time.Now().Add(-TurnEndedGrace-time.Minute).UnixMilli())
-	stubLeadTabDelete(t, nil)
+	stubLeadTabDelete(t)
 	stopped := recordStops(t)
 	channelID, run := taskSessionFixture(t, jarvis.RunStatus_Executing)
 
@@ -132,7 +132,7 @@ func TestReapFinishedSessionsKeepsATaskSessionStillInItsTurn(t *testing.T) {
 	resetFinishedSessions(t)
 	stubBlockShellStatus(t, blockcontroller.Status_Running)
 	stubTurnEndedAt(t, 0)
-	stubLeadTabDelete(t, nil)
+	stubLeadTabDelete(t)
 	stopped := recordStops(t)
 	channelID, run := taskSessionFixture(t, jarvis.RunStatus_Done)
 
