@@ -218,6 +218,16 @@ read its transcript, send the next prompt, stop a turn, and approve or deny a Cl
 agent waiting for approval also has **Approve** and **Deny** in its row). What you type reaches the session as your own
 input.
 
+The chat reads like the desk's Chat, because the phone builds it with the desk's own code. Your prompts are bubbles; a
+slash command or a skill is a chip with its arguments, and a `!` command is a card you tap to open its output. A message
+Arc typed into the agent is an outlined card of Arc's, not your bubble. A stretch of tool calls is one folded row with
+the desk's summary ("Edited 3 files, ran a command, read 6 files") and its time; tap it for its steps. The stretch the
+agent is working in is open, and its last step shows as running with its elapsed time. Edits, reads and searches stay
+one line each, with no diff and no file contents. A command (Bash or PowerShell) is the one step that opens, to its
+output; a subagent step names the subagent and what it was asked. A compaction, an interrupt and a finished subagent
+task are one-line dividers and rows. What you open stays open while new lines arrive, and opening or closing a fold
+above where you are reading does not move what you read.
+
 - **From the cockpit:** **Hand to phone** in the agent header's More (⋯) menu, or `p` with the agent
   focused. Handing an agent over turns remote mode on if it is off. While it is on the phone the header
   shows **On phone · Take back**, which (or `p` again) returns it.

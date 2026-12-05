@@ -8,7 +8,7 @@
 
 import type { AgentAskOption, AgentAskQuestion, AskQuestionDetail } from "./agentsviewmodel";
 import { relativeToProject } from "./councilsetupmodel";
-import { parseDocReview, type DocReview } from "./docreview";
+import { parseDocReview, type DocReview } from "./docreviewparse";
 
 /** Pure: whether an AskUserQuestion is a Doc review Chat draws as a card: `parseDocReview` reads it as one (exactly one
  *  question, headed `Doc review`, whose first line is a `.md` or `.tex` path). Structural, as `isHandoffAsk` is: the dock

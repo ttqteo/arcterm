@@ -3,13 +3,17 @@
 // stops, approves, denies and takes back through the action routes. Leaving the chat releases a take the
 // phone never acted on. Every string from the server or the agent goes in as text, never as markup.
 //
-// The body draws only what changed: every chat item has a key (chatmodel.js), a new line keeps the nodes of the
-// items it leaves alone, and a reader's finger on the screen is never moved from under it.
+// The items are the desk's own (projectors.js chatItemsFor), built when the lines change; chatsteps.js draws them
+// (replies, folded stretches of tools, commands, dividers) from what chatstepsmodel.js says each holds.
+//
+// The body draws only what changed: every chat item has a key (its stable key and a signature of what it draws), a
+// new line keeps the nodes of the items it leaves alone, and a reader's finger on the screen is never moved from
+// under it.
 
 import {
     ASK_GONE_NOTICE,
+    cachedTree,
     chatAskCard,
-    chatItems,
     composerFor,
     drawPlan,
     endedText,
@@ -17,8 +21,10 @@ import {
     liveElapsed,
     permissionCard,
 } from "./chatmodel.js";
+import { stepsView } from "./chatsteps.js";
+import { isBlank, isOpen, itemSignature, itemView, liveAction, stableKeys, tailMode } from "./chatstepsmodel.js";
 import { buildAnswers, splitRecommended } from "./model.js";
-import { projectFor } from "./projectors.js";
+import { chatItemsFor } from "./projectors.js";
 import { allLines, canLoadOlder, createPages, merge, needMore, prependPage } from "./transcriptpages.js";
 
 const HEADER_TICK_MS = 30 * 1000;
@@ -32,7 +38,6 @@ const MOVED_ON = "The agent moved on; showing it as it is now.";
 const EARLIER_LOADING = "Loading earlier messages";
 const EARLIER_FAILED = "Could not load earlier messages. Scroll up to try again.";
 const ICON_CHEVRON_LEFT = '<path d="M15 6l-6 6 6 6"></path>';
-const MARKS = { ok: "✓", fail: "✗", pending: "·" };
 
 /**
  * Draws the chat for tab into root until the returned close() is called. ui carries the page's own
@@ -50,11 +55,19 @@ export function openChat(root, tab, ui) {
         pages: createPages(),
         // chat items in the last body drawn: what a page of older lines is measured against
         items: 0,
+        // the desk's chat items of the lines held ({ entries, items, stable }), built when the lines change (chatNow):
+        // a draw that only toggles a fold reads them back. chatPages and chatRuntime are what they were built from
+        chat: null,
+        chatPages: null,
+        chatRuntime: "",
         // the item nodes in the body, in order, with the key each was drawn for (chatmodel.js drawPlan)
         nodes: [],
         keys: [],
-        // reply text -> its parsed tree, from the last draw: a reply whose text did not change is not parsed again
+        // reply text -> its parsed tree (chatmodel.js cachedTree): a reply whose text did not change is not parsed again
         trees: new Map(),
+        // what the reader opened, key -> true or false (chatstepsmodel.js foldKey, stepKey, cardKey): the key names the
+        // item by its stable key, so it holds as lines arrive and pages are prepended, and is gone with the chat
+        open: new Map(),
         // the rows around the items, each { node, sig } or null: "earlier" above the first item, "card" (the
         // permission or ask card) and "notice" below the last; a row whose sig did not change keeps its node
         rows: { earlier: null, card: null, notice: null },
@@ -81,9 +94,17 @@ export function openChat(root, tab, ui) {
         released: null,
         // the post of the send, stop, approve, deny or take back in flight, if any
         acting: null,
+        // the call still running at the end of the chat while the agent works (its action), which the elapsed ticks on
         live: null,
     };
     const base = `/api/agents/${encodeURIComponent(tab)}`;
+    const steps = stepsView({
+        h,
+        icon,
+        open: st.open,
+        toggle: toggleOpen,
+        tree: (text) => cachedTree(st.trees, text),
+    });
 
     const header = h("header", { class: "back-head chat-head" });
     const body = h("main", { class: "main chat-body", "aria-live": "polite", "data-chat-body": true });
@@ -272,108 +293,6 @@ export function openChat(root, tab, ui) {
         }
     }
 
-    function actionRow(item, live) {
-        const verb = live && item.verb === "Ran" ? "Running" : item.verb;
-        const elapsed = live ? liveElapsed(item, Date.now()) : "";
-        const tail = elapsed
-            ? h("span", { class: "act-tail", "data-chat-elapsed": true }, elapsed)
-            : item.adds != null
-              ? h(
-                    "span",
-                    { class: "act-tail" },
-                    h("span", { class: "adds" }, `+${item.adds}`),
-                    " ",
-                    h("span", { class: "dels" }, `−${item.dels}`)
-                )
-              : item.summary
-                ? h("span", { class: "act-tail" }, item.summary)
-                : null;
-        return h(
-            "div",
-            { class: live ? "act live" : "act", "data-mark": item.mark, "data-chat-action": true },
-            h(
-                "span",
-                { class: "act-mark", "aria-hidden": "true" },
-                live ? h("span", { class: "live-dot" }) : MARKS[item.mark]
-            ),
-            h("span", { class: "act-verb" }, verb),
-            h("span", { class: "act-target" }, item.target),
-            tail
-        );
-    }
-
-    function replyBlock(tree) {
-        return h("div", { class: "reply", "data-chat-reply": true }, tree.children.map(mdNode));
-    }
-
-    // one node of a reply's tree (chatmodel.js replyTree) as an element, every value as a text node.
-    function mdNode(n) {
-        const kids = () => (n.children ?? []).flatMap(mdNode);
-        switch (n.type) {
-            case "text":
-                return n.value;
-            case "paragraph":
-                return h("p", null, kids());
-            case "heading":
-                return h(`h${n.depth}`, null, kids());
-            case "thematicBreak":
-                return h("hr");
-            case "blockquote":
-                return h("blockquote", null, kids());
-            case "list":
-                return h(n.ordered ? "ol" : "ul", { start: n.ordered && n.start !== 1 ? n.start : null }, kids());
-            case "listItem":
-                return listItem(n);
-            case "table":
-                return table(n);
-            case "code":
-                return h("pre", { class: "reply-code", "data-lang": n.lang || null }, n.value);
-            case "emphasis":
-                return h("em", null, kids());
-            case "strong":
-                return h("strong", null, kids());
-            case "delete":
-                return h("del", null, kids());
-            case "highlight":
-                return h("mark", null, kids());
-            case "inlineCode":
-                return h("code", null, n.value);
-            case "break":
-                return h("br");
-            case "link":
-                return h("a", { href: n.url, target: "_blank", rel: "noopener noreferrer" }, kids());
-            default:
-                return n.value ?? kids();
-        }
-    }
-
-    // a tight item's paragraph is its text, as the cockpit draws it; a task item leads with its box as written
-    function listItem(n) {
-        const kids = n.children.flatMap((c) =>
-            c.type === "paragraph" && !n.spread ? c.children.flatMap(mdNode) : mdNode(c)
-        );
-        const task = n.checked == null ? null : h("span", { class: "reply-task" }, n.checked ? "[x]" : "[ ]");
-        return h("li", null, task, kids);
-    }
-
-    function table(n) {
-        const row = (r, tag) =>
-            h(
-                "tr",
-                null,
-                r.children.map((c, i) => h(tag, { "data-align": n.align?.[i] }, c.children.flatMap(mdNode)))
-            );
-        const [head, ...body] = n.children;
-        const tbody = body.length
-            ? h(
-                  "tbody",
-                  null,
-                  body.map((r) => row(r, "td"))
-              )
-            : null;
-        return h("div", { class: "reply-table" }, h("table", null, h("thead", null, row(head, "th")), tbody));
-    }
-
     function permissionBlock(entries) {
         const card = permissionCard(entries, st.agent);
         return h(
@@ -541,16 +460,6 @@ export function openChat(root, tab, ui) {
         draw();
     }
 
-    function itemNode(item) {
-        if (item.kind === "user") {
-            return h("div", { class: "bubble", "data-chat-user": true }, item.text);
-        }
-        if (item.kind === "action") {
-            return actionRow(item, item === st.live);
-        }
-        return replyBlock(item.tree);
-    }
-
     // One of the rows around the items. A row whose sig is unchanged keeps its node (so a button under a finger
     // is not replaced by a redraw); a changed one is swapped in place; an empty sig takes the row away.
     function syncRow(name, sig, build) {
@@ -588,39 +497,76 @@ export function openChat(root, tab, ui) {
         return null;
     }
 
+    // The desk's chat items of the lines held: projected when the lines changed (a `lines` event, a page) or the
+    // agent's runtime did, and read back by every draw after that, a fold toggle included. `stable` is each item's
+    // key, which does not move when a page lands above it (chatstepsmodel.js stableKeys).
+    function chatNow() {
+        const runtime = st.agent?.runtime ?? "";
+        if (st.chat === null || st.chatPages !== st.pages || st.chatRuntime !== runtime) {
+            const { entries, items } = runtime ? chatItemsFor(runtime, allLines(st.pages)) : { entries: [], items: [] };
+            st.chat = { entries, items, stable: stableKeys(items, entries) };
+            st.chatPages = st.pages;
+            st.chatRuntime = runtime;
+        }
+        return st.chat;
+    }
+
+    // the node a fold, step or card was drawn with, found by the key it toggles
+    function findToggle(key) {
+        return [...body.querySelectorAll("[data-toggle]")].find((n) => n.dataset.toggle === key) ?? null;
+    }
+
+    // A tap on a fold, a command step or a `!` card. The row the finger is on stays where it is: its place is taken
+    // before the draw, and given back after it, so the rows that open appear under it instead of pushing it away.
+    // The list does not follow the end for it. A row already scrolled off the top (a toggle that did not come from a
+    // finger) has no place to keep: the draw anchors on a node below it, as an older page does.
+    function toggleOpen(key, fallback, node) {
+        const at = node.getBoundingClientRect();
+        const pin = { key, top: at.top, visible: at.bottom > body.getBoundingClientRect().top };
+        st.open.set(key, !isOpen(st.open, key, fallback));
+        drawBody(false, pin);
+    }
+
     // Draws what changed since the last draw: items whose key matches keep their nodes (chatmodel.js drawPlan),
-    // so a new line adds a node, a reply that grew has only its own node replaced, and an older page goes in
-    // above. The rows around them are swapped in place. Never a replaceChildren of the items.
+    // so a new line adds a node, an item that grew or had a fold toggled has only its own node replaced, and an
+    // older page goes in above. The rows around them are swapped in place. Never a replaceChildren of the items.
+    // An item's key is its stable key and a signature of what it draws, open folds included.
     //
     // anchor: this draw changes what lies above the reader (an older page, the line above the first message),
     // so the page is moved by what the nodes above did and the message under the reader stays where it was.
-    // A draw for a live line adds below and leaves the position alone. The list follows the end when the
-    // reader is within STICK_PX of it and no finger is down; with one down it never sets scrollTop (it keeps
-    // what arrived in st.owed, and the finger lifting at the end catches up, see onTouchEnd).
-    function drawBody(anchor = false) {
+    // pin: this draw is a toggle (toggleOpen). A draw for a live line adds below and leaves the position alone. The
+    // list follows the end when the reader is within STICK_PX of it and no finger is down; with one down it never
+    // sets scrollTop (it keeps what arrived in st.owed, and the finger lifting at the end catches up, see onTouchEnd).
+    function drawBody(anchor = false, pin = null) {
         const touching = st.touching;
         const atEnd = body.scrollHeight - body.scrollTop - body.clientHeight - st.owed < STICK_PX;
         const height = body.scrollHeight;
-        const entries = st.agent ? projectFor(st.agent.runtime, allLines(st.pages)) : [];
-        const trees = new Map();
-        const items = chatItems(entries, st.trees, trees);
-        st.trees = trees;
-        st.items = items.length;
+        const { entries, items, stable } = chatNow();
         const state = st.agent?.state;
-        const last = items[items.length - 1];
-        const pendingLast = last?.kind === "action" && last.mark === "pending";
-        st.live = state === "working" && pendingLast ? last : null;
-        // the permission card shows the call it waits on in full
-        if (state === "permission" && pendingLast) {
-            items.pop();
-        }
-        // a live row draws a different node from the settled one it becomes
-        const keys = items.map((item) => (item === st.live ? `${item.key}|live` : item.key));
+        const mode = tailMode(items, state);
+        st.live = liveAction(items, mode);
+        // what each item draws: the tail's mode is the last item's (a live stretch, the permission card's call left
+        // out), and an item with nothing left to draw (the memory lint card, a call the permission card holds) is out
+        const shown = [];
+        items.forEach((item, i) => {
+            const m = i === items.length - 1 ? mode : "";
+            if (!isBlank(itemView(item, m))) {
+                shown.push({ item, stable: stable[i], mode: m });
+            }
+        });
+        st.items = shown.length;
+        const keys = shown.map((s) => `${s.stable}|${itemSignature(s.item, s.stable, s.mode, st.open)}`);
 
         const { head, tail } = drawPlan(st.keys, keys);
         const oldEnd = st.keys.length - tail;
-        const mark = anchor && !touching && !atEnd ? anchorNode(head, oldEnd) : null;
-        const fresh = items.slice(head, items.length - tail).map(itemNode);
+        // where the reader is held: the tapped row (found again after the draw) while it is on screen, else a node
+        // that stays
+        const mark = pin?.visible
+            ? { key: pin.key, top: pin.top }
+            : (pin || anchor) && !touching && (pin || !atEnd)
+              ? anchorNode(head, oldEnd)
+              : null;
+        const fresh = shown.slice(head, shown.length - tail).map((s) => steps.itemNode(s.item, s.stable, s.mode));
         const ref = st.nodes[oldEnd] ?? st.rows.card?.node ?? st.rows.notice?.node ?? null;
         st.nodes.slice(head, oldEnd).forEach((node) => node.remove());
         fresh.forEach((node) => body.insertBefore(node, ref));
@@ -651,10 +597,11 @@ export function openChat(root, tab, ui) {
             if (atEnd) {
                 st.owed = Math.max(0, st.owed + body.scrollHeight - height);
             }
-        } else if (atEnd) {
+        } else if (atEnd && !pin) {
             body.scrollTop = body.scrollHeight;
         } else if (mark) {
-            const shift = mark.node.getBoundingClientRect().top - mark.top;
+            const node = mark.node ?? findToggle(mark.key);
+            const shift = node ? node.getBoundingClientRect().top - mark.top : 0;
             if (Math.abs(shift) >= 0.5) {
                 body.scrollTop += shift;
             }
