@@ -20,6 +20,8 @@
 import { microFade, springReveal } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { globalStore } from "@/app/store/jotaiStore";
+import type { ShotRound } from "@/app/view/jarvis/finalshotsmodel";
+import { ShotsViewer } from "@/app/view/jarvis/finalshotsviewer";
 import { joinRepoPath } from "@/util/paths";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
@@ -27,7 +29,7 @@ import { atomFamily } from "jotai/utils";
 import {
     ChevronDown,
     ChevronRight,
-    ExternalLink,
+    Images,
     Monitor,
     MonitorCheck,
     MonitorX,
@@ -44,7 +46,14 @@ import type { AgentVM } from "./agentsviewmodel";
 import { sendAgentLine } from "./chatverdictsend";
 import { openRailSection } from "./railsection";
 import { railCwdsAtom } from "./railstore";
-import { rerunLine, verifyTile, type VerifyRowVM, type VerifyTileVM, type VerifyTone } from "./verifymodel";
+import {
+    rerunLine,
+    verifyShots,
+    verifyTile,
+    type VerifyRowVM,
+    type VerifyTileVM,
+    type VerifyTone,
+} from "./verifymodel";
 import { skipVerify, useVerify } from "./verifystore";
 
 const TONE_TEXT: Record<VerifyTone, string> = {
@@ -152,6 +161,8 @@ export function VerifyTile({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const sentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     useEffect(() => () => clearTimeout(sentTimer.current), []);
+    // the screenshot viewer, on the round the link was clicked for: a report that lands while it is open does not move it
+    const [viewing, setViewing] = useState<{ round: ShotRound; scenario: string } | null>(null);
     // once something is red or amber the tile is open of itself; the person's opening is for a folded one, and it is
     // forgotten then, so the tile folds again when the next run passes
     useEffect(() => {
@@ -188,9 +199,21 @@ export function VerifyTile({
         );
     };
     const skip = (scenario: string, undo: boolean) => fireAndForget(() => skipVerify(blockId, cwd, scenario, undo));
-    // the contact sheet the run wrote beside its screenshots, opened in the rail's File tab like any file the agent made
-    const openShots = (dir: string) =>
-        openFileInPanel(model, agent.id, { abs: joinRepoPath(dir, "index.html"), root: null, reread: Date.now() });
+    // the screenshot viewer on this row's scenario, its tabs the other rows' shots in the same folder. A row the state
+    // names no shots for (a wavesrv from before rows carried them) opens the contact sheet the run wrote beside them,
+    // in the rail's File tab like any file the agent made
+    const openShots = (row: VerifyRowVM) => {
+        const round = verifyShots(st, row.key);
+        if (round != null) {
+            setViewing({ round, scenario: row.key });
+            return;
+        }
+        openFileInPanel(model, agent.id, {
+            abs: joinRepoPath(row.shotsDir, "index.html"),
+            root: null,
+            reread: Date.now(),
+        });
+    };
 
     const rerunButton = (key: string, line: string) => (
         <button
@@ -464,13 +487,13 @@ export function VerifyTile({
                                                                 <button
                                                                     type="button"
                                                                     data-verify-shots
-                                                                    onClick={() => openShots(row.shotsDir)}
+                                                                    onClick={() => openShots(row)}
                                                                     className={cn(
                                                                         "inline-flex w-fit cursor-pointer items-center gap-[4px] rounded-[4px] text-[10.5px] text-accent-soft hover:underline",
                                                                         FOCUS
                                                                     )}
                                                                 >
-                                                                    <ExternalLink
+                                                                    <Images
                                                                         size={10}
                                                                         aria-hidden
                                                                         className="flex-none"
@@ -508,6 +531,20 @@ export function VerifyTile({
                     ) : null}
                 </AnimatePresence>
             </div>
+            {/* portaled to the body; its clicks still bubble through this section in the React tree */}
+            <AnimatePresence>
+                {viewing != null ? (
+                    <ShotsViewer
+                        key="shots"
+                        title="Verify"
+                        rounds={[viewing.round]}
+                        roundless
+                        initial={{ round: viewing.round.round, scenario: viewing.scenario }}
+                        emptyText={() => "No screenshots"}
+                        onClose={() => setViewing(null)}
+                    />
+                ) : null}
+            </AnimatePresence>
         </motion.section>
     );
 }

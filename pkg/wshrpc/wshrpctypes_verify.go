@@ -55,20 +55,23 @@ type CommandVerifyStateData struct {
 // VerifyRowData is one scenario's newest run, derived: its state is running | passed | failed | noresult | outofdate |
 // skipped.
 type VerifyRowData struct {
-	Scenario    string   `json:"scenario"`
-	State       string   `json:"state"`
-	Passed      int      `json:"passed"`
-	Total       int      `json:"total"`
-	Failed      []string `json:"failed,omitempty"` // the failed steps' texts
-	Done        int      `json:"done"`             // scenarios finished in its run, of Of: for a running row
-	Of          int      `json:"of"`
-	Command     string   `json:"command,omitempty"`
-	ShotsDir    string   `json:"shotsdir,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
-	Shots       int      `json:"shots"` // that scenario's screenshot count
-	Started     int64    `json:"started"`
-	Ended       int64    `json:"ended"`
-	ChangedFile string   `json:"changedfile,omitempty"` // out of date: the newest watched file that changed
+	Scenario string   `json:"scenario"`
+	State    string   `json:"state"`
+	Passed   int      `json:"passed"`
+	Total    int      `json:"total"`
+	Failed   []string `json:"failed,omitempty"` // the failed steps' texts
+	Done     int      `json:"done"`             // scenarios finished in its run, of Of: for a running row
+	Of       int      `json:"of"`
+	Command  string   `json:"command,omitempty"`
+	ShotsDir string   `json:"shotsdir,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Shots    int      `json:"shots"` // that scenario's screenshot count
+	// its screenshots (relative to ShotsDir) and every step it checked, for the screenshot viewer
+	Files       []string         `json:"files,omitempty"`
+	Steps       []VerifyStepData `json:"steps,omitempty"`
+	Started     int64            `json:"started"`
+	Ended       int64            `json:"ended"`
+	ChangedFile string           `json:"changedfile,omitempty"` // out of date: the newest watched file that changed
 }
 
 // VerifyStateData is what the cockpit draws the Verify tile from.

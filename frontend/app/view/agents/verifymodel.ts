@@ -6,6 +6,7 @@
 // reads is worded here, so railverify.tsx only draws. The verdict is read from the rows and the not-run flags, not from
 // `VerifyStateData.verdict`: the tile, the chip and the strip then agree by construction.
 
+import type { ShotRound, ShotScenario } from "@/app/view/jarvis/finalshotsmodel";
 import { formatAgeShort, formatAgo } from "./agentsviewmodel";
 
 export type VerifyTone = "red" | "amber" | "green" | "muted";
@@ -304,4 +305,35 @@ export function rerunLine(row: VerifyRowVM | "notrun", st: VerifyStateData): str
         default:
             return `${run}.`;
     }
+}
+
+/** What the screenshot viewer opens on from a row's link: one round of every row that took screenshots into the same
+ * folder as `scenario`'s, in the tile's order (failed first), each with its own shots and every step it checked. Rows
+ * from a run that wrote elsewhere are left out: a round names its shots relative to one folder. Null when the row took
+ * none. */
+export function verifyShots(st: VerifyStateData | null, scenario: string): ShotRound | null {
+    const rows = sortRows(st?.rows ?? []);
+    const dir = rows.find((r) => r.scenario === scenario)?.shotsdir ?? "";
+    const scenarios: ShotScenario[] = rows
+        .filter((r) => (r.files?.length ?? 0) > 0 && (r.shotsdir ?? "") === dir)
+        .map((r) => {
+            const steps = (r.steps ?? []).map((st) => ({ ...st }));
+            const verdict = steps.some((st) => st.state === "fail")
+                ? "fail"
+                : steps.some((st) => st.state === "pass")
+                  ? "pass"
+                  : "none";
+            return { name: r.scenario, files: [...(r.files ?? [])], steps, verdict };
+        });
+    if (dir === "" || !scenarios.some((s) => s.name === scenario)) {
+        return null;
+    }
+    return {
+        round: 1,
+        state: scenarios.some((s) => s.verdict === "fail") ? "failed" : "passed",
+        outDir: dir,
+        manifest: true,
+        scenarios,
+        shotCount: scenarios.reduce((n, s) => n + s.files.length, 0),
+    };
 }
