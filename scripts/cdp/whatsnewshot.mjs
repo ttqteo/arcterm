@@ -2,7 +2,10 @@
 // for whatsnew.test.ts (120 KB), written to public/whatsnew/<next minor>-<topic>.webp. Chrome encodes the WebP itself
 // (Page.captureScreenshot), so no cwebp or image library is needed. Used by scripts/whatsnew-shot.mjs on a running dev
 // app, and by a scenario through its handle's whatsnewShot(topic, opts), so a Final run leaves the picture in its tree.
+// A scenario reruns after its feature shipped: once CHANGELOG ends a line with this topic's picture, a scenario's shot goes
+// to the run's out dir instead, so no rerun (a Final, a hand run) leaves a new <next minor>-<topic>.webp in the tree.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const MAX_SHOT_BYTES = 120 * 1024;
@@ -25,6 +28,22 @@ export function shotSlug(topic) {
         .replace(/^-+|-+$/g, "");
     if (slug === "") throw new Error(`no letters or digits in topic "${topic}"`);
     return slug;
+}
+
+// The picture a CHANGELOG line already ends with for this topic's slug (`<!-- shot: <version>-<slug>.webp -->`, any
+// version), or null. The newest is first in the file, so the first match is the one What's new shows.
+export function shippedShot(changelog, slug) {
+    // a slug is [a-z0-9-] only (shotSlug), so it needs no escaping in the pattern
+    const m = new RegExp(String.raw`<!--\s*shot:\s*(\d+\.\d+\.\d+-${slug}\.webp)\s*-->`).exec(changelog);
+    return m ? m[1] : null;
+}
+
+// Where a picture is written: root's public/whatsnew, unless CHANGELOG already ships one for the topic and the caller did
+// not ask to replace it; then the run's out dir (ARC_FINAL_OUT, a Final's), else the temp dir, under whatsnew/.
+export function shotDir({ root, changelog, slug, replace = false, outDir }) {
+    const shipped = replace ? null : shippedShot(changelog, slug);
+    if (shipped == null) return { dir: join(root, "public", "whatsnew"), shipped: null };
+    return { dir: join(outDir || tmpdir(), "whatsnew"), shipped };
 }
 
 // The 2:1 area to capture: the element's box (or the whole viewport when there is none) widened or heightened to 2:1
@@ -85,11 +104,21 @@ export function toShotPixels(box, ratio) {
 
 // Captures the picture through h (an attach.mjs handle) and writes it under root's public/whatsnew. opts: selector (the
 // element to centre on, padded by pad CSS px; none for the whole window), align ("top" to read a tall element from its
-// head, see clip2to1), version (default: the next minor after root's package.json). Returns the file name and the
-// comment to end the CHANGELOG line with.
-export async function captureWhatsnewShot(h, topic, { selector, pad = 24, align, version, root = process.cwd() } = {}) {
+// head, see clip2to1), version (default: the next minor after root's package.json), replace (write into the tree even
+// when CHANGELOG already ships a picture for the topic: scripts/whatsnew-shot.mjs, a retake asked for by hand). Returns
+// the file name, where it was written (path), the picture CHANGELOG already ships (shipped, null when this one is new)
+// and the comment the CHANGELOG line ends with.
+export async function captureWhatsnewShot(h, topic, { selector, pad = 24, align, version, replace = false, root = process.cwd() } = {}) {
     const ver = version ?? nextMinor(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version);
-    const file = `${ver}-${shotSlug(topic)}.webp`;
+    const slug = shotSlug(topic);
+    const file = `${ver}-${slug}.webp`;
+    let changelog = "";
+    try {
+        changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+    } catch {
+        // no CHANGELOG at root: nothing ships yet, the picture is new
+    }
+    const { dir, shipped } = shotDir({ root, changelog, slug, replace, outDir: process.env.ARC_FINAL_OUT });
     const cssViewport = await h.ev(`({ width: window.innerWidth, height: window.innerHeight })`);
     // The page measures itself in CSS px, and the clip's unit depends on how the window is scaled (clipUnits): a box
     // from getBoundingClientRect taken as the wrong unit names a region away from the element. Two probes give the unit.
@@ -127,8 +156,8 @@ export async function captureWhatsnewShot(h, topic, { selector, pad = 24, align,
     if (bytes.length > MAX_SHOT_BYTES) {
         throw new Error(`${file} is ${Math.round(bytes.length / 1024)} KB even at quality ${QUALITIES.at(-1)}: pick a smaller selector`);
     }
-    const dir = join(root, "public", "whatsnew");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, file), bytes);
-    return { file, bytes: bytes.length, clip, comment: `<!-- shot: ${file} -->` };
+    const path = join(dir, file);
+    writeFileSync(path, bytes);
+    return { file, path, shipped, bytes: bytes.length, clip, comment: `<!-- shot: ${shipped ?? file} -->` };
 }

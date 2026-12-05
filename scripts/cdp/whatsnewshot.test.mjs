@@ -1,7 +1,64 @@
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { clip2to1, clipUnits, nextMinor, pngSize, shotSlug, toShotPixels } from "./whatsnewshot.mjs";
+import { clip2to1, clipUnits, nextMinor, pngSize, shippedShot, shotDir, shotSlug, toShotPixels } from "./whatsnewshot.mjs";
 
 const VIEW = { width: 1600, height: 950 };
+
+const CHANGELOG = [
+    "## Unreleased",
+    "- The phone's New agent sheet. <!-- big --> <!-- shot: 1.14.0-phone-new-agent.webp -->",
+    "- The Agent panel's tabs. <!-- big --> <!-- try: go:agent --> <!-- shot: 1.9.0-rail-tabs.webp -->",
+    "- Older tabs. <!-- shot: 1.3.0-rail-tabs.webp -->",
+].join("\n");
+
+describe("shippedShot", () => {
+    it("finds the picture a CHANGELOG line ends with for the topic, whatever its version", () => {
+        expect(shippedShot(CHANGELOG, "phone-new-agent")).toBe("1.14.0-phone-new-agent.webp");
+    });
+
+    it("takes the first (newest) line's picture when the topic ships more than once", () => {
+        expect(shippedShot(CHANGELOG, "rail-tabs")).toBe("1.9.0-rail-tabs.webp");
+    });
+
+    it("does not match a topic that only ends another topic's name", () => {
+        expect(shippedShot("<!-- shot: 1.9.0-agent-rail-tabs.webp -->", "rail-tabs")).toBeNull();
+        expect(shippedShot(CHANGELOG, "tabs")).toBeNull();
+    });
+
+    it("is null for a topic no line ships yet, or no CHANGELOG", () => {
+        expect(shippedShot(CHANGELOG, "session-ideas")).toBeNull();
+        expect(shippedShot("", "rail-tabs")).toBeNull();
+    });
+});
+
+describe("shotDir", () => {
+    const root = join("repo");
+    it("writes a new topic's picture into the tree's public/whatsnew", () => {
+        expect(shotDir({ root, changelog: CHANGELOG, slug: "session-ideas", outDir: "out" })).toEqual({
+            dir: join("repo", "public", "whatsnew"),
+            shipped: null,
+        });
+    });
+
+    it("writes a shipped topic's picture into the run's out dir, never the tree", () => {
+        expect(shotDir({ root, changelog: CHANGELOG, slug: "phone-new-agent", outDir: "out" })).toEqual({
+            dir: join("out", "whatsnew"),
+            shipped: "1.14.0-phone-new-agent.webp",
+        });
+    });
+
+    it("falls back to the temp dir when no out dir is set (a hand run of a scenario)", () => {
+        expect(shotDir({ root, changelog: CHANGELOG, slug: "rail-tabs" }).dir).toBe(join(tmpdir(), "whatsnew"));
+    });
+
+    it("writes into the tree when asked to replace (a retake by hand)", () => {
+        expect(shotDir({ root, changelog: CHANGELOG, slug: "rail-tabs", replace: true, outDir: "out" })).toEqual({
+            dir: join("repo", "public", "whatsnew"),
+            shipped: null,
+        });
+    });
+});
 
 // the first 24 bytes of a PNG: the signature, the IHDR chunk's length and name, then width and height
 function pngHead(width, height) {

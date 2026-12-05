@@ -1875,14 +1875,15 @@ const remotePhoneNew = {
         );
         // The What's new picture: the sheet's head as step 2 shows it (New agent, the filter and the picked project).
         // A 2:1 slice of the 390 px phone is 195 px tall, and centred on the 796 px sheet it showed only Show 9 more and
-        // Goal, so it is read from the sheet's top. It lands in this tree's public/whatsnew.
+        // Goal, so it is read from the sheet's top. CHANGELOG already ships it (1.14.0), so a rerun writes it to the run's
+        // out dir, not this tree's public/whatsnew (whatsnewshot.mjs shotDir).
         let picture;
         try {
             picture = await captureWhatsnewShot(page, "phone-new-agent", { selector: "[data-new-sheet]", pad: 8, align: "top", root: PHONE_REPO });
         } catch (e) {
             picture = { error: String(e?.message ?? e) };
         }
-        rec("2a. The What's new picture of the sheet is captured into public/whatsnew, under 120 KB", picture.file != null, JSON.stringify(picture));
+        rec("2a. The What's new picture of the sheet is captured, under 120 KB", picture.file != null, JSON.stringify(picture));
 
         // 3. Show 9 more: all 13 rows
         await page.ev(phoneClick("[data-new-more]"));
