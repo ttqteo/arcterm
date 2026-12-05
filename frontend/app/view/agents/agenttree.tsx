@@ -79,15 +79,10 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boardOfBubble } from "../boards/boardbubbles";
-import { boardBubblesAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
+import { boardOfBubble, toggledAlone } from "../boards/boardbubbles";
+import { boardBubblesAtom, bubbleAloneAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
-import {
-    hiddenBoardsAtom,
-    openBoard,
-    dismissBoard,
-    removeFromBoard,
-} from "../boards/boardsplitstore";
+import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import {
@@ -1768,15 +1763,27 @@ function ParentRow({
         />
     ) : null;
 
-    // a double-click opens the row: the agent chosen and typing in its terminal, as Ctrl+Tab from a terminal brings it.
+    // a double-click opens the row: the agent chosen and typing in its terminal, as Ctrl+Tab from a terminal brings it. On
+    // a bubble of the board in front it also shows the agent alone, its chat the whole stage with the board still open
+    // behind; a second double-click puts it back over the board (boardbubbles.ts toggledAlone).
     // Folding a lead's workers or an agent's subagents is its chip's. A click on a button inside the row is that button's.
     const openRow = !renaming
         ? (e: React.MouseEvent) => {
               if (!(e.target as HTMLElement).closest("button")) {
+                  const alone = toggledAlone(
+                      globalStore.get(boardBubblesAtom),
+                      agent.id,
+                      globalStore.get(stageShownAtom(model)),
+                      globalStore.get(bubbleAloneAtom),
+                      new Set(globalStore.get(openBoardsAtom).keys())
+                  );
                   globalStore.set(model.typingFollowsAtom, agent.id);
                   // and its Chat to the end of the conversation (a click alone keeps the place it was read at)
                   requestChatJump(agent.id);
                   select();
+                  if (alone !== undefined) {
+                      globalStore.set(bubbleAloneAtom, alone);
+                  }
               }
           }
         : undefined;

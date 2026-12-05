@@ -1410,6 +1410,50 @@ export default function (kit) {
                 );
             });
 
+            // --- 13c. a double-click on a bubble's tree row shows its chat alone, a second puts it back over the board ---
+            await run("13c. a double-click on a bubble's tree row shows the agent alone, its chat the whole stage, the board still open and the agent still its bubble; a second double-click puts it back over the board", async (name) => {
+                await openBoardOn(B1);
+                await until(async () => (await shownCells(STAGE(B1))) === 1);
+                const ROW = `[data-agent-row="${A}"]`;
+                // a real double-click: two presses, the second with clickCount 2, so the row gets click, click, dblclick
+                const dbl = async () => {
+                    await h.ev(`document.querySelector(${q(ROW)})?.scrollIntoView({ block: "center" })`);
+                    const r = await box(ROW);
+                    if (r == null) return false;
+                    const x = r.l + Math.min(60, r.w / 2);
+                    const y = r.t + 10;
+                    for (const clickCount of [1, 2]) {
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount });
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount });
+                    }
+                    return true;
+                };
+                const before = await state();
+                const first = await dbl();
+                const alone = await until(async () => (await state()).stage == null && (await shownCells(STAGE(B1))) === 0);
+                const st1 = await state();
+                const look1 = await lookOf(A);
+                await shot("13c-alone");
+                const second = await dbl();
+                const back = await until(async () => (await state()).stage === KEY(B1) && (await shownCells(STAGE(B1))) === 1);
+                const st2 = await state();
+                await shot("13c-back");
+                rec(
+                    name,
+                    before.stage === KEY(B1) &&
+                        first &&
+                        alone &&
+                        st1.focus === A &&
+                        look1 === "cell" &&
+                        st1.open.includes(KEY(B1)) &&
+                        (st1.bubbles[KEY(B1)] ?? []).includes(A) &&
+                        second &&
+                        back &&
+                        st2.focus === A,
+                    { before: before.stage, first, alone, st1: { stage: st1.stage, focus: st1.focus, open: st1.open }, look1, second, back, st2: { stage: st2.stage, focus: st2.focus } }
+                );
+            });
+
             // --- 15. a board is no drag source: an agent is dragged onto it, never the other way ---
             await run("15. a board on the stage has no drag handle and no Expand button, and its tree row is not draggable: only an agent is dragged onto a board", async (name) => {
                 await openBoardOn(B1);
