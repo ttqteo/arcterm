@@ -23,6 +23,10 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-05
+- [ ] (arcterm) **Ctrl+C in a PowerShell terminal of an arcterm opened from an agent's shell.** After the next
+  `! task install` typed in Claude Code (arcterm then relaunches under the agent's shell, which ignores Ctrl+C), run
+  `sleep 30` in a Windows PowerShell terminal and press Ctrl+C: the prompt comes back at once. Before 3a9e78981 the
+  shell inherited the ignore flag; only a Final's dev app and a unit test were checked.
 - [ ] (arcterm) **A harness shell's history stays out of yours, on a Mac and in pwsh 7.** Run `task verify:ui --
   project-overview` on a Mac (zsh) and on a Windows box with pwsh 7: `~/.zsh_history` (or PSReadLine's
   `ConsoleHost_history.txt`) gains no `sleep 30` line. Only Windows PowerShell 5.1 was tried (2026-12-05, 0 lines
