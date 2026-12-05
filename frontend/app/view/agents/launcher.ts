@@ -166,23 +166,43 @@ export function footerLine(input: FooterInput): FooterLine {
     };
 }
 
-// The Project chips show the nine projects a digit picks, last used first: more would wrap past three rows. The rest are
-// a search away (the "+N more" chip, or /).
+// The Project chips show at most the nine projects a digit picks, last used first: more would wrap past three rows. The
+// rest are a search away (the "+N more" chip, or /).
 export const CHIP_PROJECTS = 9;
 
-// The chips on show and how many the search holds besides. A filter shows every match. With none, the nine last used,
-// plus the picked project when it is older than those (a search picked it, or the Agent surface's focus did), so the
-// pick is always on screen; that chip has no digit.
+// A project is in use, and keeps its chip, when it was launched into within this window, holds an awake agent, is the
+// pick, or is one of the CHIP_FLOOR last used: the floor keeps the dialog from opening bare after a week away.
+export const CHIP_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
+export const CHIP_FLOOR = 3;
+
+export interface ChipUse {
+    times: Record<string, number>; // last use per project name, ms
+    live: ReadonlyMap<string, number>; // awake agents per project name
+    now: number;
+}
+
+// The chips on show and how many the search holds besides. A filter shows every match. With none, the projects in use
+// (above), last used first, up to nine, plus the picked project when it is older than those (a search picked it, or the
+// Agent surface's focus did), so the pick is always on screen; that chip has no digit. Without `use` every project
+// counts as in use.
 export function projectChips<T extends { name: string }>(
     visible: T[],
     picked: string,
-    filter: string
+    filter: string,
+    use?: ChipUse
 ): { shown: T[]; more: number } {
     if (filter.trim() !== "") {
         return { shown: visible, more: 0 };
     }
-    const shown = visible.slice(0, CHIP_PROJECTS);
-    const older = visible.slice(CHIP_PROJECTS).find((p) => p.name === picked);
+    const inUse = (p: T, i: number) =>
+        use == null ||
+        i < CHIP_FLOOR ||
+        p.name === picked ||
+        (use.live.get(p.name) ?? 0) > 0 ||
+        use.now - (use.times[p.name] ?? -Infinity) <= CHIP_RECENT_MS;
+    const candidates = visible.filter(inUse);
+    const shown = candidates.slice(0, CHIP_PROJECTS);
+    const older = candidates.slice(CHIP_PROJECTS).find((p) => p.name === picked);
     if (older != null) {
         shown.push(older);
     }

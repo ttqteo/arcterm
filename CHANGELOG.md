@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- New agent shows only the projects you used in the last 7 days, have an agent running in, or picked, plus your 3
+  most recent; the rest are behind "+N more" (or `/`). The project chips are lighter, with no outline.
 - In the flat Agent list, the project under a row's name is quieter, in the same grey as the model beside it, and an
   agent or terminal with no project reads "no folder", fainter still, so it no longer looks like a project of that name.
 - The phone's chat reads like the desk's Chat: a stretch of tool calls folds into one row with a summary and its time
