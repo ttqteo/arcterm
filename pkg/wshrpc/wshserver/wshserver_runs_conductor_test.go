@@ -283,3 +283,117 @@ func TestCreateRunChunkBusy(t *testing.T) {
 		crNoRuns(t, ctx, ch)
 	})
 }
+
+// busyChunkToReview starts a To review run on the labels of one initiative (a deferred start holds them), leaves it in
+// status, and returns its id. The run's EffortRef names the first label; every other label is held only through its
+// WorkRefs, which the test asserts so a case never passes by the EffortRef.
+func busyChunkToReview(t *testing.T, ctx context.Context, oid, status string, labels ...string) string {
+	t.Helper()
+	var refs []waveobj.RunEffortRef
+	for _, l := range labels {
+		refs = append(refs, waveobj.RunEffortRef{EffortOID: oid, ChunkLabel: l})
+	}
+	ch, run, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, Chunks: refs})
+	if err != nil {
+		t.Fatalf("the To review run: %v", err)
+	}
+	got := mustRun(t, ctx, ch.OID, run.ID)
+	if got.EffortRef == nil || got.EffortRef.ChunkLabel != labels[0] {
+		t.Fatalf("effortref = %+v, want the first chunk %q", got.EffortRef, labels[0])
+	}
+	for _, l := range labels {
+		if !rcHolds(rcChunk(t, oid, l), run.ID) {
+			t.Fatalf("the run does not hold chunk %q through a workref", l)
+		}
+	}
+	if err := wstore.UpdateRun(ctx, ch.OID, run.ID, func(r *waveobj.Run) error { r.Status = status; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return run.ID
+}
+
+// a chunk a To review run holds only through its work refs is as busy as the chunk its EffortRef names
+func TestCreateRunBusyChunkThroughWorkRefs(t *testing.T) {
+	ctx := context.Background()
+	stubRunServer(t, "pi", nil)
+
+	for status, busy := range map[string]bool{
+		jarvis.RunStatus_Planning: true, jarvis.RunStatus_AwaitingReview: true, jarvis.RunStatus_Executing: true,
+		jarvis.RunStatus_Blocked: false, jarvis.RunStatus_Paused: false, jarvis.RunStatus_Done: false, jarvis.RunStatus_Cancelled: false,
+	} {
+		t.Run("a "+status+" run on several chunks", func(t *testing.T) {
+			oid := rcEffort(t, "b1", "b2", "b3")
+			id := busyChunkToReview(t, ctx, oid, status, "b1", "b2")
+			// b2 is the chunk the run is on only through its workref; b1 is the one its EffortRef names
+			for _, label := range []string{"b2", "b1"} {
+				ch, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, EffortOID: oid, ChunkLabel: label})
+				if !busy {
+					if err != nil {
+						t.Fatalf("a run on chunk %s of a %s run: %v", label, status, err)
+					}
+					continue
+				}
+				if err == nil || !strings.Contains(err.Error(), "EC-CHUNK-BUSY") ||
+					!strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "wsh runs cancel "+id+" --yes") ||
+					!strings.Contains(err.Error(), `"`+label+`"`) {
+					t.Fatalf("chunk %s: err = %v, want EC-CHUNK-BUSY naming run %s, chunk %q and wsh runs cancel", label, err, id, label)
+				}
+				crNoRuns(t, ctx, ch)
+			}
+			// a chunk the run does not hold is free whatever its status
+			if _, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, EffortOID: oid, ChunkLabel: "b3"}); err != nil {
+				t.Fatalf("a chunk the run does not hold: %v", err)
+			}
+		})
+	}
+
+	t.Run("a To review tick that holds such a chunk is refused whole", func(t *testing.T) {
+		oid := rcEffort(t, "b1", "b2", "b3")
+		id := busyChunkToReview(t, ctx, oid, jarvis.RunStatus_Executing, "b1", "b2")
+		ch, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, Chunks: []waveobj.RunEffortRef{
+			{EffortOID: oid, ChunkLabel: "b3"}, {EffortOID: oid, ChunkLabel: "b2"},
+		}})
+		if err == nil || !strings.Contains(err.Error(), "EC-CHUNK-BUSY") || !strings.Contains(err.Error(), id) {
+			t.Fatalf("err = %v, want EC-CHUNK-BUSY naming run %s", err, id)
+		}
+		crNoRuns(t, ctx, ch)
+	})
+
+	t.Run("the chunk by number is refused too", func(t *testing.T) {
+		oid := rcEffort(t, "b1", "b2")
+		id := busyChunkToReview(t, ctx, oid, jarvis.RunStatus_Executing, "b1", "b2")
+		ch, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, EffortOID: oid, ChunkLabel: "2"})
+		if err == nil || !strings.Contains(err.Error(), "EC-CHUNK-BUSY") || !strings.Contains(err.Error(), id) {
+			t.Fatalf("err = %v, want EC-CHUNK-BUSY naming run %s", err, id)
+		}
+		crNoRuns(t, ctx, ch)
+	})
+
+	t.Run("a ref to a run that is gone does not make the chunk busy", func(t *testing.T) {
+		oid := rcEffort(t, "b1")
+		err := effortstore.Update(ctx, oid, func(e *waveobj.Effort) error {
+			e.Chunks[0].WorkRefs = append(e.Chunks[0].WorkRefs, waveobj.ChunkWorkRef{Kind: "run", ORef: "run:" + uuid.NewString()})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, EffortOID: oid, ChunkLabel: "b1"}); err != nil {
+			t.Fatalf("a ref to a run that is gone: %v", err)
+		}
+	})
+
+	t.Run("an agent's ref is not a run", func(t *testing.T) {
+		oid := rcEffort(t, "b1")
+		err := effortstore.Update(ctx, oid, func(e *waveobj.Effort) error {
+			e.Chunks[0].WorkRefs = append(e.Chunks[0].WorkRefs, waveobj.ChunkWorkRef{Kind: "agent", ORef: "agent:" + uuid.NewString()})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{Mode: jarvis.RunMode_Quick, EffortOID: oid, ChunkLabel: "b1"}); err != nil {
+			t.Fatalf("a chunk a plain agent holds: %v", err)
+		}
+	})
+}
