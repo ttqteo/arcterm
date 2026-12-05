@@ -12,6 +12,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
 )
 
@@ -97,6 +98,77 @@ func checkTurnEnd(scope string, ts int64) {
 		Persist: 1,
 		Data:    turnEndIdle(last, time.Now().UnixMilli()),
 	})
+}
+
+// A worker's parent is told when the turn it gave ended (wshserver_workernotice.go), and the current status cannot say
+// the turn ended: a new or woken claude reports idle from SessionStart before its first prompt, a mid-turn
+// auto-compaction reports a SessionStart idle too, pi re-reports idle on session_info_changed and message_end, and a later
+// Notification idle replaces a Stop. So the end is stamped when the idle that ends it is published.
+
+// endsWorkerTurn says cur is the idle that ends a turn, given the report prev it replaces: not a SessionStart (a start, a
+// resume, a compaction), and the report before it was the agent's own (its session id or transcript is set: the
+// working placeholder SpawnPlainAgent publishes at the start carries neither, and pi's session_start idle with no hook
+// follows it) and was not idle. A working, a waiting and an asking all count as in a turn: one that ends after a denied
+// permission goes waiting, then Stop. That covers claude's Stop, StopFailure and TranscriptTurnEnd and pi's
+// agent_settled. Pure.
+func endsWorkerTurn(prev, cur baseds.AgentStatusData) bool {
+	if cur.State != baseds.AgentState_Idle || cur.Hook == baseds.AgentHook_SessionStart {
+		return false
+	}
+	if prev.State == "" || prev.State == baseds.AgentState_Idle {
+		return false
+	}
+	return prev.SessionID != "" || prev.TranscriptPath != ""
+}
+
+// previousAgentStatus is the report ev's scope retains, which the publish of ev replaces: read it before publishing.
+func previousAgentStatus(ev *wps.WaveEvent) (baseds.AgentStatusData, bool) {
+	for _, scope := range ev.Scopes {
+		for _, last := range wps.Broker.ReadEventHistory(wps.Event_AgentStatus, scope, 1) {
+			var was baseds.AgentStatusData
+			if utilfn.ReUnmarshal(&was, last.Data) == nil {
+				return was, true
+			}
+		}
+	}
+	return baseds.AgentStatusData{}, false
+}
+
+// noteWorkerTurnEnd stamps agent:turnend on a worker's block with the Ts of the idle report that ends a turn (endsWorkerTurn).
+// It is called by publishEvent for a report about to be published, which passed the stale and out-of-turn filters, so
+// the scope's history still holds the previous one. Only a worker's block is written: a block in the set of worker
+// blocks whose meta holds agent:noticeowed or agent:noticets, the only workers that carry either. A machine with no
+// worker, and a report that is no turn's end, read nothing. A failed write is logged: that turn's notice then waits for
+// the next turn's end.
+func noteWorkerTurnEnd(ctx context.Context, ev *wps.WaveEvent) {
+	var data baseds.AgentStatusData
+	if utilfn.ReUnmarshal(&data, ev.Data) != nil || data.State != baseds.AgentState_Idle || data.Hook == baseds.AgentHook_SessionStart {
+		return
+	}
+	// seeded here too: a report that comes before the first notice pass must not miss the worker an earlier run left open
+	workerBlocksSeed(ctx)
+	if !workerBlocksAny() {
+		return
+	}
+	blockId := statusBlockId(ctx, data.ORef)
+	if blockId == "" || !workerBlocksHas(blockId) {
+		return
+	}
+	prev, ok := previousAgentStatus(ev)
+	if !ok || !endsWorkerTurn(prev, data) {
+		return
+	}
+	meta, err := readBlockMeta(ctx, blockId)
+	if err != nil {
+		log.Printf("agent workers: reading block %s to stamp the end of its turn: %v\n", blockId, err)
+		return
+	}
+	if metaMillis(meta, waveobj.MetaKey_AgentNoticeOwed) <= 0 && metaMillis(meta, waveobj.MetaKey_AgentNoticeTs) <= 0 {
+		return
+	}
+	if err := updateBlockMeta(ctx, blockId, waveobj.MetaMapType{waveobj.MetaKey_AgentTurnEnd: data.Ts}); err != nil {
+		log.Printf("agent workers: stamping the end of block %s's turn: %v\n", blockId, err)
+	}
 }
 
 // turnEndIdle is the idle a transcript's turn end stands in for: the working it ends, idled. Pure.
