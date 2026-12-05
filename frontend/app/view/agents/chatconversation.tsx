@@ -1586,11 +1586,25 @@ export function ChatConversation({
     const unreadOpen = unread?.open ?? null;
     const unreadChatTurns = useUnreadChatTurns(items, unread?.agentId);
     const [rule, setRule] = useState<{ seq: number; key: string; n: number; of: number } | null>(null);
+    // more turns unread than the lines read so far hold (the first read is the transcript's last few hundred lines):
+    // the rule waits while earlier lines are read
+    const unreadShort =
+        unreadOpen != null &&
+        rule?.seq !== unreadOpen.seq &&
+        items.length > 0 &&
+        !catchingUp &&
+        onLoadEarlier != null &&
+        unreadTurns(unreadChatTurns, unreadOpen.count).length < unreadOpen.count;
+    useEffect(() => {
+        if (unreadShort) {
+            onLoadEarlier?.();
+        }
+    }, [unreadShort, items.length]);
     if (unreadOpen == null) {
         if (rule != null) {
             setRule(null);
         }
-    } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp) {
+    } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp && !unreadShort) {
         const first = unreadTurns(unreadChatTurns, unreadOpen.count);
         setRule({ seq: unreadOpen.seq, key: first[0]?.start ?? "", n: first.length, of: unreadOpen.count });
     }
@@ -1783,6 +1797,12 @@ export function ChatConversation({
             at = i;
         }
         if (at < 0) {
+            // kept above the lines read so far (the first read is the transcript's last few hundred lines): read
+            // earlier, and this runs again when they bring items
+            if (onLoadEarlier != null) {
+                onLoadEarlier();
+                return;
+            }
             placedFor.current = placeId;
             return;
         }

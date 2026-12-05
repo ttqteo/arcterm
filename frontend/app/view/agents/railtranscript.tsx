@@ -3,7 +3,7 @@
 //
 // The rail's Transcript tab: the agent's whole conversation, drawn beside its terminal
 // (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md). It reads the recent part of the transcript first,
-// the last CHUNK_LINES lines, and the lines before them as the reader scrolls up or steps back through the compactions.
+// the last FIRST_LINES lines, and the lines before them as the reader scrolls up or steps back through the compactions.
 // While the agent works it appends the lines written since, by byte offset, never reading the file again. The decisions
 // are railtranscriptmodel.ts's; the draw is CompactTranscript, which already draws earlier items on reaching the top.
 
@@ -40,8 +40,13 @@ import { TranscriptCache } from "./transcriptcache";
 import { projectorFor } from "./transcriptregistry";
 import { TranscriptSkeleton } from "./transcriptskeleton";
 
-// lines in the first read, and in each earlier chunk (Conversation History reads the same tail)
+// lines in each earlier chunk (Conversation History reads the same tail)
 const CHUNK_LINES = 2000;
+// lines in the first read: what a switch to the agent waits for. The last 2000 lines of a Claude transcript were 1–14 MB
+// (12 recent ones, 2026-12-05), sent over the websocket and parsed line by line before Chat drew anything; the last 300
+// hold the turns a switch shows. Earlier lines come as the reader asks (Show earlier, the top of the rail's tab) or as
+// Chat needs them for a kept place or the first unread turn (chatconversation.tsx).
+const FIRST_LINES = 300;
 const NO_ENTRIES: AgentEntry[] = [];
 
 // the tab's loaded part and what is drawn from it. `entries` are the projection of every loaded line, `keyOffset` how many
@@ -132,7 +137,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         try {
             const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
                 path: at,
-                maxlines: wholeFile(rt, at) ? -1 : CHUNK_LINES,
+                maxlines: wholeFile(rt, at) ? -1 : FIRST_LINES,
             });
             if (mine !== token.current) {
                 return;
