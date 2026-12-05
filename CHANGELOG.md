@@ -47,6 +47,8 @@ and a picture given to a line that is not big.
   the tailnet with `wsh agents read`.
 - Each project in the Switch project menu has an Open overview button beside its remove button, which opens that
   project's Overview from any surface.
+- A Claude agent offers a judge at the end of a reply the next step builds on (a count, a result, a fix), with what a
+  judge has cost on this machine; type yes and the judge opens on that reply when the agent's turn ends.
 
 ### Changed
 

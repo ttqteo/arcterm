@@ -1722,6 +1722,12 @@ export class RpcApiType {
         return client.wshRpcCall("paircontext", data, opts);
     }
 
+    // command "pairestimate" [call]
+    PairEstimateCommand(client: WshClient, opts?: RpcOpts): Promise<CommandPairEstimateRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairestimate", null, opts);
+        return client.wshRpcCall("pairestimate", null, opts);
+    }
+
     // command "pairget" [call]
     PairGetCommand(client: WshClient, data: CommandPairGetData, opts?: RpcOpts): Promise<PairView> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairget", data, opts);
@@ -1732,6 +1738,12 @@ export class RpcApiType {
     PairHistoryCommand(client: WshClient, data: CommandPairHistoryData, opts?: RpcOpts): Promise<CommandPairListRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairhistory", data, opts);
         return client.wshRpcCall("pairhistory", data, opts);
+    }
+
+    // command "pairjudgerequest" [call]
+    PairJudgeRequestCommand(client: WshClient, data: CommandPairJudgeRequestData, opts?: RpcOpts): Promise<CommandPairJudgeRequestRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "pairjudgerequest", data, opts);
+        return client.wshRpcCall("pairjudgerequest", data, opts);
     }
 
     // command "pairlist" [call]

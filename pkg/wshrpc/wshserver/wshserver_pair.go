@@ -49,12 +49,18 @@ func getPairManager() *agentpair.Manager {
 	if pairManager == nil {
 		own, _ := pairDirs()
 		pairManager = &agentpair.Manager{
-			Link:    livePairLink{},
-			Dir:     own,
-			Publish: publishPairUpdate,
+			Link:           livePairLink{},
+			Dir:            own,
+			Publish:        publishPairUpdate,
+			PublishRequest: publishJudgeRequest,
 		}
 	}
 	return pairManager
+}
+
+// publishJudgeRequest tells the cockpit to open the judge an agent asked for, or that the request expired.
+func publishJudgeRequest(d wshrpc.PairJudgeRequestData) {
+	wps.Broker.Publish(wps.WaveEvent{Event: wps.Event_PairJudgeRequest, Data: d})
 }
 
 // publishPairUpdate tells the cockpit a pair changed: it re-reads the pair on this event.
@@ -153,6 +159,23 @@ func (ws *WshServer) PairContextCommand(ctx context.Context, data wshrpc.Command
 		return &wshrpc.CommandPairContextRtnData{}, nil
 	}
 	return &wshrpc.CommandPairContextRtnData{Text: getPairManager().CompactContext(tab)}, nil
+}
+
+// PairJudgeRequestCommand queues the judge an agent asks for (wsh pair start): it opens when the agent's turn ends.
+func (ws *WshServer) PairJudgeRequestCommand(ctx context.Context, data wshrpc.CommandPairJudgeRequestData) (*wshrpc.CommandPairJudgeRequestRtnData, error) {
+	tab, err := blockTabId(ctx, data.BlockId)
+	if err != nil {
+		return nil, err
+	}
+	if tab == "" {
+		return nil, fmt.Errorf("block %s is in no tab", data.BlockId)
+	}
+	return getPairManager().RequestJudge(ctx, tab)
+}
+
+// PairEstimateCommand is what a judge has cost on this machine (wsh pair estimate).
+func (ws *WshServer) PairEstimateCommand(ctx context.Context) (*wshrpc.CommandPairEstimateRtnData, error) {
+	return getPairManager().JudgeEstimate()
 }
 
 // pairWork is the turn ends being handled, so a test can wait for them.
@@ -298,6 +321,20 @@ func (l livePairLink) LastAnswer(ctx context.Context, tab string) (string, int64
 	}
 	text, ts := agentsessions.LastAnswer(tpath, row.Harness)
 	return text, ts, nil
+}
+
+// ReplyBeforePrompt is the agent's reply its newest typed prompt answers; only a claude transcript is read.
+func (l livePairLink) ReplyBeforePrompt(ctx context.Context, tab string) (string, string, int64, error) {
+	_, row, err := l.find(ctx, tab)
+	if err != nil {
+		return "", "", 0, err
+	}
+	tpath, err := agentTranscriptPath(ctx, row)
+	if err != nil || tpath == "" {
+		return "", "", 0, err
+	}
+	uuid, text, ts, _ := agentsessions.ReplyBeforePrompt(tpath, row.Harness)
+	return uuid, text, ts, nil
 }
 
 // AnswerAt is the agent's reply in the transcript record uuid, and its time. Only a claude transcript is read: a uuid that

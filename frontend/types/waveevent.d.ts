@@ -42,6 +42,7 @@ declare global {
         | "remote:status"
         | "board:update"
         | "pair:update"
+        | "pair:judgerequest"
         | "sessionideas:changed"
     ;
 
@@ -87,6 +88,7 @@ declare global {
         { event: "remote:status"; data?: RemoteStatusData; } | 
         { event: "board:update"; data?: BoardUpdateData; } | 
         { event: "pair:update"; data?: PairUpdateData; } | 
+        { event: "pair:judgerequest"; data?: PairJudgeRequestData; } | 
         { event: "sessionideas:changed"; data?: null; }
     );
 
