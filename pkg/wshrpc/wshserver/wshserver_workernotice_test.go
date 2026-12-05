@@ -294,6 +294,39 @@ func TestNotifyWorkerParentsLeavesASleepingParentAsleepWithWakeoriginOff(t *test
 	}
 }
 
+// runs:wakeorigin off keeps a sleeping parent asleep through its workers' notices, except a conductor: it would never
+// hear that a worker it started had finished.
+func TestNotifyWorkerParentsWakesASleepingConductorWithWakeoriginOff(t *testing.T) {
+	w := newNoticeWorld(t)
+	w.tab(agentsTabA).Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_SessionConductor: true, waveobj.MetaKey_SessionEffort: "effort:e1"}
+	w.asleep(agentsTabA)
+	w.wakeOn = false
+	w.pass()
+	want := agentworker.NoticeLine(agentsTabB, "scout")
+	if len(w.woken) != 1 || w.woken[0] != (agentsDelivery{agentsBlockA, want}) {
+		t.Fatalf("wakes = %+v, want the sleeping conductor woken with %q whatever the setting says", w.woken, want)
+	}
+	if got := w.delivered(); len(got) != 0 {
+		t.Errorf("a sleeping conductor was also typed into: %+v", got)
+	}
+	if w.workerMeta().HasKey(waveobj.MetaKey_AgentNoticeOwed) || metaMillis(w.workerMeta(), waveobj.MetaKey_AgentNoticeTs) == 0 {
+		t.Errorf("worker marks after the wake = %v, want the notice dealt with", w.workerMeta())
+	}
+}
+
+func TestNotifyWorkerParentsLeavesASleepingOrdinaryParentAsleepBesideAConductorWithWakeoriginOff(t *testing.T) {
+	// the same world, the parent an ordinary agent: only the conductor's flag differs from the test above
+	w := newNoticeWorld(t)
+	w.tab(agentsTabA).Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_SessionEffort: "effort:e1"} // an initiative's session, no conductor
+	w.asleep(agentsTabA)
+	w.wakeOn = false
+	w.pass()
+	if len(w.woken) != 0 || len(w.delivered()) != 0 {
+		t.Fatalf("with wakeorigin off a non-conductor parent was woken %+v or typed into %+v", w.woken, w.delivered())
+	}
+	w.wantNoMarksChanged("a sleeping non-conductor parent with wakeorigin off")
+}
+
 func TestNotifyWorkerParentsDoesNotRetryAFailedWakeAtOnce(t *testing.T) {
 	w := newNoticeWorld(t)
 	w.asleep(agentsTabA)
