@@ -252,7 +252,9 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
   names it runs every scenario. `-- --live <name...>` (or `CDP_PORT=<port>`) runs `scripts/cdp/verify.mjs` against an
   app already running instead: quicker while iterating, but the main dev app shares your vault, so a scenario that
   creates initiatives or notes shows them in your installed arcterm while it runs, and leaves them if its teardown
-  breaks. Shared attach logic is in `scripts/cdp/attach.mjs`; it attaches only to a local page.
+  breaks. Shared attach logic is in `scripts/cdp/attach.mjs`; it attaches only to a local page. Every scenario starts
+  with the Agent list By project (`agent.tree.mode`, Flat by default): `verify.mjs` pins it before each one, reloading
+  when it changed, and puts the value it found back at the end; a scenario about the Flat list sets it itself.
 - **A scenario that needs a run with a DAG** follows `docs/reference/cdp-run-fixtures.md`.
 - **Test data:** `node scripts/inject-live-agents.mjs <scenario>` (see that script's header).
 - **Motion:** `node scripts/cdp/motion-trace.mjs` watches a change frame by frame (a change drawn in one frame prints as
