@@ -39,6 +39,8 @@ import {
     releasePatch,
     sizeLabel,
     sourceLabel,
+    turnLabel,
+    usualLabel,
     type JobAgent,
 } from "./jobqueue";
 import {
@@ -182,12 +184,15 @@ function useRunTitle(runId: string | undefined): string | undefined {
 
 function Row({
     job,
+    data,
     now,
     agents,
     model,
     focused,
 }: {
     job: JobQueueJob;
+    // the whole snapshot: the head's turn is told from the running rows' times
+    data: JobQueueData | null;
     now: number;
     agents: readonly JobAgent[];
     model: AgentsViewModel;
@@ -198,6 +203,8 @@ function Row({
     const target = openTargetFor(job, agents);
     const source = sourceLabel(job, agents, useRunTitle(job.runid));
     const size = sizeLabel(job);
+    const usual = usualLabel(job, now);
+    const turn = turnLabel(data, job, now);
     return (
         <div
             data-job-row={job.id}
@@ -298,6 +305,16 @@ function Row({
             <div data-job-source className="truncate pl-[15px] text-[11px] text-muted">
                 {source}
                 {running || !job.reason ? null : ` · ${job.reason}`}
+                {turn == null ? null : <span data-job-turn>{` · ${turn}`}</span>}
+                {usual == null ? null : (
+                    <span
+                        data-job-usual={usual.over ? "over" : "usual"}
+                        title={usual.title}
+                        className={usual.over ? "text-warning" : undefined}
+                    >
+                        {` · ${usual.text}`}
+                    </span>
+                )}
             </div>
         </div>
     );
@@ -382,6 +399,7 @@ export function JobQueuePanel({ model }: { model: AgentsViewModel }) {
                                 <Row
                                     key={j.id}
                                     job={j}
+                                    data={data}
                                     now={now}
                                     agents={agents}
                                     model={model}

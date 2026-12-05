@@ -103,6 +103,12 @@ type JobQueueJob struct {
 	Measured  bool     `json:"measured,omitempty"`
 	Elsewhere bool     `json:"elsewhere,omitempty"`
 	Peaks     []uint64 `json:"peaks,omitempty"`
+	// Durs are how long the command's last agent runs here held their slot, in seconds, newest first (the non-zero
+	// ones): the popover's "usually ~1m" and "longer than usual"
+	Durs []uint32 `json:"durs,omitempty"`
+	// WaitsOnJob is a queued job whose reason ends when a running job finishes (jobqueue.WaitsOnJob), so its turn
+	// can be told from the running jobs' usual times; false for a wait on memory, a hold or a Protect job
+	WaitsOnJob bool `json:"waitsonjob,omitempty"`
 }
 
 type JobQueueData struct {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"slices"
@@ -763,5 +764,24 @@ func TestHoldLetsRunNowThrough(t *testing.T) {
 		s.Release()
 	case <-time.After(time.Second):
 		t.Fatal("Run now did not start a job on a held queue")
+	}
+}
+
+// the head's turn can be told from the running jobs' times only when a running job's end is what it waits on
+func TestWaitsOnJob(t *testing.T) {
+	for reason, want := range map[string]bool{
+		reasonSlotBusy:                    true,
+		fmt.Sprintf(reasonCPUBusy, 2):     true,
+		ReasonBrowserRunBusy:              true,
+		ReasonPressureHigh:                false,
+		ReasonPressureCritical:            false,
+		"needs 3.0 GB, 1.2 GB free":       false,
+		ReasonHeld:                        false,
+		fmt.Sprintf(reasonProtected, "x"): false,
+		"":                                false,
+	} {
+		if got := WaitsOnJob(reason); got != want {
+			t.Errorf("WaitsOnJob(%q) = %v, want %v", reason, got, want)
+		}
 	}
 }

@@ -36,6 +36,9 @@ and a picture given to a line that is not big.
 
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
+- The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it
+  into "longer than usual" once a run goes well past that, and tells the next job in line its turn ("turn in ~40s")
+  when it waits on a busy slot. A wait on low memory shows no time: nothing in the queue can tell when RAM frees.
 
 ### Changed
 
