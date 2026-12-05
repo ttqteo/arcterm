@@ -116,6 +116,7 @@ import {
     notableBranch,
     projectClose,
     projectLabel,
+    rowProjectLabel,
     terminalRowState,
     terminalShows,
     treeBoards,
@@ -1529,17 +1530,19 @@ interface RowPicks {
 }
 
 // Where an agent's row lives, at the head of its second line in the Flat list (flatlist.ts's `where`): the project in
-// the secondary ink, and for a bubble of a board the list does not show ` › ` and that board's name, a link that opens
+// the line's own muted ink (No folder a step fainter: it names no project), and for a bubble of a board the list does not show ` › ` and that board's name, a link that opens
 // the board. The project is the display string already (projectLabel); it truncates from the end, the board link too.
 function WhereLabel({ model, agentId, where }: { model: AgentsViewModel; agentId: string; where: RowWhere }) {
     const board = where.board;
     return (
         <span
             data-tree-where={agentId}
-            className="flex min-w-0 items-center gap-[3px] text-secondary"
+            className="flex min-w-0 items-center gap-[3px]"
             title={board != null ? `${where.project} › ${board.name}` : where.project}
         >
-            {where.project !== "" ? <span className="truncate">{where.project}</span> : null}
+            {where.project !== "" ? (
+                <span className={cn("truncate", where.home && "text-ink-faint")}>{where.project}</span>
+            ) : null}
             {board != null ? (
                 <>
                     {where.project !== "" ? (
@@ -1565,11 +1568,17 @@ function WhereLabel({ model, agentId, where }: { model: AgentsViewModel; agentId
 }
 
 // The project a row that heads a cluster (a board, a run with no lead, a split) or a service sits in, at its right in
-// the Flat list: faint, since the row's own words come first.
+// the Flat list: muted, since the row's own words come first, and No folder a step fainter.
 function RowProject({ project }: { project: string }) {
     return (
-        <span data-tree-row-project={project} className="max-w-[40%] flex-none truncate text-[10.5px] text-muted">
-            {projectLabel(project)}
+        <span
+            data-tree-row-project={project}
+            className={cn(
+                "max-w-[40%] flex-none truncate text-[10.5px]",
+                project === HOME_PROJECT ? "text-ink-faint" : "text-muted"
+            )}
+        >
+            {rowProjectLabel(project)}
         </span>
     );
 }
@@ -4033,7 +4042,7 @@ function BoardRow({
     // its bubbles' rows follow it, the chat it reads among them, so it does not name the chat again
     const chat = row.chat !== "" && row.bubbles == null ? row.chat : "";
     const cells = shown ? rowCols(fields, { ram: rollup.ram }) : [];
-    const where = showProject ? projectLabel(row.project) : "";
+    const where = showProject ? rowProjectLabel(row.project) : "";
     return (
         <div
             data-tree-board={row.boardId}
@@ -4090,7 +4099,10 @@ function BoardRow({
             {where !== "" || chat !== "" || cells.length > 0 ? (
                 <div className={cn(CONVERSATION_META, "mt-[3px]")}>
                     {where !== "" ? (
-                        <span data-tree-row-project={row.project} className="min-w-0 truncate text-secondary">
+                        <span
+                            data-tree-row-project={row.project}
+                            className={cn("min-w-0 truncate", row.project === HOME_PROJECT && "text-ink-faint")}
+                        >
                             {where}
                         </span>
                     ) : null}
