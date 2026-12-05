@@ -21,13 +21,16 @@ export const LOST_BASH_MAX = 50;
 /** The note under a `!` row the restart cut short. */
 export const LOST_BASH_NOTE = "Sent before arcterm restarted · its output was not kept";
 
-/** A `!` sent from Chat: in which session (its transcript's path), what was typed, when, how many of the transcript's
- *  rows already read the same then (as a pending bubble counts them), and the last transcript record before it. */
+/** A `!` sent from Chat: in which session (its transcript's path), what was typed, when, the last transcript record
+ *  before it, and how many rows after that record already read the same then (as a pending bubble counts them). Counted
+ *  from `after`, not over the whole window read: the window after a restart is another stretch of the transcript (its
+ *  last lines), so a count over it can hold fewer earlier runs and miss that the command landed (2026-12-05: `! task
+ *  install` drawn twice, once lost and once with its output). */
 export interface LostBash {
     session: string;
     text: string;
     sentAt: number;
-    seen: number;
+    seenAfter: number;
     after: string;
 }
 
@@ -52,7 +55,7 @@ export function lostBashOf(session: string, text: string, entries: AgentEntry[],
     if (after == null) {
         return null;
     }
-    return { session, text, sentAt: now, seen: userTextCount(entries, text), after };
+    return { session, text, sentAt: now, seenAfter: userTextCount(entriesAfter(entries, after) ?? [], text), after };
 }
 
 /** Pure: `kept` with `rec` added, newest last, the oldest dropped past LOST_BASH_MAX. */
@@ -60,9 +63,17 @@ export function keepLostBash(kept: readonly LostBash[], rec: LostBash): LostBash
     return [...kept, rec].slice(-LOST_BASH_MAX);
 }
 
-/** Pure: whether the transcript holds the command now, so it ran to its end and lands as its own row. */
+// the entries after the record `uuid`, or undefined when it is not among them (an earlier stretch not read)
+function entriesAfter(entries: AgentEntry[], uuid: string): AgentEntry[] | undefined {
+    const at = entries.findIndex((e) => (e.kind === "user" || e.kind === "message") && e.uuid === uuid);
+    return at < 0 ? undefined : entries.slice(at + 1);
+}
+
+/** Pure: whether the transcript holds the command now, so it ran to its end and lands as its own row. Unknown, so
+ *  false, when the record it was sent after is not read: such a record is not drawn either (withLostBash). */
 function landed(rec: LostBash, entries: AgentEntry[]): boolean {
-    return userTextCount(entries, rec.text) > rec.seen;
+    const since = entriesAfter(entries, rec.after);
+    return since != null && userTextCount(since, rec.text) > rec.seenAfter;
 }
 
 /** Pure: `kept` without what no longer needs keeping: the records of `session` the transcript now holds (whose `after`
@@ -74,12 +85,8 @@ export function pruneLostBash(
     entries: AgentEntry[],
     now: number
 ): readonly LostBash[] {
-    const shown = new Set(
-        entries.flatMap((e) => ((e.kind === "user" || e.kind === "message") && e.uuid ? [e.uuid] : []))
-    );
     const next = kept.filter(
-        (r) =>
-            now - r.sentAt < LOST_BASH_KEEP_MS && !(r.session === session && shown.has(r.after) && landed(r, entries))
+        (r) => now - r.sentAt < LOST_BASH_KEEP_MS && !(r.session === session && landed(r, entries))
     );
     return next.length === kept.length ? kept : next;
 }
