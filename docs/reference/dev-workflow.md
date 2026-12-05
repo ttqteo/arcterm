@@ -151,8 +151,8 @@ there is no copy to keep in step). `wsh install-agent-hooks` writes it, minus te
 
 ## Skills
 
-arcterm's own skills live in `skills/` (runs, cockpit, design, detach, doc-review, handoff, initiatives, brainstorm,
-learn, notes, council, steps, ux-check, visual), embedded into `wavesrv` by `skills/skills.go`. Every agent-sync apply
+arcterm's own skills live in `skills/` (runs, cockpit, conductor, design, detach, doc-review, handoff, initiatives,
+brainstorm, learn, notes, council, steps, ux-check, visual), embedded into `wavesrv` by `skills/skills.go`. Every agent-sync apply
 (each agent launch) seeds them into the vault's skills root, which then projects them into each harness's skills dir,
 except Claude's: it gets them in the installed arc mod (`~/.arc/claude-mod/skills/`, additions included), which lists
 them as `arc:<skill>`. A skill's `.arc/` delta directory in the vault is kept. `pi/skills/arc-dev` belongs to the pi
