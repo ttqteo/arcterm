@@ -197,7 +197,7 @@ func notifyOrigins(ctx context.Context) {
 		if row.State == wshrpc.AgentsState_Working || row.State == wshrpc.AgentsState_Asking {
 			continue // never in the middle of a turn the person is having; the next pass asks again
 		}
-		msg := originMessage(run, originDag(ctx, run.DagORef))
+		msg := originMessage(run, originDag(ctx, run.DagORef), isConductor(run.OriginTabId))
 		if row.State == wshrpc.AgentsState_Sleeping {
 			if err := originWake(ctx, row, msg, false); err != nil {
 				log.Printf("runs: waking %s to tell it how run %s ended: %v", row.Name, run.ID, err)
@@ -241,7 +241,11 @@ func originRow(rows []agentRow, tabId string) *agentRow {
 // agent envelope: the run is no agent, and offers no reply channel) whose first line names the run. A run that
 // landed asks the session to review the result; one that was held asks it to diagnose, not to force the land. A part
 // whose data is missing is left out: no dag has no task count and no plan line, no evidence has no file count.
-func originMessage(run *waveobj.Run, dag *waveobj.TaskGroup) string {
+//
+// A conductor's origin keeps the outcome and plan lines and ends with the conductor skill's row for the outcome
+// (skills/conductor/SKILL.md, "The lines Arc sends") in place of that advice: it starts the next chunk's run without a
+// person, so it is never told to report to the user, to stop starting runs, or to hand a held run to the user.
+func originMessage(run *waveobj.Run, dag *waveobj.TaskGroup, conducted bool) string {
 	id := run.ID[:min(8, len(run.ID))]
 	head := "[arc] Run " + id
 	if goal := originGoal(run.Goal); goal != "" {
@@ -263,9 +267,14 @@ func originMessage(run *waveobj.Run, dag *waveobj.TaskGroup) string {
 	if dag != nil && dag.PlanPath != "" {
 		lines = append(lines, "Plan: "+originPlanPath(dag.PlanPath, run.ProjectPath))
 	}
-	if landed {
+	switch {
+	case conducted && landed:
+		lines = append(lines, "Read its report with wsh runs show "+id+", check the chunk against the kickoff, tick it if nothing it was for is left, re-plan the chunks that depended on it from what landed, and start what is now ready. Go on to the next open chunk without waiting for the person.")
+	case conducted:
+		lines = append(lines, "Diagnose with wsh runs show "+id+". Do not force the land. Retry the chunk once with a changed plan, and park it on a second failure, as arc:conductor says. Keep working the chunks that do not depend on it.")
+	case landed:
 		lines = append(lines, "Review it as the session that wrote the plan: check the result against the spec, record anything that still needs a hand check, make sure user-facing changes have their CHANGELOG line, tick the initiative chunk if one is linked, then report to the user in a few lines. Do not start another run.")
-	} else {
+	default:
 		lines = append(lines, "Diagnose with wsh runs show "+id+". Do not force the land; propose the fix to the user.")
 	}
 	return strings.Join(lines, "\n")
