@@ -363,6 +363,13 @@ func what(s Spawn) string {
 	if s.Tool == "Council" {
 		return fmt.Sprintf("start a Council (%s)", plural(n, "expert"))
 	}
+	if s.Tool == "Worker" {
+		// a worker is an agent's own `wsh agents start`, no subagent of its session
+		if n == 1 {
+			return "start a worker"
+		}
+		return fmt.Sprintf("start %d workers", n)
+	}
 	if s.AtLeast {
 		return "start at least " + plural(n, "subagent")
 	}
