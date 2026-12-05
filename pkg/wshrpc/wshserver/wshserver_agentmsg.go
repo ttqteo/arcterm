@@ -17,6 +17,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentctl"
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
+	"github.com/wavetermdev/waveterm/pkg/agentworker"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
@@ -270,6 +271,7 @@ func buildAgentRoster(facts *agentRosterFacts) []agentRow {
 				State:       agentsState(tf.Status.State, tf.OpenAsk),
 				Cwd:         tf.Status.Cwd,
 				Title:       tf.Status.Title,
+				ParentTab:   agentworker.ParentOf(tf.Tab.Meta),
 			},
 			label:     strings.TrimSpace(tf.Tab.Meta.GetString(waveobj.MetaKey_SessionLabel, "")),
 			blockId:   tf.BlockId,

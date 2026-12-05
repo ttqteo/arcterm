@@ -177,6 +177,28 @@ func TestAgentsRosterStates(t *testing.T) {
 	}
 }
 
+// a worker `wsh agents start` made carries its parent's tab on its own tab's meta, and its row says so
+func TestBuildAgentRosterParentTab(t *testing.T) {
+	worker := agentFacts(agentsTabB, "scout", agentsBlockB, "pi", baseds.AgentState_Idle)
+	worker.Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: agentsTabA}
+	loose := agentFacts(agentsTabC, "design", agentsBlockC, "claude", baseds.AgentState_Idle)
+	parent := agentFacts(agentsTabA, "lead", agentsBlockA, "claude", baseds.AgentState_Working)
+	rows := buildAgentRoster(&agentRosterFacts{Tabs: []agentTabFacts{worker, loose, parent}})
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.TabId] = r.ParentTab
+	}
+	want := map[string]string{agentsTabA: "", agentsTabB: agentsTabA, agentsTabC: ""}
+	if len(got) != len(want) {
+		t.Fatalf("rows = %+v, want one per tab", rows)
+	}
+	for tab, parentTab := range want {
+		if got[tab] != parentTab {
+			t.Errorf("tab %s: ParentTab = %q, want %q", tab, got[tab], parentTab)
+		}
+	}
+}
+
 // an agent that exited back to its shell reported ended, and still read as live: a send was typed into the shell
 func TestAgentsRosterDropsAnEndedSession(t *testing.T) {
 	facts := threeAgents()

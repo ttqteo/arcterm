@@ -134,11 +134,14 @@ func safeEvaluateRunQueue(ctx context.Context) {
 }
 
 // evaluateRunQueue is one pass of the loop: it starts the queued entries that are ready, then tells the origin
-// sessions of the runs that ended. The second part runs whether or not the queue holds anything or a start is in
-// flight: it is the one place every run write, a session going idle and wavesrv starting up reach.
+// sessions of the runs that ended, then the parents of the agent workers whose turn ended, and closes the workers that
+// rested an hour. Everything after the starts runs whether or not the queue holds anything or a start is in flight: it
+// is the one place every run write, a session going idle and wavesrv starting up reach.
 func evaluateRunQueue(ctx context.Context) {
 	startReadyEntries(ctx)
 	notifyOrigins(ctx)
+	notifyWorkerParents(ctx)
+	closeRestedWorkers(ctx)
 }
 
 // startReadyEntries starts the entries the rules name, one after another, until none is ready. It returns at once
