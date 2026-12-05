@@ -7,6 +7,12 @@ package `git show kael/main:pkg/agentworker/` (worker.go, start.go, launch.go, l
 boot.go) and its callers (`wshserver_agentstart.go`, `wshserver_agentmsg.go`). As in every sync, nothing merges: the
 behaviour is rebuilt on `main`'s parts.
 
+The sync's cutoff stays `902eb174b`. Three worker fixes Kael pushed after it (owner, 2026-12-05) are folded in:
+`6d7522391` (a worker's turn stays open while a brainstorm check reads, merged as `1d56762bf`), `537deb792` (a closed
+tab's card goes, and a closed worker leaves its chunk, merged as `9fc2e74bc`) and the block-start half of
+`f14319383`. That commit's other two parts, EC-CHUNK-BUSY and the refused `brainstorm: approved`, serve the conductor
+and go to chunk 16.
+
 ## Why now
 
 The 11-25 sync declined workers (`docs/open-issues.md`, "Kael sync 11-25, owner decision", and
@@ -84,6 +90,12 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
   nothing: it shows in the cockpit like any agent's.
 - While a worker's own workers are still running, its notice waits; it sends it once it is idle with none left
   running.
+- **A brainstorm check still reading keeps the turn open** (Kael `6d7522391`). A worker that runs arc:brainstorm can go
+  idle while Arc's builder check or judge reads for its tab (`brainstorm:checkstate` or `brainstorm:judgestate` is
+  `reading`; `brainstormcheck.SessionReading` becomes the one test of it). That reader's result reaches the worker
+  later as a typed line that opens a turn. Until then the worker owes nothing yet: no notice, no sleep. The turn the
+  line opens ends with the notice. A builder check that fails sends no line (`failLine` is nil), so
+  `failBrainstormSession` settles a worker waiting on it at once, and its notice goes out.
 
 **Sleep, RAM and closing**
 
@@ -94,13 +106,42 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
   already waits for the wake (`wshcmd-agents.go:72`).
 - agentsleep never sleeps a worker that has workers of its own running (a new `Candidate` fact beside
   `SubagentsRunning`).
+- agentsleep never sleeps an agent, worker or not, whose tab has a brainstorm check reading (a second `Candidate`
+  fact). Why every agent: the same line lands on any agent, and one slept under it wakes cold to it, as the `InPair`
+  fact already records for a judge (2026-11-30).
 - **A start refuses at once when memory is short**, without waiting or queuing: when free RAM is under what a claude
   session needs (the learned figure `main` keeps for the project's run workers when there is one, else 1 GB), it
   fails saying how much is free and what the worker needs. A refusal leaves nothing open. Why: the parent hears at
   once instead of hanging, and a full machine is where a new claude process hurts most.
 - `wsh agents close <tab>` closes a worker of the caller's that is idle or asleep (refused for another agent's tab
   or a working one). A worker asleep for an hour after its notice was delivered, with no message since, closes on
-  its own. Both close as any agent tab closes, so its conversation stays in Library.
+  its own. Both close as any agent tab closes, so its conversation stays in Library. `wsh agents close` prints
+  `closed worker <tab>` on success.
+- **A closed tab's card goes** (Kael `537deb792`). `wcore.DeleteTab` queues its workspace updates on the caller's
+  ctx, and the app drops a tab only on a broadcast update, so a backend close with no collector (a worker's close,
+  the hour close) would leave a dead card. Two callers already work around it locally (`orchestrate/leadclose.go`
+  `deleteLeadTab`, `jarvis/runworker.go` `CloseRunWorkerTabs`). DeleteTab broadcasts its own updates when the caller
+  collects none, also after a failure part-way, since the blocks already closed are gone. A caller that collects
+  them (a service, `CloseRunWorkerTabs`'s batch) still sends them itself. leadclose's wrapper
+  (`sendLeadTabUpdates`) and its broadcast tests go, because DeleteTab owns that now.
+- **A closed worker leaves its chunk** (Kael `537deb792`). A parent that attached its worker to a chunk
+  (`wsh effort chunk attach --agent <tab>`, full or short id) would leave an `agent:` workref nothing works on.
+  When a worker's tab closes, its `agent:` workrefs are detached from the initiative its own tab or its parent's
+  names (`session:effort`), whatever the chunk's status. The chunk keeps its status and gets the detach note, as a
+  sealed run's does (`jarvisstate/effortlink.go`). It runs from DeleteTab's close hook, before the tab goes. The
+  record is fixed rather than the tree taught to skip dead refs, so one detach serves every reader.
+
+**Starting a block** (Kael `f14319383`, its blockcontroller half)
+
+- `ShellController.Start` returns once the process runs or failed to start; today it runs `run()` in a goroutine
+  (`shellcontroller.go:98`). Why here: a worker's start, its wake and the notice's wake of a sleeping parent all
+  start a block and then read its status. A start still in flight reads as stopped, a second delivery
+  force-restarts the block, and the first process runs on under a controller no longer registered, where nothing
+  reaches or stops it (Kael's initiative 6d175339: two conductors in one tab, 114 ms apart).
+- A destroying `Stop` marks the controller destroyed. A start that finishes on a destroyed controller ends its
+  process instead of adopting it.
+- The plan checks every `Start` caller for a lock held across the call, since the call now waits for the process
+  start. A remote connection that is not up yet must still return at once, as today.
 
 **Orphans** (the fork's 11-26 decisions)
 
@@ -131,6 +172,11 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 - The fork's "Done, committed on <branch>" mark for commits made in a worktree (11-26): not part of workers' function;
   propose separately if wanted.
 - The fork's tab sweep at backend start (chunk 1, skipped).
+- From `f14319383`: EC-CHUNK-BUSY (a run refused on a chunk another run is still working, `jarvis.RunWorking`) and
+  the refused `brainstorm: approved` to an unsettled brainstorm (`brainstormcheck.ApproveBlocker`, EC-NOT-SETTLED).
+  Both guard the conductor, so they go to chunk 16.
+- The rest of Kael's 52 commits after `902eb174b` (Hub's workspace pane, the conductor timeline, the canvas without
+  its band): the cutoff stays, and none of them is in this chunk.
 
 ## Fork file to main file
 
@@ -142,11 +188,18 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 | `cmd/server/main-server.go` `ResumeWorkersAtBoot`, `StartIdleSweep` | agentrestore and agentsleep's loop; the hour close joins that loop |
 | `agentsviewmodel.ts` `parentTabId`, `stopped` | `runlineage.ts` origins from `agent:parenttab`; asleep as today |
 | `scripts/cdp/scenarios-agent-workers.mjs` | `run-nesting` gains a worker under its parent and a worker's worker (dev-mock roster) |
+| `agentworker/lifecycle.go` `backgroundTasksRunning` + `brainstormcheck.SessionReading`, `BackgroundEndedSilently` (`6d7522391`) | the notice's "turn still open" test and an agentsleep `Candidate` fact read `SessionReading`; `failBrainstormSession` settles the worker |
+| `wcore.DeleteTab` `sendTabUpdates` (`537deb792`) | same; `orchestrate/leadclose.go` drops `sendLeadTabUpdates` |
+| `conductor.tabClosed` `detachWorker` (`537deb792`) | `pkg/agentworker`'s close hook, initiative from `session:effort` of the worker or its parent |
+| `blockcontroller/shellcontroller.go` `destroyed`, `adoptStarted`, synchronous `run` (`f14319383`) | same |
 
 ## Docs and changelog
 
 - `CHANGELOG.md`, under `Added`: an agent can start a worker, a real agent in its own tab nested under it, which it
-  hands turns to and hears back from; each start asks the Token burn gate. Not `big` (nothing new to open).
+  hands turns to and hears back from; each start asks the Token burn gate. Not `big` (nothing new to open). No
+  `Fixed` line for the DeleteTab broadcast or the block-start race, unless the plan finds a caller in today's main
+  that does leave a dead card. The two known backend closers already work around it, and the race needs two quick
+  starts of one block, which workers bring.
 - `docs/guide/agent.md`: workers, the notice, sleep and closing, orphans. `docs/guide/settings.md`: the "Agents
   started together" row counts workers.
 - `docs/open-issues.md`: the 11-25 line says the decline was reversed on 2026-12-05 for the conductor, and how each
@@ -156,8 +209,11 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 
 - Go: `pkg/agentworker` (the gate call with a stubbed decide: run, not run, broken; refusal for each run agent kind;
   memory refusal; notice owed only for the parent's turns; notice held while the parent works; orphan mark and its
-  attention item; the hour close), `pkg/agentsleep` (the new blocker and the 5-minute worker rule), and the
-  `wshserver` start, send and close commands.
+  attention item; the hour close; a reading brainstorm check holds the notice, and a failed builder check settles
+  it; a closed worker's workrefs detached), `pkg/agentsleep` (the two new blockers and the 5-minute worker rule),
+  `pkg/wcore` (DeleteTab broadcasts with no collector, after a failure part-way, and not with one),
+  `pkg/blockcontroller` (Start returns with the process running; a destroy during a start ends that process), and
+  the `wshserver` start, send, close and brainstorm-fail paths.
 - Frontend: `npx vitest run frontend/app/view/agents/runlineage.test.ts frontend/app/view/agents/agenttreemodel.test.ts`.
 - Live: `task verify:ui -- run-nesting` shows a worker nested under its parent and a worker's worker one level
   further.
