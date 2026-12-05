@@ -10,6 +10,8 @@ const SHELL = [
     "/model.js",
     "/chat.js",
     "/chatmodel.js",
+    "/chatsteps.js",
+    "/chatstepsmodel.js",
     "/newagentmodel.js",
     "/transcriptpages.js",
     "/projectors.js",

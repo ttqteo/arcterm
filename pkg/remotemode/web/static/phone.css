@@ -915,9 +915,6 @@ input {
     font-family: var(--font-mono);
     font-size: 11.5px;
 }
-.act + .act {
-    margin-top: -6px;
-}
 .act-mark {
     display: inline-flex;
     flex: none;
@@ -962,6 +959,378 @@ input {
 .dels {
     color: var(--color-diff-removed);
 }
+
+/* the chat's items (chatsteps.js): one wrapper each, so the body's gap spaces the items and an item's parts sit closer */
+.ci {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+.ci-you,
+.ci-sent {
+    align-items: flex-end;
+}
+
+/* a stretch of tools: its fold row over its step rows */
+.stretch,
+.steps,
+.step {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.stretch {
+    gap: 4px;
+}
+.steps {
+    gap: 4px;
+}
+.step {
+    gap: 4px;
+}
+.fold {
+    display: flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 7px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-ink-mid);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+.fold-sentence {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.fold-more,
+.fold-time {
+    flex: none;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+}
+.fold-counts {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+}
+.fold .live-dot {
+    flex: none;
+}
+.chev {
+    display: inline-flex;
+    flex: none;
+    color: var(--color-muted);
+}
+.chev svg {
+    transition: transform 0.15s ease;
+}
+[aria-expanded="true"] > .chev svg {
+    transform: rotate(180deg);
+}
+button.act {
+    width: 100%;
+    min-height: 30px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    text-align: left;
+    cursor: pointer;
+}
+.act-verb:empty {
+    display: none;
+}
+.act-count {
+    flex: none;
+    color: var(--color-muted);
+}
+.act .chev {
+    margin-left: 4px;
+}
+.step-sub {
+    padding-left: 22px;
+    font-size: 12px;
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
+}
+.step-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin-left: 22px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface-code);
+}
+.step-command,
+.step-output,
+.cmd-output {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.step-command {
+    color: var(--color-secondary);
+}
+.step-output,
+.cmd-output {
+    max-height: 40vh;
+    overflow: auto;
+    color: var(--color-ink-mid);
+}
+.step-more {
+    font-size: 11.5px;
+    color: var(--color-muted);
+}
+
+/* what you ran: a slash command or skill as a chip, a ! command as a card with its output under it */
+.cmd {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 85%;
+    overflow: hidden;
+    border: 1px solid var(--color-edge-mid);
+    border-radius: 12px;
+    background: var(--color-surface-raised);
+}
+.cmd.btw {
+    align-self: stretch;
+    max-width: 100%;
+}
+.cmd-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 38px;
+    padding: 8px 12px;
+    border: none;
+    background: none;
+    color: var(--color-primary);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+}
+button.cmd-head {
+    cursor: pointer;
+}
+.cmd-chip {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    min-width: 0;
+}
+.cmd-name {
+    font-family: var(--font-mono);
+    font-weight: 600;
+}
+.cmd-skill {
+    color: var(--color-accent-soft);
+}
+.cmd-args {
+    color: var(--color-secondary);
+    overflow-wrap: anywhere;
+}
+.cmd-bang {
+    flex: none;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--color-accent);
+}
+.cmd-text {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+}
+.cmd-lines {
+    margin-left: auto;
+    flex: none;
+    font-size: 11.5px;
+    color: var(--color-muted);
+}
+.cmd-note {
+    padding: 6px 12px;
+    border-top: 1px solid var(--color-edge-faint);
+    font-size: 11.5px;
+    color: var(--color-muted);
+}
+.cmd-body {
+    padding: 8px 12px;
+    border-top: 1px solid var(--color-edge-faint);
+    background: var(--color-surface-code);
+}
+.cmd.bang.failed .cmd-output {
+    color: var(--color-error);
+}
+.cmd.btw .reply {
+    padding: 8px 12px 12px;
+    border-top: 1px solid var(--color-edge-faint);
+    font-size: 13.5px;
+}
+
+/* a message arcterm typed into the agent, an outlined card of Arc's, not your bubble */
+.sent {
+    display: flex;
+    flex-direction: column;
+    align-self: flex-end;
+    gap: 6px;
+    min-width: 0;
+    max-width: 85%;
+    padding: 9px 12px;
+    border: 1px solid var(--color-edge-mid);
+    border-radius: 12px;
+}
+.sent-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12.5px;
+}
+.sent-header {
+    min-width: 0;
+    font-weight: 500;
+    color: var(--color-primary);
+    overflow-wrap: anywhere;
+}
+.sent-tab {
+    flex: none;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--color-surface-raised);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-muted);
+}
+.sent-from {
+    flex: none;
+    margin-left: auto;
+    font-size: 11.5px;
+    color: var(--color-muted);
+}
+.sent-lines {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--color-secondary);
+}
+.sent-lines > div {
+    overflow-wrap: anywhere;
+}
+.sent .reply {
+    font-size: 13px;
+}
+
+/* the dividers (a chunk, a compaction, an interrupt), the finished-task row, and the parts that are one line */
+.divider {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: 10px;
+}
+.rule {
+    flex: 1;
+    height: 1px;
+    background: var(--color-edge-mid);
+}
+.pill {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    max-width: 75%;
+    padding: 2px 10px;
+    border: 1px solid var(--color-edge-strong);
+    border-radius: 9999px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--color-ink-mid);
+    overflow-wrap: anywhere;
+}
+.pill-n {
+    flex: none;
+    color: var(--color-muted);
+}
+.divider.compaction .pill {
+    border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+    background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+}
+.divider.interrupted .pill {
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+.divider-detail {
+    align-self: center;
+    font-size: 12px;
+    color: var(--color-ink-mid);
+    overflow-wrap: anywhere;
+}
+.task-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--color-edge-mid);
+    border-radius: 8px;
+    font-size: 12.5px;
+}
+.task-label {
+    flex: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-ink-mid);
+}
+.task-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-secondary);
+}
+.task-word {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-success) 15%, transparent);
+    color: var(--color-success);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+.task-word.warn {
+    background: color-mix(in srgb, var(--color-warning) 15%, transparent);
+    color: var(--color-warning);
+}
+.part-line {
+    font-size: 12.5px;
+    color: var(--color-ink-mid);
+    overflow-wrap: anywhere;
+}
+
 .reply {
     display: flex;
     flex-direction: column;
@@ -1241,7 +1610,8 @@ input {
 }
 @media (prefers-reduced-motion: reduce) {
     .scrim,
-    .sheet {
+    .sheet,
+    .chev svg {
         transition: none;
     }
 }
