@@ -256,6 +256,8 @@ func publishEvent(ctx context.Context, data wps.WaveEvent) {
 	}
 	if data.Event == wps.Event_AgentStatus {
 		logWaitStatus(&data)
+		// before the publish: it reads the report this one replaces, and a pass that sees the idle sees its stamp
+		noteWorkerTurnEnd(ctx, &data)
 		PiTitleProviderInstance.NoteEvent(&data)
 		retireAskOnResume(&data)
 		notePermissionStatus(&data)

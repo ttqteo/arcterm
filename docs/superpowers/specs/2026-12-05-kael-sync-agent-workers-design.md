@@ -46,8 +46,11 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 - **A run's agents cannot start workers.** A lead, a run worker, a reviewer or a stage session gets a refusal that
   says runs delegate through their plan. Why: the engine merges and deletes a run's tree, so a worker there would
   edit outside review and landing.
-- **The tab opens on the backend path a quick run's worker uses** (`jarvis.EnsureWorkers` / `StartRunWorker` and
-  `wcore.CreateTab` with update events flushed, `spawnRunWorkersWithPrompt` at `wshserver_runs.go:244`), factored so both callers share it. Not
+- **The tab opens on the backend path a quick run's worker uses**: `jarvis.SpawnPlainAgent` (`plainagent.go`),
+  `main`'s agent start that is not a run, already built on `SpawnRunWorker`'s tab seams (`createWorkerTab`, the
+  broadcast, cleanup of a failed start) with no run marks, extended for pi, the permission flag, effort and the
+  worker's marks (plan decision, 2026-12-05 plan review: it shares the quick run's path without an agent mode in
+  `SpawnRunWorker`). Not
   taken: the fork's `LaunchAgentTabCommand` and moving the New Agent dialog's launches onto it. Why: that is the
   "touches every agent's start" objection; the UI's launches stay as they are.
 
@@ -83,7 +86,9 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 - When a worker goes idle after a turn its parent gave it, the parent gets one line, marked as from that worker and
   naming its tab, through the path a run uses to tell its origin (`wshserver_originnotify.go`): held while the
   parent is working or asking, retried on the next pass, never sent twice. Whether the turn was the parent's is a
-  block meta mark (`agent:noticeowed`), so it survives a restart.
+  block meta mark (`agent:noticeowed`), so it survives a restart. That the turn ended is a second block mark
+  (`agent:turnend`), stamped when the idle ending a turn is published, since the current status cannot say it: a
+  session start and a mid-turn compaction report idle too.
 - **A sleeping parent is woken for it when `runs:wakeorigin` is on** (default on), as for a run's outcome. This
   differs from the fork, which held the notice until the parent next ran; `main`'s rule wins, and the conductor
   (chunk 16) depends on being woken.
@@ -184,14 +189,14 @@ and reads the answer with `wsh agents read` or `wsh agents wait`, which already 
 | Fork | Main |
 |---|---|
 | `pkg/agentworker` (start, launch, lifecycle, resume, orphan, boot) | `pkg/agentworker`: start (gate, refusal for run agents, memory check), notice, orphan, close; its sleep and wake call agentsleep and `wakeAgent`, not a stop/resume of its own |
-| `wshserver_agentstart.go` `AgentsStartCommand`, `closeWorker` | same, on the shared quick-run tab path |
+| `wshserver_agentstart.go` `AgentsStartCommand`, `closeWorker` | same, on `jarvis.SpawnPlainAgent` |
 | `wshserver_agentmsg.go` resume of a stopped worker, `SetNoticeOwed` | `AgentsSendCommand` marks the notice owed when the sender is the parent; waking is `main`'s |
 | `cmd/server/main-server.go` `ResumeWorkersAtBoot`, `StartIdleSweep` | agentrestore and agentsleep's loop; the hour close joins that loop |
 | `agentsviewmodel.ts` `parentTabId`, `stopped` | `runlineage.ts` origins from `agent:parenttab`; asleep as today |
 | `scripts/cdp/scenarios-agent-workers.mjs` | `run-nesting` gains a worker under its parent and a worker's worker (dev-mock roster) |
 | `agentworker/lifecycle.go` `backgroundTasksRunning` + `brainstormcheck.SessionReading`, `BackgroundEndedSilently` (`6d7522391`) | the notice's "turn still open" test and an agentsleep `Candidate` fact read `SessionReading`; `failBrainstormSession` settles the worker |
 | `wcore.DeleteTab` `sendTabUpdates` (`537deb792`) | same; `orchestrate/leadclose.go` drops `sendLeadTabUpdates` |
-| `conductor.tabClosed` `detachWorker` (`537deb792`) | `pkg/agentworker`'s close hook through `wcore.AgentTabCloseHook`, `jarvisstate.DetachAgentEverywhere` beside `DetachRunEverywhere` |
+| `conductor.tabClosed` `detachWorker` (`537deb792`) | a `wshserver` close hook set as `wcore.AgentTabCloseHook` (not in `pkg/agentworker`, which `jarvis` imports: `jarvisstate` imports `jarvis`), `jarvisstate.DetachAgentEverywhere` beside `DetachRunEverywhere` |
 | `blockcontroller/shellcontroller.go` `destroyed`, `adoptStarted`, synchronous `run` (`f14319383`) | same |
 
 ## Docs and changelog

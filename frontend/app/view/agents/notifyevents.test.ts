@@ -449,6 +449,27 @@ describe("diffEvents: a plan to review", () => {
     });
 });
 
+describe("diffEvents: a worker whose parent ended", () => {
+    const orphan = {
+        ...item("worker-orphan:tab-w", "worker-orphan"),
+        text: "Its parent ended: the notes are in docs/notes.md",
+        source: "Write the notes",
+    };
+    it("is told once, naming the worker with the first line of its answer as the title", () => {
+        const [e, ...rest] = diffEvents(snap([], []), snap([], [orphan]));
+        expect(rest).toEqual([]);
+        expect(e).toMatchObject({
+            kind: "attention",
+            label: "Worker's parent ended",
+            title: "Its parent ended: the notes are in docs/notes.md",
+            body: "Write the notes",
+            target: { kind: "attention", key: "worker-orphan:tab-w" },
+            loud: true,
+        });
+        expect(diffEvents(snap([], [orphan]), snap([], [orphan]))).toEqual([]);
+    });
+});
+
 describe("diffEvents: a queued start that did not start", () => {
     it("is told once as a Decision, with the reason as the title and the plan as the body", () => {
         const blocked = {

@@ -12,7 +12,7 @@
 // attentionact.ts and planreviewtarget.ts are pure too, and petvoice.ts is type-only, so the purity above holds
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { CLEAN_SLATE_REF, SESSION_IDEAS_REF } from "./address";
-import { attentionAct, attentionSecondAct } from "./attentionact";
+import { attentionAct, attentionSecondAct, orphanTabOf } from "./attentionact";
 import { openAgentFor } from "./initiativework";
 import type { PetEventSource } from "./petvoice";
 import { planReviewORef } from "./planreviewtarget";
@@ -41,7 +41,10 @@ export type PetAct =
     // Next week on the session ideas' line: the Waiting line stays away for 7 days. It settles in place (petactrun.ts)
     | { id: string; verb: "snooze-ideas"; label: string }
     // Resume on the Clean Slate's line: what it stopped comes back. It settles in place (petactrun.ts)
-    | { id: string; verb: "resume-cleanslate"; label: string };
+    | { id: string; verb: "resume-cleanslate"; label: string }
+    // Acknowledge on an orphaned worker's answer (its parent's tab is gone): the worker's tab, whose item it clears.
+    // It settles in place (petactrun.ts)
+    | { id: string; verb: "ack-orphan"; label: string; tab: string };
 
 // An act's transient outcome, keyed by act id in petstore.ts. Transient on purpose: the row's real value
 // comes from its own poll, and letting an act's return value become the row's value would drift from the
@@ -148,6 +151,18 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
             { id: `${item.key}:resume`, verb: "resume-cleanslate", label: attentionAct(x).label },
             { id: `${item.key}:open`, verb: "open", label: "Open", target: { kind: "oref", ref: CLEAN_SLATE_REF } },
         ];
+    }
+    // an orphaned worker's answer has no run either: its oref names the worker's tab ("tab:<id>"). Acknowledge clears the
+    // item, and Open reads the answer in that tab
+    if (item?.kind === "worker-orphan") {
+        const oref = item.oref ?? "";
+        const act = attentionAct({ wireKind: item.kind, channelId: "", runId: null, taskId: "", retry: false, oref });
+        return act.kind === "ack-orphan"
+            ? [
+                  { id: `${item.key}:ack`, verb: "ack-orphan", label: act.label, tab: orphanTabOf(oref) },
+                  { id: `${item.key}:open`, verb: "open", label: "Open", target: { kind: "oref", ref: oref } },
+              ]
+            : [];
     }
     if (!item?.runid) {
         return []; // nothing addressable: an item with no run cannot be opened or resolved

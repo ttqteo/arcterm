@@ -379,15 +379,24 @@ var currentSleepSettings = func() agentsleep.Settings {
 func (l *sleepLoop) tick(ctx context.Context) {
 	s := l.settings()
 	now := l.now()
+	workersOnly := false // the setting is off and only a worker's sleep is left to do
 	if !s.Enabled {
 		// the clocks start over when it is switched back on: an agent that worked while it was off was not idle
-		// for that stretch, whatever the trackers last saw
-		l.idle.Forget(nil)
-		l.cpu.Forget(nil)
+		// for that stretch, whatever the trackers last saw. A worker's keep running: it sleeps whatever the setting says
+		workerBlocksSeed(ctx)
+		workers := map[string]bool{}
+		for _, blockId := range workerBlocksList() {
+			workers[blockId] = true
+		}
+		l.idle.Forget(workers)
+		l.cpu.Forget(workers)
 		// a person's Sleep waiting on a compaction still ends in a sleep, and an awake agent is still compacted when
 		// Claude Code's own idle compaction cannot run (agentsleep.Settings.CompactAwake)
 		if !(s.Compact && s.CompactAwake) && !compactsWaiting() {
-			return
+			if !workerBlocksAny() {
+				return
+			}
+			workersOnly = true
 		}
 	}
 	facts, err := loadAgentRosterFacts(ctx)
@@ -402,10 +411,22 @@ func (l *sleepLoop) tick(ctx context.Context) {
 	rows := map[string]*agentRow{} // by tab id
 	roster := buildAgentRoster(facts)
 	owners := newRunOwnership(ctx, facts.Runs)
+	// the tabs of agents that have workers of their own working or asking: ending their process would leave the notice
+	// of those workers with nobody to read it
+	workersRunning := map[string]bool{}
+	for i := range roster {
+		if r := &roster[i]; r.ParentTab != "" && (r.State == wshrpc.AgentsState_Working || r.State == wshrpc.AgentsState_Asking) {
+			workersRunning[r.ParentTab] = true
+		}
+	}
 	for i := range roster {
 		row := &roster[i]
 		// a sleeping agent has no clock to keep: when it wakes its idle stretch and its CPU start over
 		if row.State == wshrpc.AgentsState_Sleeping || !agentsleep.Harnesses[row.Harness] {
+			continue
+		}
+		isWorker := row.ParentTab != ""
+		if workersOnly && !isWorker {
 			continue
 		}
 		live[row.blockId] = true
@@ -425,6 +446,10 @@ func (l *sleepLoop) tick(ctx context.Context) {
 			InPair:    pairRelaying(row.TabId),
 			Viewing:   viewing[row.TabId],
 			HasStream: row.hasStream,
+
+			Worker:            isWorker,
+			WorkersRunning:    workersRunning[row.TabId],
+			BrainstormReading: row.brainstormReading,
 		}
 		pc, pending := compactPending(row.blockId, now)
 		if pending {
@@ -444,7 +469,9 @@ func (l *sleepLoop) tick(ctx context.Context) {
 		}
 		c.TranscriptQuiet = !ownCPUSpins[row.Harness] // read with the transcript facts below
 		// the transcript reads are the costly facts; an agent that fails a cheap rule is spared whatever they say
-		sleepFacts := s.Enabled && idle && !c.RunOwned && !c.InPair && !c.Viewing && c.CPUIdle
+		// a worker's sleep is its own: the setting does not turn it off
+		sleepFacts := (s.Enabled || isWorker) && idle && !c.RunOwned && !c.InPair && !c.Viewing && c.CPUIdle &&
+			!c.WorkersRunning && !c.BrainstormReading
 		cacheFacts := idle && !c.RunOwned && c.HasStream && row.Harness == "claude" && (s.Compact || pending)
 		if sleepFacts || cacheFacts {
 			l.readTranscriptFacts(ctx, row, &c, sleepFacts, cacheFacts)

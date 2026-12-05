@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
 // The openings a transcript reader matches must be how the filled prompts really begin.
@@ -54,5 +56,30 @@ func TestReportPathBesideTheBrainstormFile(t *testing.T) {
 func TestLine(t *testing.T) {
 	if got, want := Line("/p/topic/builder-check.md"), "brainstorm: builder questions /p/topic/builder-check.md"; got != want {
 		t.Fatalf("Line = %q, want %q", got, want)
+	}
+}
+
+func TestSessionReading(t *testing.T) {
+	cases := []struct {
+		name string
+		meta waveobj.MetaMapType
+		want bool
+	}{
+		{"nil meta", nil, false},
+		{"no record", waveobj.MetaMapType{"display:name": "scout"}, false},
+		{"a builder check reading", waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: StateReading}, true},
+		{"a judge reading", waveobj.MetaMapType{waveobj.MetaKey_BrainstormJudgeState: StateReading}, true},
+		{"both reading", waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: StateReading, waveobj.MetaKey_BrainstormJudgeState: StateReading}, true},
+		{"a check that answered", waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: "answered"}, false},
+		{"a check that failed beside a judge that stopped", waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: "failed", waveobj.MetaKey_BrainstormJudgeState: "stopped"}, false},
+		{"a check answered, a judge still reading", waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: "answered", waveobj.MetaKey_BrainstormJudgeState: StateReading}, true},
+	}
+	for _, c := range cases {
+		if got := SessionReading(c.meta); got != c.want {
+			t.Errorf("%s: SessionReading = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if StateReading != "reading" {
+		t.Errorf("StateReading = %q: the tab records already hold the word", StateReading)
 	}
 }

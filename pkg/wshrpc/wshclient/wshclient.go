@@ -87,10 +87,22 @@ func AgentPromptCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentPromptData, o
 	return err
 }
 
+// command "agentsackorphan", wshserver.AgentsAckOrphanCommand
+func AgentsAckOrphanCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsAckOrphanData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "agentsackorphan", data, opts)
+	return err
+}
+
 // command "agentsassign", wshserver.AgentsAssignCommand
 func AgentsAssignCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsAssignData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsSendRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsSendRtnData](w, "agentsassign", data, opts)
 	return resp, err
+}
+
+// command "agentsclose", wshserver.AgentsCloseCommand
+func AgentsCloseCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsCloseData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "agentsclose", data, opts)
+	return err
 }
 
 // command "agentslist", wshserver.AgentsListCommand
@@ -133,6 +145,12 @@ func AgentsSleepCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsSleepData, o
 func AgentsSleepAfterRunCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsSleepAfterRunData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "agentssleepafterrun", data, opts)
 	return err
+}
+
+// command "agentsstart", wshserver.AgentsStartCommand
+func AgentsStartCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentsStartData, opts *wshrpc.RpcOpts) (*wshrpc.CommandAgentsStartRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandAgentsStartRtnData](w, "agentsstart", data, opts)
+	return resp, err
 }
 
 // command "agentsunpark", wshserver.AgentsUnparkCommand

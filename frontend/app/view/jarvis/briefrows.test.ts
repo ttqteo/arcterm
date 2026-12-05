@@ -180,13 +180,11 @@ describe("queueLine", () => {
             "asking",
             "asking",
         ]);
-        // the ideas waiting from your sessions are a reminder too, not the red an unknown kind gets
-        expect(["chunk-due", "run-unverified", "learn-proposal", "session-ideas"].map((k) => tone(k))).toEqual([
-            "muted",
-            "muted",
-            "muted",
-            "muted",
-        ]);
+        // the ideas waiting from your sessions are a reminder too, not the red an unknown kind gets, and so is an
+        // orphaned worker's answer, which only waits to be read
+        expect(
+            ["chunk-due", "run-unverified", "learn-proposal", "session-ideas", "worker-orphan"].map((k) => tone(k))
+        ).toEqual(["muted", "muted", "muted", "muted", "muted"]);
         expect([
             tone("dag-blocked", { tone: "error" }),
             tone("chunk-blocked"),

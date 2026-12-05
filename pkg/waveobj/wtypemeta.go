@@ -118,6 +118,14 @@ type MetaTSType struct {
 	AgentSleepAsking    bool   `json:"agent:sleepasking,omitempty"`    // block (the agent was put to sleep while it waited on the person, a question or a permission; its wake sends a nudge)
 	AgentWakeFailed     string `json:"agent:wakefailed,omitempty"`     // block (why the last wake did not come back; the agent stays sleeping while it is set)
 
+	// an agent worker: an agent another agent started with `wsh agents start` (pkg/agentworker)
+	AgentParentTab  string `json:"agent:parenttab,omitempty"`  // tab (the tab id of the agent that started this worker with `wsh agents start`)
+	AgentNoticeOwed int64  `json:"agent:noticeowed,omitempty"` // block (unix ms the parent handed this worker the turn its notice is owed for; 0 or absent = none owed)
+	AgentNoticeTs   int64  `json:"agent:noticets,omitempty"`   // block (unix ms the last notice reached the parent; the hour close reads it)
+	AgentTurnEnd    int64  `json:"agent:turnend,omitempty"`    // block (the status Ts of the worker's last finished turn, unix ms, stamped when the idle that ends it is published; the notice is due when it is newer than agent:noticeowed)
+	AgentOrphanTs   int64  `json:"agent:orphants,omitempty"`   // block (unix ms the worker's answer became an orphan item, its parent's tab gone; cleared on Acknowledge)
+	AgentOrphanLine string `json:"agent:orphanline,omitempty"` // block (the first line of that answer; cleared on Acknowledge)
+
 	Count int `json:"count,omitempty"` // temp for cpu plot. will remove later
 }
 

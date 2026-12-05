@@ -57,7 +57,8 @@ export interface NotifySnapshot {
 }
 
 // attention kinds that wait on a decision of yours. An ask is left to the roster (its agent turns asking). A chunk that came due is a decision you dated yourself, told once when it comes;
-// a plan an agent proposed waits on you to accept it, told once when its initiative first has one to review.
+// a plan an agent proposed waits on you to accept it, told once when its initiative first has one to review. A worker
+// whose parent ended has its answer waiting on you, told once when it is raised.
 export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "gate",
     "escalation",
@@ -68,6 +69,7 @@ export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "run-unverified",
     "chunk-due",
     "plan-review",
+    "worker-orphan",
 ]);
 
 export function snapshotOf(
@@ -143,11 +145,13 @@ export function diffEvents(prev: NotifySnapshot | null, next: NotifySnapshot): N
                 // text (the reason) leaves out
                 const due = i.kind === "chunk-due";
                 const plan = i.kind === "plan-review";
-                const named = due || plan || i.kind === "run-queue-blocked";
+                // the orphan's text names the worker and carries the first line of its answer; its source, the worker, is the body
+                const orphan = i.kind === "worker-orphan";
+                const named = due || plan || orphan || i.kind === "run-queue-blocked";
                 out.push({
                     kind: "attention",
                     target: { kind: "attention", key },
-                    label: due ? "Due" : plan ? "Plan to review" : "Decision",
+                    label: due ? "Due" : plan ? "Plan to review" : orphan ? "Worker's parent ended" : "Decision",
                     tone: "asking",
                     title: i.text,
                     body: named ? i.source : (i.why ?? i.source),

@@ -94,6 +94,7 @@ declare global {
         title?: string;
         machine?: string;
         origin?: string;
+        parenttab?: string;
     };
 
     // wshrpc.AgentLiveReplyUpdate
@@ -905,10 +906,21 @@ declare global {
         conflict: boolean;
     };
 
+    // wshrpc.CommandAgentsAckOrphanData
+    type CommandAgentsAckOrphanData = {
+        tab: string;
+    };
+
     // wshrpc.CommandAgentsAssignData
     type CommandAgentsAssignData = {
         tab: string;
         text: string;
+    };
+
+    // wshrpc.CommandAgentsCloseData
+    type CommandAgentsCloseData = {
+        tab: string;
+        fromoref: string;
     };
 
     // wshrpc.CommandAgentsListRtnData
@@ -981,6 +993,25 @@ declare global {
         freedbytes?: number;
         background?: string[];
         compacting?: boolean;
+    };
+
+    // wshrpc.CommandAgentsStartData
+    type CommandAgentsStartData = {
+        prompt: string;
+        harness?: string;
+        model?: string;
+        effort?: string;
+        permissionmode?: string;
+        cwd?: string;
+        worktree?: boolean;
+        fromoref: string;
+    };
+
+    // wshrpc.CommandAgentsStartRtnData
+    type CommandAgentsStartRtnData = {
+        tabid: string;
+        cwd: string;
+        branch?: string;
     };
 
     // wshrpc.CommandAgentsUnparkData
@@ -5251,6 +5282,12 @@ declare global {
         "agent:sleepfreed"?: number;
         "agent:sleepasking"?: boolean;
         "agent:wakefailed"?: string;
+        "agent:parenttab"?: string;
+        "agent:noticeowed"?: number;
+        "agent:noticets"?: number;
+        "agent:turnend"?: number;
+        "agent:orphants"?: number;
+        "agent:orphanline"?: string;
         count?: number;
     };
 

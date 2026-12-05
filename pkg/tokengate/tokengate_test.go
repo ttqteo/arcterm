@@ -110,6 +110,37 @@ func TestCouncilSpawnIsNamedOnTheCardTheNoteAndTheVerdict(t *testing.T) {
 	}
 }
 
+// a worker is an agent another agent starts with `wsh agents start`: the card and the not-run reason name it a worker,
+// never a subagent (spec 2026-12-05-kael-sync-agent-workers-design "The Token burn gate")
+func TestWhatWorker(t *testing.T) {
+	cases := []struct {
+		name string
+		s    Spawn
+		want string
+	}{
+		{"one", Spawn{Tool: "Worker", Agents: 1}, "start a worker"},
+		{"zero counts as one", Spawn{Tool: "Worker"}, "start a worker"},
+		{"several", Spawn{Tool: "Worker", Agents: 3}, "start 3 workers"},
+		{"a subagent is unchanged", Spawn{Tool: "Agent", Agents: 1}, "start 1 subagent"},
+	}
+	for _, c := range cases {
+		if got := what(c.s); got != c.want {
+			t.Errorf("%s: what = %q, want %q", c.name, got, c.want)
+		}
+	}
+	s := Spawn{Tool: "Worker", Agents: 1}
+	p := Priced{Estimate: PerAgentTokens, Typical: PerAgentTokens}
+	if got := Question(s, p, Quota{}, time.UTC).Question; !strings.Contains(got, "An agent wants to start a worker.") {
+		t.Errorf("card %q does not say start a worker", got)
+	}
+	if got := Asking(s).Hold; !strings.Contains(got, "start a worker") {
+		t.Errorf("hold %q does not say start a worker", got)
+	}
+	if v := VerdictFor(OptionDeny, s, p.Typical); v.Run || !strings.Contains(v.Reason, "start a worker") {
+		t.Errorf("deny %+v does not say start a worker", v)
+	}
+}
+
 func TestPrice(t *testing.T) {
 	gp := "general-purpose"
 	cases := []struct {

@@ -321,9 +321,10 @@ func tokengateReviewText(r *wshrpc.CommandReviewTokenEstimatesRtnData) string {
 // tokengateCapped is agent-hook's session cap, read before any card: once the session has dispatched every subagent
 // the cap allows, agent-hook refuses the next Agent call whatever the person said on the card, so the gate refuses it
 // first, with the cap's own reason. The session is the transcript's; a Workflow is no Agent call and the cap leaves it,
-// and so is a Council, whose experts are `claude -p` calls wavesrv makes, not subagents of the asking session
+// and so is a Council, whose experts are `claude -p` calls wavesrv makes, not subagents of the asking session, and a
+// Worker, which is an agent tab of its own and no Agent call either
 func tokengateCapped(dir, transcript, tool string) (tokengate.Verdict, bool) {
-	if transcript == "" || tool == "Workflow" || tool == "Council" {
+	if transcript == "" || tool == "Workflow" || tool == "Council" || tool == "Worker" {
 		return tokengate.Verdict{}, false
 	}
 	session := strings.TrimSuffix(filepath.Base(transcript), ".jsonl")

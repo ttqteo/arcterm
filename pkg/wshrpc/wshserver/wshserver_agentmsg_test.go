@@ -5,6 +5,7 @@ package wshserver
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,6 +174,28 @@ func TestAgentsRosterStates(t *testing.T) {
 		rows := buildAgentRoster(&agentRosterFacts{Tabs: []agentTabFacts{tf}})
 		if len(rows) != 1 || rows[0].State != c.want {
 			t.Errorf("status %q, open ask %v: rows = %+v, want state %q", c.status, c.openAsk, rows, c.want)
+		}
+	}
+}
+
+// a worker `wsh agents start` made carries its parent's tab on its own tab's meta, and its row says so
+func TestBuildAgentRosterParentTab(t *testing.T) {
+	worker := agentFacts(agentsTabB, "scout", agentsBlockB, "pi", baseds.AgentState_Idle)
+	worker.Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: agentsTabA}
+	loose := agentFacts(agentsTabC, "design", agentsBlockC, "claude", baseds.AgentState_Idle)
+	parent := agentFacts(agentsTabA, "lead", agentsBlockA, "claude", baseds.AgentState_Working)
+	rows := buildAgentRoster(&agentRosterFacts{Tabs: []agentTabFacts{worker, loose, parent}})
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.TabId] = r.ParentTab
+	}
+	want := map[string]string{agentsTabA: "", agentsTabB: agentsTabA, agentsTabC: ""}
+	if len(got) != len(want) {
+		t.Fatalf("rows = %+v, want one per tab", rows)
+	}
+	for tab, parentTab := range want {
+		if got[tab] != parentTab {
+			t.Errorf("tab %s: ParentTab = %q, want %q", tab, got[tab], parentTab)
 		}
 	}
 }
@@ -760,4 +783,105 @@ func TestPublishEventTakesAnotherSessionsToolReportAfterAStop(t *testing.T) {
 	if got.State != baseds.AgentState_Working || got.TranscriptPath != fork {
 		t.Fatalf("the fork's tool report: state %q on %q, want working on the fork's transcript", got.State, got.TranscriptPath)
 	}
+}
+
+func TestAgentsSendMarksNoticeOwed(t *testing.T) {
+	type write struct {
+		blockId string
+		meta    waveobj.MetaMapType
+	}
+	// a parent (working: it sends from inside its own turn), its worker (idle) and an agent that is neither
+	world := func(t *testing.T, workerState string) (*[]agentsDelivery, *[]write, *error) {
+		t.Helper()
+		parent := agentFacts(agentsTabA, "parent", agentsBlockA, "claude", baseds.AgentState_Working)
+		worker := agentFacts(agentsTabB, "scout", agentsBlockB, "claude", workerState)
+		worker.Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: agentsTabA}
+		stranger := agentFacts(agentsTabC, "other", agentsBlockC, "claude", baseds.AgentState_Working)
+		sent := scriptAgents(t, &agentRosterFacts{Tabs: []agentTabFacts{parent, worker, stranger}})
+		var writes []write
+		var failWith error
+		swap(t, &updateBlockMeta, func(_ context.Context, blockId string, meta waveobj.MetaMapType) error {
+			if failWith != nil {
+				return failWith
+			}
+			writes = append(writes, write{blockId, meta})
+			return nil
+		})
+		return sent, &writes, &failWith
+	}
+	send := func(from, to string) (*wshrpc.CommandAgentsSendRtnData, error) {
+		return (&WshServer{}).AgentsSendCommand(context.Background(), wshrpc.CommandAgentsSendData{Tab: to, Text: "check the flaky test", FromORef: blockORef(from)})
+	}
+
+	t.Run("the parent's send marks the turn", func(t *testing.T) {
+		sent, writes, _ := world(t, baseds.AgentState_Idle)
+		before := time.Now().UnixMilli()
+		if _, err := send(agentsBlockA, agentsTabB); err != nil {
+			t.Fatal(err)
+		}
+		after := time.Now().UnixMilli()
+		if len(*sent) != 1 || (*sent)[0].blockId != agentsBlockB {
+			t.Fatalf("deliveries = %+v, want one to the worker's block", *sent)
+		}
+		if len(*writes) != 1 || (*writes)[0].blockId != agentsBlockB || len((*writes)[0].meta) != 1 {
+			t.Fatalf("writes = %+v, want agent:noticeowed alone on the worker's block", *writes)
+		}
+		at, ok := (*writes)[0].meta[waveobj.MetaKey_AgentNoticeOwed].(int64)
+		if !ok || at < before || at > after {
+			t.Fatalf("agent:noticeowed = %v, want the send's time in [%d, %d]", (*writes)[0].meta[waveobj.MetaKey_AgentNoticeOwed], before, after)
+		}
+	})
+
+	t.Run("a send from anyone else marks nothing", func(t *testing.T) {
+		sent, writes, _ := world(t, baseds.AgentState_Idle)
+		if _, err := send(agentsBlockC, agentsTabB); err != nil {
+			t.Fatal(err)
+		}
+		if len(*sent) != 1 || len(*writes) != 0 {
+			t.Fatalf("a stranger's send: deliveries %+v, writes %+v, want a delivery and no mark", *sent, *writes)
+		}
+	})
+
+	t.Run("a worker's send to its parent marks nothing", func(t *testing.T) {
+		sent, writes, _ := world(t, baseds.AgentState_Idle)
+		if _, err := send(agentsBlockB, agentsTabA); err != nil {
+			t.Fatal(err)
+		}
+		if len(*sent) != 1 || len(*writes) != 0 {
+			t.Fatalf("the worker's send up: deliveries %+v, writes %+v, want a delivery and no mark", *sent, *writes)
+		}
+	})
+
+	t.Run("a turn the person types marks nothing", func(t *testing.T) {
+		sent, writes, _ := world(t, baseds.AgentState_Idle)
+		if _, err := (&WshServer{}).AgentsAssignCommand(context.Background(), wshrpc.CommandAgentsAssignData{Tab: agentsTabB, Text: "do the other thing"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(*sent) != 1 || len(*writes) != 0 {
+			t.Fatalf("a typed job: deliveries %+v, writes %+v, want a delivery and no mark", *sent, *writes)
+		}
+	})
+
+	t.Run("a send that was refused marks nothing", func(t *testing.T) {
+		sent, writes, _ := world(t, baseds.AgentState_Asking) // a question open, and no stream to carry the answer
+		if _, err := send(agentsBlockA, agentsTabB); err == nil {
+			t.Fatal("a send to an asking worker went through")
+		}
+		if len(*sent) != 0 || len(*writes) != 0 {
+			t.Fatalf("a refused send: deliveries %+v, writes %+v, want neither", *sent, *writes)
+		}
+	})
+
+	t.Run("a mark that cannot be written is said, and says not to send again", func(t *testing.T) {
+		sent, writes, failWith := world(t, baseds.AgentState_Idle)
+		*failWith = errors.New("the store is down")
+		_, err := send(agentsBlockA, agentsTabB)
+		if err == nil || !strings.Contains(err.Error(), "do not send it again") || !strings.Contains(err.Error(), "wsh agents wait bbbb2222") ||
+			!strings.Contains(err.Error(), "the store is down") {
+			t.Fatalf("err = %v, want one naming the store's error, not to resend, and wsh agents wait <tab>", err)
+		}
+		if len(*sent) != 1 || len(*writes) != 0 {
+			t.Fatalf("deliveries %+v, writes %+v, want the message delivered once", *sent, *writes)
+		}
+	})
 }

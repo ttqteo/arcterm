@@ -273,6 +273,28 @@ describe("queueRows — a queued start that did not start", () => {
     });
 });
 
+describe("queueRows — an orphaned worker's answer", () => {
+    const ORPHAN = item({
+        kind: "worker-orphan",
+        key: "worker-orphan:tab-w",
+        channelid: "",
+        runid: "",
+        oref: "tab:tab-w",
+        action: "Acknowledge",
+        source: "Write the notes",
+        text: "Its parent ended: the notes are in docs/notes.md",
+    });
+
+    it("acknowledges in place with the answer's line shown, and opens the worker's tab beside it", () => {
+        const row = queueRows([ORPHAN])[0];
+        expect(row.primary).toMatchObject({ verb: "ack-orphan", label: "Acknowledge", tab: "tab-w" });
+        expect(row.links).toMatchObject([{ verb: "open", target: { kind: "oref", ref: "tab:tab-w" } }]);
+        expect(row.detail).toBe("Its parent ended: the notes are in docs/notes.md");
+        expect(enterHintLabel(row.primary)).toBe("acknowledge");
+        expect(rowKindLabel("worker-orphan")).toBe("Worker's parent ended");
+    });
+});
+
 describe("enterHintLabel", () => {
     it("names what Enter does to the focused row", () => {
         expect(enterHintLabel(queueRows([item({ kind: "run-unverified", key: "u" })])[0].primary)).toBe("acknowledge");

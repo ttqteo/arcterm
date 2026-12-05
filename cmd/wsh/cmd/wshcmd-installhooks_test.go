@@ -807,6 +807,7 @@ func TestCompactionHooksAreManaged(t *testing.T) {
 		{Event: "PreCompact", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "compact", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "compact", Args: "jarvis dag rules --inject", Timeout: 15},
+		{Event: "SessionStart", Matcher: "compact", Args: "pair context --inject", Timeout: 10},
 		{Event: "SessionStart", Matcher: "clear", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "resume", Args: "agent-hook", Timeout: 10},
 		{Event: "SessionStart", Matcher: "startup", Args: "agent-hook", Timeout: 10},
@@ -829,8 +830,8 @@ func TestCompactionHooksAreManaged(t *testing.T) {
 	}
 	merged := mergeAgentHooks(mergeAgentHooks(map[string]any{}, testWsh), testWsh)
 	groups, _ := merged["hooks"].(map[string]any)["SessionStart"].([]any)
-	if len(groups) != 5 {
-		t.Fatalf("SessionStart groups after two merges = %d, want the compact idle, rules, clear, resume and startup hooks", len(groups))
+	if len(groups) != 6 {
+		t.Fatalf("SessionStart groups after two merges = %d, want the compact idle, rules, pair context, clear, resume and startup hooks", len(groups))
 	}
 }
 

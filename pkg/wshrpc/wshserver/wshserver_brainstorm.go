@@ -31,7 +31,7 @@ import (
 const brainstormPollEvery = 5 * time.Second
 
 const (
-	brainstormReading  = "reading"
+	brainstormReading  = brainstormcheck.StateReading
 	brainstormAnswered = "answered"
 	brainstormFailed   = "failed"
 	brainstormStopped  = "stopped"
@@ -392,8 +392,13 @@ func failBrainstormSession(ctx context.Context, s brainstormSession, reason stri
 	if err := setBrainstormRecord(ctx, s.Kind, s.TabId, brainstormFailed, time.Now().UnixMilli(), s.RunId, s.ChannelId, reason); err != nil {
 		log.Printf("%s: %v", s.Kind.what, err)
 	}
-	if s.Kind.failLine != nil && s.BlockId != "" {
+	switch {
+	case s.Kind.failLine != nil && s.BlockId != "":
 		deliverAgentMessage(s.BlockId, s.Kind.failLine(reason))
+	case s.Kind.failLine == nil:
+		// the failure sends no line, so no turn opens to end the agent's wait on this session: a worker whose notice
+		// waited on it is looked at now, with the reading state already cleared above
+		settleWorker(ctx, s.TabId)
 	}
 }
 

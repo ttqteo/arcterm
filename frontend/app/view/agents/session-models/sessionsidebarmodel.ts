@@ -134,6 +134,7 @@ export const sessionSidebarViewModelAtom = atom<SidebarViewModel>((get) => {
             brainstormFile: meta["session:brainstorm"],
             forkOf: meta["session:forkof"],
             forkedAt: meta["session:forkedat"],
+            parentTab: meta["agent:parenttab"],
             builderCheck: builderCheckOf(meta),
             brainstormJudge: brainstormJudgeOf(meta),
             title,

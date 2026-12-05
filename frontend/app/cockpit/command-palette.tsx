@@ -213,6 +213,7 @@ const NEEDS_STATUS: Record<string, string> = {
     "bug-reports": "báo lỗi",
     "session-ideas": "ideas",
     "clean-slate": "stopped",
+    "worker-orphan": "parent ended",
 };
 
 function needsIcon(row: NeedsRow): LucideIcon {

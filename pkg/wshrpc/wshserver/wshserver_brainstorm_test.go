@@ -1088,3 +1088,89 @@ func TestBrainstormCheckTimesCommand(t *testing.T) {
 		t.Fatalf("UsualMs = %d, want a median in (0, %d]", got.UsualMs, got.LongestMs)
 	}
 }
+
+// settledWorkers stubs the seam failBrainstormSession settles a worker through, and records, for each call, the state of
+// the check's record on the tab at that moment: the notice pass must find the reading state already cleared.
+func settledWorkers(t *testing.T, ctx context.Context, kind *sessionKind) *[]string {
+	t.Helper()
+	var settled []string
+	old := settleWorker
+	settleWorker = func(_ context.Context, tabId string) {
+		settled = append(settled, tabId+" "+tabMeta(t, ctx, tabId).GetString(kind.stateKey, ""))
+	}
+	t.Cleanup(func() { settleWorker = old })
+	return &settled
+}
+
+func TestFailBrainstormSettlesWorker(t *testing.T) {
+	ctx := context.Background()
+	t.Run("a failed builder check sends no line, so its worker is settled with the reading state cleared", func(t *testing.T) {
+		delivered := stubDeliver(t)
+		settled := settledWorkers(t, ctx, builderCheckKind)
+		tabId, blockId := seedAgentTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: brainstormReading})
+		s := brainstormSession{Kind: builderCheckKind, TabId: tabId, BlockId: blockId, RunId: "run-1", ChannelId: "ch-1", StartedTs: 1}
+		failBrainstormSession(ctx, s, "the builder ended without its questions")
+		if want := []string{tabId + " " + brainstormFailed}; !slices.Equal(*settled, want) {
+			t.Fatalf("settled %v, want %v: once, after the record said failed", *settled, want)
+		}
+		if len(*delivered) != 0 {
+			t.Errorf("a failed builder check sent the agent a line: %+v", *delivered)
+		}
+		if brainstormcheck.SessionReading(tabMeta(t, ctx, tabId)) {
+			t.Errorf("the tab still reads as reading after the failure")
+		}
+	})
+
+	t.Run("a failed judge sends its line, which opens the turn the notice waits for", func(t *testing.T) {
+		delivered := stubDeliver(t)
+		settled := settledWorkers(t, ctx, judgeKind)
+		tabId, blockId := seedAgentTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_BrainstormJudgeState: brainstormReading})
+		s := brainstormSession{Kind: judgeKind, TabId: tabId, BlockId: blockId, RunId: "run-1", ChannelId: "ch-1", StartedTs: 1}
+		failBrainstormSession(ctx, s, "the judge was lost")
+		if len(*settled) != 0 {
+			t.Fatalf("a failed judge settled %v, want none: its line opens a turn", *settled)
+		}
+		if len(*delivered) != 1 || (*delivered)[0].block != blockId {
+			t.Fatalf("delivered %+v, want the judge's failure line to the agent's block", *delivered)
+		}
+	})
+
+	t.Run("a judge that failed with no block to tell sends and settles nothing", func(t *testing.T) {
+		delivered := stubDeliver(t)
+		settled := settledWorkers(t, ctx, judgeKind)
+		tabId, _ := seedAgentTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_BrainstormJudgeState: brainstormReading})
+		failBrainstormSession(ctx, brainstormSession{Kind: judgeKind, TabId: tabId, StartedTs: 1}, "the judge was lost")
+		if len(*settled) != 0 || len(*delivered) != 0 {
+			t.Fatalf("settled %v, delivered %+v, want neither", *settled, *delivered)
+		}
+	})
+}
+
+// a reading session's line opens the worker's turn, or at least is delivered, before the reading state clears: a notice
+// pass between the two would see an idle worker with a finished turn and tell its parent early
+func TestBrainstormReadingClearsOnlyAfterItsLineIsDelivered(t *testing.T) {
+	ctx := context.Background()
+	_, file := seedBrainstorm(t, testSpecRel, true)
+	tabId, blockId := seedAgentTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_BrainstormCheckState: brainstormReading})
+	stubReadBrainstormRun(t, &waveobj.Run{ID: "run-1", Status: jarvis.RunStatus_Done, Report: "1. Should a paused consumer page?"})
+	var readingAtDelivery []bool
+	old := deliverAgentMessage
+	deliverAgentMessage = func(block, _ string) {
+		readingAtDelivery = append(readingAtDelivery, brainstormcheck.SessionReading(tabMeta(t, ctx, tabId)))
+		if block != blockId {
+			t.Errorf("delivered to block %s, want %s", block, blockId)
+		}
+	}
+	t.Cleanup(func() { deliverAgentMessage = old })
+
+	c := brainstormSession{Kind: builderCheckKind, TabId: tabId, BlockId: blockId, File: file, RunId: "run-1", ChannelId: "ch-1", StartedTs: 1}
+	if !tickBrainstormSession(ctx, c, time.Now().UnixMilli()) {
+		t.Fatal("a done run with a report did not settle the check")
+	}
+	if !slices.Equal(readingAtDelivery, []bool{true}) {
+		t.Fatalf("reading state at the moment of delivery = %v, want it still reading", readingAtDelivery)
+	}
+	if brainstormcheck.SessionReading(tabMeta(t, ctx, tabId)) {
+		t.Fatalf("the tab still reads as reading after the line was delivered")
+	}
+}

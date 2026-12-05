@@ -108,6 +108,12 @@ const (
 	MetaKey_AgentSleepFreed     = "agent:sleepfreed"
 	MetaKey_AgentSleepAsking    = "agent:sleepasking"
 	MetaKey_AgentWakeFailed     = "agent:wakefailed"
+	MetaKey_AgentParentTab      = "agent:parenttab"
+	MetaKey_AgentNoticeOwed     = "agent:noticeowed"
+	MetaKey_AgentNoticeTs       = "agent:noticets"
+	MetaKey_AgentTurnEnd        = "agent:turnend"
+	MetaKey_AgentOrphanTs       = "agent:orphants"
+	MetaKey_AgentOrphanLine     = "agent:orphanline"
 
 	MetaKey_Count = "count"
 )
