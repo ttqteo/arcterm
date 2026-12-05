@@ -25,6 +25,16 @@ const (
 	RunStatus_Cancelled = "cancelled"
 )
 
+// RunWorking reports a run still working: planning, in plan review or executing. A held (blocked) run waits on
+// whoever started it, a paused one is stopped to free RAM, and a done or cancelled one is over.
+func RunWorking(status string) bool {
+	switch status {
+	case RunStatus_Planning, RunStatus_AwaitingReview, RunStatus_Executing:
+		return true
+	}
+	return false
+}
+
 // Phase states.
 const (
 	PhaseState_Pending = "pending"
