@@ -363,6 +363,12 @@ func BoardUndoDoneCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTurnData, o
 	return err
 }
 
+// command "boarduntie", wshserver.BoardUntieCommand
+func BoardUntieCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTakeOverData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "boarduntie", data, opts)
+	return err
+}
+
 // command "brainstormcheck", wshserver.BrainstormCheckCommand
 func BrainstormCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandBrainstormCheckData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "brainstormcheck", data, opts)

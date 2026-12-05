@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => [] as string[]);
 const moveBoardToChat = vi.hoisted(() => vi.fn());
+const untieBoardChat = vi.hoisted(() => vi.fn());
 
 vi.mock("../agents/agentview", () => ({
     setAgentView: (id: string, view: string) => calls.push(`view:${id}:${view}`),
@@ -10,7 +11,10 @@ vi.mock("../agents/chatmodestore", () => ({
     setChatMode: (id: string, mode: string) => calls.push(`chat:${id}:${mode}`),
 }));
 // the reader sync moves a board to the chat it now reads: nothing here reaches wavesrv
-vi.mock("./boardactions", () => ({ moveBoardToChat: (...a: unknown[]) => moveBoardToChat(...a) }));
+vi.mock("./boardactions", () => ({
+    moveBoardToChat: (...a: unknown[]) => moveBoardToChat(...a),
+    untieBoardChat: (...a: unknown[]) => untieBoardChat(...a),
+}));
 vi.mock("@/app/cockpit/notificationstore", () => ({ pushToast: vi.fn() }));
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: {} }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
@@ -69,6 +73,8 @@ beforeEach(() => {
     calls.length = 0;
     moveBoardToChat.mockReset();
     moveBoardToChat.mockResolvedValue(undefined);
+    untieBoardChat.mockReset();
+    untieBoardChat.mockResolvedValue(undefined);
     vi.stubGlobal("window", {
         localStorage: {
             getItem: (k: string) => stored.get(k) ?? null,
@@ -289,6 +295,35 @@ describe("removeFromBoard", () => {
         expect(c.globalStore.get(c.BB.stageShownAtom(m))).toBeNull();
         // the board stays open, with its other bubble
         expect(open(c)).toEqual(["arcterm/b1"]);
+    });
+
+    it("cuts the board's tie to its last reader, so opening the board does not attach it again", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1", "a2"], "a2");
+        c.globalStore.set(c.L.boardListAtom("arcterm"), [info("b1", { agenttabid: "a1" })]);
+        c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["a1"] });
+        c.S.removeFromBoard(m, "a1");
+        expect(untieBoardChat).toHaveBeenCalledWith({ project: "arcterm", boardId: "b1" }, "a1");
+        expect(c.globalStore.get(c.BB.boardBubblesAtom)).toEqual({});
+    });
+
+    it("leaves the tie to the sync when another reader stays", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1", "a2"], "a2");
+        c.globalStore.set(c.L.boardListAtom("arcterm"), [info("b1", { agenttabid: "a1" })]);
+        c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["a2", "a1"] });
+        c.S.removeFromBoard(m, "a1");
+        expect(untieBoardChat).not.toHaveBeenCalled();
+        expect(moveBoardToChat).toHaveBeenCalledWith({ project: "arcterm", boardId: "b1" }, "a2");
+    });
+
+    it("leaves a tie to another chat alone", async () => {
+        const c = await fresh();
+        const m = modelOf(c, ["a1", "a2"], "a2");
+        c.globalStore.set(c.L.boardListAtom("arcterm"), [info("b1", { agenttabid: "a2" })]);
+        c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["a1"] });
+        c.S.removeFromBoard(m, "a1");
+        expect(untieBoardChat).not.toHaveBeenCalled();
     });
 });
 

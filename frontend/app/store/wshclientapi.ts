@@ -366,6 +366,12 @@ export class RpcApiType {
         return client.wshRpcCall("boardundodone", data, opts);
     }
 
+    // command "boarduntie" [call]
+    BoardUntieCommand(client: WshClient, data: CommandBoardTakeOverData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boarduntie", data, opts);
+        return client.wshRpcCall("boarduntie", data, opts);
+    }
+
     // command "brainstormcheck" [call]
     BrainstormCheckCommand(client: WshClient, data: CommandBrainstormCheckData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "brainstormcheck", data, opts);
