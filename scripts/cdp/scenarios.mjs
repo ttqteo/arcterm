@@ -65,6 +65,7 @@ import { PAIR, pairView, seedPair } from "./pair-fixtures.mjs";
 import codePinsScenarios from "./scenarios-code-pins.mjs";
 import pairDecidedScenarios from "./scenarios-pair-decided.mjs";
 import pairHeaderScenarios from "./scenarios-pair-header.mjs";
+import jobqueueUsualScenarios from "./scenarios-jobqueue-usual.mjs";
 import pairTreeScenarios from "./scenarios-pair-tree.mjs";
 import railVerifyScenarios from "./scenarios-rail-verify.mjs";
 import railSwitchBackScenarios from "./scenarios-rail-switch-back.mjs";
@@ -78432,6 +78433,7 @@ export const SCENARIOS = [
     ...libraryPairsScenarios(RT_KIT),
     ...codePinsScenarios(RT_KIT),
     ...pairHeaderScenarios(RT_KIT),
+    ...jobqueueUsualScenarios(RT_KIT),
     ...pairTreeScenarios(RT_KIT),
     ...railVerifyScenarios(RT_KIT),
     ...railSwitchBackScenarios(RT_KIT),
