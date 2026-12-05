@@ -40,21 +40,78 @@ export function treeItemKey(row: ProjectTreeRow): string | undefined {
     }
 }
 
-/** Pure: `stored` with the keys of `seen` it does not hold put in front, in `seen`'s order. Returns `stored` itself when
- *  nothing is new, and holds at most 500 keys (the oldest at the end go). */
-export function reconcileOrder(stored: readonly string[], seen: readonly string[]): string[] {
+/** Pure: `stored` with the keys of `seen` it does not hold added. A new key goes right before the first of its `anchors`
+ *  the order holds (orderAnchors: a board just drawn sits by its chat, so the chat's agent does not jump to the top when
+ *  it becomes the board's bubble); one with none goes in front, in `seen`'s order. Returns `stored` itself when nothing
+ *  is new, and holds at most 500 keys (the oldest at the end go). */
+export function reconcileOrder(
+    stored: readonly string[],
+    seen: readonly string[],
+    anchors?: ReadonlyMap<string, readonly string[]>
+): string[] {
     const known = new Set(stored);
-    const fresh: string[] = [];
+    const front: string[] = [];
+    const out = [...stored];
     for (const key of seen) {
-        if (!known.has(key)) {
-            known.add(key);
-            fresh.push(key);
+        if (known.has(key)) {
+            continue;
+        }
+        known.add(key);
+        const at = (anchors?.get(key) ?? []).map((a) => out.indexOf(a)).find((i) => i >= 0);
+        if (at != null) {
+            out.splice(at, 0, key);
+        } else {
+            front.push(key);
         }
     }
-    if (fresh.length === 0) {
+    if (out.length === stored.length && front.length === 0) {
         return stored as string[];
     }
-    return [...fresh, ...stored].slice(0, ORDER_CAP);
+    return [...front, ...out].slice(0, ORDER_CAP);
+}
+
+// rows that end the item before them: nothing after one belongs to that item
+const ENDS_ITEM = new Set<ProjectTreeRow["kind"]>(["group", "asleep", "divider", "service", "terminal"]);
+
+/** Pure: for each item the list shows (treeItemKey), the keys a new one takes its place by, first first (reconcileOrder).
+ *  A board: the item its chat is in now, then its chat's own key; then, for any item, its nested agents' own keys (the
+ *  places they had before they nested). */
+export function orderAnchors(rows: readonly ProjectTreeRow[]): Map<string, string[]> {
+    const itemOf = new Map<string, string>(); // agent id -> the key of the item it is in
+    const members = new Map<string, string[]>(); // item key -> its nested agents
+    const chats = new Map<string, string>(); // board item key -> its chat
+    let current: string | undefined;
+    for (const r of rows) {
+        const key = treeItemKey(r);
+        if (key != null) {
+            current = key;
+            members.set(key, []);
+        } else if (ENDS_ITEM.has(r.kind)) {
+            current = undefined;
+        }
+        if (r.kind === "board" && key != null && r.chatId !== "") {
+            chats.set(key, r.chatId);
+        }
+        if (r.kind !== "parent") {
+            continue;
+        }
+        if (key != null) {
+            itemOf.set(r.agent.id, key);
+        } else if (current != null && rowDepth(r) > 0 && r.asleep !== true) {
+            itemOf.set(r.agent.id, current);
+            members.get(current)?.push(r.agent.id);
+        }
+    }
+    const out = new Map<string, string[]>();
+    for (const [key, ids] of members) {
+        const chat = chats.get(key);
+        const list = [
+            ...(chat != null ? [itemOf.get(chat), `agent:${chat}`] : []),
+            ...ids.map((id) => `agent:${id}`),
+        ].filter((a): a is string => a != null && a !== key);
+        out.set(key, [...new Set(list)]);
+    }
+    return out;
 }
 
 /** Pure: `keys` sorted by their place in `stored`; a key `stored` does not hold goes first, in its input order. */
