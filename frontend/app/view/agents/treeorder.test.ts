@@ -7,6 +7,7 @@ import {
     canDrop,
     dropTarget,
     moveKey,
+    orderAnchors,
     reconcileOrder,
     treeItemKey,
     type DropGap,
@@ -109,6 +110,63 @@ describe("reconcileOrder", () => {
         expect(out).toHaveLength(500);
         expect(out[0]).toBe("agent:new");
         expect(out[499]).toBe("agent:498");
+    });
+    it("a new key with an anchor goes right before the first anchor the order holds", () => {
+        const stored = ["agent:a", "agent:b", "agent:c"];
+        const anchors = new Map([["board:p/new", ["agent:gone", "agent:c"]]]);
+        expect(reconcileOrder(stored, ["agent:a", "board:p/new", "agent:c"], anchors)).toEqual([
+            "agent:a",
+            "agent:b",
+            "board:p/new",
+            "agent:c",
+        ]);
+    });
+    it("a new key whose anchors the order does not hold still goes first", () => {
+        const anchors = new Map([["board:p/new", ["agent:gone"]]]);
+        expect(reconcileOrder(["agent:a"], ["board:p/new", "agent:a"], anchors)).toEqual(["board:p/new", "agent:a"]);
+    });
+});
+
+describe("orderAnchors", () => {
+    const board = (boardId: string, chatId: string, extra: object = {}): ProjectTreeRow =>
+        ({
+            kind: "board",
+            project: "thesis",
+            boardProject: "thesis",
+            boardId,
+            name: boardId,
+            chatId,
+            chat: "",
+            activets: 0,
+            ...extra,
+        }) as ProjectTreeRow;
+
+    it("a just-drawn board is anchored on the item its chat is in", () => {
+        const rows = [
+            parent("x"),
+            board("old", "z"),
+            parent("y", "thesis", { depth: 1 }),
+            board("new", "y"),
+            parent("z"),
+        ];
+        expect(orderAnchors(rows).get("board:thesis/new")).toEqual(["board:thesis/old", "agent:y"]);
+    });
+    it("a board whose chat is its own bubble falls back on the bubbles' own keys", () => {
+        const rows = [
+            parent("x"),
+            board("new", "y", { bubbles: 2 }),
+            parent("y", "thesis", { depth: 1 }),
+            parent("w", "thesis", { depth: 1 }),
+        ];
+        expect(orderAnchors(rows).get("board:thesis/new")).toEqual(["agent:y", "agent:w"]);
+    });
+    it("an asleep group ends the item before it", () => {
+        const rows = [
+            board("b", ""),
+            { kind: "asleep", project: "*", count: 1, ids: ["s"], open: true } as ProjectTreeRow,
+            parent("s", "thesis", { asleep: true, depth: 1 }),
+        ];
+        expect(orderAnchors(rows).get("board:thesis/b")).toEqual([]);
     });
 });
 

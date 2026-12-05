@@ -118,6 +118,7 @@ import {
     treeNavIds,
     type CouncilRowSeat,
     type CouncilRowVM,
+    type ProjectTreeInput,
     type ProjectTreeRow,
     type TabSplitCell,
     type TerminalRowState,
@@ -328,7 +329,16 @@ import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolss
 import { runningBackgroundTasks } from "./transcriptprojection";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { useTreeMoveLog } from "./treemoveslog";
-import { applyDrop, canDrop, dropTarget, reconcileOrder, treeItemKey, type DropGap, type TreeMode } from "./treeorder";
+import {
+    applyDrop,
+    canDrop,
+    dropTarget,
+    orderAnchors,
+    reconcileOrder,
+    treeItemKey,
+    type DropGap,
+    type TreeMode,
+} from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel, unreadTotal } from "./unreadagents";
@@ -4586,44 +4596,48 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const laterMarks = useAtomValue(laterMarksAtom);
     const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
     const runOrigin = useAtomValue(useMemo(() => runOriginStateAtom(model), [model]));
-    const rows = sidebarRows(
-        {
-            tree,
-            terminals,
-            filter,
-            collapsed: collapsedList,
-            roots,
-            queue,
-            starting,
-            parked,
-            services,
-            serviceTabs,
-            splits,
-            boards,
-            bubbles,
-            foldedBoards,
-            boardNames,
-            roster: [...agents, ...terminals],
-            councils,
-            pinned: pinnedList,
-            asleepOpen,
-            focusId,
-            waking,
-            pinnedAgents,
-            laterAgents,
-            // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
-            now: minute * 60_000,
-            // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
-            runs: runOrigin.marks,
-        },
-        { mode, order: treeOrder, asleepOpen }
-    );
-    // an item the list shows for the first time takes its place at the front of the hand-set order (reconcileOrder
-    // hands back the stored array itself when nothing is new)
-    const itemKeys = rows.flatMap((r) => treeItemKey(r) ?? []);
+    const treeInput: ProjectTreeInput = {
+        tree,
+        terminals,
+        filter,
+        collapsed: collapsedList,
+        roots,
+        queue,
+        starting,
+        parked,
+        services,
+        serviceTabs,
+        splits,
+        boards,
+        bubbles,
+        foldedBoards,
+        boardNames,
+        roster: [...agents, ...terminals],
+        councils,
+        pinned: pinnedList,
+        asleepOpen,
+        focusId,
+        waking,
+        pinnedAgents,
+        laterAgents,
+        // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
+        now: minute * 60_000,
+        // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
+        runs: runOrigin.marks,
+    };
+    // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (a
+    // board just drawn, right above the item its chat is in), else at the front. The list is drawn with that order at
+    // once, not a frame later, so a new board never shows at the top first; the store follows in the effect.
+    // reconcileOrder hands back the stored array itself when nothing is new.
+    const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, asleepOpen });
+    const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
+    const anchors = orderAnchors(storedRows);
+    const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
+    const rows =
+        placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, asleepOpen });
     const itemKeysKey = itemKeys.join("\n");
     useEffect(() => {
-        const next = reconcileOrder(globalStore.get(treeOrderAtom), itemKeys);
+        const next = reconcileOrder(globalStore.get(treeOrderAtom), itemKeys, anchors);
         if (next !== globalStore.get(treeOrderAtom)) {
             globalStore.set(treeOrderAtom, next);
         }
