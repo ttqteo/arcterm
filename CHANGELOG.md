@@ -34,6 +34,7 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
 

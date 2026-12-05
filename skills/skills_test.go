@@ -181,6 +181,47 @@ func TestShippedSkills(t *testing.T) {
 	}
 }
 
+// TestConductorSkill pins what the conductor skill teaches about the kickoff and the runs it starts. The kickoff is the
+// record read with `wsh effort show <effort> --kickoff`, never a file. Arc starts every run of a conductor with
+// Autonomous approvals, so the skill names no flag for it. Every `wsh runs start` it shows names its initiative, its
+// chunk and orchestrator mode: the client refuses --chunk alone (wshcmd-runs.go), and the server refuses a conductor's
+// run with no chunk or a quick one (EC-CONDUCTOR-CHUNK, EC-CONDUCTOR-MODE). Hand off refuses the branch landing until the
+// landing spec, so the kickoff record the skill shows says main.
+func TestConductorSkill(t *testing.T) {
+	doc, err := fs.ReadFile(FS, "conductor/SKILL.md")
+	if err != nil {
+		t.Fatalf("conductor/SKILL.md is not embedded: %v", err)
+	}
+	text := string(doc)
+	if got := frontmatterName(t, text); got != "conductor" {
+		t.Errorf("conductor frontmatter name = %q, want conductor", got)
+	}
+	if !strings.Contains(text, "wsh effort show <effort> --kickoff") {
+		t.Errorf("conductor/SKILL.md does not name `wsh effort show <effort> --kickoff`")
+	}
+	if strings.Contains(text, "--autonomous") {
+		t.Errorf("conductor/SKILL.md names --autonomous: Arc starts a conductor's runs with Autonomous approvals on its own")
+	}
+	starts := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if !strings.Contains(line, "wsh runs start") {
+			continue
+		}
+		starts++
+		for _, want := range []string{"--mode orchestrator", "--effort <effort>", `--chunk "<label>"`} {
+			if !strings.Contains(line, want) {
+				t.Errorf("conductor/SKILL.md shows a `wsh runs start` without %s: %s", want, strings.TrimSpace(line))
+			}
+		}
+	}
+	if starts == 0 {
+		t.Errorf("conductor/SKILL.md shows no `wsh runs start`")
+	}
+	if !strings.Contains(text, `"landing": "main"`) || strings.Contains(text, `"landing": "branch"`) {
+		t.Errorf(`conductor/SKILL.md must show the kickoff record with "landing": "main" and never "branch"`)
+	}
+}
+
 // TestUXCheckSkill pins what ux-check teaches: the conditional render that snaps, the cut-short press, and the frame
 // trace with the word it prints for a one-frame change, and that an agent an Arc run started leaves the live pass to
 // the run's Final and writes hand checks instead.
