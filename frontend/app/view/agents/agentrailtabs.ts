@@ -134,8 +134,8 @@ export const TREE_STRIP_PX = 20;
 export function panelFor(panels: Record<string, PanelState>, agentId: string, defaultTab: RailTab): PanelState {
     // File, Files, Transcript, Council, Brainstorm, Initiative and Decided are never the stored default: an unseen agent
     // has no file open, Files needs a cwd it may not have, Transcript a transcript, Council a council, Brainstorm a
-    // brainstorm, Initiative an initiative and Decided a pair. An unseen agent that has a brainstorm or an initiative
-    // opens on it through contextPanel
+    // brainstorm, Initiative an initiative and Decided a pair. An unseen agent that has a brainstorm, a pair or an
+    // initiative opens on it through contextPanel
     return (
         panels[agentId] ?? {
             tab:
@@ -156,17 +156,21 @@ export function panelFor(panels: Record<string, PanelState>, agentId: string, de
     );
 }
 
-// the tab what the agent has asks for: Brainstorm while a brainstorm is attached (the work going on now), else
-// Initiative while it is linked, else none
+// the tab what the agent has asks for: Brainstorm while a brainstorm is attached (the work going on now), else Decided
+// while it is in a judge pair (what the pair agreed and what waits on the person), else Initiative while it is linked,
+// else none
 function contextTab(has: RailHas): RailTab | null {
     if (has.brainstorm) {
         return "brainstorm";
+    }
+    if (has.decided) {
+        return "decided";
     }
     return has.initiative ? "initiative" : null;
 }
 
 // The panel to show and store when what the agent has picks its tab: for a panel the person has not set (none stored,
-// or one this rule stored), Brainstorm or Initiative once the agent has one. null when nothing changes: a panel the
+// or one this rule stored), Brainstorm, Decided or Initiative once the agent has one. null when nothing changes: a panel the
 // person set, an agent with neither, or the panel already there. A panel this rule set keeps its tab when the thing goes
 // (shownTab draws Overview), like a stored tab does.
 export function contextPanel(stored: PanelState | undefined, defaultTab: RailTab, has: RailHas): PanelState | null {
