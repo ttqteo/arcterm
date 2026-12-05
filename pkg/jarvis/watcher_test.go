@@ -381,6 +381,208 @@ func seedQuickRunWorker(t *testing.T, ctx context.Context, meta waveobj.MetaMapT
 	return ch, waveobj.MakeORef(waveobj.OType_Block, blockId).String()
 }
 
+// conductorAsk scripts the two hooks wshserver sets for a conductor's workers: the owner resolution names channel for
+// the ask of worker, and an escalation of that worker's ask is taken by the conductor when takes is set. Everything it
+// is asked is recorded.
+type conductorAsk struct {
+	escalated []baseds.AgentAskData
+	classify  int
+}
+
+func useConductorAsk(t *testing.T, channel *waveobj.Channel, worker string, takes bool) *conductorAsk {
+	t.Helper()
+	s := &conductorAsk{}
+	oldOwner, oldEscalate, oldRun := ConductorAskOwner, ConductorEscalate, runFn
+	t.Cleanup(func() { ConductorAskOwner, ConductorEscalate, runFn = oldOwner, oldEscalate, oldRun })
+	ConductorAskOwner = func(_ context.Context, ownerORef string) (*waveobj.Channel, string, string) {
+		if ownerORef != worker || channel == nil {
+			return nil, "", ""
+		}
+		return channel, "Initiative X. Done when: Y. Not doing: Z.", "Conductor's worker"
+	}
+	ConductorEscalate = func(_ context.Context, ownerORef string, data baseds.AgentAskData) bool {
+		if ownerORef != worker {
+			return false
+		}
+		s.escalated = append(s.escalated, data)
+		return takes
+	}
+	runFn = func(context.Context, consult.RuntimeSpec, string, string, func(string)) (string, error) {
+		s.classify++
+		return `{"action":"answer","answers":[{"human":true}],"reason":"a scope call"}`, nil
+	}
+	return s
+}
+
+// A fork the Gatekeeper escalates for a conductor's worker goes to the conductor, and posts nothing to the project's
+// channel: not when the judge says it is the person's call, not when its answer is invalid, not when delivery fails.
+func TestHandleAskConductorWorkerEscalationGoesToTheConductor(t *testing.T) {
+	ctx := context.Background()
+	origDeliver := deliverFn
+	t.Cleanup(func() { deliverFn = origDeliver })
+	cases := []struct {
+		name    string
+		reply   string
+		deliver func(string, string, []baseds.AgentAnswerItem) (bool, error)
+	}{
+		{"the judge says it is the person's call", `{"action":"answer","answers":[{"human":true}],"reason":"a scope call"}`, nil},
+		{"the judge's answer is invalid", `{"action":"answer","answers":[{"picks":[7]}]}`, nil},
+		{"the answer cannot be delivered", `{"action":"answer","answers":[{"picks":[0]}],"reason":"routine"}`,
+			func(string, string, []baseds.AgentAnswerItem) (bool, error) {
+				return false, fmt.Errorf("actuator gone")
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ch, worker := seedGatekeeperChannel(t, ctx, "task")
+			before := len(channelMessages(t, ctx, ch.OID))
+			s := useConductorAsk(t, ch, worker, true)
+			runFn = func(context.Context, consult.RuntimeSpec, string, string, func(string)) (string, error) {
+				s.classify++
+				return tc.reply, nil
+			}
+			deliverFn = func(string, string, []baseds.AgentAnswerItem) (bool, error) { return true, nil }
+			if tc.deliver != nil {
+				deliverFn = tc.deliver
+			}
+			data := baseds.AgentAskData{ORef: worker, AskId: uuid.NewString(), Questions: []baseds.AgentAskQuestion{shipQ}}
+			handleAsk(ctx, data)
+			if s.classify != 1 {
+				t.Fatalf("the judge ran %d times, want once", s.classify)
+			}
+			if len(s.escalated) != 1 || s.escalated[0].AskId != data.AskId || len(s.escalated[0].Questions) != 1 {
+				t.Fatalf("the conductor was handed %+v, want the ask once", s.escalated)
+			}
+			if after := channelMessages(t, ctx, ch.OID); len(after) != before {
+				t.Fatalf("the channel got %d new messages, want none: %+v", len(after)-before, after[before:])
+			}
+		})
+	}
+}
+
+// A conductor's worker's ask that the conductor does not take (the hook answers false) posts as any ask does, and a
+// routine ask the Gatekeeper answers never asks the hook at all.
+func TestHandleAskConductorHookDecliningPostsAsBefore(t *testing.T) {
+	ctx := context.Background()
+	ch, worker := seedGatekeeperChannel(t, ctx, "task")
+	s := useConductorAsk(t, ch, worker, false)
+	handleAsk(ctx, baseds.AgentAskData{ORef: worker, AskId: uuid.NewString(), Questions: []baseds.AgentAskQuestion{shipQ}})
+	msgs := channelMessages(t, ctx, ch.OID)
+	if len(s.escalated) != 1 || msgs[len(msgs)-1].Kind != "jarvis-escalation" {
+		t.Fatalf("escalated to the hook %d times, last message %+v; want the hook asked once and the escalation posted", len(s.escalated), msgs[len(msgs)-1])
+	}
+
+	origDeliver := deliverFn
+	t.Cleanup(func() { deliverFn = origDeliver })
+	deliverFn = func(string, string, []baseds.AgentAnswerItem) (bool, error) { return true, nil }
+	runFn = func(context.Context, consult.RuntimeSpec, string, string, func(string)) (string, error) {
+		return `{"action":"answer","answers":[{"picks":[0]}],"reason":"routine"}`, nil
+	}
+	s.escalated = nil
+	handleAsk(ctx, baseds.AgentAskData{ORef: worker, AskId: uuid.NewString(), Questions: []baseds.AgentAskQuestion{shipQ}})
+	msgs = channelMessages(t, ctx, ch.OID)
+	if len(s.escalated) != 0 || msgs[len(msgs)-1].Kind != "jarvis-answered" {
+		t.Fatalf("a routine ask: the hook was asked %d times, last message %s; want the answer posted and the hook not asked", len(s.escalated), msgs[len(msgs)-1].Kind)
+	}
+}
+
+// With the project's Gatekeeper off (or no channel at all) nothing would judge a conductor's worker's ask, so it goes
+// straight to the conductor. Any other ask keeps what it did: nothing posted, nothing judged.
+func TestHandleAskConductorWorkerWithTheGatekeeperOff(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name         string
+		gatekeeper   bool // false turns the channel's Gatekeeper off
+		noChannel    bool // the worker's ask resolves to no channel at all
+		conductors   bool // the ask is a conductor's worker's
+		wantHandedOn int
+	}{
+		{"a conductor's worker, Gatekeeper off", false, false, true, 1},
+		{"a conductor's worker, no channel", true, true, true, 1},
+		{"another ask, Gatekeeper off", false, false, false, 0},
+		{"another ask, no channel", true, true, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch, worker := seedGatekeeperChannel(t, ctx, "task")
+			resolved := ch
+			if !tc.gatekeeper {
+				if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Channel, ch.OID),
+					waveobj.MetaMapType{MetaKey_GatekeeperEnabled: false}, false); err != nil {
+					t.Fatal(err)
+				}
+				// the hook hands back the channel as the store has it now
+				off := *ch
+				off.Meta = waveobj.MetaMapType{MetaKey_GatekeeperEnabled: false}
+				resolved = &off
+			}
+			if tc.noChannel {
+				// a worker nobody dispatched: its tab is in no channel
+				tab := uuid.NewString()
+				if err := wstore.DBInsert(ctx, &waveobj.Tab{OID: tab, Name: "w", Meta: waveobj.MetaMapType{}}); err != nil {
+					t.Fatal(err)
+				}
+				worker, resolved = waveobj.MakeORef(waveobj.OType_Tab, tab).String(), nil
+			}
+			hookWorker := worker
+			if !tc.conductors {
+				hookWorker = "tab:someone-else"
+			}
+			s := useConductorAsk(t, resolved, hookWorker, true)
+			before := len(channelMessages(t, ctx, ch.OID))
+			handleAsk(ctx, baseds.AgentAskData{ORef: worker, AskId: uuid.NewString(), Questions: []baseds.AgentAskQuestion{shipQ}})
+			if len(s.escalated) != tc.wantHandedOn {
+				t.Fatalf("the conductor was handed %d asks, want %d", len(s.escalated), tc.wantHandedOn)
+			}
+			if s.classify != 0 {
+				t.Fatalf("the judge ran %d times, want never: the Gatekeeper is off", s.classify)
+			}
+			if after := channelMessages(t, ctx, ch.OID); len(after) != before {
+				t.Fatalf("the channel got new messages: %+v", after[before:])
+			}
+		})
+	}
+}
+
+// ResolveAskOwner asks the conductor hook after the run path and before the concierge path: a conductor's worker
+// resolves to its initiative's channel, a run's worker keeps its run, and an ask the hook does not claim falls through.
+func TestHandleAskConductorOwnerResolution(t *testing.T) {
+	ctx := context.Background()
+
+	ch, worker := seedGatekeeperChannel(t, ctx, "task")
+	other, err := wstore.CreateChannel(ctx, "initiative-project", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	useConductorAsk(t, other, worker, true)
+	got, task, source := ResolveAskOwner(ctx, worker)
+	if got == nil || got.OID != other.OID || task != "Initiative X. Done when: Y. Not doing: Z." || source != "Conductor's worker" {
+		t.Fatalf("a conductor's worker resolved to %+v, %q, %q; want the initiative's channel, its task and its source", got, task, source)
+	}
+
+	// a hook that does not claim the worker falls through to the concierge path
+	useConductorAsk(t, other, "tab:someone-else", true)
+	got, task, _ = ResolveAskOwner(ctx, worker)
+	if got == nil || got.OID != ch.OID || task != "task" {
+		t.Fatalf("an unclaimed worker resolved to %+v, %q; want its dispatching channel", got, task)
+	}
+
+	// a run's worker takes the run path even when the hook would claim it
+	runCh, blockORef := seedQuickRunWorker(t, ctx, nil)
+	runWorker := ChannelOwnerORef(ctx, blockORef) // handleAsk resolves the owner by its tab
+	useConductorAsk(t, other, runWorker, true)
+	got, _, _ = ResolveAskOwner(ctx, runWorker)
+	if got == nil || got.OID != runCh.OID {
+		t.Fatalf("a run's worker resolved to %+v, want its run's channel %s", got, runCh.OID)
+	}
+
+	// no hook set (a process that never registers one) is the old behaviour
+	ConductorAskOwner = nil
+	got, _, _ = ResolveAskOwner(ctx, worker)
+	if got == nil || got.OID != ch.OID {
+		t.Fatalf("with no hook the worker resolved to %+v, want its dispatching channel", got)
+	}
+}
+
 // The tier governs run workers too: a project set to concierge leaves a quick run's routine question
 // for you (no classifier, no answer, no card), and a gatekeeper or never-configured project judges it.
 func TestHandleAskHonoursTheTierForRunWorkers(t *testing.T) {
