@@ -418,6 +418,18 @@ export function PlanReviewSection({
                         ? "flex flex-col gap-[10px] rounded-[12px] border border-edge-strong bg-surface-raised px-[16px] py-[14px]"
                         : "flex flex-col gap-[8px] rounded-[8px] border border-asking/30 bg-askingbg px-[12px] pb-[12px] pt-[10px]"
                 }
+                // a press keeps the keyboard where it was, as the Initiative tab's own rows do: focus coming into the tab
+                // opens its cursor row (railinitiativepane.tsx), which pushes this section down under the pointer between
+                // the press and the release, and the click lands on whatever is there then. The rename input still focuses.
+                onMouseDown={
+                    chat
+                        ? undefined
+                        : (e) => {
+                              if (!(e.target instanceof HTMLInputElement)) {
+                                  e.preventDefault();
+                              }
+                          }
+                }
             >
                 {chat ? (
                     // the header of Chat's other cards (chatinitiativecard.tsx): a glyph, what the card is, and the amber
