@@ -8,21 +8,27 @@
 // its live agent), carrying the two marks, with the tab's session:label naming it. The roster goes in the page's dev mock
 // roster under the real tab's id, so the worker is one the tree can open. The tab names no parent (agent:parenttab), so
 // nothing in wavesrv treats it as a worker to sleep, notify or close: the item is derived from the marks alone.
-//   1. the Brief's Waiting list shows the worker-orphan row: the worker's name, that its parent ended, the first line of
+//   1. the Brief's Waiting strip shows the worker-orphan item: the worker's name, that its parent ended, the first line of
 //      its answer, and Acknowledge as its one button
-//   2. Acknowledge clears it on the server (the item is off the attention list and both marks are off the block) and the row
+//   2. Acknowledge clears it on the server (the item is off the attention list and both marks are off the block) and the item
 //      leaves the Brief, saying "Acknowledged"
-//   3. the item raised again, the row's open goes to the worker's tab: the Agent surface, focused on it
+//   3. the item raised again, its open goes to the worker's tab: the Agent surface, focused on it
 //
-// DOM contract: the Waiting strip is [data-jarvis-waiting-strip], a row [data-jarvis-brief-row="queue"], its buttons
-// [data-jarvis-queue-act="<act kind>"]. kit is scenarios.mjs's JARVIS_KIT (waveService, briefNap, briefViewport,
-// polishWaitFor, polishReload).
+// DOM contract: the Waiting strip is [data-jarvis-waiting-strip] (waitingstrip.tsx), and it draws the item in one of two
+// forms, which the scenario reads alike (FIND_OURS):
+//   - the head: with one item waiting the strip is its head line alone, [data-jarvis-waiting-head], holding the kind chip,
+//     the item's title as the button [data-jarvis-waiting-title] (the open) and the item's acts. It has no Show all and no
+//     rows, so the title alone must name the worker (the item's Text, pkg/jarvis/attention.go);
+//   - a row: with more waiting, the item the head does not hold sits in a row [data-jarvis-brief-row="queue"] once Show all
+//     [data-jarvis-strip-show-all] is open; the row's open is its title span (span[title]).
+// In both, the acts are [data-jarvis-queue-act="<act kind>"]. kit is scenarios.mjs's JARVIS_KIT (waveService, briefNap,
+// briefViewport, polishWaitFor, polishReload).
 
 import * as AC from "./agent-page-fixtures.mjs";
 
 const NAME = "agent-workers";
 const WORKER_NAME = "verify-agent-workers-notes";
-// the first line of the worker's answer: unique to this scenario, so the row is found by it
+// the first line of the worker's answer: unique to this scenario, so the item is found by it
 const LINE = "verify-agent-workers: the release notes are in docs/notes.md";
 const ITEM_KIND = "worker-orphan";
 const ACK_ACT = "ack-orphan:Acknowledge";
@@ -30,17 +36,29 @@ const WAIT_MS = 30_000;
 
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// the Waiting strip's queue rows, and the one for this scenario's worker (found by its answer's line)
-const QUEUE_ROWS = `[...document.querySelectorAll('[data-jarvis-waiting-strip] [data-jarvis-brief-row="queue"]')]`;
-const OUR_ROW = `${QUEUE_ROWS}.find((r) => r.innerText.includes(${JSON.stringify(LINE)}))`;
+// This scenario's worker in the Waiting strip, found by its answer's line, in whichever form the strip draws it: the head
+// when the head's title holds the line (with one item waiting it is all the strip draws), else a queue row (with Show all
+// open). It evaluates to { form, el, open } with `el` holding the item's text and acts and `open` the element whose click
+// opens the item's tab, or null with neither. With the rows open the head's item is also the first row: the head wins.
+const FIND_OURS = `(() => {
+    const line = ${JSON.stringify(LINE)};
+    const head = document.querySelector('[data-jarvis-waiting-strip] [data-jarvis-waiting-head]');
+    const title = head?.querySelector('[data-jarvis-waiting-title]');
+    if (head && title && (title.textContent ?? '').includes(line)) return { form: 'head', el: head, open: title };
+    const row = [...document.querySelectorAll('[data-jarvis-waiting-strip] [data-jarvis-brief-row="queue"]')].find((r) =>
+        r.innerText.includes(line)
+    );
+    return row ? { form: 'row', el: row, open: row.querySelector('span[title]') } : null;
+})()`;
 
-// what the row draws: its text and its buttons
-const READ_ROW = `(() => {
-    const row = ${OUR_ROW};
-    if (!row) return null;
+// what the item draws, from whichever form matched: the form, its text and its buttons
+const READ_OURS = `(() => {
+    const ours = ${FIND_OURS};
+    if (!ours) return null;
     return {
-        text: row.innerText.replace(/\\s+/g, " ").trim(),
-        acts: [...row.querySelectorAll('[data-jarvis-queue-act]')].map((b) => b.dataset.jarvisQueueAct + ':' + b.textContent.trim()),
+        form: ours.form,
+        text: ours.el.innerText.replace(/\\s+/g, " ").trim(),
+        acts: [...ours.el.querySelectorAll('[data-jarvis-queue-act]')].map((b) => b.dataset.jarvisQueueAct + ':' + b.textContent.trim()),
     };
 })()`;
 
@@ -63,10 +81,12 @@ export default function (kit) {
     const blockMeta = async (h, blockId) => (await waveService(h, "object", "GetObject", [`block:${blockId}`]))?.meta ?? {};
     const mark = (h, blockId) =>
         h.rpc("setmeta", { oref: `block:${blockId}`, meta: { "agent:orphants": Date.now(), "agent:orphanline": LINE } });
-    // the strip's rows open under it with Show all; leave them open once they are
-    const openRows = async (h) => {
+    // Wait for the worker's item in the strip. With one item waiting the head holds it and there is no Show all, so look
+    // first; with more waiting it may sit in a row, so open the rows with Show all and look again. Rows opened stay open.
+    const findOurs = async (h) => {
+        if (await polishWaitFor(h, `!!(${FIND_OURS})`, 4000)) return true;
         await h.ev(`document.querySelector('[data-jarvis-strip-show-all="shut"]')?.click()`);
-        return polishWaitFor(h, `!!(${OUR_ROW})`, WAIT_MS);
+        return polishWaitFor(h, `!!(${FIND_OURS})`, WAIT_MS);
     };
     const agentState = (h) =>
         AC.agentPage(
@@ -126,14 +146,14 @@ export default function (kit) {
                 await briefViewport(h, 1600, 1000);
                 await h.goto("jarvis");
 
-                // 1. the row is in the Brief's Waiting list with the worker, its parent's end, its line and Acknowledge
+                // 1. the item is in the Brief's Waiting strip with the worker, its parent's end, its line and Acknowledge
                 await attention(h);
-                const found = await openRows(h);
+                const found = await findOurs(h);
                 await briefNap(400);
-                const row = found ? await h.ev(READ_ROW) : null;
+                const row = found ? await h.ev(READ_OURS) : null;
                 await h.shot(`cdp-shots/${NAME}-1-row.png`);
                 rec(
-                    "1. the Brief's Waiting list shows the worker's orphan row: its name, that its parent ended, the first line of its answer, and Acknowledge as its one button",
+                    "1. the Brief's Waiting strip shows the worker's orphan item: its name, that its parent ended, the first line of its answer, and Acknowledge as its one button",
                     row != null &&
                         row.text.includes(WORKER_NAME) &&
                         /parent ended/i.test(row.text) &&
@@ -142,16 +162,16 @@ export default function (kit) {
                     row ?? { found }
                 );
 
-                // 2. Acknowledge: the server drops the item and both marks, and the row leaves the Brief
-                await h.ev(`${OUR_ROW}?.querySelector('[data-jarvis-queue-act="ack-orphan"]')?.click()`);
+                // 2. Acknowledge: the server drops the item and both marks, and the item leaves the Brief
+                await h.ev(`(${FIND_OURS})?.el.querySelector('[data-jarvis-queue-act="ack-orphan"]')?.click()`);
                 const toasted = await polishWaitFor(h, `${READ_TOAST}.includes('Acknowledged')`, 8000);
                 const toast = await h.ev(READ_TOAST).catch(() => "");
-                const gone = await polishWaitFor(h, `!(${OUR_ROW})`, WAIT_MS);
+                const gone = await polishWaitFor(h, `!(${FIND_OURS})`, WAIT_MS);
                 await h.shot(`cdp-shots/${NAME}-2-acknowledged.png`);
                 const items = await attention(h);
                 const meta = await blockMeta(h, blockId);
                 rec(
-                    "2. Acknowledge clears the item on the server (off the attention list, both marks off the block) and the row leaves the Brief, saying Acknowledged",
+                    "2. Acknowledge clears the item on the server (off the attention list, both marks off the block) and the item leaves the Brief, saying Acknowledged",
                     toasted &&
                         gone &&
                         ours(items, tabId).length === 0 &&
@@ -160,11 +180,11 @@ export default function (kit) {
                     { toasted, toast, gone, items: ours(items, tabId), orphants: meta["agent:orphants"] ?? null, orphanline: meta["agent:orphanline"] ?? null }
                 );
 
-                // 3. raised again, the row's open (its title, not its button) goes to the worker's tab
+                // 3. raised again, the item's open (its title, not its button) goes to the worker's tab
                 await mark(h, blockId);
                 await attention(h);
-                const back = await polishWaitFor(h, `!!(${OUR_ROW})`, WAIT_MS);
-                await h.ev(`${OUR_ROW}?.querySelector('span[title]')?.click()`);
+                const back = await findOurs(h);
+                await h.ev(`(${FIND_OURS})?.open?.click()`);
                 let landed = null;
                 for (let waited = 0; waited < 8000; waited += 250) {
                     landed = await agentState(h);
@@ -174,7 +194,7 @@ export default function (kit) {
                 await briefNap(300);
                 await h.shot(`cdp-shots/${NAME}-3-open.png`);
                 rec(
-                    "3. the raised-again row's open goes to the worker's tab: the Agent surface, focused on it",
+                    "3. the raised-again item's open goes to the worker's tab: the Agent surface, focused on it",
                     back && landed?.surface === "agent" && landed.focus === tabId,
                     { back, ...landed }
                 );

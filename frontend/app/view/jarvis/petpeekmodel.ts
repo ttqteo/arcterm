@@ -53,7 +53,7 @@ const DETAIL_KINDS = new Set([
     "session-ideas",
     // the source is just "Clean Slate": its text ("2 runs paused, 5 agents asleep") is what it stopped
     "clean-slate",
-    // the source is the worker's name: its text ("Its parent ended: <first line of its answer>") is the answer
+    // the source is the worker's name: its text ("<name>: its parent ended. <first line of its answer>") is the answer
     "worker-orphan",
 ]);
 

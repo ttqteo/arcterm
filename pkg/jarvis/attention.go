@@ -514,13 +514,23 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 }
 
 // workerOrphanItems is one row per orphaned worker: its name, that its parent ended and the first line of its answer,
-// opening its tab, with Acknowledge to clear it. It waits since the worker became an orphan.
+// opening its tab, with Acknowledge to clear it. It waits since the worker became an orphan. The name is in the text
+// too, not only in Source: the Brief's one-item Waiting strip draws only the title (the text), and the worker is what
+// the person must be able to tell apart. A worker with no name has nothing to name, so its text says only that its
+// parent ended.
 func workerOrphanItems(orphans []OrphanWorker) []wshrpc.AttentionItem {
 	var out []wshrpc.AttentionItem
 	for _, o := range orphans {
-		text := "Its parent ended"
-		if o.Line != "" {
-			text += ": " + o.Line
+		var text string
+		switch {
+		case o.Name != "" && o.Line != "":
+			text = o.Name + ": its parent ended. " + o.Line
+		case o.Name != "":
+			text = o.Name + ": its parent ended."
+		case o.Line != "":
+			text = "Its parent ended: " + o.Line
+		default:
+			text = "Its parent ended"
 		}
 		out = append(out, wshrpc.AttentionItem{
 			Kind:         AttentionWorkerOrphan,

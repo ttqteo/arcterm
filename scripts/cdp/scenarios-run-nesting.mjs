@@ -8,7 +8,10 @@
 // resyncs, and none is focused.
 //   1. the tree draws the starter, its run one level in, that run's own run two levels in, then a run started from the
 //      cockpit and one whose origin tab is gone, both at the top; each nested row on one guide per level, 28px and 45px in
-//   2. the starter's tab gone from the roster: its run is a top-level row again, and the run under it is one level in
+//   2. the starter's tab gone from the roster: its row is gone, its run is a top-level row again (no guide) and the run under
+//      it follows it one level in (28px, one guide); the cockpit's run and the orphan stay top-level. Where the run lands
+//      among the top-level rows is not asserted: a row that was nested has no stored place, so the tree puts it first
+//      (treeorder.ts reconcileOrder, newest seen first), and that order is kept in the app's `agent.tree.order`
 //   3. a worker an agent started with `wsh agents start` nests the same way, with no run behind it: its roster row names
 //      its parent (parentTabId, the tab's agent:parenttab), so a worker sits under the starter one level in (28px) and
 //      that worker's own worker two levels in (45px), on one guide per level
@@ -101,6 +104,27 @@ const READ_ROWS = `(() => {
 
 const shape = (rows) => (rows ?? []).map((r) => `${r.id}@${r.depth}`).join(" ");
 
+// step 2's claim as a pure function of the rows READ_ROWS reads: the starter's row gone, the run top-level on no guide, the
+// run under it right after it one level in (28px, one guide), the cockpit's run and the orphan top-level on no guide. It
+// also runs in the page as the wait's condition, so it takes the ids it names and closes over nothing
+function goneNesting(rows, ids) {
+    const list = rows ?? [];
+    const at = (id) => list.findIndex((r) => r.id === id);
+    const top = (id) => at(id) >= 0 && list[at(id)].depth === 0 && list[at(id)].guides === 0;
+    const grand = list[at(ids.grand)];
+    return (
+        list.length === 4 &&
+        at(ids.starter) < 0 &&
+        top(ids.run) &&
+        at(ids.grand) === at(ids.run) + 1 &&
+        grand.depth === 1 &&
+        grand.pad === 28 &&
+        grand.guides === 1 &&
+        top(ids.cockpit) &&
+        top(ids.orphan)
+    );
+}
+
 export default function (kit) {
     const { polishWaitFor } = kit;
     return [
@@ -145,13 +169,12 @@ export default function (kit) {
                 );
 
                 await AC.setRoster(h, roster(ctx.now, [IDS.starter]));
-                const wantGone = `${IDS.cockpit}@0 ${IDS.run}@0 ${IDS.grand}@1 ${IDS.orphan}@0`;
-                const moved = await polishWaitFor(h, `${READ_ROWS}.map((r) => r.id + "@" + r.depth).join(" ") === ${JSON.stringify(wantGone)}`, WAIT_MS);
+                const moved = await polishWaitFor(h, `(${goneNesting})(${READ_ROWS}, ${JSON.stringify(IDS)})`, WAIT_MS);
                 const gone = await h.ev(READ_ROWS);
                 await h.shot(`cdp-shots/${NAME}-2-origin-gone.png`);
                 rec(
-                    "2. with the starter's tab gone, its run is a top-level row in roster order and the run under it is one level in",
-                    moved && shape(gone) === wantGone && at(gone, IDS.run)?.guides === 0 && at(gone, IDS.grand)?.pad === 28,
+                    "2. with the starter's tab gone, its run is a top-level row on no guide and the run under it follows it one level in (28px, one guide); the cockpit's run and the orphan stay top-level",
+                    moved && goneNesting(gone, IDS),
                     { moved, rows: gone }
                 );
 

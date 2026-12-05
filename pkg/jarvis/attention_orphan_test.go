@@ -23,7 +23,7 @@ func TestWorkerOrphanItemIsBuiltFromTheOrphansMarks(t *testing.T) {
 		Kind:         AttentionWorkerOrphan,
 		Key:          "worker-orphan:tab-1",
 		Source:       "release notes",
-		Text:         "Its parent ended: The notes are in docs/notes.md",
+		Text:         "release notes: its parent ended. The notes are in docs/notes.md",
 		Action:       "Acknowledge",
 		ORef:         "tab:tab-1",
 		WaitingSince: 700,
@@ -33,11 +33,23 @@ func TestWorkerOrphanItemIsBuiltFromTheOrphansMarks(t *testing.T) {
 	}
 }
 
-// a worker whose answer could not be read still says its parent ended, with no colon left hanging
-func TestWorkerOrphanItemWithoutAnAnswerLine(t *testing.T) {
-	items := BuildAttention(AttentionInput{OrphanWorkers: []OrphanWorker{{TabId: "tab-1", Name: "scout", Since: 5}}})
-	if len(items) != 1 || items[0].Text != "Its parent ended" {
-		t.Fatalf("got %+v, want one item reading \"Its parent ended\"", items)
+// The title is the one line the Brief's one-item Waiting strip draws, so it names the worker; Source stays the name for
+// the row's sub line. A worker with no name falls back to a title that names nobody; one with no answer line leaves no
+// colon or stray space hanging.
+func TestWorkerOrphanItemTextNamesTheWorker(t *testing.T) {
+	cases := []struct {
+		name, line, want string
+	}{
+		{"scout", "found it", "scout: its parent ended. found it"},
+		{"scout", "", "scout: its parent ended."},
+		{"", "found it", "Its parent ended: found it"},
+		{"", "", "Its parent ended"},
+	}
+	for _, c := range cases {
+		items := BuildAttention(AttentionInput{OrphanWorkers: []OrphanWorker{{TabId: "tab-1", Name: c.name, Line: c.line, Since: 5}}})
+		if len(items) != 1 || items[0].Text != c.want || items[0].Source != c.name {
+			t.Errorf("name %q line %q: got %+v, want text %q and source %q", c.name, c.line, items, c.want, c.name)
+		}
 	}
 }
 
@@ -114,12 +126,13 @@ func TestWorkerOrphanItemIsGatheredFromTheAgentBlocksMarks(t *testing.T) {
 		t.Fatalf("items %+v, want the two orphans only", got)
 	}
 	a := got["tab:"+labelled]
-	if a.Key != "worker-orphan:"+labelled || a.Source != "verify-notes" || a.Text != "Its parent ended: answer line" ||
+	if a.Key != "worker-orphan:"+labelled || a.Source != "verify-notes" || a.Text != "verify-notes: its parent ended. answer line" ||
 		a.Action != "Acknowledge" || a.WaitingSince != 4242 {
 		t.Errorf("labelled orphan = %+v", a)
 	}
-	if b := got["tab:"+unlabelled]; b.Source != "tab "+unlabelled[:4] || b.Text != "Its parent ended" || b.WaitingSince != 77 {
-		t.Errorf("unlabelled orphan = %+v, want the tab's name as its source and no line", b)
+	name := "tab " + unlabelled[:4]
+	if b := got["tab:"+unlabelled]; b.Source != name || b.Text != name+": its parent ended." || b.WaitingSince != 77 {
+		t.Errorf("unlabelled orphan = %+v, want the tab's name as its source, named in the text, and no line", b)
 	}
 	for _, id := range []string{clean, zero} {
 		if _, ok := got["tab:"+id]; ok {
