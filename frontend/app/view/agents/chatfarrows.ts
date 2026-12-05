@@ -8,10 +8,13 @@
 // - A row mounts far (FAR_ATTR), so the first layout skips every row but the ones in view. Only a row far from the view
 //   carries it: content-visibility turns on paint containment, which would cut what hangs out of a row in view (the copy
 //   button under a bubble, a focus ring). An IntersectionObserver on the scroller takes it off a row within a screen of
-//   the view and puts it back on one that leaves.
-// - Rows the first layout skipped are laid out a few a frame after it (WARM_PER_FRAME, bottom up), each for one frame,
-//   so contain-intrinsic-size: auto remembers its real height: scrolling up later meets rows of their own height, not a
-//   guess that changes as they come near.
+//   the view.
+// - Rows the first layout skipped are laid out a few a frame after it (WARM_PER_FRAME, bottom up), so scrolling up later
+//   meets rows of their own height, not a guess that changes as they come near.
+// - Both are one way: a row once laid out stays laid out, as every row was before this. Putting FAR_ATTR back on a row
+//   that left the view made scrolling stutter on the installed app (WebKit, 2026-12-05): each row crossing the margin
+//   was skipped or laid out again in the frame it crossed, and a remembered height off by a little moved the scroll in
+//   the middle of a fling. Only the switch is what this is for.
 // - A row above the view that changes height (a skipped row laid out for the first time) would move what the reader
 //   sees; the scroller's own anchoring is off (overflow-anchor: none, WebKit has none) and a ResizeObserver moves the
 //   scroll by the change instead (anchorShift). A view at the end is left to useStickToBottom, which pins it.
@@ -54,9 +57,7 @@ interface Rows {
     io: IntersectionObserver;
     ro: ResizeObserver;
     heights: WeakMap<Element, number>;
-    near: WeakSet<Element>;
     toWarm: HTMLElement[]; // skipped since they mounted, oldest first: the bottom ones are warmed first
-    warmed: HTMLElement[]; // laid out this frame, far again the next
     frame: number;
     count: number;
 }
@@ -69,16 +70,13 @@ function rowsOf(scroller: HTMLElement): Rows {
         return known;
     }
     const heights = new WeakMap<Element, number>();
-    const near = new WeakSet<Element>();
+    // a row near the view is laid out for good: nothing more to watch it for
     const io = new IntersectionObserver(
         (entries) => {
             for (const e of entries) {
                 if (e.isIntersecting) {
-                    near.add(e.target);
                     e.target.removeAttribute(FAR_ATTR);
-                } else {
-                    near.delete(e.target);
-                    e.target.setAttribute(FAR_ATTR, "");
+                    io.unobserve(e.target);
                 }
             }
         },
@@ -106,36 +104,31 @@ function rowsOf(scroller: HTMLElement): Rows {
             scroller.scrollTop += shift;
         }
     });
-    const rows: Rows = { io, ro, heights, near, toWarm: [], warmed: [], frame: 0, count: 0 };
+    const rows: Rows = { io, ro, heights, toWarm: [], frame: 0, count: 0 };
     byScroller.set(scroller, rows);
     return rows;
 }
 
-// one frame of the warm-up: the rows laid out last frame are far again (their height is remembered now, unless they came
-// near meanwhile), and the next few skipped ones, nearest the end first, are laid out
+// one frame of the warm-up: the next few rows still skipped, nearest the end first, are laid out for good
 function warm(rows: Rows): void {
     rows.frame = 0;
-    for (const row of rows.warmed) {
-        if (!rows.near.has(row)) {
-            row.setAttribute(FAR_ATTR, "");
-        }
-    }
-    rows.warmed = [];
-    while (rows.warmed.length < WARM_PER_FRAME && rows.toWarm.length > 0) {
+    let laid = 0;
+    while (laid < WARM_PER_FRAME && rows.toWarm.length > 0) {
         const row = rows.toWarm.pop()!;
-        if (row.isConnected && !rows.near.has(row)) {
+        if (row.isConnected && row.hasAttribute(FAR_ATTR)) {
             row.removeAttribute(FAR_ATTR);
-            rows.warmed.push(row);
+            rows.io.unobserve(row);
+            laid++;
         }
     }
-    if (rows.warmed.length > 0 || rows.toWarm.length > 0) {
+    if (rows.toWarm.length > 0) {
         rows.frame = requestAnimationFrame(() => warm(rows));
     }
 }
 
-/** Watches a row of the conversation in its scroller: far rows skipped, the far ones it mounted with laid out a few a
- *  frame after the first paint, the scroll kept as rows above the view change height. `mountedFar`: the row mounted with
- *  FAR_ATTR. Returns the unwatch. */
+/** Watches a row of the conversation in its scroller: one that mounted far (`mountedFar`, with FAR_ATTR) is laid out
+ *  when it comes near the view or, a few a frame, after the first paint, whichever is first; the scroll is kept as rows
+ *  above the view change height. Returns the unwatch. */
 export function watchChatRow(row: HTMLElement, mountedFar: boolean): () => void {
     const scroller = row.closest<HTMLElement>("[data-chat-scroller]");
     if (scroller == null) {
@@ -144,9 +137,9 @@ export function watchChatRow(row: HTMLElement, mountedFar: boolean): () => void 
     }
     const rows = rowsOf(scroller);
     rows.count++;
-    rows.io.observe(row);
     rows.ro.observe(row, { box: "border-box" });
     if (mountedFar) {
+        rows.io.observe(row);
         rows.toWarm.push(row);
         // two frames on: the first paint of the rows in view is not made to wait for any of these
         if (rows.frame === 0) {
@@ -159,7 +152,6 @@ export function watchChatRow(row: HTMLElement, mountedFar: boolean): () => void 
         rows.io.unobserve(row);
         rows.ro.unobserve(row);
         rows.heights.delete(row);
-        rows.near.delete(row);
         rows.count--;
         if (rows.count === 0) {
             cancelAnimationFrame(rows.frame);
