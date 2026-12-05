@@ -53,7 +53,8 @@ and a picture given to a line that is not big.
 - Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is
   drawn, and a long Chat lays out only what is on screen first. Holding an arrow draws only the agent it stops on.
   Chat opens from the conversation's last few hundred lines, not its last 2,000 (often several MB), and reads earlier
-  ones when you press Show earlier.
+  ones when you press Show earlier. An agent not opened lately no longer flashes a loading skeleton: the one you left
+  stays until its Chat is read, and resting the pointer on its row reads it ahead of the click.
 - A board's drawer is no longer refused for a label over 12 words, which on a Vietnamese label meant 12 syllables: it
   is still asked to keep labels short.
 - A board's chat window shrinks back into its bubble when you fold it (the Fold button or a click on the bubble), instead of vanishing at once.

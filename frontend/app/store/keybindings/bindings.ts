@@ -103,7 +103,7 @@ import { doneSuggestion } from "@/app/view/agents/donesuggest";
 import { filesStateAtom, reloadChanges } from "@/app/view/agents/filesstore";
 import { collapsedDirsAtom, expandToShow, listOrder, stepInList, treeModeAtom } from "@/app/view/agents/filetree";
 import { minimizeRequested, toggleFloat } from "@/app/view/agents/floatstore";
-import { switchFocus } from "@/app/view/agents/focusswitch";
+import { stepFrom, switchFocus } from "@/app/view/agents/focusswitch";
 import {
     clearHistoryFilters,
     graphOnAtom,
@@ -151,6 +151,7 @@ import { backgroundTasksByIdAtom, focusSubagentAtom } from "@/app/view/agents/su
 import { closeSwitcher, switcherKey, tabSwitcherAtom } from "@/app/view/agents/tabswitcherstore";
 import { openToolPicker } from "@/app/view/agents/toolsstore";
 import { runningBackgroundTasks } from "@/app/view/agents/transcriptprojection";
+import { chatReadyFor } from "@/app/view/agents/transcriptviewcache";
 import { toggleTranslate } from "@/app/view/agents/translatestore";
 import { unreadAgentsAtom } from "@/app/view/agents/unreadagentsstore";
 import { LIST_COLLAPSED_ROWS } from "@/app/view/agents/usageattribution";
@@ -1494,11 +1495,11 @@ const councilHoldsEscape = () => councilPanelOpen() && focusInCouncilChat();
 // focusIdAtom is kept synced to the resolved focused agent (agentsurface.tsx), so reading it live
 // is equivalent to the old closure over `agent.id`.
 export function buildAgentBindings(model: AgentsViewModel): Binding[] {
-    // drawn in a transition (focusswitch.ts): the store moves at once, so a held arrow steps on from where the last press
-    // left the focus, and only the agent it stops on is drawn
+    // drawn in a transition, after the agent's Chat has its first read (focusswitch.ts): a held arrow steps on from the
+    // agent the last press went to, and only the agent it stops on is drawn
     const step = (delta: number) => {
         const order = activeNavOrder(model);
-        const fid = globalStore.get(model.focusIdAtom);
+        const fid = stepFrom(model);
         const to = moveCursor(order, fid, delta) ?? fid;
         const apply = () => {
             globalStore.set(model.focusIdAtom, to);
@@ -1508,7 +1509,7 @@ export function buildAgentBindings(model: AgentsViewModel): Binding[] {
             apply();
             return;
         }
-        switchFocus(model, to, apply);
+        switchFocus(model, to, apply, chatReadyFor(model, to));
     };
     const reviewableId = (): string | null => {
         const id = globalStore.get(model.focusIdAtom);
