@@ -96,6 +96,34 @@ export function priorityMenuItems(
     }));
 }
 
+// The rail's one opened row: the one the person opened while it is still proposed, else the first proposed, so a lone
+// proposal reads whole at once and an Accept moves on to the next. `pick` null: the person folded the open row, so none.
+export function openPlanRow(rows: PlanRow[], pick: string | null | undefined): string | null {
+    if (pick === null) {
+        return null;
+    }
+    const waiting = rows.filter((r) => r.state === "proposed").map((r) => r.label);
+    return pick !== undefined && waiting.includes(pick) ? pick : (waiting[0] ?? null);
+}
+
+// The footer under the rows. One proposal has its Drop on the row, so the footer offers no "all" and no Drop; `hint`
+// says what Continue does without the title, which the row above already shows.
+export function planFoot(waiting: number): { cont: string; accept: string; drop: string | null; hint: string } {
+    return waiting === 1
+        ? {
+              cont: "Accept and continue",
+              accept: "Accept",
+              drop: null,
+              hint: "Continue tells the agent to start on it.",
+          }
+        : {
+              cont: "Accept all and continue",
+              accept: "Accept all",
+              drop: "Drop all",
+              hint: "Continue tells the agent to start on the first one.",
+          };
+}
+
 export function proposedCount(rows: PlanRow[]): number {
     return rows.filter((r) => r.state === "proposed").length;
 }

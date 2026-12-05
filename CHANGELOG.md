@@ -50,6 +50,10 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Plan to review on the rail lists each proposed chunk on one line with Accept and Drop always shown, and opens one at a
+  time (the first, until you open another) with its whole title, note, priority, Rename, Accept and Drop. Its card no
+  longer repeats its heading, the initiative and the agent's name, or the whole title under Continue; with one proposal
+  the buttons drop the "all". Chat's plan card loses the same repeats.
 - A double-click on an agent's row while its board is open shows the agent alone, its chat the whole stage; the board
   stays open, and another double-click puts the chat back over it.
 - A `/btw` card in Chat is quieter: while it asks it shows only the pulsing lines, and "not in the conversation" moved

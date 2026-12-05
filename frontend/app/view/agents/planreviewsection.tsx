@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The details rail's Plan to review: the chunks an agent proposed for its initiative, held out of every count until the
-// person accepts them. Accept, Rename in place and Drop per row; Accept all and continue, Accept all and Drop all
-// under them. A decided row stays, with Undo, until the rail re-reads (planreviewstore.ts). Chat draws the same section
+// person accepts them. On the rail each proposal is one line with Accept and Drop, and one row at a time is open (its
+// whole title, note, level, Rename / Accept / Drop); Accept and continue, Accept (all) and Drop all under them. A decided row stays, with Undo, until the rail re-reads (planreviewstore.ts). Chat draws the same section
 // as a card at the end of the conversation (`place="chat"`, chatplanreview.tsx), so a plan is seen where the person reads
 // the reply that proposed it; both read and write the one store, so a decision in one shows in the other.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
-import { springFoldHeight } from "@/app/element/motiontokens";
+import { springFoldHeight, springReveal } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { priorityBadge } from "@/app/view/jarvis/chunkorder";
@@ -23,15 +23,22 @@ import {
 import { continueMessage } from "@/app/view/jarvis/proposedmodel";
 import { chunkRef } from "@/app/view/jarvis/trackeredit";
 import { cn } from "@/util/util";
-import { Check, ListChecks, Pencil, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Check, ChevronDown, ListChecks, Pencil, X } from "lucide-react";
+import { AnimatePresence, motion, type TargetAndTransition, type Variants } from "motion/react";
 import { useState } from "react";
 import { sendToAgent } from "./agentsubmit";
 import type { AgentVM } from "./agentsviewmodel";
 import { canDrive } from "./consumers";
-import { decisionsFor, planEditChunks, priorityMenuItems, restoreAt, type PlanRow } from "./planreviewmodel";
+import {
+    decisionsFor,
+    openPlanRow,
+    planEditChunks,
+    planFoot,
+    priorityMenuItems,
+    restoreAt,
+    type PlanRow,
+} from "./planreviewmodel";
 import { holdDecisions, releaseDecision, usePlanReview, type PlanReviewView } from "./planreviewstore";
-import { SectionLabel } from "./sectionlabel";
 
 const ICON_BTN =
     "inline-flex h-[24px] w-[24px] flex-none cursor-pointer items-center justify-center rounded-[6px] border border-transparent text-ink-mid hover:bg-surface-hover hover:text-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
@@ -40,11 +47,15 @@ const FOOT_BTN =
 const FOOT_BTN_QUIET = "border-edge-mid bg-surface-raised text-secondary hover:bg-surface-hover";
 const FOOT_BTN_MAIN = "border-edge-strong bg-surface-selected text-primary hover:bg-surface-hover";
 
-const RING: Record<PlanRow["state"], string> = {
-    proposed: "border-dashed border-asking",
-    accepted: "border-solid border-edge-strong",
-    dropped: "border-solid border-ink-faint opacity-50",
+// a rail row swapping between its line, open and decided forms: the form folding away takes no clicks while it goes
+const ROW_SWAP: Variants = {
+    ...springReveal,
+    exit: { ...(springReveal.exit as TargetAndTransition), pointerEvents: "none" },
 };
+
+// a word-only button: an open row's Rename / Accept / Drop and the footer's Drop all
+const TEXT_BTN =
+    "flex-none cursor-pointer rounded-[5px] px-[5px] py-[2px] text-[11px] text-ink-mid hover:bg-surface-hover hover:text-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
 
 // `place`: the rail's tinted section (row buttons fold until hover, to keep the rail's width) or Chat's card (the buttons
 // always show: the column is wide, and a card whose buttons hide reads as a notice). `exited`: Chat's agent has exited,
@@ -66,6 +77,9 @@ export function PlanReviewSection({
     const { oref, effort, rows, decisions, proposed } = view ?? live;
     const chat = place === "chat";
     const footMotion = usePartMotion(springFoldHeight);
+    const rowMotion = usePartMotion(ROW_SWAP);
+    // the rail's opened row as the person left it: undefined until they open or fold one (openPlanRow)
+    const [pick, setPick] = useState<string | null | undefined>(undefined);
     const [renaming, setRenaming] = useState<{ label: string; draft: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -189,6 +203,208 @@ export function PlanReviewSection({
     };
 
     const count = proposed > 0 ? `${proposed} proposed` : "all decided";
+    const foot = planFoot(waiting.length);
+    const openLabel = chat ? null : openPlanRow(rows, pick);
+
+    const renameInput = (r: PlanRow) => (
+        <input
+            autoFocus
+            value={renaming?.draft ?? r.label}
+            aria-label={`Rename ${r.label}`}
+            onChange={(e) => setRenaming({ label: r.label, draft: e.target.value })}
+            onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    saveRename();
+                } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setRenaming(null);
+                }
+            }}
+            onBlur={() => setRenaming(null)}
+            className="min-w-0 flex-1 rounded-[5px] border border-edge-strong bg-surface-code px-[6px] py-[2px] text-[12px] font-medium text-primary outline-none focus:border-accent"
+        />
+    );
+    const iconButton = (name: "Accept" | "Rename" | "Drop", onClick: () => void) => (
+        <button
+            type="button"
+            aria-label={name}
+            title={name}
+            disabled={busy}
+            onClick={onClick}
+            className={cn(ICON_BTN, name === "Accept" && "text-success hover:text-success")}
+        >
+            {name === "Accept" ? (
+                <Check size={12} strokeWidth={2.4} aria-hidden />
+            ) : name === "Rename" ? (
+                <Pencil size={12} aria-hidden />
+            ) : (
+                <X size={12} strokeWidth={2.2} aria-hidden />
+            )}
+        </button>
+    );
+    const undoButton = (label: string) => (
+        <button
+            type="button"
+            disabled={busy}
+            onClick={() => undo(label)}
+            className="flex-none cursor-pointer text-[10.5px] text-accent-soft hover:underline disabled:cursor-default disabled:opacity-50"
+        >
+            Undo
+        </button>
+    );
+    const priority = (r: PlanRow) => <PriorityChip row={r} busy={busy} onPriority={(e) => openPriority(e, r)} />;
+
+    // Chat's row: the column is wide, so the whole title and its buttons always show
+    const chatRow = (r: PlanRow) => (
+        <div
+            key={r.label}
+            data-plan-row={r.state}
+            className="flex min-h-[40px] items-center gap-[9px] border-t border-edge-faint py-[5px]"
+        >
+            <RowMark state={r.state} />
+            <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                {renaming?.label === r.label ? (
+                    renameInput(r)
+                ) : (
+                    // the whole title, over as many lines as it takes: a chunk is decided on what it says
+                    <span
+                        data-plan-row-label
+                        className={cn(
+                            "break-words text-[12.5px] font-medium leading-[1.45]",
+                            r.state === "dropped" ? "text-ink-faint line-through" : "text-primary"
+                        )}
+                    >
+                        {r.label}
+                    </span>
+                )}
+                <PlanRowMeta
+                    row={r}
+                    busy={busy}
+                    onPriority={r.state === "proposed" ? (e) => openPriority(e, r) : undefined}
+                />
+            </div>
+            {r.state === "proposed" ? (
+                <span hidden={renaming?.label === r.label} className="flex flex-none items-center">
+                    {iconButton("Accept", () => void accept([r.label]))}
+                    {iconButton("Rename", () => setRenaming({ label: r.label, draft: r.label }))}
+                    {iconButton("Drop", () => void drop([r.label]))}
+                </span>
+            ) : (
+                undoButton(r.label)
+            )}
+        </div>
+    );
+
+    // The rail's row: one line each, so a plan of eight fits the rail's width; the open one shows its whole title, its
+    // note, its level and Rename / Accept / Drop. Line, open and decided swap on the spring, one folding as the other opens.
+    const railRow = (r: PlanRow) => {
+        const isOpen = r.label === openLabel;
+        const kind = r.state !== "proposed" ? "done" : isOpen ? "open" : "line";
+        return (
+            <div
+                key={r.label}
+                data-plan-row={r.state}
+                data-plan-row-open={isOpen ? "true" : undefined}
+                className="border-t border-asking/15"
+            >
+                <AnimatePresence initial={false}>
+                    <motion.div key={kind} {...rowMotion} className="overflow-hidden">
+                        {kind === "open" ? (
+                            <div className="flex flex-col gap-[8px] py-[8px]">
+                                <div className="flex items-start gap-[9px]">
+                                    <RowMark state={r.state} className="mt-[4px]" />
+                                    {renaming?.label === r.label ? (
+                                        renameInput(r)
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            aria-expanded
+                                            onClick={() => setPick(null)}
+                                            className="min-w-0 flex-1 cursor-pointer break-words text-left text-[12px] leading-[1.45] text-primary rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                                        >
+                                            <span data-plan-row-label>{r.label}</span>
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="flex flex-col gap-[6px] pl-[20px]">
+                                    {r.meta ? (
+                                        <div className="break-words text-[11px] leading-[1.45] text-ink-mid">
+                                            {r.meta}
+                                        </div>
+                                    ) : null}
+                                    <div className="flex items-center gap-[2px]">
+                                        {priority(r)}
+                                        <span className="flex-1" />
+                                        <button
+                                            type="button"
+                                            aria-label="Rename"
+                                            disabled={busy}
+                                            onClick={() => setRenaming({ label: r.label, draft: r.label })}
+                                            className={TEXT_BTN}
+                                        >
+                                            Rename
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-label="Accept"
+                                            disabled={busy}
+                                            onClick={() => void accept([r.label])}
+                                            className={cn(TEXT_BTN, "font-semibold text-success hover:text-success")}
+                                        >
+                                            Accept
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-label="Drop"
+                                            disabled={busy}
+                                            onClick={() => void drop([r.label])}
+                                            className={TEXT_BTN}
+                                        >
+                                            Drop
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : kind === "line" ? (
+                            <div className="flex min-h-[32px] items-center gap-[9px]">
+                                <RowMark state={r.state} />
+                                <button
+                                    type="button"
+                                    aria-expanded={false}
+                                    onClick={() => setPick(r.label)}
+                                    className="min-w-0 flex-1 cursor-pointer truncate text-left text-[12px] text-secondary hover:text-primary rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                                >
+                                    <span data-plan-row-label>{r.label}</span>
+                                </button>
+                                <span className="flex flex-none items-center">
+                                    {iconButton("Accept", () => void accept([r.label]))}
+                                    {iconButton("Drop", () => void drop([r.label]))}
+                                </span>
+                            </div>
+                        ) : (
+                            <div className="flex min-h-[32px] items-center gap-[9px]">
+                                <RowMark state={r.state} />
+                                <span
+                                    data-plan-row-label
+                                    className={cn(
+                                        "min-w-0 flex-1 truncate text-[12px]",
+                                        r.state === "dropped" ? "text-ink-faint line-through" : "text-muted"
+                                    )}
+                                >
+                                    {r.label}
+                                </span>
+                                <span className="flex-none text-[10.5px] text-ink-faint">{r.meta}</span>
+                                {undoButton(r.label)}
+                            </div>
+                        )}
+                    </motion.div>
+                </AnimatePresence>
+            </div>
+        );
+    };
+
     return (
         <section
             data-rail-section={chat ? undefined : "plan"}
@@ -200,7 +416,7 @@ export function PlanReviewSection({
                 className={
                     chat
                         ? "flex flex-col gap-[10px] rounded-[12px] border border-edge-strong bg-surface-raised px-[16px] py-[14px]"
-                        : "flex flex-col gap-[8px] rounded-[8px] border border-asking/30 bg-askingbg px-[12px] pb-[12px] pt-[11px]"
+                        : "flex flex-col gap-[8px] rounded-[8px] border border-asking/30 bg-askingbg px-[12px] pb-[12px] pt-[10px]"
                 }
             >
                 {chat ? (
@@ -224,127 +440,19 @@ export function PlanReviewSection({
                             <span className="ml-[6px] flex-none text-muted">Agent exited</span>
                         ) : null}
                     </div>
-                ) : (
-                    <div className="flex items-center gap-[8px]">
-                        <SectionLabel className="text-asking">Plan to review</SectionLabel>
-                        <span className="whitespace-nowrap text-[11px] tabular-nums text-ink-mid">{count}</span>
-                    </div>
-                )}
+                ) : null}
+                {/* the rail's section header already says what this is and counts it, and the rail is this agent's: only
+                    what accepting changes. Chat names the initiative, which nothing else in the conversation does */}
                 <div className={cn("leading-[1.45] text-muted", chat ? "text-[12px]" : "text-[11px]")}>
-                    <span className="text-secondary">{effort.title}</span> · proposed by {agent.name}. They count toward
-                    progress once you accept them.
+                    {chat ? (
+                        <>
+                            <span className="text-secondary">{effort.title}</span> · not counted until you accept.
+                        </>
+                    ) : (
+                        "Not counted until you accept."
+                    )}
                 </div>
-                <div className="flex flex-col">
-                    {rows.map((r) => {
-                        const open = r.state === "proposed";
-                        return (
-                            <div
-                                key={r.label}
-                                data-plan-row={r.state}
-                                className="group/plan flex min-h-[40px] items-center gap-[9px] border-t border-edge-faint py-[5px]"
-                            >
-                                <span
-                                    aria-hidden
-                                    className={cn(
-                                        "h-[9px] w-[9px] flex-none rounded-full border-[1.5px]",
-                                        RING[r.state]
-                                    )}
-                                />
-                                <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-                                    {renaming?.label === r.label ? (
-                                        <input
-                                            autoFocus
-                                            value={renaming.draft}
-                                            aria-label={`Rename ${r.label}`}
-                                            onChange={(e) => setRenaming({ label: r.label, draft: e.target.value })}
-                                            onKeyDown={(e) => {
-                                                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                                                    e.preventDefault();
-                                                    saveRename();
-                                                } else if (e.key === "Escape") {
-                                                    e.preventDefault();
-                                                    e.stopPropagation();
-                                                    setRenaming(null);
-                                                }
-                                            }}
-                                            onBlur={() => setRenaming(null)}
-                                            className="min-w-0 rounded-[5px] border border-edge-strong bg-surface-code px-[6px] py-[2px] text-[12.5px] font-medium text-primary outline-none focus:border-accent"
-                                        />
-                                    ) : (
-                                        // the whole title, over as many lines as it takes: a chunk is decided on what it says
-                                        <span
-                                            data-plan-row-label
-                                            className={cn(
-                                                "break-words text-[12.5px] font-medium leading-[1.45]",
-                                                r.state === "dropped" ? "text-ink-faint line-through" : "text-primary"
-                                            )}
-                                        >
-                                            {r.label}
-                                        </span>
-                                    )}
-                                    <PlanRowMeta
-                                        row={r}
-                                        busy={busy}
-                                        onPriority={r.state === "proposed" ? (e) => openPriority(e, r) : undefined}
-                                    />
-                                </div>
-                                {open ? (
-                                    // on the rail, folded to no width until the pointer is over the row or a key focuses into it, so
-                                    // a plan of eight is not 24 buttons and each title keeps the rail's width; gone while
-                                    // the row is renamed, so the input keeps it too
-                                    <span
-                                        hidden={renaming?.label === r.label}
-                                        className={
-                                            chat
-                                                ? "flex flex-none items-center"
-                                                : "-ml-[9px] flex w-0 flex-none items-center overflow-hidden group-focus-within/plan:ml-0 group-focus-within/plan:w-auto group-hover/plan:ml-0 group-hover/plan:w-auto"
-                                        }
-                                    >
-                                        <button
-                                            type="button"
-                                            aria-label="Accept"
-                                            title="Accept"
-                                            disabled={busy}
-                                            onClick={() => void accept([r.label])}
-                                            className={cn(ICON_BTN, "text-success hover:text-success")}
-                                        >
-                                            <Check size={12} strokeWidth={2.4} aria-hidden />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            aria-label="Rename"
-                                            title="Rename"
-                                            disabled={busy}
-                                            onClick={() => setRenaming({ label: r.label, draft: r.label })}
-                                            className={ICON_BTN}
-                                        >
-                                            <Pencil size={12} aria-hidden />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            aria-label="Drop"
-                                            title="Drop"
-                                            disabled={busy}
-                                            onClick={() => void drop([r.label])}
-                                            className={ICON_BTN}
-                                        >
-                                            <X size={12} strokeWidth={2.2} aria-hidden />
-                                        </button>
-                                    </span>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() => undo(r.label)}
-                                        className="flex-none cursor-pointer text-[10.5px] text-accent-soft hover:underline disabled:cursor-default disabled:opacity-50"
-                                    >
-                                        Undo
-                                    </button>
-                                )}
-                            </div>
-                        );
-                    })}
-                </div>
+                <div className="flex flex-col">{rows.map((r) => (chat ? chatRow(r) : railRow(r)))}</div>
                 {/* the footer folds away on the spring once nothing waits, so the card does not jump shorter. The column's
                     gap is taken back by the wrapper's margin and given to its inner padding, so a closed footer holds
                     none of it */}
@@ -352,15 +460,16 @@ export function PlanReviewSection({
                     {waiting.length > 0 ? (
                         <motion.div key="foot" {...footMotion} className={chat ? "-mt-[10px]" : "-mt-[8px]"}>
                             <div className={cn("flex flex-col", chat ? "gap-[10px] pt-[10px]" : "gap-[8px] pt-[8px]")}>
-                                <div className="mt-[2px] flex flex-wrap gap-[6px]">
+                                <div className="mt-[2px] flex flex-wrap items-center gap-[6px]">
                                     {canContinue ? (
                                         <button
                                             type="button"
                                             disabled={busy}
                                             onClick={() => void acceptAndContinue()}
+                                            title={`Sends “${continueMessage(waiting[0]).trim()}” to ${agent.name}`}
                                             className={cn(FOOT_BTN, FOOT_BTN_MAIN)}
                                         >
-                                            Accept all and continue
+                                            {foot.cont}
                                         </button>
                                     ) : null}
                                     <button
@@ -369,22 +478,21 @@ export function PlanReviewSection({
                                         onClick={() => void accept(waiting)}
                                         className={cn(FOOT_BTN, FOOT_BTN_QUIET)}
                                     >
-                                        Accept all
+                                        {foot.accept}
                                     </button>
-                                    <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() => void drop(waiting)}
-                                        className={cn(FOOT_BTN, FOOT_BTN_QUIET)}
-                                    >
-                                        Drop all
-                                    </button>
+                                    {foot.drop != null ? (
+                                        // a bulk drop is a quiet word at the end, away from the accept the eye lands on
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void drop(waiting)}
+                                            className={cn(TEXT_BTN, "ml-auto")}
+                                        >
+                                            {foot.drop}
+                                        </button>
+                                    ) : null}
                                 </div>
-                                {canContinue ? (
-                                    <div className="text-[10.5px] text-ink-mid">
-                                        Continue sends “Plan accepted, start with {waiting[0]}” to {agent.name}.
-                                    </div>
-                                ) : null}
+                                {canContinue ? <div className="text-[10.5px] text-ink-mid">{foot.hint}</div> : null}
                             </div>
                         </motion.div>
                     ) : null}
@@ -396,6 +504,57 @@ export function PlanReviewSection({
                 ) : null}
             </div>
         </section>
+    );
+}
+
+// A row's mark: amber dot while it waits, a green tick once accepted, a faint cross once dropped. Solid, so a proposal
+// does not read as something loading (a dashed ring did)
+function RowMark({ state, className }: { state: PlanRow["state"]; className?: string }) {
+    return (
+        <span aria-hidden className={cn("flex h-[11px] w-[11px] flex-none items-center justify-center", className)}>
+            {state === "proposed" ? (
+                <span className="h-[6px] w-[6px] rounded-full bg-asking" />
+            ) : state === "accepted" ? (
+                <Check size={11} strokeWidth={2.4} className="text-success" />
+            ) : (
+                <X size={11} strokeWidth={2.2} className="text-ink-faint" />
+            )}
+        </span>
+    );
+}
+
+// A proposal's level as a chip with a caret, so it reads as the menu it opens; dashed and dim with none set
+function PriorityChip({
+    row,
+    busy,
+    onPriority,
+}: {
+    row: PlanRow;
+    busy: boolean;
+    onPriority: (e: React.MouseEvent) => void;
+}) {
+    const badge = priorityBadge(row.priority);
+    return (
+        <button
+            type="button"
+            data-plan-row-priority={badge?.text ?? "none"}
+            aria-haspopup="menu"
+            title={badge != null ? `Priority: ${badge.text}. Change it` : "Give it a priority before you accept it"}
+            disabled={busy}
+            onClick={(e) => {
+                e.stopPropagation();
+                onPriority(menuAnchor(e));
+            }}
+            className={cn(
+                "inline-flex h-[18px] flex-none cursor-pointer items-center gap-[3px] rounded-[4px] border px-[5px] text-[10.5px] hover:border-edge-strong disabled:cursor-default disabled:opacity-50",
+                badge != null
+                    ? cn("border-edge-mid", badge.className)
+                    : "border-dashed border-edge-mid text-ink-faint hover:text-ink-mid"
+            )}
+        >
+            {badge?.text ?? "Set priority"}
+            <ChevronDown size={9} strokeWidth={2.4} aria-hidden />
+        </button>
     );
 }
 
@@ -414,9 +573,8 @@ function menuAnchor(e: React.MouseEvent<HTMLButtonElement>): React.MouseEvent {
     } as unknown as React.MouseEvent;
 }
 
-// The line under a row's title: its level, then its meta ("proposed", the stage, its newest note). A proposed row's
-// level is a button that opens the Priority menu; one without a level offers "Set priority" there, dim, so a plan
-// with none set reads as quiet and a row is still one press from a level. A decided row shows its level as words only.
+// Chat's line under a row's title: its level, then its meta (the stage, its newest note). A proposed row's level is
+// the Priority chip; a decided row shows its level as words only.
 function PlanRowMeta({
     row,
     busy,
@@ -432,23 +590,7 @@ function PlanRowMeta({
     }
     const level =
         onPriority != null ? (
-            <button
-                type="button"
-                data-plan-row-priority={badge?.text ?? "none"}
-                aria-haspopup="menu"
-                title={badge != null ? `Priority: ${badge.text}. Change it` : "Give it a priority before you accept it"}
-                disabled={busy}
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onPriority(menuAnchor(e));
-                }}
-                className={cn(
-                    "flex-none cursor-pointer rounded-[4px] text-[10.5px] hover:underline disabled:cursor-default disabled:opacity-50",
-                    badge != null ? badge.className : "text-ink-faint hover:text-ink-mid"
-                )}
-            >
-                {badge?.text ?? "Set priority"}
-            </button>
+            <PriorityChip row={row} busy={busy} onPriority={onPriority} />
         ) : badge != null ? (
             <span data-plan-row-priority={badge.text} className={cn("flex-none text-[10.5px]", badge.className)}>
                 {badge.text}
@@ -462,7 +604,11 @@ function PlanRowMeta({
                     ·
                 </span>
             ) : null}
-            {row.meta ? <span className="min-w-0 truncate">{row.meta}</span> : null}
+            {row.meta ? (
+                <span title={row.meta} className="min-w-0 truncate">
+                    {row.meta}
+                </span>
+            ) : null}
         </span>
     );
 }
