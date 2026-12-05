@@ -3,7 +3,7 @@
 
 import { cn } from "@/util/util";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, FileText, SquareTerminal, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { AgentsViewModel } from "./agents";
 import {
     answerHint,
@@ -32,6 +32,22 @@ type Accent = {
     tab: string; // active multi-question tab
     dot: string; // answered tab dot
 };
+// A triple-click selects exactly the paragraph's text. WebKit's own triple-click runs the selection on to the next
+// selectable spot, past the option buttons to the text field, and paints every margin it crosses as a full-width band.
+function selectWholeOnTripleClick(e: MouseEvent<HTMLElement>) {
+    if (e.detail < 3) {
+        return;
+    }
+    const sel = window.getSelection();
+    if (!sel) {
+        return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(e.currentTarget);
+    sel.removeAllRanges();
+    sel.addRange(range);
+}
+
 const ACCENT_ASKING: Accent = {
     selected: "border-warning bg-warning/15",
     rec: "border-warning/50",
@@ -228,9 +244,18 @@ function QuestionGroup({
                             {question.header}
                         </div>
                     ) : null}
-                    <div className="whitespace-pre-line text-[13px] font-semibold text-primary">{questionLead}</div>
+                    <div
+                        onMouseUp={selectWholeOnTripleClick}
+                        className="whitespace-pre-line text-[13px] font-semibold text-primary"
+                    >
+                        {questionLead}
+                    </div>
                     {questionDetail.map((para, i) => (
-                        <div key={i} className="mt-2 whitespace-pre-line text-[12.5px] leading-[1.5] text-secondary">
+                        <div
+                            key={i}
+                            onMouseUp={selectWholeOnTripleClick}
+                            className="mt-2 whitespace-pre-line text-[12.5px] leading-[1.5] text-secondary"
+                        >
                             {para}
                         </div>
                     ))}
@@ -296,6 +321,7 @@ function QuestionGroup({
             {note ? (
                 <div
                     data-ask-judge-note=""
+                    onMouseUp={selectWholeOnTripleClick}
                     className="mt-2 whitespace-pre-wrap text-[12px] leading-[1.5] text-muted [overflow-wrap:anywhere]"
                 >
                     {note}
