@@ -181,7 +181,7 @@ func addConductorEffort(t *testing.T, c *waveobj.EffortConductor, chunks ...wave
 	return e.OID
 }
 
-func conductorOf(t *testing.T, oid string) *waveobj.EffortConductor {
+func liveConductorOf(t *testing.T, oid string) *waveobj.EffortConductor {
 	t.Helper()
 	e, err := effortstore.Get(context.Background(), oid)
 	if err != nil {
@@ -221,7 +221,7 @@ func TestNotifyConductorsSendsTheLinesOnceJoined(t *testing.T) {
 	if !slices.Equal(*w.sent, want) {
 		t.Fatalf("deliveries = %+v, want %+v", *w.sent, want)
 	}
-	if got := conductorOf(t, oid).Pending; len(got) != 0 {
+	if got := liveConductorOf(t, oid).Pending; len(got) != 0 {
 		t.Fatalf("Pending after the send = %q, want none", got)
 	}
 
@@ -279,10 +279,10 @@ func TestNotifyConductorsReadsTheRosterOncePerPass(t *testing.T) {
 	if len(*w.sent) != 1 || (*w.sent)[0].blockId != agentsBlockB {
 		t.Fatalf("deliveries = %+v, want the idle conductor's alone", *w.sent)
 	}
-	if got := conductorOf(t, first).Pending; len(got) != 0 {
+	if got := liveConductorOf(t, first).Pending; len(got) != 0 {
 		t.Fatalf("first Pending = %q", got)
 	}
-	if got := conductorOf(t, second).Pending; !slices.Equal(got, []string{"initiative: chunk due: q"}) {
+	if got := liveConductorOf(t, second).Pending; !slices.Equal(got, []string{"initiative: chunk due: q"}) {
 		t.Fatalf("a working conductor's lines must wait: Pending = %q", got)
 	}
 }
@@ -298,7 +298,7 @@ func TestNotifyConductorsHoldsWhileTheConductorWorksOrAsks(t *testing.T) {
 		if len(*w.sent) != 0 || len(w.woken) != 0 {
 			t.Fatalf("%s: a conductor mid-turn was sent %+v / woken %+v", state, *w.sent, w.woken)
 		}
-		if got := conductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
+		if got := liveConductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
 			t.Fatalf("%s: Pending = %q, the line must wait", state, got)
 		}
 	}
@@ -327,7 +327,7 @@ func TestNotifyConductorsWakesASleepingConductor(t *testing.T) {
 	if len(*w.sent) != 0 {
 		t.Fatalf("a sleeping conductor was also typed into: %+v", *w.sent)
 	}
-	if got := conductorOf(t, oid).Pending; len(got) != 0 {
+	if got := liveConductorOf(t, oid).Pending; len(got) != 0 {
 		t.Fatalf("Pending after the wake = %q", got)
 	}
 	if len(w.compactAsked) != 0 {
@@ -359,7 +359,7 @@ func TestNotifyConductorsKeepsTheLinesInOrderWhenTheSendFails(t *testing.T) {
 	if len(w.woken) != 1 || w.woken[0].text != "initiative: chunk unblocked: a\ninitiative: restarted\ninitiative: chunk due: re-measure" {
 		t.Fatalf("wakes = %+v, want pending then due, joined", w.woken)
 	}
-	c := conductorOf(t, oid)
+	c := liveConductorOf(t, oid)
 	want := []string{"initiative: chunk unblocked: a", "initiative: restarted", "initiative: ask from worker t1: q"}
 	if !slices.Equal(c.Pending, want) {
 		t.Fatalf("Pending after a failed send = %q, want %q", c.Pending, want)
@@ -380,7 +380,7 @@ func TestNotifyConductorsKeepsTheLinesInOrderWhenTheSendFails(t *testing.T) {
 	if len(w.woken) != 2 || w.woken[1].text != strings.Join(append(want, "initiative: chunk due: re-measure"), "\n") {
 		t.Fatalf("wakes = %+v, want the lines again in order, then the due one", w.woken)
 	}
-	c = conductorOf(t, oid)
+	c = liveConductorOf(t, oid)
 	if len(c.Pending) != 0 || !slices.Equal(c.DueTold, []string{"re-measure|2026-12-01"}) {
 		t.Fatalf("after the send: Pending %q, DueTold %q", c.Pending, c.DueTold)
 	}
@@ -396,7 +396,7 @@ func TestNotifyConductorsTellsADueChunkOnce(t *testing.T) {
 	if len(*w.sent) != 1 || (*w.sent)[0].text != "initiative: restarted\ninitiative: chunk due: re-measure" {
 		t.Fatalf("deliveries = %+v, want the pending line then the due one", *w.sent)
 	}
-	if got := conductorOf(t, oid).DueTold; !slices.Equal(got, []string{"re-measure|2026-12-06"}) {
+	if got := liveConductorOf(t, oid).DueTold; !slices.Equal(got, []string{"re-measure|2026-12-06"}) {
 		t.Fatalf("DueTold = %q", got)
 	}
 	notifyConductors(context.Background())
@@ -424,7 +424,7 @@ func TestNotifyConductorsWaitsForAConductorWithNoAgent(t *testing.T) {
 	if len(*w.sent) != 0 || len(w.woken) != 0 {
 		t.Fatalf("a conductor with no agent was sent %+v / woken %+v", *w.sent, w.woken)
 	}
-	if got := conductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
+	if got := liveConductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
 		t.Fatalf("Pending = %q, the line must wait", got)
 	}
 	// its tab is not asked about again at once
@@ -451,7 +451,7 @@ func TestNotifyConductorsCompactsFirstWhenItsContextIsFull(t *testing.T) {
 	if len(*w.sent) != 0 || !slices.Equal(w.compactAsked, []string{agentsTabB}) {
 		t.Fatalf("deliveries %+v, compaction asked of %q; want the send held after asking about the conductor", *w.sent, w.compactAsked)
 	}
-	if got := conductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
+	if got := liveConductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
 		t.Fatalf("Pending = %q, a held line stays queued", got)
 	}
 
