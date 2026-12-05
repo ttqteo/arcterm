@@ -167,6 +167,8 @@ const ROW_DOT: Record<string, string> = {
     "session-ideas": "bg-muted",
     // a Clean Slate holds every run and agent it stopped until its Resume
     "clean-slate": "bg-warning",
+    // an orphaned worker's answer only waits to be read and acknowledged
+    "worker-orphan": "bg-muted",
 };
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";

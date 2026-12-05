@@ -185,6 +185,33 @@ describe("actsForAttention: a queued start that did not start", () => {
     });
 });
 
+describe("actsForAttention: an orphaned worker's answer", () => {
+    const orphan = (over: Partial<AttentionItem> = {}): AttentionItem =>
+        ({
+            kind: "worker-orphan",
+            key: "worker-orphan:tab-w",
+            source: "Write the notes",
+            text: "Its parent ended: the notes are in docs/notes.md",
+            action: "Acknowledge",
+            phaseidx: 0,
+            waitingsince: 1000,
+            oref: "tab:tab-w",
+            ...over,
+        }) as AttentionItem;
+
+    it("is Acknowledge on the worker's tab, then Open to that tab, with no run to address", () => {
+        expect(actsForAttention(orphan())).toEqual([
+            { id: "worker-orphan:tab-w:ack", verb: "ack-orphan", label: "Acknowledge", tab: "tab-w" },
+            { id: "worker-orphan:tab-w:open", verb: "open", label: "Open", target: { kind: "oref", ref: "tab:tab-w" } },
+        ]);
+    });
+
+    it("offers nothing when the item names no worker tab", () => {
+        expect(actsForAttention(orphan({ oref: "" }))).toEqual([]);
+        expect(actsForAttention(orphan({ oref: undefined }))).toEqual([]);
+    });
+});
+
 describe("actsForAttention: a chunk that came due", () => {
     it("is Work on its initiative, then Open, with no run to address", () => {
         const item = {

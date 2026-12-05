@@ -295,6 +295,54 @@ describe("buildAgentTree with runs started from an agent", () => {
     });
 });
 
+// a worker an agent started with `wsh agents start`: a plain agent with no run, whose tab names its parent
+// (AgentVM.parentTabId), which lineageOf turns into an origin like a quick run's
+describe("buildAgentTree with workers an agent started", () => {
+    const worker = (id: string, parentTabId: string, state: AgentVM["state"] = "working", path = WAVE): AgentVM => ({
+        ...vm(id, state, path),
+        parentTabId,
+    });
+    const noReads = { run: () => undefined, dag: () => undefined, block: () => undefined, digests: {} };
+    const build = (agents: AgentVM[]) =>
+        buildAgentTree(
+            agents,
+            agents.map((a) => a.id),
+            lineageOf(agents, noReads)
+        );
+    const shape = (rows: AgentTreeRow[]) =>
+        rows.map((r) =>
+            r.kind === "group"
+                ? `${r.project}:${r.count}`
+                : r.kind === "parent"
+                  ? `${r.agent.id}@${rowDepth(r)}`
+                  : r.kind
+        );
+
+    it("nests a worker under the agent that started it, and the worker's own worker one level further", () => {
+        const agents = [worker("ww", "w"), vm("other", "idle", WAVE), worker("w", "p"), vm("p", "idle", WAVE)];
+        const rows = build(agents);
+        expect(shape(rows)).toEqual(["waveterm:4", "other@0", "p@0", "w@1", "ww@2"]);
+        expect(rows.find((r) => r.kind === "parent" && r.agent.id === "ww")).toMatchObject({ nested: true, depth: 2 });
+    });
+
+    it("leaves a worker whose parent's tab is gone from the roster a top-level row", () => {
+        const agents = [vm("p", "idle", WAVE), worker("orphan", "closed-tab", "idle"), worker("w", "p")];
+        expect(shape(build(agents))).toEqual(["waveterm:3", "p@0", "w@1", "orphan@0"]);
+    });
+
+    it("leaves every agent on a loop of parents a top-level row", () => {
+        const agents = [worker("a", "b"), worker("b", "a"), worker("c", "a")];
+        expect(shape(build(agents))).toEqual(["waveterm:3", "a@0", "b@0", "c@0"]);
+    });
+
+    it("counts a nested worker in its parent's folder and its asking in the group, whatever its own project", () => {
+        const agents = [vm("p", "idle", WAVE), worker("w", "p", "asking", LOOM)];
+        const rows = build(agents);
+        expect(rows[0]).toMatchObject({ kind: "group", project: "waveterm", count: 2, attn: 1 });
+        expect(selectableRowIds(rows)).toEqual(["p", "w"]);
+    });
+});
+
 describe("rowDepth", () => {
     it("reads a run's depth, else one level for a nested row, else the top", () => {
         expect(rowDepth({ nested: true, depth: 3 })).toBe(3);

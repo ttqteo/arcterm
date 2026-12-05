@@ -85,6 +85,9 @@ function settleInPlace(act: PetAct): Promise<void> | null {
             return settle(act, () =>
                 RpcApi.RunQueueStartNowCommand(TabRpcClient, { id: act.queueId }, { timeout: START_NOW_TIMEOUT_MS })
             );
+        case "ack-orphan":
+            // the item leaves with the reload, and a refusal lands on the button
+            return settle(act, () => RpcApi.AgentsAckOrphanCommand(TabRpcClient, { tab: act.tab }));
         case "snooze-ideas":
             // Next week: the line leaves with the reload, and a refusal lands on the button
             return settle(act, () => RpcApi.SessionIdeasMarkCommand(TabRpcClient, { op: "snooze" }));

@@ -10,7 +10,7 @@ import { attentionAct, attentionSecondAct, type AttentionAct } from "@/app/view/
 import type { AttentionRunRow } from "@/app/view/jarvis/attentionrun";
 import { openAgentFor } from "@/app/view/jarvis/initiativework";
 import { planReviewAgent } from "@/app/view/jarvis/planreviewtarget";
-import { formatAge, type AgentVM } from "./agentsviewmodel";
+import { formatAge, projectOf, type AgentVM } from "./agentsviewmodel";
 import { normProjectPath } from "./channelderive";
 import { parseCardData } from "./jarviscards";
 
@@ -28,6 +28,7 @@ const KIND_LABEL: Record<string, string> = {
     "bug-reports": "Báo lỗi",
     "session-ideas": "Ideas",
     "clean-slate": "Clean Slate",
+    "worker-orphan": "Worker's parent ended",
 };
 
 export type StripOpen =
@@ -148,10 +149,15 @@ export function buildNeedsYouRows(input: {
         }
         // a learned rule is tied to a skill or a project folder, never a channel, so the project filter keeps it; an item
         // with no channel that names its folder (a council) is scoped by that folder's project
+        // an orphaned worker's answer names neither: its project is the worker's own, while its tab is in the roster
+        const orphanAgent =
+            a.kind === "worker-orphan" ? input.roster.find((r) => r.id === idOf(a.oref, "tab")) : undefined;
         const project =
-            channelId === "" && a.projectpath
-                ? input.pathProject?.get(normProjectPath(a.projectpath))
-                : input.channelProject.get(channelId);
+            orphanAgent != null
+                ? projectOf(orphanAgent)
+                : channelId === "" && a.projectpath
+                  ? input.pathProject?.get(normProjectPath(a.projectpath))
+                  : input.channelProject.get(channelId);
         if (learnId == null && input.filter !== "all" && project !== input.filter) {
             continue;
         }
@@ -172,12 +178,16 @@ export function buildNeedsYouRows(input: {
                 undefined,
             // the waiting bug reports' three forms (Xử lý, Chọn thư mục…, Mở agent) are told apart by these two
             ...(a.kind === "bug-reports" ? { oref: a.oref ?? "", projectPath: a.projectpath ?? "" } : {}),
+            // an orphaned worker's Acknowledge reads the worker's tab from the item's oref ("tab:<id>")
+            ...(a.kind === "worker-orphan" ? { oref: a.oref ?? "" } : {}),
             source: a.source,
             title: a.text,
         };
         // a plan to review opens the agent that proposed it while one is open, else its initiative; the bug reports
-        // open the agent that holds them (its tab id rides in the item's oref, "agent:<tab>"), so Mở agent is not dead
-        const bugAgentId = a.kind === "bug-reports" ? idOf(a.oref, "agent") : "";
+        // open the agent that holds them (its tab id rides in the item's oref, "agent:<tab>"), so Mở agent is not dead;
+        // an orphaned worker's row opens the worker's tab (its oref, "tab:<id>")
+        const heldByAgentId =
+            a.kind === "bug-reports" ? idOf(a.oref, "agent") : a.kind === "worker-orphan" ? idOf(a.oref, "tab") : "";
         const agent =
             escalationAgent(a, input.channelMessages[channelId], input.roster) ?? planReviewAgent(a, input.roster);
         rows.push({
@@ -194,8 +204,8 @@ export function buildNeedsYouRows(input: {
             open:
                 agent != null
                     ? { kind: "agent", agentId: agent.id }
-                    : bugAgentId !== ""
-                      ? { kind: "agent", agentId: bugAgentId }
+                    : heldByAgentId !== ""
+                      ? { kind: "agent", agentId: heldByAgentId }
                       : effortId !== ""
                         ? { kind: "effort", effortId }
                         : councilId !== ""

@@ -15,6 +15,8 @@ export interface AttentionActInput {
     agentOpen?: boolean; // an agent is open on a due chunk's initiative (initiativework.ts openAgentFor)
     // the bug-reports row's three forms ride on these two (AttentionItem.oref / projectpath): "agent:<tab>" while an
     // agent holds the reports, no path while no arcterm repo is known
+    // a worker-orphan item (an orphaned worker's answer) names the worker's tab in the same oref, "tab:<id>", which its
+    // Acknowledge clears
     oref?: string;
     projectPath?: string;
     reason?: string; // why a run-land-held item is held (AttentionItem.reason, the run's RunLand.Reason)
@@ -26,6 +28,13 @@ export const FINAL_FAILED_HOLD = "the final stage failed";
 /** Pure: a held land only a forced land moves: the final stage failed, and Land again re-reads that same failure. */
 export function landNeedsForce(reason: string | null | undefined): boolean {
     return reason === FINAL_FAILED_HOLD;
+}
+
+const ORPHAN_TAB_PREFIX = "tab:";
+
+/** Pure: the worker tab an orphan item names in its oref ("tab:<id>"), "" for anything else. */
+export function orphanTabOf(oref: string | null | undefined): string {
+    return oref != null && oref.startsWith(ORPHAN_TAB_PREFIX) ? oref.slice(ORPHAN_TAB_PREFIX.length) : "";
 }
 
 export type AttentionAct = {
@@ -45,11 +54,13 @@ export type AttentionAct = {
         | "Xử lý"
         | "Mở agent"
         | "Chọn thư mục…"
-        | "Resume";
+        | "Resume"
+        | "Acknowledge";
     kind:
         | "approve-dag"
         | "retry-dag"
         | "ack-run"
+        | "ack-orphan"
         | "land-run"
         | "force-land"
         | "work-on"
@@ -84,6 +95,11 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
         return landNeedsForce(x.reason)
             ? { label: "Land anyway", kind: "force-land" }
             : { label: "Land again", kind: "land-run" };
+    }
+    // an orphaned worker's answer: its parent's tab is gone, so there is nobody to read it but you. The row itself opens the
+    // worker's tab, and Acknowledge clears the item; it needs the tab the item's oref names
+    if (x.wireKind === "worker-orphan" && orphanTabOf(x.oref) !== "") {
+        return { label: "Acknowledge", kind: "ack-orphan" };
     }
     // a chunk that came due: the row itself opens the initiative, so the button starts the work the chunk's
     // notes describe (initiativeworkaction.ts workOnDueChunk); it needs the cockpit, so callers run it. Once an
