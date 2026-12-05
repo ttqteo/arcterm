@@ -126,9 +126,11 @@ function Counts({ edits, ...data }: { edits: { adds: number; dels: number } | nu
     );
 }
 
+// the meta gives way first: at the same shrink a long error line ("· Error: No such tool…") took the row and cut the
+// target beside it to "ti…", since flex shrinks each item by its width
 function Meta({ text }: { text: string | undefined }) {
     return text ? (
-        <span title={text} className="min-w-0 truncate text-muted">
+        <span title={text} className="min-w-0 shrink-[1000] truncate text-muted">
             · {text}
         </span>
     ) : null;

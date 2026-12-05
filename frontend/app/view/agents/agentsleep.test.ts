@@ -194,6 +194,18 @@ describe("rosterStatus", () => {
         expect(rosterStatus(null, { "agent:restoring": SINCE }, OREF)).toBeNull();
         expect(rosterStatus(null, { cmd: "claude", "agent:restoring": 0 }, OREF)).toBeNull();
     });
+
+    // the title lived in the last server's memory: the block keeps the last one it reported (agent:title), so a row
+    // being restored or asleep reads its conversation's name, not its project's
+    it("names an agent being restored or asleep by the title its block kept", () => {
+        const restoring = { cmd: "claude", "agent:restoring": SINCE, "agent:title": "Fix the tree titles" };
+        expect(rosterStatus(null, restoring, OREF)?.title).toBe("Fix the tree titles");
+        const asleep = { cmd: "claude", "agent:sleeping": SINCE, "agent:title": "Fix the tree titles" };
+        expect(rosterStatus(null, asleep, OREF)?.title).toBe("Fix the tree titles");
+        // a report's own title wins, and a blank kept title is none
+        expect(rosterStatus({ ...working, title: "Newer" }, asleep, OREF)?.title).toBe("Newer");
+        expect(rosterStatus(null, { ...restoring, "agent:title": "  " }, OREF)?.title).toBeUndefined();
+    });
 });
 
 describe("sleepingAge", () => {
