@@ -83,6 +83,8 @@ and a picture given to a line that is not big.
 - A failed step in Chat keeps what it was run on readable: the long error beside it is cut short first.
 - A tree row too narrow for an agent's server port no longer shows it cut (":518("): it shows only whole ports, or just
   how many.
+- Ctrl+C stops a running command in a PowerShell terminal even when arcterm was opened from a terminal that ignores
+  Ctrl+C, such as an agent's shell.
 - A question that was escalated to you can be answered from the phone, and the phone no longer buzzes a second time when
   a question escalates.
 - Approve and Deny on the phone answer the permission prompt it showed: a tap that the agent has moved past is refused instead of answering its newer prompt.
