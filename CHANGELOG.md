@@ -63,6 +63,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A visual in Chat that is wider than the conversation scrolls sideways instead of being cut off at the right edge.
 - Right after arcterm starts, an agent it brings back (or one asleep) keeps its conversation's name in the tree instead
   of reading its project's name until it reports in.
 - A failed step in Chat keeps what it was run on readable: the long error beside it is cut short first.
