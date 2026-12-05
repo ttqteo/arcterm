@@ -51,6 +51,7 @@ and a picture given to a line that is not big.
 ### Changed
 
 - An agent in a judge pair opens its right panel on Decided, not Overview, until you pick another tab.
+- The Decided tab stays after a judge pair ends, read-only, so a D item the agent names later can still be looked up.
 - Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is
   drawn, and holding an arrow draws only the agent it stops on.
   Chat opens from the conversation's last few hundred lines, not its last 2,000 (often several MB), and reads earlier
