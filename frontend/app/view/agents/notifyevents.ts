@@ -145,7 +145,7 @@ export function diffEvents(prev: NotifySnapshot | null, next: NotifySnapshot): N
                 // text (the reason) leaves out
                 const due = i.kind === "chunk-due";
                 const plan = i.kind === "plan-review";
-                // the orphan's text is the first line of its answer: its source, the worker, is what names it
+                // the orphan's text names the worker and carries the first line of its answer; its source, the worker, is the body
                 const orphan = i.kind === "worker-orphan";
                 const named = due || plan || orphan || i.kind === "run-queue-blocked";
                 out.push({
