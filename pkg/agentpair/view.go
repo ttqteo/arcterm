@@ -4,6 +4,7 @@
 package agentpair
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -40,8 +41,8 @@ func repliesSince(p *Pair, judgeTab string, after int) []Message {
 	return out
 }
 
-// OwedBy is the tabs of the live judges that owe the working agent an answer: its newest message is newer than their
-// newest. A gone judge owes nothing, and neither does anyone in an ended pair.
+// OwedBy is the tabs of the live judges that owe the working agent an answer: none of their replies since its newest
+// message answers it (answersSince). A gone judge owes nothing, and neither does anyone in an ended pair.
 func OwedBy(p *Pair) []string {
 	w := newestWorker(p)
 	if w < 0 || p.State == StateEnded {
@@ -49,11 +50,55 @@ func OwedBy(p *Pair) []string {
 	}
 	var owing []string
 	for _, j := range liveJudges(p) {
-		if len(repliesSince(p, j.Tab, w)) == 0 {
+		if !answersSince(p, j.Tab, w) {
 			owing = append(owing, j.Tab)
 		}
 	}
 	return owing
+}
+
+// answersSince reports whether one of a judge's replies after the message at index w answers it or a later one. A reply
+// can come after a message it never read: the judge was still writing on an older one while the newer waited in its
+// queue (pair fa6fa459: m30 answered m28 while m29 waited), and its ReplyTo says so. A reply with no ReplyTo (a turn of
+// the judge's own, or one saved before the field) is taken by its place, as it always was.
+func answersSince(p *Pair, judgeTab string, w int) bool {
+	for _, r := range repliesSince(p, judgeTab, w) {
+		if r.ReplyTo == "" || messageIndex(p, r.ReplyTo) >= w {
+			return true
+		}
+	}
+	return false
+}
+
+// waitsOnJudgeRead reports whether the working agent's queue waits for a judge to read its newest message: a live judge
+// has replied since that message but not to it (answersSince), and every message waiting for the agent that calls for an
+// answer is a judge's closing word (an arc-judge fence that raises nothing). Such a word, written before the judge read
+// the agent's newest, may be the last of the round, and a stop withholds it (Manager.stop); handed over now, the agent
+// would answer it and the two would trade agreements. Anything else waiting (a raised point, a person's message) goes at
+// once.
+func waitsOnJudgeRead(p *Pair) bool {
+	w := newestWorker(p)
+	if w < 0 || !slices.ContainsFunc(liveJudges(p), func(j Side) bool {
+		return len(repliesSince(p, j.Tab, w)) > 0 && !answersSince(p, j.Tab, w)
+	}) {
+		return false
+	}
+	closing := false
+	for _, id := range p.Pending[p.Worker.Tab] {
+		i := messageIndex(p, id)
+		if i < 0 || !callsFor(p, p.Worker.Tab, p.Messages[i]) {
+			continue
+		}
+		msg := p.Messages[i]
+		if msg.From != FromJudge {
+			return false
+		}
+		if marks, ok := JudgeMarks(msg.Raw); !ok || marks.raises() {
+			return false
+		}
+		closing = true
+	}
+	return closing
 }
 
 // Owed reports whether any live judge owes the working agent an answer.

@@ -1080,7 +1080,8 @@ func (m *Manager) deliverAll(ctx context.Context, id string, trustGone bool) {
 func (m *Manager) deliver(ctx context.Context, id, tab string, trustGone bool) {
 	m.lock()
 	p := m.pairs[id]
-	if p == nil || p.State != StateRelaying || m.sending[tab] || !callsForAnswer(p, tab) {
+	if p == nil || p.State != StateRelaying || m.sending[tab] || !callsForAnswer(p, tab) ||
+		(tab == p.Worker.Tab && waitsOnJudgeRead(p)) {
 		m.mu.Unlock()
 		return
 	}
