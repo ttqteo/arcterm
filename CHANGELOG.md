@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A double-click on an agent's row while its board is open shows the agent alone, its chat the whole stage; the board
+  stays open, and another double-click puts the chat back over it.
 - A `/btw` card in Chat is quieter: while it asks it shows only the pulsing lines, and "not in the conversation" moved
   from its footer into the btw tag's tooltip.
 - Tooltips look the same everywhere, and one that lists things (the servers an agent left running, token use,

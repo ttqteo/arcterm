@@ -12,6 +12,7 @@ import {
     parseBubbles,
     pruneBubbles,
     stageOnScreen,
+    toggledAlone,
     type BubbleTab,
     type Bubbles,
 } from "./boardbubbles";
@@ -89,6 +90,24 @@ describe("detachBubble and boardOfBubble", () => {
         const b: Bubbles = { [B1]: ["a"], [B2]: ["b"] };
         expect(boardOfBubble(b, "b")).toBe(B2);
         expect(boardOfBubble(b, "z")).toBeUndefined();
+    });
+});
+
+describe("toggledAlone", () => {
+    const b: Bubbles = { [B1]: ["a", "b"], [B2]: ["c"] };
+    const open = new Set([B1]);
+
+    it("shows a bubble of the board in front alone", () => {
+        expect(toggledAlone(b, "a", B1, null, open)).toBe("a");
+    });
+
+    it("puts a bubble shown alone back over its open board", () => {
+        expect(toggledAlone(b, "a", null, "a", open)).toBeNull();
+    });
+
+    it("changes nothing for a bubble whose board is closed, or an agent that is no bubble", () => {
+        expect(toggledAlone(b, "c", null, "c", open)).toBeUndefined();
+        expect(toggledAlone(b, "z", B1, null, open)).toBeUndefined();
     });
 });
 
