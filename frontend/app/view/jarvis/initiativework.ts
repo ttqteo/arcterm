@@ -131,6 +131,25 @@ export function initiativeLinkText(agentName: string, effort: { title: string } 
     return effort == null || effort.title === agentName ? "◇ initiative" : `◇ ${effort.title}`;
 }
 
+// Run autonomously starts a conductor for the initiative (spec "Starting"). What Arc refuses before it opens a tab
+// (wshserver_conductor.go refuseConductorStart): a finished initiative, and one with no project, since the conductor
+// works in the project's folder. The palette's row holds an EffortSummary, which names neither the conductor nor the
+// live tabs, so it asks only this much and leaves a live conductor to EffortAutoCommand's own refusal.
+export function canStartAutonomously(e: { status: string; project?: string }): boolean {
+    return e.status !== "done" && e.status !== "archived" && !!e.project;
+}
+
+// The head also knows the conductor record and the roster, so it hides the button while a conductor is up: one that
+// has not finished and whose tab is still open. A tab the person closed is their stop, and running again reopens it.
+export function canRunAutonomously(
+    e: { status: string; project?: string; conductor?: { tab: string; finished?: boolean } | null },
+    liveAgents: ReadonlyArray<{ id: string }>
+): boolean {
+    const c = e.conductor;
+    const live = c != null && !c.finished && c.tab !== "" && liveAgents.some((a) => a.id === c.tab);
+    return canStartAutonomously(e) && !live;
+}
+
 // an initiative names its project; the project registry holds the folder an agent starts in
 export function projectPathFor(project: string | undefined, registry: Record<string, { path?: string }>): string {
     return (project && registry[project]?.path) || "";

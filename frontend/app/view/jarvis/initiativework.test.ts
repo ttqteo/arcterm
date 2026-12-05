@@ -1,6 +1,8 @@
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { describe, expect, it } from "vitest";
 import {
+    canRunAutonomously,
+    canStartAutonomously,
     CHECK_PREMISE,
     chunkPrompt,
     dueChunkPrompt,
@@ -236,5 +238,55 @@ describe("holdOrder", () => {
             ["n", "a", "c"],
             ["n", "a", "c"],
         ]);
+    });
+});
+
+// what Run autonomously reads of an initiative: its status, its project, and the conductor record with the tab in it
+describe("canStartAutonomously", () => {
+    it("holds for an initiative with a project that is neither done nor archived", () => {
+        expect(canStartAutonomously({ status: "active", project: "arcterm" })).toBe(true);
+        expect(canStartAutonomously({ status: "paused", project: "arcterm" })).toBe(true);
+    });
+
+    it("refuses a finished initiative", () => {
+        expect(canStartAutonomously({ status: "done", project: "arcterm" })).toBe(false);
+        expect(canStartAutonomously({ status: "archived", project: "arcterm" })).toBe(false);
+    });
+
+    it("refuses an initiative with no project: the conductor has no folder to work in", () => {
+        expect(canStartAutonomously({ status: "active" })).toBe(false);
+        expect(canStartAutonomously({ status: "active", project: "" })).toBe(false);
+    });
+});
+
+describe("canRunAutonomously", () => {
+    const base = { status: "active", project: "arcterm" };
+    const live = [agent({ id: "t-live" }), agent({ id: "t-other" })];
+
+    it("holds when the initiative has no conductor", () => {
+        expect(canRunAutonomously(base, live)).toBe(true);
+        expect(canRunAutonomously({ ...base, conductor: undefined }, live)).toBe(true);
+        expect(canRunAutonomously({ ...base, conductor: null }, [])).toBe(true);
+    });
+
+    it("refuses while the conductor's tab is on the roster", () => {
+        expect(canRunAutonomously({ ...base, conductor: { tab: "t-live" } }, live)).toBe(false);
+    });
+
+    it("holds again once the conductor's tab is gone: the person closed it, and running again reopens it", () => {
+        expect(canRunAutonomously({ ...base, conductor: { tab: "t-closed" } }, live)).toBe(true);
+    });
+
+    it("holds for a conductor that finished, whatever its tab", () => {
+        expect(canRunAutonomously({ ...base, conductor: { tab: "t-live", finished: true } }, live)).toBe(true);
+    });
+
+    it("holds for a conductor whose start died before its tab was stored", () => {
+        expect(canRunAutonomously({ ...base, conductor: { tab: "" } }, live)).toBe(true);
+    });
+
+    it("still refuses what canStartAutonomously refuses, whatever the conductor", () => {
+        expect(canRunAutonomously({ status: "done", project: "arcterm" }, live)).toBe(false);
+        expect(canRunAutonomously({ status: "active" }, live)).toBe(false);
     });
 });

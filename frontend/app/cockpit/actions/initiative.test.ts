@@ -25,6 +25,24 @@ describe("initiative actions", () => {
     it("open applies to an archived initiative too", () => {
         expect(action("effort:open").applies(eff({ status: "archived" }))).toBe(true);
     });
+    it("run autonomously applies to an initiative with a project that is not done or archived", () => {
+        const auto = action("effort:auto");
+        expect(auto.label).toBe("Run autonomously");
+        expect(auto.group).toBe("steer");
+        expect(auto.applies(eff({ project: "arcterm" }))).toBe(true);
+        expect(auto.applies(eff({ project: "arcterm", status: "paused" }))).toBe(true);
+        expect(auto.applies(eff({ project: "arcterm", status: "done" }))).toBe(false);
+        expect(auto.applies(eff({ project: "arcterm", status: "archived" }))).toBe(false);
+    });
+    it("run autonomously is under Not now for an initiative with no project", () => {
+        expect(action("effort:auto").applies(eff())).toBe(false);
+        expect(action("effort:auto").applies(eff({ project: "" }))).toBe(false);
+    });
+    it("run autonomously cannot see a conductor from the palette, so EffortAutoCommand's refusal covers one that is up", () => {
+        // the palette's row is an EffortSummary: it names no conductor and holds no roster
+        expect("conductor" in eff({ project: "arcterm" })).toBe(false);
+        expect(action("effort:auto").applies(eff({ project: "arcterm" }))).toBe(true);
+    });
 });
 
 describe("initiative entries", () => {
