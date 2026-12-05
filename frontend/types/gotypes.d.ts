@@ -4980,6 +4980,8 @@ declare global {
         measured?: boolean;
         elsewhere?: boolean;
         peaks?: number[];
+        durs?: number[];
+        waitsonjob?: boolean;
     };
 
     // wshrpc.JobSlotMissed

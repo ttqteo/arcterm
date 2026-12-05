@@ -53,6 +53,10 @@ type entry struct {
 	// Peaks are the last runs' peaks in bytes, newest first, at most keep of them, none zero.
 	Peaks []uint64  `json:"peaks"`
 	Last  time.Time `json:"last"` // the last run
+	// Durs are how long the last agent runs held their queue slot, in whole seconds, newest first, at most keep of
+	// them, none zero. They ride along with the peaks (a key without a peak keeps none) and never decide anything:
+	// the cockpit tells a running job's usual time from them.
+	Durs []uint32 `json:"durs,omitempty"`
 }
 
 // file is jobpeaks.json.
@@ -137,6 +141,27 @@ func (s *Store) Record(pattern, project string, known bool, peak uint64) {
 	s.syncLearned()
 }
 
+// RecordDuration adds how long one agent run of pattern held its slot in project. Only a key that already keeps peaks
+// takes it, so a command's first run has none until the meter has measured it; under a second is a run that did not
+// really run (refused, or failed as it started) and is ignored, as is a key that is not there.
+func (s *Store) RecordDuration(pattern, project string, d time.Duration) {
+	secs := d / time.Second
+	if s == nil || secs < 1 || pattern == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.keys[key{pattern, project}]
+	if e == nil {
+		return
+	}
+	e.Durs = append([]uint32{uint32(secs)}, e.Durs...) // a slot is reclaimed past jobqueue.MaxHold, an hour
+	if len(e.Durs) > keep {
+		e.Durs = e.Durs[:keep]
+	}
+	s.save()
+}
+
 // Estimate is the figure to admit pattern's next run in project on, and what it rests on: the key's largest kept
 // peak × 1.2; else, for a learned unknown pattern, the largest peak over its other projects × 1.2 (Basis.Elsewhere,
 // Basis.Peaks those of the project holding it, the lowest project name on a tie); else table, the zero Basis.
@@ -147,7 +172,7 @@ func (s *Store) Estimate(pattern, project string, table uint64) (uint64, jobqueu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.keys[key{pattern, project}]; e != nil {
-		return figure(e.Peaks), basisOf(e.Peaks, false)
+		return figure(e.Peaks), basisOf(e, false)
 	}
 	var best *entry
 	var bestMax uint64
@@ -163,7 +188,7 @@ func (s *Store) Estimate(pattern, project string, table uint64) (uint64, jobqueu
 	if best == nil {
 		return table, jobqueue.Basis{}
 	}
-	return figure(best.Peaks), basisOf(best.Peaks, true)
+	return figure(best.Peaks), basisOf(best, true)
 }
 
 // Has reports whether the store keeps peaks for the key (pattern, project).
@@ -241,9 +266,10 @@ func figure(peaks []uint64) uint64 {
 	return m + m/5
 }
 
-func basisOf(peaks []uint64, elsewhere bool) jobqueue.Basis {
+func basisOf(e *entry, elsewhere bool) jobqueue.Basis {
 	b := jobqueue.Basis{Measured: true, Elsewhere: elsewhere}
-	copy(b.Peaks[:], peaks)
+	copy(b.Peaks[:], e.Peaks)
+	copy(b.Durs[:], e.Durs)
 	return b
 }
 
@@ -309,6 +335,10 @@ func (s *Store) load() {
 		e.Peaks = slices.DeleteFunc(slices.Clone(e.Peaks), func(p uint64) bool { return p == 0 })
 		if len(e.Peaks) > keep {
 			e.Peaks = e.Peaks[:keep]
+		}
+		e.Durs = slices.DeleteFunc(slices.Clone(e.Durs), func(d uint32) bool { return d == 0 })
+		if len(e.Durs) > keep {
+			e.Durs = e.Durs[:keep]
 		}
 		if e.Pattern == "" || len(e.Peaks) == 0 {
 			continue
