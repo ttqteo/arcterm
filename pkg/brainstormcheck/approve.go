@@ -19,6 +19,7 @@ const LineApproved = "brainstorm: approved"
 const (
 	approveFileVersion = 1
 	approveWritingLine = "The agent is writing; this opens when it is done"
+	approveLandingLine = "Answer the landing question"
 )
 
 // approveFile is what brainstorm.json holds that the pane's Approve reads.
@@ -27,7 +28,9 @@ type approveFile struct {
 	working    bool // the agent is writing
 	question   *approveQuestion
 	parts      []approvePart
-	unanswered int // the builder's questions with no answer
+	unanswered int  // the builder's questions with no answer
+	kickoff    bool // an initiative's kickoff, which hands off to its conductor instead of starting a run
+	landed     bool // the kickoff's landing is branch or main; any other reads as not chosen yet
 }
 
 type approveQuestion struct {
@@ -46,9 +49,9 @@ type approvePart struct {
 // ApproveBlocker is why the pane's Approve is off for a brainstorm.json, said as the pane says it (approveBlocker in
 // frontend/app/view/agents/brainstormmodel.ts), or "" when it is on. Both read pkg/brainstormcheck/testdata/
 // approve-cases.json, so the two cannot drift. It holds the parts of the rule the file decides: whether a run started,
-// the agent writing, the builder's questions, and the decisions that are not yours yet. A run Arc is starting or
-// queuing from the design is the pane's own state and is not in the file. A file the pane cannot read is an error, with
-// the pane's words for it.
+// the agent writing, a kickoff's landing, the builder's questions, and the decisions that are not yours yet. A run Arc
+// is starting or queuing from the design is the pane's own state and is not in the file. A file the pane cannot read is
+// an error, with the pane's words for it.
 func ApproveBlocker(raw []byte) (string, error) {
 	f, err := parseApproveFile(raw)
 	if err != nil {
@@ -59,6 +62,9 @@ func ApproveBlocker(raw []byte) (string, error) {
 	}
 	if f.working {
 		return approveWritingLine, nil
+	}
+	if f.kickoff && !f.landed {
+		return approveLandingLine, nil
 	}
 	asked := ""
 	if f.question != nil {
@@ -189,7 +195,28 @@ func parseApproveFile(raw []byte) (*approveFile, error) {
 	if f.unanswered, err = unansweredBuilderQuestions(j["check"]); err != nil {
 		return nil, err
 	}
+	if f.kickoff, f.landed, err = parseApproveKickoff(j["kickoff"]); err != nil {
+		return nil, err
+	}
 	return f, nil
+}
+
+// parseApproveKickoff reads the top-level kickoff record as the pane's parseKickoff does: none is none, anything but an
+// object is refused, and without an effort there is no initiative to hand off to. A landing that is not "branch" or
+// "main" reads as not chosen yet.
+func parseApproveKickoff(raw any) (kickoff, landed bool, err error) {
+	if raw == nil {
+		return false, false, nil
+	}
+	rec, ok := raw.(map[string]any)
+	if !ok {
+		return false, false, fmt.Errorf("kickoff must be an object")
+	}
+	if effort, _ := rec["effort"].(string); strings.TrimSpace(effort) == "" {
+		return false, false, fmt.Errorf("kickoff has no effort")
+	}
+	landing, _ := rec["landing"].(string)
+	return true, landing == "branch" || landing == "main", nil
 }
 
 // jsText is a JSON value as the pane's error words print it: a missing one is "undefined".

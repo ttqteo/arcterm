@@ -14,6 +14,8 @@ import {
     checkMain,
     checkUnder,
     hasMockups,
+    kickoffLine,
+    kickoffRows,
     lineBox,
     partTitle,
     queuedForBrainstorm,
@@ -24,11 +26,12 @@ import {
     type AskModel,
     type BrainstormFile,
     type BrainstormQuestion,
+    type Kickoff,
     type TrackSegment,
 } from "./brainstormmodel";
 import { BrainstormRail, RailRow, type RailFocus } from "./brainstormrail";
 import { AnsweredRail, CheckReview, ReviewHints } from "./brainstormreview";
-import { approveAndOpenRun, openRunLauncher, sendBrainstorm } from "./brainstormsend";
+import { approveAndOpenRun, handOffKickoff, openRunLauncher, sendBrainstorm } from "./brainstormsend";
 import { openBrainstormDesign, setReviewCursor, type BrainstormState } from "./brainstormstore";
 import {
     AnswerBox,
@@ -366,6 +369,91 @@ function RailHead({ title, caption }: { title: string; caption?: string }) {
         <div className="flex flex-wrap items-baseline gap-x-[8px] pb-[6px]">
             <h3 className={cn(SECTION_HEAD, "flex-none")}>{title}</h3>
             {caption ? <span className="text-[12px] text-muted">{caption}</span> : null}
+        </div>
+    );
+}
+
+// A done kickoff's approve bar, in the builder check's place: the record it hands off, then Hand off, which gives the
+// initiative to its conductor instead of opening the launcher. ApproveBar's frame under four label rows
+export function KickoffBar({
+    agent,
+    s,
+    f,
+    kickoff,
+}: {
+    agent: AgentVM;
+    s: BrainstormState;
+    f: BrainstormFile;
+    kickoff: Kickoff;
+}) {
+    const act = useAction();
+    const working = f.working != null;
+    const blocker = approveBlocker(f);
+    return (
+        <div data-brainstorm-kickoff-bar className="flex flex-none flex-col border-t border-border">
+            <div className="flex flex-col px-[22px] pb-[10px] pt-[8px]">
+                {kickoffRows(kickoff).map((r) => (
+                    <div
+                        key={r.label}
+                        data-brainstorm-kickoff-row={r.label}
+                        className="flex items-baseline gap-[14px] border-t border-edge-faint py-[8px] first:border-t-0"
+                    >
+                        <span className="w-[96px] flex-none text-[12px] font-semibold text-secondary">{r.label}</span>
+                        <span className="min-w-0 flex-1 whitespace-pre-line text-[13px] leading-[1.5] text-ink-mid">
+                            {r.text}
+                        </span>
+                    </div>
+                ))}
+            </div>
+            <div className="@container flex-none border-t border-border bg-surface px-[22px] py-[12px]">
+                <div className="flex items-center gap-[14px] @max-[700px]:flex-col @max-[700px]:items-stretch @max-[700px]:gap-[10px]">
+                    <div className="flex min-w-[240px] flex-1 flex-col gap-[3px] @max-[700px]:min-w-0 @max-[700px]:flex-none">
+                        <span
+                            data-brainstorm-kickoff-title
+                            className="whitespace-nowrap text-[13px] font-semibold text-primary"
+                        >
+                            Approve and hand off to the conductor
+                        </span>
+                        <span data-brainstorm-kickoff-line className="truncate text-[11px] text-muted">
+                            {kickoffLine(projectOf(agent), kickoff.landing)}
+                        </span>
+                        {act.error != null ? (
+                            <span data-brainstorm-kickoff-error className={ERROR_LINE}>
+                                {act.error}
+                            </span>
+                        ) : null}
+                    </div>
+                    {blocker != null ? (
+                        <span
+                            data-brainstorm-kickoff-reason
+                            className="min-w-0 text-right text-[12px] leading-[1.45] text-warning @max-[700px]:text-left"
+                        >
+                            {blocker}
+                        </span>
+                    ) : null}
+                    <div className="flex flex-none items-center gap-[14px] @max-[700px]:flex-wrap @max-[700px]:justify-end @max-[700px]:gap-[10px]">
+                        <button
+                            type="button"
+                            disabled={working || act.busy}
+                            title={working ? WORKING_TITLE : undefined}
+                            onClick={() => void act.run(() => sendBrainstorm(agent, { kind: "keep-talking" }))}
+                            className={cn(SWAP_BTN, "disabled:cursor-default disabled:opacity-50")}
+                        >
+                            Keep talking
+                        </button>
+                        <button
+                            type="button"
+                            data-brainstorm-handoff
+                            disabled={blocker != null || act.busy}
+                            title={blocker ?? undefined}
+                            onClick={() => void act.run(() => handOffKickoff(agent, s))}
+                            className={SWAP_PRIMARY_BTN}
+                        >
+                            Hand off
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
     );
 }

@@ -67825,6 +67825,10 @@ const BS_KIT = {
     bsMark,
     bsTyped,
     bsNothingTyped,
+    // the recorder bsTyped and bsNothingTyped read: install it before the lines are sent, remove it in teardown
+    // (scenarios-conductor-kickoff.mjs, docs/superpowers/plans/2026-12-05-kael-sync-conductor-core.md, Task 8)
+    BS_TYPED_INSTALL,
+    BS_TYPED_REMOVE,
     bsAgentTook,
     bsPublishStatus,
     bsPublishProc,

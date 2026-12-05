@@ -14,6 +14,7 @@ import {
     type BrainstormQuestion,
     type BuilderCheck,
     type BuilderCheckView,
+    type Kickoff,
 } from "./brainstormmodel";
 import {
     addAnswer,
@@ -1191,6 +1192,52 @@ describe("brainstormCard: the builder check", () => {
         expect(c.calls).toEqual(["Retries: 3, backed off"]);
     });
 
+    describe("a kickoff", () => {
+        const KICKOFF: Kickoff = {
+            effort: "e1",
+            done: "Alerts page on-call within a minute.",
+            notdoing: "No new service.",
+            failedif: "A page goes to the wrong person.",
+            landing: "main",
+        };
+        const kickoff = (over: Partial<Kickoff> = {}) => settled({ kickoff: { ...KICKOFF, ...over } });
+
+        it("is the review with the four rows to hand off and Hand off open once the landing is chosen", () => {
+            const c = pick(brainstormCard(inp({ file: kickoff() })), "check");
+            expect(c).toMatchObject({ state: "waiting", stage: "review", rows: [], approveBlocker: null });
+            expect(c.kickoff).toEqual([
+                { label: "Done when", text: "Alerts page on-call within a minute." },
+                { label: "Not doing", text: "No new service." },
+                { label: "Failed if", text: "A page goes to the wrong person." },
+                { label: "Lands on", text: "Main, each chunk as it lands." },
+            ]);
+        });
+
+        it("holds Hand off off with the blocker's words while the landing is not chosen", () => {
+            const c = pick(brainstormCard(inp({ file: kickoff({ landing: null }) })), "check");
+            expect(c.approveBlocker).toBe("Answer the landing question");
+            expect(c.kickoff?.[3]).toEqual({ label: "Lands on", text: "Not chosen yet" });
+        });
+
+        it("is at work while the agent writes up the line a click sent", () => {
+            const f = shownFile(kickoff(), { at: 1, modifiedMs: null, kind: "line" });
+            const c = pick(brainstormCard(inp({ file: f, sent: "line" })), "check");
+            expect(c).toMatchObject({ state: "working", stage: "review" });
+            expect(c.approveBlocker).toBe("The agent is writing; this opens when it is done");
+        });
+
+        it("is no card before the agent is done, while it asks a question, or once a run started", () => {
+            expect(brainstormCard(inp({ file: settled({ kickoff: KICKOFF, done: false }) }))).toBeNull();
+            expect(brainstormCard(inp({ file: settled({ kickoff: KICKOFF, run: "r1" }) }))?.kind).toBe("run");
+        });
+
+        it("leaves a file with no kickoff the card it had, with no rows to hand off", () => {
+            expect(brainstormCard(inp({ file: settled() }))?.kind).not.toBe("check");
+            const c = pick(brainstormCard(inp({ file: settled({ check: BUILDER_DONE }) })), "check");
+            expect(c).not.toHaveProperty("kickoff");
+        });
+    });
+
     it("leaves out of the rows a decision the check only touched, which stays yours", () => {
         const f = settled({ check: { ...BUILDER_DONE, touched: ["scope"] } });
         expect(pick(brainstormCard(inp({ file: f })), "check").rows).toEqual([]);
@@ -1496,6 +1543,14 @@ describe("sendRecord", () => {
             calls: 3,
             outcome: "keep-talking",
         });
+    });
+
+    it("keeps approved and keep talking on a kickoff as actions: there is no builder step to draw a row for", () => {
+        const k = settled({
+            kickoff: { effort: "e1", done: "D", notdoing: "N", failedif: "F", landing: "main" },
+        });
+        expect(send({ kind: "approved" }, k)).toMatchObject({ text: "brainstorm: approved", kind: "action" });
+        expect(send({ kind: "keep-talking" }, k)).toMatchObject({ text: "brainstorm: keep talking", kind: "action" });
     });
 
     it("counts none for a builder step whose file holds no check", () => {

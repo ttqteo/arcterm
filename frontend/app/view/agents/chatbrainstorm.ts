@@ -15,6 +15,8 @@ import {
     decisionParts,
     judgeWait,
     judgeWork,
+    kickoffReady,
+    kickoffRows,
     optionLetter,
     partAnswer,
     partGist,
@@ -385,7 +387,8 @@ export type BuilderQuestionCard = {
 };
 
 /** The builder check: a builder reading, the agent taking its questions in, a failed check, a question for the user, or
- *  the review once nothing is open (`rows` still need the user; `approveBlocker` says why Approve is off). */
+ *  the review once nothing is open (`rows` still need the user; `approveBlocker` says why Approve is off). A kickoff
+ *  has no builder check: its card is the review with `kickoff` set, whose button hands the initiative off. */
 export type CheckCard = {
     kind: "check";
     state: "waiting" | "working" | "static";
@@ -403,6 +406,8 @@ export type CheckCard = {
     /** set while the run queue holds the run Approve started (the blocker says Queued, Queued after …, or why it is
      *  blocked): not the user's turn, so the line stays plain */
     queued?: true;
+    /** a kickoff's card only: the four rows Hand off gives the initiative, as the tab's approve bar lists them */
+    kickoff?: { label: string; text: string }[];
 };
 
 /** A run the brainstorm started; the run itself is read from the run store when the card draws. */
@@ -629,6 +634,9 @@ function checkCard(input: CardInput, f: BrainstormFile): CheckCard | null {
         pending = { kind: "pending", stage: "reading", text: CHECK_READING_TEXT };
     } else if (f.check != null) {
         stage = openBuilderIndex(f) >= 0 ? "asking" : "review";
+    } else if (kickoffReady(f)) {
+        // a kickoff skips the builder check: its review is Hand off, with the record it hands over
+        stage = "review";
     } else {
         return null;
     }
@@ -673,6 +681,7 @@ function checkCard(input: CardInput, f: BrainstormFile): CheckCard | null {
         keepAll,
         approveBlocker: approveBlocker(f, input.starting, queued),
         ...(queued != null && f.run == null ? { queued: true as const } : {}),
+        ...(f.check == null && f.kickoff != null && kickoffReady(f) ? { kickoff: kickoffRows(f.kickoff) } : {}),
     };
 }
 
@@ -747,7 +756,7 @@ function newestStep(records: readonly SentAnswer[], topic: string): SentAnswer |
  *  - `check` is the design step, with the decisions it held; one sent while the newest step of the topic is already the
  *    design (a retry after a failed check) is an action, so it draws no second row;
  *  - `approved` and `keep-talking` are the builder step, with the questions the builder left for the user and the calls
- *    the agent made, and what the person did;
+ *    the agent made, and what the person did; on a kickoff, which has no builder step, they are actions;
  *  - `run` is the run Arc told the agent about (wavesrv's own `run` line, for an entry that was queued, is paired with
  *    the record runqueuestore.ts writes when the entry starts);
  *  - every other line is an action, hidden, `queued` (the run waits in the queue) among them. */
@@ -787,6 +796,10 @@ export function sendRecord(
         }
         case "approved":
         case "keep-talking":
+            // a kickoff has no builder step: a row saying "Builder check" would name what never ran
+            if (file?.kickoff != null) {
+                return { ...base, kind: "action" };
+            }
             return {
                 ...base,
                 kind: "builder",

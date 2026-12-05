@@ -48,6 +48,7 @@ import {
     droppedQuestion,
     editLock,
     exitedSummary,
+    handoffData,
     handoffView,
     hasMockups,
     hasProsCons,
@@ -56,6 +57,9 @@ import {
     isDismissed,
     judgeWait,
     judgeWork,
+    kickoffLine,
+    kickoffReady,
+    kickoffRows,
     leftPanel,
     lineBox,
     mainView,
@@ -120,6 +124,7 @@ import {
     type BrainstormQuestion,
     type BuilderCheckRecord,
     type HistoryEntry,
+    type Kickoff,
     type OpenBrainstorm,
     type ParseResult,
     type PartState,
@@ -1752,6 +1757,11 @@ describe("leftPanel", () => {
         expect(leftPanel(file({ parts: [part("a", "guess")] }))).toBe("left");
         expect(leftPanel(file({ parts: yours }))).toBe("left");
     });
+
+    it("holds nothing for a kickoff ready to hand off: its approve bar stands in the builder check's place", () => {
+        expect(leftPanel(file({ done: true, parts: yours, kickoff: kickoff() }))).toBe("none");
+        expect(leftPanel(file({ done: false, parts: yours, kickoff: kickoff() }))).toBe("left");
+    });
 });
 
 // the Check-Review board: 8 decisions the check changed, 2 new since it (a guess, and one question 16 asks), 3 left
@@ -1912,6 +1922,126 @@ describe("approveBlocker", () => {
             expect(approveBlocker(settled, { runId: null, entryId: "q-1" }, null)).toBeNull();
             expect(approveBlocker(settled, { runId: null }, null)).toBe(RUN_STARTING);
         });
+    });
+
+    it("holds a kickoff with no landing, after the agent writing and before anything else", () => {
+        const noLanding = kickoff({ landing: null });
+        expect(approveBlocker(file({ parts: yoursAll, check: answered, kickoff: noLanding }))).toBe(
+            "Answer the landing question"
+        );
+        expect(approveBlocker(file({ parts: yoursAll, check, kickoff: noLanding }))).toBe(
+            "Answer the landing question"
+        );
+        expect(approveBlocker(file({ kickoff: noLanding, working: "w" }))).toBe(
+            "The agent is writing; this opens when it is done"
+        );
+        expect(approveBlocker(file({ kickoff: noLanding, run: "r1" }))).toBeNull();
+    });
+
+    it("is null for a kickoff whose landing is answered and whose parts are yours", () => {
+        expect(approveBlocker(file({ parts: yoursAll, kickoff: kickoff({ landing: "main" }) }))).toBeNull();
+        expect(approveBlocker(file({ parts: yoursAll, kickoff: kickoff({ landing: "branch" }) }))).toBeNull();
+    });
+});
+
+function kickoff(over: Partial<Kickoff> = {}): Kickoff {
+    return {
+        effort: "e1",
+        done: "Alerts page on-call within a minute.",
+        notdoing: "No new service.",
+        failedif: "A page goes to the wrong person.",
+        landing: "main",
+        ...over,
+    };
+}
+
+describe("the kickoff record", () => {
+    const withKickoff = (k: unknown) => raw({ kickoff: k });
+    const parsed = (k: unknown) => {
+        const r = parseBrainstorm(withKickoff(k));
+        return r.ok ? r.file.kickoff : r;
+    };
+
+    it("is absent from a file with none", () => {
+        const r = parseBrainstorm(raw());
+        expect(r.ok && r.file.kickoff).toBeUndefined();
+        const n = parseBrainstorm(withKickoff(null));
+        expect(n.ok && n.file.kickoff).toBeUndefined();
+    });
+
+    it("reads the effort, the three answers and the landing", () => {
+        expect(parsed({ effort: "e1", done: "D", notdoing: "N", failedif: "F", landing: "branch" })).toEqual({
+            effort: "e1",
+            done: "D",
+            notdoing: "N",
+            failedif: "F",
+            landing: "branch",
+        });
+    });
+
+    it("reads any landing but branch and main as not chosen yet, and a missing answer as empty", () => {
+        expect(parsed({ effort: "e1", landing: "both" })).toEqual({
+            effort: "e1",
+            done: "",
+            notdoing: "",
+            failedif: "",
+            landing: null,
+        });
+        expect(parsed({ effort: "e1", landing: null })).toMatchObject({ landing: null });
+        expect(parsed({ effort: "e1", landing: 3 })).toMatchObject({ landing: null });
+    });
+
+    it("is a parse error with no effort, an empty effort, or no object", () => {
+        expect(errorOf(parseBrainstorm(withKickoff({ done: "D" })))).toBe("kickoff has no effort");
+        expect(errorOf(parseBrainstorm(withKickoff({ effort: "  ", done: "D" })))).toBe("kickoff has no effort");
+        expect(errorOf(parseBrainstorm(withKickoff({ effort: 7 })))).toBe("kickoff has no effort");
+        expect(errorOf(parseBrainstorm(withKickoff("e1")))).toBe("kickoff must be an object");
+        expect(errorOf(parseBrainstorm(withKickoff([])))).toBe("kickoff must be an object");
+    });
+
+    it("is ready once the design is done with no question open and no run: its approve bar stands in for the check", () => {
+        const done = file({ done: true, kickoff: kickoff() });
+        expect(kickoffReady(done)).toBe(true);
+        expect(kickoffReady(file({ done: false, kickoff: kickoff() }))).toBe(false);
+        expect(kickoffReady({ ...done, question: { n: 1, text: "Q", part: "a" } })).toBe(false);
+        expect(kickoffReady({ ...done, run: "r1" })).toBe(false);
+        expect(kickoffReady(file({ done: true }))).toBe(false);
+    });
+
+    it("is never built-checked: the check judges a design a run builds", () => {
+        const parts = [part("a", "yours")];
+        expect(canCheck(file({ done: true, parts }))).toBe(true);
+        expect(canCheck(file({ done: true, parts, kickoff: kickoff() }))).toBe(false);
+    });
+
+    it("lists its four rows: done, not doing, failed if, and where it lands", () => {
+        expect(kickoffRows(kickoff())).toEqual([
+            { label: "Done when", text: "Alerts page on-call within a minute." },
+            { label: "Not doing", text: "No new service." },
+            { label: "Failed if", text: "A page goes to the wrong person." },
+            { label: "Lands on", text: "Main, each chunk as it lands." },
+        ]);
+        expect(kickoffRows(kickoff({ landing: "branch" }))[3].text).toBe(
+            "The initiative branch, merged once at the end."
+        );
+        expect(kickoffRows(kickoff({ landing: null }))[3].text).toBe("Not chosen yet");
+    });
+
+    it("says on its line the project, who takes over and where the work lands", () => {
+        expect(kickoffLine("siem", "main")).toBe("siem · conductor · lands on main");
+        expect(kickoffLine("siem", "branch")).toBe("siem · conductor · lands on the initiative branch");
+        expect(kickoffLine("siem", null)).toBe("siem · conductor · landing not chosen yet");
+    });
+
+    it("hands the initiative the four answers, the landing as chosen", () => {
+        expect(handoffData(kickoff({ landing: "main" }))).toEqual({
+            effortoid: "e1",
+            done: "Alerts page on-call within a minute.",
+            notdoing: "No new service.",
+            failedif: "A page goes to the wrong person.",
+            landing: "main",
+        });
+        expect(handoffData(kickoff({ landing: "branch" })).landing).toBe("branch");
     });
 });
 

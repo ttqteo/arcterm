@@ -215,5 +215,27 @@
     "name": "no check and no parts",
     "file": { "v": 1, "title": "Lag alerts", "parts": [] },
     "want": ""
+  },
+  {
+    "name": "a kickoff whose landing is not chosen yet",
+    "file": {
+      "v": 1,
+      "title": "Initiative kickoff",
+      "done": true,
+      "parts": [{ "id": "a", "title": "Title a", "state": "yours", "body": "" }],
+      "kickoff": { "effort": "e1", "done": "D", "notdoing": "N", "failedif": "F", "landing": null }
+    },
+    "want": "Answer the landing question"
+  },
+  {
+    "name": "a kickoff whose landing is answered",
+    "file": {
+      "v": 1,
+      "title": "Initiative kickoff",
+      "done": true,
+      "parts": [{ "id": "a", "title": "Title a", "state": "yours", "body": "" }],
+      "kickoff": { "effort": "e1", "done": "D", "notdoing": "N", "failedif": "F", "landing": "main" }
+    },
+    "want": ""
   }
 ]
