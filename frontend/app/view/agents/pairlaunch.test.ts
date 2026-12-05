@@ -29,6 +29,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
     },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+vi.mock("@/app/store/wps", () => ({ waveEventSubscribeSingle: vi.fn(() => () => {}) }));
 vi.mock("@/app/store/global-atoms", async () => {
     const { atom } = await import("jotai");
     return { atoms: { fullConfigAtom: atom({ projects: { "mit-thesis": { path: "C:/proj/mit-thesis" } } }) } };
@@ -55,6 +56,7 @@ import {
     judgeLabel,
     judgeLaunchOpts,
     judgeModel,
+    judgeRequestAction,
     judgeResumeOpts,
     latestModelOf,
     openNewJudge,
@@ -369,6 +371,27 @@ describe("pairStartData", () => {
         // "" is the agent's latest reply: the request is what it was before ⚖ existed
         expect("from" in pairStartData(WORKER, JUDGE, false, false, "")).toBe(false);
         expect("from" in pairStartData(WORKER, JUDGE, false, false)).toBe(false);
+    });
+});
+
+describe("judgeRequestAction", () => {
+    it("opens a new judge for the asking agent on the reply the request names, in its project", () => {
+        expect(judgeRequestAction({ workertab: WORKER, from: "rec-42" }, [JUDGE_VM, WORKER_VM])).toStrictEqual({
+            kind: "open",
+            worker: WORKER_VM,
+            project: "mit-thesis",
+            from: "rec-42",
+        });
+    });
+
+    it("says why nothing opens: an expired request, or an agent gone from the roster", () => {
+        const expired = judgeRequestAction({ workertab: WORKER, from: "rec-42", expired: true }, [WORKER_VM]);
+        expect(expired).toMatchObject({ kind: "toast", title: "Couldn't add a judge to Plan oracle-tightening" });
+        expect(judgeRequestAction({ workertab: WORKER, from: "rec-42" }, [JUDGE_VM])).toMatchObject({
+            kind: "toast",
+            title: `Couldn't add a judge to ${WORKER.slice(0, 8)}`,
+            message: "It is no longer on the roster.",
+        });
     });
 });
 

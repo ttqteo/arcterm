@@ -89,6 +89,27 @@ describe("refsContext", () => {
     });
 });
 
+describe("agents on another machine", () => {
+    it("reads <machine>:<tab> as a peer agent, not a digest or a kind", () => {
+        expect(promptRefs("đọc desktop-nnrea7h:c45fdaf9 rồi tóm tắt")).toEqual([
+            { kind: "peer", id: "desktop-nnrea7h:c45fdaf9" },
+        ]);
+        expect(promptRefs("Đọc DESKTOP-NNREA7H:C45FDAF9.")).toEqual([{ kind: "peer", id: "desktop-nnrea7h:c45fdaf9" }]);
+        expect(promptRefs("sha256:0c28170c368b5ab0 và commit:615a57bd4")).toEqual([]);
+        expect(promptRefs("agent:5065bd8c")).toEqual([{ kind: "agent", id: "5065bd8c" }]);
+        expect(promptRefs("cổng localhost:5174 và 12:34567890")).toEqual([]);
+    });
+
+    it("sends a peer agent to wsh agents read, never to wsh read", () => {
+        const ctx = refsContext("đọc desktop-nnrea7h:c45fdaf9 và run:fed0d00e") ?? "";
+        const [read, peer] = ctx.split("\n");
+        expect(read).toContain("`run:fed0d00e`");
+        expect(read).not.toContain("desktop");
+        expect(peer).toContain("`desktop-nnrea7h:c45fdaf9`");
+        expect(peer).toContain("wsh agents read <machine>:<tab>");
+    });
+});
+
 describe("board shapes", () => {
     it("names the boards a prompt carries, two at most", () => {
         expect(promptBoardIds("xem thử board:4e0f9655 và run:0c28170c")).toEqual(["4e0f9655"]);

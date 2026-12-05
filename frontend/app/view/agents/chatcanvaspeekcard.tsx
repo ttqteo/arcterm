@@ -9,16 +9,22 @@
 // chatcanvaspeek.ts's.
 //
 // The pictures are the boards' own pages, live, shrunk to the tile: only while the card is near the view, since each is
-// a page of its own and a long conversation can hold many such turns. They need the canvas attached to the agent (an
-// agent's `wsh ui reveal` does it); a turn that drew on another canvas shows the names alone, and a click attaches it.
+// a page of its own and a long conversation can hold many such turns. That nearness is the card's own lazy loading, so
+// the frames load at once (WebKit's loading="lazy" held a page back until it was on screen, and the tile sat empty),
+// and a tile keeps its placeholder until its page has drawn (boarddrawn.ts). They need the canvas attached to the agent
+// (an agent's `wsh ui reveal` does it); a turn that drew on another canvas shows the names alone, and a click attaches
+// it.
 
+import { MOTION } from "@/app/element/motiontokens";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ArrowUpRight, PanelsTopLeft } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { AgentVM } from "./agentsviewmodel";
 import { setAgentView } from "./agentview";
+import { useBoardDrawn } from "./boarddrawn";
 import {
     ALL_TAB,
     boardUrl,
@@ -90,6 +96,8 @@ function Tile({
     const width = rect?.width ?? 0;
     const scale = width > 0 ? width / board.w : 0;
     const title = peekTitle(board);
+    const frameSrc = src != null && scale > 0 ? src : null;
+    const { frameRef, drawn, onLoad } = useBoardDrawn(board.name, frameSrc, reloadKey);
     return (
         <button
             type="button"
@@ -106,24 +114,34 @@ function Tile({
                 className="relative w-full overflow-hidden rounded-[8px] border border-edge-mid bg-surface-code group-hover:border-edge-strong"
                 style={{ aspectRatio: `${1 / TILE_ASPECT}` }}
             >
-                {src != null && scale > 0 ? (
-                    <iframe
+                {frameSrc != null ? (
+                    <motion.div
                         key={`${reloadKey}:${board.name}`}
-                        src={src}
-                        title={board.name}
-                        tabIndex={-1}
-                        aria-hidden
-                        loading="lazy"
-                        sandbox="allow-scripts allow-same-origin"
-                        className="pointer-events-none absolute left-0 top-0 border-0 bg-background"
-                        style={{
-                            width: board.w,
-                            height: board.h,
-                            transform: `scale(${scale})`,
-                            transformOrigin: "0 0",
-                        }}
-                    />
-                ) : (
+                        data-drawn={drawn ? "" : undefined}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: drawn ? 1 : 0 }}
+                        transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+                        className="absolute inset-0"
+                    >
+                        <iframe
+                            ref={frameRef}
+                            src={frameSrc}
+                            title={board.name}
+                            tabIndex={-1}
+                            aria-hidden
+                            sandbox="allow-scripts allow-same-origin"
+                            onLoad={onLoad}
+                            className="pointer-events-none absolute left-0 top-0 border-0 bg-background"
+                            style={{
+                                width: board.w,
+                                height: board.h,
+                                transform: `scale(${scale})`,
+                                transformOrigin: "0 0",
+                            }}
+                        />
+                    </motion.div>
+                ) : null}
+                {drawn ? null : (
                     <PanelsTopLeft
                         size={20}
                         strokeWidth={1.6}

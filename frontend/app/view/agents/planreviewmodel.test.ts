@@ -3,7 +3,9 @@ import {
     addDecisions,
     chatPlanShown,
     decisionsFor,
+    openPlanRow,
     planEditChunks,
+    planFoot,
     planRows,
     priorityMenuItems,
     proposedCount,
@@ -184,5 +186,35 @@ describe("chatPlanShown", () => {
         const accepted = plan.map((c) => (c.status === "proposed" ? { ...c, status: "pending" } : c));
         expect(chatPlanShown(true, planRows(accepted, []))).toBe(false);
         expect(chatPlanShown(false, planRows(plan, []))).toBe(false);
+    });
+});
+
+describe("openPlanRow", () => {
+    const rows = [
+        { label: "Spec", meta: "", state: "accepted" as const },
+        { label: "Model", meta: "", state: "proposed" as const },
+        { label: "Panel", meta: "", state: "proposed" as const },
+    ];
+    it("opens the first proposed row until the person picks one", () => {
+        expect(openPlanRow(rows, undefined)).toBe("Model");
+    });
+    it("keeps the row the person opened while it is proposed", () => {
+        expect(openPlanRow(rows, "Panel")).toBe("Panel");
+    });
+    it("moves on to the first proposed row once the picked one is decided", () => {
+        expect(openPlanRow(rows, "Spec")).toBe("Model");
+    });
+    it("opens none once the person folds the open row, and none when nothing is proposed", () => {
+        expect(openPlanRow(rows, null)).toBeNull();
+        expect(openPlanRow([rows[0]], undefined)).toBeNull();
+    });
+});
+
+describe("planFoot", () => {
+    it("offers no all and no Drop for one proposal", () => {
+        expect(planFoot(1)).toMatchObject({ cont: "Accept and continue", accept: "Accept", drop: null });
+    });
+    it("offers the all buttons for more", () => {
+        expect(planFoot(3)).toMatchObject({ cont: "Accept all and continue", accept: "Accept all", drop: "Drop all" });
     });
 });

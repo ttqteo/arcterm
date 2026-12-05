@@ -101,7 +101,25 @@ trên **Discuss together** (mục này vẫn mở Setup của council). Agent ch
 - giới hạn token tính bằng triệu (mặc định 3);
 - **Pair**.
 
-Không có lệnh `/judge` và không có `wsh pair`.
+**Cách thứ ba: agent tự đề nghị.** Khi một câu trả lời báo một kết quả mà bước sau sẽ dựa vào (số liệu trích được, một
+kết luận rút từ dữ liệu, một bản sửa), agent Claude kết thúc câu đó bằng một dòng chữ đề nghị judge, kèm giá lấy từ
+`wsh pair estimate`, ví dụ "Judge this? ~1.1M tokens (800k–1.9M, from the last 20 pairs), up to 3M". Giá là trung vị và
+p25–p90 số token judge đã tiêu ở 20 pair xong gần nhất trên máy này. Máy chưa có đủ 3 pair xong thì dòng chỉ ghi
+"not enough pairs measured yet" kèm mức trần.
+
+Bạn gõ đồng ý thì agent chạy `wsh pair start` ngay trong lượt đó. Judge **chưa mở ngay**: nó mở khi lượt của agent kết
+thúc, giống hệt khi bạn bấm ⚖ → Open a new judge dưới câu trả lời mà bạn vừa đáp. Lý do: câu kết của agent ("Đã yêu cầu
+judge…") không được thành một tin thứ hai gửi sang judge. Câu được chấm là câu trả lời cuối cùng trước tin nhắn bạn gõ gần
+nhất. Kết quả của tool, câu trả lời trên thẻ hỏi, dòng do hook chèn và tin của agent khác không được tính là tin bạn gõ.
+Vì agent đã làm tiếp sau câu đó, brief báo judge rằng agent đã làm tiếp, và judge không thấy thẻ hỏi nào.
+
+Lệnh không qua thẻ Token burn; chỗ bạn quyết là chữ đồng ý bạn gõ. Lệnh bị từ chối, kèm lý do, với agent pi, agent đã
+nằm trong một pair (dùng nút **+**), và khi không có câu trả lời nào trước tin bạn gõ. Yêu cầu chờ tối đa hai giờ: lượt
+chạy lâu hơn thì không judge nào mở và một toast báo "Couldn't add a judge to <tên>". Yêu cầu bị bỏ khi tab đóng, hoặc
+khi bạn tự ghép pair trước. Yêu cầu chỉ nằm trong bộ nhớ của wavesrv: arcterm khởi động lại trước khi lượt kết thúc thì
+yêu cầu mất mà **không có** toast nào.
+
+Không có lệnh `/judge`.
 
 ## Cuộc trò chuyện
 

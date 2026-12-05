@@ -3,7 +3,8 @@
 //
 // The rail's Transcript tab: the agent's whole conversation, drawn beside its terminal
 // (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md). It reads the recent part of the transcript first,
-// the last CHUNK_LINES lines, and the lines before them as the reader scrolls up or steps back through the compactions.
+// the last FIRST_LINES lines, then up to FILL_LINES, and the lines before them as the reader scrolls up or steps back
+// through the compactions.
 // While the agent works it appends the lines written since, by byte offset, never reading the file again. The decisions
 // are railtranscriptmodel.ts's; the draw is CompactTranscript, which already draws earlier items on reaching the top.
 
@@ -32,70 +33,39 @@ import {
     shouldStream,
     showsCompactions,
     tailWindow,
-    type LoadedWindow,
-    type ReadAnswer,
 } from "./railtranscriptmodel";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
-import { TranscriptCache } from "./transcriptcache";
 import { projectorFor } from "./transcriptregistry";
 import { TranscriptSkeleton } from "./transcriptskeleton";
+import {
+    answerOf,
+    FILL_LINES,
+    FIRST_LINES,
+    nextEpoch,
+    viewCache,
+    wholeFile,
+    type TranscriptView,
+} from "./transcriptviewcache";
 
-// lines in the first read, and in each earlier chunk (Conversation History reads the same tail)
+// lines in each earlier chunk (Conversation History reads the same tail)
 const CHUNK_LINES = 2000;
 const NO_ENTRIES: AgentEntry[] = [];
-
-// the tab's loaded part and what is drawn from it. `entries` are the projection of every loaded line, `keyOffset` how many
-// entries the loads have put in front of the first read's, less those the cache's trim took off the front (so an entry's
-// index less keyOffset names the same entry while the window lasts: CompactTranscript's keys and folds stay with their
-// items, and Chat's kept reading place with its message), and `epoch` changes on each fresh read of the tail, which starts
-// the draw over
-interface View {
-    path: string;
-    win: LoadedWindow;
-    entries: AgentEntry[];
-    keyOffset: number;
-    epoch: number;
-    scroll?: { index: number; nonce: number };
-}
-
-// the windows read most recently, by transcript: an agent switched back to shows its kept window at once and reads only
-// what was written since (transcriptcache.ts). Kept without a pending scroll, which belonged to the press that asked it
-const viewCache = new TranscriptCache<View>(8);
-
-/** The entries of the window most recently loaded for a transcript (the Chat pane and the rail read the same one), or
- *  null when none is kept. A caller that holds no entries of its own reads them here, such as a Brainstorm action
- *  counting the user messages that already hold the text it sends (chatpending.ts userTextCount). */
-export function cachedTranscriptEntries(path: string | undefined, runtime: string | undefined): AgentEntry[] | null {
-    return path ? (viewCache.get(path, runtime)?.entries ?? null) : null;
-}
-
-// epochs count across every reader, so a kept window's epoch never matches a fresh read's in another one
-let nextEpoch = 0;
 
 // the focus bump the tab last handled, kept outside the component: the bump of a key press can land before the tab
 // mounts (it was not showing), and a later mount from a plain tab click sees that same value and must not take focus
 let handledFocusBump = 0;
 
-function answerOf(rtn: CommandGetAgentTranscriptRtnData): ReadAnswer {
-    return { lines: rtn.lines ?? [], start: rtn.start, total: rtn.total, end: rtn.end, partial: rtn.partial };
-}
-
-// pi's parent-linked active branch needs the whole file, so it reads it whole and never loads earlier (as livetranscript.ts)
-function wholeFile(runtime: string | undefined, path: string): boolean {
-    return runtime?.toLowerCase() === "pi" || path.replace(/\\/g, "/").includes("/.pi/agent/sessions/");
-}
-
 type Load = "loaded" | "reread" | "stale" | "failed";
 
 // exported: the chat pane (chatpane.tsx) reads the same windowed transcript, there is no second reader
 export function useTranscriptWindow(path: string, runtime: string | undefined) {
-    const [view, setView] = useState<View | null>(null);
+    const [view, setView] = useState<TranscriptView | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [noEarlier, setNoEarlier] = useState(false);
     // the transcript whose first read since it was shown has landed (or failed): until then a kept window is behind on
     // what the agent wrote meanwhile, and Chat draws a skeleton rather than open those rows one by one as they catch up
     const [caughtUp, setCaughtUp] = useState<string | null>(null);
-    const viewRef = useRef<View | null>(null);
+    const viewRef = useRef<TranscriptView | null>(null);
     const ctx = useRef({ path, runtime });
     ctx.current = { path, runtime };
     const token = useRef(0); // changes with the transcript: an answer for an older one is dropped
@@ -110,7 +80,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
     const lastShown = useRef<number | null>(null); // the key (entry index less keyOffset) of the marker the last press showed
     const latest = useRef<() => void>(() => {});
 
-    const commit = (next: View | null) => {
+    const commit = (next: TranscriptView | null) => {
         viewRef.current = next;
         setView(next);
         if (next != null) {
@@ -132,7 +102,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         try {
             const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
                 path: at,
-                maxlines: wholeFile(rt, at) ? -1 : CHUNK_LINES,
+                maxlines: wholeFile(rt, at) ? -1 : FIRST_LINES,
             });
             if (mine !== token.current) {
                 return;
@@ -141,7 +111,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
             lastShown.current = null;
             setNoEarlier(false);
             setError(null);
-            commit({ path: at, win, entries: project(win.lines), keyOffset: 0, epoch: ++nextEpoch });
+            commit({ path: at, win, entries: project(win.lines), keyOffset: 0, epoch: nextEpoch() });
         } catch (e) {
             if (mine === token.current) {
                 fail("reading transcript", e);
@@ -157,8 +127,9 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         }
     }
 
-    // the lines before the loaded ones, put in front. One read at a time: callers that ask meanwhile share it
-    function loadChunk(): Promise<Load> {
+    // the lines before the loaded ones, put in front, `lines` of them. One read at a time: callers that ask meanwhile
+    // share it
+    function loadChunk(lines: number = CHUNK_LINES): Promise<Load> {
         if (chunk.current != null) {
             return chunk.current;
         }
@@ -171,7 +142,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
             try {
                 const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
                     path: cur.path,
-                    maxlines: CHUNK_LINES,
+                    maxlines: lines,
                     before: cur.win.start,
                 });
                 const now = viewRef.current;
@@ -205,6 +176,20 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         });
         chunk.current = run;
         return run;
+    }
+
+    // The first read is the last FIRST_LINES lines, so a switch draws the last turn or two at once; the lines before them,
+    // up to FILL_LINES, come right after, put in front as Show earlier's are. A Chat at its end stays pinned there as they
+    // land (useStickToBottom), so nothing in view moves
+    async function fill(mine: number): Promise<void> {
+        const cur = viewRef.current;
+        if (mine !== token.current || cur == null || cur.win.start === 0 || wholeFile(ctx.current.runtime, cur.path)) {
+            return;
+        }
+        const have = cur.win.lines.length;
+        if (have < FILL_LINES) {
+            await loadChunk(FILL_LINES - have);
+        }
     }
 
     // CompactTranscript reached its first item. It asks once per item count, so keep loading until a chunk brings an item
@@ -350,11 +335,14 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         lastReadAt.current = null;
         if (path) {
             // a kept window reads only the lines written since it was left (a rewritten file reads the tail again)
-            void (kept != null ? readAppend(mine) : readTail(mine)).finally(() => {
-                if (mine === token.current) {
-                    setCaughtUp(path);
-                }
-            });
+            // then the lines before it, up to FILL_LINES, once the first read is drawn
+            void (kept != null ? readAppend(mine) : readTail(mine))
+                .then(() => fill(mine))
+                .finally(() => {
+                    if (mine === token.current) {
+                        setCaughtUp(path);
+                    }
+                });
         }
         return () => {
             token.current += 1;
@@ -371,7 +359,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
                 if (win !== left.win) {
                     const entries = projectorFor(runtime, path).project(win.lines);
                     const keyOffset = keyOffsetAfter(left.keyOffset, left.entries.length, entries.length);
-                    viewCache.put(path, runtime, { path, win, entries, keyOffset, epoch: ++nextEpoch });
+                    viewCache.put(path, runtime, { path, win, entries, keyOffset, epoch: nextEpoch() });
                 }
             }
         };

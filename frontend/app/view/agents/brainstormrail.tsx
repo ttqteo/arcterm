@@ -11,14 +11,14 @@
 // canvas's own marking works there (a clickable prototype also runs there, Try | Mark), and a board tied to an option, or a
 // prototype whose slot the question names, offers that option's pick under it.
 
-import { modalBackdrop, modalPanel } from "@/app/element/motiontokens";
+import { modalBackdrop, modalPanel, MOTION } from "@/app/element/motiontokens";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
 import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
-import { X } from "lucide-react";
+import { PanelsTopLeft, X } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import {
     createContext,
@@ -35,6 +35,7 @@ import {
 import { createPortal } from "react-dom";
 import { RAIL_OVERVIEW_PX } from "./agentrailtabs";
 import type { AgentVM } from "./agentsviewmodel";
+import { useBoardDrawn } from "./boarddrawn";
 import {
     boardPick,
     clampRailWidth,
@@ -586,7 +587,8 @@ function BoardHead({ head, letterClass }: { head: Pick<RailBoardHead, "letter" |
 }
 
 // The whole board at the column's width and its own aspect, as an iframe scaled down from the board's size. The cover
-// button takes the pointer (the page behind is not for operating here) and opens the board large.
+// button takes the pointer (the page behind is not for operating here) and opens the board large. The page stays
+// lazy (a rail can list many boards), and the tile keeps a placeholder until it has drawn (boarddrawn.ts).
 function BoardTile({
     name,
     head,
@@ -608,6 +610,7 @@ function BoardTile({
     onHover: (option: number | null) => void;
     onOpen: () => void;
 }) {
+    const { frameRef, drawn, onLoad } = useBoardDrawn(name, tileW > 0 ? src : null);
     // a tile shows an option only when it is linked to one; the others leave the option rows alone
     const hover = (option: number | null) => {
         if (head.option != null) {
@@ -629,16 +632,38 @@ function BoardTile({
                 style={{ aspectRatio: `${w} / ${h}` }}
             >
                 {tileW > 0 ? (
-                    <iframe
-                        src={src}
-                        title={name}
-                        tabIndex={-1}
-                        loading="lazy"
-                        sandbox="allow-scripts allow-same-origin"
-                        className="pointer-events-none absolute left-0 top-0 border-0"
-                        style={{ width: w, height: h, transform: `scale(${(tileW - 2) / w})`, transformOrigin: "0 0" }}
-                    />
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: drawn ? 1 : 0 }}
+                        transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+                        className="absolute inset-0"
+                    >
+                        <iframe
+                            ref={frameRef}
+                            src={src}
+                            title={name}
+                            tabIndex={-1}
+                            loading="lazy"
+                            sandbox="allow-scripts allow-same-origin"
+                            onLoad={onLoad}
+                            className="pointer-events-none absolute left-0 top-0 border-0"
+                            style={{
+                                width: w,
+                                height: h,
+                                transform: `scale(${(tileW - 2) / w})`,
+                                transformOrigin: "0 0",
+                            }}
+                        />
+                    </motion.div>
                 ) : null}
+                {drawn ? null : (
+                    <PanelsTopLeft
+                        size={18}
+                        strokeWidth={1.6}
+                        aria-hidden
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-ink-faint"
+                    />
+                )}
                 <button
                     type="button"
                     aria-label={`Open ${head.label} large`}

@@ -237,6 +237,35 @@ func (ws *WshServer) BoardTakeOverCommand(ctx context.Context, data wshrpc.Comma
 	return &info, nil
 }
 
+// BoardUntieCommand cuts a board's tie to the chat TabId (Remove from board, on the board's last reader): the board reads
+// no chat, its tree row leaves that chat, and an ask on it is refused until a chat is picked or an agent dropped on it.
+// A board tied to another chat by now (the tie moved meanwhile) is left as it is, as is one with no tie.
+func (ws *WshServer) BoardUntieCommand(ctx context.Context, data wshrpc.CommandBoardTakeOverData) error {
+	if data.TabId == "" {
+		return errors.New("no chat to untie")
+	}
+	boardCreate.Lock()
+	defer boardCreate.Unlock()
+	if _, _, err := boardOf(data.Project, data.BoardId); err != nil {
+		return err
+	}
+	dir := boardstore.ProjectDir(data.Project)
+	untied := false
+	if _, err := boardstore.UpdateTalk(dir, data.BoardId, func(talk *wshrpc.BoardTalk) error {
+		if talk.Agent != nil && talk.Agent.TabId == data.TabId {
+			talk.Agent = nil
+			untied = true
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("untying board: %w", err)
+	}
+	if untied {
+		publishBoardList(data.Project, data.BoardId)
+	}
+	return nil
+}
+
 // readBoardAgent is the drawer's ReadAgent: what the board's agent said since sinceTs, read from the claude transcript
 // of the agent's current session (so it follows /clear and compaction), with that session's id and the time of the last
 // turn read, which the drawer keeps as the next cursor. An agent whose tab is gone reads nothing.

@@ -6,6 +6,7 @@ import { easeFluidCss, MOTION, popoverReveal } from "@/app/element/motiontokens"
 import { railSectionOpenAtom } from "@/app/element/railsections";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { globalStore } from "@/app/store/jotaiStore";
+import { openTarget } from "@/app/view/jarvis/openref";
 import { formatChordString } from "@/util/keysym";
 import { joinRepoPath } from "@/util/paths";
 import { isWindows } from "@/util/platformutil";
@@ -112,7 +113,7 @@ import { capFiles, statusColor } from "./gitstatus";
 import { KeyTip } from "./keytip";
 import { machineServersReadingAtom } from "./machineserversstore";
 import { prettyModel } from "./modellabel";
-import { usePairOf, usePairView } from "./pairstore";
+import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
 import { artifactsView } from "./railartifacts";
 import { RailBrainstormPane } from "./railbrainstormpane";
@@ -139,7 +140,7 @@ import {
 import { RailCompactionLine, RailCompactionPane } from "./railcompactionline";
 import { RailCouncilPane } from "./railcouncilpane";
 import { useAgentCouncil } from "./railcouncilstore";
-import { waitsOnYou } from "./raildecided";
+import { decidedPair, waitsOnYou } from "./raildecided";
 import { RailDecidedPane } from "./raildecidedpane";
 import { RAIL_ICON } from "./railicons";
 import { RailInitiativePane } from "./railinitiativepane";
@@ -846,27 +847,32 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     );
     const brainstormDotClass = brainstormDot == null ? null : RAIL_DOT[brainstormDot];
     const initiativeDotClass = planReview.proposed > 0 ? RAIL_DOT.asking : null;
-    // the pair this agent is in, as the working agent or as a judge (an agent is in at most one): the Decided tab shows
-    // while it is, and its dot is amber while an item waits on the person's answer
+    // the pair this agent is in, as the working agent or as a judge (an agent is in at most one), else the newest it was
+    // in: the Decided tab shows while there is one, read-only once that pair has ended, so a D item the agent names later
+    // can still be looked up. Its dot is amber while an item of a live pair waits on the person's answer
     const inPair = usePairOf(agent.id);
-    const pairView = usePairView(inPair?.pair.id ?? null);
-    const decidedDotClass = waitsOnYou(pairView?.decided) ? RAIL_DOT.asking : null;
+    const shownPair = decidedPair(inPair?.pair, useRelayPairs(agent.id));
+    const pairView = usePairView(shownPair?.id ?? null);
+    const decidedDotClass =
+        shownPair != null && !shownPair.ended && waitsOnYou(pairView?.decided) ? RAIL_DOT.asking : null;
     const has: RailHas = {
         tree: hasTree,
         transcript: hasTranscript,
         council: council != null,
         brainstorm: hasBrainstorm,
         initiative: agent.effortId != null,
-        decided: inPair != null,
+        decided: shownPair != null,
     };
+    // only a live pair opens the panel on Decided: an agent whose pair ended long ago keeps its own tab
+    const contextHas: RailHas = { ...has, decided: inPair != null };
     // an agent whose tab the person has not set opens on its brainstorm, else its initiative (contextPanel): drawn from
     // this render, then stored so the keys and the next write start from it
-    const autoPanel = contextPanel(panels[agent.id], defaultTab, has);
+    const autoPanel = contextPanel(panels[agent.id], defaultTab, contextHas);
     const panel = autoPanel ?? panelFor(panels, agent.id, defaultTab);
     const autoTab = autoPanel?.tab ?? null;
     useEffect(() => {
         if (autoTab != null) {
-            applyContextPanel(agent.id, has);
+            applyContextPanel(agent.id, contextHas);
         }
         // keyed on autoTab, not `has` (a new object each render): it changes exactly when `has` asks for another tab
     }, [agent.id, autoTab]);
@@ -1671,7 +1677,17 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     </div>
                 ) : shown === "decided" ? (
                     // keyed by pair: the pane's pending answer belongs to one pair's item
-                    <RailDecidedPane key={inPair?.pair.id} view={pairView} />
+                    <RailDecidedPane
+                        key={shownPair?.id}
+                        view={pairView}
+                        readOnly={shownPair?.ended === true}
+                        // an ended pair's conversation is Library's read view, opened through the router
+                        openPair={
+                            shownPair?.ended
+                                ? () => fireAndForget(() => openTarget(model, { kind: "pair", pairId: shownPair.id }))
+                                : undefined
+                        }
+                    />
                 ) : shown === "transcript" ? (
                     <RailTranscript agent={agent} surfaceAtom={model.surfaceAtom} />
                 ) : shown === "council" && council != null ? (

@@ -8,6 +8,7 @@ import {
     chipLabel,
     chipText,
     chipTitle,
+    formatAbout,
     formatElapsed,
     formatLeft,
     LONG_WAIT_MS,
@@ -33,6 +34,9 @@ import {
     sizeLabel,
     sourceLabel,
     stepQueuedState,
+    turnLabel,
+    usualLabel,
+    usualMs,
 } from "./jobqueue";
 
 const job = (o: Partial<JobQueueJob>): JobQueueJob => ({
@@ -453,5 +457,57 @@ describe("jobqueue", () => {
             expect(chipText(d, 1_000)).toBe("Protected · 1 queued");
             expect(chipTitle(d, 1_000)).toContain("protected:");
         });
+    });
+});
+
+describe("usual times", () => {
+    const run = (over: Partial<JobQueueJob>): JobQueueJob =>
+        ({
+            id: "r",
+            name: "task check:ts",
+            bytes: 1,
+            queuedts: 0,
+            running: true,
+            startedts: 0,
+            ...over,
+        }) as JobQueueJob;
+
+    it("takes the median of the runs, and needs three of them at 30 s or more", () => {
+        expect(usualMs(run({ durs: [68, 417, 60] }))).toBe(68_000);
+        expect(usualMs(run({ durs: [60, 70, 80, 90] }))).toBe(75_000);
+        expect(usualMs(run({ durs: [68, 70] }))).toBeNull();
+        expect(usualMs(run({ durs: [12, 10, 14] }))).toBeNull();
+        expect(usualMs(run({}))).toBeNull();
+    });
+
+    it("words a usual time roughly", () => {
+        expect(formatAbout(43_000)).toBe("~40s");
+        expect(formatAbout(4_000)).toBe("~10s");
+        expect(formatAbout(68_000)).toBe("~1m");
+        expect(formatAbout(186_000)).toBe("~3m");
+        expect(formatAbout(65 * 60_000)).toBe("~1h 5m");
+        expect(formatAbout(120 * 60_000)).toBe("~2h");
+    });
+
+    it("says usually until the run is past 1.5× it, then longer than usual", () => {
+        const job = run({ durs: [60, 70, 80] });
+        expect(usualLabel(job, 30_000)).toMatchObject({ text: "usually ~1m", over: false });
+        expect(usualLabel(job, 105_000)).toMatchObject({ text: "usually ~1m", over: false });
+        expect(usualLabel(job, 106_000)).toMatchObject({ text: "longer than usual", over: true });
+        expect(usualLabel(job, 0)?.title).toContain("last 3 runs here (1m 0s, 1m 10s, 1m 20s");
+        expect(usualLabel({ ...job, running: false }, 0)).toBeNull();
+    });
+
+    it("tells the head's turn from the soonest running job due to finish, only when it waits on one", () => {
+        const head = run({ id: "q", running: false, position: 1, waitsonjob: true });
+        const d = (jobs: JobQueueJob[]) => ({ slots: 1, mode: "slots", jobs }) as JobQueueData;
+        const build = run({ id: "b", durs: [180, 190, 200], startedts: 0 });
+        const check = run({ id: "c", durs: [60, 70, 80], startedts: 30_000 });
+        expect(turnLabel(d([build, check, head]), head, 50_000)).toBe("turn in ~50s");
+        // the typecheck is past its usual: it may end any moment, so the build's is the one told
+        expect(turnLabel(d([build, check, head]), head, 110_000)).toBe("turn in ~1m");
+        expect(turnLabel(d([build, head]), { ...head, waitsonjob: false }, 0)).toBeNull();
+        expect(turnLabel(d([build, head]), { ...head, position: 2 }, 0)).toBeNull();
+        expect(turnLabel(d([run({ id: "x" }), head]), head, 0)).toBeNull();
     });
 });

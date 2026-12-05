@@ -91,8 +91,16 @@ export function useChipAnswer(pairId: string | null): {
 // readOnly is Library's read view (pairreadpane.tsx), which reads like `wsh read`'s agentpair.Document: Agreed first, then
 // Your answers (the asks the person answered; one nobody answered is left out, as Document leaves it out), then Still
 // open. Nothing waits on anyone there, and Agreed's links scroll the thread beside it instead of opening the Agent
-// surface's
-export function RailDecidedPane({ view, readOnly = false }: { view: PairView | null; readOnly?: boolean }) {
+// surface's. The rail shows an ended pair readOnly too, with openPair: its links open the pair's read view first, then scroll
+export function RailDecidedPane({
+    view,
+    readOnly = false,
+    openPair,
+}: {
+    view: PairView | null;
+    readOnly?: boolean;
+    openPair?: () => void;
+}) {
     const { sending, answer } = useChipAnswer(view?.id ?? null);
     if (view == null) {
         return (
@@ -112,6 +120,8 @@ export function RailDecidedPane({ view, readOnly = false }: { view: PairView | n
     const goTo = (msgid: string) => {
         if (!readOnly) {
             showPair(view.id);
+        } else {
+            openPair?.();
         }
         globalStore.set(pairScrollToAtom, msgid);
     };
@@ -255,6 +265,7 @@ export function RailDecidedPane({ view, readOnly = false }: { view: PairView | n
     return (
         <div
             data-rail-decided={view.id}
+            data-rail-decided-ended={readOnly ? "" : undefined}
             className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[12px] pb-[40px] pt-[12px] [scrollbar-gutter:stable]"
         >
             {readOnly ? [agreedSection, asksSection, openSection] : [asksSection, agreedSection, openSection]}

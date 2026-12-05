@@ -606,6 +606,20 @@ describe("contextPanel", () => {
             auto: true,
         });
     });
+    it("opens an unseen agent in a judge pair on Decided, after a brainstorm and before an initiative", () => {
+        expect(contextPanel(undefined, "overview", has({ decided: true, initiative: true }))).toMatchObject({
+            tab: "decided",
+            auto: true,
+        });
+        expect(contextPanel(undefined, "overview", has({ brainstorm: true, decided: true }))).toMatchObject({
+            tab: "brainstorm",
+        });
+        const auto = contextPanel(undefined, "overview", has({ initiative: true }))!;
+        expect(contextPanel(auto, "overview", has({ decided: true, initiative: true }))).toMatchObject({
+            tab: "decided",
+            prevTab: "initiative",
+        });
+    });
     it("leaves an agent with neither on its default tab", () => {
         expect(contextPanel(undefined, "overview", has({ tree: true, transcript: true }))).toBeNull();
     });

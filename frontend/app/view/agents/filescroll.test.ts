@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { savedScroll, saveScroll } from "./filescroll";
+import { openKey, savedScroll, saveScroll } from "./filescroll";
 
 describe("file scroll", () => {
     it("gives an open file back where it was left", () => {
@@ -21,5 +21,12 @@ describe("file scroll", () => {
         const first = { abs: "/repo/a.ts", root: "/repo" };
         saveScroll(first, "source", 500);
         expect(savedScroll({ abs: "/repo/a.ts", root: "/repo", line: 12 }, "source")).toBeUndefined();
+    });
+
+    it("gives each open its own key, so following the same link again is a new open", () => {
+        const first = { abs: "/repo/a.md", root: "/repo", line: 286 };
+        const again = { abs: "/repo/a.md", root: "/repo", line: 286 };
+        expect(openKey(first)).toBe(openKey(first));
+        expect(openKey(again)).not.toBe(openKey(first));
     });
 });

@@ -3,6 +3,8 @@
 // (`board:3f2a1b9c`, the picker's pick of one) gets its own line telling claude to draw on it with `wsh board draw`. kept free of the
 // engine so vitest can run it; register.ts holds the prompt.submit hook. A prompt that starts with @<id> of a live
 // agent's tab is not this: it goes to that agent (mention-core.ts); with any other id it stays and is read here.
+// An agent on the person's other machine (`desktop-nnrea7h:c45fdaf9`, the picker's pick of one) gets a line telling
+// claude to read it with `wsh agents read <machine>:<tab>`, which `wsh read` does not know.
 
 // an id the prompt names: its kind when the prompt says it (agent, run, council, session, effort, board), else null, which
 // `wsh read` looks up in every kind
@@ -22,6 +24,37 @@ const CUED =
 // "@5186f93c44bfd00f", as the person writes a council's or a run's id they ask about: an @mention that went to no live
 // agent (mention-core.ts notAnAgent) stays here, and an @ in the middle of a prompt never sends
 const AT = /(?<![\w/.@-])@([0-9a-f]{8}[0-9a-f-]*)(?![\w/.-])/gi;
+// <machine>:<tab>, an agent on another machine as `wsh agents list` prints it and the @ picker writes it: a tailnet
+// machine name (a letter first), a colon and a hex tab id of 8 or more; a period that ends the sentence may follow
+const PEER = /(?<![\w/.:@-])([a-z][a-z0-9-]*[a-z0-9]):([0-9a-f]{8}[0-9a-f-]*)(?![\w/:-]|\.\S)/gi;
+// words before a colon and a hash that are not a machine: the kinds above, and the prefixes a digest or a url carries
+const NOT_MACHINE = new Set([
+    "agent",
+    "tab",
+    "run",
+    "council",
+    "session",
+    "effort",
+    "board",
+    "sha",
+    "sha1",
+    "sha256",
+    "sha512",
+    "md5",
+    "commit",
+    "git",
+    "http",
+    "https",
+    "ssh",
+    "file",
+    "id",
+    "uuid",
+    "hash",
+    "rev",
+    "ref",
+    "blob",
+    "tree",
+]);
 // a whole uuid stands alone: no commit looks like one
 const UUID = /(?<![\w/.-])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![\w/.-])/gi;
 
@@ -54,6 +87,12 @@ export function promptRefs(text: string): Ref[] {
     }
     for (const m of text.matchAll(AT)) {
         found.push({ at: m.index ?? 0, ref: { kind: null, id: (m[1] ?? "").toLowerCase() } });
+    }
+    for (const m of text.matchAll(PEER)) {
+        const machine = (m[1] ?? "").toLowerCase();
+        if (!NOT_MACHINE.has(machine)) {
+            found.push({ at: m.index ?? 0, ref: { kind: "peer", id: `${machine}:${(m[2] ?? "").toLowerCase()}` } });
+        }
     }
     for (const m of text.matchAll(UUID)) {
         found.push({ at: m.index ?? 0, ref: { kind: null, id: (m[1] ?? "").toLowerCase() } });
@@ -91,15 +130,32 @@ function boardsLine(boards: Ref[]): string {
 export function refsContext(text: string): string | null {
     const found = promptRefs(text);
     const boards = found.filter((r) => r.kind === "board");
-    const refs = found.filter((r) => r.kind !== "board");
+    const peers = found.filter((r) => r.kind === "peer");
+    const refs = found.filter((r) => r.kind !== "board" && r.kind !== "peer");
     const lines: string[] = [];
     if (refs.length > 0) {
         lines.push(readLine(refs));
+    }
+    if (peers.length > 0) {
+        lines.push(peersLine(peers));
     }
     if (boards.length > 0) {
         lines.push(boardsLine(boards));
     }
     return lines.length === 0 ? null : lines.join("\n");
+}
+
+// the line for the agents on another machine a prompt names: `wsh read` knows this machine only
+function peersLine(peers: Ref[]): string {
+    const list = peers.map((r) => "`" + r.id + "`").join(", ");
+    const one = peers.length === 1;
+    return (
+        `arc: this prompt names ${one ? "an agent" : "agents"} on the person's other machine (<machine>:<tab>): ${list}. ` +
+        `Read ${one ? "it" : "each"} with \`wsh agents read <machine>:<tab>\` before acting on it: it prints that agent's ` +
+        "state and last answer over the tailnet. Reading sends nothing to it; message it (`wsh agents send " +
+        '<machine>:<tab> "..."`) only when the person asks you to. An address wsh agents read does not know is ' +
+        "something else: carry on without it."
+    );
 }
 
 function readLine(refs: Ref[]): string {

@@ -6,6 +6,8 @@
 // every-project list, which a `board:` badge resolves against too, and kept current by board:update). Runs, councils and initiatives are read
 // again each time an `@` comes into the text, since one started meanwhile is the likeliest one to name; the archive is
 // read when nothing has loaded it yet. The initiatives are also what an `effort:` badge resolves against (refEffortsAtom).
+// The agents on the person's other machines (the peer port) are read when an `@` comes in and the last read is older
+// than PEER_FRESH_MS: a read crosses the tailnet and can take seconds.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -24,6 +26,7 @@ import {
     councilRefs,
     effortRefs,
     liveSessionKeys,
+    peerRefs,
     runRefs,
     runsInTree,
     sessionRefs,
@@ -41,6 +44,42 @@ const refLineageAtom = lineageAtomFor(devRosterAtom);
 export const refEffortsAtom = atom<EffortSummary[] | null>(null) as PrimitiveAtom<EffortSummary[] | null>;
 
 let effortsLoading = false;
+
+// how long a read of the other machines' agents stands before an `@` reads them again
+const PEER_FRESH_MS = 30_000;
+// a read waits this long for the machines: two tailscale status reads and each peer's list
+const PEER_READ_TIMEOUT_MS = 15_000;
+
+/** The agents on the person's other machines on the tailnet, one entry per machine; null until a read lands, and
+ *  while the peer port is off (no machine to list). */
+export const refPeersAtom = atom<PeerAgents[] | null>(null) as PrimitiveAtom<PeerAgents[] | null>;
+
+let peersLoading = false;
+let peersReadAt = 0;
+
+/** Reads the other machines' agents into refPeersAtom unless the last read is fresh; calls made while a read is on its
+ *  way make no second request. A peer port that is off (peer.ErrOff) clears the list; another failure keeps the last
+ *  good one. */
+export async function loadRefPeers(): Promise<void> {
+    if (peersLoading || Date.now() - peersReadAt < PEER_FRESH_MS) {
+        return;
+    }
+    peersLoading = true;
+    try {
+        const rtn = await RpcApi.PeerAgentsListCommand(TabRpcClient, {}, { timeout: PEER_READ_TIMEOUT_MS });
+        globalStore.set(refPeersAtom, rtn?.peers ?? []);
+        peersReadAt = Date.now();
+    } catch (e) {
+        if (String(e).includes("peer port is off")) {
+            globalStore.set(refPeersAtom, null);
+            peersReadAt = Date.now();
+        } else {
+            console.warn("chat refs: other machines' agents read failed", e);
+        }
+    } finally {
+        peersLoading = false;
+    }
+}
 
 /** Reads the initiatives into refEffortsAtom; calls made while a read is on its way make no second request. */
 export async function loadRefEfforts(): Promise<void> {
@@ -114,6 +153,7 @@ export function useRefItems(
     const sessions = useAtomValue(sessionsArchiveAtom);
     const efforts = useAtomValue(refEffortsAtom);
     const boards = useAtomValue(boardListAtom(""));
+    const peers = useAtomValue(refPeersAtom);
     // the open board that reads this Chat (the most recently active, when several do), which the picker lists first
     const openBoards = useAtomValue(openBoardsAtom);
     const openBoardId = (boards ?? []).find(
@@ -132,6 +172,7 @@ export function useRefItems(
     useEffect(() => {
         if (want) {
             void loadRefEfforts();
+            void loadRefPeers();
         }
     }, [want]);
     // the boards too: one drawn meanwhile is the likeliest to name
@@ -156,6 +197,8 @@ export function useRefItems(
         const goals = new Map((runs ?? []).map((r) => [r.oid, r.goal ?? ""] as const));
         return [
             ...treeRefs(tree, selfId, goals),
+            // the agents on the person's other machines, under their machine's row
+            ...peerRefs(peers),
             // the project's other runs: the finished ones, read by their report
             ...(project === "" ? [] : runRefs(runs, runsInTree(tree))),
             ...(project === "" ? [] : councilRefs(councils)),
@@ -178,5 +221,6 @@ export function useRefItems(
         projectName,
         boards,
         openBoardId,
+        peers,
     ]);
 }

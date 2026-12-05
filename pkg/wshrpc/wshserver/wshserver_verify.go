@@ -112,6 +112,10 @@ func verifyStateToWire(st verifyruns.State) *wshrpc.VerifyStateData {
 		Rerun:         st.Rerun,
 	}
 	for _, r := range st.Rows {
+		var steps []wshrpc.VerifyStepData
+		for _, step := range r.Steps {
+			steps = append(steps, wshrpc.VerifyStepData{Step: step.Step, State: step.State, Detail: step.Detail})
+		}
 		out.Rows = append(out.Rows, wshrpc.VerifyRowData{
 			Scenario:    r.Scenario,
 			State:       r.State,
@@ -124,6 +128,8 @@ func verifyStateToWire(st verifyruns.State) *wshrpc.VerifyStateData {
 			ShotsDir:    r.ShotsDir,
 			Reason:      r.Reason,
 			Shots:       r.Shots,
+			Files:       r.Files,
+			Steps:       steps,
 			Started:     r.Started,
 			Ended:       r.Ended,
 			ChangedFile: r.ChangedFile,

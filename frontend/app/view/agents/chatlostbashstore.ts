@@ -16,6 +16,8 @@ const LOADED_AT = Date.now();
 
 const NONE: LostBash[] = [];
 
+// a record kept before 2026-12-05 counted `seen` over the whole window and has no `seenAfter`: it is dropped here, as its
+// count cannot tell whether its command landed
 function read(): readonly LostBash[] {
     try {
         const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]");
@@ -26,7 +28,7 @@ function read(): readonly LostBash[] {
                       typeof r.session === "string" &&
                       typeof r.text === "string" &&
                       typeof r.sentAt === "number" &&
-                      typeof r.seen === "number" &&
+                      typeof r.seenAfter === "number" &&
                       typeof r.after === "string"
               )
             : NONE;
