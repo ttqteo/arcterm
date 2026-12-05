@@ -27,6 +27,7 @@ import { brainstormsAtom, shownBrainstormFile } from "./brainstormstore";
 import { CockpitSurface } from "./cockpitsurface";
 import { devRosterAtom, loadDevMockRoster } from "./devmock";
 import { diffScopeAtom } from "./diffscopeatom";
+import { switchFocus } from "./focusswitch";
 import type { LauncherKind } from "./launcher";
 import { liveAgentsAtom, liveTerminalsAtom } from "./liveagents";
 import { sharedAtom, shareRoster } from "./rostershare";
@@ -215,13 +216,17 @@ export class AgentsViewModel implements ViewModel {
         }
     }
 
-    // a key pressed in a terminal brings typing along to the agent it moves to (also the Ctrl+Tab switcher's way in)
+    // a key pressed in a terminal brings typing along to the agent it moves to (also the Ctrl+Tab switcher's way in).
+    // Drawn in a transition, typing's move with it, so the keyboard never goes to a cell still hidden (focusswitch.ts)
     focusFromKeys(id: string) {
-        if (document.activeElement?.closest("[data-agent-terminal]") != null) {
-            globalStore.set(this.typingFollowsAtom, id);
-        }
-        globalStore.set(this.focusIdAtom, id);
-        showTerminal();
+        const typing = document.activeElement?.closest("[data-agent-terminal]") != null;
+        switchFocus(this, id, () => {
+            if (typing) {
+                globalStore.set(this.typingFollowsAtom, id);
+            }
+            globalStore.set(this.focusIdAtom, id);
+            showTerminal();
+        });
     }
 
     // Shared by the cockpit grid and the Agent surface: sends the answer held in the model's answer atoms.

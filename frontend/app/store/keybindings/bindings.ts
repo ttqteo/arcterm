@@ -103,6 +103,7 @@ import { doneSuggestion } from "@/app/view/agents/donesuggest";
 import { filesStateAtom, reloadChanges } from "@/app/view/agents/filesstore";
 import { collapsedDirsAtom, expandToShow, listOrder, stepInList, treeModeAtom } from "@/app/view/agents/filetree";
 import { minimizeRequested, toggleFloat } from "@/app/view/agents/floatstore";
+import { switchFocus } from "@/app/view/agents/focusswitch";
 import {
     clearHistoryFilters,
     graphOnAtom,
@@ -1493,11 +1494,21 @@ const councilHoldsEscape = () => councilPanelOpen() && focusInCouncilChat();
 // focusIdAtom is kept synced to the resolved focused agent (agentsurface.tsx), so reading it live
 // is equivalent to the old closure over `agent.id`.
 export function buildAgentBindings(model: AgentsViewModel): Binding[] {
+    // drawn in a transition (focusswitch.ts): the store moves at once, so a held arrow steps on from where the last press
+    // left the focus, and only the agent it stops on is drawn
     const step = (delta: number) => {
         const order = activeNavOrder(model);
         const fid = globalStore.get(model.focusIdAtom);
-        globalStore.set(model.focusIdAtom, moveCursor(order, fid, delta) ?? fid);
-        globalStore.set(model.focusReplyAtom, false);
+        const to = moveCursor(order, fid, delta) ?? fid;
+        const apply = () => {
+            globalStore.set(model.focusIdAtom, to);
+            globalStore.set(model.focusReplyAtom, false);
+        };
+        if (to == null) {
+            apply();
+            return;
+        }
+        switchFocus(model, to, apply);
     };
     const reviewableId = (): string | null => {
         const id = globalStore.get(model.focusIdAtom);
