@@ -58,6 +58,47 @@ func claudeAnswerAt(lines []string, uuid string) (string, int64, bool) {
 	return "", 0, false
 }
 
+// ReplyBeforePrompt returns the reply of a claude session that its newest typed prompt answers: the last reply written
+// before that prompt, with its record uuid and time. It is the reply an agent offered a judge on, read while the agent
+// works on the person's yes: what it says in the current turn comes after the prompt and is not it. A tool result (a
+// yes on a question card included), a hook's line, a notice and another agent's message are no prompt (claudeTypedText),
+// so a question card asked in the current turn does not move it. Not found: no typed prompt, no reply before it, any
+// other runtime, a file that cannot be read.
+func ReplyBeforePrompt(path, runtime string) (uuid, text string, ts int64, found bool) {
+	if runtime != "claude" {
+		return "", "", 0, false
+	}
+	return claudeReplyBeforePrompt(transcriptLines(path))
+}
+
+func claudeReplyBeforePrompt(lines []string) (string, string, int64, bool) {
+	prompted := false
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if !prompted {
+			if !strings.Contains(line, `"type":"user"`) && !strings.Contains(line, `"queued_command"`) {
+				continue
+			}
+			var rec claudeLine
+			if json.Unmarshal([]byte(line), &rec) == nil && claudeTypedText(rec) != "" {
+				prompted = true
+			}
+			continue
+		}
+		if !strings.Contains(line, `"type":"assistant"`) {
+			continue
+		}
+		var rec claudeLine
+		if json.Unmarshal([]byte(line), &rec) != nil {
+			continue
+		}
+		if text := claudeReplyText(rec); text != "" && rec.UUID != "" {
+			return rec.UUID, text, parseTs(rec.Timestamp), true
+		}
+	}
+	return "", "", 0, false
+}
+
 func claudeLastAnswer(lines []string) (string, int64) {
 	for i := len(lines) - 1; i >= 0; i-- {
 		if !strings.Contains(lines[i], `"type":"assistant"`) {

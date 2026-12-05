@@ -24,6 +24,43 @@ type PairCommands interface {
 	PairCloseWorkerCommand(ctx context.Context, data CommandPairCloseWorkerData) (*CommandPairCloseWorkerRtnData, error)
 	// a paired agent's session was compacted: its pair's list as the blocks fold, and how to write or mark it
 	PairContextCommand(ctx context.Context, data CommandPairContextData) (*CommandPairContextRtnData, error)
+	// an agent asks for a judge on the reply its newest typed prompt answers: queued until its turn ends (wsh pair start)
+	PairJudgeRequestCommand(ctx context.Context, data CommandPairJudgeRequestData) (*CommandPairJudgeRequestRtnData, error)
+	// what a judge has cost on this machine, from the newest finished pairs (wsh pair estimate)
+	PairEstimateCommand(ctx context.Context) (*CommandPairEstimateRtnData, error)
+}
+
+// CommandPairJudgeRequestData names the asking agent by the block it runs in.
+type CommandPairJudgeRequestData struct {
+	BlockId string `json:"blockid"`
+}
+
+// CommandPairJudgeRequestRtnData is the queued request: the agent's tab, the record uuid of the reply the judge will read,
+// that reply's first line and its time (ms).
+type CommandPairJudgeRequestRtnData struct {
+	WorkerTab string `json:"workertab"`
+	From      string `json:"from"`
+	Reply     string `json:"reply"`
+	ReplyTs   int64  `json:"replyts"`
+}
+
+// PairJudgeRequestData is pair:judgerequest's payload: at the asking agent's turn end, the cockpit opens a new judge for
+// WorkerTab on the reply From names; Expired says the turn ran past the request's limit and nothing opens.
+type PairJudgeRequestData struct {
+	WorkerTab string `json:"workertab"`
+	From      string `json:"from"`
+	Expired   bool   `json:"expired,omitempty"`
+}
+
+// CommandPairEstimateRtnData is the judge tokens of the newest finished pairs (Samples of them): their mean, median and
+// p25–p90. Under three pairs only Samples and Cap are set. Cap is a pair's token cap.
+type CommandPairEstimateRtnData struct {
+	Samples int   `json:"samples"`
+	Mean    int64 `json:"mean"`
+	P25     int64 `json:"p25"`
+	P50     int64 `json:"p50"`
+	P90     int64 `json:"p90"`
+	Cap     int64 `json:"cap"`
 }
 
 // CommandPairContextData names the compacted agent by the block it runs in.

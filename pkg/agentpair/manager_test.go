@@ -40,6 +40,13 @@ type fakeAgent struct {
 	slept                  int                  // how many times the pair put it to sleep
 	replies                map[string]fakeReply // the replies giveAt recorded, by the uuid of their record
 	ask                    *Ask                 // the question card it waits on, nil when none
+	beforePrompt           fakeReplyAt          // the reply its newest typed prompt answers; a zero one is none
+}
+
+// fakeReplyAt is a reply with its record uuid, as ReplyBeforePrompt reads it.
+type fakeReplyAt struct {
+	uuid, text string
+	ts         int64
 }
 
 // fakeReply is one reply of an agent's transcript, as AnswerAt reads it.
@@ -120,6 +127,17 @@ func (l *fakeLink) AnswerAt(_ context.Context, tab, uuid string) (string, int64,
 		return r.text, r.ts, nil
 	}
 	return "", 0, fmt.Errorf("no reply %s in the transcript of %s", uuid, tab)
+}
+
+// ReplyBeforePrompt is the reply the test set as the one the agent's newest typed prompt answers.
+func (l *fakeLink) ReplyBeforePrompt(_ context.Context, tab string) (string, string, int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.agents[tab]
+	if a == nil {
+		return "", "", 0, fmt.Errorf("no agent %s", tab)
+	}
+	return a.beforePrompt.uuid, a.beforePrompt.text, a.beforePrompt.ts, nil
 }
 
 // OpenAsk is the card setAsk gave the agent.

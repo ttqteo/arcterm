@@ -28,7 +28,7 @@ import { sendRecord, type SentAnswer } from "./chatbrainstorm";
 import { brainstormAnswers, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { userTextCount } from "./chatpending";
 import { openLauncher } from "./launcherstore";
-import { cachedTranscriptEntries } from "./railtranscript";
+import { cachedTranscriptEntries } from "./transcriptviewcache";
 
 export type PromptIO = {
     prompt(blockId: string, text: string): Promise<void>;

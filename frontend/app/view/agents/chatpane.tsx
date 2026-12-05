@@ -670,23 +670,25 @@ const DOCK_MARGIN = 16;
 // the strips or the chips over the box
 const DOCK_FADE = 72;
 
-// The scroller's bottom padding = the dock's height (the box, and the goal strip above it) + its 20px from the bottom + a
-// 16px margin, so the last line scrolls to rest above the box whatever its height. It is written to the element, not kept
-// in state: the box's height spring is a new height every frame, and a re-render of the pane per frame would redraw the
-// conversation. The padding takes height from the scroller's content box, which useStickToBottom's observer sees and
-// re-pins a stuck tail on, so the tail rides the box as it grows; a reader scrolled up is left where they are. The
-// observer's writes wait a frame: a write inside its own callback would loop the observers.
+// The bottom padding of the scroller's content (data-chat-scroll-content) = the dock's height (the box, and the goal strip
+// above it) + its 20px from the bottom + a 16px margin, so the last line scrolls to rest above the box whatever its
+// height. It is written to the element, not kept in state: the box's height spring is a new height every frame, and a
+// re-render of the pane per frame would redraw the conversation. The padding changes the content's height, which
+// useStickToBottom's observer sees and re-pins a stuck tail on, so the tail rides the box as it grows; a reader scrolled
+// up is left where they are. The observer's writes wait a frame: a write inside its own callback would loop the observers.
 // The fade under the dock is written the same way: as tall as the dock plus DOCK_FADE, solid from DOCK_FADE down, so a
 // dock grown by the usage strip and the chips never stands over the conversation's text.
 function useDockPadding(
     scrollRef: RefObject<HTMLDivElement | null>,
+    contentRef: RefObject<HTMLDivElement | null>,
     dockRef: RefObject<HTMLDivElement | null>,
     fadeRef: RefObject<HTMLDivElement | null>
 ) {
     useLayoutEffect(() => {
         const scroller = scrollRef.current;
+        const content = contentRef.current;
         const dock = dockRef.current;
-        if (scroller == null || dock == null) {
+        if (scroller == null || content == null || dock == null) {
             return;
         }
         // the fade shows only as far as the conversation runs on under the box: at the end the last line rests clear of
@@ -702,7 +704,7 @@ function useDockPadding(
             // a cell that is not on screen has no size: keep the padding it had, the observer writes the real one when
             // the cell is shown again
             if (dock.offsetHeight > 0) {
-                scroller.style.paddingBottom = `${dock.offsetHeight + DOCK_BOTTOM + DOCK_MARGIN}px`;
+                content.style.paddingBottom = `${dock.offsetHeight + DOCK_BOTTOM + DOCK_MARGIN}px`;
                 const fade = fadeRef.current;
                 if (fade != null) {
                     fade.style.height = `${dock.offsetHeight + DOCK_BOTTOM + DOCK_FADE}px`;
@@ -994,7 +996,8 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
     );
     const dockRef = useRef<HTMLDivElement>(null);
     const fadeRef = useRef<HTMLDivElement>(null);
-    useDockPadding(scrollRef, dockRef, fadeRef);
+    const scrollContentRef = useRef<HTMLDivElement>(null);
+    useDockPadding(scrollRef, scrollContentRef, dockRef, fadeRef);
     // Focus read: the reading line's tick in the gutter; it dims while you follow the agent's work at the bottom too, and
     // lights the new reply when that turn ends
     const focusRead = useAtomValue(chatFocusReadOnAtom(agent.id)) && !inBubble;
@@ -1372,170 +1375,188 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                     // read's J/K/Space/Q act (bindings.ts)
                     data-chat-scroller
                     tabIndex={-1}
-                    // the bottom padding is the dock's (useDockPadding). The right padding keeps the column (and the pinned
-                    // prompt card, which spans it) clear of the Skim and Focus read controls floating in the corner. From a
-                    // 912px pane they sit side by side (68px of corner, 76 with a gap), which the centred 760px column already
-                    // leaves free, so 22px is enough; narrower they stack in one column (right-3 + 26px = 38px, 46 with a
-                    // gap), which the column leaves free down to an 874px pane, the padding growing to 46px as the pane
-                    // narrows (874px - 100%), so the text never runs under the stacked pill
-                    // In a bubble window there are no toggles, so the column has the pane's width less 22px a side.
-                    className={cn(
-                        "flex h-full flex-col overflow-y-auto pl-[22px] outline-none",
-                        inBubble ? "pr-[22px]" : "pr-[clamp(22px,calc(874px_-_100%),46px)]"
-                    )}
+                    className="flex h-full flex-col overflow-y-auto outline-none"
                 >
-                    {opening ? (
-                        // the first message stands for the conversation: no skeleton or empty state over it
-                        <div data-chat-opening className="flex-none pt-4" />
-                    ) : loading ? (
-                        <TranscriptSkeleton />
-                    ) : empty ? (
-                        <ChatEmpty agent={agent} error={error} />
-                    ) : (
-                        <ChatVisualHost agentId={agent.id}>
+                    {/* The scroller has no padding of its own: its margins are this box's. A press on the scroller's own
+                        box (its padding, beside or under the column) put WebKit's selection anchor where that point would
+                        be with the scroller not scrolled, far up the conversation, so a drag from the margin selected
+                        everything from there; this box is not scrolled and takes the press where it is. Its min height
+                        fills the scroller, so the space under a short conversation is its too.
+                        The bottom padding is the dock's (useDockPadding). The right padding keeps the column (and the
+                        pinned prompt card, which spans it) clear of the Skim and Focus read controls floating in the
+                        corner. From a 912px pane they sit side by side (68px of corner, 76 with a gap), which the centred
+                        760px column already leaves free, so 22px is enough; narrower they stack in one column (right-3 +
+                        26px = 38px, 46 with a gap), which the column leaves free down to an 874px pane, the padding growing
+                        to 46px as the pane narrows (874px less the pane's width, 100cqw of the @container above), so the
+                        text never runs under the stacked pill. In a bubble window there are no toggles, so the column has
+                        the pane's width less 22px a side. */}
+                    <div
+                        ref={scrollContentRef}
+                        data-chat-scroll-content
+                        className={cn(
+                            "flex min-h-full flex-none flex-col pl-[22px]",
+                            inBubble ? "pr-[22px]" : "pr-[clamp(22px,calc(874px_-_100cqw),46px)]"
+                        )}
+                    >
+                        {opening ? (
+                            // the first message stands for the conversation: no skeleton or empty state over it
+                            <div data-chat-opening className="flex-none pt-4" />
+                        ) : loading ? (
+                            <TranscriptSkeleton />
+                        ) : empty ? (
+                            <ChatEmpty agent={agent} error={error} />
+                        ) : (
+                            <ChatVisualHost agentId={agent.id}>
+                                <AgentPathLinks agent={agent}>
+                                    <ChatConversation
+                                        key={`${view!.path}:${view!.epoch}`}
+                                        entries={entries}
+                                        lostBash={lostBash}
+                                        liveReply={liveStreams && !awaitsOwn ? liveReplyAtom(streamId) : undefined}
+                                        liveNarrates={narrates}
+                                        placeId={placeId}
+                                        keyOffset={view!.keyOffset}
+                                        catchingUp={catchingUp}
+                                        active={lastTurn.active}
+                                        working={lastTurn.working}
+                                        ownArrives={ownArrives}
+                                        onLoadEarlier={hasEarlier ? () => void loadEarlier() : undefined}
+                                        onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
+                                        brainstorm={{
+                                            agent,
+                                            topic: pairedTopic,
+                                            answers: sentAnswers,
+                                            card,
+                                            state: brainstormState,
+                                            model,
+                                        }}
+                                        model={model}
+                                        agent={agent}
+                                        ownTranscript={!readsFork}
+                                        cwd={cwd}
+                                        liveJudgeKey={liveJudgeKey}
+                                        unread={unread}
+                                    />
+                                </AgentPathLinks>
+                            </ChatVisualHost>
+                        )}
+                        {/* always drawn, so it is one of the scroller's children from the first render: the scroll stays at
+                        the end when a card arrives or the working line changes its height */}
+                        <div data-chat-tail className="mx-auto flex w-full max-w-[760px] flex-none flex-col gap-3 pb-2">
+                            {/* its own provider: a pill or card in a pending bubble opens as it will in the transcript's copy */}
                             <AgentPathLinks agent={agent}>
-                                <ChatConversation
-                                    key={`${view!.path}:${view!.epoch}`}
-                                    entries={entries}
-                                    lostBash={lostBash}
-                                    liveReply={liveStreams && !awaitsOwn ? liveReplyAtom(streamId) : undefined}
-                                    liveNarrates={narrates}
-                                    placeId={placeId}
-                                    keyOffset={view!.keyOffset}
-                                    catchingUp={catchingUp}
-                                    active={lastTurn.active}
-                                    working={lastTurn.working}
-                                    ownArrives={ownArrives}
-                                    onLoadEarlier={hasEarlier ? () => void loadEarlier() : undefined}
-                                    onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
-                                    brainstorm={{
-                                        agent,
-                                        topic: pairedTopic,
-                                        answers: sentAnswers,
-                                        card,
-                                        state: brainstormState,
-                                        model,
-                                    }}
+                                {pending.map((p) =>
+                                    p.kind != null ? (
+                                        <PendingCommand
+                                            key={p.id}
+                                            text={p.text}
+                                            kind={p.kind}
+                                            sentAt={p.sentAt}
+                                            first={opening}
+                                            onOpenTerminal={
+                                                asleep ? undefined : () => setChatMode(agent.id, "terminal")
+                                            }
+                                        />
+                                    ) : (
+                                        <PendingBubble key={p.id} pending={p} first={opening} />
+                                    )
+                                )}
+                            </AgentPathLinks>
+                            <AnimatePresence initial={false}>
+                                {line != null ? (
+                                    <PendingLine
+                                        key="line"
+                                        text={line}
+                                        starting={startingTitle != null || wakingShown}
+                                        onSendNow={sendNow}
+                                        onCancel={
+                                            sendNow != null && queuedShown
+                                                ? () => cancelQueuedChat(agent.id)
+                                                : undefined
+                                        }
+                                    />
+                                ) : null}
+                            </AnimatePresence>
+                            {localCards.map((c) => (
+                                <ChatLocalCard
+                                    key={c.id}
                                     model={model}
                                     agent={agent}
-                                    ownTranscript={!readsFork}
-                                    cwd={cwd}
-                                    liveJudgeKey={liveJudgeKey}
-                                    unread={unread}
+                                    card={c}
+                                    onClose={() => closeLocalCard(agent.id, c.id)}
                                 />
-                            </AgentPathLinks>
-                        </ChatVisualHost>
-                    )}
-                    {/* always drawn, so it is one of the scroller's children from the first render: the scroll stays at
-                        the end when a card arrives or the working line changes its height */}
-                    <div data-chat-tail className="mx-auto flex w-full max-w-[760px] flex-none flex-col gap-3 pb-2">
-                        {/* its own provider: a pill or card in a pending bubble opens as it will in the transcript's copy */}
-                        <AgentPathLinks agent={agent}>
-                            {pending.map((p) =>
-                                p.kind != null ? (
-                                    <PendingCommand
-                                        key={p.id}
-                                        text={p.text}
-                                        kind={p.kind}
-                                        sentAt={p.sentAt}
-                                        first={opening}
-                                        onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
+                            ))}
+                            {/* the `!` commands run while the agent slept, until a message carries them */}
+                            <SleepRunRows agent={agent} entries={entries} />
+                            <AnimatePresence initial={false}>
+                                {pick != null && reply != null ? (
+                                    <ChatCanvasPickCard
+                                        key={`pick:${reply.length}`}
+                                        agent={agent}
+                                        pick={pick}
+                                        send={(line) => sendToAgent(agent.blockId!, `${line}\r`)}
+                                        onSent={() => {
+                                            setPickSent(reply);
+                                            jumpToBottom();
+                                        }}
                                     />
-                                ) : (
-                                    <PendingBubble key={p.id} pending={p} first={opening} />
-                                )
-                            )}
-                        </AgentPathLinks>
-                        <AnimatePresence initial={false}>
-                            {line != null ? (
-                                <PendingLine
-                                    key="line"
-                                    text={line}
-                                    starting={startingTitle != null || wakingShown}
-                                    onSendNow={sendNow}
-                                    onCancel={
-                                        sendNow != null && queuedShown ? () => cancelQueuedChat(agent.id) : undefined
-                                    }
-                                />
+                                ) : null}
+                            </AnimatePresence>
+                            {error != null && view != null ? (
+                                <div data-chat-error role="alert" className="text-[12px] leading-[1.5] text-error">
+                                    Could not read the transcript: {error}
+                                </div>
                             ) : null}
-                        </AnimatePresence>
-                        {localCards.map((c) => (
-                            <ChatLocalCard
-                                key={c.id}
-                                model={model}
-                                agent={agent}
-                                card={c}
-                                onClose={() => closeLocalCard(agent.id, c.id)}
-                            />
-                        ))}
-                        {/* the `!` commands run while the agent slept, until a message carries them */}
-                        <SleepRunRows agent={agent} entries={entries} />
-                        <AnimatePresence initial={false}>
-                            {pick != null && reply != null ? (
-                                <ChatCanvasPickCard
-                                    key={`pick:${reply.length}`}
-                                    agent={agent}
-                                    pick={pick}
-                                    send={(line) => sendToAgent(agent.blockId!, `${line}\r`)}
-                                    onSent={() => {
-                                        setPickSent(reply);
-                                        jumpToBottom();
-                                    }}
-                                />
-                            ) : null}
-                        </AnimatePresence>
-                        {error != null && view != null ? (
-                            <div data-chat-error role="alert" className="text-[12px] leading-[1.5] text-error">
-                                Could not read the transcript: {error}
-                            </div>
-                        ) : null}
-                        {/* the empty conversation, or the first message's label, already says the harness is starting */}
-                        <AnimatePresence initial={false}>
-                            {shownWorking != null && !empty && !opening ? (
-                                <WorkingLine key="working" arrive={paneDrawn.current}>
-                                    <WorkingGlyph />
-                                    <span className="volt-text flex min-w-0">
-                                        <span className="min-w-0 truncate shimmer-jarvis">{shownWorking}</span>
-                                    </span>
-                                    {turn != null ? <TurnStatsText stats={turn} /> : null}
-                                </WorkingLine>
-                            ) : agent.resuming && agent.state === "idle" && !empty && !opening ? (
-                                // a resume still loading: no turn runs, so muted words with the starting dot, not the
-                                // working glyph and shimmer
-                                <WorkingLine key="resuming" arrive={paneDrawn.current}>
-                                    <span
-                                        data-chat-resuming
-                                        className="flex items-center gap-1.5 text-[12px] text-muted"
-                                    >
+                            {/* the empty conversation, or the first message's label, already says the harness is starting */}
+                            <AnimatePresence initial={false}>
+                                {shownWorking != null && !empty && !opening ? (
+                                    <WorkingLine key="working" arrive={paneDrawn.current}>
+                                        <WorkingGlyph />
+                                        <span className="volt-text flex min-w-0">
+                                            <span className="min-w-0 truncate shimmer-jarvis">{shownWorking}</span>
+                                        </span>
+                                        {turn != null ? <TurnStatsText stats={turn} /> : null}
+                                    </WorkingLine>
+                                ) : agent.resuming && agent.state === "idle" && !empty && !opening ? (
+                                    // a resume still loading: no turn runs, so muted words with the starting dot, not the
+                                    // working glyph and shimmer
+                                    <WorkingLine key="resuming" arrive={paneDrawn.current}>
                                         <span
-                                            className="h-[6px] w-[6px] flex-none rounded-full bg-accent pulse-dot"
-                                            aria-hidden
-                                        />
-                                        Resuming…
-                                    </span>
-                                </WorkingLine>
+                                            data-chat-resuming
+                                            className="flex items-center gap-1.5 text-[12px] text-muted"
+                                        >
+                                            <span
+                                                className="h-[6px] w-[6px] flex-none rounded-full bg-accent pulse-dot"
+                                                aria-hidden
+                                            />
+                                            Resuming…
+                                        </span>
+                                    </WorkingLine>
+                                ) : null}
+                            </AnimatePresence>
+                            <PermissionCard
+                                agent={agent}
+                                askShown={asking}
+                                onOpenTerminal={() => setChatMode(agent.id, "terminal")}
+                            />
+                            <ScreenDialogCard
+                                agent={agent}
+                                entries={entries}
+                                askShown={asking}
+                                onOpenTerminal={() => setChatMode(agent.id, "terminal")}
+                            />
+                            {asking ? (
+                                <div data-chat-ask={agent.id}>
+                                    <ChatAsk model={model} agent={agent} exited={exited} />
+                                </div>
                             ) : null}
-                        </AnimatePresence>
-                        <PermissionCard
-                            agent={agent}
-                            askShown={asking}
-                            onOpenTerminal={() => setChatMode(agent.id, "terminal")}
-                        />
-                        <ScreenDialogCard
-                            agent={agent}
-                            entries={entries}
-                            askShown={asking}
-                            onOpenTerminal={() => setChatMode(agent.id, "terminal")}
-                        />
-                        {asking ? (
-                            <div data-chat-ask={agent.id}>
-                                <ChatAsk model={model} agent={agent} exited={exited} />
-                            </div>
-                        ) : null}
-                        {/* the answer given to a sleeping agent's question, until it wakes and takes it */}
-                        <AnimatePresence initial={false}>
-                            {heldAnswer != null ? <ChatHeldAnswer key="held" agent={agent} held={heldAnswer} /> : null}
-                        </AnimatePresence>
+                            {/* the answer given to a sleeping agent's question, until it wakes and takes it */}
+                            <AnimatePresence initial={false}>
+                                {heldAnswer != null ? (
+                                    <ChatHeldAnswer key="held" agent={agent} held={heldAnswer} />
+                                ) : null}
+                            </AnimatePresence>
+                        </div>
                     </div>
                 </div>
                 {/* floats over the scroller (the pinned prompt bar leaves room for it); not on the loading or empty state,

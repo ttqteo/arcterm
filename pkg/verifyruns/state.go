@@ -35,7 +35,11 @@ type Row struct {
 	ShotsDir string
 	Reason   string
 	Shots    int // how many screenshots this scenario took
-	Started  int64
+	// Files and Steps: the scenario's screenshots (relative to ShotsDir) and every step it checked, for the cockpit's
+	// screenshot viewer
+	Files   []string
+	Steps   []Step
+	Started int64
 	// Ended is when an ended run ended (its last report), in ms; 0 for a run that has not.
 	Ended int64
 	// ChangedFile is, for an out-of-date row, the newest watched file that changed after the run.
@@ -132,6 +136,8 @@ func deriveRow(name string, run Run, alive func(pid int) bool, newest Change, sk
 		ShotsDir: run.ShotsDir,
 		Reason:   run.Reason,
 		Shots:    len(sc.Files),
+		Files:    sc.Files,
+		Steps:    sc.Steps,
 		Started:  run.Started,
 	}
 	if run.Ended {

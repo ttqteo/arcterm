@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { rerunLine, verifyTile } from "./verifymodel";
+import { rerunLine, verifyShots, verifyTile } from "./verifymodel";
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -642,5 +642,53 @@ describe("rerunLine", () => {
         expect(rerunLine("notrun", st)).toBe(
             "You changed councilrail.tsx without running a scenario. Run the scenarios that cover it (`task verify:ui -- <name>`), and add a step where none does."
         );
+    });
+});
+
+describe("verifyShots", () => {
+    const DIR = "/repo/cdp-shots";
+    const failSteps = [
+        { step: "1. opens", state: "pass" },
+        { step: "2. shows the card", state: "fail", detail: "no card" },
+    ];
+    const rows = [
+        row({ scenario: "passes", state: "passed", shotsdir: DIR, files: ["passes.png"], steps: [failSteps[0]] }),
+        row({
+            scenario: "fails",
+            state: "failed",
+            shotsdir: DIR,
+            files: ["fails-1.png", "fails-2.png"],
+            steps: failSteps,
+        }),
+        row({ scenario: "elsewhere", shotsdir: "/other/cdp-shots", files: ["x.png"], steps: [failSteps[0]] }),
+        row({ scenario: "none-taken", shotsdir: DIR, steps: [failSteps[0]] }),
+    ];
+
+    it("is one round of the folder's rows with shots, failed first, each with every step", () => {
+        const r = verifyShots(state({ rows }), "passes");
+        expect(r).toMatchObject({ round: 1, state: "failed", outDir: DIR, manifest: true, shotCount: 3 });
+        expect(r.scenarios.map((s) => `${s.name}:${s.verdict}:${s.files.length}`)).toEqual([
+            "fails:fail:2",
+            "passes:pass:1",
+        ]);
+        expect(r.scenarios[0].steps).toEqual(failSteps);
+    });
+
+    it("a row from a run that wrote elsewhere opens on its own folder", () => {
+        const r = verifyShots(state({ rows }), "elsewhere");
+        expect(r.outDir).toBe("/other/cdp-shots");
+        expect(r.scenarios.map((s) => s.name)).toEqual(["elsewhere"]);
+        expect(r.state).toBe("passed");
+    });
+
+    it("is null for a row that took no screenshots or is not there", () => {
+        expect(verifyShots(state({ rows }), "none-taken")).toBeNull();
+        expect(verifyShots(state({ rows }), "missing")).toBeNull();
+        expect(verifyShots(null, "passes")).toBeNull();
+    });
+
+    it("a scenario with shots and no checked step has no verdict", () => {
+        const r = verifyShots(state({ rows: [row({ scenario: "a", shotsdir: DIR, files: ["a.png"] })] }), "a");
+        expect(r.scenarios[0].verdict).toBe("none");
     });
 });

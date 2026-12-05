@@ -28,6 +28,8 @@
 //   9. everything passed: the tile folds to `Verify · 2 passed`; a click opens it
 //  10. not run: only the warning line, chip `Verify: not run`; Skip clears the chip, Undo brings it back
 //  11. nothing changed or run: no tile, no chip, no strip count; and a repo without `.arc/verify.json`: the same
+//  12. the screenshots link opens the Verify screenshots viewer on the row's scenario, the folder's other rows as tabs,
+//      the Steps drawer open on a failed one; Escape closes it
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -67,6 +69,8 @@ const TITLES = [
 const stepsOf = (n, failFrom = Infinity) =>
     Array.from({ length: n }, (_, i) => ({ step: `${i + 1}. ${TITLES[i % TITLES.length]}`, state: i + 1 >= failFrom ? "fail" : "pass" }));
 const filesOf = (name, n) => Array.from({ length: n }, (_, i) => `${name}-${String(i + 1).padStart(2, "0")}.png`);
+// a 1x1 PNG, written under each name a run reports so the viewer has a shot to draw
+const PIXEL_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 // --- page expressions -----------------------------------------------------------------------------------------------
 
@@ -771,6 +775,65 @@ export default function (kit) {
                     `${name}: with .arc/verify.json present and nothing run or changed there is no tile, no chip and no strip count; with a run and a change they show, and once the repo has no .arc/verify.json they are gone again`,
                     none.ok && shows.ok && gone.ok,
                     { none: none.ok && none.tile, shows: shows.ok, gone: gone.ok && gone.tile }
+                );
+            });
+
+            // 12. the screenshots link opens the viewer on the row's scenario, the folder's other rows as its tabs
+            await run("12. the screenshots open in the viewer", async (name) => {
+                await reset();
+                writeFileSync(join(ctx.repo, ".arc", "verify.json"), JSON.stringify(CONFIG));
+                mkdirSync(ctx.shotsDir, { recursive: true });
+                for (const f of [...filesOf(FAILED, 9), ...filesOf(OLD, 12)]) writeFileSync(join(ctx.shotsDir, f), Buffer.from(PIXEL_PNG_B64, "base64"));
+                await passedRun(OLD, 12);
+                await failedRun();
+                await refresh();
+                const shown = await untilTile((t) => row(t, FAILED)?.expanded === true && row(t, FAILED).shots != null);
+                const clicked = await clickTile(`[data-verify-row="${FAILED}"] [data-verify-shots]`);
+                const READ_VIEWER = `(() => {
+                    const flat = ${FLAT};
+                    const v = document.querySelector("[data-final-shots-viewer]");
+                    if (!v) return null;
+                    return {
+                        label: v.getAttribute("aria-label"),
+                        rounds: v.querySelector('[role="group"][aria-label="Round"]') != null,
+                        tabs: [...v.querySelectorAll('[role="tablist"][aria-label="Scenarios"] [role="tab"]')].map((b) => ({ text: flat(b), on: b.getAttribute("aria-selected") === "true" })),
+                        steps: [...(v.querySelector('aside[aria-label="Steps"]')?.querySelectorAll(".border-b") ?? [])].map(flat),
+                        img: v.querySelector("img")?.getAttribute("src") != null,
+                        focusInside: v.contains(document.activeElement),
+                    };
+                })()`;
+                let view = null;
+                for (let waited = 0; waited < WAIT_MS && view?.img !== true; waited += 250) {
+                    await polishNap(250);
+                    view = await h.ev(READ_VIEWER);
+                }
+                await polishNap(400);
+                await shot("12-shots-viewer");
+                await h.ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
+                let closed = false;
+                for (let waited = 0; waited < 3000 && !closed; waited += 100) {
+                    await polishNap(100);
+                    closed = (await h.ev(READ_VIEWER)) == null;
+                }
+                const after = await readTile();
+                rec(
+                    `${name}: "Open the 9 screenshots" on the failed row opens the Verify screenshots viewer (no Round picker) on ${FAILED}, with ${OLD} as the next tab, the shot drawn and the Steps drawer open on all 9 steps (7, 8 and 9 FAIL); Escape closes it and leaves the tile as it was`,
+                    shown.ok &&
+                        clicked === "clicked" &&
+                        view?.label === "Verify screenshots" &&
+                        view.rounds === false &&
+                        view.tabs.length === 2 &&
+                        view.tabs[0].on === true &&
+                        view.tabs[0].text.startsWith(FAILED) &&
+                        view.tabs[1].text.startsWith(OLD) &&
+                        view.img === true &&
+                        view.steps.length === 9 &&
+                        view.steps.slice(6).every((s) => s.startsWith("FAIL")) &&
+                        view.steps.slice(0, 6).every((s) => s.startsWith("PASS")) &&
+                        view.focusInside === true &&
+                        closed &&
+                        row(after, FAILED)?.expanded === true,
+                    { shown: shown.ok, clicked, view, closed, after: row(after, FAILED) }
                 );
             });
 

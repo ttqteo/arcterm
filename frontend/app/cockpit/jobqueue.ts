@@ -375,3 +375,72 @@ export function queuedTag(job: JobQueueJob, now: number): { label: string; title
         warn: now - job.queuedts > LONG_WAIT_MS,
     };
 }
+
+/** A command needs this many timed runs before the popover says how long it usually takes. */
+export const USUAL_MIN_RUNS = 3;
+/** Below this usual time a command is over before its "usually" would help, and the row says nothing. */
+export const USUAL_MIN_MS = 30_000;
+/** A running job past its usual time × this reads "longer than usual": the slowest runs of a typecheck take 4–6× its
+ *  usual one, so past the usual itself would warn on every other run. */
+export const LONGER_FACTOR = 1.5;
+
+/** How long the job's command usually holds its slot here, in ms: the median of its last runs (wavesrv's `durs`), so
+ *  one slow or cut-short run does not move it. null with fewer than USUAL_MIN_RUNS runs or under USUAL_MIN_MS. */
+export function usualMs(job: JobQueueJob): number | null {
+    const durs = (job.durs ?? []).filter((d) => d > 0);
+    if (durs.length < USUAL_MIN_RUNS) {
+        return null;
+    }
+    const sorted = [...durs].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const ms = median * 1000;
+    return ms < USUAL_MIN_MS ? null : ms;
+}
+
+/** "~40s", "~2m", "~1h 5m": a usual time, rough on purpose. Under a minute it is rounded to 10 s, then to the minute. */
+export function formatAbout(ms: number): string {
+    const secs = Math.max(0, ms / 1000);
+    if (secs < 55) {
+        return `~${Math.max(10, Math.round(secs / 10) * 10)}s`;
+    }
+    const mins = Math.max(1, Math.round(secs / 60));
+    return mins < 60 ? `~${mins}m` : `~${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}`;
+}
+
+/** What a running row says about its time: "usually ~1m", or "longer than usual" once it ran past the usual ×
+ *  LONGER_FACTOR (`over`, drawn as a warning). The tooltip lists the runs it rests on. null for a queued job or one with
+ *  no usual time. The clock is the caller's: wavesrv sends the runs once, never a countdown. */
+export function usualLabel(job: JobQueueJob, now: number): { text: string; title: string; over: boolean } | null {
+    const usual = usualMs(job);
+    if (!job.running || usual == null) {
+        return null;
+    }
+    const durs = (job.durs ?? []).filter((d) => d > 0);
+    const list = durs.map((d) => formatElapsed(d * 1000)).join(", ");
+    const title = `usually ${formatAbout(usual)}: the median of its last ${durs.length} runs here (${list}, newest first)`;
+    const over = now - (job.startedts ?? job.queuedts) > usual * LONGER_FACTOR;
+    return { text: over ? "longer than usual" : `usually ${formatAbout(usual)}`, title, over };
+}
+
+/** When the head of the queue should start: the soonest a running job is due to finish by its usual time, as "turn in
+ *  ~40s". Only for the head whose wait ends with a running job (wavesrv's `waitsonjob`: a busy slot or CPU), never a
+ *  wait on memory, a hold or a Protect job, whose end no run time tells. null when no running job has a usual time it
+ *  has not passed yet: one past it may end any moment, and a guess would only be wrong. */
+export function turnLabel(d: JobQueueData | null, job: JobQueueJob, now: number): string | null {
+    if (d == null || job.running || job.position !== 1 || !job.waitsonjob) {
+        return null;
+    }
+    let soonest: number | null = null;
+    for (const r of d.jobs) {
+        const usual = r.running ? usualMs(r) : null;
+        if (usual == null) {
+            continue;
+        }
+        const left = usual - (now - (r.startedts ?? r.queuedts));
+        if (left > 0 && (soonest == null || left < soonest)) {
+            soonest = left;
+        }
+    }
+    return soonest == null ? null : `turn in ${formatAbout(soonest)}`;
+}

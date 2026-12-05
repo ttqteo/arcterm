@@ -7,6 +7,10 @@
 // board to draw on with `wsh board draw --board board:<id>` (the arc mod's prompt hook tells it so,
 // claude/arc-mod/hooks/refs-core.ts), never an `@` mention, which a prompt starting with `@<tab id>` would send to that
 // agent instead. Pure: the rows, the matching and the insert; filemention.tsx draws them.
+//
+// The person's other machines on the tailnet (the peer port, pkg/peer) come in too: a machine's row steps into its
+// agents (`@<machine>:`), and an agent there writes `<machine>:<tab>`, the address `wsh agents read` takes (the arc mod's
+// prompt hook tells the agent so, refs-core.ts).
 
 import { normPath } from "./agentsidebarmodel";
 import { formatAgo, type AgentVM } from "./agentsviewmodel";
@@ -14,8 +18,12 @@ import type { AgentTreeRow } from "./agenttreemodel";
 
 export type RefKind = "agent" | "run" | "council" | "session" | "effort" | "board";
 
+// what the picker lists: the references a badge can draw (RefKind), and another machine on the tailnet and its agents,
+// which stay plain text in the box
+export type PickKind = RefKind | "machine" | "peer";
+
 export interface RefItem {
-    kind: RefKind;
+    kind: PickKind;
     id: string;
     // the row's text: an agent's task title or name, a run's goal, a council's feature, a conversation's task, an
     // initiative's title
@@ -28,6 +36,8 @@ export interface RefItem {
     search?: string;
     // another id a bare query finds the row by: a lead's run row by the lead tab's id, which its row's Copy id gives
     alias?: string;
+    // the machine a `machine` row or a `peer` agent is on
+    machine?: string;
 }
 
 // the characters of an id a reference keeps: what `wsh agents list` and `wsh runs list` print, and what wsh read takes
@@ -37,13 +47,16 @@ export const REF_MAX_ROWS = 6;
 // the runs, councils, conversations and initiatives a project lists at most before a query narrows them
 const PER_KIND = 20;
 
-const KIND_WORDS: Record<RefKind, readonly string[]> = {
+const KIND_WORDS: Record<PickKind, readonly string[]> = {
     agent: ["agent", "agents", "chat", "tab"],
     run: ["run", "runs"],
     council: ["council", "councils", "hội đồng"],
     session: ["session", "sessions", "conversation", "conversations", "hội thoại"],
     effort: ["effort", "efforts", "initiative", "initiatives"],
     board: ["board", "boards", "drawing", "bảng"],
+    machine: ["machine", "machines", "máy", "peer", "peers"],
+    // a peer agent is found through its machine's row, or by its words
+    peer: [],
 };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -244,6 +257,49 @@ export function boardRefs(
     }));
 }
 
+// the state a sleeping agent reports; every other state is awake
+const SLEEPING = "sleeping";
+// a machine row's detail when its list could not be read
+const UNREACHABLE = "unreachable";
+
+/** The person's other machines on the tailnet and their agents (the peer port's list, `peers`; null while unread or
+ *  off): one row per machine, its agents counted and the awake ones by state, or "unreachable"; then each machine's
+ *  agents under their task title, the awake ones first, each group in the order the machine lists them. */
+export function peerRefs(peers: readonly PeerAgents[] | null | undefined): RefItem[] {
+    const out: RefItem[] = [];
+    for (const p of peers ?? []) {
+        const agents = p.agents ?? [];
+        const byState = new Map<string, number>();
+        for (const a of agents) {
+            if (a.state && a.state !== SLEEPING) {
+                byState.set(a.state, (byState.get(a.state) ?? 0) + 1);
+            }
+        }
+        const counts = [...byState].map(([state, n]) => `${n} ${state}`);
+        out.push({
+            kind: "machine",
+            id: p.machine,
+            machine: p.machine,
+            label: p.machine,
+            detail: p.err
+                ? UNREACHABLE
+                : [`${agents.length} ${agents.length === 1 ? "agent" : "agents"}`, ...counts].join(" · "),
+            ts: 0,
+        });
+        agents.forEach((a, i) => {
+            out.push({
+                kind: "peer",
+                id: a.tabid,
+                machine: p.machine,
+                label: clip(oneLine(a.title) || oneLine(a.name) || a.tabid, 80),
+                detail: [p.machine, a.project, a.harness, a.state].filter(Boolean).join(" · "),
+                ts: (a.state && a.state !== SLEEPING ? 100_000 : 0) - i,
+            });
+        });
+    }
+    return out;
+}
+
 // The text as the picker compares it: lowercase, with no diacritics (đ read as d) and, with `dropSpaces`, no whitespace,
 // and where each kept character sits in the text. Vietnamese is typed with its tone on either vowel ("báo", "baó"), so a
 // query only matches what it spells when both lose their marks.
@@ -288,7 +344,7 @@ function holdsWords(hay: string, q: string): boolean {
 export function refHitMask(query: string, label: string): boolean[] {
     const mask = new Array<boolean>(label.length).fill(false);
     const q = query.trim().toLowerCase();
-    if (q === "" || queryKind(q) != null || ADDRESS_QUERY.test(q)) {
+    if (q === "" || queryKind(q) != null || ADDRESS_QUERY.test(q) || PEER_QUERY.test(q)) {
         return mask;
     }
     const flat = fold(label);
@@ -314,25 +370,36 @@ export function refHitMask(query: string, label: string): boolean[] {
     return mask;
 }
 
-const kindOrder: Record<RefKind, number> = { agent: 0, run: 1, council: 2, session: 3, effort: 4, board: 5 };
+// this machine's agents, then the other machines and their agents, then the rest
+const kindOrder: Record<PickKind, number> = {
+    agent: 0,
+    machine: 1,
+    peer: 2,
+    run: 3,
+    council: 4,
+    session: 5,
+    effort: 6,
+    board: 7,
+};
 
 // one letter names a kind outright: `@a` the agents, `@c` the councils… (a one-letter search would match nearly every row)
-const KIND_LETTERS: Record<string, RefKind> = {
+const KIND_LETTERS: Record<string, PickKind> = {
     a: "agent",
     r: "run",
     c: "council",
     s: "session",
     e: "effort",
     b: "board",
+    m: "machine",
 };
 
 /** The kind a query asks for by name: "@run", "@coun", "@agent", or one letter of KIND_LETTERS ("@a"), else null. */
-export function queryKind(query: string): RefKind | null {
+export function queryKind(query: string): PickKind | null {
     const q = query.trim().toLowerCase();
     if (q.length < 2) {
         return KIND_LETTERS[q] ?? null;
     }
-    for (const kind of Object.keys(KIND_WORDS) as RefKind[]) {
+    for (const kind of Object.keys(KIND_WORDS) as PickKind[]) {
         if (KIND_WORDS[kind].some((w) => w.startsWith(q))) {
             return kind;
         }
@@ -343,6 +410,10 @@ export function queryKind(query: string): RefKind | null {
 // a query written as a reference: `agent:b9b1`, `tab:b9b1`, `run:`, `council:0c28`, `session:9f31`, `effort:e9b2`,
 // `board:3f2a` (an id pasted after the `@`)
 const ADDRESS_QUERY = /^(agent|tab|run|council|session|effort|board):([0-9a-f-]*)$/;
+// a query written as another machine's address: `desktop-nnrea7h:`, `desktop-nnrea7h:c45f` (what a machine's row writes)
+const PEER_QUERY = /^([a-z0-9][a-z0-9-]*):([0-9a-f-]*)$/;
+// the agents a machine's own list shows at most: it is the one list the query asks for, with no files under it
+export const PEER_MAX_ROWS = 12;
 
 /**
  * The rows the `@` query lists, at most REF_MAX_ROWS: with no query none (a bare `@` lists files, as it always has); a
@@ -350,8 +421,10 @@ const ADDRESS_QUERY = /^(agent|tab|run|council|session|effort|board):([0-9a-f-]*
  * starts with it; any other lists the items whose id or alias (a lead's tab id) starts with it, whose label or detail
  * holds every word of it, or whose label holds it once the spaces of both are taken out (`buildl` finds "Build Library"), diacritics aside in
  * both (`baó` finds "báo", the tone typed on the other vowel).
- * A query that holds a `/` or a `.` is a path, and lists none. Agents first, then runs, councils, conversations,
- * initiatives and boards, each newest first.
+ * A query written as `<machine>:<id>` for a machine on the tailnet lists that machine's agents whose id starts with it,
+ * awake first, at most PEER_MAX_ROWS.
+ * A query that holds a `/` or a `.` is a path, and lists none. This machine's agents first, then the other machines and
+ * their agents, runs, councils, conversations, initiatives and boards, each newest first.
  */
 export function refMatches(query: string, items: readonly RefItem[]): RefItem[] {
     const q = query.trim().toLowerCase();
@@ -367,7 +440,21 @@ export function refMatches(query: string, items: readonly RefItem[]): RefItem[] 
             .sort((a, b) => b.ts - a.ts)
             .slice(0, REF_MAX_ROWS);
     }
-    const kind = queryKind(q);
+    const peer = PEER_QUERY.exec(q);
+    if (peer != null && items.some((it) => it.kind === "machine" && it.machine?.toLowerCase() === peer[1])) {
+        return items
+            .filter(
+                (it) =>
+                    it.kind === "peer" &&
+                    it.machine?.toLowerCase() === peer[1] &&
+                    it.id.toLowerCase().startsWith(peer[2])
+            )
+            .sort((a, b) => b.ts - a.ts)
+            .slice(0, PEER_MAX_ROWS);
+    }
+    // with no other machine on the tailnet, a machine word ("@mac", "@m") is the search it always was
+    const named = queryKind(q);
+    const kind = named === "machine" && !items.some((it) => it.kind === "machine") ? null : named;
     const hit = (it: RefItem) => {
         if (kind != null) {
             return it.kind === kind;
@@ -383,21 +470,50 @@ export function refMatches(query: string, items: readonly RefItem[]): RefItem[] 
         .slice(0, REF_MAX_ROWS);
 }
 
-/** What a pick writes: `kind:` and the id's first REF_ID_LEN characters. */
-export function refToken(item: Pick<RefItem, "kind" | "id">): string {
+/** What the picker says when the query is a machine's address (`<machine>:`) and that machine lists no agent: that it
+ *  could not be reached, or that it has none (or none whose id starts so); null for any other query, or when it does. */
+export function peerNote(query: string, items: readonly RefItem[]): string | null {
+    const peer = PEER_QUERY.exec(query.trim().toLowerCase());
+    if (peer == null) {
+        return null;
+    }
+    const machine = items.find((it) => it.kind === "machine" && it.machine?.toLowerCase() === peer[1]);
+    if (machine == null || refMatches(query, items).length > 0) {
+        return null;
+    }
+    if (machine.detail === UNREACHABLE) {
+        return `${machine.label} cannot be reached`;
+    }
+    return peer[2] === "" ? `No agents on ${machine.label}` : `No agent on ${machine.label} starts with ${peer[2]}`;
+}
+
+/** What a pick writes: `kind:` and the id's first REF_ID_LEN characters; for an agent on another machine
+ *  `<machine>:<tab>`, the address `wsh agents read` takes, and for a machine's row `<machine>:`. */
+export function refToken(item: Pick<RefItem, "kind" | "id" | "machine">): string {
+    if (item.kind === "machine") {
+        return `${item.machine ?? item.id}:`;
+    }
+    if (item.kind === "peer") {
+        return `${item.machine ?? ""}:${item.id.slice(0, REF_ID_LEN)}`;
+    }
     return `${item.kind}:${item.id.slice(0, REF_ID_LEN)}`;
 }
 
 /** The text with the `@query` from `start` to `caret` replaced by the item's reference and one space, and the caret
- *  after that space (a space already after the caret is not doubled). */
+ *  after that space (a space already after the caret is not doubled). A machine's row writes `@<machine>:` and no
+ *  space, the caret at its end, so the picker stays open on that machine's agents. */
 export function insertRef(
     text: string,
     start: number,
     caret: number,
-    item: Pick<RefItem, "kind" | "id">
+    item: Pick<RefItem, "kind" | "id" | "machine">
 ): { text: string; caret: number } {
     const token = refToken(item);
     const rest = text.slice(caret);
+    if (item.kind === "machine") {
+        const at = `@${token}`;
+        return { text: text.slice(0, start) + at + rest, caret: start + at.length };
+    }
     const next = text.slice(0, start) + token + (rest.startsWith(" ") ? "" : " ") + rest;
     return { text: next, caret: start + token.length + 1 };
 }

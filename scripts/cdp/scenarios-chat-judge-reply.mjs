@@ -78,6 +78,8 @@ const readMarks = `(() => {
             reply: replyOf(el),
             bar,
             barState: el.getAttribute("data-chat-pair-bar-state"),
+            // the row right after carries the bar too: this row's bar reaches over the gap to it (16px), else 4px
+            barGoesOn: el.nextElementSibling?.hasAttribute("data-chat-pair-bar") ?? false,
             before: after == null ? null : { position: after.position, width: after.width, left: after.left, top: after.top, bottom: after.bottom, color: after.backgroundColor },
         };
     });
@@ -114,17 +116,29 @@ const readMarks = `(() => {
         probe.remove();
         return color;
     };
-    return { rows, lines, accent: paint("--color-accent"), grey: paint("--color-ink-faint"), dpr: window.devicePixelRatio };
+    // how far the last row's bar (::before) or band (::after) reaches past the bottom of Chat's column, into the tail under it
+    // where the Working line sits (px; 0 or less is inside the column)
+    const column = layer.querySelector("[data-chat-conversation]");
+    const reach = (el, pseudo) => {
+        const cs = getComputedStyle(el, pseudo);
+        return cs.position === "absolute" ? el.getBoundingClientRect().bottom - Number.parseFloat(cs.bottom) : -Infinity;
+    };
+    const marked = [...(column?.children ?? [])].filter((el) => el.hasAttribute("data-chat-pair-bar") || el.hasAttribute("data-chat-pair-tint"));
+    const last = marked.at(-1);
+    const spill = column && last ? Math.round(Math.max(reach(last, "::before"), reach(last, "::after")) - column.getBoundingClientRect().bottom) : null;
+    return { rows, lines, spill, accent: paint("--color-accent"), grey: paint("--color-ink-faint"), dpr: window.devicePixelRatio };
 })()`;
 
 // The rows a round's bar covers, by their index among the item rows: the first and last, how many, and whether no item between
 // them is missing. `reply(n)` is the index of the item holding reply n (1 is the first), -1 when it is not drawn.
 const replyAt = (m, n) => m.rows.findIndex((r) => r.reply === n);
-// The bar is 2px wide, 12px left of the column and reaches 16px under its row. The measured values are compared numerically
+// The bar is 2px wide, 12px left of the column and reaches 16px under its row when the next row carries the bar too, 4px under
+// the last covered row (so it stops short of the Working line under the column). The measured values are compared numerically
 // (0.5px): the page runs zoomed (cockpit.zoom), and Chromium snaps a zoomed width to its layout grid, so the 2px bar reads
 // back as "1.98864px" while the insets come back exact. A string compare failed on that width alone.
 const near = (value, want) => Math.abs(Number.parseFloat(value) - want) <= 0.5;
-const barDrawn = (b) => b?.position === "absolute" && near(b.width, 2) && near(b.left, -12) && near(b.top, 0) && near(b.bottom, -16);
+const barDrawn = (b, goesOn) =>
+    b?.position === "absolute" && near(b.width, 2) && near(b.left, -12) && near(b.top, 0) && near(b.bottom, goesOn ? -16 : -4);
 function barSpan(m, pairId) {
     const covered = m.rows.flatMap((r, i) => (r.bar === pairId ? [i] : []));
     return {
@@ -134,7 +148,7 @@ function barSpan(m, pairId) {
         contiguous: covered.every((i, k) => i === covered[0] + k),
         states: [...new Set(m.rows.filter((r) => r.bar === pairId).map((r) => r.barState))],
         colors: [...new Set(m.rows.filter((r) => r.bar === pairId).map((r) => r.before?.color))],
-        drawn: m.rows.filter((r) => r.bar === pairId).every((r) => barDrawn(r.before)),
+        drawn: m.rows.filter((r) => r.bar === pairId).every((r) => barDrawn(r.before, r.barGoesOn)),
         // the first covered row's measured ::before, for the step's detail
         first: m.rows.find((r) => r.bar === pairId)?.before ?? null,
         dpr: m.dpr,
@@ -426,7 +440,7 @@ export default function (kit) {
                     const at = replyAt(m, FROM);
                     await shot(h, "live-bar");
                     rec(
-                        "live-bar: after a judge message the line under the third reply reads \"⚖ The judge round starts here\" (no spinner, no seconds) with Open pair at its end, and the accent bar covers the item rows from that reply to the last one, the rows of the three replies after it and their asks included",
+                        "live-bar: after a judge message the line under the third reply reads \"⚖ The judge round starts here\" (no spinner, no seconds) with Open pair at its end, and the accent bar covers the item rows from that reply to the last one, the rows of the three replies after it and their asks included, and the last row's bar stops inside Chat's column, short of the Working line under it",
                         line?.state === "live" &&
                             line.text === "⚖ The judge round starts here" &&
                             line.spinner === false &&
@@ -441,10 +455,12 @@ export default function (kit) {
                             span.count === m.rows.length - at &&
                             span.contiguous &&
                             span.drawn &&
+                            m.spill != null &&
+                            m.spill <= 0 &&
                             same(span.states, ["live"]) &&
                             same(span.colors, [m.accent]) &&
                             m.rows.slice(0, at).every((r) => r.bar == null),
-                        { line, span, at, rows: m.rows.length, accent: m.accent }
+                        { line, span, at, rows: m.rows.length, accent: m.accent, spill: m.spill }
                     );
                 });
 

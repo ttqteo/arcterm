@@ -36,9 +36,38 @@ and a picture given to a line that is not big.
 
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
+- The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it
+  into "longer than usual" once a run goes well past that, and tells the next job in line its turn ("turn in ~40s")
+  when it waits on a busy slot. A wait on low memory shows no time: nothing in the queue can tell when RAM frees.
+- In Chat, a click on a quote in your message scrolls to the reply it came from and lights the passage up for a
+  moment; one whose source is no longer above it says "Not found above". A quote from a file (its `path:N-M` line)
+  stays as it was.
+- In Chat, `@` lists your other machine on the tailnet too: `@desktop`, `@máy` or `@m` shows its row, a pick steps
+  into its agents (awake first), and an agent picked there goes in as `<machine>:<tab>`, which the agent reads over
+  the tailnet with `wsh agents read`.
+- Each project in the Switch project menu has an Open overview button beside its remove button, which opens that
+  project's Overview from any surface.
+- A Claude agent offers a judge at the end of a reply the next step builds on (a count, a result, a fix), with what a
+  judge has cost on this machine; type yes and the judge opens on that reply when the agent's turn ends.
 
 ### Changed
 
+- An agent in a judge pair opens its right panel on Decided, not Overview, until you pick another tab.
+- The Decided tab stays after a judge pair ends, read-only, so a D item the agent names later can still be looked up.
+- Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is
+  drawn, and holding an arrow draws only the agent it stops on. Chat opens on the conversation's last turn or two,
+  then reads the rest of its last few hundred lines (it read the last 2,000, often several MB, before drawing
+  anything), and earlier ones when you press Show earlier. An agent not opened lately no longer flashes a loading
+  skeleton, and resting the pointer on its row reads it ahead of the click.
+- A board's drawer is no longer refused for a label over 12 words, which on a Vietnamese label meant 12 syllables: it
+  is still asked to keep labels short.
+- A board's chat window shrinks back into its bubble when you fold it (the Fold button or a click on the bubble), instead of vanishing at once.
+- The rail Verify tile's "Open the N screenshots" opens them in the screenshot viewer, on that scenario with its steps
+  beside the shot and the other scenarios of the same run as tabs, instead of the contact sheet in the File tab.
+- Plan to review on the rail lists each proposed chunk on one line with Accept and Drop always shown, and opens one at a
+  time (the first, until you open another) with its whole title, note, priority, Rename, Accept and Drop. Its card no
+  longer repeats its heading, the initiative and the agent's name, or the whole title under Continue; with one proposal
+  the buttons drop the "all". Chat's plan card loses the same repeats.
 - A double-click on an agent's row while its board is open shows the agent alone, its chat the whole stage; the board
   stays open, and another double-click puts the chat back over it.
 - A `/btw` card in Chat is quieter: while it asks it shows only the pulsing lines, and "not in the conversation" moved
@@ -70,6 +99,25 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A `! command` that restarts arcterm (`! task install`) no longer shows twice in Chat, once with "its output was not
+  kept" and once with its output, when the transcript did keep it.
+- A judge pair no longer pauses on "no new points" when the judge's last reply was written before it read the working
+  agent's newest message: the judge reads that message first, so a point in it is not lost and the pause no longer
+  offers a Resume that only hands it over.
+- Clicking a file:line link again, after scrolling away in the file it opened, scrolls back to that line in Preview and
+  Source, instead of leaving you where you were.
+- A board's chat window opens where you left its conversation when you come back from another agent, instead of
+  somewhere else in it.
+- Remove from board on a board's last chat unlinks them for good: opening the board no longer attaches that chat again,
+  and the board shows No chat until you pick one or drag an agent onto it.
+- In Chat, a selection dragged from the margin beside or under the text starts at the line you pressed beside, instead
+  of far up the conversation and taking in everything from there.
+- A Canvas card in Chat draws its board pictures as soon as it comes on screen, instead of sitting empty for a while,
+  and a board picture in Chat or the brainstorm rails shows a placeholder until its page has drawn.
+- A triple-click on an agent's question selects just that question, without a highlight band running down past the
+  options to the answer field.
+- In Chat, a judge round's tinted band and bar end just under its last row instead of running into the
+  Working line below it.
 - A board an agent draws joins the Agent list right above that agent's row instead of at the top, so opening it no
   longer lifts the agent you are reading to the top of the list.
 - Chat no longer jumps back up to the start of the last reply while you read it: it goes to your unread turns once

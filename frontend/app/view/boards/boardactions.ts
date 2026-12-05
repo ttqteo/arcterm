@@ -30,3 +30,9 @@ export function retryBoardTurn(board: BoardRef, turnId: string): Promise<void> {
 export async function moveBoardToChat(board: BoardRef, tabId: string): Promise<void> {
     await RpcApi.BoardTakeOverCommand(TabRpcClient, { project: board.project, boardid: board.boardId, tabid: tabId });
 }
+
+// cuts the board's tie to `tabId` (Remove from board on its last reader): it reads no chat until one is picked; a board
+// tied to another chat by now is left as it is
+export function untieBoardChat(board: BoardRef, tabId: string): Promise<void> {
+    return RpcApi.BoardUntieCommand(TabRpcClient, { project: board.project, boardid: board.boardId, tabid: tabId });
+}

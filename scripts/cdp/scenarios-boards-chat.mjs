@@ -1101,7 +1101,7 @@ export default function (kit) {
                 const win = await layout();
                 const xtermWin = await sameXterm();
                 await shot("bubble-window");
-                // Fold in the bar: back to the bubble at once, the bubble staying with its window closed
+                // Fold in the bar: the window shrinks back into the bubble, which stays with its window closed
                 const foldClicked = await click(FOLD);
                 const foldedUp = await until(async () => (await layout()).look === "bubble");
                 const afterFold = await layout();

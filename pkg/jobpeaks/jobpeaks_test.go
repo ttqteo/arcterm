@@ -732,3 +732,57 @@ func TestForgetNoKey(t *testing.T) {
 		t.Fatal("a nil store forgot something")
 	}
 }
+
+// a run's slot time rides on its key, newest first, the last five kept; the estimate hands it on and a reopen keeps it
+func TestRecordDurationKeepsTheLastFiveOnTheKey(t *testing.T) {
+	e := newEnv(t)
+	s := e.open()
+	s.Record("task check:ts", "/p", true, 2*gb)
+	for _, secs := range []int{400, 60, 70, 65, 80, 75} {
+		s.RecordDuration("task check:ts", "/p", time.Duration(secs)*time.Second+300*time.Millisecond)
+	}
+	want := [5]uint32{75, 80, 65, 70, 60}
+	if _, basis := s.Estimate("task check:ts", "/p", 3*gb); basis.Durs != want {
+		t.Fatalf("durs = %v, want %v (newest first, the 400 s run fallen off)", basis.Durs, want)
+	}
+	if _, basis := e.open().Estimate("task check:ts", "/p", 3*gb); basis.Durs != want {
+		t.Fatalf("reopened durs = %v, want %v", basis.Durs, want)
+	}
+}
+
+// a key with no peak takes no time (its first run, before the meter measured it), nor does a run under a second
+func TestRecordDurationNeedsAKeyAndASecond(t *testing.T) {
+	e := newEnv(t)
+	s := e.open()
+	s.RecordDuration("task check:ts", "/p", time.Minute)
+	if s.Has("task check:ts", "/p") {
+		t.Fatal("a duration made a key: a key without a peak breaks the store's invariants")
+	}
+	s.Record("task check:ts", "/p", true, 2*gb)
+	s.RecordDuration("task check:ts", "/p", 900*time.Millisecond)
+	if _, basis := s.Estimate("task check:ts", "/p", 3*gb); basis.Durs != ([5]uint32{}) {
+		t.Fatalf("durs = %v, want none: a run under a second did not really run", basis.Durs)
+	}
+	var nilStore *Store
+	nilStore.RecordDuration("task check:ts", "/p", time.Minute) // no panic
+}
+
+// a file's zero durations are dropped and no more than five are read
+func TestPersistReadsDurationsItCanTrust(t *testing.T) {
+	e := newEnv(t)
+	if err := os.MkdirAll(filepath.Dir(e.peaks), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := file{Version: version, Keys: []entry{{
+		Pattern: "task check:ts", Project: "/p", Known: true, Peaks: []uint64{gb}, Last: e.clk.t,
+		Durs: []uint32{0, 10, 20, 30, 40, 50, 60},
+	}}}
+	data, _ := json.Marshal(f)
+	if err := os.WriteFile(e.peaks, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, basis := e.open().Estimate("task check:ts", "/p", 3*gb)
+	if want := [5]uint32{10, 20, 30, 40, 50}; basis.Durs != want {
+		t.Fatalf("durs = %v, want %v", basis.Durs, want)
+	}
+}

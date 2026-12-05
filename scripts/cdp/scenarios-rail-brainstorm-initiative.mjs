@@ -998,8 +998,8 @@ export default function (kit) {
                 }
                 return (await cursorLabel()) === label;
             }
-            // a proposed row's buttons are folded to no width until the pointer is over the row
-            const planRow = (label) => `[...(${IN(A)}?.querySelectorAll("[data-plan-row]") ?? [])].find((r) => (r.querySelector(":scope > div > span")?.textContent ?? "") === ${JSON.stringify(label)})`;
+            // a proposed row is one line with Accept and Drop, or the open one with Rename / Accept / Drop under its title
+            const planRow = (label) => `[...(${IN(A)}?.querySelectorAll("[data-plan-row]") ?? [])].find((r) => (r.querySelector("[data-plan-row-label]")?.textContent ?? "") === ${JSON.stringify(label)})`;
             async function planAct(label, buttonName) {
                 const at = await h.ev(`(() => {
                     const r = ${planRow(label)};

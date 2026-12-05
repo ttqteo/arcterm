@@ -18,6 +18,7 @@ import { launchAgent, type LaunchAgentOpts } from "@/app/cockpit/cockpit-actions
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
+import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom } from "jotai";
@@ -375,4 +376,51 @@ export function pickJudge(worker: AgentVM, judgeTab: string, from: string = ""):
  *  is `launched`, so it rests again when this round ends. `from` is the reply to judge. A toast on failure. */
 export function wakeJudge(worker: AgentVM, judgeTab: string, from: string = ""): Promise<void> {
     return pairWith(worker, judgeTab, true, from);
+}
+
+export type JudgeRequestAction =
+    | { kind: "open"; worker: AgentVM; project: string; from: string }
+    | { kind: "toast"; title: string; message: string };
+
+/** What the cockpit does with an agent's request for a judge (`wsh pair start`, pkg/agentpair/request.go), which wavesrv
+ *  sends at that agent's turn end: open a new judge on the reply `from` names, as ⚖ Judge this reply does, or say why
+ *  nothing opens (the request expired, or the agent left the roster). */
+export function judgeRequestAction(data: PairJudgeRequestData, agents: readonly AgentVM[]): JudgeRequestAction {
+    const worker = agents.find((a) => a.id === data.workertab);
+    const name = worker?.name ?? shortTabId(data.workertab);
+    if (data.expired) {
+        return {
+            kind: "toast",
+            title: `Couldn't add a judge to ${name}`,
+            message:
+                "Its turn ran past two hours after it asked for one. Press ⚖ Judge this reply under the reply instead.",
+        };
+    }
+    if (worker == null) {
+        return {
+            kind: "toast",
+            title: `Couldn't add a judge to ${name}`,
+            message: "It is no longer on the roster.",
+        };
+    }
+    return { kind: "open", worker, project: projectOf(worker), from: data.from };
+}
+
+/** Listens for the judges agents ask for and opens each (judgeRequestAction). Returns the unsubscribe. */
+export function setupJudgeRequests(model: AgentsViewModel): () => void {
+    return waveEventSubscribeSingle({
+        eventType: "pair:judgerequest",
+        handler: (event) => {
+            const data = event.data as PairJudgeRequestData | undefined;
+            if (data == null) {
+                return;
+            }
+            const act = judgeRequestAction(data, globalStore.get(model.agentsAtom));
+            if (act.kind === "toast") {
+                pushToast({ level: "error", title: act.title, message: act.message });
+                return;
+            }
+            void openNewJudge(model, act.worker, act.project, act.from);
+        },
+    });
 }

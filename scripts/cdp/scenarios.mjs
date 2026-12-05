@@ -65,6 +65,7 @@ import { PAIR, pairView, seedPair } from "./pair-fixtures.mjs";
 import codePinsScenarios from "./scenarios-code-pins.mjs";
 import pairDecidedScenarios from "./scenarios-pair-decided.mjs";
 import pairHeaderScenarios from "./scenarios-pair-header.mjs";
+import jobqueueUsualScenarios from "./scenarios-jobqueue-usual.mjs";
 import pairTreeScenarios from "./scenarios-pair-tree.mjs";
 import railVerifyScenarios from "./scenarios-rail-verify.mjs";
 import railSwitchBackScenarios from "./scenarios-rail-switch-back.mjs";
@@ -107,6 +108,7 @@ import brainstormNarrowScenarios from "./scenarios-brainstorm-narrow.mjs";
 import chatRedesignScenarios from "./scenarios-chat-redesign.mjs";
 import chatCodeBoxScenarios from "./scenarios-chat-code-box.mjs";
 import chatQuoteCommandScenarios from "./scenarios-chat-quote-command.mjs";
+import chatQuoteSourceScenarios from "./scenarios-chat-quote-source.mjs";
 import chatMemlintScenarios from "./scenarios-chat-memlint.mjs";
 import saveLaterScenarios from "./scenarios-save-later.mjs";
 import laterCardScenarios from "./scenarios-later-card.mjs";
@@ -54495,10 +54497,13 @@ function cpkWriteFixtures(dir) {
         "Panel.dc.html": { x: 3040, y: 0, w: 1200, h: 800, title: "Narrow window: the drop-down panel" },
     };
     writeFileSync(join(project, "canvas.json"), JSON.stringify({ boards, order: Object.keys(boards) }));
+    // Main says it has drawn the way the design runtime does (support.js's __dc_booted); Panel never does, so its tile
+    // shows it once the boot grace after its load is over (boarddrawn.ts)
+    const booted = `<script>parent.postMessage({ type: "__dc_booted", rootName: "Root" }, "*")</script>`;
     for (const [name, b] of Object.entries(boards)) {
         writeFileSync(
             join(project, name),
-            `<!doctype html><meta charset="utf-8"><title>${b.title}</title><body style="margin:0;background:#262624;color:#ece9e0;font:32px sans-serif"><h1 style="margin:48px">${b.title}</h1></body>`
+            `<!doctype html><meta charset="utf-8"><title>${b.title}</title><body style="margin:0;background:#262624;color:#ece9e0;font:32px sans-serif"><h1 style="margin:48px">${b.title}</h1>${name === "Main.dc.html" ? booted : ""}</body>`
         );
     }
     const base = Date.now() - 600_000;
@@ -54594,8 +54599,12 @@ const chatCanvasPeek = {
             await AC.focusAgent(h, A);
             const shown = await polishWaitFor(h, `(${card})?.querySelectorAll("[data-chat-canvaspeek-tile] iframe").length === 2`, CPK_WAIT_MS);
             await h.ev(`${card}?.scrollIntoView({ block: "center" })`);
-            // the pictures' pages load and the card's spring is over
-            await polishNap(1200);
+            const drawnAt = Date.now();
+            // a tile shows its page once the page has drawn: Main by its boot message, Panel after the boot grace
+            const drawn = await polishWaitFor(h, `(${card})?.querySelectorAll("[data-chat-canvaspeek-tile] [data-drawn]").length === 2`, CPK_WAIT_MS);
+            const drawnMs = Date.now() - drawnAt;
+            // the pictures' fade and the card's spring are over
+            await polishNap(400);
             const seen = await h.ev(`(() => {
                 const c = ${card};
                 if (!c) return null;
@@ -54610,14 +54619,15 @@ const chatCanvasPeek = {
             })()`);
             await h.shot("cdp-shots/chat-canvas-peek-card.png");
             rec(
-                "1. the turn ends in a Canvas card over its Edited files card: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, and Look at all 2",
+                "1. the turn ends in a Canvas card over its Edited files card: the canvas's name, live pictures of Main and Panel in canvas.json's order (not Other), each named by its title, both drawn (Main on its boot message, Panel after the grace), and Look at all 2",
                 shown &&
+                    drawn &&
                     seen?.topic === CPK_TOPIC &&
                     JSON.stringify(seen?.tiles) === JSON.stringify(["Main.dc.html", "Panel.dc.html"]) &&
                     seen?.titles?.[0]?.startsWith("Wide window") &&
                     seen?.all === "Look at all 2" &&
                     seen?.aboveFiles === true,
-                { shown, seen }
+                { shown, drawn, drawnMs, seen }
             );
 
             await h.ev(`${card}?.querySelector("[data-chat-canvaspeek-all]")?.click()`);
@@ -70379,24 +70389,36 @@ async function initType(h, text) {
 
 // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn.
 async function initClick(h, expr, { mods = 0, button = "left" } = {}) {
-    const measure = () =>
+    const measure = (scroll) =>
         h.ev(`(() => {
             const el = ${expr};
             if (!el) return null;
-            el.scrollIntoView({ block: "center", behavior: "instant" });
+            if (${scroll}) el.scrollIntoView({ block: "center", behavior: "instant" });
             const r = el.getBoundingClientRect();
             return r.width > 0 && r.height > 0 ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null;
         })()`);
-    // a row the List is still moving into place (its layout animation) is clicked where it settles, not where it was
-    let box = await measure();
-    for (let i = 0; i < 8 && box != null; i++) {
-        await polishNap(120);
-        const again = await measure();
-        const steady = again != null && again.x === box.x && again.y === box.y;
-        box = again;
-        if (steady) break;
+    // a row the List is still moving into place (its layout animation) is clicked where it settles, not where it was.
+    // Only the first measure scrolls: one that re-scrolled each time would undo, unseen, a scroll the app makes meanwhile
+    // (a closing sheet handing focus back to its card scrolls that card into view), and the press would land beside the
+    // row. So the point is hit-tested before the press too, and the whole measure starts over when the row is not there.
+    let box = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+        box = await measure(true);
+        for (let i = 0; i < 8 && box != null; i++) {
+            await polishNap(120);
+            const again = await measure(false);
+            const steady = again != null && again.x === box.x && again.y === box.y;
+            box = again;
+            if (steady) break;
+        }
+        if (box == null) return false;
+        const hit = await h.ev(`(() => {
+            const el = ${expr};
+            const at = document.elementFromPoint(${box.x}, ${box.y});
+            return el != null && at != null && el.contains(at);
+        })()`);
+        if (hit === true) break;
     }
-    if (box == null) return false;
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
     for (const type of ["mousePressed", "mouseReleased"]) {
         await h.cdp("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button, clickCount: 1, modifiers: mods });
@@ -70596,7 +70618,7 @@ const CPR_REPLY =
 
 const cprCard = (id) => `document.querySelector('[data-agent-chat="${id}"] section[data-chat-plan]')`;
 const cprRowOf = (id, label) =>
-    `[...(${cprCard(id)}?.querySelectorAll("[data-plan-row]") ?? [])].find((r) => (r.querySelector(":scope > div > span")?.textContent ?? "") === ${JSON.stringify(label)})`;
+    `[...(${cprCard(id)}?.querySelectorAll("[data-plan-row]") ?? [])].find((r) => (r.querySelector("[data-plan-row-label]")?.textContent ?? "") === ${JSON.stringify(label)})`;
 const cprBtn = (id, label, name) => `(${cprRowOf(id, label)})?.querySelector('button[aria-label="${name}"]')`;
 const cprFoot = (id, text) =>
     `[...(${cprCard(id)}?.querySelectorAll("button") ?? [])].find((b) => b.innerText.trim() === ${JSON.stringify(text)})`;
@@ -70612,7 +70634,7 @@ const cprRead = (h, id) =>
             state: c.dataset.chatPlan,
             header: c.firstElementChild?.firstElementChild?.innerText.replace(/\\s+/g, " ").trim() ?? null,
             waiting: !!c.querySelector("[data-chat-plan-waiting]"),
-            rows: [...c.querySelectorAll("[data-plan-row]")].map((r) => [r.dataset.planRow, r.querySelector(":scope > div > span")?.textContent ?? "", r.innerText.replace(/\\s+/g, " ").trim()]),
+            rows: [...c.querySelectorAll("[data-plan-row]")].map((r) => [r.dataset.planRow, r.querySelector("[data-plan-row-label]")?.textContent ?? "", r.innerText.replace(/\\s+/g, " ").trim()]),
             // the row buttons show without a hover in Chat (the rail folds them)
             acceptWidth: Math.round(c.querySelector('[data-plan-row="proposed"] button[aria-label="Accept"]')?.getBoundingClientRect().width ?? 0),
             // the card's slot follows every chat item
@@ -70837,9 +70859,9 @@ const PR_DROP_A = "Prune the feed cache";
 const PR_DROP_B = "Prune the feed index";
 
 // the rail's Plan to review rows: state, label (an open rename input holds it instead) and the row's whole text
-// (a row's label is its first span: the app moves a title attribute to data-arc-title once the pointer has been over it, so
-// no selector reads the label through [title])
-const PR_LABEL = `((r) => r.querySelector("input")?.value ?? r.querySelector(":scope > div > span")?.textContent ?? "")`;
+// (the label is [data-plan-row-label]: the app moves a title attribute to data-arc-title once the pointer has been over it,
+// so no selector reads the label through [title])
+const PR_LABEL = `((r) => r.querySelector("input")?.value ?? r.querySelector("[data-plan-row-label]")?.textContent ?? "")`;
 const prRows = (h) =>
     h.ev(`[...(${INIT_RAIL}?.querySelectorAll("[data-plan-row]") ?? [])].map((r) => ({
         state: r.dataset.planRow,
@@ -70849,8 +70871,13 @@ const prRows = (h) =>
 const prRow = (label) =>
     `[...(${INIT_RAIL}?.querySelectorAll("[data-plan-row]") ?? [])].find((r) => ${PR_LABEL}(r) === ${JSON.stringify(label)})`;
 const prButton = (label, name) => `(${prRow(label)})?.querySelector('button[aria-label="${name}"]')`;
-// a proposed row's Accept, Rename and Drop are folded to no width until the pointer is over the row: hover it, then click
+// a proposed row is one line with Accept and Drop; Rename is on the open row only, so a row without the button is opened
+// first (a click on its title). Hover it, then click, as a person's pointer would
 async function prAct(h, label, name) {
+    if (!(await h.ev(`!!${prButton(label, name)}`))) {
+        await initClick(h, `(${prRow(label)})?.querySelector('button[aria-expanded="false"]')`);
+        await polishWaitFor(h, `!!${prButton(label, name)}`, 3000);
+    }
     const at = await h.ev(`(() => {
         const r = ${prRow(label)};
         if (!r) return null;
@@ -70862,6 +70889,14 @@ async function prAct(h, label, name) {
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
     await polishNap(120);
     return initClick(h, prButton(label, name));
+}
+// Undo on a decided row, once it has settled: the form it swapped from folds away on the spring, and a click while
+// the decided line still opens would land on whatever shows where its Undo is not yet drawn
+async function prUndo(h, label) {
+    const undo = `[...((${prRow(label)})?.querySelectorAll("button") ?? [])].find((b) => b.innerText.trim() === "Undo")`;
+    await polishWaitFor(h, `(${prRow(label)})?.children.length === 1 && !!${undo} && !${undo}.disabled`, 5000);
+    await polishNap(150);
+    return initClick(h, undo);
 }
 // the width a row's action shows, 0 while it is folded (its wrapper clips it: the button keeps its own width)
 const prActWidth = (h, label, name) => h.ev(`Math.round((${prButton(label, name)})?.parentElement.getBoundingClientRect().width ?? -1)`);
@@ -70964,8 +70999,8 @@ const initiativePlanReview = {
                 const plan = rail?.querySelector('[data-rail-section="plan"]');
                 const head = (pane?.querySelector('[data-rail-initiative-section="initiative-plan"] h3')?.textContent ?? "").replace(/\\s+/g, " ").trim();
                 return { selected: ${prSelected}, sections: [...(pane?.querySelectorAll("[data-rail-initiative-section]") ?? [])].map((s) => s.dataset.railInitiativeSection),
-                    head, card: /plan to review/i.test(plan?.textContent ?? ""), rows: plan?.querySelectorAll('[data-plan-row="proposed"]').length ?? 0,
-                    count: /4 proposed/i.test(plan?.textContent ?? ""), inView: ${prInView} };
+                    head, card: /not counted until you accept/i.test(plan?.textContent ?? ""), rows: plan?.querySelectorAll('[data-plan-row="proposed"]').length ?? 0,
+                    count: /Plan to review\s*4/.test(head), inView: ${prInView} };
             })()`);
             await polishNap(500);
             await h.shot("cdp-shots/initiative-plan-review-1-rail.png");
@@ -71023,21 +71058,25 @@ const initiativePlanReview = {
             // the Agent surface stays mounted, so the tab is still the one selected: the chip puts it back if it is not
             if (!(await h.ev(`!!${prSection}`))) await prOpenTab(h);
 
-            // --- 3b. a row's actions are folded until the pointer is over it ----------------------------------------------
+            // --- 3b. the first proposal is open; the others are one line each, with Accept and Drop shown --------------------
             await polishWaitFor(h, `!!(${prRow(PR_P4)})`, INIT_WAIT_MS);
             await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
             await polishNap(150);
-            const folded = await prActWidth(h, PR_P4, "Accept");
-            const titleFolded = await h.ev(`Math.round((${prRow(PR_P4)})?.querySelector(":scope > div")?.getBoundingClientRect().width ?? 0)`);
-            const atRow = await h.ev(`(() => { const b = (${prRow(PR_P4)})?.getBoundingClientRect(); return b ? { x: Math.round(b.x + 24), y: Math.round(b.y + b.height / 2) } : null; })()`);
-            if (atRow) await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: atRow.x, y: atRow.y });
-            await polishNap(150);
-            const shown = await Promise.all(["Accept", "Rename", "Drop"].map((n) => prActWidth(h, PR_P4, n)));
-            await h.shot("cdp-shots/initiative-plan-review-1b-row-hover.png");
+            const openFirst = await h.ev(`(${prRow(PR_P1)})?.dataset.planRowOpen === "true"`);
+            const firstActs = await Promise.all(["Accept", "Rename", "Drop"].map((n) => prActWidth(h, PR_P1, n)));
+            const lineActs = await Promise.all(["Accept", "Drop"].map((n) => prActWidth(h, PR_P4, n)));
+            const lineRename = await h.ev(`!!${prButton(PR_P4, "Rename")}`);
+            await h.shot("cdp-shots/initiative-plan-review-1b-rows.png");
+            await initClick(h, `(${prRow(PR_P4)})?.querySelector('button[aria-expanded="false"]')`);
+            const moved = await polishWaitFor(
+                h,
+                `(${prRow(PR_P4)})?.dataset.planRowOpen === "true" && (${prRow(PR_P1)})?.dataset.planRowOpen !== "true"`,
+                3000
+            );
             rec(
-                "3b. a proposed row shows no Accept, Rename or Drop until the pointer is over it, and its title takes that width",
-                folded === 0 && shown.every((w) => w > 0) && titleFolded > 0,
-                { folded, shown, titleFolded }
+                "3b. the first proposed row is open with Rename, Accept and Drop; another is one line whose Accept and Drop show without a hover and no Rename; a click on its title opens it and folds the first",
+                openFirst === true && firstActs.every((w) => w > 0) && lineActs.every((w) => w > 0) && lineRename === false && moved === true,
+                { openFirst, firstActs, lineActs, lineRename, moved }
             );
 
             // --- 4. Rename: the row and the initiative's chunk carry the new label ---------------------------------------
@@ -71080,7 +71119,7 @@ const initiativePlanReview = {
             const afterAccept = await stateOf(PR_P1);
             // the row shows the decision as soon as it is held, while the call is still going and its buttons are disabled
             await polishWaitFor(h, `!!(${prRow(PR_P1)})?.querySelector("button:not([disabled])")`, 5000);
-            await initClick(h, `(${prRow(PR_P1)})?.querySelector("button")`);
+            await prUndo(h, PR_P1);
             const undone = await polishWaitFor(h, `!!(${prRow(PR_P1)}) && ${prRow(PR_P1)}.dataset.planRow === "proposed"`, INIT_WAIT_MS);
             const afterUndo = await stateOf(PR_P1);
             await prAct(h, PR_P1, "Accept");
@@ -71098,7 +71137,7 @@ const initiativePlanReview = {
             const afterDrop = await stateOf(PR_P2);
             rec('6. Drop reads "dropped" and the chunk is gone from the initiative', dropped === true && afterDrop === "gone", { dropped, afterDrop });
             await polishWaitFor(h, `!!(${prRow(PR_P2)})?.querySelector("button:not([disabled])")`, 5000);
-            await initClick(h, `(${prRow(PR_P2)})?.querySelector("button")`);
+            await prUndo(h, PR_P2);
             const restored = await polishWaitFor(h, `${prRow(PR_P2)}?.dataset.planRow === "proposed"`, INIT_WAIT_MS);
             const back2 = await initChunk(h, ctx.main, PR_P2);
             const order = await initLabels(h, ctx.main);
@@ -71175,12 +71214,12 @@ const initiativePlanReview = {
             await closeSheet();
             await h.goto("agent");
 
-            // --- 10. Accept all and continue ----------------------------------------------------------------------------
+            // --- 10. Accept and continue (one proposal left, so the footer names no "all") -------------------------------
             if (!(await h.ev(`!!${prSection}`))) await prOpenTab(h);
             const waiting = await waitRows(1);
             const label10 = (await prRows(h)).find((r) => r.state === "proposed")?.label ?? "";
             await uploadsShellUp(h, ctx.agent.blockId);
-            await initClick(h, prFoot("Accept all and continue"));
+            const clicked10 = await initClick(h, prFoot("Accept and continue"));
             const p4 = await initUntil(async () => (await stateOf(PR_P4_NEW)) === "pending", 5000);
             // the agent's terminal as plain text, from the block's "term" file (uploadsTermHas): the shell echoes what was sent
             const echoed = (await uploadsTermHas(h, ctx.agent.blockId, `Plan accepted, start with ${PR_P4_NEW}`)).seen;
@@ -71198,9 +71237,9 @@ const initiativePlanReview = {
                 INIT_WAIT_MS
             );
             rec(
-                '10. Accept all and continue accepts the renamed chunk and sends "Plan accepted, start with <it>" to the agent; the chip, the Plan to review section of the Initiative tab and the Waiting on you row go',
+                '10. Accept and continue, with one proposal left, accepts the renamed chunk and sends "Plan accepted, start with <it>" to the agent; the chip, the Plan to review section of the Initiative tab and the Waiting on you row go',
                 waiting === true && label10 === PR_P4_NEW && p4 === true && echoed === true && chipGone === true && sectionGone === true && tabStays === true && queueGone === true,
-                { waiting, first: label10, p4, echoed, chipGone, sectionGone, tabStays, queueGone }
+                { waiting, first: label10, clicked10, p4, echoed, chipGone, sectionGone, tabStays, queueGone }
             );
             await h.goto("agent");
 
@@ -78432,6 +78471,7 @@ export const SCENARIOS = [
     ...libraryPairsScenarios(RT_KIT),
     ...codePinsScenarios(RT_KIT),
     ...pairHeaderScenarios(RT_KIT),
+    ...jobqueueUsualScenarios(RT_KIT),
     ...pairTreeScenarios(RT_KIT),
     ...railVerifyScenarios(RT_KIT),
     ...railSwitchBackScenarios(RT_KIT),
@@ -78500,6 +78540,7 @@ export const SCENARIOS = [
     ...chatRedesignScenarios(CR_KIT),
     ...chatCodeBoxScenarios(CR_KIT),
     ...chatQuoteCommandScenarios(CR_KIT),
+    ...chatQuoteSourceScenarios(CR_KIT),
     ...chatMemlintScenarios(CR_KIT),
     ...railBrainstormInitiativeScenarios(CR_KIT),
     ...chatBrainstormReviewScenarios(CBR_KIT),
