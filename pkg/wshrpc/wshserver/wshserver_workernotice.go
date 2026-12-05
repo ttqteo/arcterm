@@ -138,7 +138,9 @@ func ownWorkersWorking(rows []agentRow, tabId string) bool {
 // setting says), are waited on; a parent whose tab exists
 // but has no roster row (a shell not running yet, an agent relaunching) is held with backoff as a run's origin is, and
 // never orphans the worker; only a tab that no longer exists does. A parent told in this pass counts as working for the
-// rest of it, so a second worker's notice waits for the next one rather than landing in the turn the first opened.
+// rest of it, so a second worker's notice waits for the next one rather than landing in the turn the first opened. An
+// idle conductor whose context asks for it is compacted first (compactConductorFirst): its notice stays owed while the
+// compaction is pending.
 func notifyWorkerParents(ctx context.Context) {
 	workerBlocksSeed(ctx)
 	if !workerBlocksAny() {
@@ -202,6 +204,12 @@ func notifyWorkerParents(ctx context.Context) {
 		now := originNow()
 		switch agentworker.DecideNotice(f) {
 		case agentworker.NoticeSend:
+			// a conductor whose context has passed its threshold is compacted before any prompt it is sent: the notice
+			// stays owed, and goes on a pass after the compaction has landed, as a run's outcome does. The row asked
+			// about is the parent's, not the worker's. A sleeping conductor (NoticeWake) has no process to compact.
+			if factsTabIsConductor(facts, parent.TabId) && compactConductorFirst(ctx, parent, false) {
+				continue
+			}
 			deliverAgentMessage(parent.blockId, agentworker.NoticeLine(row.TabId, workerLabel(row)))
 			told[parent.TabId] = true
 			finishNotice(ctx, row, key, now, waveobj.MetaMapType{waveobj.MetaKey_AgentNoticeOwed: nil, waveobj.MetaKey_AgentNoticeTs: now.UnixMilli()})

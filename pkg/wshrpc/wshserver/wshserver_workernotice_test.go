@@ -13,6 +13,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentworker"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -325,6 +326,104 @@ func TestNotifyWorkerParentsLeavesASleepingOrdinaryParentAsleepBesideAConductorW
 		t.Fatalf("with wakeorigin off a non-conductor parent was woken %+v or typed into %+v", w.woken, w.delivered())
 	}
 	w.wantNoMarksChanged("a sleeping non-conductor parent with wakeorigin off")
+}
+
+// noticeConductorParent makes the world's parent (agentsTabA) an initiative's conductor: a claude session that takes a
+// compaction over its control stream.
+func noticeConductorParent(w *noticeWorld) {
+	tf := w.tab(agentsTabA)
+	tf.Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_SessionConductor: true, waveobj.MetaKey_SessionEffort: "effort:e1"}
+	tf.HasStream = true
+}
+
+// A conductor whose context has passed the share that compacts it before any prompt is compacted before it is told a
+// worker's turn ended: the notice stays owed while the compaction is pending and goes once it has landed.
+func TestNotifyWorkerParentsCompactsAConductorBeforeItsNotice(t *testing.T) {
+	w := newNoticeWorld(t)
+	noticeConductorParent(w)
+	cw := newConductorCompactWorld(t)
+	cw.share(45)
+
+	w.pass()
+	if got := w.delivered(); len(got) != 0 {
+		t.Fatalf("the notice went with the conductor's compaction still to land: %+v", got)
+	}
+	w.wantNoMarksChanged("a conductor being compacted")
+	if len(cw.sent) != 1 || cw.sent[0] != (compactSend{agentsBlockA, conductor.CompactInstructions}) {
+		t.Fatalf("compactions = %+v, want one for the conductor (not its worker) with the conductor's keep and drop text", cw.sent)
+	}
+	if len(w.slept) != 0 || len(w.compactAsked) != 0 {
+		t.Errorf("a worker whose notice is still owed was put to sleep: asked %v, slept %v", w.compactAsked, w.slept)
+	}
+
+	// while the compaction is pending the notice keeps waiting, and no second compaction is sent
+	w.pass()
+	w.pass()
+	if got := w.delivered(); len(got) != 0 || len(cw.sent) != 1 {
+		t.Fatalf("a pending compaction let the notice go or sent another: deliveries %+v, compactions %+v", got, cw.sent)
+	}
+	w.wantNoMarksChanged("a conductor whose compaction is pending")
+
+	// it lands: the notice goes, once, whatever share the statusline has reported since
+	dropCompactPending(agentsBlockA)
+	w.pass()
+	want := agentworker.NoticeLine(agentsTabB, "scout")
+	if got := w.delivered(); len(got) != 1 || got[0] != (agentsDelivery{agentsBlockA, want}) {
+		t.Fatalf("deliveries = %+v, want the notice %q to the conductor after its compaction", got, want)
+	}
+	if w.workerMeta().HasKey(waveobj.MetaKey_AgentNoticeOwed) || metaMillis(w.workerMeta(), waveobj.MetaKey_AgentNoticeTs) == 0 {
+		t.Errorf("worker marks after the notice = %v, want it dealt with", w.workerMeta())
+	}
+	if len(cw.sent) != 1 {
+		t.Errorf("compactions = %+v: the notice sends no second compaction", cw.sent)
+	}
+	w.pass()
+	if got := w.delivered(); len(got) != 1 {
+		t.Errorf("a later pass told the conductor again: %+v", got)
+	}
+}
+
+// A worker's notice is no chunk boundary: the lower share that compacts before a run's outcome does not hold it.
+func TestNotifyWorkerParentsConductorUnderTheThresholdIsToldAtOnce(t *testing.T) {
+	w := newNoticeWorld(t)
+	noticeConductorParent(w)
+	cw := newConductorCompactWorld(t)
+	cw.share(35)
+
+	w.pass()
+	if got := w.delivered(); len(got) != 1 || got[0].blockId != agentsBlockA || len(cw.sent) != 0 {
+		t.Fatalf("deliveries %+v, compactions %+v; want the notice at once and no compaction", got, cw.sent)
+	}
+	if w.workerMeta().HasKey(waveobj.MetaKey_AgentNoticeOwed) {
+		t.Errorf("the notice is still owed after it was sent: %v", w.workerMeta())
+	}
+}
+
+func TestNotifyWorkerParentsOrdinaryParentIsNeverCompacted(t *testing.T) {
+	w := newNoticeWorld(t)
+	w.tab(agentsTabA).HasStream = true // a claude that would take a compaction, but no conductor
+	cw := newConductorCompactWorld(t)
+	cw.share(90)
+
+	w.pass()
+	if got := w.delivered(); len(got) != 1 || got[0].blockId != agentsBlockA || len(cw.sent) != 0 {
+		t.Fatalf("deliveries %+v, compactions %+v; a parent that is no conductor is told at once, whatever its context", got, cw.sent)
+	}
+}
+
+// A sleeping conductor has no process to compact: it is woken with the notice.
+func TestNotifyWorkerParentsSleepingConductorIsWokenNotCompacted(t *testing.T) {
+	w := newNoticeWorld(t)
+	noticeConductorParent(w)
+	w.asleep(agentsTabA)
+	cw := newConductorCompactWorld(t)
+	cw.share(90)
+
+	w.pass()
+	want := agentworker.NoticeLine(agentsTabB, "scout")
+	if len(w.woken) != 1 || w.woken[0] != (agentsDelivery{agentsBlockA, want}) || len(cw.sent) != 0 {
+		t.Fatalf("wakes %+v, compactions %+v; want the conductor woken with its notice and nothing compacted", w.woken, cw.sent)
+	}
 }
 
 func TestNotifyWorkerParentsDoesNotRetryAFailedWakeAtOnce(t *testing.T) {
