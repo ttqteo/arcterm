@@ -130,7 +130,7 @@ Chi tiết cần biết:
 
 ### Skills đi kèm arcterm
 
-arcterm mang theo mười ba skill, được đưa vào `<vault>/skills/` ở mỗi lần đồng bộ (nên chúng luôn nằm ở nhóm **Ships with arcterm**) và từ đó chiếu vào mọi harness:
+arcterm mang theo mười lăm skill, được đưa vào `<vault>/skills/` ở mỗi lần đồng bộ (nên chúng luôn nằm ở nhóm **Ships with arcterm**) và từ đó chiếu vào mọi harness:
 
 | Skill | Dùng khi |
 |---|---|
@@ -146,9 +146,11 @@ arcterm mang theo mười ba skill, được đưa vào `<vault>/skills/` ở m�
 | `arc:learn` | Bạn sửa agent hoặc dặn "từ giờ luôn…"; lời đó thành một luật chờ bạn duyệt (`wsh learn note`). |
 | `arc:notes` | Bạn bảo agent ghi lại một điều (`wsh note add`). |
 | `arc:steps` | Agent bắt đầu việc từ ba bước trở lên; Chat hiện các bước thành checklist (khối `arc-steps`; Chat chỉ vẽ nó cho agent Claude Code). |
+| `arc:conductor` | Arc khởi động agent làm conductor của một initiative (nút Run autonomously, `wsh effort auto`); luật của chế độ này, từ kickoff với bạn đến báo cáo cuối. |
+| `arc:ux-check` | Trước khi báo xong việc UI: soát chuyển động của mọi thay đổi trạng thái, các trạng thái ít ai mở (rỗng, lỗi, chữ dài, hẹp, bàn phím), và xem thay đổi từng khung hình trong app đang chạy. |
 | `arc:visual` | Một biểu đồ, hình minh họa hay widget nhỏ giải thích tốt hơn chữ; Chat vẽ nó ngay trong cuộc trò chuyện (khối `arc-visual`; Chat chỉ vẽ nó cho agent Claude Code). |
 
-Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `visual`).
+Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `conductor`, `ux-check`, `visual`).
 
 Chúng dạy agent cách dùng `wsh` và các quy ước của cockpit; xem [Tích hợp agent](agent-integration.md#skills-đi-kèm).
 
