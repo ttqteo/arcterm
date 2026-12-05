@@ -1,5 +1,6 @@
 import { isArchivedStatus } from "@/app/view/jarvis/briefpalette";
-import { workOnInitiative } from "@/app/view/jarvis/initiativeworkaction";
+import { canStartAutonomously } from "@/app/view/jarvis/initiativework";
+import { runAutonomously, workOnInitiative } from "@/app/view/jarvis/initiativeworkaction";
 import { openAddress } from "@/app/view/jarvis/openref";
 import { fireAndForget } from "@/util/util";
 import { paletteEffortsAtom } from "../palette-entities";
@@ -26,6 +27,15 @@ export const INITIATIVE_KIND: ThingKindDef<InitiativeThing> = {
             // an archived initiative is finished
             applies: (e) => !isArchivedStatus(e.status),
             run: (e, { model }) => workOnInitiative(model, e),
+        },
+        {
+            id: "effort:auto",
+            label: "Run autonomously",
+            group: "steer",
+            // an EffortSummary names no conductor and the palette holds no roster: a conductor already up is
+            // EffortAutoCommand's refusal, toasted by runAutonomously. The head's button knows and hides.
+            applies: (e) => canStartAutonomously(e),
+            run: (e, { model }) => runAutonomously(model, e),
         },
     ],
     entries: (get) =>

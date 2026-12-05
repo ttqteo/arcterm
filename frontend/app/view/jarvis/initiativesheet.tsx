@@ -60,8 +60,8 @@ import {
     sheetStageOverridesAtom,
     showInitiativeActivity,
 } from "./initiativesheetstore";
-import { noteStamp, openAgentFor } from "./initiativework";
-import { pickInitiativeProject, workOnInitiative, type WorkOnTarget } from "./initiativeworkaction";
+import { canRunAutonomously, noteStamp, openAgentFor } from "./initiativework";
+import { pickInitiativeProject, runAutonomously, workOnInitiative, type WorkOnTarget } from "./initiativeworkaction";
 import { chunkRowId, initiativeRows, type DetailRow } from "./inlinetracker";
 import { IdeaDetail, InitiativeDetail, type TrackerEdits } from "./inlinetrackerview";
 import { briefInitiativeListAtom, initiativeSheetRequestAtom } from "./jarvisstore";
@@ -154,6 +154,10 @@ export function InitiativeSheetHead({
         const target: WorkOnTarget = { oref, title, project: project || undefined, lastnote: card?.lastnote };
         fireAndForget(() => workOnInitiative(model, target));
     };
+    // Run autonomously needs the initiative read (its conductor record): the head holds none until it loads. With no
+    // project it is the Project pill above that the person sees, and with a conductor up, Go to agent finds it.
+    const canAuto = effort != null && canRunAutonomously({ status, project, conductor: effort.conductor }, agents);
+    const runAuto = () => fireAndForget(() => runAutonomously(model, { oref, title }));
     const menu = (e: React.MouseEvent) => (edits != null ? showSheetMenu(e, edits) : undefined);
     return (
         <header
@@ -292,10 +296,24 @@ export function InitiativeSheetHead({
                     {agent != null ? "Go to agent" : "Work on"}
                     <span className="font-mono text-[10px] font-normal text-ink-mid">w</span>
                 </button>
+                {canAuto ? (
+                    <button
+                        type="button"
+                        data-jarvis-run-auto
+                        title="Start a conductor agent on this initiative: it plans the kickoff with you, then runs the work on its own"
+                        onClick={runAuto}
+                        className={cn(
+                            "flex h-7 flex-none cursor-pointer items-center rounded-[6px] border border-edge-mid bg-surface-raised px-2.5 text-[12px] font-semibold text-ink-mid hover:border-edge-strong hover:bg-surface-hover hover:text-ink-hi",
+                            FOCUS
+                        )}
+                    >
+                        Run autonomously
+                    </button>
+                ) : null}
                 <span
                     data-jarvis-sheet-agent={agent?.state ?? "none"}
                     className={cn(
-                        "text-[11px] font-semibold",
+                        "min-w-0 truncate text-[11px] font-semibold",
                         agent == null
                             ? "font-normal text-muted"
                             : agent.state === "asking"
