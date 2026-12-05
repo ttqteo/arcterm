@@ -70389,24 +70389,36 @@ async function initType(h, text) {
 
 // A mouse click at the middle of the element `expr` evaluates to; false when none is drawn.
 async function initClick(h, expr, { mods = 0, button = "left" } = {}) {
-    const measure = () =>
+    const measure = (scroll) =>
         h.ev(`(() => {
             const el = ${expr};
             if (!el) return null;
-            el.scrollIntoView({ block: "center", behavior: "instant" });
+            if (${scroll}) el.scrollIntoView({ block: "center", behavior: "instant" });
             const r = el.getBoundingClientRect();
             return r.width > 0 && r.height > 0 ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null;
         })()`);
-    // a row the List is still moving into place (its layout animation) is clicked where it settles, not where it was
-    let box = await measure();
-    for (let i = 0; i < 8 && box != null; i++) {
-        await polishNap(120);
-        const again = await measure();
-        const steady = again != null && again.x === box.x && again.y === box.y;
-        box = again;
-        if (steady) break;
+    // a row the List is still moving into place (its layout animation) is clicked where it settles, not where it was.
+    // Only the first measure scrolls: one that re-scrolled each time would undo, unseen, a scroll the app makes meanwhile
+    // (a closing sheet handing focus back to its card scrolls that card into view), and the press would land beside the
+    // row. So the point is hit-tested before the press too, and the whole measure starts over when the row is not there.
+    let box = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+        box = await measure(true);
+        for (let i = 0; i < 8 && box != null; i++) {
+            await polishNap(120);
+            const again = await measure(false);
+            const steady = again != null && again.x === box.x && again.y === box.y;
+            box = again;
+            if (steady) break;
+        }
+        if (box == null) return false;
+        const hit = await h.ev(`(() => {
+            const el = ${expr};
+            const at = document.elementFromPoint(${box.x}, ${box.y});
+            return el != null && at != null && el.contains(at);
+        })()`);
+        if (hit === true) break;
     }
-    if (box == null) return false;
     await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
     for (const type of ["mousePressed", "mouseReleased"]) {
         await h.cdp("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button, clickCount: 1, modifiers: mods });
