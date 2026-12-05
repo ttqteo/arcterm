@@ -7,9 +7,9 @@
 // `[arc] Run <id> landed|held` message wavesrv types into the session when a run ends. The cards draw in
 // chatruncard.tsx, the conversation (chatconversation.tsx) places them.
 
-import { normPath } from "./agentsidebarmodel";
 import { shortRunId } from "./brainstormrunmodel";
 import type { RunCardView } from "./chatbrainstorm";
+import { normPath } from "./normpath";
 
 /** What a `wsh runs start` call's output names: a run that began at once, or a start the queue holds. */
 export type RunAnchor = { kind: "started"; runId: string } | { kind: "queued"; entryId: string };
