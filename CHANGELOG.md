@@ -42,6 +42,8 @@ and a picture given to a line that is not big.
 - In Chat, `@` lists your other machine on the tailnet too: `@desktop`, `@máy` or `@m` shows its row, a pick steps
   into its agents (awake first), and an agent picked there goes in as `<machine>:<tab>`, which the agent reads over
   the tailnet with `wsh agents read`.
+- Each project in the Switch project menu has an Open overview button beside its remove button, which opens that
+  project's Overview from any surface.
 
 ### Changed
 
