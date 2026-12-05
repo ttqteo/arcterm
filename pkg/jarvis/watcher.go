@@ -97,6 +97,21 @@ func ChannelOwnerORef(ctx context.Context, askingORef string) string {
 	return waveobj.MakeORef(waveobj.OType_Tab, tabId).String()
 }
 
+// ConductorAskOwner and ConductorEscalate are set by wshserver (pkg/jarvis cannot import it), for the workers an
+// initiative's conductor started. Both are nil-safe: unset, a worker is like any other.
+//
+// ConductorAskOwner resolves the owner oref of an ask's worker (a "tab:<id>") to the channel of its initiative's project,
+// the classifier task and the attention row's source, and answers a nil channel for a worker that is not a conductor's
+// (or whose initiative's project has no channel), which falls through to the other resolutions.
+//
+// ConductorEscalate hands a conductor's worker's ask to the conductor as a line, and answers whether it did. An escalation
+// of such an ask goes there instead of posting "@you — your call" to the channel: the conductor answers it or parks the
+// chunk, and the ask stays on the person's attention list as any agent's does.
+var (
+	ConductorAskOwner func(ctx context.Context, ownerORef string) (*waveobj.Channel, string, string)
+	ConductorEscalate func(ctx context.Context, ownerORef string, data baseds.AgentAskData) bool
+)
+
 // ResolveAskOwner resolves the channel + classifier task that owns an ask's worker oref, via the Phase-2
 // owner-stamp meta (each helper falls back to the old scan on a stamp miss). Run workers carry
 // jarvis:runoref (+channeloref); we check the run path FIRST so a run worker takes the run path, not the
@@ -113,6 +128,11 @@ func ResolveAskOwner(ctx context.Context, ownerORef string) (*waveobj.Channel, s
 		}
 		return m.Channel, runWorkerTask(m.Run, m.PhaseIdx), source
 	}
+	if ConductorAskOwner != nil {
+		if ch, task, source := ConductorAskOwner(ctx, ownerORef); ch != nil {
+			return ch, task, source
+		}
+	}
 	ch, task := resolveGatekeeperChannelByMeta(ctx, ownerORef)
 	return ch, task, goalHeadline(task)
 }
@@ -126,6 +146,11 @@ func handleAsk(ctx context.Context, data baseds.AgentAskData) {
 	// the tier gate lives here, not in ResolveAskOwner: the attention list resolves owners through it too,
 	// and a concierge project's asks still need their run and goal as a label there
 	if ch == nil || !GatekeeperOn(ch) {
+		// nothing judges this ask. A conductor's worker's still reaches its conductor, which would otherwise never hear
+		// of it: it goes to the conductor as it would from an escalation. Any other ask has nothing to do here.
+		if ConductorEscalate != nil {
+			ConductorEscalate(ctx, ownerORef, data)
+		}
 		return
 	}
 	decision := Classify(ctx, ch, data.Questions, task)
@@ -133,13 +158,13 @@ func handleAsk(ctx context.Context, data baseds.AgentAskData) {
 		return // cleared / cancelled mid-classification
 	}
 	if decision.Action != "answer" {
-		postEscalation(ch.OID, data, decision.Reason, ownerORef)
+		escalate(ctx, ch.OID, data, decision.Reason, ownerORef)
 		return
 	}
 	// DeliverAnswer claims the ask before it encodes, so an answer the encoder would refuse must be caught here:
 	// past the claim it would take the ask out of the registry with nothing delivered
 	if err := agentask.ValidateAnswers(data.Questions, decision.Answers, data.Prose); err != nil {
-		postEscalation(ch.OID, data, "invalid classifier answer: "+err.Error(), ownerORef)
+		escalate(ctx, ch.OID, data, "invalid classifier answer: "+err.Error(), ownerORef)
 		return
 	}
 	delivered, derr := deliverFn(data.ORef, data.AskId, decision.Answers)
@@ -153,7 +178,16 @@ func handleAsk(ctx context.Context, data baseds.AgentAskData) {
 	if derr != nil {
 		reason += ": " + derr.Error()
 	}
-	postEscalation(ch.OID, data, reason, ownerORef)
+	escalate(ctx, ch.OID, data, reason, ownerORef)
+}
+
+// escalate puts an ask the Gatekeeper will not answer in front of whoever decides it: the conductor of the initiative
+// whose worker asked, when there is one and it took the ask as a line, else the person, as an escalation in the channel.
+func escalate(ctx context.Context, channelId string, data baseds.AgentAskData, reason, workerORef string) {
+	if ConductorEscalate != nil && ConductorEscalate(ctx, workerORef, data) {
+		return
+	}
+	postEscalation(channelId, data, reason, workerORef)
 }
 
 // isOrchestratorRun reports a run whose questions the Gatekeeper must leave alone: an orchestrator lead,

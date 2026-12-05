@@ -5,11 +5,14 @@ package wshserver
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
@@ -113,5 +116,348 @@ func TestQueueConductorLineConcurrent(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, lines) {
 		t.Fatalf("Pending = %q, want every line once: %q", got, lines)
+	}
+}
+
+// conductorWorld stands in for what notifyConductors reads and calls outside the store (scriptAgents scripts the
+// roster and the typed delivery): the roster reads, the wake, the compaction check, today's date and the clock the
+// holds read.
+type conductorWorld struct {
+	sent         *[]agentsDelivery
+	rosterReads  int
+	woken        []agentsDelivery
+	wakeErr      error
+	wakeHook     func() // runs inside the wake, before it answers
+	compact      bool   // what the compaction check answers: true holds the send
+	compactAsked []string
+	now          time.Time
+}
+
+func useConductorWorld(t *testing.T, facts *agentRosterFacts) *conductorWorld {
+	t.Helper()
+	t.Cleanup(effortstore.UseRootForTest(t.TempDir()))
+	w := &conductorWorld{now: time.Now()}
+	w.sent = scriptAgents(t, facts)
+	scripted := loadAgentRosterFacts
+	swap(t, &loadAgentRosterFacts, func(ctx context.Context) (*agentRosterFacts, error) {
+		w.rosterReads++
+		return scripted(ctx)
+	})
+	swap(t, &originWake, func(_ context.Context, row *agentRow, message string, fresh bool) error {
+		if fresh {
+			t.Errorf("a wake for a line must resume the session, not start fresh")
+		}
+		w.woken = append(w.woken, agentsDelivery{row.blockId, message})
+		if w.wakeHook != nil {
+			w.wakeHook()
+		}
+		return w.wakeErr
+	})
+	swap(t, &conductorToday, func() string { return "2026-12-06" })
+	swap(t, &conductorCompactFirst, func(_ context.Context, row *agentRow, boundary bool) bool {
+		if boundary {
+			t.Errorf("an owed line is not a chunk boundary")
+		}
+		w.compactAsked = append(w.compactAsked, row.TabId)
+		return w.compact
+	})
+	originHeldMu.Lock()
+	clear(originHeld)
+	clear(originAbsences)
+	originHeldMu.Unlock()
+	swap(t, &originNow, func() time.Time { return w.now })
+	return w
+}
+
+func (w *conductorWorld) advance(d time.Duration) { w.now = w.now.Add(d) }
+
+// addConductorEffort stores an active initiative whose conductor is the given record.
+func addConductorEffort(t *testing.T, c *waveobj.EffortConductor, chunks ...waveobj.EffortChunk) string {
+	t.Helper()
+	e := &waveobj.Effort{Title: "initiative", Status: "active", Conductor: c, Chunks: chunks}
+	if err := effortstore.Create(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	return e.OID
+}
+
+func conductorOf(t *testing.T, oid string) *waveobj.EffortConductor {
+	t.Helper()
+	e, err := effortstore.Get(context.Background(), oid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Conductor == nil {
+		t.Fatal("the conductor record is gone")
+	}
+	return e.Conductor
+}
+
+func sleepingAgent(tabId, name, blockId string) agentTabFacts {
+	f := agentFacts(tabId, name, blockId, "claude", baseds.AgentState_Idle)
+	f.ShellRunning, f.Sleeping, f.Cmd = false, 1000, "claude"
+	return f
+}
+
+// the conductor in these tests is agentsTabB, in block agentsBlockB
+func handedOff(pending ...string) *waveobj.EffortConductor {
+	return &waveobj.EffortConductor{Tab: agentsTabB, Harness: "claude", HandoffTs: 1, Pending: pending}
+}
+
+func setAgentState(facts *agentRosterFacts, tabId, state string) {
+	for i := range facts.Tabs {
+		if facts.Tabs[i].Tab.OID == tabId {
+			facts.Tabs[i].Status.State = state
+		}
+	}
+}
+
+func TestNotifyConductorsSendsTheLinesOnceJoined(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	oid := addConductorEffort(t, handedOff("initiative: chunk unblocked: a", "initiative: restarted"))
+
+	notifyConductors(context.Background())
+	want := []agentsDelivery{{agentsBlockB, "initiative: chunk unblocked: a\ninitiative: restarted"}}
+	if !slices.Equal(*w.sent, want) {
+		t.Fatalf("deliveries = %+v, want %+v", *w.sent, want)
+	}
+	if got := conductorOf(t, oid).Pending; len(got) != 0 {
+		t.Fatalf("Pending after the send = %q, want none", got)
+	}
+
+	reads := w.rosterReads
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 || len(w.woken) != 0 {
+		t.Fatalf("a second pass sent again: %+v, wakes %+v", *w.sent, w.woken)
+	}
+	if w.rosterReads != reads {
+		t.Fatalf("a pass with nothing owed read the roster")
+	}
+
+	// a line queued afterwards goes alone, and the earlier ones are not repeated
+	if err := queueConductorLine(context.Background(), oid, "initiative: chunk due: z"); err != nil {
+		t.Fatal(err)
+	}
+	notifyConductors(context.Background())
+	if len(*w.sent) != 2 || (*w.sent)[1].text != "initiative: chunk due: z" {
+		t.Fatalf("deliveries = %+v, want the new line alone second", *w.sent)
+	}
+}
+
+func TestNotifyConductorsReadsNoRosterWhenNothingIsOwed(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	// no conductor at all, a conductor still in its kickoff, a finished one, a handed-off one with nothing owed, and one
+	// whose due chunk is not due yet
+	addConductorEffort(t, nil)
+	kickoff := handedOff("initiative: restarted")
+	kickoff.HandoffTs = 0
+	addConductorEffort(t, kickoff)
+	finished := handedOff("initiative: restarted")
+	finished.Finished = true
+	addConductorEffort(t, finished)
+	addConductorEffort(t, handedOff())
+	addConductorEffort(t, handedOff(), waveobj.EffortChunk{Label: "later", Status: "pending", Due: "2026-12-07"})
+
+	notifyConductors(context.Background())
+	if w.rosterReads != 0 || len(*w.sent) != 0 || len(w.woken) != 0 {
+		t.Fatalf("roster reads %d, deliveries %+v, wakes %+v; want none", w.rosterReads, *w.sent, w.woken)
+	}
+}
+
+func TestNotifyConductorsReadsTheRosterOncePerPass(t *testing.T) {
+	facts := threeAgents()
+	w := useConductorWorld(t, facts)
+	first := addConductorEffort(t, handedOff("initiative: restarted"))
+	other := &waveobj.EffortConductor{Tab: agentsTabC, Harness: "claude", HandoffTs: 1, Pending: []string{"initiative: chunk due: q"}}
+	second := addConductorEffort(t, other)
+	setAgentState(facts, agentsTabC, baseds.AgentState_Working)
+
+	notifyConductors(context.Background())
+	if w.rosterReads != 1 {
+		t.Fatalf("roster reads = %d, want one for the pass", w.rosterReads)
+	}
+	if len(*w.sent) != 1 || (*w.sent)[0].blockId != agentsBlockB {
+		t.Fatalf("deliveries = %+v, want the idle conductor's alone", *w.sent)
+	}
+	if got := conductorOf(t, first).Pending; len(got) != 0 {
+		t.Fatalf("first Pending = %q", got)
+	}
+	if got := conductorOf(t, second).Pending; !slices.Equal(got, []string{"initiative: chunk due: q"}) {
+		t.Fatalf("a working conductor's lines must wait: Pending = %q", got)
+	}
+}
+
+func TestNotifyConductorsHoldsWhileTheConductorWorksOrAsks(t *testing.T) {
+	facts := threeAgents()
+	w := useConductorWorld(t, facts)
+	oid := addConductorEffort(t, handedOff("initiative: restarted"))
+
+	for _, state := range []string{baseds.AgentState_Working, baseds.AgentState_Asking} {
+		setAgentState(facts, agentsTabB, state)
+		notifyConductors(context.Background())
+		if len(*w.sent) != 0 || len(w.woken) != 0 {
+			t.Fatalf("%s: a conductor mid-turn was sent %+v / woken %+v", state, *w.sent, w.woken)
+		}
+		if got := conductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
+			t.Fatalf("%s: Pending = %q, the line must wait", state, got)
+		}
+	}
+	setAgentState(facts, agentsTabB, baseds.AgentState_Idle)
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 {
+		t.Fatalf("the idle conductor was not sent the line: %+v", *w.sent)
+	}
+}
+
+func TestNotifyConductorsWakesASleepingConductor(t *testing.T) {
+	facts := threeAgents()
+	for i := range facts.Tabs {
+		if facts.Tabs[i].Tab.OID == agentsTabB {
+			facts.Tabs[i] = sleepingAgent(agentsTabB, "design", agentsBlockB)
+		}
+	}
+	w := useConductorWorld(t, facts)
+	oid := addConductorEffort(t, handedOff("initiative: chunk unblocked: a", "initiative: restarted"))
+
+	notifyConductors(context.Background())
+	want := []agentsDelivery{{agentsBlockB, "initiative: chunk unblocked: a\ninitiative: restarted"}}
+	if !slices.Equal(w.woken, want) {
+		t.Fatalf("wakes = %+v, want %+v", w.woken, want)
+	}
+	if len(*w.sent) != 0 {
+		t.Fatalf("a sleeping conductor was also typed into: %+v", *w.sent)
+	}
+	if got := conductorOf(t, oid).Pending; len(got) != 0 {
+		t.Fatalf("Pending after the wake = %q", got)
+	}
+	if len(w.compactAsked) != 0 {
+		t.Fatalf("a sleeping conductor has no context to compact: asked %q", w.compactAsked)
+	}
+}
+
+func TestNotifyConductorsKeepsTheLinesInOrderWhenTheSendFails(t *testing.T) {
+	facts := threeAgents()
+	for i := range facts.Tabs {
+		if facts.Tabs[i].Tab.OID == agentsTabB {
+			facts.Tabs[i] = sleepingAgent(agentsTabB, "design", agentsBlockB)
+		}
+	}
+	w := useConductorWorld(t, facts)
+	due := waveobj.EffortChunk{Label: "re-measure", Status: "pending", Due: "2026-12-01"}
+	oid := addConductorEffort(t, handedOff("initiative: chunk unblocked: a", "initiative: restarted"), due)
+	w.wakeErr = errors.New("the agent did not start")
+	// while the wake fails, one line is queued that is new and one that repeats a line taken
+	w.wakeHook = func() {
+		for _, l := range []string{"initiative: ask from worker t1: q", "initiative: restarted"} {
+			if err := queueConductorLine(context.Background(), oid, l); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+
+	notifyConductors(context.Background())
+	if len(w.woken) != 1 || w.woken[0].text != "initiative: chunk unblocked: a\ninitiative: restarted\ninitiative: chunk due: re-measure" {
+		t.Fatalf("wakes = %+v, want pending then due, joined", w.woken)
+	}
+	c := conductorOf(t, oid)
+	want := []string{"initiative: chunk unblocked: a", "initiative: restarted", "initiative: ask from worker t1: q"}
+	if !slices.Equal(c.Pending, want) {
+		t.Fatalf("Pending after a failed send = %q, want %q", c.Pending, want)
+	}
+	if len(c.DueTold) != 0 {
+		t.Fatalf("a due chunk of a failed send must be told again: DueTold = %q", c.DueTold)
+	}
+
+	// the failed wake holds the conductor out of the next passes for a while, as an origin's is
+	w.wakeHook = nil
+	notifyConductors(context.Background())
+	if len(w.woken) != 1 {
+		t.Fatalf("the pass right after a failed wake tried again: %+v", w.woken)
+	}
+	w.advance(originWakeRetry + time.Second)
+	w.wakeErr = nil
+	notifyConductors(context.Background())
+	if len(w.woken) != 2 || w.woken[1].text != strings.Join(append(want, "initiative: chunk due: re-measure"), "\n") {
+		t.Fatalf("wakes = %+v, want the lines again in order, then the due one", w.woken)
+	}
+	c = conductorOf(t, oid)
+	if len(c.Pending) != 0 || !slices.Equal(c.DueTold, []string{"re-measure|2026-12-01"}) {
+		t.Fatalf("after the send: Pending %q, DueTold %q", c.Pending, c.DueTold)
+	}
+}
+
+func TestNotifyConductorsTellsADueChunkOnce(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	oid := addConductorEffort(t, handedOff("initiative: restarted"),
+		waveobj.EffortChunk{Label: "re-measure", Status: "blocked", Due: "2026-12-06"},
+		waveobj.EffortChunk{Label: "later", Status: "pending", Due: "2026-12-07"})
+
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 || (*w.sent)[0].text != "initiative: restarted\ninitiative: chunk due: re-measure" {
+		t.Fatalf("deliveries = %+v, want the pending line then the due one", *w.sent)
+	}
+	if got := conductorOf(t, oid).DueTold; !slices.Equal(got, []string{"re-measure|2026-12-06"}) {
+		t.Fatalf("DueTold = %q", got)
+	}
+	notifyConductors(context.Background())
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 {
+		t.Fatalf("a due chunk was told again: %+v", *w.sent)
+	}
+
+	// the day moves on: the chunk the conductor was told of stays told, and the next one's day comes
+	swap(t, &conductorToday, func() string { return "2026-12-07" })
+	notifyConductors(context.Background())
+	if len(*w.sent) != 2 || (*w.sent)[1].text != "initiative: chunk due: later" {
+		t.Fatalf("deliveries = %+v, want only the chunk that came due", *w.sent)
+	}
+}
+
+func TestNotifyConductorsWaitsForAConductorWithNoAgent(t *testing.T) {
+	facts := &agentRosterFacts{Tabs: []agentTabFacts{
+		agentFacts(agentsTabA, "other", agentsBlockA, "claude", baseds.AgentState_Idle),
+	}}
+	w := useConductorWorld(t, facts)
+	oid := addConductorEffort(t, handedOff("initiative: restarted"))
+
+	notifyConductors(context.Background())
+	if len(*w.sent) != 0 || len(w.woken) != 0 {
+		t.Fatalf("a conductor with no agent was sent %+v / woken %+v", *w.sent, w.woken)
+	}
+	if got := conductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
+		t.Fatalf("Pending = %q, the line must wait", got)
+	}
+	// its tab is not asked about again at once
+	notifyConductors(context.Background())
+	if w.rosterReads != 1 {
+		t.Fatalf("roster reads = %d, want one: an absent conductor backs off", w.rosterReads)
+	}
+
+	// the agent comes up: the line goes at the next pass after the back-off
+	facts.Tabs = append(facts.Tabs, agentFacts(agentsTabB, "design", agentsBlockB, "claude", baseds.AgentState_Idle))
+	w.advance(originAbsentHoldMax + time.Second)
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 || (*w.sent)[0].blockId != agentsBlockB {
+		t.Fatalf("deliveries = %+v, want the line sent once the agent is up", *w.sent)
+	}
+}
+
+func TestNotifyConductorsCompactsFirstWhenItsContextIsFull(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	oid := addConductorEffort(t, handedOff("initiative: restarted"))
+	w.compact = true
+
+	notifyConductors(context.Background())
+	if len(*w.sent) != 0 || !slices.Equal(w.compactAsked, []string{agentsTabB}) {
+		t.Fatalf("deliveries %+v, compaction asked of %q; want the send held after asking about the conductor", *w.sent, w.compactAsked)
+	}
+	if got := conductorOf(t, oid).Pending; !slices.Equal(got, []string{"initiative: restarted"}) {
+		t.Fatalf("Pending = %q, a held line stays queued", got)
+	}
+
+	w.compact = false
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 {
+		t.Fatalf("deliveries = %+v, want the line sent once the compaction no longer holds it", *w.sent)
 	}
 }
