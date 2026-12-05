@@ -19,13 +19,16 @@ import { firstWindow, type LoadedWindow, type ReadAnswer } from "./railtranscrip
 import { TranscriptCache } from "./transcriptcache";
 import { projectorFor } from "./transcriptregistry";
 
-// lines in the first read: what a switch to the agent waits for. The last 2000 lines of a Claude transcript were 1–14 MB
-// (12 recent ones, 2026-12-05), sent over the websocket and parsed line by line before Chat drew anything; the last 300
-// hold the turns a switch shows. Earlier lines come as the reader asks (Show earlier, the top of the rail's tab) or as
-// Chat needs them for a kept place or the first unread turn (chatconversation.tsx).
-export const FIRST_LINES = 300;
+// lines in the first read: what a switch to the agent waits for, the last turn or two (a few KB to a few hundred).
+// The last 2,000 lines of a Claude transcript were 1–14 MB (12 recent ones, 2026-12-05), sent over the websocket and
+// parsed line by line before Chat drew anything; 300 lines still kept the webview busy about 0.5 s a switch on an 8 GB
+// Mac deep in swap. The rest of FILL_LINES is read right after the first draw (railtranscript.tsx fill), and earlier
+// lines as the reader asks (Show earlier, the top of the rail's tab) or as Chat needs them for a kept place or the first
+// unread turn (chatconversation.tsx).
+export const FIRST_LINES = 50;
+export const FILL_LINES = 300;
 
-// how many windows are kept. 12, up from 8 when a window was the last 2,000 lines: a window of 300 lines is several
+// how many windows are kept. 12, up from 8 when a window was the last 2,000 lines: a window of FILL_LINES is several
 // times smaller, so 12 of them hold less than 8 did
 const KEPT_WINDOWS = 12;
 

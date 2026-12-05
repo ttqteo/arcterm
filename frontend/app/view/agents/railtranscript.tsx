@@ -3,7 +3,8 @@
 //
 // The rail's Transcript tab: the agent's whole conversation, drawn beside its terminal
 // (docs/superpowers/specs/2026-10-29-rail-transcript-tab-design.md). It reads the recent part of the transcript first,
-// the last FIRST_LINES lines, and the lines before them as the reader scrolls up or steps back through the compactions.
+// the last FIRST_LINES lines, then up to FILL_LINES, and the lines before them as the reader scrolls up or steps back
+// through the compactions.
 // While the agent works it appends the lines written since, by byte offset, never reading the file again. The decisions
 // are railtranscriptmodel.ts's; the draw is CompactTranscript, which already draws earlier items on reaching the top.
 
@@ -36,7 +37,15 @@ import {
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
 import { projectorFor } from "./transcriptregistry";
 import { TranscriptSkeleton } from "./transcriptskeleton";
-import { answerOf, FIRST_LINES, nextEpoch, viewCache, wholeFile, type TranscriptView } from "./transcriptviewcache";
+import {
+    answerOf,
+    FILL_LINES,
+    FIRST_LINES,
+    nextEpoch,
+    viewCache,
+    wholeFile,
+    type TranscriptView,
+} from "./transcriptviewcache";
 
 // lines in each earlier chunk (Conversation History reads the same tail)
 const CHUNK_LINES = 2000;
@@ -118,8 +127,9 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         }
     }
 
-    // the lines before the loaded ones, put in front. One read at a time: callers that ask meanwhile share it
-    function loadChunk(): Promise<Load> {
+    // the lines before the loaded ones, put in front, `lines` of them. One read at a time: callers that ask meanwhile
+    // share it
+    function loadChunk(lines: number = CHUNK_LINES): Promise<Load> {
         if (chunk.current != null) {
             return chunk.current;
         }
@@ -132,7 +142,7 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
             try {
                 const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
                     path: cur.path,
-                    maxlines: CHUNK_LINES,
+                    maxlines: lines,
                     before: cur.win.start,
                 });
                 const now = viewRef.current;
@@ -166,6 +176,20 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         });
         chunk.current = run;
         return run;
+    }
+
+    // The first read is the last FIRST_LINES lines, so a switch draws the last turn or two at once; the lines before them,
+    // up to FILL_LINES, come right after, put in front as Show earlier's are. A Chat at its end stays pinned there as they
+    // land (useStickToBottom), so nothing in view moves
+    async function fill(mine: number): Promise<void> {
+        const cur = viewRef.current;
+        if (mine !== token.current || cur == null || cur.win.start === 0 || wholeFile(ctx.current.runtime, cur.path)) {
+            return;
+        }
+        const have = cur.win.lines.length;
+        if (have < FILL_LINES) {
+            await loadChunk(FILL_LINES - have);
+        }
     }
 
     // CompactTranscript reached its first item. It asks once per item count, so keep loading until a chunk brings an item
@@ -311,11 +335,14 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         lastReadAt.current = null;
         if (path) {
             // a kept window reads only the lines written since it was left (a rewritten file reads the tail again)
-            void (kept != null ? readAppend(mine) : readTail(mine)).finally(() => {
-                if (mine === token.current) {
-                    setCaughtUp(path);
-                }
-            });
+            // then the lines before it, up to FILL_LINES, once the first read is drawn
+            void (kept != null ? readAppend(mine) : readTail(mine))
+                .then(() => fill(mine))
+                .finally(() => {
+                    if (mine === token.current) {
+                        setCaughtUp(path);
+                    }
+                });
         }
         return () => {
             token.current += 1;
