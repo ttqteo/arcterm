@@ -248,11 +248,17 @@ function kindOf(action) {
     );
 }
 
-function markOf(actions) {
+// a row's mark: failed or blocked, passed, still waiting on a result (only in the live stretch), or settled: the desk's
+// rule for a call with no outcome in a stretch that no longer grows (a pi read or grep has none, a call an interrupt
+// cut off has none), which is neither running nor passed
+function markOf(actions, live) {
     if (actions.some((a) => a.outcome === "fail" || a.outcome === "blocked")) {
         return "fail";
     }
-    return actions.every((a) => a.outcome === "ok") ? "ok" : "pending";
+    if (actions.every((a) => a.outcome === "ok")) {
+        return "ok";
+    }
+    return live ? "pending" : "settled";
 }
 
 // one line of a stretch: the desk's step (stepOf, or foldOf for a run of calls on one file), plus what the phone
@@ -284,7 +290,7 @@ function rowView({ start, actions }, live) {
         kind,
         verb: step.verb,
         target: targetOf(step),
-        mark: markOf(actions),
+        mark: markOf(actions, live),
         running: step.running,
         startedAt: flying?.startedAt ?? null,
         tail,

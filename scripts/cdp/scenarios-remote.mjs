@@ -518,6 +518,10 @@ const PHONE_CHAT_READ = `(() => {
         actions: [...document.querySelectorAll("[data-chat-action]")].map((a) => ({
             mark: a.dataset.mark,
             verb: text(a.querySelector(".act-verb")),
+            markBox: (() => {
+                const r = a.querySelector(".act-mark")?.getBoundingClientRect();
+                return r ? { left: r.left, width: r.width } : null;
+            })(),
             target: text(a.querySelector(".act-target")),
             tail: text(a.querySelector(".act-tail")),
             live: a.classList.contains("live"),
@@ -1124,7 +1128,7 @@ const remotePhone = {
         const cleared = await polishWaitFor(page, `document.querySelector("#chat-msg")?.value === ""`, PHONE_WAIT_MS);
         await shot("8-chat-sent");
         rec(
-            "8. Chat (vault-sync, idle): the user bubble, its two stretches of calls as folded rows (no step row drawn) that a tap opens to their step lines (Searched, Read, then the two commands with git push last), the reply's markdown (bold, italic, inline code, list, link, highlight; no raw marks) and its mono code block, Message vault-sync; Send is recorded",
+            "8. Chat (vault-sync, idle): the user bubble, its two stretches of calls as folded rows (no step row drawn) that a tap opens to their step lines (Searched, Read, then the two commands with git push last), the marks of the four lines settled, settled, ok, ok (pi gives a read and a grep no outcome, and a finished chat has nothing running: no · left), the reply's markdown (bold, italic, inline code, list, link, highlight; no raw marks) and its mono code block, Message vault-sync; Send is recorded",
             chat.name === "vault-sync" &&
                 chat.state.startsWith("idle") &&
                 JSON.stringify(chat.users) === JSON.stringify(["archive the inbox notes marked stale and push"]) &&
@@ -1136,7 +1140,16 @@ const remotePhone = {
                 // a command's line has no verb: the desk shows what it was for (or the command) as the row's text
                 JSON.stringify(chat.actions.map((a) => a.verb)) === JSON.stringify(["Searched", "Read", "", ""]) &&
                 chat.actions[3]?.target === "git push" &&
-                chat.actions[3]?.mark === "ok" &&
+                // pi sets an outcome only on a command: its finished read and grep are settled (an empty mark), the commands ok
+                JSON.stringify(chat.actions.map((a) => a.mark)) === JSON.stringify(["settled", "settled", "ok", "ok"]) &&
+                // the empty mark keeps its column: a settled row's mark box is as wide as an ok row's, at the same x
+                chat.actions.every(
+                    (a) =>
+                        a.markBox != null &&
+                        a.markBox.width > 0 &&
+                        Math.abs(a.markBox.width - chat.actions[3].markBox.width) < 0.5 &&
+                        Math.abs(a.markBox.left - chat.actions[3].markBox.left) < 0.5
+                ) &&
                 chat.replies.length === 2 &&
                 chat.replies[1] === "Moved the 3 stale notes to archive/ and pushed. Anything else?" &&
                 chat.code.length === 1 &&
