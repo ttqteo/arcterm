@@ -116,6 +116,7 @@ describe("wavesrvEnv and viteEnv", () => {
             WAVETERM_CONFIG_HOME: join("/s", "config"),
             ARC_DEV_APP: "1",
             ARC_DEV_NO_GLOBAL_INSTALL: "1",
+            ARC_SHELL_HISTORY: join("/s", "shell-history.txt"),
         });
         const estart = { ws: "127.0.0.1:1", web: "127.0.0.1:2", version: "0.15.10", buildtime: 7 };
         expect(viteEnv({ estart, authKey: "k", env: {} })).toEqual({

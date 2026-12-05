@@ -22,6 +22,12 @@ wsh completion powershell | Out-String | Invoke-Expression
 if (-not (Get-Module PSReadLine)) {
     Import-Module PSReadLine -ErrorAction SilentlyContinue
 }
+# ARC_SHELL_HISTORY names the history file of a shell the CDP harness drives (final-verify's isolated app, a scenario's
+# throwaway tab): the lines it types stay out of the person's own history. PSReadLine finds its default file through the
+# known-folder API, not $env:APPDATA, so only this option moves it. Set after the profile, which ran before this script.
+if ($env:ARC_SHELL_HISTORY -and (Get-Command Set-PSReadLineOption -ErrorAction SilentlyContinue)) {
+    Set-PSReadLineOption -HistorySavePath $env:ARC_SHELL_HISTORY
+}
 if (-not ($env:TMUX -or $env:STY) -and (Test-Path Function:\PSConsoleHostReadLine)) {
     $Global:_waveterm_si_readline = ${function:PSConsoleHostReadLine}
     function Global:PSConsoleHostReadLine {

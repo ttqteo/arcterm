@@ -92,7 +92,8 @@ export function chromeArgs({ cdpPort, url, profile, headed }) {
 
 // what spawn_wavesrv (src-tauri/src/main.rs) gives it, ARC_DEV_APP, which a debug build sets too so the dev-only RPCs
 // (the scenario fixtures) accept it (pkg/wavebase IsDevApp), and ARC_DEV_NO_GLOBAL_INSTALL, which keeps its vault in
-// the store and its agent sync out of the user's ~/.claude (pkg/wavebase NoGlobalInstall)
+// the store and its agent sync out of the user's ~/.claude (pkg/wavebase NoGlobalInstall), and ARC_SHELL_HISTORY, which
+// keeps what a scenario types into a shell in the store's history file, out of the user's own (the shell integration)
 export function wavesrvEnv({ authKey, root, store, env = process.env }) {
     return {
         ...env,
@@ -102,6 +103,7 @@ export function wavesrvEnv({ authKey, root, store, env = process.env }) {
         WAVETERM_CONFIG_HOME: join(store, "config"),
         ARC_DEV_APP: "1",
         ARC_DEV_NO_GLOBAL_INSTALL: "1",
+        ARC_SHELL_HISTORY: join(store, "shell-history.txt"),
     };
 }
 
