@@ -302,15 +302,18 @@ function Row({
                     </button>
                 )}
             </div>
-            <div data-job-source className="truncate pl-[15px] text-[11px] text-muted">
-                {source}
-                {running || !job.reason ? null : ` · ${job.reason}`}
-                {turn == null ? null : <span data-job-turn>{` · ${turn}`}</span>}
+            {/* the source and the reason give way to a long run title; the usual time and the turn, short, stay whole */}
+            <div className="flex min-w-0 pl-[15px] text-[11px] text-muted">
+                <span data-job-source className="min-w-0 truncate" title={source}>
+                    {source}
+                    {running || !job.reason ? null : ` · ${job.reason}`}
+                </span>
+                {turn == null ? null : <span data-job-turn className="flex-none whitespace-pre">{` · ${turn}`}</span>}
                 {usual == null ? null : (
                     <span
                         data-job-usual={usual.over ? "over" : "usual"}
                         title={usual.title}
-                        className={usual.over ? "text-warning" : undefined}
+                        className={cn("flex-none whitespace-pre", usual.over && "text-warning")}
                     >
                         {` · ${usual.text}`}
                     </span>
