@@ -8,6 +8,7 @@
 // one number.
 
 import { Skeleton, SkeletonLine } from "@/app/element/skeleton";
+import { TOOLTIP_SURFACE } from "@/app/element/tooltip";
 import { cn } from "@/util/util";
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
@@ -251,13 +252,14 @@ export const ActivityCard = memo(function ActivityCard({
                             role="tooltip"
                             data-activity-tip
                             className={cn(
-                                "pointer-events-none absolute z-10 flex flex-col gap-[2px] whitespace-nowrap rounded-[8px] border border-edge-strong bg-surface-hover px-[10px] py-[7px] shadow-popover-sm",
+                                TOOLTIP_SURFACE,
+                                "pointer-events-none absolute z-10 flex flex-col gap-[2px] whitespace-nowrap",
                                 place.className
                             )}
                             style={{ left: place.left, top: place.top }}
                         >
-                            <span className="text-[12px] font-semibold text-primary">{tip.title}</span>
-                            <span className="text-[12px] tabular-nums text-secondary">{tip.line}</span>
+                            <span className="font-medium">{tip.title}</span>
+                            <span className="text-[11.5px] tabular-nums text-secondary">{tip.line}</span>
                         </div>
                     ) : null}
                 </div>

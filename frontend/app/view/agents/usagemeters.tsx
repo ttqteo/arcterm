@@ -207,7 +207,7 @@ function UsageMeters({ items }: { items: MeterItem[] }) {
     return (
         <span
             data-usage-meters
-            title={[...items.map((m) => m.title), "Token use by agent"].join("\n")}
+            title={["Token use by agent", "", ...items.map((m) => m.title)].join("\n")}
             className="flex items-center gap-2.5"
         >
             {items.map((m, i) => {

@@ -38,6 +38,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Tooltips look the same everywhere, and one that lists things (the servers an agent left running, token use,
+  hidden tabs) puts its heading first and each item on its own line, a long command cut short instead of wrapping.
 - New agent shows only the projects you used in the last 7 days, have an agent running in, or picked, plus your 3
   most recent; the rest are behind "+N more" (or `/`). The project chips are lighter, with no outline.
 - In the flat Agent list, the project under a row's name is quieter, in the same grey as the model beside it, and an

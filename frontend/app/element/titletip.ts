@@ -37,6 +37,42 @@ export function splitTitle(title: string): TipText {
     return { label: text };
 }
 
+// A title's layout in the chip. One paragraph is a label, its trailing shortcut split off (splitTitle). A blank line
+// makes the first paragraph a heading and the rest its detail, set quieter under a rule:
+// `3 servers running in the background\n\n:5180\tvite …`. A detail line holding a tab is a key and a value in two
+// columns, the value kept to one line; any other line wraps.
+export type TipLine = { kind: "text"; text: string } | { kind: "pair"; key: string; value: string };
+
+export interface TipLayout {
+    label: string;
+    keys?: string;
+    detail: TipLine[];
+}
+
+function tipLine(line: string): TipLine {
+    const tab = line.indexOf("\t");
+    if (tab < 0) {
+        return { kind: "text", text: line };
+    }
+    return { kind: "pair", key: line.slice(0, tab).trim(), value: line.slice(tab + 1).trim() };
+}
+
+export function layoutTitle(title: string): TipLayout {
+    const text = title.trim();
+    const brk = /\n[ \t]*\n/.exec(text);
+    if (brk == null) {
+        return { ...splitTitle(text), detail: [] };
+    }
+    const head = splitTitle(text.slice(0, brk.index));
+    const detail = text
+        .slice(brk.index + brk[0].length)
+        .split("\n")
+        .map((l) => l.trimEnd())
+        .filter((l) => l.trim() !== "")
+        .map(tipLine);
+    return { ...head, detail };
+}
+
 // A modifier pressed alone is not the user moving on: it is the start of a chord, and on macOS the screenshot
 // chords (⌘⇧4, ⌘⇧5) deliver their modifiers to the page before the system takes the last key. Dismissing on
 // those made a tooltip impossible to capture.
