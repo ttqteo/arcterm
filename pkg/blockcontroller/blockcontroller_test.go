@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
+	"github.com/wavetermdev/waveterm/pkg/shellexec"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -306,6 +308,198 @@ func TestAResizeToTheStartSizeIsNotResent(t *testing.T) {
 	}
 }
 
+// the filestore opens beside the wstore TestMain made; CacheEnsureDir would not make a db dir again for a second temp
+// dir, so it opens once for the tests that start a block's process (they make its term file)
+var (
+	testFilestoreOnce sync.Once
+	testFilestoreErr  error
+)
+
+func initTestFilestore(t *testing.T) {
+	t.Helper()
+	testFilestoreOnce.Do(func() { testFilestoreErr = filestore.InitFilestore() })
+	if testFilestoreErr != nil {
+		t.Fatal(testFilestoreErr)
+	}
+}
+
+// fakeProc is a started process the test controls: it runs until it is killed.
+type fakeProc struct {
+	shellexec.ConnInterface
+	gone chan struct{}
+	once sync.Once
+}
+
+func newFakeProc() *fakeProc { return &fakeProc{gone: make(chan struct{})} }
+
+func (p *fakeProc) shellProc() *shellexec.ShellProc {
+	return &shellexec.ShellProc{Cmd: p, CloseOnce: &sync.Once{}, DoneCh: make(chan any)}
+}
+
+func (p *fakeProc) KillGraceful(time.Duration)  { p.once.Do(func() { close(p.gone) }) }
+func (p *fakeProc) Read([]byte) (int, error)    { <-p.gone; return 0, io.EOF }
+func (p *fakeProc) Write(b []byte) (int, error) { return len(b), nil }
+func (p *fakeProc) Wait() error                 { <-p.gone; return nil }
+func (p *fakeProc) Close() error                { return nil }
+func (p *fakeProc) ExitCode() int               { return 0 }
+func (p *fakeProc) ExitSignal() string          { return "" }
+func (p *fakeProc) SetSize(int, int) error      { return nil }
+
+// stubProcessStart replaces the process start, the one step that needs a real shell, for the test.
+func stubProcessStart(t *testing.T, start func() (*shellexec.ShellProc, error)) {
+	t.Helper()
+	old := startShellProc
+	startShellProc = func(context.Context, waveobj.TermSize, string, shellexec.CommandOptsType, string) (*shellexec.ShellProc, error) {
+		return start()
+	}
+	t.Cleanup(func() { startShellProc = old })
+}
+
+// fakeProgramMeta is a cmd block that starts with no shell integration, so the stubbed start is all it needs.
+func fakeProgramMeta() waveobj.MetaMapType {
+	return waveobj.MetaMapType{
+		waveobj.MetaKey_Controller: BlockController_Cmd,
+		waveobj.MetaKey_Cmd:        "fake-program",
+		waveobj.MetaKey_CmdNoWsh:   true,
+	}
+}
+
+func waitFor(t *testing.T, what string, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// A start returns once its process runs or failed to start. A caller that reads the status next (a worker's start,
+// a wake, a notice's wake of a sleeping parent) read a start still in flight as stopped and started the block a
+// second time, and the first process then ran on under a controller nothing reaches.
+func TestStartReturnsRunning(t *testing.T) {
+	initTestFilestore(t)
+
+	t.Run("a process that runs", func(t *testing.T) {
+		proc := newFakeProc()
+		entered, release := make(chan struct{}), make(chan struct{})
+		stubProcessStart(t, func() (*shellexec.ShellProc, error) {
+			close(entered)
+			<-release
+			return proc.shellProc(), nil
+		})
+		blockId, tabId := insertAgentBlock(t, fakeProgramMeta())
+		t.Cleanup(func() { DestroyBlockController(blockId) })
+
+		returned := make(chan error, 1)
+		go func() { returned <- ResyncController(context.Background(), tabId, blockId, nil, true) }()
+		waitFor(t, "the process start to begin", entered)
+		select {
+		case err := <-returned:
+			t.Fatalf("the start returned (%v) while its process was still starting", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(release)
+		select {
+		case err := <-returned:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the start never returned after its process started")
+		}
+		if st := GetBlockControllerRuntimeStatus(blockId); st == nil || st.ShellProcStatus != Status_Running {
+			t.Fatalf("the start returned with the block at %+v, want running", st)
+		}
+	})
+
+	t.Run("a process that fails to start", func(t *testing.T) {
+		stubProcessStart(t, func() (*shellexec.ShellProc, error) {
+			time.Sleep(50 * time.Millisecond)
+			return nil, errors.New("The filename or extension is too long.")
+		})
+		blockId, tabId := insertAgentBlock(t, fakeProgramMeta())
+		t.Cleanup(func() { DestroyBlockController(blockId) })
+
+		if err := ResyncController(context.Background(), tabId, blockId, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		st := GetBlockControllerRuntimeStatus(blockId)
+		if st == nil || st.ShellProcStatus != Status_Done || st.ShellProcExitCode == 0 {
+			t.Fatalf("the start returned with the block at %+v, want done with a failing exit", st)
+		}
+	})
+}
+
+// A destroy (a close, a forced restart) takes its controller out of the registry, so a process that starts on it
+// afterwards would run where no stop reaches it, beside the block's next one (initiative 6d175339 ran two conductors
+// in one tab).
+func TestDestroyDuringStartEndsProcess(t *testing.T) {
+	initTestFilestore(t)
+
+	t.Run("while its process starts", func(t *testing.T) {
+		proc := newFakeProc()
+		entered, release := make(chan struct{}), make(chan struct{})
+		stubProcessStart(t, func() (*shellexec.ShellProc, error) {
+			close(entered)
+			<-release
+			return proc.shellProc(), nil
+		})
+		blockId, tabId := insertAgentBlock(t, fakeProgramMeta())
+		t.Cleanup(func() { DestroyBlockController(blockId) })
+
+		returned := make(chan error, 1)
+		go func() { returned <- ResyncController(context.Background(), tabId, blockId, nil, true) }()
+		waitFor(t, "the process start to begin", entered)
+		sc, ok := getController(blockId).(*ShellController)
+		if !ok {
+			t.Fatalf("controller = %T, want the shell controller the resync registered", getController(blockId))
+		}
+		DestroyBlockController(blockId)
+		close(release)
+		select {
+		case err := <-returned:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the start never returned")
+		}
+
+		select {
+		case <-proc.gone:
+		case <-time.After(time.Second):
+			t.Fatal("the process its destroyed controller started was left running")
+		}
+		sc.WithLock(func() {
+			if sc.ShellProc != nil {
+				t.Error("a destroyed controller adopted the process it started")
+			}
+			if sc.ProcStatus == Status_Running {
+				t.Errorf("a destroyed controller reads %q", sc.ProcStatus)
+			}
+		})
+	})
+
+	t.Run("before its process start begins", func(t *testing.T) {
+		starts := 0
+		stubProcessStart(t, func() (*shellexec.ShellProc, error) {
+			starts++
+			return newFakeProc().shellProc(), nil
+		})
+		blockId, tabId := insertAgentBlock(t, fakeProgramMeta())
+		sc := MakeShellController(tabId, blockId, BlockController_Cmd, "").(*ShellController)
+		sc.Stop(true, Status_Done, true)
+
+		proc, err := sc.setupAndStartShellProcess(context.Background(), &RunShellOpts{}, fakeProgramMeta())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if proc != nil || starts != 0 {
+			t.Fatalf("a destroyed controller started a process (returned %v, %d starts)", proc, starts)
+		}
+	})
+}
+
 type captureClient struct {
 	mu     sync.Mutex
 	events []wps.WaveEvent
@@ -320,11 +514,7 @@ func (c *captureClient) SendEvent(_ string, event wps.WaveEvent) {
 // A store append can fail under load (the filestore's reload from sqlite outlasts DefaultTimeout). The chunk must
 // still reach the live terminal, and the store error must still reach the caller.
 func TestFailedAppendStillPublishesChunk(t *testing.T) {
-	// TestMain already points the data dir at a temp dir with its db dir made; CacheEnsureDir would not make one
-	// again for a second temp dir, so the filestore opens beside the wstore
-	if err := filestore.InitFilestore(); err != nil {
-		t.Fatal(err)
-	}
+	initTestFilestore(t)
 
 	cc := &captureClient{}
 	prevClient := wps.Broker.GetClient()
