@@ -8,6 +8,7 @@ import {
     RECENT_PROJECTS_CAP,
     recentFirst,
     rowsWithChannel,
+    stampRecentProject,
     switcherProjects,
 } from "./projectsstore";
 
@@ -85,5 +86,19 @@ describe("pushRecentProject", () => {
         expect(got).toHaveLength(RECENT_PROJECTS_CAP);
         expect(got[0]).toBe("new");
         expect(got).not.toContain(`p${RECENT_PROJECTS_CAP - 1}`);
+    });
+});
+
+describe("stampRecentProject", () => {
+    it("records the time of the use, replacing an older one", () => {
+        expect(stampRecentProject({ a: 1, b: 2 }, "a", 5)).toEqual({ a: 5, b: 2 });
+        expect(stampRecentProject({}, "a", 5)).toEqual({ a: 5 });
+    });
+    it("keeps only the newest times beyond the cap", () => {
+        const full = Object.fromEntries(Array.from({ length: RECENT_PROJECTS_CAP }, (_, i) => [`p${i}`, i + 1]));
+        const got = stampRecentProject(full, "new", 1000);
+        expect(Object.keys(got)).toHaveLength(RECENT_PROJECTS_CAP);
+        expect(got.new).toBe(1000);
+        expect(got).not.toHaveProperty("p0");
     });
 });

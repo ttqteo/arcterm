@@ -130,6 +130,17 @@ describe("flatTree", () => {
         expect(parent("blue")).toMatchObject({ where: { project: "arcterm" } });
     });
 
+    it("a row with no project reads no folder, in lower case and marked home, as a terminal's place does", () => {
+        const rows = flatTree(
+            projectTree(input([agent("x", "Home"), agent("y", "arcterm")], { terminals: [term("t", "Home")] })),
+            view()
+        );
+        const parent = (id: string) => rows.find((r) => r.kind === "parent" && r.agent.id === id);
+        expect(parent("x")).toMatchObject({ where: { project: "no folder", home: true } });
+        expect((parent("y") as { where?: object }).where).not.toHaveProperty("home");
+        expect(rows.find((r) => r.kind === "terminal")).toMatchObject({ place: "no folder" });
+    });
+
     it("a lone bubble names its board", () => {
         const rows = flat();
         const lone = rows.find((r) => r.kind === "parent" && r.agent.id === "lone");

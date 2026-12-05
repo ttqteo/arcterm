@@ -226,9 +226,9 @@ export function ChartTooltip({
 export function TipBody({ title, lines }: { title?: ReactNode; lines?: readonly ReactNode[] }) {
     return (
         <div className="flex flex-col gap-[2px]">
-            {title != null && <div className="font-semibold text-primary">{title}</div>}
+            {title != null && <div className="font-medium text-primary">{title}</div>}
             {lines?.map((line, i) => (
-                <div key={i} className="text-secondary">
+                <div key={i} className="text-[11.5px] text-secondary">
                     {line}
                 </div>
             ))}

@@ -332,6 +332,36 @@ describe("projectChips", () => {
     it("a short list has nothing more", () => {
         expect(projectChips(rows.slice(0, 3), "a", "")).toEqual({ shown: rows.slice(0, 3), more: 0 });
     });
+
+    const day = 24 * 60 * 60 * 1000;
+    const now = 100 * day;
+    const use = (times: Record<string, number>, live: Record<string, number> = {}) => ({
+        times,
+        live: new Map(Object.entries(live)),
+        now,
+    });
+    it("keeps the three last used, and folds the rest not used within 7 days into more", () => {
+        const { shown, more } = projectChips(rows, "a", "", use({ e: now - 2 * day, f: now - 8 * day }));
+        expect(shown.map((p) => p.name)).toEqual(["a", "b", "c", "e"]);
+        expect(more).toBe(8);
+    });
+    it("keeps a project with an awake agent, and the pick, however old", () => {
+        const { shown } = projectChips(rows, "j", "", use({}, { g: 2 }));
+        expect(shown.map((p) => p.name)).toEqual(["a", "b", "c", "g", "j"]);
+    });
+    it("counts a use exactly 7 days old as recent", () => {
+        const { shown } = projectChips(rows, "a", "", use({ h: now - 7 * day }));
+        expect(shown.map((p) => p.name)).toContain("h");
+    });
+    it("still caps the projects in use at nine, keeping an older pick after them", () => {
+        const all = Object.fromEntries(rows.map((r) => [r.name, now]));
+        const { shown, more } = projectChips(rows, "l", "", use(all));
+        expect(shown.map((p) => p.name)).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i", "l"]);
+        expect(more).toBe(2);
+    });
+    it("a filter shows every match, used or not", () => {
+        expect(projectChips(rows, "a", "x", use({}))).toEqual({ shown: rows, more: 0 });
+    });
 });
 
 describe("liveCounts", () => {

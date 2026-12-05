@@ -380,9 +380,8 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   (`agents:sleepaftermin`, 30 min), and Wake reopens the same conversation; its lead, a reviewer and the workers of
   unfinished tasks stay awake (`wshserver_agentsleeploop.go` `runOwnedForSleep`; unit-tested only).
 - [ ] (arcterm, Mac) A `/btw` in Chat is one card across Claude's column: send `/btw <a question>` from a Claude
-  agent's Chat; the card shows a btw tag and your question as its header, "Asking on the side…" with two pulsing lines,
-  and a footer "Not in the conversation"; when the answer lands only the body changes, with Copy in the header. Matches
-  board B1 of `.superpowers/design/chat-btw`. `25db49d8c`.
+  agent's Chat; the card shows a btw tag (its tip: "Not in the conversation") and your question as its header, then two
+  pulsing lines and nothing more; when the answer lands only the body changes, with Copy in the header. `25db49d8c`.
 - [ ] (arcterm, Mac) Inline code in Chat is lavender like the terminal's: open a Claude agent's Chat, find a reply
   with `code` in it (and one with a highlighted sentence holding code), and the code reads lavender on its faint pill,
   apart from the highlight's yellow ground, not gold. `0a83928dc`.

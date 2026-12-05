@@ -614,7 +614,7 @@ func noteAgentTurnEnded(ctx context.Context, ev *wps.WaveEvent) {
 }
 
 // noteAgentInTurn keeps the reporting agent's in-turn mark, which the next boot's restore nudges from, in step
-// with its state.
+// with its state, and its title on its block, which the next boot's cockpit names it by until it reports.
 func noteAgentInTurn(ctx context.Context, ev *wps.WaveEvent) {
 	var data baseds.AgentStatusData
 	if utilfn.ReUnmarshal(&data, ev.Data) != nil || data.State == "" {
@@ -623,6 +623,7 @@ func noteAgentInTurn(ctx context.Context, ev *wps.WaveEvent) {
 	if blockId := statusBlockId(ctx, data.ORef); blockId != "" {
 		blockcontroller.NoteAgentState(blockId, data.State)
 		blockcontroller.NoteAgentReported(blockId)
+		blockcontroller.NoteAgentTitle(blockId, data.Title)
 	}
 }
 

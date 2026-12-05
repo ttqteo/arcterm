@@ -13,6 +13,7 @@
 import { readout } from "@/app/cockpit/resmon";
 import { resmonSnapshotAtom } from "@/app/cockpit/resmonstore";
 import { Meter } from "@/app/element/meter";
+import { tipPlain } from "@/app/element/titletip";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { Fragment, useEffect } from "react";
@@ -20,6 +21,7 @@ import type { AgentsViewModel } from "./agents";
 import { usageLevel } from "./agentsviewmodel";
 import {
     formatResetShort,
+    meterTip,
     meterTitle,
     providerDot,
     usageBarVisible,
@@ -73,6 +75,8 @@ interface MeterItem {
     elapsed: number | null;
     countdown: string | null;
     title: string;
+    // the same reading with its use toned, for the hover tip (cockpitrailmodel.ts meterTip)
+    tip: string;
 }
 
 // Every window worth a bar, each provider's 5-hour one first, with the tokens for the tooltips loaded as windows reset.
@@ -132,14 +136,20 @@ export function FloatUsage({ model }: { model: AgentsViewModel }) {
     if (cap == null && shown.length === 0) {
         return null;
     }
+    const floatTip = [
+        cap != null ? "RAM: click for what uses it" : "Token use by agent",
+        "",
+        ...items.map((m) => m.tip),
+    ]
+        .join("\n")
+        .trim();
     return (
         <button
             type="button"
             data-float-usage
             aria-haspopup="dialog"
-            title={[cap != null ? "RAM: click for what uses it" : null, ...items.map((m) => m.title)]
-                .filter(Boolean)
-                .join("\n")}
+            title={tipPlain(floatTip)}
+            data-tip={floatTip}
             onClick={(e) =>
                 toggleConsumers(
                     (e.target as Element).closest("[data-worker-capacity]") != null ? "ram" : "tokens",
@@ -193,6 +203,7 @@ function meterItems(
                     // a weekly window is days out and nobody waits it out: its tick says the pace, the tooltip the time
                     countdown: p.key === "fivehour" && reset ? formatResetShort(reset, now) : null,
                     title: meterTitle(p.label, p.w.pct!, used, reset, now),
+                    tip: meterTip(p.label, p.w.pct!, usageLevel(p.w.pct!), used, reset, now),
                 };
             })
     );
@@ -204,12 +215,9 @@ function UsageMeters({ items }: { items: MeterItem[] }) {
     if (items.length === 0) {
         return null;
     }
+    const tip = ["Token use by agent", "", ...items.map((m) => m.tip)].join("\n");
     return (
-        <span
-            data-usage-meters
-            title={[...items.map((m) => m.title), "Token use by agent"].join("\n")}
-            className="flex items-center gap-2.5"
-        >
+        <span data-usage-meters title={tipPlain(tip)} data-tip={tip} className="flex items-center gap-2.5">
             {items.map((m, i) => {
                 const lvl = usageLevel(m.pct);
                 return (

@@ -20,8 +20,8 @@
 //
 // A dense drawing fitted to the canvas shows its text at 6 or 7px, so it reads one part at a time (boardparts.ts): while
 // the text is too small to read, the part under the pointer shows a Read label, and a click on it (or → and ←, or the
-// header's stepper) eases the view to that part at a size its text reads at; Esc goes back to the whole drawing. A zoom
-// of your own leaves the part.
+// parts pager at the canvas's foot, boardpager.tsx) eases the view to that part at a size its text reads at; Esc goes
+// back to the whole drawing. A zoom of your own leaves the part.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { MOTION } from "@/app/element/motiontokens";

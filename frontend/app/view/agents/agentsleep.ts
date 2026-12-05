@@ -57,6 +57,13 @@ export function sleepingOf(meta: Record<string, unknown> | undefined | null): Ag
 // consumers.ts, which stays pure; re-exported so the importers of this module keep working.
 export { SLEEPABLE_AGENTS };
 
+/** Pure: the title a block kept from its agent's last report (agent:title, pkg/blockcontroller/agenttitle.go), {} when
+ *  none. The status lives in the server's memory, so an agent asleep or being restored has none of its own. */
+function keptTitle(meta: Record<string, unknown> | undefined | null): { title?: string } {
+    const title = meta?.["agent:title"];
+    return typeof title === "string" && title.trim() !== "" ? { title: title.trim() } : {};
+}
+
 /** Pure: a block's agent status, filled from its meta while it sleeps. The status is the server's last agent:status
  *  event, which lives only in wavesrv's memory: a restart of arcterm leaves a sleeping agent none (nothing runs to
  *  report), and the bare idle its process published on exit names no transcript, which a reload is left with. Its
@@ -81,6 +88,7 @@ export function sleepingStatus(
         ts: sleeping.since,
         ...(typeof transcript === "string" && transcript !== "" ? { transcriptpath: transcript } : {}),
         ...(typeof cwd === "string" && cwd !== "" ? { cwd } : {}),
+        ...keptTitle(meta),
     };
     if (!status?.state) {
         return fromMeta;
@@ -89,6 +97,7 @@ export function sleepingStatus(
         ...status,
         transcriptpath: status.transcriptpath || fromMeta.transcriptpath,
         cwd: status.cwd || fromMeta.cwd,
+        title: status.title || fromMeta.title,
     };
 }
 
@@ -119,6 +128,7 @@ export function rosterStatus(
             ts: restoring,
             ...(typeof transcript === "string" && transcript !== "" ? { transcriptpath: transcript } : {}),
             ...(typeof cwd === "string" && cwd !== "" ? { cwd } : {}),
+            ...keptTitle(meta),
         };
     }
     return sleepingStatus(status, meta, oref);

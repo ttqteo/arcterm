@@ -1003,7 +1003,7 @@ export default function (kit) {
                 const back = await until(async () => (await attr("boardPart")) === "");
                 const recounted = await until(async () => (await count(`${STAGE(B3)} [data-board-parts-count]`)) === 1);
                 await shot("8b-whole");
-                // the header's › from the whole board starts at the first part
+                // the pager's › from the whole board starts at the first part
                 const started = (await click(`${STAGE(B3)} [data-board-parts-next]`)) && (await until(async () => (await attr("boardPart")) === "0"));
                 await click(`${STAGE(B3)} [data-board-close]`);
                 await until(async () => (await box(STAGE(B3))) == null);
@@ -1082,7 +1082,7 @@ export default function (kit) {
                 );
             });
 
-            await run("8c. reading a part, in Edit the header's Delete takes the part's shapes off the board, the view goes back to the whole drawing with one part fewer, and the toast's Undo brings it back", async (name) => {
+            await run("8c. reading a part, in Edit the pager's Delete takes the part's shapes off the board, the view goes back to the whole drawing with one part fewer, and the toast's Undo brings it back", async (name) => {
                 const CV = `${STAGE(B3)} ${CANVAS(B3)}`;
                 const attr = (key) => h.ev(`document.querySelector(${q(CV)})?.dataset.${key} ?? null`);
                 const live = (id) => canvasPage(`return (app()?.scene.getNonDeletedElements() ?? []).some((e) => e.id === ${q(id)});`);
@@ -1118,6 +1118,74 @@ export default function (kit) {
                     name,
                     ready && counted && opened && named && noDeleteInView && editOn && stillReading && editOff && deleted && gone && whole && offFile && undoShown && undone && back && inFile,
                     { ready, counted, opened, named, noDeleteInView, editOn, stillReading, editOff, deleted, gone, whole, offFile, undoShown, undone, back, inFile }
+                );
+            });
+
+            // --- 8d. the parts pager floats at the canvas's foot, clear of the bubbles and of an open chat window ---
+            await run("8d. the board's tools sit in its header and the strip holds the drawings alone; the parts pager floats at the canvas's foot, centred left of the bubbles, and an open chat window pushes it left of the window", async (name) => {
+                const AREA = `${STAGE(B3)} [data-board-canvas-area]`;
+                const PAGER = `${STAGE(B3)} [data-board-pager]`;
+                await openBoardOn(B3);
+                const ready = await canvasReady(B3);
+                const counted = await until(async () => (await text(`${STAGE(B3)} [data-board-parts-count]`)) === "3 parts");
+                const toolsInHeader =
+                    (await count(`${STAGE(B3)} [data-board-header] [data-board-edit]`)) === 1 &&
+                    (await count(`${STAGE(B3)} [data-board-header] [data-board-model-toggle]`)) === 1 &&
+                    (await count(`${STAGE(B3)} [data-board-strip] [data-board-edit]`)) === 0 &&
+                    (await count(`${STAGE(B3)} [data-board-strip] [data-board-parts-count]`)) === 0;
+                await polishNap(500);
+                const area = await box(AREA);
+                const pager = await box(PAGER);
+                const bubbles = await box("[data-chat-bubbles]");
+                // Excalidraw's zoom controls in the canvas's lower left: the union of what its footer row draws
+                const zoomBox = () =>
+                    h.ev(`(() => {
+                        const row = document.querySelector(${q(`${STAGE(B3)} .layer-ui__wrapper__footer-left`)});
+                        const bs = [...(row?.children ?? [])].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
+                        if (bs.length === 0) return null;
+                        return { l: Math.round(Math.min(...bs.map((b) => b.left))), t: Math.round(Math.min(...bs.map((b) => b.top))), r: Math.round(Math.max(...bs.map((b) => b.right))), b: Math.round(Math.max(...bs.map((b) => b.bottom))) };
+                    })()`);
+                // beside the zoom controls, or lifted over them: never on them
+                const offZoom = (p, z) => p != null && (z == null || p.l >= z.r || p.b <= z.t);
+                const zoom = await zoomBox();
+                await shot("8d-pager-whole");
+                // at the foot, inside the canvas, and clear of the bubble stack in its corner
+                const atFoot = area != null && pager != null && pager.b <= area.b - 8 && pager.b >= area.b - 32 && offZoom(pager, zoom);
+                const clearOfBubbles = pager != null && (bubbles == null || pager.r <= bubbles.l);
+                // reading a part, then the chat window of the board's bubble opens over the canvas's right side
+                const opened = (await click(`${PAGER} [data-board-parts-next]`)) && (await until(async () => (await text(`${PAGER} [data-board-part-index]`)) === "1/3"));
+                const named = (await text(`${PAGER} [data-board-part-name]`)) === "Harness";
+                const bubbleId = await h.ev(`document.querySelector("[data-chat-bubbles] [data-chat-bubble]")?.getAttribute("data-chat-bubble") ?? null`);
+                await AC.agentPage(
+                    h,
+                    `const C = await mod("app/view/agents/chatbubblestore.ts");
+                    globalStore.set(C.bubbleOpenAtom, new Set([${q(bubbleId ?? "")}]));
+                    return true;`
+                );
+                const windowed = bubbleId != null && (await until(async () => (await lookOf(bubbleId)) === "window", 4000));
+                await polishNap(700);
+                const win = await box(`[data-agent-terminal="${bubbleId}"]`);
+                const moved = await box(PAGER);
+                await shot("8d-pager-window");
+                // the foot left clear runs from the zoom controls to the window: the pager stands centred in it, clear of
+                // both, while it fits there with its 12px margins (boardcover.ts pagerPlace); else it may meet the window
+                // but still never covers the zoom controls
+                const zoomNow = await zoomBox();
+                const from = zoomNow != null && area != null ? zoomNow.r - area.l : 0;
+                const seen = win != null && area != null ? win.l - area.l : null;
+                const fits = moved != null && seen != null && seen - from >= moved.w + 24;
+                const clearOfWindow =
+                    moved != null &&
+                    seen != null &&
+                    offZoom(moved, zoomNow) &&
+                    (!fits || (moved.r <= win.l && near((moved.l + moved.r) / 2, area.l + (from + seen) / 2, 3)));
+                await foldWindows();
+                await click(`${STAGE(B3)} [data-board-close]`);
+                await until(async () => (await box(STAGE(B3))) == null);
+                rec(
+                    name,
+                    ready && counted && toolsInHeader && atFoot && clearOfBubbles && opened && named && windowed && clearOfWindow,
+                    { ready, counted, toolsInHeader, area, pager, bubbles, zoom, atFoot, clearOfBubbles, opened, named, windowed, win, zoomNow, moved, seen, fits, clearOfWindow }
                 );
             });
 
@@ -1290,6 +1358,100 @@ export default function (kit) {
                 await until(async () => (await count(`${STAGE(B1)} [data-board-chat-item="${A}"]`)) === 1);
                 await click(`${STAGE(B1)} [data-board-chat-item="${A}"]`);
                 await until(async () => (await chatAt()) === A);
+            });
+
+            // --- 13b. folded, the tree's peek card frames the board's bubbles under its name (treepeekmodel.ts board) ---
+            await run("13b. with the tree folded, the peek card lists the board's two bubbles in a frame under the board's name, lit while the board is on the stage, and the strip runs their dots on one pill", async (name) => {
+                await openBoardOn(B1);
+                await until(async () => (await shownCells(STAGE(B1))) === 1);
+                // the bubbles step 13 left: A and B, both the board's
+                const bubbles = ((await state()).bubbles[KEY(B1)] ?? []).slice().sort();
+                const boardName = await text(`${TREE_ROW(B1)} [data-tree-board-name]`);
+                const setFolded = (v) =>
+                    AC.agentPage(
+                        h,
+                        `const S = await mod("app/view/boards/boardsplitstore.ts");
+                        globalStore.set(S.treeFoldedAtom, ${v});
+                        return true;`
+                    );
+                await setFolded(true);
+                const stripUp = await until(async () => (await count("[data-tree-peek-dots]")) === 1);
+                // Alt held opens the card at once, as a pause on the strip does (treepeekmodel.ts peekShown)
+                const setAlt = (on) =>
+                    AC.agentPage(
+                        h,
+                        `const D = await mod("app/cockpit/digithints.ts");
+                        globalStore.set(D.digitHintAtom, ${on ? '"alt"' : "null"});
+                        return true;`
+                    );
+                await setAlt(true);
+                const FRAME = `[data-tree-peek] [data-tree-peek-board="${KEY(B1)}"]`;
+                const opened = await until(async () => (await count(FRAME)) === 1, 3000);
+                await polishNap(300);
+                const frameName = await text(`${FRAME} [data-tree-peek-board-name]`);
+                const rows = await h.ev(`[...document.querySelectorAll(${q(`${FRAME} [data-tree-peek-row]`)})].map((r) => r.getAttribute("data-tree-peek-row"))`);
+                const lit = await h.ev(`document.querySelector(${q(FRAME)})?.hasAttribute("data-tree-peek-board-shown") ?? null`);
+                const pillDots = await count(`[data-tree-peek-dots] [data-tree-peek-board="${KEY(B1)}"] [data-tree-peek-dot]`);
+                await shot("13b-peek-board");
+                await setAlt(false);
+                await setFolded(false);
+                await until(async () => (await count("[data-tree-peek-dots]")) === 0);
+                rec(
+                    name,
+                    bubbles.join() === [A, B].sort().join() &&
+                        stripUp &&
+                        opened &&
+                        frameName === boardName &&
+                        boardName != null &&
+                        rows.slice().sort().join() === bubbles.join() &&
+                        lit === true &&
+                        pillDots === 2,
+                    { bubbles, stripUp, opened, boardName, frameName, rows, lit, pillDots }
+                );
+            });
+
+            // --- 13c. a double-click on a bubble's tree row shows its chat alone, a second puts it back over the board ---
+            await run("13c. a double-click on a bubble's tree row shows the agent alone, its chat the whole stage, the board still open and the agent still its bubble; a second double-click puts it back over the board", async (name) => {
+                await openBoardOn(B1);
+                await until(async () => (await shownCells(STAGE(B1))) === 1);
+                const ROW = `[data-agent-row="${A}"]`;
+                // a real double-click: two presses, the second with clickCount 2, so the row gets click, click, dblclick
+                const dbl = async () => {
+                    await h.ev(`document.querySelector(${q(ROW)})?.scrollIntoView({ block: "center" })`);
+                    const r = await box(ROW);
+                    if (r == null) return false;
+                    const x = r.l + Math.min(60, r.w / 2);
+                    const y = r.t + 10;
+                    for (const clickCount of [1, 2]) {
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount });
+                        await h.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount });
+                    }
+                    return true;
+                };
+                const before = await state();
+                const first = await dbl();
+                const alone = await until(async () => (await state()).stage == null && (await shownCells(STAGE(B1))) === 0);
+                const st1 = await state();
+                const look1 = await lookOf(A);
+                await shot("13c-alone");
+                const second = await dbl();
+                const back = await until(async () => (await state()).stage === KEY(B1) && (await shownCells(STAGE(B1))) === 1);
+                const st2 = await state();
+                await shot("13c-back");
+                rec(
+                    name,
+                    before.stage === KEY(B1) &&
+                        first &&
+                        alone &&
+                        st1.focus === A &&
+                        look1 === "cell" &&
+                        st1.open.includes(KEY(B1)) &&
+                        (st1.bubbles[KEY(B1)] ?? []).includes(A) &&
+                        second &&
+                        back &&
+                        st2.focus === A,
+                    { before: before.stage, first, alone, st1: { stage: st1.stage, focus: st1.focus, open: st1.open }, look1, second, back, st2: { stage: st2.stage, focus: st2.focus } }
+                );
             });
 
             // --- 15. a board is no drag source: an agent is dragged onto it, never the other way ---

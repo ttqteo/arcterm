@@ -22,7 +22,16 @@ import { agentGridAtom } from "./gridstore";
 import { rosterSeededAtom } from "./liveagents";
 import { sleepingRestingJudges } from "./pairmodel";
 import { usePairs, useRestingJudges } from "./pairstore";
-import { nestedIds, nextUnread, pairJudgeIds, parseUnread, sameCounts, seenAtSight, viewingIds } from "./unreadagents";
+import {
+    nestedIds,
+    nextUnread,
+    pairJudgeIds,
+    parseUnread,
+    sameCounts,
+    seenAtSight,
+    stillShown,
+    viewingIds,
+} from "./unreadagents";
 
 const UNREAD_KEY = "agent.unread";
 
@@ -94,6 +103,14 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             new Set([...nestedIds(lineage, agents), ...pairJudgeIds(pairs, sleepingRestingJudges(resting, agents))])
         );
         prevStates.current = new Map(agents.map((a) => [a.id, a.state]));
+        // the open taken ends once its agent is off screen: coming back with unread turns, Chat goes to them again
+        const taken = globalStore.get(unreadOpenTakenAtom);
+        if (taken.size > 0) {
+            const kept = stillShown(taken, viewingIds(true, surface === "agent", center, focusId, grid));
+            if (kept !== taken) {
+                globalStore.set(unreadOpenTakenAtom, kept);
+            }
+        }
         // a hold ends once its agent is off screen: coming back, Chat reads its marked turns as any unread ones
         const holds = globalStore.get(unreadHoldAtom);
         if (holds.size > 0) {
@@ -108,6 +125,20 @@ export function useUnreadTracking(model: AgentsViewModel): void {
         }
         dropMarked((id) => next.has(id));
     }, [agents, focusId, surface, center, grid, lineage, focused, modes, seeded, pairs, resting]);
+}
+
+/** The agents whose Chat already went to their first unread turn this time they came on screen (ChatConversation's
+ *  rule). A Chat that mounts again while its agent stays on screen (its transcript read again, its cell turned into a
+ *  bubble's window) opens where the reader was, not at those turns again: the jump is once per coming on screen. Gone
+ *  once the agent leaves the screen (useUnreadTracking). */
+export const unreadOpenTakenAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
+
+/** Chat went to the agent's first unread turn: a Chat of the agent that mounts while it stays on screen does not again. */
+export function takeUnreadOpen(agentId: string): void {
+    const taken = globalStore.get(unreadOpenTakenAtom);
+    if (!taken.has(agentId)) {
+        globalStore.set(unreadOpenTakenAtom, new Set([...taken, agentId]));
+    }
 }
 
 /** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the
