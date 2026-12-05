@@ -23,6 +23,10 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-05
+- [ ] (arcterm) **A harness shell's history stays out of yours, on a Mac and in pwsh 7.** Run `task verify:ui --
+  project-overview` on a Mac (zsh) and on a Windows box with pwsh 7: `~/.zsh_history` (or PSReadLine's
+  `ConsoleHost_history.txt`) gains no `sleep 30` line. Only Windows PowerShell 5.1 was tried (2026-12-05, 0 lines
+  added; 1 without the fix). bash reads `ARC_SHELL_HISTORY` too, untried. Commit: the one adding `ARC_SHELL_HISTORY`.
 
 - [ ] (arcterm) **The phone's chat of a real long session, on a real iPhone.** Only `cmd/remotepreview`'s fixtures in
   headless Chrome (`remote-chat-steps`, `remote-phone` steps 8-10) have drawn it, on a 390 px page that is not a

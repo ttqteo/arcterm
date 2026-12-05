@@ -22,6 +22,10 @@ fi
 if [[ "$HISTFILE" == "$WAVETERM_ZDOTDIR/.zsh_history" ]]; then
   HISTFILE="$HOME/.zsh_history"
 fi
+# a shell the CDP harness drives keeps its history in the file ARC_SHELL_HISTORY names, out of the person's own
+if [[ -n "$ARC_SHELL_HISTORY" ]]; then
+  HISTFILE="$ARC_SHELL_HISTORY"
+fi
 
 typeset -g _WAVETERM_SI_FIRSTPRECMD=1
 

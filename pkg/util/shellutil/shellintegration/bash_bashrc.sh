@@ -26,6 +26,12 @@ if [[ ":$PATH:" != *":$WAVETERM_WSHBINDIR:"* ]]; then
     export PATH="$WAVETERM_WSHBINDIR:$PATH"
 fi
 unset WAVETERM_WSHBINDIR
+
+# a shell the CDP harness drives keeps its history in the file ARC_SHELL_HISTORY names, out of the person's own; set
+# after their profile, which may set HISTFILE itself
+if [ -n "$ARC_SHELL_HISTORY" ]; then
+    HISTFILE="$ARC_SHELL_HISTORY"
+fi
 if type _init_completion &>/dev/null; then
   source <(wsh completion bash)
 fi

@@ -360,6 +360,8 @@ fs.writeFileSync(path.join(data, "waveapp.log"), "boot log");
         expect(existsSync(env.ARC_DEV_DATA_DIR)).toBe(false);
         expect(readFileSync(join(out, "waveapp.log"), "utf8")).toBe("boot log");
         expect(env.ARC_DEV_NO_GLOBAL_INSTALL).toBe("1");
+        // what a scenario types into a shell goes to the store's history file, not the person's
+        expect(env.ARC_SHELL_HISTORY).toBe(join(env.ARC_DEV_DATA_DIR, "shell-history.txt"));
         // the profile lives in the store, so dropping the store drops it
         expect(env.WEBVIEW2_USER_DATA_FOLDER).toBe(join(env.ARC_DEV_DATA_DIR, "webview2-profile"));
         expect(existsSync(join(out, "webview2-profile"))).toBe(false);

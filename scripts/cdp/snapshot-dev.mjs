@@ -68,6 +68,8 @@ export function devEnv(layout) {
         // with this, agent sync reads the harness dirs under ~ but writes none (agentsync.Paths.KeepHarnesses), the
         // vault is the copy's, and the host installs no global agent hooks
         ARC_DEV_NO_GLOBAL_INSTALL: "1",
+        // the copy's shells keep their history in it, out of the person's own (the shell integration scripts read it)
+        ARC_SHELL_HISTORY: join(layout.base, "shell-history.txt"),
         WEBVIEW2_USER_DATA_FOLDER: layout.profile,
         // a claude started from this shell inherits CLAUDE_CODE_CHILD_SESSION and would write no transcript, and the
         // cockpit hides an agent with no transcript entries
