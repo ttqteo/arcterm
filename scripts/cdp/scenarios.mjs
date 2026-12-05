@@ -54805,6 +54805,7 @@ const ALF = {
     b2: "fx-alf-b2",
     lone: "fx-alf-lone",
     gold: "fx-alf-gold",
+    home: "fx-alf-home",
     sleepArc: "fx-alf-sleep-arc",
     sleepThesis: "fx-alf-sleep-thesis",
 };
@@ -54849,6 +54850,7 @@ const alfRoster = (now) => {
         a(ALF.b2, "thesis", "bubble two", "idle"),
         a(ALF.lone, "thesis", "lone bubble", "idle"),
         a(ALF.gold, "portfolio-journal", "gold agent", "idle"),
+        a(ALF.home, "Home", "no folder agent", "idle"),
         a(ALF.sleepArc, "arcterm", "arcterm sleeper", "idle", { sleeping: { since: slept, freedBytes: 200 * 2 ** 20 } }),
         a(ALF.sleepThesis, "thesis", "thesis sleeper", "idle", { sleeping: { since: slept, freedBytes: 200 * 2 ** 20 } }),
     ];
@@ -55063,6 +55065,13 @@ const agentListFlat = {
                     mode: document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") ?? null,
                     folders: document.querySelectorAll("[data-agent-folder]").length,
                     goldWhere: text('[data-tree-where="${ALF.gold}"]'),
+                    // the project takes its line's muted ink; No folder reads lower case, a step fainter
+                    goldMuted: (() => {
+                        const el = document.querySelector('[data-tree-where="${ALF.gold}"]');
+                        return el != null && getComputedStyle(el).color === getComputedStyle(el.parentElement).color;
+                    })(),
+                    homeWhere: text('[data-tree-where="${ALF.home}"]'),
+                    homeFaint: document.querySelector('[data-tree-where="${ALF.home}"] span')?.classList.contains("text-ink-faint") ?? false,
                     bubbleWhere: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => document.querySelector('[data-tree-where="' + id + '"]') != null),
                     boardProject: document.querySelector('[data-tree-board="${ALF_BOARD.id}"] [data-tree-row-project]')?.getAttribute("data-tree-row-project") ?? null,
                     runProject: document.querySelector("[data-agent-run-row] [data-tree-row-project]")?.getAttribute("data-tree-row-project") ?? null,
@@ -55070,11 +55079,14 @@ const agentListFlat = {
             })()`);
             await h.shot(ALF_SHOT(1, "Tree"));
             rec(
-                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal; the bubbles carry no where; the board row and the run row name their projects",
+                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; the bubbles carry no where; the board row and the run row name their projects",
                 up &&
                     flat1.mode === "flat" &&
                     flat1.folders === 0 &&
                     flat1.goldWhere === "portfolio-journal" &&
+                    flat1.goldMuted &&
+                    flat1.homeWhere === "no folder" &&
+                    flat1.homeFaint &&
                     flat1.bubbleWhere.every((w) => w === false) &&
                     flat1.boardProject === ALF_BOARD.project &&
                     flat1.runProject === "arcterm",
