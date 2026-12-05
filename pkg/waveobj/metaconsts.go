@@ -84,6 +84,7 @@ const (
 	MetaKey_SessionLater           = "session:later"
 	MetaKey_SessionPins            = "session:pins"
 	MetaKey_SessionHelper          = "session:helper"
+	MetaKey_SessionConductor       = "session:conductor"
 
 	MetaKey_CodePins = "code:pins"
 

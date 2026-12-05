@@ -513,6 +513,46 @@ func TestMergeEffortPinnedTs(t *testing.T) {
 	}
 }
 
+func TestMergeEffortConductor(t *testing.T) {
+	mk := func(ts int64, c *waveobj.EffortConductor) *waveobj.Effort {
+		e := effort(ts)
+		e.Conductor = c
+		return e
+	}
+	started := &waveobj.EffortConductor{Tab: "t1", Harness: "claude", Goal: "g", HandoffTs: 5, Pending: []string{"initiative: x"}}
+	handedOff := &waveobj.EffortConductor{Tab: "t1", Harness: "claude", Goal: "g", HandoffTs: 9, Pending: []string{"initiative: x"}}
+	cases := []struct {
+		name               string
+		base, ours, theirs *waveobj.Effort
+		want               *waveobj.EffortConductor
+	}{
+		{"set on the older side survives a newer edit", mk(10, nil), mk(10, started), mk(30, nil), started},
+		{"set on theirs, older side", mk(10, nil), mk(30, nil), mk(10, started), started},
+		{"changed on the older side survives", mk(10, started), mk(10, handedOff), mk(30, started), handedOff},
+		{"changed on theirs, older side", mk(10, started), mk(30, started), mk(10, handedOff), handedOff},
+		{"both changed: the newer side wins", mk(10, started), mk(20, handedOff), mk(15, &waveobj.EffortConductor{Tab: "t2"}), handedOff},
+		{"new on both sides, nil base", nil, mk(20, started), mk(15, handedOff), started},
+		{"neither has one", mk(10, nil), mk(20, nil), mk(15, nil), nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := MergeEffort(tc.base, tc.ours, tc.theirs).Conductor
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("Conductor = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	// the merge hands back a copy: a later write to it reaches neither input
+	ours, theirs := mk(20, started), mk(10, nil)
+	got := MergeEffort(nil, ours, theirs)
+	got.Conductor.Tab = "mutated"
+	got.Conductor.Pending[0] = "mutated"
+	if ours.Conductor.Tab != "t1" || ours.Conductor.Pending[0] != "initiative: x" {
+		t.Fatalf("the merge shares the conductor with its input: %+v", ours.Conductor)
+	}
+}
+
 func wantLabels(t *testing.T, e *waveobj.Effort, want ...string) {
 	t.Helper()
 	if got := labels(e); !reflect.DeepEqual(got, want) {
