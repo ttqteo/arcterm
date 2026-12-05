@@ -1360,6 +1360,56 @@ export default function (kit) {
                 await until(async () => (await chatAt()) === A);
             });
 
+            // --- 13b. folded, the tree's peek card frames the board's bubbles under its name (treepeekmodel.ts board) ---
+            await run("13b. with the tree folded, the peek card lists the board's two bubbles in a frame under the board's name, lit while the board is on the stage, and the strip runs their dots on one pill", async (name) => {
+                await openBoardOn(B1);
+                await until(async () => (await shownCells(STAGE(B1))) === 1);
+                // the bubbles step 13 left: A and B, both the board's
+                const bubbles = ((await state()).bubbles[KEY(B1)] ?? []).slice().sort();
+                const boardName = await text(`${TREE_ROW(B1)} [data-tree-board-name]`);
+                const setFolded = (v) =>
+                    AC.agentPage(
+                        h,
+                        `const S = await mod("app/view/boards/boardsplitstore.ts");
+                        globalStore.set(S.treeFoldedAtom, ${v});
+                        return true;`
+                    );
+                await setFolded(true);
+                const stripUp = await until(async () => (await count("[data-tree-peek-dots]")) === 1);
+                // Alt held opens the card at once, as a pause on the strip does (treepeekmodel.ts peekShown)
+                const setAlt = (on) =>
+                    AC.agentPage(
+                        h,
+                        `const D = await mod("app/cockpit/digithints.ts");
+                        globalStore.set(D.digitHintAtom, ${on ? '"alt"' : "null"});
+                        return true;`
+                    );
+                await setAlt(true);
+                const FRAME = `[data-tree-peek] [data-tree-peek-board="${KEY(B1)}"]`;
+                const opened = await until(async () => (await count(FRAME)) === 1, 3000);
+                await polishNap(300);
+                const frameName = await text(`${FRAME} [data-tree-peek-board-name]`);
+                const rows = await h.ev(`[...document.querySelectorAll(${q(`${FRAME} [data-tree-peek-row]`)})].map((r) => r.getAttribute("data-tree-peek-row"))`);
+                const lit = await h.ev(`document.querySelector(${q(FRAME)})?.hasAttribute("data-tree-peek-board-shown") ?? null`);
+                const pillDots = await count(`[data-tree-peek-dots] [data-tree-peek-board="${KEY(B1)}"] [data-tree-peek-dot]`);
+                await shot("13b-peek-board");
+                await setAlt(false);
+                await setFolded(false);
+                await until(async () => (await count("[data-tree-peek-dots]")) === 0);
+                rec(
+                    name,
+                    bubbles.join() === [A, B].sort().join() &&
+                        stripUp &&
+                        opened &&
+                        frameName === boardName &&
+                        boardName != null &&
+                        rows.slice().sort().join() === bubbles.join() &&
+                        lit === true &&
+                        pillDots === 2,
+                    { bubbles, stripUp, opened, boardName, frameName, rows, lit, pillDots }
+                );
+            });
+
             // --- 15. a board is no drag source: an agent is dragged onto it, never the other way ---
             await run("15. a board on the stage has no drag handle and no Expand button, and its tree row is not draggable: only an agent is dragged onto a board", async (name) => {
                 await openBoardOn(B1);

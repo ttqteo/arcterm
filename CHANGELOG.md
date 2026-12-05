@@ -67,6 +67,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- With the Agent tree folded, its peek card lists the agents on a board in a frame under the board's name (a click
+  on the name opens the board), and the strip joins their dots; before, they were missing from both.
 - A visual in Chat that is wider than the conversation scrolls sideways instead of being cut off at the right edge.
 - Right after arcterm starts, an agent it brings back (or one asleep) keeps its conversation's name in the tree instead
   of reading its project's name until it reports in.
