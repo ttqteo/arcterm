@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
+  `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
 - The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it

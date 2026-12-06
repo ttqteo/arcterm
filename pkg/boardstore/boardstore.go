@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -408,7 +409,7 @@ func Read(dir, project, id string) (wshrpc.BoardReadRtnData, error) {
 
 // Save replaces a board's file with data when baseRev is the file's current rev; otherwise nothing is written
 // and Conflict is set. A file that will not parse is never overwritten, and data that will not parse, or whose
-// arc record has no name, is never written.
+// arc record has no name, is never written. The file keeps its name whatever data's arc record says (Rename).
 func Save(dir, id, data, baseRev string) (wshrpc.BoardSaveRtnData, error) {
 	if err := checkID(id); err != nil {
 		return wshrpc.BoardSaveRtnData{}, err
@@ -432,16 +433,140 @@ func Save(dir, id, data, baseRev string) (wshrpc.BoardSaveRtnData, error) {
 	if err != nil {
 		return wshrpc.BoardSaveRtnData{}, err
 	}
-	if _, loadErr := parseBoard(current); loadErr != "" {
+	cur, loadErr := parseBoard(current)
+	if loadErr != "" {
 		return wshrpc.BoardSaveRtnData{}, fmt.Errorf("refusing to overwrite board %s: %s", id, loadErr)
 	}
 	if revOf(current) != baseRev {
 		return wshrpc.BoardSaveRtnData{Conflict: true}, nil
 	}
-	if err := fileutil.AtomicWriteFile(path, []byte(data), fileMode); err != nil {
+	// The name is Rename's alone: a canvas that read the board before a rename saves its old arc record, and would
+	// otherwise put the old name back. The file keeps the name it has.
+	out := []byte(data)
+	if name := cur.Arc.Name; strings.TrimSpace(name) != "" && file.Arc.Name != name {
+		if out, err = withArcName(out, name); err != nil {
+			return wshrpc.BoardSaveRtnData{}, fmt.Errorf("refusing to save: %w", err)
+		}
+	}
+	if err := fileutil.AtomicWriteFile(path, out, fileMode); err != nil {
 		return wshrpc.BoardSaveRtnData{}, err
 	}
-	return wshrpc.BoardSaveRtnData{Rev: revOf([]byte(data))}, nil
+	return wshrpc.BoardSaveRtnData{Rev: revOf(out)}, nil
+}
+
+// Rename gives a board a new name, written into its file's arc record; every other byte of the file stays. A blank
+// name, a damaged file, or a name another board of the project has (in any case: `wsh board draw --board` finds a
+// board by it) is refused. The returned row has the file's facts; the talk's are List's.
+func Rename(dir, project, id, name string) (wshrpc.BoardInfo, error) {
+	if err := checkID(id); err != nil {
+		return wshrpc.BoardInfo{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return wshrpc.BoardInfo{}, errors.New("a board needs a name")
+	}
+	if _, ok := RefID(name); ok {
+		return wshrpc.BoardInfo{}, fmt.Errorf("%q reads as a board reference: pick another name", name)
+	}
+	boards, err := List(dir, project, nil)
+	if err != nil {
+		return wshrpc.BoardInfo{}, err
+	}
+	for _, b := range boards {
+		if b.ID != id && strings.EqualFold(strings.TrimSpace(b.Name), name) {
+			return wshrpc.BoardInfo{}, fmt.Errorf("another board of %s is named %q (board:%s)", project, b.Name, b.ID)
+		}
+	}
+
+	l := dirLock(dir)
+	l.Lock()
+	defer l.Unlock()
+	path := boardPath(dir, id)
+	current, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return wshrpc.BoardInfo{}, fmt.Errorf("board %s not found", id)
+	}
+	if err != nil {
+		return wshrpc.BoardInfo{}, err
+	}
+	if _, loadErr := parseBoard(current); loadErr != "" {
+		return wshrpc.BoardInfo{}, fmt.Errorf("refusing to rename board %s: %s", id, loadErr)
+	}
+	out, err := withArcName(current, name)
+	if err != nil {
+		return wshrpc.BoardInfo{}, fmt.Errorf("refusing to rename board %s: %w", id, err)
+	}
+	if err := fileutil.AtomicWriteFile(path, out, fileMode); err != nil {
+		return wshrpc.BoardInfo{}, err
+	}
+	var modTs int64
+	if st, err := os.Stat(path); err == nil {
+		modTs = st.ModTime().UnixMilli()
+	}
+	return infoFromFile(dir, project, id, out, modTs, nil), nil
+}
+
+// withArcName is a board file's text with its arc record's name set to name, every other byte as it was: the arc
+// record keeps its place as the file's first key, which fallbackName relies on.
+func withArcName(data []byte, name string) ([]byte, error) {
+	arc, ok, err := valueOfKey(data, "arc")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("its file has no arc record")
+	}
+	nameJSON, err := json.Marshal(name)
+	if err != nil {
+		return nil, err
+	}
+	var newArc []byte
+	if at, ok, err := valueOfKey(data[arc[0]:arc[1]], "name"); err != nil {
+		return nil, err
+	} else if ok {
+		inner := data[arc[0]:arc[1]]
+		newArc = slices.Concat(inner[:at[0]], nameJSON, inner[at[1]:])
+	} else {
+		// no name key: the record is put back together, the name added
+		var rec map[string]json.RawMessage
+		if err := json.Unmarshal(data[arc[0]:arc[1]], &rec); err != nil {
+			return nil, err
+		}
+		rec["name"] = nameJSON
+		if newArc, err = json.Marshal(rec); err != nil {
+			return nil, err
+		}
+	}
+	return slices.Concat(data[:arc[0]], newArc, data[arc[1]:]), nil
+}
+
+// valueOfKey is where the value of a top-level key of a JSON object lies in obj ([start, end)), and whether the key
+// is there.
+func valueOfKey(obj []byte, key string) ([2]int, bool, error) {
+	dec := json.NewDecoder(bytes.NewReader(obj))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return [2]int{}, false, errors.New("its file is not a JSON object")
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return [2]int{}, false, err
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return [2]int{}, false, err
+		}
+		if k, _ := t.(string); k != key {
+			continue
+		}
+		end := int(dec.InputOffset())
+		start := end - len(raw)
+		if start < 0 || !bytes.Equal(obj[start:end], raw) {
+			return [2]int{}, false, fmt.Errorf("could not place the %q key's value", key)
+		}
+		return [2]int{start, end}, true, nil
+	}
+	return [2]int{}, false, nil
 }
 
 // trashMeta names where a trashed board came from, so it can be put back by hand.

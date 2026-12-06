@@ -589,6 +589,65 @@ export default function (kit) {
                 );
             });
 
+            // --- 9b. Rename board: the header's pencil edits the title in place; a name another board has is refused ---
+            await run("9b. Rename board in the overview's header renames in place; a taken name is refused and the title stays", async (name) => {
+                const RENAMED = "council-rounds, all in one";
+                const TITLE = `${OPEN(B_OLD)} [data-library-board-title]`;
+                const BOX = `${OPEN(B_OLD)} [data-library-board-rename]`;
+                await h.goto("library");
+                await h.ev(`document.querySelector('[data-library-tab="boards"]')?.click()`);
+                await until(async () => (await count(`[data-library-board="${B_OLD}"]`)) === 1);
+                await click(`[data-library-board="${B_OLD}"]`);
+                await until(async () => (await count(OPEN(B_OLD))) === 1);
+                // type into the box (it opens with the name selected, so typing replaces it), then a key
+                const rename = async (to, key) => {
+                    const opened = await click(`${OPEN(B_OLD)} [data-library-board-rename-button="${B_OLD}"]`);
+                    const boxed = await until(() => h.ev(`document.activeElement === document.querySelector(${q(BOX)})`));
+                    const seeded = await h.ev(`document.querySelector(${q(BOX)})?.value ?? null`);
+                    await h.cdp("Input.insertText", { text: to });
+                    for (const type of ["keyDown", "keyUp"]) {
+                        await h.cdp("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Enter" ? 13 : 27 });
+                    }
+                    await polishNap(300);
+                    return { opened, boxed, seeded };
+                };
+                const before = (await boardCalls(h, "BoardRenameCommand")).length;
+
+                const cancel = await rename("dropped", "Escape");
+                const cancelled = (await count(BOX)) === 0 && (await text(TITLE)) === N_OLD;
+                const afterCancel = (await boardCalls(h, "BoardRenameCommand")).length;
+
+                const done = await rename(RENAMED, "Enter");
+                const titled = await until(async () => (await text(TITLE)) === RENAMED);
+                const listed = await until(async () => (await text(`[data-library-board="${B_OLD}"] [data-library-board-name]`)) === RENAMED);
+                await shot("9b-renamed");
+
+                const taken = await rename(N_ENDED, "Enter");
+                const refused = await until(async () => (await text(TITLE)) === RENAMED);
+                const calls = await boardCalls(h, "BoardRenameCommand");
+
+                // back to its name for the steps after
+                await rename(N_OLD, "Enter");
+                const restored = await until(async () => (await text(TITLE)) === N_OLD);
+                rec(
+                    name,
+                    cancel.boxed &&
+                        cancel.seeded === N_OLD &&
+                        cancelled &&
+                        afterCancel === before &&
+                        done.boxed &&
+                        titled &&
+                        listed &&
+                        taken.seeded === RENAMED &&
+                        refused &&
+                        calls.length === before + 3 &&
+                        calls[before]?.name === RENAMED &&
+                        calls[before]?.project === PROJECT &&
+                        restored,
+                    { cancel, cancelled, afterCancel, before, done, titled, listed, taken, refused, calls: calls.length, restored }
+                );
+            });
+
             // --- 10. Delete board: the header's trash, a confirm, and the board leaves the list ---
             await run("10. Delete board in the overview's header asks first, then the board leaves the list and the overview", async (name) => {
                 await h.goto("library");

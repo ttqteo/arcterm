@@ -7,13 +7,14 @@
 // conversation. The canvas is the Agent surface's alone: Open on Agent, in the overview's header, puts the board
 // on the stage (boardsplitstore.ts openBoard), with its agent as a bubble while it runs, else over the agent in focus, where
 // the board header's chat picker hands it to a chat. Delete board (the header, a row's hover) moves it to ~/.arc/trash
-// (boarddelete.ts). The model is libraryboardsmodel.ts.
+// (boarddelete.ts); Rename board (the header's pencil, or a double-click on its title) edits the name in place
+// (boardrename.ts). The model is libraryboardsmodel.ts.
 
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { ArrowUpRight, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ArrowUpRight, Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentsViewModel } from "../agents/agents";
 import { sessionKey } from "../agents/sessionsruns";
@@ -22,6 +23,7 @@ import { parseBoardFile } from "../boards/boardmodel";
 import { openBoard } from "../boards/boardsplitstore";
 import { loadBoardConvert, loadBoardList, useBoardList, useBoardTalk } from "../boards/boardstore";
 import { confirmDeleteBoard, DELETE_BOARD_LABEL } from "./boarddelete";
+import { boardRenameTo, RENAME_BOARD_LABEL, renameBoard } from "./boardrename";
 import { boardRows, boardsEmptyText, boardsScope, boardsSelectionIn, type BoardRow } from "./libraryboardsmodel";
 import { libraryBoardSelAtom, showLibraryBoard, showLibrarySession } from "./librarystore";
 
@@ -214,17 +216,124 @@ function previewText(row: BoardRow): string | null {
     return row.shapes === 0 ? "Nothing drawn yet. Open it on Agent to ask with @board or draw." : null;
 }
 
+// The overview's title, edited in place. The box opens on the name, all of it selected; Enter or a click away renames,
+// Escape keeps the name. Until the list's board:update brings the new name, the title shows it, so it never flashes back.
+function BoardTitle({
+    row,
+    renaming,
+    onDone,
+    onStart,
+}: {
+    row: BoardRow;
+    renaming: boolean;
+    onDone: () => void;
+    onStart: () => void;
+}) {
+    const [sent, setSent] = useState<string | null>(null);
+    useEffect(() => setSent(null), [row.name]);
+    const shown = sent ?? row.name;
+    if (renaming) {
+        return <BoardTitleBox name={shown} onSent={setSent} onDone={onDone} row={row} />;
+    }
+    return (
+        <span
+            data-library-board-title
+            onDoubleClick={onStart}
+            title={`${shown} (double-click to rename)`}
+            className="truncate text-[13px] font-semibold text-primary"
+        >
+            {shown}
+        </span>
+    );
+}
+
+function BoardTitleBox({
+    row,
+    name,
+    onSent,
+    onDone,
+}: {
+    row: BoardRow;
+    name: string;
+    onSent: (name: string | null) => void;
+    onDone: () => void;
+}) {
+    const [draft, setDraft] = useState(name);
+    // Enter and blur both commit and Escape cancels, but the box going away also blurs it: the latch keeps a cancel
+    // from committing the draft it dropped
+    const settled = useRef(false);
+    const finish = (save: boolean) => {
+        if (settled.current) {
+            return;
+        }
+        settled.current = true;
+        const to = save ? boardRenameTo(draft, name) : null;
+        onDone();
+        if (to == null) {
+            return;
+        }
+        onSent(to);
+        renameBoard(row.project, row.id, to).then((done) => {
+            if (done == null) {
+                onSent(null);
+            }
+        });
+    };
+    return (
+        <input
+            autoFocus
+            data-library-board-rename
+            onFocus={(e) => e.currentTarget.select()}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    finish(true);
+                }
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    finish(false);
+                }
+            }}
+            onBlur={() => finish(true)}
+            aria-label="Board name"
+            className="h-[20px] w-[260px] min-w-0 select-text rounded-[5px] border border-accent bg-surface px-[5px] text-[13px] font-semibold text-primary focus:outline-none"
+        />
+    );
+}
+
+// Rename board: puts the overview's title in edit
+function RenameBoardButton({ row, onClick }: { row: BoardRow; onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            data-library-board-rename-button={row.id}
+            onClick={onClick}
+            title={RENAME_BOARD_LABEL}
+            aria-label={`${RENAME_BOARD_LABEL} ${row.name}`}
+            className="flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-[7px] border border-edge-strong bg-surface-raised text-muted hover:border-ink-faint hover:text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+            <Pencil size={13} aria-hidden />
+        </button>
+    );
+}
+
 function BoardOverview({ model, row }: { model: AgentsViewModel; row: BoardRow }) {
     const talk = useBoardTalk(row.project, row.id);
     const sessionId = talk?.agent?.sessionid;
     const missing = previewText(row);
+    const [renaming, setRenaming] = useState(false);
     return (
         <div data-library-board-open={row.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex h-12 flex-none items-center gap-3 border-b border-edge-mid px-4 text-[12px]">
                 <span className="flex min-w-0 flex-col">
-                    <span data-library-board-title className="truncate text-[13px] font-semibold text-primary">
-                        {row.name}
-                    </span>
+                    <BoardTitle
+                        row={row}
+                        renaming={renaming}
+                        onStart={() => setRenaming(true)}
+                        onDone={() => setRenaming(false)}
+                    />
                     <span data-library-board-state className="flex min-w-0 items-center gap-1.5 text-muted">
                         {row.alive ? (
                             <span aria-hidden className="h-[6px] w-[6px] flex-none rounded-full bg-success" />
@@ -247,6 +356,7 @@ function BoardOverview({ model, row }: { model: AgentsViewModel; row: BoardRow }
                     </button>
                 ) : null}
                 <OpenButton model={model} row={row} />
+                <RenameBoardButton row={row} onClick={() => setRenaming(true)} />
                 <DeleteBoardButton model={model} row={row} />
             </div>
             <div className="min-h-0 min-w-0 flex-1 p-5">
