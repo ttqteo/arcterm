@@ -354,6 +354,10 @@ func conductorSummaryOf(e *waveobj.Effort) *wshrpc.EffortConductorSummary {
 		Tab:        c.Tab,
 		ChunkTotal: len(conductor.ChunkTotal(e.Chunks)),
 		Baseline:   c.Baseline,
+		Branch:     c.Branch,
+		BaseBranch: c.BaseBranch,
+		SyncedTs:   c.SyncedTs,
+		MergeHold:  c.MergeHold,
 	}
 	if c.Tab != "" {
 		session := "agent:" + c.Tab

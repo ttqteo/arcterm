@@ -42,6 +42,44 @@ func TestPhase(t *testing.T) {
 	}
 }
 
+// A finished conductor on the branch landing, with its branch still on the record and its initiative not done, is the
+// initiative waiting for its Merge. Any other record is not.
+func TestReviewing(t *testing.T) {
+	// the words the kickoff's answer carries
+	if LandingBranch != "branch" || LandingMain != "main" {
+		t.Fatalf("landings = %q, %q, want branch, main", LandingBranch, LandingMain)
+	}
+	finished := func(mut func(c *waveobj.EffortConductor)) *waveobj.EffortConductor {
+		c := &waveobj.EffortConductor{HandoffTs: 9, Finished: true, Landing: LandingBranch, Branch: "wave/init-e6cc6bed"}
+		if mut != nil {
+			mut(c)
+		}
+		return c
+	}
+	cases := []struct {
+		name   string
+		c      *waveobj.EffortConductor
+		status string
+		want   bool
+	}{
+		{"finished on the branch", finished(nil), "active", true},
+		{"a status that is not done", finished(nil), "", true},
+		{"no conductor", nil, "active", false},
+		{"initiative done: the Merge landed", finished(nil), "done", false},
+		{"still driving", finished(func(c *waveobj.EffortConductor) { c.Finished = false }), "active", false},
+		{"landing main", finished(func(c *waveobj.EffortConductor) { c.Landing = LandingMain }), "active", false},
+		{"no landing answer", finished(func(c *waveobj.EffortConductor) { c.Landing = "" }), "active", false},
+		{"the branch is gone from the record", finished(func(c *waveobj.EffortConductor) { c.Branch = "" }), "active", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Reviewing(tc.c, tc.status); got != tc.want {
+				t.Fatalf("Reviewing = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestActionConstants(t *testing.T) {
 	// the words `wsh effort conductor` takes and the RPC carries
 	for want, got := range map[string]string{"pause": ActPause, "resume": ActResume, "keep-going": ActKeepGoing, "stop": ActStop, "ack": ActAck} {

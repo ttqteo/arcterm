@@ -169,6 +169,18 @@ func FinalWorktreeKey(ownerRunID string) string {
 	return ownerRunID + "-" + finalTreeKey
 }
 
+// initiativeKeyPrefix keys an autonomous initiative's tree and branch, init-<oid8>: no run key starts with it, so the
+// worktree sweep and the run lookups pass it by.
+const initiativeKeyPrefix = "init-"
+
+// InitiativeKey is the engine key of an autonomous initiative's tree (<worktree root>/init-<oid8>) and branch
+// (wave/init-<oid8>): the first runPrefixLen characters of the initiative's oid after the prefix. It is not a run id,
+// so splitRunKey rejects it and RunKeyForTreeDir finds no run in it; CreateRunWorktree and RemoveRunWorktree take it as
+// they take a run's.
+func InitiativeKey(effortOID string) string {
+	return initiativeKeyPrefix + effortOID[:min(runPrefixLen, len(effortOID))]
+}
+
 // CreateRunWorktree links a worktree at claimLaneTreeDir(projectPath, runID) on branch wave/<runID>, checked out at
 // baseCommit (empty = current branch head).
 func CreateRunWorktree(ctx context.Context, projectPath, runID, baseCommit string) (string, error) {

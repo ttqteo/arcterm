@@ -826,3 +826,44 @@ func TestEnsureRunWorktreeNamesTheRecoveryPatchItWrote(t *testing.T) {
 		t.Fatal("a note for no patch")
 	}
 }
+
+// An autonomous initiative's tree and branch are keyed init-<oid8>: no run key starts with it, so the worktree sweep
+// and the run lookups pass it by, and a run's own helpers open, find and remove it unchanged.
+func TestInitiativeKey(t *testing.T) {
+	oid := "e6cc6bed-4af4-40ca-897f-3fcddc3e8ba2"
+	key := InitiativeKey(oid)
+	if key != "init-e6cc6bed" {
+		t.Fatalf("InitiativeKey(%s) = %q, want init-e6cc6bed", oid, key)
+	}
+	if got := InitiativeKey("abc"); got != "init-abc" {
+		t.Fatalf("InitiativeKey of a short oid = %q, want init-abc, not a slice out of range", got)
+	}
+	if _, _, ok := splitRunKey(key); ok {
+		t.Fatalf("%q reads as a run key: the sweep would take the initiative's tree for a run's", key)
+	}
+	if _, ok := RunKeyForTreeDir(t.TempDir(), key); ok {
+		t.Fatalf("a tree folder named %q maps to a run key", key)
+	}
+
+	dir := newGitRepo(t)
+	head := gitCmd(t, dir, "rev-parse", "HEAD")
+	wt, err := CreateRunWorktree(context.Background(), dir, key, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Base(wt); got != key {
+		t.Fatalf("the tree is %s, want a folder named %s", wt, key)
+	}
+	if out := gitCmd(t, dir, "branch", "--list", "wave/"+key); !strings.Contains(out, "wave/"+key) {
+		t.Fatalf("branch wave/%s is not made: %q", key, out)
+	}
+	if err := RemoveRunWorktree(context.Background(), dir, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Fatalf("the tree is still there: %v", err)
+	}
+	if out := gitCmd(t, dir, "branch", "--list", "wave/"+key); out != "" {
+		t.Fatalf("branch wave/%s is still there: %q", key, out)
+	}
+}

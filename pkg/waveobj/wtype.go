@@ -989,6 +989,23 @@ type EffortConductor struct {
 	// Planned are the labels of the chunks Baseline counted at the hand-off, so the check-in can name what was added
 	// since (conductor.Added). Nil for a hand-off made before they were kept.
 	Planned []string `json:"planned,omitempty"`
+	// Branch, Worktree, BaseBranch, BaseCommit, SyncedTs, MergeHold and DiffStat are the initiative branch (spec 3):
+	// set by the hand-off when the landing is "branch", cleared when the final Merge lands. Branch is the git branch
+	// every chunk's run lands on, wave/init-<oid8> (orchestrate.InitiativeKey).
+	Branch string `json:"branch,omitempty"`
+	// Worktree is the branch's checked-out tree; each chunk's run starts in it. "" when the branch is gone.
+	Worktree string `json:"worktree,omitempty"`
+	// BaseBranch is the project checkout's branch at the hand-off: main merges come from it and the final Merge lands
+	// into it.
+	BaseBranch string `json:"basebranch,omitempty"`
+	// BaseCommit is the project's HEAD at the hand-off.
+	BaseCommit string `json:"basecommit,omitempty"`
+	// SyncedTs is when the base was last merged into the branch, UnixMilli; 0 before the first merge.
+	SyncedTs int64 `json:"syncedts,omitempty"`
+	// MergeHold is why the last Merge was held, "" when it was not (or none was tried).
+	MergeHold string `json:"mergehold,omitempty"`
+	// DiffStat is `git diff --shortstat` of the base against the branch, written when the conductor finishes.
+	DiffStat string `json:"diffstat,omitempty"`
 }
 
 type EffortChunk struct {

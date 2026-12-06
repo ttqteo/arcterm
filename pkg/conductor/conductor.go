@@ -34,6 +34,14 @@ const (
 	PhaseDriving  = "driving"
 )
 
+// The kickoff's landing answers (waveobj.EffortConductor.Landing): where the finished work lands.
+const (
+	// LandingBranch is every chunk's run landing on one initiative branch, merged once at the end by the person.
+	LandingBranch = "branch"
+	// LandingMain is each run landing on the project's checkout, as runs do.
+	LandingMain = "main"
+)
+
 // The actions of EffortConductorActCommand (`wsh effort conductor <effort> <action>`): the person's brakes.
 const (
 	ActPause     = "pause"
@@ -63,6 +71,14 @@ func Phase(c *waveobj.EffortConductor) string {
 		return PhaseStopping
 	}
 	return PhaseDriving
+}
+
+// Reviewing reports whether an initiative is waiting for its Merge: its conductor finished, it landed on the initiative
+// branch, the record still holds that branch, and the initiative (status) is not done. A Merge that lands clears Branch
+// and sets the initiative done, so the answer turns false the moment the work is merged. It reads the Finished flag, not
+// Phase, as the done card does.
+func Reviewing(c *waveobj.EffortConductor, status string) bool {
+	return c != nil && c.Finished && c.Landing == LandingBranch && c.Branch != "" && status != "done"
 }
 
 // ChunkTotal is the labels of the chunks that count toward the doubling check-in, in plan order: those that are not
