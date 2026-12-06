@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
@@ -133,4 +135,108 @@ func TestConductorAbove(t *testing.T) {
 			}
 		})
 	}
+}
+
+// brakeTestNow is the clock refuseBrakedStart reads in its tests (unix ms).
+const brakeTestNow = int64(1_800_000_000_000)
+
+func TestRefuseBrakedStart(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(effortstore.UseRootForTest(t.TempDir()))
+	swap(t, &brakeNow, func() time.Time { return time.UnixMilli(brakeTestNow) })
+
+	cases := []struct {
+		name   string
+		record *waveobj.EffortConductor
+		want   string // the refusal's code; "" for a start that goes through
+	}{
+		{"a conductor that is driving", &waveobj.EffortConductor{HandoffTs: 5}, ""},
+		{"paused", &waveobj.EffortConductor{HandoffTs: 5, PausedTs: 9}, "EC-CONDUCTOR-PAUSED"},
+		{"at its check-in", &waveobj.EffortConductor{HandoffTs: 5, CheckIn: true}, "EC-CONDUCTOR-CHECKIN"},
+		{"stopped", &waveobj.EffortConductor{HandoffTs: 5, Stopped: true}, "EC-CONDUCTOR-STOPPED"},
+		{"before the usage limit resets", &waveobj.EffortConductor{HandoffTs: 5, UsageUntil: brakeTestNow + 1}, "EC-CONDUCTOR-USAGE"},
+		{"once the usage limit has reset", &waveobj.EffortConductor{HandoffTs: 5, UsageUntil: brakeTestNow}, ""},
+		{"in its kickoff, whatever the pause says", &waveobj.EffortConductor{PausedTs: 9}, ""},
+		{"finished, whatever the pause says", &waveobj.EffortConductor{HandoffTs: 5, Finished: true, PausedTs: 9}, ""},
+		{"an initiative with no conductor record", nil, ""},
+	}
+	// a start from the conductor's tab and one from a worker started by a worker are the same start
+	origins := []struct{ name, tab string }{{"the conductor's tab", "cond"}, {"its worker", "w1"}, {"a worker two levels down", "w2"}}
+	for _, tc := range cases {
+		for _, origin := range origins {
+			t.Run(tc.name+" from "+origin.name, func(t *testing.T) {
+				oid := newConductorEffort(t, tc.record)
+				w := newTabWorld(t)
+				w.conductor("cond", oid)
+				w.worker("w1", "cond")
+				w.worker("w2", "w1")
+				err := refuseBrakedStart(ctx, origin.tab)
+				if tc.want == "" {
+					if err != nil {
+						t.Fatalf("refuseBrakedStart = %v, want the start to go through", err)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("refuseBrakedStart = %v, want %s", err, tc.want)
+				}
+			})
+		}
+	}
+
+	t.Run("the paused refusal names the initiative", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{HandoffTs: 5, PausedTs: 9})
+		w := newTabWorld(t)
+		w.conductor("cond", oid)
+		if err := refuseBrakedStart(ctx, "cond"); err == nil || !strings.Contains(err.Error(), oid) {
+			t.Fatalf("refuseBrakedStart = %v, want one naming %s", err, oid)
+		}
+	})
+
+	t.Run("a tab with no conductor above it is not braked, whatever its initiative's record says", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{HandoffTs: 5, PausedTs: 9})
+		w := newTabWorld(t)
+		w.conductor("cond", oid)
+		w.metas["solo"] = waveobj.MetaMapType{waveobj.MetaKey_SessionEffort: waveobj.OType_Effort + ":" + oid}
+		w.worker("w1", "solo")
+		for _, tab := range []string{"solo", "w1", "gone", ""} {
+			if err := refuseBrakedStart(ctx, tab); err != nil {
+				t.Errorf("refuseBrakedStart(%q) = %v, want none", tab, err)
+			}
+		}
+	})
+
+	t.Run("an initiative that is gone refuses nothing", func(t *testing.T) {
+		w := newTabWorld(t)
+		w.conductor("cond", "no-such-effort")
+		if err := refuseBrakedStart(ctx, "cond"); err != nil {
+			t.Fatalf("refuseBrakedStart = %v, want none", err)
+		}
+	})
+
+	t.Run("a conductor flagged with no initiative refuses nothing", func(t *testing.T) {
+		w := newTabWorld(t)
+		w.metas["cond"] = waveobj.MetaMapType{waveobj.MetaKey_SessionConductor: true}
+		w.worker("w1", "cond")
+		if err := refuseBrakedStart(ctx, "w1"); err != nil {
+			t.Fatalf("refuseBrakedStart = %v, want none", err)
+		}
+	})
+
+	t.Run("a tab that cannot be read is an error, not a pass", func(t *testing.T) {
+		w := newTabWorld(t)
+		w.fail["w1"] = true
+		err := refuseBrakedStart(ctx, "w1")
+		if err == nil || !strings.Contains(err.Error(), "the store is down") {
+			t.Fatalf("refuseBrakedStart = %v, want the store's error", err)
+		}
+	})
+
+	t.Run("a conductor's initiative that cannot be read is an error, not a pass", func(t *testing.T) {
+		w := newTabWorld(t)
+		w.conductor("cond", "../escapes-the-vault")
+		if err := refuseBrakedStart(ctx, "cond"); err == nil {
+			t.Fatal("refuseBrakedStart = nil, want the read's error")
+		}
+	})
 }

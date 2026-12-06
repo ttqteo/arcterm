@@ -482,6 +482,104 @@ func TestEffortLinkParentValidation(t *testing.T) {
 	}
 }
 
+// the check-in is code's count: every mutate of a handed-off conductor's initiative reads the chunks that count
+// (conductor.ChunkTotal) against twice the hand-off's baseline, whichever op moved them, and sends no line
+func TestEffortMutateCheckIn(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(effortstore.UseRootForTest(t.TempDir()))
+	ws := &WshServer{}
+	mutate := func(t *testing.T, oid string, ops ...wshrpc.EffortOp) *waveobj.EffortConductor {
+		t.Helper()
+		rtn, err := ws.EffortMutateCommand(ctx, wshrpc.CommandEffortMutateData{EffortOID: oid, Ops: ops})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored := conductorOf(t, oid)
+		if (stored == nil) != (rtn.Effort.Conductor == nil) || (stored != nil && stored.CheckIn != rtn.Effort.Conductor.CheckIn) {
+			t.Fatalf("the reply says conductor %+v, the store %+v", rtn.Effort.Conductor, stored)
+		}
+		return stored
+	}
+	add := func(label string) wshrpc.EffortOp { return wshrpc.EffortOp{Op: "addChunk", Label: label} }
+
+	t.Run("the chunk that reaches twice the baseline raises it", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", HandoffTs: 5, Baseline: 2, Pending: []string{"initiative: x"}})
+		if c := mutate(t, oid, add("c")); c.CheckIn {
+			t.Fatal("3 chunks against a baseline of 2 raised the check-in")
+		}
+		c := mutate(t, oid, add("d"))
+		if !c.CheckIn {
+			t.Fatal("4 chunks against a baseline of 2 did not raise the check-in")
+		}
+		if !slices.Equal(c.Pending, []string{"initiative: x"}) {
+			t.Errorf("Pending = %q: the check-in sends no line, the conductor meets the refusal at its next start", c.Pending)
+		}
+		w := newTabWorld(t)
+		w.conductor("cond", oid)
+		if err := refuseBrakedStart(ctx, "cond"); err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-CHECKIN") {
+			t.Errorf("the next start = %v, want EC-CONDUCTOR-CHECKIN", err)
+		}
+	})
+
+	t.Run("an accepted proposal counts, a proposed chunk does not", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", HandoffTs: 5, Baseline: 2})
+		proposed := func(label string) wshrpc.EffortOp {
+			return wshrpc.EffortOp{Op: "addChunk", Label: label, Status: "proposed"}
+		}
+		if c := mutate(t, oid, proposed("c"), proposed("d")); c.CheckIn {
+			t.Fatal("two proposals raised the check-in")
+		}
+		accept := func(label string) wshrpc.EffortOp {
+			return wshrpc.EffortOp{Op: "setChunkStatus", Chunk: label, Status: "pending"}
+		}
+		if c := mutate(t, oid, accept("c")); c.CheckIn {
+			t.Fatal("3 counted chunks raised the check-in")
+		}
+		if c := mutate(t, oid, accept("d")); !c.CheckIn {
+			t.Fatal("accepting the proposal that makes 4 did not raise the check-in")
+		}
+	})
+
+	t.Run("a chunk saved for later does not count", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", HandoffTs: 5, Baseline: 2})
+		later := func(label string) wshrpc.EffortOp { return wshrpc.EffortOp{Op: "addChunk", Label: label, Later: true} }
+		if c := mutate(t, oid, later("c"), later("d")); c.CheckIn {
+			t.Fatal("two later chunks raised the check-in")
+		}
+		if c := mutate(t, oid, wshrpc.EffortOp{Op: "setChunkLater", Chunk: "c", Later: false}, wshrpc.EffortOp{Op: "setChunkLater", Chunk: "d", Later: false}); !c.CheckIn {
+			t.Fatal("taking both off the later list, 4 counted chunks, did not raise the check-in")
+		}
+	})
+
+	t.Run("any op reads the count, and a pause does not stop the check-in", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", HandoffTs: 5, Baseline: 1, PausedTs: 9})
+		if c := mutate(t, oid, wshrpc.EffortOp{Op: "appendNote", Chunk: "a", Note: "a note moves no chunk"}); !c.CheckIn {
+			t.Fatal("2 chunks against a baseline of 1 did not raise the check-in on an unrelated op")
+		}
+	})
+
+	t.Run("a stopped record is not raised again, nor one in its kickoff or finished, nor one with no conductor", func(t *testing.T) {
+		for name, record := range map[string]*waveobj.EffortConductor{
+			"stopped":        {Tab: "t", HandoffTs: 5, Baseline: 2, Stopped: true},
+			"in its kickoff": {Tab: "t"},
+			"finished":       {Tab: "t", HandoffTs: 5, Baseline: 2, Finished: true},
+			"no conductor":   nil,
+		} {
+			oid := newConductorEffort(t, record)
+			if c := mutate(t, oid, add("c"), add("d"), add("e")); c != nil && c.CheckIn {
+				t.Errorf("%s: the check-in was raised", name)
+			}
+		}
+	})
+
+	t.Run("a record at its check-in stays there", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", HandoffTs: 5, Baseline: 2, CheckIn: true})
+		if c := mutate(t, oid, add("c")); !c.CheckIn {
+			t.Fatal("a mutate cleared the check-in; only the person's Keep going or Stop does")
+		}
+	})
+}
+
 func TestEffortListAndGet(t *testing.T) {
 	ctx := context.Background()
 	ws := &WshServer{}

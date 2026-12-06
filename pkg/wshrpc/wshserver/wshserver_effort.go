@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
@@ -164,6 +165,9 @@ func (ws *WshServer) EffortMutateCommand(ctx context.Context, data wshrpc.Comman
 		if err := jarvis.ApplyEffortOpsAs(e, data.Ops, data.Note, time.Now().UnixMilli(), author); err != nil {
 			return err
 		}
+		// the doubling check-in is raised here, by code, whichever op moved the chunks; it sends the conductor no line:
+		// the conductor meets the refusal at its next start
+		conductor.NoteChunks(e.Conductor, e.Chunks)
 		updated = e
 		return nil
 	})
