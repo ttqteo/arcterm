@@ -159,6 +159,62 @@ async function waitProcStatus(h, blockId, ok, ms) {
     return last;
 }
 
+// a message sent to the exited agent: Chat's box (the Lexical editor, chateditor.tsx: a contenteditable, not a textarea) and
+// everything the send leaves on screen. Its wake cannot bring the agent back (the program exits at once), so the send ends
+// in the error toast and the text back in the box; a bubble still pending then is the bug.
+const chatBox = (tabId) => `document.querySelector('[data-agent-chat="${tabId}"] [data-agent-chat-composer] [data-chat-input]')`;
+const flatText = (s) => s.replace(/\s+/g, " ").trim();
+const boxText = (tabId) => `((e) => (e ? e.innerText.replace(/\\s+/g, " ").trim() : null))(${chatBox(tabId)})`;
+const sendState = (tabId) => `(() => {
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const chat = document.querySelector('[data-agent-chat="${tabId}"]');
+    return {
+        pending: chat ? chat.querySelectorAll("[data-chat-pending]").length : -1,
+        box: ${boxText(tabId)},
+        toasts: [...document.querySelectorAll("[data-notification-toast]")].map(flat),
+        phase: chat?.querySelector("[data-chat-empty]")?.getAttribute("data-chat-empty") ?? null,
+        restart: !!chat?.querySelector("[data-chat-empty-restart]"),
+    };
+})()`;
+const NOT_SENT = "not sent";
+// the wake's ready timeout (60 s) and the call's own (70 s) are the longest a send waits on a restart
+const SEND_WAIT_MS = 75_000;
+
+async function pressKey(h, key, vk, modifiers = 0, commands) {
+    for (const type of ["keyDown", "keyUp"]) {
+        await h.cdp("Input.dispatchKeyEvent", {
+            type,
+            key,
+            code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+            windowsVirtualKeyCode: vk,
+            modifiers,
+            ...(commands ? { commands } : {}),
+        });
+    }
+}
+
+// the box emptied as a person does it: focus, select all, Backspace (a script's selectAll + delete races Lexical's own
+// selection, scenarios.mjs acClear)
+async function clearChatBox(h, tabId) {
+    await h.ev(`(${chatBox(tabId)})?.focus()`);
+    const ctrlOrMeta = (await h.ev(`/Mac/i.test(navigator.platform)`)) ? 4 : 2;
+    await pressKey(h, "a", 65, ctrlOrMeta, ["selectAll"]);
+    await pressKey(h, "Backspace", 8);
+}
+
+// types a message into the box through the page's own input path, a new line (Shift+Enter) between its lines, then Enter
+async function sendFromChatBox(h, tabId, text) {
+    await h.ev(`(${chatBox(tabId)})?.focus()`);
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+        if (i > 0) await pressKey(h, "Enter", 13, 8);
+        await h.cdp("Input.insertText", { text: lines[i] });
+    }
+    const typed = await h.ev(boxText(tabId));
+    await pressKey(h, "Enter", 13);
+    return typed;
+}
+
 const termLines = (tabId) => `(() => {
     const view = document.querySelector('[data-agent-terminal="${tabId}"] [data-term-view]');
     const key = view && Object.keys(view).find((k) => k.startsWith("__reactFiber$"));
@@ -406,6 +462,62 @@ export default function (kit) {
                             (afterRestart?.phase === "exited" && /^exit 3 · after /.test(afterRestart.detail))),
                     JSON.stringify({ clicked, first, ran, afterRestart })
                 );
+
+                // A message typed into Chat's box while the agent is exited goes to a dead terminal: a one-line message of
+                // 200 characters or fewer fails typing, a multi-line or longer one goes in as a paste and fails at its
+                // Enter, and both read "no shell input chan" (chatpending.ts processGone). Either way the agent is started
+                // again with the message, and this program exits at once, so the wake cannot bring it back: the send must
+                // not stay a pending bubble (which hid Restart and waited out the pending limit) but end with the text back
+                // in the box, an error toast naming the agent, and the exited state with its Restart drawn again.
+                const exitedAgain = await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
+                const oneLine = "ping the exited agent";
+                const manyLines = Array.from({ length: 6 }, (_, i) => `line ${i + 1} of a message sent to an exited agent`).join("\n");
+                const sends = [
+                    { step: "6. a one-line message sent to the exited agent does not stay pending", text: oneLine, shot: "6" },
+                    {
+                        step: "6b. a multi-line message of over 200 characters sent to it does not stay pending either",
+                        text: manyLines,
+                        shot: "6b",
+                    },
+                ];
+                for (const [i, send] of sends.entries()) {
+                    if (i > 0) {
+                        // the first send's text and toast are cleared and the agent is exited again before the next goes
+                        await clearChatBox(h, ctx.exitedId);
+                        await polishWaitFor(
+                            h,
+                            `![...document.querySelectorAll("[data-notification-toast]")].some((t) => t.textContent.includes(${JSON.stringify(NOT_SENT)}))`,
+                            10_000
+                        );
+                        await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
+                    }
+                    const typed = await sendFromChatBox(h, ctx.exitedId, send.text);
+                    const ended = await polishWaitFor(
+                        h,
+                        `(() => { const s = ${sendState(ctx.exitedId)}; return s.pending === 0 && s.toasts.some((t) => t.includes(${JSON.stringify(NOT_SENT)})); })()`,
+                        SEND_WAIT_MS
+                    );
+                    const outcome = await h.ev(sendState(ctx.exitedId));
+                    // the exited state comes back under the dropped bubble, with the Restart button
+                    const backExited = await polishWaitFor(
+                        h,
+                        `(() => { const s = ${sendState(ctx.exitedId)}; return s.phase === "exited" && s.restart; })()`,
+                        EXITED_WAIT_MS
+                    );
+                    await h.shot(`cdp-shots/agent-start-failed-${send.shot}-sent-to-exited.png`);
+                    const toast = outcome.toasts.find((t) => t.includes(NOT_SENT)) ?? "";
+                    rec(
+                        send.step,
+                        exitedAgain &&
+                            typed === flatText(send.text) &&
+                            ended &&
+                            outcome.pending === 0 &&
+                            outcome.box === flatText(send.text) &&
+                            toast.includes("start-exited-") &&
+                            backExited,
+                        JSON.stringify({ exitedAgain, typed: typed === flatText(send.text), ended, outcome, backExited })
+                    );
+                }
                 return steps;
             },
             // best-effort, so one failed step does not strand the rest

@@ -38,6 +38,7 @@ import {
     submitDelayMs,
     submitSteps,
     userTextCount,
+    wakeFailure,
     wakingBubbleUp,
     type PendingMessage,
 } from "./chatpending";
@@ -676,10 +677,35 @@ describe("processGone", () => {
         const f = sendFailure(new SubmitError("enter", "no controller found for block 6b03660c-2ea3"));
         expect(processGone(f)).toBe(true);
     });
+    it("reads an exited agent's two send stages alike: a typed line fails at type, a paste at its Enter", () => {
+        // a kept-exited block keeps its controller with no input chan: a one-line message of 200 characters or fewer is
+        // typed (stage type), a longer or multi-line one goes in as a paste that reports no error and then fails at enter
+        expect(processGone(sendFailure(new SubmitError("type", "no shell input chan")))).toBe(true);
+        expect(processGone(sendFailure(new SubmitError("enter", "no shell input chan")))).toBe(true);
+    });
     it("leaves every other failure to its toast", () => {
         expect(processGone(sendFailure(new SubmitError("type", "shell input buffer full")))).toBe(false);
-        expect(processGone(sendFailure(new SubmitError("enter", "no shell input chan")))).toBe(false);
+        expect(processGone(sendFailure(new SubmitError("enter", "shell input buffer full")))).toBe(false);
+        expect(processGone(sendFailure(new SubmitError("enter", "timeout")))).toBe(false);
         expect(processGone(sendFailure(new SubmitError("echo", "the box stayed empty")))).toBe(false);
+        expect(processGone(sendFailure(new SubmitError("echo", "no shell input chan")))).toBe(false);
+    });
+});
+
+describe("wakeFailure", () => {
+    it("puts the text back whichever stage found the process gone: none of it is in any terminal", () => {
+        const enter = sendFailure(new SubmitError("enter", "no shell input chan"));
+        expect(enter.restore).toBe(false);
+        const f = wakeFailure(enter, 'agent "Lumen": it exited (code 3) before it came back');
+        expect(f.restore).toBe(true);
+        expect(f.message).toContain("could not be started again");
+        expect(f.message).toContain('agent "Lumen": it exited (code 3) before it came back');
+        expect(f.message).toContain("back in the chat box");
+        expect(wakeFailure(sendFailure(new SubmitError("type", "no shell input chan")), "x").restore).toBe(true);
+    });
+    it("keeps the failure it was made from: the stage and reason the log line names", () => {
+        const f = wakeFailure(sendFailure(new SubmitError("enter", "no shell input chan")), "timed out");
+        expect(f).toMatchObject({ stage: "enter", reason: "no shell input chan" });
     });
 });
 
