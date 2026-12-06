@@ -80,7 +80,7 @@ describe("stableKeys", () => {
         expect(new Set(keys).size).toBe(keys.length);
         // the prompt, a reply and the message Arc typed carry a uuid
         expect(keys[kinds.items.findIndex((i) => i.key === "you:0")]).toContain("4b1c9a00-0000-4000-8000-000000000001");
-        expect(keys[kinds.items.findIndex((i) => i.key === "sent:24")]).toContain(
+        expect(keys[kinds.items.findIndex((i) => i.key === "sent:26")]).toContain(
             "4b1c9a00-0000-4000-8000-000000000044"
         );
         // the fold starts with a call that has no id: its key says no position (the desk's `agent:4`)
@@ -171,6 +171,20 @@ describe("itemView over the kinds fixture", () => {
         expect(v.output.hidden).toBe(0);
     });
 
+    it("draws a `!` command that ran asleep as its own card with its note, in front of the message it rode", () => {
+        const at = kinds.items.findIndex((i) => i.key === "you:22.ran0");
+        expect(kinds.items[at + 1].key).toBe("you:22");
+        const v = itemView(kinds.items[at]);
+        expect(v).toMatchObject({ type: "bang", command: "git status --short", note: "Ran while asleep · exit 0" });
+        expect(v.output.text.split("\n")).toHaveLength(3);
+        expect(kinds.stable[at]).toBe(`${kinds.stable[at + 1]}.ran0`);
+        // the bubble keeps only the message, not the run it carried
+        expect(itemView(kinds.items[at + 1])).toMatchObject({
+            type: "bubble",
+            text: "commit those three, then draw the fold row",
+        });
+    });
+
     it("draws the folded stretch with its summary, time and edit counts", () => {
         const work = workOf(byKey(kinds, "agent:4"));
         expect(work.fold.text).toBe(
@@ -223,13 +237,13 @@ describe("itemView over the kinds fixture", () => {
     });
 
     it("draws the compaction and interrupted dividers, one line each", () => {
-        expect(itemView(byKey(kinds, "marker:22"))).toEqual({
+        expect(itemView(byKey(kinds, "marker:24"))).toEqual({
             kind: "marker",
             type: "divider",
             variant: "compaction",
             text: "Compacted · 148k → 9.9k tokens · auto",
         });
-        expect(itemView(byKey(kinds, "marker:23"))).toEqual({
+        expect(itemView(byKey(kinds, "marker:25"))).toEqual({
             kind: "marker",
             type: "divider",
             variant: "interrupted",
@@ -238,7 +252,7 @@ describe("itemView over the kinds fixture", () => {
     });
 
     it("draws the message Arc typed as Arc's card with the tab it came from", () => {
-        const v = itemView(byKey(kinds, "sent:24"));
+        const v = itemView(byKey(kinds, "sent:26"));
         expect(v).toMatchObject({ kind: "sent", from: "cockpit", header: "message · from lead", tab: "fx-lead" });
         expect(v.markdown).toContain("The scenario reads the fold's summary");
     });
@@ -252,7 +266,7 @@ describe("itemView over the kinds fixture", () => {
     it("leaves the memory lint marker out", () => {
         const memlint = { kind: "marker", key: "marker:1", item: { kind: "memlint", dir: "x", problems: [] } };
         expect(isBlank(itemView(memlint))).toBe(true);
-        expect(isBlank(itemView(byKey(kinds, "marker:22")))).toBe(false);
+        expect(isBlank(itemView(byKey(kinds, "marker:24")))).toBe(false);
     });
 });
 

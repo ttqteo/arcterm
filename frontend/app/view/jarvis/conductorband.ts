@@ -191,7 +191,8 @@ export function mergeConfirm(title: string, base?: string): { title: string; mes
     };
 }
 
-/** The confirm Stop asks first: the same words the Waiting list's Stop uses. */
+/** The confirm Stop asks first, the one source of its words: the band's Stop and the Waiting list's
+ *  (attentionrun.ts confirmStopConductor) both draw it. */
 export function stopConfirm(title: string): { title: string; message: string; confirmLabel: string } {
     return {
         title: "Stop the conductor",

@@ -91,6 +91,7 @@ import {
 import {
     cardFace,
     countPinned,
+    groupByProject,
     isDoneInitiative,
     listAfterCards,
     listRowFace,
@@ -1038,7 +1039,13 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         () => (showDone ? doneShown.filter(matches).map((c) => ({ ...c, depth: 0, subCount: 0 })) : []),
         [showDone, doneShown, matches]
     );
-    const listItems = useMemo(() => [...list.rows, ...doneItems, ...archivedItems], [list, doneItems, archivedItems]);
+    // every project's list runs under project headings (the done and archived rows close their own project's run); a
+    // picked project's list is flat. The grouped order is the drawn one, so j/k walks it as it reads.
+    const listGroups = useMemo(() => {
+        const rows = [...list.rows, ...doneItems, ...archivedItems];
+        return project == null ? groupByProject(rows) : { rows, heads: new Map<string, string>() };
+    }, [list, doneItems, archivedItems, project]);
+    const listItems = listGroups.rows;
     const ideaLines = useMemo(
         () =>
             filterLines(
@@ -1058,7 +1065,11 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         }
         const now = Date.now();
         const legs = { activeRuns: model_.activeRuns, directAgents: model_.directAgents };
-        const rows = sessionWindow(legs, true, now).rows.map((r) => ({ line: sessionLine(r, now), ts: r.ts }));
+        const rows = sessionWindow(legs, true, now).rows.map((r) => ({
+            line: sessionLine(r, now),
+            ts: r.ts,
+            stateTs: r.stateTs,
+        }));
         const kept = new Set(
             filterLines(
                 rows.map((r) => r.line),
@@ -1082,7 +1093,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         const now = Date.now();
         const byOid = new Map(liveRuns.flatMap((r) => (r != null ? [[r.id, r] as const] : [])));
         const rowOf = new Map((model_?.activeRuns ?? []).map((r) => [r.oid, r]));
-        const runs: ActivityRunInput[] = runRows.map(({ line, ts }) => {
+        const runs: ActivityRunInput[] = runRows.map(({ line, ts, stateTs }) => {
             const row = line.runOid != null ? rowOf.get(line.runOid) : undefined;
             const run = line.runOid != null ? byOid.get(line.runOid) : undefined;
             const face =
@@ -1101,6 +1112,8 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                 mode: row?.mode ?? "",
                 status: row?.status ?? "",
                 ts,
+                // the live Run moves before the next snapshot does
+                stateTs: run?.statusts || stateTs,
                 ...(face != null
                     ? { face: { stage: face.state, stageTone: face.stateTone, meta: face.meta, paused: face.paused } }
                     : {}),
@@ -1604,7 +1617,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
         moved: Math.max(c.updatedts, c.lastnote?.ts ?? 0) > heldAt,
     });
     const cardFaces = cards.map((c) => cardFace(c, faceInput(c)));
-    const listFaces = listItems.map((c) => listRowFace(c, faceInput(c)));
+    const listFaces = listItems.map((c) => listRowFace(c, faceInput(c), listGroups.heads.size > 0));
     const workOn = (oref: string) => {
         const c = liveCards.get(oref);
         if (c != null) {
@@ -2157,6 +2170,7 @@ export function BriefSurface({ model }: { model: AgentsViewModel }) {
                                                     ) : null}
                                                     <InitiativeList
                                                         faces={listFaces}
+                                                        heads={listGroups.heads}
                                                         more={list.more}
                                                         expanded={initiativesOpen}
                                                         onToggleMore={() => toggleRegion("initiatives")}

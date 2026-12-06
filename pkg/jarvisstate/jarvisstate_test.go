@@ -574,3 +574,18 @@ func TestEffortSummaryActiveChunkFollowsTheOrderOfWork(t *testing.T) {
 		})
 	}
 }
+
+func TestActiveWorkRunCarriesTheTimeItEnteredItsStatus(t *testing.T) {
+	stamped := trun("r1", "blocked", 100, 0, nil)
+	stamped.StatusTs = 150
+	// a run stored before Run.StatusTs reads as in its status since it was made
+	legacy := trun("r2", "executing", 120, 0, nil)
+	items := ActiveWork([]*waveobj.Run{stamped, legacy}, nil, nil, nil)
+	got := map[string]int64{}
+	for _, it := range items {
+		got[it.NavTarget] = it.StatusTs
+	}
+	if got["run:r1"] != 150 || got["run:r2"] != 120 {
+		t.Fatalf("statusts=%v want run:r1 150 and run:r2 its CreatedTs 120", got)
+	}
+}

@@ -87,3 +87,27 @@ func TestSettingsRefusesNonObject(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveMember(t *testing.T) {
+	for _, tc := range []struct{ before, want string }{
+		{"{\n  \"a\": 1,\n  \"x\": 2,\n  \"b\": 3\n}\n", "{\n  \"a\": 1,\n  \"b\": 3\n}\n"},
+		{"{\n  \"x\": 2,\n  \"b\": 3\n}\n", "{\n  \"b\": 3\n}\n"},
+		{"{\n  \"a\": 1,\n  \"x\": 2\n}\n", "{\n  \"a\": 1\n}\n"},
+		{"{\n  \"x\": 2\n}\n", "{}\n"},
+		{"{\r\n\t\"a\" : [1, 2] ,\r\n\t\"x\" :  {\"y\": 1}  ,\r\n\t\"b\": 3\r\n}", "{\r\n\t\"a\" : [1, 2] ,\r\n\t\"b\": 3\r\n}"},
+		{`{"x":1,"a":2,"x":3}`, `{"a":2}`},
+		{`{"a": {"x": 1}}`, `{"a": {"x": 1}}`},
+		{`{}`, `{}`},
+	} {
+		got, err := RemoveMember([]byte(tc.before), "x")
+		if err != nil {
+			t.Fatalf("remove from %q: %v", tc.before, err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("remove from %q:\n got %q\nwant %q", tc.before, got, tc.want)
+		}
+	}
+	if _, err := RemoveMember([]byte(`[1]`), "x"); err == nil {
+		t.Error("remove from an array: want an error")
+	}
+}

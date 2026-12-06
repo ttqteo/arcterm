@@ -147,6 +147,33 @@ func TestCreateRunConductorOrigin(t *testing.T) {
 		}
 	})
 
+	t.Run("a run from a worker below the conductor takes the same shape", func(t *testing.T) {
+		oid, tab := crConductor(t, ctx)
+		worker := crWorker(t, ctx, crWorker(t, ctx, tab))
+		off := &waveobj.ProfileOverride{Autonomous: boolPtr(false)}
+		ch, run, err := crCreate(t, ctx, off, wshrpc.CommandCreateRunData{OriginTabId: worker, ChunkLabel: "a1"})
+		if err != nil {
+			t.Fatalf("CreateRunCommand: %v", err)
+		}
+		got := mustRun(t, ctx, ch.OID, run.ID)
+		if got.Mode != jarvis.RunMode_Orchestrator || !got.Autonomous {
+			t.Fatalf("run = mode %q, autonomous %v; want an autonomous orchestrator run", got.Mode, got.Autonomous)
+		}
+		if got.EffortRef == nil || effortstore.BareOID(got.EffortRef.EffortOID) != oid || got.EffortRef.ChunkLabel != "a1" {
+			t.Fatalf("effortref = %+v, want %s / a1", got.EffortRef, oid)
+		}
+		ch, _, err = crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: worker, Mode: jarvis.RunMode_Quick, ChunkLabel: "a2"})
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-MODE") {
+			t.Fatalf("a worker's quick run: err = %v, want EC-CONDUCTOR-MODE", err)
+		}
+		crNoRuns(t, ctx, ch)
+		ch, _, err = crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: worker})
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-CHUNK") {
+			t.Fatalf("a worker's run with no chunk: err = %v, want EC-CONDUCTOR-CHUNK", err)
+		}
+		crNoRuns(t, ctx, ch)
+	})
+
 	t.Run("a conductor tab that names no initiative needs one sent", func(t *testing.T) {
 		oid, _ := crConductor(t, ctx)
 		bare := crTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_SessionConductor: true})
@@ -298,6 +325,22 @@ func TestCreateRunConductorBranch(t *testing.T) {
 		}
 		if c := conductorOf(t, b.oid); c.SyncedTs <= 0 {
 			t.Errorf("SyncedTs = %d, want the time of the merge", c.SyncedTs)
+		}
+	})
+
+	t.Run("a run a worker of the conductor starts is in the initiative's tree too, and lands on the branch", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		worker := crWorker(t, ctx, b.tab)
+		ch, run, err := crCreateAt(t, ctx, b.dir, checkout, wshrpc.CommandCreateRunData{OriginTabId: worker, ChunkLabel: "a1"})
+		if err != nil {
+			t.Fatalf("CreateRunCommand: %v", err)
+		}
+		if len(b.syncs) != 1 || b.syncs[0].Tree != b.tree {
+			t.Fatalf("the base was merged into %+v, want once into %s", b.syncs, b.tree)
+		}
+		got := mustRun(t, ctx, ch.OID, run.ID)
+		if got.BaseBranch != b.branch || got.LandPath == "" {
+			t.Fatalf("run = base %q, landing tree %q; want the initiative's branch %q and a tree of its own: on the checkout the Merge never sees it", got.BaseBranch, got.LandPath, b.branch)
 		}
 	})
 
