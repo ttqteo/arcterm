@@ -86,8 +86,9 @@ that becomes another drawing, never a denser one.
   string), `strokeColor`, `backgroundColor`, `link` (see links above). Arrows bound to a shape you move follow it.
 - `remove`: ids of the edited drawing's shapes to delete, or its frame's id alone to delete the whole drawing.
 - `move`: drawings to move whole, each `{"drawing":"<frame id>","x":...,"y":...}` (see above).
-- At most 200 entries across `add`, `update` and `remove` (a `chart` counts as one): Arc refuses an answer past that,
-  unless the turn says otherwise. A drawing changes at least one shape.
+- `graph`: boxes and arrows that Arc places for you (see "Graphs" below).
+- At most 200 entries across `add`, `update` and `remove` (a `chart` counts as one, and so does each node, edge and
+  group of a `graph`): Arc refuses an answer past that, unless the turn says otherwise. A drawing changes at least one shape.
 
 The `add` vocabulary:
 
@@ -115,6 +116,26 @@ character wide at the default size: keep a row of captions apart by more than th
 none runs into the next; Arc wraps a caption that would. The frame carries the title, so don't write one on the
 canvas.
 
+### Graphs
+
+For boxes and arrows (a flow, a lifecycle, a call path, an architecture), describe a `graph` instead of placing
+shapes: Arc sizes each box to its text, places the boxes and routes the arrows, so no label lands on another. You give
+no `x`, `y`, `width` or `height`.
+
+- `direction`: `TB` (the default), `LR`, `BT` or `RL`.
+- `nodes`: each has a unique `id` and a `label`; optionally `shape` (`rectangle`, the default, `ellipse` or
+  `diamond`), `group` (the id of an entry of `groups`), `strokeColor`, `backgroundColor` and `link` (as on a shape).
+- `edges`: each joins two nodes by `from` and `to` (never a node to itself) and may carry a `label`, `dashed`
+  (true) and `strokeColor`. Two edges may join the same pair.
+- `groups`: optional boxes drawn around their member nodes, each with a unique `id` and a `label`.
+- Ids are unique across nodes, groups and `add`. An `add` arrow may bind a node's id, to join a note to the graph.
+
+A graph is an option, not a requirement. Use `add` for whatever a graph does not fit: free sketches, timelines,
+layouts, annotations. Both may appear in one answer: Arc lays the graph out and puts the `add` shapes beside it,
+unmoved relative to each other. With `"edit": true`, a `graph` draws the whole edited drawing again from that graph
+(so send all of it, not only what changes, and the links its boxes keep), and then `update` and `remove` are not
+allowed; `add` is. A graph never edits a drawing that holds a locked shape: add next to the locked shape instead.
+
 Example, for "draw how wavesrv talks to the frontend":
 
 {"title":"wavesrv and the frontend","add":[{"type":"rectangle","id":"a","x":0,"y":0,"width":180,"height":60,"label":{"text":"wavesrv"}},{"type":"rectangle","id":"b","x":280,"y":0,"width":180,"height":60,"label":{"text":"frontend"}},{"type":"arrow","id":"ab","x":180,"y":30,"start":{"id":"a"},"end":{"id":"b"},"label":{"text":"websocket"}}],"update":[],"remove":[]}
@@ -126,6 +147,14 @@ A follow-up "drop the label", with that drawing in view (its frame `f1`, its arr
 The agent's request "drop the websocket label", with that drawing on the board:
 
 {"title":"wavesrv and the frontend, plainer","edit":true,"drawing":"f1","update":[{"id":"ab","label":""}]}
+
+The same kind of drawing as a graph, for "draw the lifecycle of a worker":
+
+{"title":"A worker's lifecycle","graph":{"direction":"LR","nodes":[{"id":"idle","label":"idle"},{"id":"busy","label":"running","backgroundColor":"#a5d8ff"},{"id":"done","label":"done","shape":"ellipse"}],"edges":[{"from":"idle","to":"busy","label":"admit"},{"from":"busy","to":"done","label":"submit"},{"from":"busy","to":"idle","label":"crash","dashed":true}]}}
+
+A follow-up "add a retry state", with that drawing in view (its frame `f1`): send the whole graph again, changed:
+
+{"title":"A worker's lifecycle, with retry","edit":true,"graph":{"direction":"LR","nodes":[{"id":"idle","label":"idle"},{"id":"busy","label":"running"},{"id":"retry","label":"retry"},{"id":"done","label":"done","shape":"ellipse"}],"edges":[{"from":"idle","to":"busy","label":"admit"},{"from":"busy","to":"done","label":"submit"},{"from":"busy","to":"retry","label":"crash"},{"from":"retry","to":"busy","label":"again"}]}}
 
 And for "why one websocket and not two?": {"question":true}
 

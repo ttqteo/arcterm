@@ -10,10 +10,12 @@ import type { ExcalidrawElementSkeleton } from "@excalidraw/excalidraw/data/tran
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import { crowdedCaptionWidths, fitContainers, unwrapped } from "./boardfit";
+import { layoutAnswer, parseBoardGraph, type MeasureLabel } from "./boardlayout";
 import {
     applyAnswer,
     facesToLoad,
     liveTextFaces,
+    NUNITO,
     withReadableFont,
     type AnswerResult,
     type BoardScene,
@@ -21,13 +23,39 @@ import {
     type MeasureText,
 } from "./boardmodel";
 
-// new ids on every conversion, so a redraw never collides with the group it replaces
-export function convertSkeleton(skeleton: string): ExcalidrawElement[] {
+function parseSkeleton(skeleton: string): ExcalidrawElementSkeleton[] {
     const parsed: unknown = JSON.parse(skeleton);
     if (!Array.isArray(parsed)) {
         throw new Error("the skeleton is not a list of elements");
     }
-    return convertToExcalidrawElements(parsed as ExcalidrawElementSkeleton[], { regenerateIds: true });
+    return parsed as ExcalidrawElementSkeleton[];
+}
+
+// new ids on every conversion, so a redraw never collides with the group it replaces
+function convert(skeletons: ExcalidrawElementSkeleton[]): ExcalidrawElement[] {
+    return convertToExcalidrawElements(skeletons, { regenerateIds: true });
+}
+
+// a graph's text as Excalidraw lands a new text, in the face given (its default when none), newlines kept
+function measureLabel(fontFamily: number | undefined): MeasureLabel {
+    return (text) => {
+        const [el] = convertToExcalidrawElements([
+            { type: "text", text, x: 0, y: 0, ...(fontFamily ? { fontFamily } : {}) },
+        ]);
+        return { width: el.width, height: el.height };
+    };
+}
+
+// The answer's new shapes, converted: its add, and its graph laid out (boardlayout.ts) with the add beside it. The graph
+// is measured in the face the board will show it in: Nunito when withReadableFont will turn the board to it.
+function addedOf(scene: BoardScene, answer: BoardAnswer): ExcalidrawElement[] {
+    const add = answer.add ? parseSkeleton(answer.add) : [];
+    const graph = parseBoardGraph(answer.graph);
+    if (graph == null) {
+        return add.length > 0 ? convert(add) : [];
+    }
+    const face = facesToLoad(scene.elements, answer.add, answer.graph).families.includes(NUNITO) ? NUNITO : undefined;
+    return convert(layoutAnswer(graph, add, measureLabel(face), face));
 }
 
 // a box's label sits in its middle, as Excalidraw lays it out; an arrow's stays where it was measured
@@ -122,7 +150,7 @@ export async function sceneThumbnail(scene: BoardScene): Promise<string> {
 // back in textIds along with the answer's own changed text. The result's `undo` (what the landing did to the scene, the
 // font change and the measuring included) comes through as applyAnswer made it.
 export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number): AnswerResult {
-    const added = answer.add ? convertSkeleton(answer.add) : [];
+    const added = addedOf(scene, answer);
     let fontChanged: string[] = [];
     const measureText: MeasureText = (elements, changedIds, addedIds) => {
         const fonted = withReadableFont(elements, now);
@@ -179,7 +207,7 @@ export async function loadFaces(need: FaceNeed): Promise<boolean> {
 /** landAnswer once the faces the answer is measured in have loaded (facesToLoad, loadFaces): the drawing lands at the
  *  size its text shows at, open board or not. A face that would not load does not hold the answer back. */
 export async function landAnswerInFaces(scene: BoardScene, answer: BoardAnswer, now: number): Promise<AnswerResult> {
-    await loadFaces(facesToLoad(scene.elements, answer.add));
+    await loadFaces(facesToLoad(scene.elements, answer.add, answer.graph));
     return landAnswer(scene, answer, now);
 }
 
