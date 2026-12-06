@@ -23,6 +23,26 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **A run card's turn chip appears in its header and changes tone.** The `cockpit-run-picks` scenario
+  reads the chip's text, tone and tooltip, never the chip arriving. Start a run from an agent's session (`wsh runs
+  start` in it) whose plan has a gated task, and watch the run's card on the Cockpit while that session still works
+  and the gate is reached: the header row gains a muted `Review task · <session> has it` chip (its tooltip says it
+  comes to you when the session ends its turn), and the card does not light up. End the session's turn (or let it idle
+  at its prompt): the chip becomes `Review task · your turn` in the warning tone. Look for the chip to appear and
+  swap without the header's status line or buttons jumping, and `+N` to join it when a second wait stacks. Commit:
+  feat(cockpit): Kael sync cockpit picks, task 6: the run card says whose turn.
+- [ ] (arcterm) **A run card whose wait turns yours re-deals on the grid's layout spring.** Same run, same moment: when
+  the chip turns `your turn` the card gets the warning border, shows under the Asking tab and takes its needs-you share
+  and column slot, which the grid moves on its layout spring, as it already does for an ask. Look for the card to slide
+  to its new place and size rather than jump, and for no card beside it to be squashed or flicker while it does. Nothing
+  watched a wait, rather than an ask, trigger it. Commit: feat(cockpit): Kael sync cockpit picks, task 6: the run card
+  says whose turn.
+- [ ] (arcterm) **A live worker row's diff chip appears at its end.** The `cockpit-run-picks` scenario sets the stat in
+  the store and reads the chip's text and its press; nothing watched git feed it. On a run whose worker is editing
+  files, watch that worker's row on the run card: once the worker's first edit has been read (a few seconds, then at
+  most every 30 s while it works) `+a −d` appears at the row's end beside its tag, in the lead chip's shape, without
+  the label or the tag jumping. Press it: that worker is focused and the Diff opens scoped to it. A done or waiting row
+  shows none. Commit: feat(cockpit): Kael sync cockpit picks, task 8: a live worker row shows its diff stat.
 - [ ] (arcterm) **A new build's skills reach an agent arcterm starts before any desk launch.** The boot sync and the
   sync before a conductor, `wsh agents start` or phone start are `pkg/wshrpc/wshserver`'s Go tests on a temp home.
   Install a build that ships a changed or new skill, and as the first thing after it starts run an initiative

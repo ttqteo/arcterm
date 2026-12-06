@@ -20,9 +20,21 @@
 //      and never to a toast;
 //   2. once the origin is idle at its prompt with nothing running, the gate is the person's and the pet event needs:<key>
 //      arrives, within the structural clock's tick plus the coalesce window.
-// Tasks that build the card's chip and the worker row's diff stat add their steps after these, on the same page: the
-// origin idle and the gate the person's, the lead's card showing. Do not reload the page (the roster file would replace the
-// roster setRoster gave) and do not call setRoster again without the lead row.
+// The run's card says whose turn (spec "4."), read off the same page. The held chip has to be read while the origin still works
+// (the owner is sticky: once the gate is the person's it never goes back to held), so it is a step of its own between 1 and 2:
+//   1b. the lead's card carries the muted chip "<word> · <origin> has it", whose title says it comes to you when the origin ends
+//       its turn, and the card has no warning border (needsYou unchanged);
+//   3.  once the origin is idle the chip reads "<word> · your turn" in the warning tone and the card has the warning border;
+//   4.  a second fixture run, finished with its land held (fstWriteRun: status done, land held), with its lead idle well past the
+//       grace and no dag, has no card until its land is held, and then has one: runCardKept keeps it on the grid.
+//   5. a live worker row of the first run's card: t-2 is seeded running, its child run a deferred quick run (as lead-card-merge-gate
+//      stands one in), and the worker is a roster row whose runId is that run, so the lineage places it on the row. Nothing polls a
+//      fixture agent's git, so its entry in diffStatsByIdAtom is set through the store. The row then ends in "+a −d" (spec "6."),
+//      and pressing it focuses that worker and opens the Diff scoped to it (agentDiffScope), as the lead's chip does.
+// Steps added after these run on the same page: the origin idle, the gate seeded (t-2 now running), the lead's card showing. Do not
+// reload the page (the roster file would replace the roster setRoster gave) and do not call setRoster again without the lead row.
+// Step 5's setRoster gives the full roster: the lead, the origin, the held run's lead and the worker. It leaves the page on the
+// Cockpit, with the worker's diff stat removed from the store.
 
 import * as AC from "./agent-page-fixtures.mjs";
 import { mkdtempSync } from "node:fs";
@@ -59,6 +71,43 @@ const leadRow = (runId) => ({
     activeMs: 240_000,
     runId,
     blockId: "fx-blk-picks-lead",
+});
+
+// the finished run whose land is held (step 4): its lead has been idle for half an hour, far past the 5-minute grace, so
+// nothing but runCardKept keeps its card on the grid
+const HELD_LEAD_ID = "fx-picks-held-lead";
+const HELD_LEAD_NAME = "run-picks held lead";
+const HELD_REASON = "the landing checkout has a staged file";
+const heldLeadRow = (runId) => ({
+    id: HELD_LEAD_ID,
+    name: HELD_LEAD_NAME,
+    project: "waveterm",
+    task: "land a finished run",
+    state: "idle",
+    agent: "claude",
+    model: "opus",
+    idleSince: Date.now() - 30 * 60_000,
+    runId,
+    blockId: "fx-blk-picks-held-lead",
+});
+
+// the first run's task t-2 in flight (step 5): its worker's own roster row, whose runId is the child run the dag names, and the
+// diff stat the page would have read from its git
+const WORKER_ID = "fx-picks-worker";
+const WORKER_NAME = "run-picks worker";
+const WORKER_TASK = "t-2";
+const WORKER_STAT = { files: 2, adds: 14, dels: 3 };
+const workerRow = (runId) => ({
+    id: WORKER_ID,
+    name: WORKER_NAME,
+    project: "waveterm",
+    task: "edit the store",
+    state: "working",
+    agent: "claude",
+    model: "sonnet",
+    activeMs: 90_000,
+    runId,
+    blockId: "fx-blk-picks-worker",
 });
 
 const q = (s) => JSON.stringify(s);
@@ -114,6 +163,81 @@ export default function (kit) {
             const start = Date.now();
             const got = await until(() => globalStore.get(P.petEventsAtom).some((e) => e.id === ${q("needs:" + key)}), ${wait});
             return got ? Date.now() - start : null;`
+        );
+    // the run card on the Cockpit grid by its lead's id, and its turn chip. Waits (ms) for the chip's text to match `want`
+    // (a RegExp source, no backslashes: it goes through a template) before it reads once; 0 reads at once.
+    const readCard = (h, cardId, want, wait) =>
+        AC.agentPage(
+            h,
+            `const card = () => document.querySelector("[data-cockpit-surface]")?.querySelector(${q(`[data-agent-id="${cardId}"]`)}) ?? null;
+            const chip = () => card()?.querySelector("[data-run-turn]") ?? null;
+            const src = ${q(want ?? "")};
+            const want = new RegExp(src);
+            await until(() => (src ? want.test(flat(chip())) : card() != null), ${wait});
+            const c = card();
+            const el = chip();
+            return {
+                card: c != null,
+                chip: el ? { text: flat(el), who: el.dataset.runTurn, title: el.getAttribute("title") } : null,
+                warningBorder: c ? c.className.includes("border-warning/40") : null,
+            };`
+        );
+    // the worker's row on the first run's card (the row carries its worker's id) and the diff chip at its end. Waits (ms) for the
+    // chip, then reads once; chips counts every row chip on the card, so a chip on a done or waiting row would show.
+    const readWorkerRow = (h, wait) =>
+        AC.agentPage(
+            h,
+            `const card = () => document.querySelector("[data-cockpit-surface]")?.querySelector(${q(`[data-agent-id="${LEAD_ID}"]`)}) ?? null;
+            const row = () => card()?.querySelector(${q(`[data-row-key][data-agent-id="${WORKER_ID}"]`)}) ?? null;
+            await until(() => row()?.querySelector("[data-row-diff]") != null, ${wait});
+            const c = card();
+            const r = row();
+            const chip = r?.querySelector("[data-row-diff]") ?? null;
+            return {
+                card: c != null,
+                rowKey: r?.getAttribute("data-row-key") ?? null,
+                chip: chip ? { text: flat(chip), title: chip.getAttribute("title") } : null,
+                chips: c ? c.querySelectorAll("[data-row-diff]").length : 0,
+            };`
+        );
+    // presses that chip, then reads where it went: the focus, the surface, and the Diff's scope against the one agentDiffScope
+    // builds for the worker (the lead's chip opens the same one, through the same openDiff)
+    const pressWorkerChip = (h) =>
+        AC.agentPage(
+            h,
+            `const model = agentsModel();
+            const N = await mod("app/view/agents/agentdiffnav.ts");
+            const S = await mod("app/view/agents/diffscope.ts");
+            const card = document.querySelector("[data-cockpit-surface]")?.querySelector(${q(`[data-agent-id="${LEAD_ID}"]`)});
+            const chip = card?.querySelector(${q(`[data-row-key][data-agent-id="${WORKER_ID}"] [data-row-diff]`)});
+            if (!chip) return { pressed: false };
+            const focusBefore = globalStore.get(model.focusIdAtom) ?? null;
+            chip.click();
+            const onDiff = await until(
+                () => globalStore.get(model.surfaceAtom) === "files" && globalStore.get(model.diffScopeAtom)?.repo?.origin?.id === ${q(WORKER_ID)},
+                5000
+            );
+            const scope = globalStore.get(model.diffScopeAtom);
+            const want = N.agentDiffScope(${q(WORKER_ID)}, ${q(WORKER_NAME)}, "claude");
+            return {
+                pressed: true,
+                focusBefore,
+                focus: globalStore.get(model.focusIdAtom) ?? null,
+                surface: globalStore.get(model.surfaceAtom),
+                onDiff,
+                origin: scope?.repo?.origin ?? null,
+                label: scope?.repo?.label ?? null,
+                sameScope: scope != null && S.scopeKey(scope) === S.scopeKey(want),
+            };`
+        );
+    // nothing polls a fixture agent's git, so the worker's stat is put in diffStatsByIdAtom by hand, and taken out again
+    const setWorkerStat = (h, on) =>
+        AC.agentPage(
+            h,
+            `const D = await mod("app/view/agents/cardgitstore.ts");
+            const { [${q(WORKER_ID)}]: _, ...rest } = globalStore.get(D.diffStatsByIdAtom);
+            globalStore.set(D.diffStatsByIdAtom, ${on} ? { ...rest, [${q(WORKER_ID)}]: ${JSON.stringify(WORKER_STAT)} } : rest);
+            return true;`
         );
 
     return [
@@ -204,6 +328,19 @@ export default function (kit) {
                     JSON.stringify({ held, heldAfter })
                 );
 
+                // 1b. still held: the run's card says who has it, in the muted tone, and does not light up
+                const heldChip = await readCard(h, LEAD_ID, " has it", 15_000);
+                await h.shot("cdp-shots/cockpit-run-picks-chip-held.png");
+                rec(
+                    "1b. while the origin works the lead's card chip reads '… has it' (muted, comes to you when it ends its turn) and the card has no warning border",
+                    heldChip.card === true &&
+                        heldChip.chip?.who === "origin" &&
+                        new RegExp(`^Review task · ${ORIGIN_NAME} has it( \\+\\d+)?$`).test(heldChip.chip?.text ?? "") &&
+                        heldChip.chip?.title === `Comes to you when ${ORIGIN_NAME} ends its turn` &&
+                        heldChip.warningBorder === false,
+                    JSON.stringify(heldChip)
+                );
+
                 // 2. the origin is idle at its prompt: the gate is the person's and the pet says so
                 await AC.setRoster(h, [leadRow(ctx.runId), originRow("idle")]);
                 const noticeMs = await waitForPet(h, item.key, NOTICE_WAIT_MS);
@@ -213,6 +350,133 @@ export default function (kit) {
                     "2. once the origin is idle at its prompt the gate is yours and the pet event needs:<key> arrives",
                     noticeMs != null && yours.owner?.kind === "you" && yours.outward === true && yours.pet === true,
                     JSON.stringify({ noticeMs, within: NOTICE_WAIT_MS, yours })
+                );
+
+                // 3. the same card now says it is the person's turn, and lights up
+                const yourChip = await readCard(h, LEAD_ID, " · your turn", 15_000);
+                await h.shot("cdp-shots/cockpit-run-picks-chip-yours.png");
+                rec(
+                    "3. once the origin is idle the lead's card chip reads '… · your turn' (warning) and the card has the warning border",
+                    yourChip.card === true &&
+                        yourChip.chip?.who === "you" &&
+                        /^Review task · your turn( \+\d+)?$/.test(yourChip.chip?.text ?? "") &&
+                        yourChip.warningBorder === true,
+                    JSON.stringify(yourChip)
+                );
+
+                // 4. a second run, finished, with its land held and its lead idle far past the grace: no card until the land
+                // is held (nothing else keeps it), and a card on the grid once it is
+                let heldRunId = null;
+                let absentBefore = null;
+                let presentAfter = null;
+                let heldError = null;
+                try {
+                    const wslist = await h.rpc("workspacelist", null);
+                    const created = await h.rpc(
+                        "createrun",
+                        {
+                            channelid: ctx.channelId,
+                            workspaceid: wslist[0].workspacedata.oid,
+                            goal: `verify ${NAME}: a finished run whose land is held`,
+                            runtime: "claude",
+                            mode: "orchestrator",
+                            deferstart: true,
+                        },
+                        { timeout: 30000 }
+                    );
+                    heldRunId = created.run.id;
+                    // the full roster in one call: the first run's lead and its origin, and the held run's lead
+                    await AC.setRoster(h, [leadRow(ctx.runId), originRow("idle"), heldLeadRow(heldRunId)]);
+                    // long enough for the page to load the run and place its lead
+                    await sleep(2000);
+                    absentBefore = !(await readCard(h, HELD_LEAD_ID, "", 0)).card;
+                    await kit.fstWriteRun(h, heldRunId, (r) => ({
+                        ...r,
+                        status: "done",
+                        completedts: Date.now(),
+                        land: { state: "held", reason: HELD_REASON, fixture: true },
+                    }));
+                    presentAfter = (await readCard(h, HELD_LEAD_ID, "", 15_000)).card;
+                } catch (e) {
+                    heldError = String(e?.message ?? e);
+                }
+                await h.shot("cdp-shots/cockpit-run-picks-held-land.png");
+                rec(
+                    "4. a finished run whose land is held has no card until the land is held, then keeps its card on the grid",
+                    heldError == null && absentBefore === true && presentAfter === true,
+                    heldError ?? JSON.stringify({ heldRunId, absentBefore, presentAfter })
+                );
+
+                // 5. a live worker row shows its worker's diff stat, and a press opens that worker's diff. t-2 is put in flight
+                // over the parked dag, its child run a deferred quick run that never starts a session (so the engine keeps the
+                // task running, as in lead-card-merge-gate), and the worker is a roster row with that run's id: the lineage places
+                // it on t-2's row from the dag's task alone. The roster keeps the lead, the origin and the held run's lead.
+                let standIn = null;
+                let workerRead = null;
+                let pressed = null;
+                let workerError = null;
+                try {
+                    const wslist = await h.rpc("workspacelist", null);
+                    const created = await h.rpc(
+                        "createrun",
+                        {
+                            channelid: ctx.channelId,
+                            workspaceid: wslist[0].workspacedata.oid,
+                            goal: `verify ${NAME}: the child run of ${WORKER_TASK}`,
+                            runtime: "claude",
+                            mode: "quick",
+                            deferstart: true,
+                        },
+                        { timeout: 30000 }
+                    );
+                    standIn = created.run.id;
+                    await kit.seedDag(
+                        h,
+                        ctx,
+                        (dag) => ({
+                            ...dag,
+                            tasks: (dag.tasks ?? []).map((t) => (t.id === WORKER_TASK ? { ...t, state: "running", runid: standIn } : t)),
+                        }),
+                        (dag) =>
+                            JSON.stringify((dag?.tasks ?? []).filter((t) => t.id === WORKER_TASK).map((t) => [t.state, t.runid ?? ""]))
+                    );
+                    await AC.setRoster(h, [
+                        leadRow(ctx.runId),
+                        originRow("idle"),
+                        ...(heldRunId != null ? [heldLeadRow(heldRunId)] : []),
+                        workerRow(standIn),
+                    ]);
+                    await setWorkerStat(h, true);
+                    workerRead = await readWorkerRow(h, 20_000);
+                    // the card's own motion (a row arriving resizes the grid on its spring) settles before the shot
+                    await sleep(800);
+                    await h.shot("cdp-shots/cockpit-run-picks-worker-diff.png");
+                    pressed = await pressWorkerChip(h);
+                    await sleep(1000);
+                    await h.shot("cdp-shots/cockpit-run-picks-worker-diff-opened.png");
+                } catch (e) {
+                    workerError = String(e?.message ?? e);
+                } finally {
+                    // the page goes back to the Cockpit with the worker's stat out of the store; both are best-effort
+                    await setWorkerStat(h, false).catch(() => {});
+                    await h.goto("cockpit").catch(() => {});
+                }
+                rec(
+                    "5. a live worker row with a diff stat ends in '+a −d' (and no other row has one), and pressing it focuses that worker with the Diff scoped to it",
+                    workerError == null &&
+                        workerRead?.card === true &&
+                        workerRead?.rowKey === `row:${LEAD_ID}:${WORKER_TASK}` &&
+                        workerRead?.chip?.text === `+${WORKER_STAT.adds}−${WORKER_STAT.dels}` &&
+                        workerRead?.chips === 1 &&
+                        pressed?.pressed === true &&
+                        pressed?.focus === WORKER_ID &&
+                        pressed?.surface === "files" &&
+                        pressed?.onDiff === true &&
+                        pressed?.origin?.kind === "agent" &&
+                        pressed?.origin?.id === WORKER_ID &&
+                        pressed?.label === WORKER_NAME &&
+                        pressed?.sameScope === true,
+                    workerError ?? JSON.stringify({ standIn, workerRead, pressed })
                 );
                 return steps;
             },
