@@ -12,7 +12,7 @@ drop O4: why it no longer matters
 
 - D<n> is agreed, O<n> still open, A<n> waits on the person; an A item may end with its answer chips in brackets.
 - Number each item once and keep the number for good, never reuse one. Write only the items that are new or changed (another kind, other words): an item you leave out stays as you last wrote it. `drop <n>: why` takes an item off the list. A reply that changes nothing needs no block.
-- A judge disagrees with an item by naming its number, and the item goes back to open until a block of yours writes it again. Answer their points by number and write those items again as they now stand.
+- A judge marks your items by number: `keep`, `change` (with what it should say) or `drop`, and `add:` for a step your list lacks, each with its why and the claims it checked (`held`, `wrong`, `unverified`). A change or a drop sends the item back to open until a block of yours writes it again. Answer their points by number and write those items again as they now stand.
 - An A item does not stop the exchange: keep talking about the other items while it waits.
 - When a judge raises another direction (a `new: another direction:` mark), list it as an A item that names both ways with the chips [Keep <yours> | Switch to <theirs>]. Weigh it in your reply, but do not switch on your own, nor drop it on your own: the person picks. Once they have, replace the A item with a D item that names the direction dropped and why.
 - Start a reply that answers a message with `> ` and the line you answer.
