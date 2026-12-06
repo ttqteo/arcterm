@@ -835,8 +835,9 @@ svg [aria-label="tip"] g path {
 }
 
 /* Chat bubble window (agentsurface.tsx, chatbubble.ts): the agent's cell floats over an expanded board when its bubble is
-   opened. Entrance only, so folding is at once (as the rail's left panel): opacity and a small scale out of the bubble's
-   corner, on a transform, never the box's width or height, so the terminal inside refits once. */
+   opened. Opacity and a scale out of the bubble's corner, on a transform, never the box's width or height, so the terminal
+   inside refits once. Folding plays it back into the bubble, shorter and further down (bubble-window-out); the window
+   folds when that ends (chatbubblestore.ts foldBubbleMoving). */
 @keyframes bubbleWindowIn {
     from {
         opacity: 0;
@@ -854,6 +855,23 @@ svg [aria-label="tip"] g path {
     animation: bubbleWindowIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes bubbleWindowOut {
+    from {
+        opacity: 1;
+        transform: scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+}
+
+.bubble-window-out {
+    transform-origin: calc(100% + 32px) calc(100% - 24px);
+    animation: bubbleWindowOut 0.2s cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+}
+
 /* a chat window as a split column beside the board: it fades in, its size set at once (never animated, so its terminal
    refits once) */
 @keyframes bubbleColumnIn {
@@ -869,8 +887,25 @@ svg [aria-label="tip"] g path {
     animation: bubbleColumnIn 0.16s ease-out;
 }
 
+/* and fades out as it folds, the board widening back at once when that ends */
+@keyframes bubbleColumnOut {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+.bubble-column-out {
+    animation: bubbleColumnOut 0.14s ease-in forwards;
+    pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .bubble-window-in,
+    .bubble-window-out,
+    .bubble-column-out,
     .bubble-column-in {
         animation: none;
     }
@@ -955,6 +990,52 @@ svg [aria-label="tip"] g path {
 }
 ::highlight(session-find-current) {
     background-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+/* A quote in your Chat bubble goes to the passage it came from (chatquotejump.ts): the hand and an accent edge on one
+   that goes somewhere, the passage painted and then lighter before it goes, and a moment's note under a quote whose
+   source is not above it. */
+[data-quote-source="jump"] {
+    cursor: pointer;
+    transition: border-color 120ms ease-out;
+}
+[data-quote-source="jump"]:hover {
+    border-left-color: var(--color-accent);
+}
+[data-quote-source-missing]::after {
+    content: attr(data-quote-source-missing);
+    display: block;
+    margin-top: 2px;
+    font-size: 11.5px;
+    font-style: normal;
+    color: var(--color-muted);
+    animation: chat-quote-missing 2000ms ease-out both;
+}
+/* fades in, holds, fades out over QUOTE_MISSING_MS (chatquotejump.ts) */
+@keyframes chat-quote-missing {
+    0% {
+        opacity: 0;
+    }
+    8%,
+    85% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    [data-quote-source-missing]::after {
+        animation: none;
+    }
+    [data-quote-source="jump"] {
+        transition: none;
+    }
+}
+::highlight(chat-quote-source) {
+    background-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+::highlight(chat-quote-source-fading) {
+    background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 /* Web links in the message box, Chat's and the launcher's (chateditorurls.tsx); the hand only while Ctrl (Cmd) is held. */
 ::highlight(composer-url) {

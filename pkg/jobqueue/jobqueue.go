@@ -25,6 +25,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -86,6 +87,8 @@ const (
 	ReasonPressureCritical = "memory pressure critical"
 	// an e2e or smoke run waits on another (memgate.Solo): two at once saturate the CPU while the RAM still fits
 	ReasonBrowserRunBusy = "an e2e or smoke run is running"
+	// ModeSlots' slot count is full
+	reasonSlotBusy = "slot busy"
 	// ModeAuto's CPU cap is full (autoCap), "CPU busy, 2 at a time"
 	reasonCPUBusy = "CPU busy, %d at a time"
 	// a Protect job runs (its name): every other heavy job waits until it exits
@@ -95,6 +98,14 @@ const (
 	// jobs:hold is on (Clean Slate): nothing queued starts until it is released
 	ReasonHeld = "the queue is held: Release in the Jobs popover"
 )
+
+// WaitsOnJob reports whether a queued job's reason ends when a running job finishes: a slot, the CPU cap or an
+// e2e run is busy. The cockpit tells the head's turn from the running jobs' usual times only then; a wait on the
+// memory pressure, on free RAM, on a hold or on a Protect job ends when something outside the queue changes.
+func WaitsOnJob(reason string) bool {
+	return reason == reasonSlotBusy || reason == ReasonBrowserRunBusy ||
+		strings.HasPrefix(reason, strings.SplitN(reasonCPUBusy, "%", 2)[0])
+}
 
 // autoCap is how many heavy jobs ModeAuto runs at once on cpus CPUs: one per CPUsPerJob, and always one.
 func autoCap(cpus int) int {
@@ -173,6 +184,9 @@ type Basis struct {
 	// Peaks are the kept peaks, newest first; 0 is none. The array's length is how many runs are kept, defined here
 	// once: nothing else spells out the 5.
 	Peaks [5]uint64
+	// Durs are how long the command's last agent runs in this project held their slot, in seconds, newest first; 0
+	// is none. The cockpit reads its "usually ~1m" from them; the queue itself never does.
+	Durs [5]uint32
 }
 
 type Request struct {
@@ -419,7 +433,7 @@ func plan(jobs []Job, slots, cpus int, mode string, available uint64, pressure P
 		why := ""
 		switch {
 		case mode == ModeSlots && running >= slots:
-			why = "slot busy"
+			why = reasonSlotBusy
 		case mode == ModeAuto && !j.NoCPU && cpuJobs >= autoCap(cpus):
 			why = fmt.Sprintf(reasonCPUBusy, autoCap(cpus))
 		case soloRunning && memgate.Solo(j.Name):

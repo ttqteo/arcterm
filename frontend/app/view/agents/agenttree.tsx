@@ -193,6 +193,7 @@ import { fallAsleepLabel, fallingAsleepOf } from "./fallasleepstore";
 import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
 import { sidebarRows } from "./flatlist";
+import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./focusswitch";
 import { foldedKeys, foldHas, foldVariants, newlyOpened, rowFolds, type FoldCustom } from "./foldmotion";
 import { isTreeItemDrag, type TreeDragItem } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
@@ -327,6 +328,7 @@ import { PanelWeb, TreeSpider } from "./themedecorview";
 import { toolIcon, toolTerminalName, type ToolIconName } from "./toolsmodel";
 import { failedAtom, installingAtom, loadTools, toolsStatusAtom } from "./toolsstore";
 import { runningBackgroundTasks } from "./transcriptprojection";
+import { chatReady, chatReadyFor } from "./transcriptviewcache";
 import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetached";
 import { useTreeMoveLog } from "./treemoveslog";
 import {
@@ -361,25 +363,62 @@ export const rowSelectionAtom = atom<RowSelection>(NO_ROW_SELECTION) as Primitiv
 
 // choosing an agent's row brings its terminal back from a council, an Overview or one of its subagents; one whose Chat reads
 // with focus read takes the keyboard in its conversation, so J/K step its blocks without a click there first (the
-// arrows in the tree do not come through here, so they still move from agent to agent), unless the pick is to type into it
-export function selectAgentRow(model: AgentsViewModel, id: string): void {
-    // a board's bubble shows alone unless its board is the one in front (pickFromTree)
-    pickFromTree(model, id);
-    globalStore.set(rowSelectionAtom, selectOnly(id));
-    globalStore.set(model.focusIdAtom, id);
-    globalStore.set(model.focusReplyAtom, false);
-    globalStore.set(focusSubagentAtom, null);
-    showTerminal();
+// arrows in the tree do not come through here, so they still move from agent to agent), unless the pick is to type into it.
+// The pick draws in a transition, its row marked at once (focusswitch.ts), so the conversation is looked for over more
+// frames than a pick drawn at once needs: the old agent stays on screen until the new one has drawn.
+// `waitForChat`: a click on the row, which waits for the agent's Chat to have its first read before it draws, the old
+// agent staying on screen (transcriptviewcache.ts chatReady). Other callers move the focus with no wait: what they do
+// next may read it.
+const PICK_CONVERSATION_FRAMES = 150;
+export function selectAgentRow(model: AgentsViewModel, id: string, waitForChat = false): void {
+    switchFocus(
+        model,
+        id,
+        () => {
+            // a board's bubble shows alone unless its board is the one in front (pickFromTree)
+            pickFromTree(model, id);
+            globalStore.set(rowSelectionAtom, selectOnly(id));
+            globalStore.set(model.focusIdAtom, id);
+            globalStore.set(model.focusReplyAtom, false);
+            globalStore.set(focusSubagentAtom, null);
+            showTerminal();
+        },
+        waitForChat ? chatReadyFor(model, id) : undefined
+    );
     if (focusReadOn(id) && globalStore.get(model.typingFollowsAtom) !== id) {
-        focusConversationSoon(id);
+        focusConversationSoon(id, PICK_CONVERSATION_FRAMES);
     }
 }
 
-// the row that reads as selected: the focused agent's, unless the centre is showing a council, an Overview or a held agent instead
+// a pause this long on an agent's row reads its Chat's first window ahead, so the click that follows finds it kept; the
+// pointer passing over rows on its way elsewhere reads nothing (ms)
+const PREFETCH_PAUSE_MS = 80;
+function usePrefetchOnPause(agent: AgentVM): { onMouseEnter: () => void; onMouseLeave: () => void } {
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const stop = () => {
+        clearTimeout(timer.current);
+        timer.current = undefined;
+    };
+    useEffect(() => stop, []);
+    return {
+        onMouseEnter: () => {
+            stop();
+            timer.current = setTimeout(() => {
+                timer.current = undefined;
+                void chatReady(agent);
+            }, PREFETCH_PAUSE_MS);
+        },
+        onMouseLeave: stop,
+    };
+}
+
+// the row that reads as selected: the agent a switch is drawing toward, else the focused one, unless the centre is showing
+// a council, an Overview or a held agent instead
 function useSelectedRowId(model: AgentsViewModel): string | undefined {
     const focusId = useAtomValue(model.focusIdAtom);
+    const intent = useAtomValue(focusIntentAtom);
     const mode = useAtomValue(centerModeAtom);
-    return mode === "terminal" ? focusId : undefined;
+    return selectedRowId(intent, focusId, mode);
 }
 
 // A live agent's row is the drag source for the grid: dropped on a cell of the Agent surface it splits the view.
@@ -1728,7 +1767,8 @@ function ParentRow({
     const laterAt = laterSince(useAtomValue(laterMarksAtom), agent.transcriptPath);
     const pinned = laterSince(useAtomValue(pinMarksAtom), agent.transcriptPath) != null;
 
-    const select = () => selectAgentRow(model, agent.id);
+    const select = () => selectAgentRow(model, agent.id, true);
+    const prefetch = usePrefetchOnPause(agent);
     // Ctrl/Cmd+click toggles the row in the multi-selection and Shift+click ranges to it; neither moves focus. Any other
     // click is a plain selection, which empties it.
     const onClick = (e: React.MouseEvent) => {
@@ -1955,6 +1995,7 @@ function ParentRow({
                 onDoubleClick={openRow}
                 onMouseDown={keepSelection}
                 onContextMenu={onContextMenu}
+                {...prefetch}
                 {...originHover}
                 data-agent-row={agent.id}
                 data-agent-picked={picks?.picked ? "" : undefined}
@@ -4471,6 +4512,12 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const lineage = useAtomValue(model.lineageAtom);
     const folds = useAtomValue(treeFoldsAtom);
     const focusId = useAtomValue(model.focusIdAtom);
+    // a switch's mark goes in the commit that draws the focus it named, before that frame paints (focusswitch.ts)
+    useLayoutEffect(() => {
+        if (intentSettled(globalStore.get(focusIntentAtom), focusId, globalStore.get(model.focusIdAtom))) {
+            globalStore.set(focusIntentAtom, null);
+        }
+    }, [focusId]);
     const collapsedList = useAtomValue(collapsedProjectsAtom);
     const pinnedList = useAtomValue(pinnedProjectsAtom);
     // the folders whose asleep group is open, and the agents waking, which leave their group (projectTree)

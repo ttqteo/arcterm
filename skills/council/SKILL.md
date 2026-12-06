@@ -38,6 +38,15 @@ or when the person said no council. Start at most one council per decision: if t
 down for this spec, plan, draft or question, do not start another for it unless they ask. `wsh council list` shows the
 project's councils, so check it before starting a second one on the same thing.
 
+**A judge, not a council, for one reply to check.** When what needs checking is one reply that the next step builds
+on (a result, a count, a fix, a claim drawn from data), a judge pair reads the code and data behind that reply for a
+fraction of a council's cost. End that reply with one line of text offering it, never a question card, with the price
+`wsh pair estimate` prints ("Judge this? ~1.1M tokens (800k–1.9M, from the last 20 pairs), up to 3M"). When the
+person types a yes to it, run `wsh pair start` in that turn and end the turn with one short line: the judge opens on
+the reply the person answered once your turn ends. Never run it on a yes you inferred, or without one: the person can
+always press ⚖ Judge this reply themselves. A council is for an open question or a draft that needs several angles. Work on the data itself (pulling cases,
+pairing results, gathering evidence) is neither: it is the session's own work, or a prompt run where the data is.
+
 ## Starting it
 
 Pick the mode yourself, from the question: a problem or a goal ("how do we…", "what should…") is `brainstorm`; a thing

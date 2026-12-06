@@ -35,3 +35,17 @@ export function answerChip(pairId: string, item: PairItem, chip: string): Comman
 export function linkedMessage(messages: readonly PairMessage[] | null | undefined, item: PairItem): PairMessage | null {
     return item.msgid === "" ? null : ((messages ?? []).find((m) => m.id === item.msgid) ?? null);
 }
+
+/** The pair the Decided tab shows: the one the agent is in now, else the newest it was in (`relayPairs` is useRelayPairs':
+ *  the active pair first, then the past ones newest first), read-only once it has ended, so the D items an agent names after
+ *  its pair ended can still be looked up. null for an agent that was never in a pair. */
+export function decidedPair(
+    active: PairInfo | null | undefined,
+    relayPairs: readonly PairInfo[]
+): { id: string; ended: boolean } | null {
+    if (active != null) {
+        return { id: active.id, ended: false };
+    }
+    const last = relayPairs[0];
+    return last != null ? { id: last.id, ended: true } : null;
+}

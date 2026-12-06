@@ -14,15 +14,11 @@ import (
 	"strings"
 )
 
-// The caps below bind an ordinary board only: a model board (Scene.Model set) has none, since the person wants one model
-// assembled turn by turn, however much a turn draws.
-const (
-	// MaxShapes is the most entries one answer may carry across add, update and remove, and the most drawings a move
-	// names.
-	MaxShapes = 200
-	// MaxLabelWords refuses only a clear breach of "kept short": the prompt asks for far less.
-	MaxLabelWords = 12
-)
+// MaxShapes is the most entries one answer may carry across add, update and remove, and the most drawings a move names.
+// It binds an ordinary board only: a model board (Scene.Model set) has no cap, since the person wants one model assembled
+// turn by turn, however much a turn draws. A text or label has no word cap: the prompt asks for few words, and a count
+// by spaces read a Vietnamese label's syllables as words.
+const MaxShapes = 200
 
 const (
 	unusableHead = "the drawer's answer is not usable: "
@@ -419,15 +415,6 @@ func checkNotRedrawn(a Answer, scene Scene) error {
 	return nil
 }
 
-// tooWordy is the words a text or label has, when over MaxLabelWords on an ordinary board; else 0. A model board has no
-// word cap.
-func tooWordy(s string, scene Scene) int {
-	if n := len(strings.Fields(s)); n > MaxLabelWords && scene.Model == "" {
-		return n
-	}
-	return 0
-}
-
 func checkAdd(add []json.RawMessage, scene Scene) error {
 	entries := make([]skeletonEntry, len(add))
 	ids := make(map[string]bool, len(add))
@@ -446,15 +433,6 @@ func checkAdd(add []json.RawMessage, scene Scene) error {
 			return unusable("the id %q is used twice in add", *e.Id)
 		}
 		ids[*e.Id] = true
-		words := []string{e.Text}
-		if e.Label != nil {
-			words = append(words, e.Label.Text)
-		}
-		for _, s := range words {
-			if n := tooWordy(s, scene); n > 0 {
-				return unusable("add entry %d's text has %d words, more than %d", i+1, n, MaxLabelWords)
-			}
-		}
 	}
 	for _, e := range entries {
 		if e.Type != typeArrow {
@@ -507,15 +485,6 @@ func checkUpdate(update []json.RawMessage, scene Scene) (ids []string, linkOnly 
 		}
 		if _, ok := patch["label"]; ok && !labelTypes[typ] {
 			return nil, nil, unusable("update sets a label on %q, a %s, which has no label", id, typ)
-		}
-		for _, k := range []string{"text", "label"} {
-			var words string
-			if json.Unmarshal(patch[k], &words) != nil {
-				continue
-			}
-			if n := tooWordy(words, scene); n > 0 {
-				return nil, nil, unusable("update entry %d's %s has %d words, more than %d", i+1, k, n, MaxLabelWords)
-			}
 		}
 		if _, ok := patch["link"]; ok && len(patch) == 2 {
 			linkOnly[id] = true

@@ -142,7 +142,18 @@ import { ChatPairMarkLine, pairBarAttrs, pairBarClass, pairTintClass, useAgentPa
 import { PairRelayView, WithheldReplyCard } from "./chatpairrelay";
 import { btwQuestion } from "./chatpending";
 import { ChatPlanReview } from "./chatplanreview";
+import {
+    centreRange,
+    clearQuoteSource,
+    flagMissing,
+    openFold,
+    paintQuoteSource,
+    quoteAt,
+    rangeOfProbe,
+    scrollToTurn,
+} from "./chatquotejump";
 import { ChatQuoteMenu } from "./chatquotemenu";
+import { findQuoteSource } from "./chatquotesource";
 import { ChatRunCard } from "./chatruncard";
 import {
     itemTimes,
@@ -190,7 +201,7 @@ import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { compactionsByIdAtom } from "./subagentsstore";
-import { firstItemBelow, keepTranscriptPlace, transcriptPlace } from "./transcriptplace";
+import { firstItemBelow, keepTranscriptPlace, layoutPerScreenPx, transcriptPlace } from "./transcriptplace";
 import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
@@ -1558,11 +1569,25 @@ export function ChatConversation({
     const unreadOpen = unread?.open ?? null;
     const unreadChatTurns = useUnreadChatTurns(items, unread?.agentId);
     const [rule, setRule] = useState<{ seq: number; key: string; n: number; of: number } | null>(null);
+    // more turns unread than the lines read so far hold (the first read is the transcript's last few hundred lines):
+    // the rule waits while earlier lines are read
+    const unreadShort =
+        unreadOpen != null &&
+        rule?.seq !== unreadOpen.seq &&
+        items.length > 0 &&
+        !catchingUp &&
+        onLoadEarlier != null &&
+        unreadTurns(unreadChatTurns, unreadOpen.count).length < unreadOpen.count;
+    useEffect(() => {
+        if (unreadShort) {
+            onLoadEarlier?.();
+        }
+    }, [unreadShort, items.length]);
     if (unreadOpen == null) {
         if (rule != null) {
             setRule(null);
         }
-    } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp) {
+    } else if (rule?.seq !== unreadOpen.seq && items.length > 0 && !catchingUp && !unreadShort) {
         const first = unreadTurns(unreadChatTurns, unreadOpen.count);
         setRule({ seq: unreadOpen.seq, key: first[0]?.start ?? "", n: first.length, of: unreadOpen.count });
     }
@@ -1713,11 +1738,28 @@ export function ChatConversation({
         scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
     }, [firstKey]);
 
+    // Whether the scroller has a size. A board's bubble mounts its Chat hidden (display: none) and opens its window a
+    // moment later: a place restored or an unread jump made before then reads every rect as 0 and is spent on a view
+    // that is not there, so both wait for this
+    const [sized, setSized] = useState(false);
+    useLayoutEffect(() => {
+        const scroller = scrollParent(rootRef.current);
+        if (scroller == null) {
+            return;
+        }
+        const check = () => setSized(scroller.clientHeight > 0);
+        check();
+        const ro = new ResizeObserver(check);
+        ro.observe(scroller);
+        return () => ro.disconnect();
+    }, []);
+
     // opened again under a kept place: draw back to the item holding it and scroll it to the top, at the same depth
     useLayoutEffect(() => {
         // unread turns on open: the jump to the first of them wins over the kept place, unless a Chat of the agent
         // already made it since the agent came on screen (this one mounted again: back where the reader was)
         if (
+            !sized ||
             placeId == null ||
             placedFor.current === placeId ||
             items.length === 0 ||
@@ -1738,6 +1780,15 @@ export function ChatConversation({
             at = i;
         }
         if (at < 0) {
+            // kept above the lines read so far (the first read is the transcript's last few dozen lines): wait for the
+            // fill that follows it (catchingUp), then read earlier; this runs again when they bring items
+            if (catchingUp) {
+                return;
+            }
+            if (onLoadEarlier != null) {
+                onLoadEarlier();
+                return;
+            }
             placedFor.current = placeId;
             return;
         }
@@ -1755,9 +1806,13 @@ export function ChatConversation({
                 : undefined;
         const scroller = scrollParent(rootRef.current);
         if (el != null && scroller != null) {
-            scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + place.offset;
+            // a window still scaling in draws the distance shorter than it is laid out (layoutPerScreenPx)
+            const box = scroller.getBoundingClientRect();
+            scroller.scrollTop +=
+                (el.getBoundingClientRect().top - box.top) * layoutPerScreenPx(scroller.offsetHeight, box.height) +
+                place.offset;
         }
-    }, [placeId, items.length, visible.length, keyOffset, unreadOpen]);
+    }, [sized, placeId, items.length, visible.length, keyOffset, unreadOpen, catchingUp]);
 
     // Opened on screen with unread turns: draw back to the first of them and scroll its rule to the top of the view, then
     // let go of the tail (useStickToBottom), so what arrives at the end no longer pulls the view down. With none found to
@@ -1765,7 +1820,7 @@ export function ChatConversation({
     useLayoutEffect(() => {
         const root = rootRef.current;
         const scroller = scrollParent(root);
-        if (rule == null || jumpedSeq === rule.seq || root == null || scroller == null) {
+        if (!sized || rule == null || jumpedSeq === rule.seq || root == null || scroller == null) {
             return;
         }
         // mounted again while the agent stays on screen, after a Chat of it already went to these turns: no second jump
@@ -1797,14 +1852,82 @@ export function ChatConversation({
             scroller.scrollTop = scroller.scrollHeight;
             return;
         }
+        const box = scroller.getBoundingClientRect();
         scroller.scrollTop +=
-            el.getBoundingClientRect().top -
-            scroller.getBoundingClientRect().top -
-            pinnedBandReach(root, scroller) -
+            (el.getBoundingClientRect().top - box.top - pinnedBandReach(root, scroller)) *
+                layoutPerScreenPx(scroller.offsetHeight, box.height) -
             UNREAD_JUMP_MARGIN;
         root.dispatchEvent(new Event(RELEASE_TAIL_EVENT, { bubbles: true }));
-    }, [rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
+    }, [sized, rule, jumpedSeq, items, visible.length, placeId, unreadOpen]);
     useUnreadReading(rootRef, items, unread, unreadOpen == null || (rule != null && jumpedSeq === rule.seq));
+
+    // A click on a quote in your bubble goes to the turn it came from (chatquotesource.ts): the window draws back to it if
+    // it left it out, then its passage is scrolled to the middle and painted (chatquotejump.ts). A quote whose source is
+    // not above it (gone with the history not loaded, or reworded) says so under itself. `seq` tells two clicks on the
+    // same quote apart.
+    const [quoteJump, setQuoteJump] = useState<{ key: string; probe: string; seq: number } | null>(null);
+    const quoteDone = useRef(0);
+    const quoteFrame = useRef(0);
+    const onQuoteClick = (e: React.MouseEvent) => {
+        const quote = quoteAt(e.target);
+        // a drag that selected text in the quote ends in a click too: it is for Reply, not a jump
+        if (quote == null || (window.getSelection()?.toString() ?? "") !== "") {
+            return;
+        }
+        const key = quote.closest<HTMLElement>("[data-chat-item]")?.dataset.chatItem;
+        const from = items.findIndex((it) => it.key === key);
+        const found = from < 0 ? null : findQuoteSource(items, from, quote.innerText);
+        if (found == null || roundFold.hidden.has(items[found.index].key)) {
+            flagMissing(quote);
+            return;
+        }
+        setQuoteJump((j) => ({ key: items[found.index].key, probe: found.probe, seq: (j?.seq ?? 0) + 1 }));
+    };
+    useLayoutEffect(() => {
+        const root = rootRef.current;
+        const scroller = scrollParent(root);
+        if (quoteJump == null || quoteDone.current === quoteJump.seq || root == null || scroller == null) {
+            return;
+        }
+        const at = items.findIndex((it) => it.key === quoteJump.key);
+        const need = items.length - at;
+        // the window's count, not what a folded round leaves of it: the source itself was never in a folded round
+        if (at >= 0 && need > windowed.length) {
+            setWin((w) => ({ ...w, shown: need })); // drawn on the next render, when this runs again
+            return;
+        }
+        quoteDone.current = quoteJump.seq;
+        const el = root.querySelector<HTMLElement>(`:scope > [data-chat-item="${CSS.escape(quoteJump.key)}"]`);
+        if (el == null) {
+            return;
+        }
+        // a fold that hides the passage is opened, and the passage looked for again once the turn has grown
+        let opens = 0;
+        const go = () => {
+            quoteFrame.current = 0;
+            const range = rangeOfProbe(el, quoteJump.probe);
+            if (range == null && opens < 2 && openFold(el)) {
+                opens++;
+                quoteFrame.current = requestAnimationFrame(go);
+                return;
+            }
+            if (range == null) {
+                // the turn holds the quote but draws it otherwise (a formula): the turn itself is the place
+                scrollToTurn(root, el, !reduceMotion);
+                return;
+            }
+            centreRange(root, scroller, range, !reduceMotion);
+            paintQuoteSource(range, scroller);
+        };
+        go();
+    }, [quoteJump, items, windowed.length, reduceMotion]);
+    useEffect(
+        () => () => {
+            cancelAnimationFrame(quoteFrame.current);
+            clearQuoteSource();
+        },
+        []
+    );
 
     // keeps where the reader is, at most once a frame while they scroll: the item at the top of the view and how far
     // into it, or nothing once they are at the end. Not before the kept place was restored, nor while the view has no size
@@ -1825,7 +1948,8 @@ export function ChatConversation({
                 return;
             }
             const drawn = root.querySelectorAll<HTMLElement>(":scope > [data-chat-item]");
-            const viewTop = scroller.getBoundingClientRect().top;
+            const box = scroller.getBoundingClientRect();
+            const viewTop = box.top;
             const at = firstItemBelow(drawn.length, (i) => drawn[i].getBoundingClientRect().bottom, viewTop);
             const item = live.current[at];
             if (at >= drawn.length || item == null) {
@@ -1833,7 +1957,10 @@ export function ChatConversation({
             }
             keepTranscriptPlace(placeId, {
                 key: keyIndex(item.key) - offsetRef.current,
-                offset: viewTop - drawn[at].getBoundingClientRect().top,
+                // in layout px, as the restore adds it: a scroll while the window scales in reads it shorter
+                offset:
+                    (viewTop - drawn[at].getBoundingClientRect().top) *
+                    layoutPerScreenPx(scroller.offsetHeight, box.height),
             });
         };
         const onScroll = () => {
@@ -2591,6 +2718,9 @@ export function ChatConversation({
         <div
             ref={rootRef}
             data-chat-conversation
+            onClick={onQuoteClick}
+            // reads the quote under the pointer once, so the hand shows only on one that goes somewhere (quoteAt)
+            onMouseOver={(e) => quoteAt(e.target)}
             className={cn(
                 "mx-auto flex w-full max-w-[760px] flex-col gap-4 pb-2 pt-4 leading-relaxed tracking-[-0.01em]",
                 className

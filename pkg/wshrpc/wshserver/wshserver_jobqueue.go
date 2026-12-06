@@ -79,7 +79,8 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 		// the figure to admit on is what the command's last runs measured in this project, else (for a learned pattern)
 		// in another one, else the table's; every caller gets it, pi's included. A heavy command queues whatever the
 		// figure comes to: a small one only means it fits sooner
-		bytes, basis := jobpeaks.Default.Estimate(job.Name, jobProject(ctx, data.BlockId), job.Bytes)
+		project := jobProject(ctx, data.BlockId)
+		bytes, basis := jobpeaks.Default.Estimate(job.Name, project, job.Bytes)
 		req := jobqueue.Request{Name: job.Name, Bytes: bytes, Basis: basis, Source: src, Protect: data.Protect}
 		slot, err := q.Acquire(ctx, req, func(w jobqueue.Wait) {
 			// runs under the queue's lock: a full buffer drops the line, and the next place supersedes it
@@ -106,6 +107,7 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 		if !send(started) {
 			return
 		}
+		startedAt := time.Now()
 		reclaimed := false
 		select {
 		case <-ctx.Done():
@@ -123,6 +125,10 @@ func (ws *WshServer) JobSlotCommand(ctx context.Context, data wshrpc.CommandJobS
 		}
 		if reclaimed {
 			log.Printf("jobqueue: reclaimed %q (block %s) after %v", job.Name, data.BlockId, jobqueue.MaxHold)
+		} else if !data.Protect {
+			// how long the command held its slot is how long it ran: the cockpit's "usually ~1m" for its next run. A
+			// reclaimed slot outlived its command's end (or never saw it), and a Protect job is no one command
+			jobpeaks.Default.RecordDuration(job.Name, project, time.Since(startedAt))
 		}
 	}()
 	return ch
@@ -250,25 +256,27 @@ func JobQueueData(s jobqueue.Snapshot) wshrpc.JobQueueData {
 	}
 	for _, j := range s.Jobs {
 		out.Jobs = append(out.Jobs, wshrpc.JobQueueJob{
-			Id:        j.Id,
-			Name:      j.Name,
-			Bytes:     j.Bytes,
-			Measured:  j.Basis.Measured,
-			Elsewhere: j.Basis.Elsewhere,
-			Peaks:     basisPeaks(j.Basis),
-			Running:   j.Running,
-			Forced:    j.Forced,
-			Engine:    j.Engine,
-			Position:  j.Position,
-			Reason:    j.Reason,
-			QueuedTs:  unixMilli(j.QueuedAt),
-			StartedTs: unixMilli(j.StartedAt),
-			BlockId:   j.Source.BlockId,
-			TabId:     j.Source.TabId,
-			RunId:     j.Source.RunId,
-			Label:     j.Source.Label,
-			Protected: j.Protect,
-			TaskIds:   splitTasks(j.Source.Tasks),
+			Id:         j.Id,
+			Name:       j.Name,
+			Bytes:      j.Bytes,
+			Measured:   j.Basis.Measured,
+			Elsewhere:  j.Basis.Elsewhere,
+			Peaks:      basisPeaks(j.Basis),
+			Durs:       basisDurs(j.Basis),
+			WaitsOnJob: !j.Running && jobqueue.WaitsOnJob(j.Reason),
+			Running:    j.Running,
+			Forced:     j.Forced,
+			Engine:     j.Engine,
+			Position:   j.Position,
+			Reason:     j.Reason,
+			QueuedTs:   unixMilli(j.QueuedAt),
+			StartedTs:  unixMilli(j.StartedAt),
+			BlockId:    j.Source.BlockId,
+			TabId:      j.Source.TabId,
+			RunId:      j.Source.RunId,
+			Label:      j.Source.Label,
+			Protected:  j.Protect,
+			TaskIds:    splitTasks(j.Source.Tasks),
 		})
 	}
 	return out
@@ -280,6 +288,17 @@ func basisPeaks(b jobqueue.Basis) []uint64 {
 	for _, p := range b.Peaks {
 		if p > 0 {
 			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// basisDurs is the basis's non-zero run times in seconds, newest first; nil when there are none
+func basisDurs(b jobqueue.Basis) []uint32 {
+	var out []uint32
+	for _, d := range b.Durs {
+		if d > 0 {
+			out = append(out, d)
 		}
 	}
 	return out

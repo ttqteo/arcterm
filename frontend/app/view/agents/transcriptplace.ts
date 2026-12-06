@@ -52,3 +52,11 @@ export function firstItemBelow(count: number, bottomOf: (i: number) => number, v
     }
     return lo;
 }
+
+/** Pure: how many layout px one screen px stands for in a box laid out `layoutHeight` tall (offsetHeight) and drawn
+ *  `drawnHeight` tall (its rect): 1 with no transform, above 1 while a scale shrinks it, as a bubble's chat window does as
+ *  it opens (bubble-window-in). A distance read from rects is multiplied by it before it goes into scrollTop or a kept
+ *  offset, both layout px. 1 for a box with no size. */
+export function layoutPerScreenPx(layoutHeight: number, drawnHeight: number): number {
+    return layoutHeight > 0 && drawnHeight > 0 ? layoutHeight / drawnHeight : 1;
+}

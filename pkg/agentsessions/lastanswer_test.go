@@ -6,6 +6,8 @@ package agentsessions
 import (
 	"strings"
 	"testing"
+
+	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 )
 
 // the answer is the last thing the session itself said: a subagent's reply recorded after it, and a turn that
@@ -181,6 +183,78 @@ func TestFailureRefusedIsAnUnauthorizedOrForbiddenStatus(t *testing.T) {
 	} {
 		if got := (Failure{Text: text}).Refused(); got != want {
 			t.Errorf("Refused(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// the reply a judge is offered on is the one the newest typed prompt answers, read while the agent works on that yes
+func TestReplyBeforePromptIsTheReplyTheNewestTypedPromptAnswers(t *testing.T) {
+	agentMsg := agentmsg.Envelope("design lead", "tab-1234", "please hurry")
+	shapes := []struct {
+		name string
+		tail []string // the records after the reply with the counts, which ends the turn
+	}{
+		{"a plain yes", []string{
+			`{"type":"user","uuid":"u2","timestamp":"2026-09-17T06:03:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"ok"}}`,
+			`{"type":"assistant","uuid":"a3","timestamp":"2026-09-17T06:03:01.000Z","message":{"content":[{"type":"text","text":"Opening a judge."}]}}`,
+		}},
+		{"a hook's line and a skill body beside the yes", []string{
+			`{"type":"user","uuid":"u2","timestamp":"2026-09-17T06:03:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"ok"}}`,
+			`{"type":"user","uuid":"m1","timestamp":"2026-09-17T06:03:00.500Z","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"# Skill body"}]}}`,
+			`{"type":"attachment","uuid":"h1","timestamp":"2026-09-17T06:03:00.600Z","attachment":{"type":"hook_additional_context","content":["context from a hook"]}}`,
+			`{"type":"user","uuid":"n1","timestamp":"2026-09-17T06:03:00.700Z","origin":{"kind":"task-notification"},"message":{"role":"user","content":"a background command finished"}}`,
+		}},
+		{"tool results in the current turn", []string{
+			`{"type":"user","uuid":"u2","timestamp":"2026-09-17T06:03:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"ok"}}`,
+			`{"type":"assistant","uuid":"a3","timestamp":"2026-09-17T06:03:01.000Z","message":{"content":[{"type":"text","text":"Checking first."},{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"ls"}}]}}`,
+			`{"type":"user","uuid":"r2","timestamp":"2026-09-17T06:03:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"a.go"}]}}`,
+		}},
+		{"a question card asked after the yes", []string{
+			`{"type":"user","uuid":"u2","timestamp":"2026-09-17T06:03:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"ok"}}`,
+			`{"type":"assistant","uuid":"a3","timestamp":"2026-09-17T06:03:01.000Z","message":{"content":[{"type":"text","text":"Which model?"},{"type":"tool_use","id":"toolu_3","name":"AskUserQuestion","input":{}}]}}`,
+			`{"type":"user","uuid":"r3","timestamp":"2026-09-17T06:03:05.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_3","content":"opus"}]}}`,
+		}},
+		{"another agent's message after the yes", []string{
+			`{"type":"user","uuid":"u2","timestamp":"2026-09-17T06:03:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"ok"}}`,
+			`{"type":"assistant","uuid":"a3","timestamp":"2026-09-17T06:03:01.000Z","message":{"content":[{"type":"text","text":"On it."}]}}`,
+			`{"type":"user","uuid":"g1","timestamp":"2026-09-17T06:03:02.000Z","origin":{"kind":"human"},"message":{"role":"user","content":` + jsonString(t, agentMsg) + `}}`,
+		}},
+	}
+	head := []string{
+		`{"type":"user","uuid":"u1","timestamp":"2026-09-17T06:02:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"pull the failing cases"}}`,
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-09-17T06:02:01.000Z","message":{"content":[{"type":"text","text":"Pulling."},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
+		`{"type":"user","uuid":"r1","timestamp":"2026-09-17T06:02:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"cases.json"}]}}`,
+		`{"type":"assistant","uuid":"a2","timestamp":"2026-09-17T06:02:14.000Z","message":{"content":[{"type":"text","text":"42 tier-1 misses. Judge this? ~1.1M tokens"}]}}`,
+		`{"type":"assistant","uuid":"s1","timestamp":"2026-09-17T06:02:15.000Z","isSidechain":true,"message":{"content":[{"type":"text","text":"a subagent's answer"}]}}`,
+	}
+	for _, s := range shapes {
+		t.Run(s.name, func(t *testing.T) {
+			path := writeTranscript(t, append(append([]string{}, head...), s.tail...))
+			uuid, text, ts, found := ReplyBeforePrompt(path, "claude")
+			if !found || uuid != "a2" || text != "42 tier-1 misses. Judge this? ~1.1M tokens" || ts != 1789624934000 {
+				t.Fatalf("ReplyBeforePrompt = %q, %q, %d, %v; want a2, the counts, 1789624934000, true", uuid, text, ts, found)
+			}
+		})
+	}
+}
+
+// no reply is chosen without a typed prompt with a reply before it, for another runtime, or from a missing file
+func TestReplyBeforePromptHasNoneWithoutAPromptOrAReplyBeforeIt(t *testing.T) {
+	noPrompt := writeTranscript(t, []string{
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-09-17T06:02:01.000Z","message":{"content":[{"type":"text","text":"hello"}]}}`,
+	})
+	noReply := writeTranscript(t, []string{
+		`{"type":"user","uuid":"u1","timestamp":"2026-09-17T06:02:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"start"}}`,
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-09-17T06:02:01.000Z","message":{"content":[{"type":"text","text":"working"}]}}`,
+	})
+	for _, c := range []struct{ name, path, runtime string }{
+		{"no typed prompt", noPrompt, "claude"},
+		{"no reply before the prompt", noReply, "claude"},
+		{"pi", noReply, "pi"},
+		{"a missing file", noReply + ".gone", "claude"},
+	} {
+		if uuid, _, _, found := ReplyBeforePrompt(c.path, c.runtime); found {
+			t.Errorf("%s: found %q, want none", c.name, uuid)
 		}
 	}
 }

@@ -281,6 +281,8 @@ func holdPlanSlot(ctx context.Context, dir, command string) (func(), error) {
 func engineStepSize(job memgate.Job, dir string) (uint64, jobqueue.Basis) {
 	measured, basis := jobpeaks.Default.Estimate(job.Name, jarvis.MainCheckout(dir), job.Bytes)
 	if measured > job.Bytes {
+		// the run times are an agent's, which an engine step's bigger run would only belie
+		basis.Durs = [len(basis.Durs)]uint32{}
 		return measured, basis
 	}
 	return job.Bytes, jobqueue.Basis{}

@@ -299,6 +299,59 @@ func TestOwedAGoneJudgeNeverOwesAndALateJudgeDoes(t *testing.T) {
 	}
 }
 
+// Pair fa6fa459: the working agent wrote m28, then m29 while the judge was still on m28. The judge's m30, written on m28,
+// came after m29 and was read as its answer: the pair stopped on "no new points" with m29 never read by the judge, and
+// offered a Resume that only delivered it.
+func TestOwedWhileTheJudgesReplyAnswersAnOlderMessage(t *testing.T) {
+	p := newPair("j1")
+	m28 := worker(p, "m28: D8 closed")
+	m29 := worker(p, "m29: converged, nothing open")
+	early := judge(p, "j1", "On m28: agreed.\n"+judgeBlock("no new points"))
+	p.Messages[len(p.Messages)-1].ReplyTo = m28
+	if !reflect.DeepEqual(OwedBy(p), []string{"j1"}) {
+		t.Fatalf("OwedBy = %v, want the judge that has not answered m29", OwedBy(p))
+	}
+	if got := StopVerdict(p); got != "" {
+		t.Fatalf("verdict = %q while the judge has not answered m29", got)
+	}
+	// the closing word on m28 waits for the working agent until the judge answers m29
+	p.Pending = map[string][]string{"w": {early}}
+	if !waitsOnJudgeRead(p) {
+		t.Fatal("the judge's closing word on m28 was handed to the working agent before the judge read m29")
+	}
+	judge(p, "j1", "On m29: agreed.\n"+judgeBlock("no new points"))
+	p.Messages[len(p.Messages)-1].ReplyTo = m29
+	if got := StopVerdict(p); got != StopNoNewPoints {
+		t.Fatalf("verdict = %q, want %q", got, StopNoNewPoints)
+	}
+	if waitsOnJudgeRead(p) {
+		t.Fatal("still waiting once the judge answered m29")
+	}
+}
+
+func TestWaitsOnJudgeReadHandsOverARaisedPointAtOnce(t *testing.T) {
+	p := newPair("j1")
+	m1 := worker(p, "one")
+	worker(p, "two")
+	raised := judge(p, "j1", "On one.\n"+judgeBlock("new: a gap"))
+	p.Messages[len(p.Messages)-1].ReplyTo = m1
+	p.Pending = map[string][]string{"w": {raised}}
+	if waitsOnJudgeRead(p) {
+		t.Fatal("a raised point waited for the judge to read the newer message")
+	}
+}
+
+func TestOwedClearedByAReplyToALaterMessage(t *testing.T) {
+	p := newPair("j1")
+	worker(p, "one")
+	asked := say(p, FromPerson, "", "@judge look at the cache")
+	judge(p, "j1", "The cache is fine.")
+	p.Messages[len(p.Messages)-1].ReplyTo = asked
+	if Owed(p) {
+		t.Fatalf("OwedBy = %v: the reply answers a message after the worker's newest", OwedBy(p))
+	}
+}
+
 func TestStopVerdictNoNewPoints(t *testing.T) {
 	p := newPair("j1")
 	worker(p, "Reply\n"+pairBlock("D1 one", "O2 two"))

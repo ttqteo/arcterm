@@ -15,6 +15,11 @@ export class TranscriptCache<V> {
         return `${runtime ?? ""}\u0000${path}`;
     }
 
+    /** Whether a window is kept, without making it the newest. */
+    has(path: string, runtime: string | undefined): boolean {
+        return this.entries.has(TranscriptCache.key(path, runtime));
+    }
+
     get(path: string, runtime: string | undefined): V | undefined {
         const k = TranscriptCache.key(path, runtime);
         const v = this.entries.get(k);
