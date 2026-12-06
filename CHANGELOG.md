@@ -34,6 +34,7 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A live Claude agent's session breakdown in the Agent rail lists its MCP servers and skills, each with a switch: an MCP server turns on or off through Claude's own `/mcp`, a skill for this project (or, with the globe, every project) as `/skills` does, and each row shows what the session reports, with the reason when a change did not take. <!-- big --> <!-- shot: none -->
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
 - You can Pause an autonomous initiative (live runs finish, nothing new starts), and its conductor checks in with you when the initiative grows to twice the chunks it started with; Keep going, Stop, Resume and the done report are cards in Waiting on you, with the conductor's state and a control band on the initiative in Jarvis.
