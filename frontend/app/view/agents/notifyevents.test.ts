@@ -482,6 +482,7 @@ describe("diffEvents: an initiative's conductor", () => {
         ["initiative-checkin", "4 chunks, twice the 2 planned", "Check-in"],
         ["initiative-done", "Shipped the nav rail", "Initiative done"],
         ["initiative-paused", "Paused", "Initiative paused"],
+        ["initiative-review", "wave/init-e1 → main · 3 chunks · 4 files changed", "Initiative to review"],
     ])("tells %s once, naming the initiative as the body", (kind, text, label) => {
         const raised = initiative(kind, text);
         const [e, ...rest] = diffEvents(snap([], []), snap([], [raised]));

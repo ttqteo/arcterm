@@ -416,6 +416,25 @@ func TestEffortSummaryConductor(t *testing.T) {
 		}
 	})
 
+	t.Run("a conductor on the branch landing carries the branch, its base, the last sync and the hold", func(t *testing.T) {
+		got := EffortSummaryOf(conductorOf(waveobj.EffortConductor{
+			Tab: "tab-c", Landing: "branch", Baseline: 2, HandoffTs: 50, Finished: true,
+			Branch: "wave/init-e1", Worktree: "/trees/init-e1", BaseBranch: "main", BaseCommit: "abc123", SyncedTs: 1234,
+			MergeHold: "Verify failed", DiffStat: "3 files changed",
+		})).Conductor
+		if got == nil {
+			t.Fatal("the summary carries no conductor")
+		}
+		want := wshrpc.EffortConductorSummary{
+			Phase: conductor.PhaseFinished, Landing: "branch", Tab: "tab-c", Note: "the conductor's newest",
+			ChunkTotal: 3, Baseline: 2,
+			Branch: "wave/init-e1", BaseBranch: "main", SyncedTs: 1234, MergeHold: "Verify failed",
+		}
+		if *got != want {
+			t.Fatalf("conductor summary = %+v, want %+v", *got, want)
+		}
+	})
+
 	t.Run("the phase is conductor.Phase's word", func(t *testing.T) {
 		cases := []struct {
 			name string

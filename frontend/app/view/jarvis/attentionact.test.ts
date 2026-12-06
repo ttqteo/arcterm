@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { attentionAct, attentionSecondAct, type AttentionActInput } from "./attentionact";
+import {
+    attentionAct,
+    attentionSecondAct,
+    conductorActionOf,
+    INITIATIVE_KINDS,
+    type AttentionActInput,
+} from "./attentionact";
 
 function a(over: Partial<AttentionActInput>): AttentionActInput {
     return { wireKind: "gate", channelId: "ch1", runId: "run1", taskId: "", retry: false, ...over };
@@ -239,9 +245,20 @@ describe("attentionAct: an initiative's conductor", () => {
         expect(attentionSecondAct(init("initiative-done"))).toEqual({ label: "Report", kind: "open" });
     });
 
+    // an initiative that finished on its own branch waits for its one Merge (EffortMergeCommand), not for a conductor act
+    it("is Merge when the initiative waits to be reviewed, with Report, which opens the initiative, beside it", () => {
+        expect(attentionAct(init("initiative-review"))).toEqual({ label: "Merge", kind: "conductor-merge" });
+        expect(attentionSecondAct(init("initiative-review"))).toEqual({ label: "Report", kind: "open" });
+    });
+
+    it("keeps Merge out of the conductor's own acts: it is not a call EffortConductorActCommand takes", () => {
+        expect(conductorActionOf("conductor-merge")).toBeNull();
+        expect(INITIATIVE_KINDS.has("initiative-review")).toBe(true);
+    });
+
     it("opens rather than acting when the item names no initiative", () => {
         const open = { label: "Open", kind: "open" };
-        for (const wireKind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+        for (const wireKind of ["initiative-checkin", "initiative-paused", "initiative-done", "initiative-review"]) {
             for (const oref of ["", undefined, "tab:t1", "effort:"]) {
                 expect(attentionAct(init(wireKind, { oref }))).toEqual(open);
                 expect(attentionSecondAct(init(wireKind, { oref }))).toBeNull();

@@ -1927,6 +1927,19 @@ declare global {
         efforts: EffortSummary[];
     };
 
+    // wshrpc.CommandEffortMergeData
+    type CommandEffortMergeData = {
+        effortoid: string;
+        sourceblock?: string;
+    };
+
+    // wshrpc.CommandEffortMergeRtnData
+    type CommandEffortMergeRtnData = {
+        state: string;
+        reason?: string;
+        commit?: string;
+    };
+
     // wshrpc.CommandEffortMutateData
     type CommandEffortMutateData = {
         effortoid: string;
@@ -4566,6 +4579,13 @@ declare global {
         usageuntil?: number;
         report?: string;
         planned?: string[];
+        branch?: string;
+        worktree?: string;
+        basebranch?: string;
+        basecommit?: string;
+        syncedts?: number;
+        mergehold?: string;
+        diffstat?: string;
     };
 
     // wshrpc.EffortConductorSummary
@@ -4576,6 +4596,10 @@ declare global {
         note?: string;
         chunktotal: number;
         baseline: number;
+        branch?: string;
+        basebranch?: string;
+        syncedts?: number;
+        mergehold?: string;
     };
 
     // waveobj.EffortEvent

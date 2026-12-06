@@ -60,7 +60,10 @@ export type EffortCardModel = {
     topic?: boolean;
     // what the initiative's conductor is doing, copied from the summary; absent when it has none. phase is
     // conductor.Phase's word (kickoff, driving, paused, checkin, stopping, finished); chunkTotal is the check-in's count
-    // (not the card's total, which counts skipped chunks); note is the conductor's newest chunk note.
+    // (not the card's total, which counts skipped chunks); note is the conductor's newest chunk note. On the branch landing
+    // it also carries the initiative's branch (set once the hand-off opened it, cleared when its Merge lands), the branch
+    // it was cut from and merges into, when main was last merged into it (unix ms, absent before the first sync) and why
+    // the last Merge was held (absent when it was not).
     conductor?: {
         phase: string;
         landing?: string;
@@ -68,6 +71,10 @@ export type EffortCardModel = {
         note?: string;
         chunkTotal: number;
         baseline: number;
+        branch?: string;
+        baseBranch?: string;
+        syncedTs?: number;
+        mergeHold?: string;
     };
 };
 
@@ -147,6 +154,10 @@ export function buildEffortCard(e: EffortSummary): EffortCardModel {
             note: e.conductor.note,
             chunkTotal: e.conductor.chunktotal,
             baseline: e.conductor.baseline,
+            branch: e.conductor.branch,
+            baseBranch: e.conductor.basebranch,
+            syncedTs: e.conductor.syncedts,
+            mergeHold: e.conductor.mergehold,
         },
     };
 }

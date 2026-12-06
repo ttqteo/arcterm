@@ -7,7 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"os/exec"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/conductor"
@@ -40,6 +43,21 @@ func conductorSourceTab(ctx context.Context, sourceBlock, refusal string) (strin
 	return tabId, nil
 }
 
+// callerUnderConductor reports whether a call came from an initiative's conductor tab or from a tab under one (a worker,
+// at most conductorWalkMax tabs up, as the start check walks); a call with no source block (the app's) is not. A caller
+// that cannot be placed is an error carrying refusal (the EC-… prefix of the command asking), never let through.
+func callerUnderConductor(ctx context.Context, sourceBlock, refusal string) (bool, error) {
+	tabId, err := conductorSourceTab(ctx, sourceBlock, refusal)
+	if err != nil || tabId == "" {
+		return false, err
+	}
+	_, under, err := conductorAbove(ctx, tabId)
+	if err != nil {
+		return false, fmt.Errorf("%s: reading the tabs above %s to see who is calling: %w", refusal, tabId, err)
+	}
+	return under, nil
+}
+
 // conductorEffortErr names an initiative that is not there as the refusal it is; any other error is returned as it is.
 func conductorEffortErr(err error) error {
 	if errors.Is(err, wstore.ErrNotFound) {
@@ -60,18 +78,12 @@ func (ws *WshServer) EffortConductorActCommand(ctx context.Context, data wshrpc.
 	if oid == "" {
 		return errors.New("EC-CONDUCTOR-EFFORT: name the initiative: wsh effort conductor <effort> <pause|resume|keep-going|stop|ack>")
 	}
-	tabId, err := conductorSourceTab(ctx, data.SourceBlock, "EC-CONDUCTOR-ACT")
+	under, err := callerUnderConductor(ctx, data.SourceBlock, "EC-CONDUCTOR-ACT")
 	if err != nil {
 		return err
 	}
-	if tabId != "" {
-		_, under, err := conductorAbove(ctx, tabId)
-		if err != nil {
-			return fmt.Errorf("EC-CONDUCTOR-ACT: reading the tabs above %s to see who is calling: %w", tabId, err)
-		}
-		if under {
-			return fmt.Errorf("EC-CONDUCTOR-ACT: the brakes are the person's; a conductor or its worker cannot %s them", data.Action)
-		}
+	if under {
+		return fmt.Errorf("EC-CONDUCTOR-ACT: the brakes are the person's; a conductor or its worker cannot %s them", data.Action)
 	}
 	err = effortstore.Update(ctx, oid, func(e *waveobj.Effort) error {
 		if e.Conductor == nil {
@@ -96,9 +108,43 @@ func (ws *WshServer) EffortConductorActCommand(ctx context.Context, data wshrpc.
 	return conductorEffortErr(err)
 }
 
+// conductorDiffStat reads `git diff --shortstat <base>...<branch>` in the project, as git prints it: how big the
+// initiative's branch is against the base it forked from (" 4 files changed, 90 insertions(+)\n"), and nothing when
+// there is no difference. A var so the tests need no repo.
+var conductorDiffStat = func(ctx context.Context, project, base, branch string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", project, "diff", "--shortstat", base+"..."+branch)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git diff --shortstat %s...%s in %s: %w: %s", base, branch, project, err, strings.TrimSpace(stderr.String()))
+	}
+	return string(out), nil
+}
+
+// branchDiffStat is the size of an initiative's branch for its review item, without git's padding and newline. A
+// failure (a project with no folder, git failing) leaves it "" and is logged: the size is a figure to show, and never a
+// reason to refuse the finish.
+func branchDiffStat(ctx context.Context, e *waveobj.Effort) string {
+	t := initiativeTree(e)
+	if t.Project == "" {
+		log.Printf("initiative %s: its project has no folder, so the branch's size is left out of its review item", e.OID)
+		return ""
+	}
+	stat, err := conductorDiffStat(ctx, t.Project, t.BaseBranch, e.Conductor.Branch)
+	if err != nil {
+		log.Printf("initiative %s: reading the branch's size for its review item: %v", e.OID, err)
+		return ""
+	}
+	return strings.TrimSpace(stat)
+}
+
 // EffortFinishCommand is how a conductor ends: it records the final report and marks the conductor finished
 // (conductor.Finish). Only a terminal in the conductor's own tab may call it; a worker's terminal, another
-// initiative's conductor and the app are refused.
+// initiative's conductor and the app are refused. On the branch landing it also records how big the branch is against
+// its base (DiffStat), for the review item.
 func (ws *WshServer) EffortFinishCommand(ctx context.Context, data wshrpc.CommandEffortFinishData) error {
 	oid := effortstore.BareOID(data.EffortOID)
 	if oid == "" {
@@ -108,13 +154,28 @@ func (ws *WshServer) EffortFinishCommand(ctx context.Context, data wshrpc.Comman
 	if err != nil {
 		return err
 	}
+	// git is slow, so the size is read from the initiative as it stands, before the update and outside it; the update
+	// below checks the caller and Finish's refusals against the record it holds, and writes the size only past them. A
+	// caller the update would refuse (not the conductor's tab, already finished) costs no git.
+	e, err := effortstore.Get(ctx, oid)
+	if err != nil {
+		return conductorEffortErr(err)
+	}
+	var diffStat string
+	if c := e.Conductor; c != nil && tabId != "" && c.Tab == tabId && !c.Finished && c.Landing == conductor.LandingBranch && c.Branch != "" {
+		diffStat = branchDiffStat(ctx, e)
+	}
 	err = effortstore.Update(ctx, oid, func(e *waveobj.Effort) error {
 		// an initiative with no conductor is refused by Finish, in words that say so; the tab is checked against the record
 		// the update holds, so a conductor reopened in another tab between the lookup and here is not finished by the old one
 		if c := e.Conductor; c != nil && (tabId == "" || c.Tab != tabId) {
 			return errors.New("EC-CONDUCTOR-FINISH: only the initiative's conductor finishes it, from its own terminal")
 		}
-		return conductor.Finish(e.Conductor, data.Report)
+		if err := conductor.Finish(e.Conductor, data.Report); err != nil {
+			return err
+		}
+		e.Conductor.DiffStat = diffStat
+		return nil
 	})
 	return conductorEffortErr(err)
 }

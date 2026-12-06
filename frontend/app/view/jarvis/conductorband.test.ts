@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 import {
     conductorBand,
+    conductorReviewing,
     conductorWord,
+    mergeConfirm,
     REPORT_FOLD_LINES,
     reportView,
     stopConfirm,
@@ -34,6 +36,31 @@ describe("conductorWord", () => {
 
     it("shows a phase it does not know as itself rather than as nothing", () => {
         expect(conductorWord("reviewing")).toEqual({ word: "reviewing", tone: "muted" });
+    });
+
+    // finished on its own branch and not merged yet: the Merge is the person's call
+    it("says review, in the asking tone, for an initiative that waits to be merged", () => {
+        expect(conductorWord("finished", true)).toEqual({ word: "review", tone: "asking" });
+        expect(conductorWord("finished", false)).toEqual({ word: "done", tone: "ok" });
+    });
+});
+
+describe("conductorReviewing", () => {
+    const finished = summary({ phase: "finished", landing: "branch", branch: "wave/init-e1" });
+
+    it("is finished, landing on a branch that is still recorded, with the initiative not done", () => {
+        expect(conductorReviewing(finished, "active")).toBe(true);
+        expect(conductorReviewing(finished, undefined)).toBe(true);
+        // an archived initiative still waits for its Merge: only done clears it, as the server's conductor.Reviewing does
+        expect(conductorReviewing(finished, "archived")).toBe(true);
+    });
+
+    it("is not once it is merged, nor before it finished, nor on main, nor with no branch recorded", () => {
+        expect(conductorReviewing(finished, "done")).toBe(false);
+        expect(conductorReviewing({ ...finished, phase: "driving" }, "active")).toBe(false);
+        expect(conductorReviewing({ ...finished, landing: "main" }, "active")).toBe(false);
+        expect(conductorReviewing({ ...finished, branch: undefined }, "active")).toBe(false);
+        expect(conductorReviewing({ ...finished, branch: "" }, "active")).toBe(false);
     });
 });
 
@@ -124,6 +151,104 @@ describe("conductorBand", () => {
         expect(conductorBand({ tab: "t", report: "stale" }, summary(), working).report).toBe("");
     });
 
+    describe("an initiative that lands on its own branch", () => {
+        const NOW = 1_800_000_000_000;
+        const HOUR = 3_600_000;
+        const onBranch = (over: Partial<CardConductor> = {}) =>
+            summary({
+                landing: "branch",
+                branch: "wave/init-e1",
+                baseBranch: "main",
+                syncedTs: NOW - 2 * HOUR,
+                ...over,
+            });
+
+        it("names the branch and when main was last merged into it", () => {
+            const band = conductorBand({ tab: "t" }, onBranch(), working, "active", NOW);
+            expect(band.lands).toBe("Lands on wave/init-e1, main merged in 2h ago");
+        });
+
+        it("says main is not merged in yet before the first sync, and keeps the plain line before the branch exists", () => {
+            expect(conductorBand({ tab: "t" }, onBranch({ syncedTs: undefined }), working, "active", NOW).lands).toBe(
+                "Lands on wave/init-e1, main not merged in yet"
+            );
+            expect(conductorBand({ tab: "t" }, onBranch({ syncedTs: 0 }), working, "active", NOW).lands).toBe(
+                "Lands on wave/init-e1, main not merged in yet"
+            );
+            // the kickoff has answered branch, and the hand-off has not opened it
+            expect(conductorBand({ tab: "t" }, onBranch({ branch: undefined }), working, "active", NOW).lands).toBe(
+                "Lands on a branch"
+            );
+        });
+
+        it("offers Merge once it finished, which asks first, with no hold line while none is set", () => {
+            const band = conductorBand(
+                { tab: "t", finished: true },
+                onBranch({ phase: "finished" }),
+                null,
+                "active",
+                NOW
+            );
+            expect(band.word).toBe("review");
+            expect(band.tone).toBe("asking");
+            expect(band.control).toEqual([{ act: "merge", label: "Merge", confirm: true }]);
+            expect(band.hold).toBeUndefined();
+        });
+
+        it("shows the last Merge's hold under Merge", () => {
+            const band = conductorBand(
+                { tab: "t", finished: true },
+                onBranch({ phase: "finished", mergeHold: "Verify failed on the merged result: go test ./pkg/x" }),
+                null,
+                "active",
+                NOW
+            );
+            expect(band.control).toEqual([{ act: "merge", label: "Merge", confirm: true }]);
+            expect(band.hold).toBe("Verify failed on the merged result: go test ./pkg/x");
+        });
+
+        it("offers nothing to merge while it is still driving, once it is merged, or when no branch is recorded", () => {
+            expect(
+                conductorBand({ tab: "t" }, onBranch({ mergeHold: "left over" }), working, "active", NOW)
+            ).toMatchObject({
+                control: [{ act: "pause", label: "Pause" }],
+            });
+            expect(
+                conductorBand({ tab: "t" }, onBranch({ mergeHold: "left over" }), working, "active", NOW).hold
+            ).toBeUndefined();
+            const merged = conductorBand(
+                { tab: "t", finished: true },
+                onBranch({ phase: "finished" }),
+                null,
+                "done",
+                NOW
+            );
+            expect(merged.control).toEqual([]);
+            expect(merged.word).toBe("done");
+            const noBranch = conductorBand(
+                { tab: "t", finished: true },
+                onBranch({ phase: "finished", branch: undefined }),
+                null,
+                "active",
+                NOW
+            );
+            expect(noBranch.control).toEqual([]);
+            expect(noBranch.word).toBe("done");
+        });
+
+        it("keeps main's Acknowledge for a conductor that lands on main", () => {
+            const band = conductorBand(
+                { tab: "t", finished: true },
+                summary({ phase: "finished" }),
+                null,
+                "active",
+                NOW
+            );
+            expect(band.control).toEqual([{ act: "ack", label: "Acknowledge" }]);
+            expect(band.hold).toBeUndefined();
+        });
+    });
+
     describe("what it is doing", () => {
         it("reads the agent's activity, else its state", () => {
             expect(conductorBand(undefined, summary(), working).doing).toBe("Editing wshserver.go");
@@ -158,6 +283,21 @@ describe("reportView", () => {
         expect(reportView("one\ntwo\n\n\n")).toEqual({ head: "one\ntwo", rest: "" });
         expect(reportView("")).toEqual({ head: "", rest: "" });
         expect(reportView("a\nb\nc")).toEqual({ head: "a\nb\nc", rest: "" });
+    });
+});
+
+describe("mergeConfirm", () => {
+    it("names the initiative and the branch it lands in, and says Check and Verify run first", () => {
+        const c = mergeConfirm("Nav rail", "main");
+        expect(c.message).toBe("Merge Nav rail into main? Check and Verify run on the merged result first.");
+        expect(c.confirmLabel).toBe("Merge");
+    });
+
+    it("names the project's checkout where the base branch is not known", () => {
+        expect(mergeConfirm("Nav rail").message).toBe(
+            "Merge Nav rail into the project's checkout? Check and Verify run on the merged result first."
+        );
+        expect(mergeConfirm("Nav rail", "").message).toBe(mergeConfirm("Nav rail").message);
     });
 });
 

@@ -228,6 +228,7 @@ const QUEUE_KIND_LABEL: Record<string, string> = {
     "initiative-checkin": "Check-in",
     "initiative-paused": "Initiative paused",
     "initiative-done": "Initiative done",
+    "initiative-review": "Initiative to review",
 };
 
 export function buildAttentionQueue(input: {
@@ -436,6 +437,7 @@ export type KindWord =
     | "check-in"
     | "paused"
     | "done"
+    | "review"
     | "báo lỗi";
 
 // the same word from a wire kind alone, for a surface that holds no QueueRow (the tray popover's waits)
@@ -474,6 +476,8 @@ export function kindWord(wireKind: string, retry = false): KindWord {
             return "paused";
         case "initiative-done":
             return "done";
+        case "initiative-review":
+            return "review";
         case "bug-reports":
             return "báo lỗi";
         default:
@@ -508,10 +512,13 @@ export function queueActions(row: QueueRow): QueueAct[] {
         return CHUNK_ACTS;
     }
     // the ideas' line draws Next week beside Review: the way to put it off without deciding any idea. A conductor's
-    // check-in draws Stop beside Keep going, and its finished report Report beside Acknowledge; a blocked queue entry's
-    // Remove stays the Needs you strip's
+    // check-in draws Stop beside Keep going, its finished report Report beside Acknowledge, and an initiative to review
+    // Report beside Merge; a blocked queue entry's Remove stays the Needs you strip's
     const next =
-        row.wireKind === "session-ideas" || row.wireKind === "initiative-checkin" || row.wireKind === "initiative-done"
+        row.wireKind === "session-ideas" ||
+        row.wireKind === "initiative-checkin" ||
+        row.wireKind === "initiative-done" ||
+        row.wireKind === "initiative-review"
             ? attentionSecondAct(row)
             : null;
     return next != null ? [queueAction(row), next] : [queueAction(row)];
@@ -576,6 +583,7 @@ const KIND_PLURAL: Record<KindWord, string> = {
     "check-in": "check-ins",
     paused: "paused",
     done: "done",
+    review: "reviews",
     // Vietnamese has no plural: the row is one, so the count is a count of one row anyway
     "báo lỗi": "báo lỗi",
 };

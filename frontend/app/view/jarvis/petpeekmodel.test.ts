@@ -344,6 +344,19 @@ describe("queueRows — an initiative's conductor", () => {
         expect(enterHintLabel(row.links[0])).toBe("open");
         expect(rowKindLabel("initiative-done")).toBe("Initiative done");
     });
+
+    it("merges an initiative that finished on its branch in place, shows its branch line, and Report opens it", () => {
+        const row = queueRows([
+            INIT("initiative-review", { text: "wave/init-e1 → main · 3 chunks · 4 files changed", action: "Review" }),
+        ])[0];
+        expect(row.primary).toMatchObject({ verb: "merge", label: "Merge", effortOid: "e1", what: "Nav rail" });
+        expect(row.links).toMatchObject([
+            { verb: "open", label: "Report", target: { kind: "oref", ref: "effort:e1" } },
+        ]);
+        expect(row.detail).toBe("wave/init-e1 → main · 3 chunks · 4 files changed");
+        expect(enterHintLabel(row.primary)).toBe("merge");
+        expect(rowKindLabel("initiative-review")).toBe("Initiative to review");
+    });
 });
 
 describe("enterHintLabel", () => {

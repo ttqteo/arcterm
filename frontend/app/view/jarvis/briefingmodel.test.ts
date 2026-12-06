@@ -1378,8 +1378,32 @@ describe("buildAttentionQueue: an initiative's conductor", () => {
         expect(queueKindLabel(row)).toBe("done");
     });
 
+    // finished on its own branch: its text is the branch line, its why says when main was last merged in
+    it("reads Initiative to review and draws Merge, then Report, which opens the initiative", () => {
+        const [row] = buildAttentionQueue({
+            attention: [
+                initiative("initiative-review", {
+                    text: "wave/init-e1 → main · 3 chunks · 4 files changed",
+                    action: "Review",
+                    why: "Main last merged in 2h ago.",
+                }),
+            ],
+            efforts,
+        });
+        expect(row.kind).toBe("Initiative to review");
+        expect(row.title).toBe("wave/init-e1 → main · 3 chunks · 4 files changed");
+        expect(row.why).toBe("Main last merged in 2h ago.");
+        expect(row.nav).toEqual({ kind: "effort", oref: "effort:e1" });
+        expect(row.oref).toBe("effort:e1");
+        expect(queueActions(row)).toEqual([
+            { label: "Merge", kind: "conductor-merge" },
+            { label: "Report", kind: "open" },
+        ]);
+        expect(queueKindLabel(row)).toBe("review");
+    });
+
     it("stays a static row, with no button, when the item names no initiative", () => {
-        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done", "initiative-review"]) {
             const [row] = buildAttentionQueue({ attention: [initiative(kind, { oref: "" })], efforts });
             expect(row.action).toBeNull();
             expect(row.nav).toBeNull();
@@ -1400,6 +1424,17 @@ describe("buildAttentionQueue: an initiative's conductor", () => {
         });
         expect(summarizeAttentionQueue(q, 1000 + 5 * 60_000)).toBe("2 check-ins · paused · done · oldest 5m");
     });
+
+    it("counts an initiative to review as its own word in the queue's summary", () => {
+        const q = buildAttentionQueue({
+            attention: [
+                initiative("initiative-review", { key: "initiative-review:e5", oref: "effort:e5" }),
+                initiative("initiative-review", { key: "initiative-review:e6", oref: "effort:e6" }),
+            ],
+            efforts,
+        });
+        expect(summarizeAttentionQueue(q, 1000 + 5 * 60_000)).toBe("2 reviews · oldest 5m");
+    });
 });
 
 describe("kindWord", () => {
@@ -1407,6 +1442,7 @@ describe("kindWord", () => {
         expect(kindWord("initiative-checkin")).toBe("check-in");
         expect(kindWord("initiative-paused")).toBe("paused");
         expect(kindWord("initiative-done")).toBe("done");
+        expect(kindWord("initiative-review")).toBe("review");
         expect(kindWord("worker-orphan")).toBe("orphan");
         expect(kindWord("session-ideas")).toBe("ideas");
         expect(kindWord("bug-reports")).toBe("báo lỗi");

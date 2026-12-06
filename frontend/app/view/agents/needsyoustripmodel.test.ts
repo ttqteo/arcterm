@@ -503,8 +503,19 @@ describe("buildNeedsYouRows: an initiative's conductor", () => {
         expect(row.open).toEqual({ kind: "effort", effortId: "e1" });
     });
 
+    it("reads Initiative to review and offers Merge, with Report, which opens the initiative, beside it", () => {
+        const [row] = rowsOf([
+            initiative("initiative-review", { text: "wave/init-e1 → main · 3 chunks", action: "Review" }),
+        ]);
+        expect(row.kindLabel).toBe("Initiative to review");
+        expect(row.act).toEqual({ label: "Merge", kind: "conductor-merge" });
+        expect(row.secondAct).toEqual({ label: "Report", kind: "open" });
+        expect(row.run).toMatchObject({ wireKind: "initiative-review", oref: "effort:e1", source: "Nav rail" });
+        expect(row.open).toEqual({ kind: "effort", effortId: "e1" });
+    });
+
     it("opens rather than acts, and opens nowhere, when the item names no initiative", () => {
-        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done", "initiative-review"]) {
             const [row] = rowsOf([initiative(kind, { oref: "" })]);
             expect(row.act).toEqual({ label: "Open", kind: "open" });
             expect(row.secondAct).toBeNull();

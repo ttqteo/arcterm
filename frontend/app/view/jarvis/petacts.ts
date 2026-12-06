@@ -56,7 +56,10 @@ export type PetAct =
     | { id: string; verb: "ack-orphan"; label: string; tab: string }
     // the person's call on an initiative's conductor: Keep going or Stop at its check-in, Resume after a pause, Acknowledge
     // on its finished report. `what` names the initiative, which Stop's confirm shows. It settles in place (petactrun.ts)
-    | { id: string; verb: "conductor"; label: string; action: ConductorAction; effortOid: string; what: string };
+    | { id: string; verb: "conductor"; label: string; action: ConductorAction; effortOid: string; what: string }
+    // Merge on an initiative that finished on its own branch: the final land of the whole branch (EffortMergeCommand), which
+    // asks first and settles in place once Check and Verify have re-run on the merged result (petactrun.ts)
+    | { id: string; verb: "merge"; label: string; effortOid: string; what: string };
 
 // An act's transient outcome, keyed by act id in petstore.ts. Transient on purpose: the row's real value
 // comes from its own poll, and letting an act's return value become the row's value would drift from the
@@ -178,7 +181,8 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
     }
     // a conductor's check-in, pause or finished report has no run either: its oref names the initiative. The call on it
     // settles in place (Keep going, then Stop, at the check-in; Resume; Acknowledge), and Open reads the initiative, where
-    // the band is. A finished one's Report is that same read, so it stands in for Open
+    // the band is. A finished one's Report is that same read, so it stands in for Open; so is the Report of an initiative to
+    // review, whose Merge settles in place as well
     if (item != null && INITIATIVE_KINDS.has(item.kind)) {
         const oref = item.oref ?? "";
         const effortOid = initiativeOidOf(oref);
@@ -186,19 +190,14 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
             return [];
         }
         const x = { wireKind: item.kind, channelId: "", runId: null, taskId: "", retry: false, oref };
+        const what = item.source || item.text;
         const call = (act: AttentionAct | null): PetAct[] => {
+            if (act?.kind === "conductor-merge") {
+                return [{ id: `${item.key}:merge`, verb: "merge", label: act.label, effortOid, what }];
+            }
             const action = act != null ? conductorActionOf(act.kind) : null;
             return act != null && action != null
-                ? [
-                      {
-                          id: `${item.key}:${action}`,
-                          verb: "conductor",
-                          label: act.label,
-                          action,
-                          effortOid,
-                          what: item.source || item.text,
-                      },
-                  ]
+                ? [{ id: `${item.key}:${action}`, verb: "conductor", label: act.label, action, effortOid, what }]
                 : [];
         };
         const open = (id: string, label: string): PetAct => ({

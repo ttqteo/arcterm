@@ -980,6 +980,12 @@ func EffortListCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortListData, opt
 	return resp, err
 }
 
+// command "effortmerge", wshserver.EffortMergeCommand
+func EffortMergeCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortMergeData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortMergeRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortMergeRtnData](w, "effortmerge", data, opts)
+	return resp, err
+}
+
 // command "effortmutate", wshserver.EffortMutateCommand
 func EffortMutateCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortMutateData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortMutateRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortMutateRtnData](w, "effortmutate", data, opts)

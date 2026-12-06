@@ -17,8 +17,9 @@ import (
 
 // landConflictLand answers a land whose merge of the base into wave/<run> conflicted in files: a resolver session in
 // the landing tree, one attempt per land, else a hold that names the files for a human. A run with no dag has no
-// stage to start a session in. The land driver tends the resolving land (tendResolvingLands); it does not keep the
-// project's turn meanwhile.
+// stage to start a session in, and one with no channel (an initiative's land) is not stored: the resolver's end would
+// save its land on a run that does not exist. The land driver tends the resolving land (tendResolvingLands); it does
+// not keep the project's turn meanwhile.
 func landConflictLand(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force bool, files []string) *waveobj.RunLand {
 	held := func(why string) *waveobj.RunLand {
 		h := heldLand(fmt.Sprintf("merging %s into wave/%s conflicts in %s; merge it there, then Land again%s", run.BaseBranch, run.ID, strings.Join(files, ", "), why))
@@ -26,7 +27,7 @@ func landConflictLand(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGrou
 		return h
 	}
 	switch {
-	case g == nil:
+	case g == nil || run.ChannelOID == "":
 		return held("")
 	case resolverTried(run):
 		return held("; a resolver already tried")
