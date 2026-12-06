@@ -408,7 +408,7 @@ Acceptance: `npx vitest run frontend/app/view/agents/liveagents.test.ts frontend
 Acceptance: `go test ./skills -run 'TestConductor'` passes.
 
 ### Task 11: The guide, the changelog, the hand checks and the spec's lines
-**Depends on:** Task 3, Task 4, Task 5, Task 6, Task 7, Task 8, Task 9, Task 10 (the hand checks name their commits; the guide describes what they built)
+**Depends on:** Task 3 (its hand check names the refusal's commit), Task 4 (the guide documents its `wsh effort conductor` and `wsh effort finish`), Task 5 (its hand check names the usage-limit commit), Task 6 (the guide describes its three cards), Task 7 (the guide describes the cards' buttons), Task 8 (the guide describes the row's word and the band), Task 9 (the guide describes the card's line), Task 10 (the guide points to the skill's finish)
 **Model:** sonnet
 **Files:** `docs/guide/jarvis.md`, `CHANGELOG.md`, `docs/hand-checks.md`, `docs/superpowers/specs/2026-12-05-kael-sync-conductor-brakes-design.md`
 
