@@ -102,6 +102,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
+  new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
+  arc:conductor".
 - A `! command` that restarts arcterm (`! task install`) no longer shows twice in Chat, once with "its output was not
   kept" and once with its output, when the transcript did keep it.
 - A judge pair no longer pauses on "no new points" when the judge's last reply was written before it read the working

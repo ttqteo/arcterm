@@ -23,6 +23,9 @@ import (
 
 var testVaultDir string
 
+// realSpawnAgentSync is the sync TestMain stubs out, for the test that runs it against a temp home.
+var realSpawnAgentSync func() error
+
 // TestMain points the wave data dir at a throwaway temp dir and initializes the wstore SQLite DB
 // (running the embedded migrations) so the resolver/dispatch tests can exercise routing to the
 // DB-backed resolvers against a real, empty store. Mirrors pkg/wstore/wstore_maintest_test.go.
@@ -76,6 +79,10 @@ func TestMain(m *testing.M) {
 	// tests spawn workers through a stub that makes no tab, so there is nothing to start, and a missing tab
 	// must not read as a worker that exited
 	jarvis.StartRunWorker = func(context.Context, string) error { return nil }
+	// a start's harness sync writes every harness's skills and steering under the home; tests that check it count it
+	// with useSpawnSync, or run the real one against a temp home
+	realSpawnAgentSync = spawnAgentSync
+	spawnAgentSync = func() error { return nil }
 	orchestrate.SetWorkerGoneForTest(func(context.Context, *waveobj.Run) bool { return false })
 	// the cap counts the workers earlier tests left live in the shared store and reads the machine's memory pressure,
 	// so a full package run stalled later dags' dispatch while each test passed alone

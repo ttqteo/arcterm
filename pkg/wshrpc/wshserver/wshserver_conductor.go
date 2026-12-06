@@ -166,6 +166,8 @@ func startConductorTab(ctx context.Context, e *waveobj.Effort, extra []string) (
 	if err != nil {
 		return "", err
 	}
+	// its first act is the arc:conductor skill, which a build ships: the sync puts this build's copy where claude reads it
+	syncBeforeSpawn("conductor start")
 	tab, _, err := jarvis.SpawnPlainAgent(ctx, jarvis.PlainAgentSpec{
 		WorkspaceId:     workspaceId,
 		ProjectName:     e.Project,

@@ -297,21 +297,22 @@ func stubSpawn(t *testing.T, tab string, err error) *spawnCall {
 	return got
 }
 
-// the hook runs the harness sync the desk runs before a launch; a test must not run it over the user's home
-func useRemoteSync(t *testing.T, err error) *int {
+// a start wavesrv makes runs the harness sync the desk runs before a launch; useSpawnSync counts it, so a test never runs
+// it over the user's home
+func useSpawnSync(t *testing.T, err error) *int {
 	t.Helper()
 	useAgentSyncHome(t)
 	calls := new(int)
-	old := remoteAgentSync
-	t.Cleanup(func() { remoteAgentSync = old })
-	remoteAgentSync = func() error { *calls++; return err }
+	old := spawnAgentSync
+	t.Cleanup(func() { spawnAgentSync = old })
+	spawnAgentSync = func() error { *calls++; return err }
 	return calls
 }
 
 func TestRemoteNewAgentStartsInTheFirstWindowsWorkspace(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1", "w2")
-	syncs := useRemoteSync(t, nil)
+	syncs := useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	dir := t.TempDir()
 
@@ -343,7 +344,7 @@ func TestRemoteNewAgentStartsInTheFirstWindowsWorkspace(t *testing.T) {
 func TestRemoteNewAgentNoModelLeavesClaudesDefault(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	if _, err := RemoteNewAgent(context.Background(), remotemode.NewAgentRequest{Path: t.TempDir(), Goal: "look around"}, "alpha"); err != nil {
 		t.Fatal(err)
@@ -356,7 +357,7 @@ func TestRemoteNewAgentNoModelLeavesClaudesDefault(t *testing.T) {
 func TestRemoteNewAgentRegistersAProjectNotRegisteredYet(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	stubSpawn(t, "tab-new", nil)
 	dir := t.TempDir()
 	if _, err := RemoteNewAgent(context.Background(), remotemode.NewAgentRequest{Path: dir, Goal: "go"}, "alpha"); err != nil {
@@ -375,7 +376,7 @@ func TestRemoteNewAgentRegistersAProjectNotRegisteredYet(t *testing.T) {
 func TestRemoteNewAgentLeavesAProjectNamedElsewhereAlone(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	registered, other := t.TempDir(), t.TempDir()
 	if err := registerProject(context.Background(), "alpha", registered); err != nil {
@@ -400,7 +401,7 @@ func TestRemoteNewAgentLeavesAProjectNamedElsewhereAlone(t *testing.T) {
 func TestRemoteNewAgentLeavesAPathRegisteredUnderAnotherNameAlone(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	dir := t.TempDir()
 	if err := registerProject(context.Background(), "waveterm", dir); err != nil {
@@ -420,7 +421,7 @@ func TestRemoteNewAgentLeavesAPathRegisteredUnderAnotherNameAlone(t *testing.T) 
 func TestRemoteNewAgentWithNoWindowSaysSo(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t) // the client has no window
-	syncs := useRemoteSync(t, nil)
+	syncs := useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	dir := t.TempDir()
 
@@ -442,7 +443,7 @@ func TestRemoteNewAgentWithNoWindowSaysSo(t *testing.T) {
 
 func TestRemoteNewAgentClientReadFailureIsAFailedCreate(t *testing.T) {
 	withConfigHome(t, t.TempDir())
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	old := remoteClientData
 	t.Cleanup(func() { remoteClientData = old })
@@ -456,7 +457,7 @@ func TestRemoteNewAgentClientReadFailureIsAFailedCreate(t *testing.T) {
 func TestRemoteNewAgentPassesAFailedStartOn(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	stubSpawn(t, "", errors.New("registering claude folder trust for x: disk full"))
 	tab, err := RemoteNewAgent(context.Background(), remotemode.NewAgentRequest{Path: t.TempDir(), Goal: "go"}, "alpha")
 	if err == nil || err.Error() != "registering claude folder trust for x: disk full" || tab != "" {
@@ -468,7 +469,7 @@ func TestRemoteNewAgentPassesAFailedStartOn(t *testing.T) {
 func TestRemoteNewAgentStartsAfterAFailedSync(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	syncs := useRemoteSync(t, errors.New("steering doc is read-only"))
+	syncs := useSpawnSync(t, errors.New("steering doc is read-only"))
 	spawn := stubSpawn(t, "tab-new", nil)
 	tab, err := RemoteNewAgent(context.Background(), remotemode.NewAgentRequest{Path: t.TempDir(), Goal: "go"}, "alpha")
 	if err != nil || tab != "tab-new" {
@@ -483,7 +484,7 @@ func TestRemoteNewAgentStartsAfterAFailedSync(t *testing.T) {
 func TestRemoteNewAgentFailsWhenTheFolderIsGone(t *testing.T) {
 	withConfigHome(t, t.TempDir())
 	useRemoteWindow(t, "w1")
-	useRemoteSync(t, nil)
+	useSpawnSync(t, nil)
 	spawn := stubSpawn(t, "tab-new", nil)
 	_, err := RemoteNewAgent(context.Background(), remotemode.NewAgentRequest{Path: "/no/such/dir/definitely-missing", Goal: "go"}, "alpha")
 	if err == nil || !strings.Contains(err.Error(), "does not exist") || spawn.calls != 0 {

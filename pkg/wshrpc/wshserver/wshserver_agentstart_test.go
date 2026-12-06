@@ -308,6 +308,23 @@ func TestAgentsStartPassesTheMarksAndTheParentsRoute(t *testing.T) {
 	}
 }
 
+// a worker wavesrv starts gets this build's skills, as one the desk launches does; a failed sync does not stop it
+func TestAgentsStartSyncsTheHarnessesBeforeTheTab(t *testing.T) {
+	tab, block := askingParent(t, t.TempDir())
+	rig := scriptStart(t, tab, block, 8*startGiB)
+	syncs := useSpawnSync(t, errors.New("steering doc is read-only"))
+	tabsAtSync := -1
+	counted := spawnAgentSync
+	spawnAgentSync = func() error { tabsAtSync = len(rig.spawns); return counted() }
+
+	if _, err := (&WshServer{}).startForTest(startData("find the leak")); err != nil {
+		t.Fatal(err)
+	}
+	if *syncs != 1 || tabsAtSync != 0 || len(rig.spawns) != 1 {
+		t.Errorf("synced %d times with %d tabs open, then opened %d; want one sync before the one tab", *syncs, tabsAtSync, len(rig.spawns))
+	}
+}
+
 func TestAgentsStartHonoursTheFlags(t *testing.T) {
 	dir, other := t.TempDir(), t.TempDir()
 	tab, block := skippingParent(t, dir)

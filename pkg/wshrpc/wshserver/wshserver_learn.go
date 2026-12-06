@@ -99,7 +99,7 @@ func requireVaultSkill(skillsRoot, skill string) error {
 
 // syncHarnessSkills re-runs the reconcile so every harness's SKILL.md gets a change to additions.md now.
 func syncHarnessSkills(p agentsync.Paths) error {
-	if _, err := agentsync.Apply(p, false); err != nil {
+	if _, err := applyAgentSync(p, false); err != nil {
 		return fmt.Errorf("saved to the vault, but syncing the harnesses' skills failed: %w", err)
 	}
 	return nil
