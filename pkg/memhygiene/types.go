@@ -1,8 +1,9 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package memhygiene checks each registered project's Claude Code auto memory, proposes changes
-// with evidence, and applies only the ones the user accepts. Every applied change can be undone.
+// Package memhygiene checks each registered project's Claude Code auto memory and proposes changes
+// with evidence. It applies the routine ones itself after each check, recorded as one batch (auto.go),
+// and the rest only when the user accepts them. Every applied change can be undone.
 package memhygiene
 
 import "github.com/wavetermdev/waveterm/pkg/wshrpc"

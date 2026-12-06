@@ -23,6 +23,17 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **Memory: what Arc applied after a check, and Undo all** (`AutoBatchLine` in
+  `frontend/app/view/agents/setupmemory.tsx`, `pkg/memhygiene/auto.go`, branch of run f4d78e2d). The new
+  `setup-memory` step 1i2 (`node scripts/cdp/final-verify.mjs setup-memory`: the verify-mem-auto project's line reads
+  "Arc applied 2 routine changes after the check", "MEMORY.md 5 → 3 lines", "Undo all 2"; Undo all brings both
+  memories and their index lines back and the rows read Kept) has not run: the run's agent runs no CDP. Live: Check now
+  on a project whose memory has a stale date or an unlinked memory; when the check ends the note reads "Checked · Arc
+  applied N · …" and a line under the project header says what it did. Watch Undo all: the line folds up and the index
+  cards below move up with it, no jump at the end; with reduced motion it goes at once. A second click while the undo
+  runs does nothing (the button is disabled). Undo one change from its card: the line reads "· 1 undone since" and its
+  button "Undo" or "Undo all N-1". Make an undo fail (write a file by hand where Arc deleted a memory, then Undo all):
+  the red alert names the project and says how many it undid before stopping.
 - [ ] (arcterm) **A run card's turn chip appears in its header and changes tone.** The `cockpit-run-picks` scenario
   reads the chip's text, tone and tooltip, never the chip arriving. Start a run from an agent's session (`wsh runs
   start` in it) whose plan has a gated task, and watch the run's card on the Cockpit while that session still works

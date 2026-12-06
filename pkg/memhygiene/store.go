@@ -145,6 +145,9 @@ func List(registry map[string]string) ([]wshrpc.MemHygieneProject, error) {
 		if p.AskWaiting == nil {
 			p.AskWaiting = []string{}
 		}
+		if p.Batches == nil {
+			p.Batches = []wshrpc.MemBatch{}
+		}
 		for i := range p.Changes {
 			if p.Changes[i].DocLines == nil {
 				p.Changes[i].DocLines = []wshrpc.MemDocLine{}
