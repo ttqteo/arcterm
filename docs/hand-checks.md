@@ -23,6 +23,17 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **The rail's MCP servers and Skills switches against a real Claude session.** Only the
+  `rail-session-toggles` scenario has driven them, with the page standing in for the arc mod; no real mod has
+  answered a measure, run `/mcp`, or seen a skill override land. On a live Claude agent with an MCP server or two,
+  open the session breakdown (click the tokens row): the MCP servers and Skills parts fill within a second or two, a
+  claude.ai connector reads under its `claude.ai X` name, and a server you turned off in `/mcp` reads off. Turn a
+  server off between turns: the row says pending, then off, and the agent's `/mcp` shows it disabled; turn it on mid-turn:
+  the row says Claude runs /mcp only between turns. Turn a skill off: `.claude/settings.local.json` in the agent's
+  folder gains `"skillOverrides": {"<name>": "off"}` and the row lands on off within ~3 s. Watch the pending word come
+  and go, the reason fold in under the row and out again on the next toggle, and the breakdown's height as the parts
+  replace their skeleton. Then take the What's new picture (`node scripts/whatsnew-shot.mjs rail-session-toggles
+  --selector "[data-rail-session-toggles]"`) and swap the CHANGELOG line's `shot: none` for it. Commit: this run's land.
 - [ ] (arcterm) **A real judge answers with edits and Chat draws them.** The grammar is `pkg/agentpair` and
   `pairblocks.ts` tests and the card is the `chat-pair-blocks` scenario on a fixture fence; no live judge has written one.
   Press ⚖ under a reply of an agent whose `arc-pair` block holds a few items, Open a new judge, and read its first
