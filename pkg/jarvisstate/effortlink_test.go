@@ -424,3 +424,33 @@ func TestDetachAgentEverywhereWithNoHolder(t *testing.T) {
 		t.Fatal("another tab's ref was removed")
 	}
 }
+
+// a run that takes proposed chunks makes them count: the doubling check-in is raised then, not at the next mutate
+func TestAttachRunToChunksRaisesTheConductorCheckIn(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEffort(t,
+		waveobj.EffortChunk{Label: "p1", Status: "pending"},
+		waveobj.EffortChunk{Label: "p2", Status: "pending"},
+		waveobj.EffortChunk{Label: "x1", Status: "proposed"},
+		waveobj.EffortChunk{Label: "x2", Status: "proposed"})
+	if err := effortstore.Update(ctx, e.OID, func(s *waveobj.Effort) error {
+		s.Conductor = &waveobj.EffortConductor{HandoffTs: 9, Baseline: 2}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := AttachRunToChunks(ctx, []waveobj.RunEffortRef{
+		{EffortOID: e.OID, ChunkLabel: "x1"},
+		{EffortOID: e.OID, ChunkLabel: "x2"},
+	}, "run:checkin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := effortstore.Get(ctx, e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Conductor.CheckIn {
+		t.Fatalf("four counted chunks on a baseline of 2 raise the check-in, got %+v", got.Conductor)
+	}
+}

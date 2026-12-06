@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/sessionarchive"
@@ -247,7 +248,12 @@ func writeKeptIdea(ctx context.Context, i wshrpc.SessionIdea, name, head string,
 			}
 			// by exact label, so a label of digits is not read as a position
 			text := []wshrpc.EffortOp{{Op: "appendNote", Chunk: jarvis.ExactLabelRef + name, Note: note}}
-			return jarvis.ApplyEffortOpsAs(e, text, "", now, jarvis.NoteAuthor{})
+			if err := jarvis.ApplyEffortOpsAs(e, text, "", now, jarvis.NoteAuthor{}); err != nil {
+				return err
+			}
+			// the kept idea is a pending chunk, so it counts: the doubling check-in is raised here, as a mutate raises it
+			conductor.NoteChunks(e.Conductor, e.Chunks)
+			return nil
 		})
 		if err == nil {
 			return "chunk:" + oid + ":" + name, nil
