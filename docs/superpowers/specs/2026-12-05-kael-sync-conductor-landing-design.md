@@ -72,7 +72,9 @@ The kickoff's last question picks where the work lands:
 - **The review item** is the kind spec 2 moved here: `initiative-review` (Finished, landing `branch`, initiative not
   `done`), Action `Review`, acts Merge and Report (Report opens the initiative, as the done card's does), built in
   `attentioninitiative.go` beside the other three. Its text is the branch, the done chunks and the diff size; its
-  why says when main was last merged in and the last hold. The row's word for it is "review".
+  why says when main was last merged in and the last hold. The row's word for it is "review". Until the Merge lands
+  the initiative is not done in the Brief (`isDoneInitiative` excepts `conductorReviewing`): it stays in the list and
+  the count, its word "review", though every chunk is done.
 - **A finished initiative waiting for its Merge cannot be run autonomously again** (`EC-CONDUCTOR-REVIEW`): a new
   conductor record would drop the branch and tree, and the next hand-off could not open them again. Merge it first.
 - **Straight to main** needs nothing new: the conductor's runs land as any run does.
@@ -90,7 +92,7 @@ The kickoff's last question picks where the work lands:
 | `effortauto.GateRun` `data.Worktree = a.Worktree` | same, in `createRun`'s conductor branch |
 | skill `git merge main` | `orchestrate.SyncInitiative` (`syncBase` on a synthetic run; a conflict refuses the run), called by `createRun` |
 | `landinitiative.go` `LandInitiative` | same name, through `landRun` with a synthetic run and dag |
-| `wshserver_effortmerge.go` `EffortMergeCommand` | same, called by the review item's Merge |
+| `wshserver_effortmerge.go` `EffortMergeCommand` | same name, in `wshserver_conductormerge.go`; called by the review item's Merge |
 
 ## Docs and changelog
 
