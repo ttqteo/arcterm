@@ -1,5 +1,5 @@
 // Shared fixtures for the Agent-surface review scenarios, so a scenario writes nothing into ~/.claude/projects.
-// Ported from the fork's scripts/cdp/agent-page-fixtures.mjs. The record builders and the two writers are pure Node
+// Ported from the fork's scripts/cdp/agent-page-fixtures.mjs. The record builders and the three writers are pure Node
 // (tested beside this file); agentPage, setRoster, restoreRoster, focusAgent and makeQuiet / quietUntil run against the
 // dev app through h.ev, and the tab helpers (makeTab, closeTabs) through h.ev and h.rpc plus wavesrv's service route.
 //
@@ -272,4 +272,15 @@ export function writeTranscript(dir, name, lines) {
 // GetSubagentsCommand looks for a session's children under <session>/subagents/agent-<id>.jsonl
 export function writeSubagent(dir, name, agentId, lines) {
     return writeTranscript(join(dir, name, "subagents"), `agent-${agentId}`, lines);
+}
+
+// The meta file Claude Code writes beside a child's transcript, <session>/subagents/agent-<id>.meta.json: agentType,
+// description, toolUseId (the spawning Agent call), requestShape ("background" or "foreground"), finished and
+// stoppedByUser. The reader joins a child to its spawn by toolUseId, so a child whose prompt was reworded still joins.
+export function writeSubagentMeta(dir, name, agentId, meta) {
+    const subDir = join(dir, name, "subagents");
+    mkdirSync(subDir, { recursive: true });
+    const path = join(subDir, `agent-${agentId}.meta.json`);
+    writeFileSync(path, JSON.stringify(meta));
+    return path;
 }
