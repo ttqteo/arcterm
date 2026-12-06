@@ -725,7 +725,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
                 const { landAnswer, loadFaces } = await loadBoardConvert();
                 // the faces it is measured in loaded first, so it lands at the size its text shows at; the scene is read
                 // after, so an edit made meanwhile is landed on
-                await loadFaces(facesToLoad(current().elements, answer.add));
+                await loadFaces(facesToLoad(current().elements, answer.add, answer.graph));
                 if (apiRef.current !== api) {
                     throw new Error("the board closed");
                 }

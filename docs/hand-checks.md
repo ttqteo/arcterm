@@ -23,6 +23,12 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **A board drawing laid out as a graph, live.** Neither the new `board-graph-layout` scenario
+  (`node scripts/cdp/final-verify.mjs board-graph-layout`: a graph answer lands with no label on another, an edit with a
+  graph draws the drawing again in its frame, a Vietnamese graph lands in Nunito) nor a real drawer turn has run: the
+  run that ported it was an Arc run agent, which runs no CDP. Run the scenario, then on a real board ask "draw the
+  lifecycle of a worker" and "add a retry state": the boxes fit their words, no arrow label sits on another or across
+  a box, and the second answer replaces the drawing in place. Kael sync 12-04 chunk 9.
 - [ ] (arcterm) **Jarvis's project headings open and fold on the spring.** Only `jarvis-initiative-groups`' end states
   were seen (Final). With All initiatives showing two projects, pin the first row of one project to the cards: its
   heading should move down onto the next row without a jump, and the leaving row fold. Then type a search that keeps one
