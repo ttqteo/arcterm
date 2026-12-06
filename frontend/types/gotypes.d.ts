@@ -5509,6 +5509,7 @@ declare global {
         resumeof?: string;
         resumepath?: string;
         resumetitle?: string;
+        account?: string;
         task: string;
         images?: string[];
         files?: string[];

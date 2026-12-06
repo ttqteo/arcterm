@@ -54,6 +54,7 @@ import type { EditorLike } from "./chateditor";
 import { expandPastes } from "./chatpastes";
 import {
     accountLaunchMeta,
+    CLAUDE_ACCOUNT_META,
     launchAccountChoices,
     launchAccountName,
     pickedLaunchAccount,
@@ -1130,6 +1131,10 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                       }
                     : {}),
                 // the pastes written out plain, so the held pane and Edit in New read them as text
+                // the account pick rides too, so Start now runs it on the account the dialog showed
+                ...(claudeLaunch
+                    ? { account: accountLaunchMeta(launchAccount, usualAccount)[CLAUDE_ACCOUNT_META] }
+                    : {}),
                 task: expandPastes(task),
                 ...readyPaths(attachments),
                 reason: machineBusy,

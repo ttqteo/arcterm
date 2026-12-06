@@ -22,6 +22,7 @@ import { fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { useEffect } from "react";
 import { centerModeAtom, heldSelAtom, showTerminal } from "./agentcenter";
+import { heldAccountMeta } from "./claudeaccount";
 import {
     attachmentsFromPaths,
     composeLaunchTask,
@@ -35,6 +36,7 @@ import { launchModelOf } from "./launchermodel";
 import {
     clearLauncherDraft,
     LAUNCHER_DRAFT,
+    launcherAccountAtom,
     launcherModelAtom,
     launcherParkedIdAtom,
     launcherRestoredAtom,
@@ -88,6 +90,8 @@ export async function parkLaunch(input: {
     resumeOf?: string;
     resumePath?: string;
     resumeTitle?: string;
+    // the dialog's account pick (accountLaunchMeta's value), when it moved the launch off its usual account
+    account?: string;
     task: string;
     images: string[];
     files: string[];
@@ -104,6 +108,7 @@ export async function parkLaunch(input: {
         ...(input.resumeOf ? { resumeof: input.resumeOf } : {}),
         ...(input.resumePath ? { resumepath: input.resumePath } : {}),
         ...(input.resumeTitle ? { resumetitle: input.resumeTitle } : {}),
+        ...(input.account ? { account: input.account } : {}),
         task: input.task,
         ...(input.images.length > 0 ? { images: input.images } : {}),
         ...(input.files.length > 0 ? { files: input.files } : {}),
@@ -169,6 +174,7 @@ export async function startHeld(model: AgentsViewModel, p: ParkedLaunch): Promis
             ...(p.args?.length ? { startupArgs: p.args } : {}),
             ...(p.resumepath ? { resumePath: p.resumepath } : {}),
             ...(resuming ? { resumeOf: p.resumeof } : {}),
+            accountMeta: heldAccountMeta(p.account),
         });
     } catch (e) {
         pushToast({ title: "Could not start the held agent", message: errorText(e), level: "error" });
@@ -256,6 +262,8 @@ export function openParked(model: LauncherModel, p: ParkedLaunch): void {
     pickLauncherRuntime(p.runtime as Runtime);
     // the model the held command was picked to run on is picked again (each open starts on Default)
     globalStore.set(launcherModelAtom, launchModelOf(p.command ?? ""));
+    // and the account it was held on, when the dialog had picked one off the usual
+    globalStore.set(launcherAccountAtom, p.account ?? null);
     // a held resume picks its session again, once the list has it (launcherresume.ts pickedResume)
     globalStore.set(launcherResumeAtom, p.resumeof ? (sessionIdFromTranscript(p.resumeof) ?? null) : null);
     globalStore.set(launcherParkedIdAtom, p.id);

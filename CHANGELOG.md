@@ -99,6 +99,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
 - A `! command` that restarts arcterm (`! task install`) no longer shows twice in Chat, once with "its output was not
   kept" and once with its output, when the transcript did keep it.
 - A judge pair no longer pauses on "no new points" when the judge's last reply was written before it read the working
