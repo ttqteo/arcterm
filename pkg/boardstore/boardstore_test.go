@@ -925,3 +925,97 @@ func TestTrashRefusesAMissingBoardAndLeavesNoEntry(t *testing.T) {
 		t.Fatal("a bad id was accepted")
 	}
 }
+
+func TestRenameChangesOnlyTheName(t *testing.T) {
+	dir := t.TempDir()
+	info := mustCreate(t, dir, "auth-flow-draft", 1)
+	read, err := Read(dir, testProject, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn := `{"arc": {"name":"auth-flow-draft","createdts":1,"x":{"name":"inner"}} ,"type":"excalidraw","elements":[{"id":"a","type":"rectangle","name":"keep"}]}`
+	if _, err := Save(dir, info.ID, drawn, read.Rev); err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := Rename(dir, testProject, info.ID, "  auth-flow ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Name != "auth-flow" || renamed.Shapes != 1 || renamed.CreatedTs != 1 {
+		t.Fatalf("renamed row: %+v", renamed)
+	}
+	want := `{"arc": {"name":"auth-flow","createdts":1,"x":{"name":"inner"}} ,"type":"excalidraw","elements":[{"id":"a","type":"rectangle","name":"keep"}]}`
+	if got, _ := os.ReadFile(boardPath(dir, info.ID)); string(got) != want {
+		t.Fatalf("file after rename:\n%s\nwant\n%s", got, want)
+	}
+	if found, ok, _ := FindByName(dir, testProject, "AUTH-FLOW"); !ok || found.ID != info.ID {
+		t.Fatalf("not found by its new name: %v %+v", ok, found)
+	}
+}
+
+func TestRenameRefusals(t *testing.T) {
+	dir := t.TempDir()
+	a := mustCreate(t, dir, "Flow", 1)
+	mustCreate(t, dir, "Auth", 2)
+	for _, name := range []string{"   ", "auth", "board:1234abcd"} {
+		if _, err := Rename(dir, testProject, a.ID, name); err == nil {
+			t.Fatalf("rename to %q was not refused", name)
+		}
+	}
+	if _, err := Rename(dir, testProject, "0000beef", "New"); err == nil {
+		t.Fatal("a missing board was renamed")
+	}
+	// its own name in another case is no clash
+	if info, err := Rename(dir, testProject, a.ID, "FLOW"); err != nil || info.Name != "FLOW" {
+		t.Fatalf("recasing: %v %+v", err, info)
+	}
+	if err := os.WriteFile(boardPath(dir, a.ID), []byte(`{"arc":{"name":"FLOW"},`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rename(dir, testProject, a.ID, "Fixed"); err == nil {
+		t.Fatal("a damaged file was renamed")
+	}
+}
+
+// A canvas that read the board before a rename saves its old arc record after a conflict; the file keeps the new name.
+func TestSaveKeepsTheRenamedName(t *testing.T) {
+	dir := t.TempDir()
+	info := mustCreate(t, dir, "old", 1)
+	stale, err := Read(dir, testProject, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rename(dir, testProject, info.ID, "new"); err != nil {
+		t.Fatal(err)
+	}
+	canvas := `{"arc":{"name":"old","createdts":1},"elements":[{"id":"a","type":"rectangle"}]}`
+	if res, err := Save(dir, info.ID, canvas, stale.Rev); err != nil || !res.Conflict {
+		t.Fatalf("save on the pre-rename rev: %v %+v", err, res)
+	}
+	fresh, err := Read(dir, testProject, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Save(dir, info.ID, canvas, fresh.Rev)
+	if err != nil || res.Conflict {
+		t.Fatalf("save: %v %+v", err, res)
+	}
+	got, _ := os.ReadFile(boardPath(dir, info.ID))
+	want := `{"arc":{"name":"new","createdts":1},"elements":[{"id":"a","type":"rectangle"}]}`
+	if string(got) != want {
+		t.Fatalf("file: %s", got)
+	}
+	if after, _ := Read(dir, testProject, info.ID); after.Rev != res.Rev || after.Info.Name != "new" {
+		t.Fatalf("rev or name after save: %+v", after.Info)
+	}
+}
+
+func TestWithArcNameAddsAMissingName(t *testing.T) {
+	out, err := withArcName([]byte(`{"arc":{"createdts":3},"elements":[]}`), `a "quoted" name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != `{"arc":{"createdts":3,"name":"a \"quoted\" name"},"elements":[]}` {
+		t.Fatalf("got %s", out)
+	}
+}

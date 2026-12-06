@@ -36,6 +36,7 @@ export const BOARD_COMMANDS = [
     "BoardAnswerAckCommand",
     "BoardTakeOverCommand",
     "BoardDeleteCommand",
+    "BoardRenameCommand",
     "BoardUndoDoneCommand",
 ];
 
@@ -180,6 +181,25 @@ export const installBoardStubs = (h) =>
             delete fx.boards[d.boardid];
             delete fx.talks[d.boardid];
             await feed({ project: d.project, boardid: d.boardid, what: "list" });
+        };
+        // the name changes in the fixture's info and its file's arc record, refused as wavesrv does when blank or another
+        // board of the project has it, and the lists hear of it
+        RpcApi.BoardRenameCommand = async (_c, d) => {
+            record("BoardRenameCommand", d);
+            const b = fx.boards[d.boardid];
+            if (b == null) throw new Error("board " + d.boardid + " not found");
+            const name = (d.name ?? "").trim();
+            if (name === "") throw new Error("a board needs a name");
+            const twin = Object.values(fx.boards).find((o) => o.id !== b.id && o.project === b.project && o.name.trim().toLowerCase() === name.toLowerCase());
+            if (twin != null) throw new Error("another board of " + b.project + " is named " + JSON.stringify(twin.name) + " (board:" + twin.id + ")");
+            b.name = name;
+            const file = fx.files[b.id];
+            const parsed = JSON.parse(file.data);
+            parsed.arc = { ...parsed.arc, name };
+            file.data = JSON.stringify(parsed);
+            file.rev = "rev-" + ++fx.revs;
+            await feed({ project: b.project, boardid: b.id, what: "list" });
+            return structuredClone(infoOf(b));
         };
         return true;`
     );

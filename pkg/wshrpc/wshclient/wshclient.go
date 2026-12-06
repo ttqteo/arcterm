@@ -333,6 +333,12 @@ func BoardReadCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardRefData, opts *
 	return resp, err
 }
 
+// command "boardrename", wshserver.BoardRenameCommand
+func BoardRenameCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardRenameData, opts *wshrpc.RpcOpts) (*wshrpc.BoardInfo, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.BoardInfo](w, "boardrename", data, opts)
+	return resp, err
+}
+
 // command "boardreroute", wshserver.BoardRerouteCommand
 func BoardRerouteCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTurnData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "boardreroute", data, opts)

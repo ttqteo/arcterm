@@ -84,6 +84,8 @@ row's drawings on one board named for the topic (`thesis-progress`, `rq4-results
   several `<shape-id> "<text>"` pairs in one call, with no model turn. Nothing else on the board moves. An id the board
   does not list changes nothing (exit 1). The text is not re-wrapped to its box, so a much longer label, or a change to
   the layout, is a `--ask` fix. A board open beside Chat shows the new text once it is opened again.
+- To rename a board: `wsh board rename <board:<id> | name> "<new name>"`. Never edit its file's `arc` record by hand.
+  A name another board of the project has is refused.
 - A box can link to another drawing: a press on it moves the board there, and the header's Back (or Backspace)
   returns. For an overview with details, ask for the detail and the link in one request: `--ask "draw the detail of
   '21/10 Design' as a new drawing, and link that box in 'Timeline' to it"`. To link drawings already there:
