@@ -240,22 +240,22 @@ var deleteWorkerTab = wcore.DeleteTab
 var sendWorkerTabUpdates = func(updates waveobj.UpdatesRtnType) { wps.Broker.SendUpdateEvents(updates) }
 
 var persistWorkerBlockMeta = func(ctx context.Context, blockID string, meta waveobj.MetaMapType) error {
-    _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockID), meta, false)
-    return err
+	_, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockID), meta, false)
+	return err
 }
 
 var startWorkerController = func(ctx context.Context, tabID, blockID string) error {
-    return blockcontroller.ResyncController(ctx, tabID, blockID, &waveobj.RuntimeOpts{}, true)
+	return blockcontroller.ResyncController(ctx, tabID, blockID, &waveobj.RuntimeOpts{}, true)
 }
 
 func configureAndStartWorker(ctx context.Context, tabID, blockID string, meta waveobj.MetaMapType) error {
-    if err := persistWorkerBlockMeta(ctx, blockID, meta); err != nil {
-        return fmt.Errorf("setting worker block meta: %w", err)
-    }
-    if err := startWorkerController(ctx, tabID, blockID); err != nil {
-        return fmt.Errorf("starting worker controller: %w", err)
-    }
-    return nil
+	if err := persistWorkerBlockMeta(ctx, blockID, meta); err != nil {
+		return fmt.Errorf("setting worker block meta: %w", err)
+	}
+	if err := startWorkerController(ctx, tabID, blockID); err != nil {
+		return fmt.Errorf("starting worker controller: %w", err)
+	}
+	return nil
 }
 
 // EngineToolEnv is set on every agent a run starts and every plan command the engine runs. Before `pnpm exec` and

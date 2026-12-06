@@ -176,6 +176,50 @@ func TestJudgeMarksEachLineForm(t *testing.T) {
 	}
 }
 
+func TestJudgeMarksEdits(t *testing.T) {
+	// a change or a drop reopens its item with its why; an add is a new point (its text, the why left to the card); a keep
+	// and the claim lines under an edit raise nothing
+	raw := judgeBlock(
+		"keep D1 — the cache key covers the args",
+		"  held: conn.go:212 readLoop already collects the bytes",
+		"change O2: split the parser and the store — they touch disjoint files",
+		"  wrong: the parser reuses the store's index — store.go:88 builds its own",
+		"Drop A3 -- the migration exists already",
+		"- drop 4: no longer needed",
+		"change D5",
+		"change D6 — only a why",
+		"add: a test for the empty case — nothing covers it",
+		"ADD: no why",
+		"unverified: — the timing was not measured",
+	)
+	m, ok := JudgeMarks(raw)
+	if !ok {
+		t.Fatal("no marks read")
+	}
+	want := Marks{
+		Reopen: []Reopen{
+			{Num: 2, Why: "they touch disjoint files"},
+			{Num: 3, Why: "the migration exists already"},
+			{Num: 4, Why: "no longer needed"},
+			{Num: 5},
+			{Num: 6, Why: "only a why"},
+		},
+		New: []string{"a test for the empty case", "no why"},
+	}
+	if !reflect.DeepEqual(m, want) {
+		t.Fatalf("marks =\n%#v\nwant\n%#v", m, want)
+	}
+
+	// keeps alone raise nothing: the reply is a closing word, not a point to answer
+	if m, ok := JudgeMarks(judgeBlock("keep D1", "keep D2 — fine", "  held: a.go:1 it is")); !ok || m.raises() {
+		t.Fatalf("keeps raised %#v, ok %v", m, ok)
+	}
+	// an edit with no number, or words after the number with no separator, is not an edit
+	if m, _ := JudgeMarks(judgeBlock("keep it", "drop D2 because of the cost", "change D0: zero", "add:")); m.raises() {
+		t.Fatalf("a malformed edit raised %#v", m)
+	}
+}
+
 func TestJudgeMarksSkipsALineThatDoesNotParse(t *testing.T) {
 	m, ok := JudgeMarks(judgeBlock(
 		"reopen D2 because there is no colon and a reason",

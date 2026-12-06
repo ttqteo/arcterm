@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/harness"
@@ -135,28 +134,27 @@ func sealThenLand(channelId, runId string, force bool) (*waveobj.RunLand, error)
 	return land, err
 }
 
-// applyConductorOrigin makes a run an initiative's conductor starts the shape the conductor needs, before createRun
-// reads the mode or the effort. The tab that started it (data.OriginTabId) is the conductor's when its meta says so
-// (conductor.IsConductorTab); any other origin is left as sent. A conductor's run is an orchestrator run on a chunk of
-// its own initiative and is autonomous, so its lead answers for the person: an empty mode becomes orchestrator and an
-// explicit quick or pipeline one is refused, an empty effort becomes the conductor's initiative, an empty chunk is
-// refused, and autonomous is set true whatever the request or the profile says (the profile default only fills a nil,
-// so setting it here is the same as setting it after). A handed-off conductor on the branch landing also starts its run in
-// the initiative's tree and lands it on the branch (applyInitiativeBranch); the initiative's record is then returned, for
-// createRun to merge the base into once the start's own refusals have passed. It is nil for any other run.
+// applyConductorOrigin makes a run an initiative's conductor or one of its workers starts the shape the conductor needs,
+// before createRun reads the mode or the effort. The tab that started it (data.OriginTabId) is the conductor's, or under
+// it, when conductorAbove finds a conductor on it or up its agent:parenttab chain, the walk the brakes take; any other
+// origin is left as sent. A worker's run is the initiative's work as much as the conductor's own, so it takes the same
+// shape: on the branch landing it would otherwise land on the project checkout, where the Merge never sees it. Such a
+// run is an orchestrator run on a chunk of the conductor's initiative and is autonomous, so its lead answers for the
+// person: an empty mode becomes orchestrator and an explicit quick or pipeline one is refused, an empty effort becomes
+// the conductor's initiative, an empty chunk is refused, and autonomous is set true whatever the request or the profile
+// says (the profile default only fills a nil, so setting it here is the same as setting it after). A handed-off
+// conductor on the branch landing also has the run start in the initiative's tree and land on the branch
+// (applyInitiativeBranch); the initiative's record is then returned, for createRun to merge the base into once the
+// start's own refusals have passed. It is nil for any other run.
 func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData) (*waveobj.Effort, error) {
 	if data.OriginTabId == "" {
 		return nil, nil
 	}
-	tab, err := wstore.DBGet[*waveobj.Tab](ctx, data.OriginTabId)
+	effortOID, underConductor, err := conductorAbove(ctx, data.OriginTabId)
 	if err != nil {
-		return nil, fmt.Errorf("reading the tab that started the run: %w", err)
+		return nil, fmt.Errorf("reading the tab that started the run and the tabs above it: %w", err)
 	}
-	if tab == nil {
-		return nil, nil
-	}
-	effortOID, isConductor := conductor.IsConductorTab(tab.Meta)
-	if !isConductor {
+	if !underConductor {
 		return nil, nil
 	}
 	switch data.Mode {
@@ -164,16 +162,16 @@ func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData
 		data.Mode = jarvis.RunMode_Orchestrator
 	case jarvis.RunMode_Orchestrator:
 	default:
-		return nil, fmt.Errorf("EC-CONDUCTOR-MODE: a conductor's run is an orchestrator run (--mode orchestrator), not %q", data.Mode)
+		return nil, fmt.Errorf("EC-CONDUCTOR-MODE: a run of a conductor or its worker is an orchestrator run (--mode orchestrator), not %q", data.Mode)
 	}
 	if data.EffortOID == "" {
 		data.EffortOID = effortOID
 	}
 	if data.EffortOID == "" {
-		return nil, fmt.Errorf("EC-UNKNOWN-EFFORT: this conductor's tab names no initiative (session:effort); pass --effort <id>")
+		return nil, fmt.Errorf("EC-UNKNOWN-EFFORT: the conductor's tab names no initiative (session:effort); pass --effort <id>")
 	}
 	if data.ChunkLabel == "" {
-		return nil, fmt.Errorf("EC-CONDUCTOR-CHUNK: a conductor's run names its chunk: --chunk <label>")
+		return nil, fmt.Errorf("EC-CONDUCTOR-CHUNK: a run of a conductor or its worker names its chunk: --chunk <label>")
 	}
 	autonomous := true
 	data.Autonomous = &autonomous
@@ -637,7 +635,7 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	}
 	run := jarvis.NewRun(data.Goal, data.WorkspaceId, projectPath, resolved.Principles, mode, playbook, time.Now().UnixMilli())
 	if data.DeferStart {
-		run.Status = jarvis.RunStatus_Planning
+		jarvis.SetRunStatus(&run, jarvis.RunStatus_Planning, run.CreatedTs)
 	}
 	run.Runtime = cap.Runtime // immutable after Start; every phase and child inherits this
 	run.Model = cap.Model

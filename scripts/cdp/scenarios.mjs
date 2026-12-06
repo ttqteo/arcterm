@@ -123,6 +123,7 @@ import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
+import boardsGraphScenarios from "./scenarios-boards-graph.mjs";
 import boardsModelScenarios from "./scenarios-boards-model.mjs";
 import boardsSplitScenarios from "./scenarios-boards-split.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
@@ -139,6 +140,7 @@ import diffScopeScenarios from "./scenarios-diff-scope.mjs";
 import diffStatesScenarios from "./scenarios-diff-states.mjs";
 import jarvisActivityScenarios from "./scenarios-jarvis-activity.mjs";
 import jarvisCardsScenarios from "./scenarios-jarvis-cards.mjs";
+import jarvisInitiativeGroupsScenarios from "./scenarios-jarvis-initiative-groups.mjs";
 import jarvisLaterScenarios from "./scenarios-jarvis-later.mjs";
 import libraryScenarios, { openLibraryTab } from "./scenarios-library.mjs";
 import jarvisSheetScenarios from "./scenarios-jarvis-sheet.mjs";
@@ -78516,6 +78518,7 @@ export const SCENARIOS = [
     ...sidecarScenarios(),
     ...terminalStatusLineScenarios(RT_KIT),
     ...jarvisCardsScenarios(JARVIS_KIT),
+    ...jarvisInitiativeGroupsScenarios(JARVIS_KIT),
     ...jarvisActivityScenarios(JARVIS_KIT),
     ...jarvisSheetScenarios(JARVIS_KIT),
     // chunk-priority (the sheet) and chunk-priority-rail (the Agent rail's Initiative tab): the Jarvis kit and the Chat
@@ -78572,6 +78575,7 @@ export const SCENARIOS = [
     ...chatJudgeScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
+    ...boardsGraphScenarios(CR_KIT),
     ...boardsChatScenarios(CR_KIT),
     ...chatBoardRefScenarios(CR_KIT),
     ...boardsLibraryScenarios(CR_KIT),

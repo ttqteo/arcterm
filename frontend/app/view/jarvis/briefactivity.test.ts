@@ -153,12 +153,13 @@ describe("buildActivity", () => {
         expect(build(runs, councils).counts).toEqual({ all: 6, orchestrator: 2, quick: 1, councils: 2 });
     });
 
-    it("names a card's kind and builds its meta as runtime · project · age, from the run's face when given", () => {
+    it("names a card's kind, its meta as runtime · project from the run's face, and its time in its state", () => {
         const m = build(
             [
                 run("orch", {
                     mode: "orchestrator",
                     ts: NOW - 2 * 60 * MIN,
+                    stateTs: NOW - 20 * MIN,
                     face: { stage: "final check", stageTone: "running", meta: "lead · arcterm" },
                 }),
             ],
@@ -169,7 +170,15 @@ describe("buildActivity", () => {
         expect(card.chip).toBe("orchestrator");
         expect(card.stage).toBe("final check");
         expect(card.stageTone).toBe("running");
-        expect(card.meta).toBe("lead · arcterm · 2h");
+        expect(card.meta).toBe("lead · arcterm");
+        // the card shows how long it has been in its state; its age (what Earlier and the order read) is its start
+        expect(card.since).toBe("20m");
+        expect(card.age).toBe("2h");
+    });
+
+    it("reads a run with no state time as in its state since it started", () => {
+        const [card] = build([run("quick", { ts: NOW - 3 * 60 * MIN })], []).live;
+        expect(card.since).toBe("3h");
     });
 
     it("marks a paused run's card, so it offers Resume, and no other card", () => {

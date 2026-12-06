@@ -248,6 +248,7 @@ type Run struct {
 	Status      string        `json:"status"`               // planning | awaiting-review | executing | blocked | done | cancelled
 	Phases      []RunPhase    `json:"phases"`
 	CreatedTs   int64         `json:"createdts"`
+	StatusTs    int64         `json:"statusts,omitempty"`    // when Status last changed (ms), written only by jarvis.SetRunStatus; 0 on a run stored before the field
 	CompletedTs int64         `json:"completedts,omitempty"` // set at seal, when Status becomes done
 	CancelledTs int64         `json:"cancelledts,omitempty"` // set by CancelRun; 0 on a run cancelled before it was recorded
 	// SleptMs is how long the machine slept while the run was open (pkg/sleepwatch), so a duration read from its
