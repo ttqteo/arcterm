@@ -16,6 +16,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -139,6 +140,11 @@ func refuseConductorStart(e *waveobj.Effort, live bool) error {
 	if conductorProjectPath(e.Project) == "" {
 		return fmt.Errorf("EC-CONDUCTOR-PROJECT: project %q of initiative %s is not registered at a folder, so its conductor has none to work in; register it, or name another with `wsh effort project %s <name>`", e.Project, e.OID, e.OID)
 	}
+	// a new conductor record would drop the branch and tree the finished one still holds, and the next hand-off could
+	// not open them again
+	if conductor.Reviewing(e.Conductor, e.Status) {
+		return fmt.Errorf("EC-CONDUCTOR-REVIEW: initiative %s finished on its branch %s and waits for its Merge; Merge it from its review item or the band before running it again", e.OID, e.Conductor.Branch)
+	}
 	if c := e.Conductor; c != nil && !c.Finished && live {
 		return fmt.Errorf("EC-CONDUCTOR-EXISTS: initiative %s already has a conductor, in tab %s; go to it. To start another, close that tab and run it autonomously again", e.OID, c.Tab)
 	}
@@ -221,36 +227,74 @@ func cloneConductor(c *waveobj.EffortConductor) *waveobj.EffortConductor {
 }
 
 // EffortHandoffCommand ends the conductor's kickoff: the four answers, the count of chunks it planned and the time go
-// on the record in one write, and the conductor goes on from there.
+// on the record in one write, and the conductor goes on from there. On the branch landing the initiative's branch and
+// tree are made first (openInitiativeBranch, outside the write: it runs git) and the write carries them too; a branch
+// that cannot be made refuses the hand-off and leaves the kickoff as it was, and a write that fails after the branch
+// opened takes the tree and the branch back.
 func (ws *WshServer) EffortHandoffCommand(ctx context.Context, data wshrpc.CommandEffortHandoffData) error {
 	oid := effortstore.BareOID(data.EffortOID)
 	done, notDoing, failedIf, landing := strings.TrimSpace(data.Done), strings.TrimSpace(data.NotDoing), strings.TrimSpace(data.FailedIf), strings.TrimSpace(data.Landing)
-	return effortstore.Update(ctx, oid, func(e *waveobj.Effort) error {
+	e, err := effortstore.Get(ctx, oid)
+	if err != nil {
+		return fmt.Errorf("EC-CONDUCTOR-EFFORT: %w", err)
+	}
+	// the refusals that need no git come before a branch is made
+	if _, err := checkHandoff(e, done, landing); err != nil {
+		return err
+	}
+	var branch, tree, baseBranch, baseCommit string
+	if landing == conductor.LandingBranch {
+		if branch, tree, baseBranch, baseCommit, err = openInitiativeBranch(ctx, e); err != nil {
+			return err
+		}
+	}
+	err = effortstore.Update(ctx, oid, func(e *waveobj.Effort) error {
+		// the record is read again under the write: it may have changed while the branch opened
+		planned, err := checkHandoff(e, done, landing)
+		if err != nil {
+			return err
+		}
 		c := e.Conductor
-		switch {
-		case c == nil:
-			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s has no conductor, so there is no kickoff to hand off; run it autonomously first (wsh effort auto %s)", e.OID, e.OID)
-		case c.HandoffTs > 0:
-			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s was already handed off to its conductor; nothing was changed", e.OID)
-		case done == "":
-			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: the done line is empty; say what done looks like for initiative %s, then hand it off again", e.OID)
-		}
-		// the chunks that count are the doubling check-in's too (conductor.ChunkTotal): the labels are kept so the
-		// check-in can name what was added since
-		planned := conductor.ChunkTotal(e.Chunks)
-		if len(planned) == 0 {
-			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s has no chunk that counts (one that is not skipped, not proposed and not saved for later); plan its chunks first (wsh effort chunk add %s \"<label>\"), then hand it off again", e.OID, e.OID)
-		}
-		switch landing {
-		case "main":
-		case "branch":
-			return errors.New("EC-CONDUCTOR-LANDING: the initiative branch comes with the landing spec; choose main")
-		default:
-			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: the landing is %q; it must be \"branch\" or \"main\"", landing)
-		}
 		c.Done, c.NotDoing, c.FailedIf, c.Landing = done, notDoing, failedIf, landing
 		c.Planned, c.Baseline = planned, len(planned)
+		c.Branch, c.Worktree, c.BaseBranch, c.BaseCommit = branch, tree, baseBranch, baseCommit
 		c.HandoffTs = time.Now().UnixMilli()
 		return nil
 	})
+	if err != nil && branch != "" {
+		// uncancelled: an expired ctx is one way a write fails
+		key := orchestrate.InitiativeKey(e.OID)
+		if rerr := orchestrate.RemoveRunWorktree(context.WithoutCancel(ctx), initiativeTree(e).Project, key); rerr != nil {
+			log.Printf("effort %s: removing branch %s after its hand-off failed: %v", oid, branch, rerr)
+			return fmt.Errorf("%w (and its branch %s and tree %s could not be removed: %v)", err, branch, tree, rerr)
+		}
+	}
+	return err
+}
+
+// checkHandoff is what a hand-off needs of the initiative and its answers, git aside: a conductor in its kickoff, the
+// done line, a chunk that counts and a landing that is "branch" or "main". It returns the labels of the chunks that
+// count. The hand-off runs it on the record it read, before any branch is made, and again inside its write.
+func checkHandoff(e *waveobj.Effort, done, landing string) (planned []string, err error) {
+	c := e.Conductor
+	switch {
+	case c == nil:
+		return nil, fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s has no conductor, so there is no kickoff to hand off; run it autonomously first (wsh effort auto %s)", e.OID, e.OID)
+	case c.HandoffTs > 0:
+		return nil, fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s was already handed off to its conductor; nothing was changed", e.OID)
+	case done == "":
+		return nil, fmt.Errorf("EC-CONDUCTOR-KICKOFF: the done line is empty; say what done looks like for initiative %s, then hand it off again", e.OID)
+	}
+	// the chunks that count are the doubling check-in's too (conductor.ChunkTotal): the labels are kept so the
+	// check-in can name what was added since
+	planned = conductor.ChunkTotal(e.Chunks)
+	if len(planned) == 0 {
+		return nil, fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s has no chunk that counts (one that is not skipped, not proposed and not saved for later); plan its chunks first (wsh effort chunk add %s \"<label>\"), then hand it off again", e.OID, e.OID)
+	}
+	switch landing {
+	case conductor.LandingMain, conductor.LandingBranch:
+	default:
+		return nil, fmt.Errorf("EC-CONDUCTOR-KICKOFF: the landing is %q; it must be \"branch\" or \"main\"", landing)
+	}
+	return planned, nil
 }

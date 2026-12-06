@@ -6,6 +6,7 @@ package wshserver
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -130,6 +131,13 @@ func TestEffortAutoRefusals(t *testing.T) {
 				setEffort(t, oid, func(e *waveobj.Effort) { e.Conductor = &waveobj.EffortConductor{Tab: live, HandoffTs: 9} })
 			},
 			want: []string{"EC-CONDUCTOR-EXISTS", live}},
+		{name: "a finished initiative that waits for its Merge",
+			setup: func(t *testing.T, oid string) {
+				setEffort(t, oid, func(e *waveobj.Effort) {
+					e.Conductor = &waveobj.EffortConductor{Tab: "gone", HandoffTs: 9, Finished: true, Landing: "branch", Branch: "wave/init-abc", Worktree: "/trees/init-abc"}
+				})
+			},
+			want: []string{"EC-CONDUCTOR-REVIEW", "wave/init-abc", "Merge"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,6 +174,42 @@ func TestEffortAutoRefusals(t *testing.T) {
 				t.Errorf("a refused start wrote the initiative (version %d -> %d)", before.Version, after.Version)
 			}
 		})
+	}
+}
+
+// a finished initiative that still holds its branch is refused a new conductor (its record would be replaced, and the
+// branch and tree with it); one that was merged, one on the main landing and one whose conductor is still running are not
+func TestRefuseConductorStart(t *testing.T) {
+	newConductorRig(t)
+	e := func(status string, c *waveobj.EffortConductor) *waveobj.Effort {
+		return &waveobj.Effort{OID: "e1", Status: status, Project: conductorTestProject, Conductor: c}
+	}
+	branch := waveobj.EffortConductor{Finished: true, Landing: "branch", Branch: "wave/init-e1", Worktree: "/trees/init-e1"}
+
+	err := refuseConductorStart(e("active", &branch), false)
+	if err == nil {
+		t.Fatal("a finished initiative that waits for its Merge was let through")
+	}
+	for _, w := range []string{"EC-CONDUCTOR-REVIEW", "e1", "wave/init-e1", "Merge"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("refusal %q does not name %q", err, w)
+		}
+	}
+
+	merged, onMain, running := branch, branch, branch
+	merged.Branch, merged.Worktree = "", ""
+	onMain.Landing = "main"
+	running.Finished = false
+	for name, c := range map[string]*waveobj.EffortConductor{
+		"merged (branch and tree cleared)": &merged, "on the main landing": &onMain,
+		"whose conductor is not finished": &running, "no conductor": nil,
+	} {
+		if err := refuseConductorStart(e("active", c), false); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := refuseConductorStart(e("done", &branch), false); err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-STATUS") {
+		t.Errorf("a done initiative: err = %v, want EC-CONDUCTOR-STATUS", err)
 	}
 }
 
@@ -444,6 +488,150 @@ func TestEffortHandoffFillsTheKickoff(t *testing.T) {
 	}
 }
 
+// branchHandoff is a hand-off on the branch landing.
+func branchHandoff(oid string) wshrpc.CommandEffortHandoffData {
+	d := handedOffData(oid)
+	d.Landing = "branch"
+	return d
+}
+
+// the branch landing opens the initiative's branch at the hand-off and the record keeps what opened, beside the answers
+func TestEffortHandoffOpensTheBranch(t *testing.T) {
+	ctx := context.Background()
+	newConductorRig(t)
+	oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", Harness: "claude", Goal: "g"})
+	var opened []string
+	swap(t, &openInitiativeBranch, func(ctx context.Context, e *waveobj.Effort) (string, string, string, string, error) {
+		opened = append(opened, e.OID)
+		return "wave/init-abc", "/trees/init-abc", "develop", "c0ffee", nil
+	})
+
+	if err := (&WshServer{}).EffortHandoffCommand(ctx, branchHandoff(oid)); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != oid {
+		t.Fatalf("the branch was opened for %q, want once for %s", opened, oid)
+	}
+	c := conductorOf(t, oid)
+	if c.Landing != "branch" || c.Done != "synced" || c.HandoffTs <= 0 {
+		t.Errorf("answers = %+v, want the branch landing with the others and a time", c)
+	}
+	if c.Branch != "wave/init-abc" || c.Worktree != "/trees/init-abc" || c.BaseBranch != "develop" || c.BaseCommit != "c0ffee" {
+		t.Errorf("branch fields = %q %q %q %q, want what the open returned", c.Branch, c.Worktree, c.BaseBranch, c.BaseCommit)
+	}
+	if c.SyncedTs != 0 || c.MergeHold != "" || c.DiffStat != "" {
+		t.Errorf("a hand-off wrote what only later steps own: %+v", c)
+	}
+}
+
+// the main landing needs no branch: nothing is opened and the record has no branch fields
+func TestEffortHandoffMainOpensNothing(t *testing.T) {
+	ctx := context.Background()
+	newConductorRig(t)
+	oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t"})
+	swap(t, &openInitiativeBranch, func(context.Context, *waveobj.Effort) (string, string, string, string, error) {
+		t.Error("a main landing opened a branch")
+		return "", "", "", "", nil
+	})
+	if err := (&WshServer{}).EffortHandoffCommand(ctx, handedOffData(oid)); err != nil {
+		t.Fatal(err)
+	}
+	if c := conductorOf(t, oid); c.Branch != "" || c.Worktree != "" || c.BaseBranch != "" || c.BaseCommit != "" {
+		t.Errorf("a main landing wrote branch fields: %+v", c)
+	}
+}
+
+// a branch that cannot be made refuses the hand-off and leaves the initiative in its kickoff; so do the refusals that
+// need no git, which run before anything is opened
+func TestEffortHandoffBranchRefusalsLeaveTheKickoff(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("an open that fails", func(t *testing.T) {
+		newConductorRig(t)
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t"})
+		swap(t, &openInitiativeBranch, func(context.Context, *waveobj.Effort) (string, string, string, string, error) {
+			return "", "", "", "", errors.New("EC-CONDUCTOR-LANDING: no room for a tree")
+		})
+		before, _ := effortstore.Get(ctx, oid)
+		err := (&WshServer{}).EffortHandoffCommand(ctx, branchHandoff(oid))
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-LANDING") || !strings.Contains(err.Error(), "no room for a tree") {
+			t.Fatalf("err = %v, want the open's refusal", err)
+		}
+		after, _ := effortstore.Get(ctx, oid)
+		if after.Conductor.HandoffTs != 0 || after.Version != before.Version {
+			t.Errorf("a refused hand-off changed the kickoff: HandoffTs %d, version %d -> %d", after.Conductor.HandoffTs, before.Version, after.Version)
+		}
+	})
+
+	t.Run("a refusal that needs no git opens nothing", func(t *testing.T) {
+		newConductorRig(t)
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t"})
+		swap(t, &openInitiativeBranch, func(context.Context, *waveobj.Effort) (string, string, string, string, error) {
+			t.Error("a hand-off that was going to be refused opened a branch")
+			return "", "", "", "", nil
+		})
+		data := branchHandoff(oid)
+		data.Done = ""
+		if err := (&WshServer{}).EffortHandoffCommand(ctx, data); err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-KICKOFF") {
+			t.Fatalf("err = %v, want EC-CONDUCTOR-KICKOFF", err)
+		}
+	})
+
+	t.Run("a project on a detached head", func(t *testing.T) {
+		newConductorRig(t)
+		dir, git := newLandingRepo(t)
+		swap(t, &conductorProjectPath, func(string) string { return dir })
+		git("checkout", "--detach")
+		oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t"})
+		err := (&WshServer{}).EffortHandoffCommand(ctx, branchHandoff(oid))
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-LANDING") || !strings.Contains(err.Error(), "detached HEAD") {
+			t.Fatalf("err = %v, want EC-CONDUCTOR-LANDING naming the detached HEAD", err)
+		}
+		if c := conductorOf(t, oid); c.HandoffTs != 0 || c.Branch != "" {
+			t.Errorf("a refused hand-off changed the kickoff: %+v", c)
+		}
+		if branchExists(dir, "wave/init-"+oid[:8]) {
+			t.Error("a refused hand-off left a branch")
+		}
+	})
+}
+
+// a hand-off whose write fails after the branch opened takes the tree and the branch back
+func TestEffortHandoffFailedWriteRemovesTheBranch(t *testing.T) {
+	ctx := context.Background()
+	newConductorRig(t)
+	dir, _ := newLandingRepo(t)
+	swap(t, &conductorProjectPath, func(string) string { return dir })
+	oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t"})
+	key := "init-" + oid[:8]
+
+	var tree string
+	realOpen := openInitiativeBranch
+	swap(t, &openInitiativeBranch, func(ctx context.Context, e *waveobj.Effort) (string, string, string, string, error) {
+		branch, wt, base, commit, err := realOpen(ctx, e)
+		tree = wt
+		// the kickoff is handed off by someone else while the branch is being made: the write refuses
+		setEffort(t, oid, func(e *waveobj.Effort) { e.Conductor.HandoffTs = 5 })
+		return branch, wt, base, commit, err
+	})
+	err := (&WshServer{}).EffortHandoffCommand(ctx, branchHandoff(oid))
+	if err == nil || !strings.Contains(err.Error(), "already handed off") {
+		t.Fatalf("err = %v, want the write's refusal", err)
+	}
+	if tree == "" {
+		t.Fatal("the branch was never opened")
+	}
+	if _, serr := os.Stat(tree); !os.IsNotExist(serr) {
+		t.Errorf("the tree %s is still there: %v", tree, serr)
+	}
+	if branchExists(dir, "wave/"+key) {
+		t.Errorf("branch wave/%s is still there", key)
+	}
+	if c := conductorOf(t, oid); c.Branch != "" || c.Worktree != "" {
+		t.Errorf("the record holds a branch that was removed: %+v", c)
+	}
+}
+
 func TestEffortHandoffRefusals(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
@@ -473,8 +661,6 @@ func TestEffortHandoffRefusals(t *testing.T) {
 			data: func(d *wshrpc.CommandEffortHandoffData) { d.Landing = "trunk" }, want: []string{"EC-CONDUCTOR-KICKOFF", "landing", "trunk", "branch", "main"}},
 		{name: "no landing", record: &waveobj.EffortConductor{Tab: "t"},
 			data: func(d *wshrpc.CommandEffortHandoffData) { d.Landing = "" }, want: []string{"EC-CONDUCTOR-KICKOFF", "landing"}},
-		{name: "the branch landing waits for its spec", record: &waveobj.EffortConductor{Tab: "t"},
-			data: func(d *wshrpc.CommandEffortHandoffData) { d.Landing = "branch" }, want: []string{"EC-CONDUCTOR-LANDING", "choose main"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
