@@ -139,7 +139,7 @@ export function InitiativeDetail({
     // word, the next chunk raised with an accent →, a folded stage's preview with its "+N more", and no footer (the
     // sheet's head carries rename, details, pause, archive and delete)
     rows: DetailRow[];
-    // the conductor's band (conductorband.tsx), over the plan: only an initiative a conductor drives has one
+    // the conductor's band (conductorbandview.tsx), over the plan: only an initiative a conductor drives has one
     band?: React.ReactNode;
     cursor: string | undefined;
     edits: TrackerEdits;
