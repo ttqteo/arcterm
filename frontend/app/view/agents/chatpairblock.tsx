@@ -4,14 +4,14 @@
 // Chat's pair cards (docs/superpowers/specs/2026-11-25-chat-pair-blocks-design.md): a pair's ```arc-pair list and a
 // judge's ```arc-judge marks, drawn as cards instead of code. The newest list of the conversation draws in full (Waits on
 // you with the answer chips, Still open, Agreed folded), each earlier one as a folded row; a judge's marks draw as a card
-// of reopens and new points. Which list is the newest and what each card shows is the pure model's (pairblocks.ts); this
+// of its edits to the list (keep, change, drop, add), each with the claims it checked folded under it. Which list is the newest and what each card shows is the pure model's (pairblocks.ts); this
 // file is the host Chat provides (the placed lists and the agent's pair) and the cards. Outside a host (a council's
 // messages) a block stays code.
 
 import { microFade, springReveal, turnTransition } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { cn } from "@/util/util";
-import { Check, ChevronRight, ListChecks, Plus, RotateCcw, Scale } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, CircleX, ListChecks, Scale, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { showPair } from "./agentcenter";
@@ -21,10 +21,13 @@ import { CodeBlock } from "./codeblock";
 import {
     JUDGE_LANG,
     PAIR_LANG,
+    allKept,
+    claimCounts,
+    editStat,
     itemBadge,
     itemLabel,
-    judgeCounts,
-    judgeRowsOf,
+    judgeEditRowsOf,
+    judgeHasCard,
     newlyAgreed,
     olderCounts,
     pairBlockKey,
@@ -32,10 +35,14 @@ import {
     pairCounts,
     parseJudgeMarks,
     parsePairChange,
+    sortClaims,
     waitingCount,
     waitingLabel,
+    type ClaimStatus,
+    type EditKind,
     type ItemBadge,
-    type JudgeRow,
+    type JudgeClaim,
+    type JudgeEditRow,
     type PairBlockItem,
     type PairChange,
     type PairKind,
@@ -85,15 +92,14 @@ export function PairBlock({ raw }: { raw: string }) {
     return <OlderPairList items={placed?.merged ?? change.items} />;
 }
 
-/** A ```arc-judge block: its marks as a card, one ✓ row when they raise nothing, code outside a host. */
+/** A ```arc-judge block: its edits as a card, one ✓ row when it writes neither an edit nor a claim, code outside a host. */
 export function JudgeBlock({ raw }: { raw: string }) {
     const host = useContext(PairHostContext);
     const marks = useMemo(() => parseJudgeMarks(raw), [raw]);
     if (host == null) {
         return <CodeBlock code={raw} lang={JUDGE_LANG} />;
     }
-    const rows = judgeRowsOf(marks, host.view?.decided);
-    if (rows.length === 0) {
+    if (!judgeHasCard(marks)) {
         return (
             <div
                 data-chat-judge="none"
@@ -105,45 +111,211 @@ export function JudgeBlock({ raw }: { raw: string }) {
             </div>
         );
     }
+    const rows = judgeEditRowsOf(marks, host.view?.decided);
+    const kept = allKept(marks);
+    const stat = editStat(marks);
     return (
         <div className="my-3">
             <CardShell
                 kind="judge"
                 state="static"
-                head="Judge marks"
+                head="Judge's edits"
                 icon={<Scale size={14} strokeWidth={1.8} className="flex-none" aria-hidden />}
                 extra={{ "data-chat-judge": "marks" }}
-                tag={<span className="tabular-nums">{judgeCounts(marks)}</span>}
+                tag={
+                    <span data-chat-judge-stat className="flex gap-[6px] font-mono tabular-nums">
+                        {stat.length > 0 ? (
+                            stat.map((p) => (
+                                <span key={p.kind} className={STAT_TONE[p.kind]}>
+                                    {p.text}
+                                </span>
+                            ))
+                        ) : (
+                            <span>No edits</span>
+                        )}
+                    </span>
+                }
             >
-                <div className="flex flex-col gap-[14px]">
-                    {rows.map((row) => (
-                        <JudgeMarkRow key={row.key} row={row} />
-                    ))}
+                <div className="flex flex-col gap-[12px]">
+                    {rows.length > 0 ? (
+                        <div
+                            data-chat-judge-edits
+                            className="overflow-hidden rounded-[8px] border border-edge-mid bg-surface-code"
+                        >
+                            {rows.map((row, i) => (
+                                <EditRow key={row.key} row={row} divided={i > 0} labelled={!kept} />
+                            ))}
+                        </div>
+                    ) : null}
+                    {kept ? (
+                        <div data-chat-judge-no-edits className="text-[12.5px] leading-[1.5] text-muted">
+                            No edits: the judge keeps every item as it is.
+                        </div>
+                    ) : null}
+                    {marks.claims.length > 0 ? (
+                        <section
+                            data-chat-judge-whole
+                            aria-label="Under the whole reply"
+                            className="flex flex-col gap-[8px]"
+                        >
+                            <div className="text-[11.5px] font-medium text-muted">Under the whole reply</div>
+                            {sortClaims(marks.claims).map((c, i) => (
+                                <ClaimRow key={i} claim={c} />
+                            ))}
+                        </section>
+                    ) : null}
                 </div>
             </CardShell>
         </div>
     );
 }
 
-function JudgeMarkRow({ row }: { row: JudgeRow }) {
-    const Icon = row.kind === "reopen" ? RotateCcw : Plus;
+const STAT_TONE: Record<"add" | "drop" | "change", string> = {
+    add: "text-diff-added",
+    drop: "text-diff-removed",
+    change: "text-ink-mid",
+};
+
+// a drop's text is muted, never struck through: it stays readable
+const EDIT_LOOK: Record<
+    EditKind,
+    { sign: string; action: string; actionClass: string; rowClass: string; textClass: string }
+> = {
+    add: {
+        sign: "+",
+        action: "Add",
+        actionClass: "text-diff-added",
+        rowClass: "diff-line-added",
+        textClass: "text-ink-hi",
+    },
+    drop: {
+        sign: "−",
+        action: "Drop",
+        actionClass: "text-diff-removed",
+        rowClass: "diff-line-removed",
+        textClass: "text-ink-mid",
+    },
+    change: { sign: "~", action: "Change", actionClass: "text-secondary", rowClass: "", textClass: "text-ink-hi" },
+    keep: { sign: "", action: "Keep", actionClass: "text-muted", rowClass: "", textClass: "text-primary" },
+};
+
+const CLAIM_LOOK: Record<ClaimStatus, { label: string; className: string; icon: LucideIcon }> = {
+    wrong: { label: "Wrong", className: "text-error", icon: CircleX },
+    unverified: { label: "Unverified", className: "text-warning", icon: CircleHelp },
+    held: { label: "Held", className: "text-success", icon: Check },
+};
+
+// a claim the judge checked: its status set in the first line so the words wrap under it, the evidence below; a claim with
+// no words (the item itself is the claim) shows its evidence alone
+function ClaimRow({ claim }: { claim: JudgeClaim }) {
+    const look = CLAIM_LOOK[claim.status];
+    const Icon = look.icon;
     return (
-        // the tag in a column beside the text on a card 320px wide or more (CardShell's @container), above it on a narrower
-        // one, where the column would leave the text a word a line
-        <div
-            data-chat-judge-mark={row.kind}
-            className="flex flex-col items-start gap-[6px] @min-[320px]:grid @min-[320px]:grid-cols-[108px_minmax(0,1fr)] @min-[320px]:gap-[10px]"
-        >
-            <span className="inline-flex items-center gap-[5px] justify-self-start whitespace-nowrap rounded-[6px] bg-surface-selected px-[8px] py-[2px] text-[11.5px] text-primary">
-                <Icon size={11} strokeWidth={2} aria-hidden />
-                {row.tag}
+        <div data-chat-judge-claim={claim.status} className="flex min-w-0 flex-col gap-[2px]">
+            <span className="text-[13px] leading-[1.5] text-primary [overflow-wrap:anywhere]">
+                <span
+                    className={cn(
+                        "mr-[7px] inline-flex items-center gap-[4px] align-[-1px] text-[12px] font-semibold",
+                        look.className
+                    )}
+                >
+                    <Icon size={12} strokeWidth={2.5} aria-hidden />
+                    {look.label}
+                </span>
+                {claim.claim !== "" ? claim.claim : <span className="text-muted">{claim.evidence}</span>}
             </span>
-            <div className="flex min-w-0 flex-col gap-[3px] self-stretch">
-                <span className="text-[13.5px] leading-[1.45] text-ink-hi [overflow-wrap:anywhere]">{row.text}</span>
-                {row.sub !== "" ? (
-                    <span className="text-[12px] leading-[1.4] text-muted [overflow-wrap:anywhere]">{row.sub}</span>
-                ) : null}
+            {claim.claim !== "" && claim.evidence !== "" ? (
+                <span className="text-[12.5px] leading-[1.5] text-muted [overflow-wrap:anywhere]">
+                    {claim.evidence}
+                </span>
+            ) : null}
+        </div>
+    );
+}
+
+// one edit: its sign, the action and the item set in the text's first line (so the text wraps under them on a narrow
+// card), then the words a change replaces, why, and the claims folded under a toggle (open at first when one is not held)
+function EditRow({ row, divided, labelled }: { row: JudgeEditRow; divided: boolean; labelled: boolean }) {
+    const [open, setOpen] = useState(row.openAtFirst);
+    const reveal = usePartMotion(springReveal);
+    const look = EDIT_LOOK[row.kind];
+    const hasClaims = row.claims.length > 0;
+    return (
+        <div
+            data-chat-judge-edit={row.kind}
+            data-chat-judge-open={hasClaims && open ? "" : undefined}
+            className={cn(divided && "border-t border-edge-faint")}
+        >
+            <div className={cn("flex items-start py-[6px] pl-[3px] pr-[12px]", look.rowClass)}>
+                <span
+                    aria-hidden
+                    className="w-[22px] flex-none pr-[8px] text-right font-mono text-[12.5px] leading-[1.55] text-ink-faint"
+                >
+                    {look.sign}
+                </span>
+                <span
+                    data-chat-judge-edit-text
+                    className={cn(
+                        "min-w-0 flex-1 text-[13.5px] leading-[1.55] [overflow-wrap:anywhere]",
+                        look.textClass
+                    )}
+                >
+                    {labelled ? (
+                        <span
+                            data-chat-judge-edit-action
+                            className={cn("mr-[7px] text-[12px] font-semibold", look.actionClass)}
+                        >
+                            {look.action}
+                        </span>
+                    ) : null}
+                    {row.label !== "" ? (
+                        <span className="mr-[6px] font-mono text-[12px] text-muted">{row.label}</span>
+                    ) : null}
+                    {row.text}
+                </span>
             </div>
+            {row.was !== "" || row.note !== "" || hasClaims ? (
+                <div className="flex min-w-0 flex-col gap-[3px] pb-[9px] pl-[25px] pr-[12px]">
+                    {row.was !== "" ? (
+                        <span
+                            data-chat-judge-edit-was
+                            className="text-[12px] leading-[1.45] text-muted [overflow-wrap:anywhere]"
+                        >
+                            The list says: {row.was}
+                        </span>
+                    ) : null}
+                    {row.note !== "" ? (
+                        <span className="text-[12.5px] leading-[1.5] text-ink-mid [overflow-wrap:anywhere]">
+                            {row.note}
+                        </span>
+                    ) : null}
+                    {hasClaims ? (
+                        <>
+                            <button
+                                type="button"
+                                aria-expanded={open}
+                                data-chat-judge-claims-toggle
+                                onClick={() => setOpen((o) => !o)}
+                                className="mt-[3px] flex cursor-pointer items-center gap-[5px] self-start rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                                <Chevron open={open} size={11} />
+                                <span className="tabular-nums">{claimCounts(row.claims)}</span>
+                            </button>
+                            <AnimatePresence initial={false}>
+                                {open ? (
+                                    <motion.div key="claims" {...reveal} className="overflow-hidden">
+                                        <div className="flex flex-col gap-[8px] pb-[2px] pt-[6px]">
+                                            {row.claims.map((c, i) => (
+                                                <ClaimRow key={i} claim={c} />
+                                            ))}
+                                        </div>
+                                    </motion.div>
+                                ) : null}
+                            </AnimatePresence>
+                        </>
+                    ) : null}
+                </div>
+            ) : null}
         </div>
     );
 }
