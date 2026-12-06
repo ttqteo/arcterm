@@ -1,9 +1,10 @@
 // agent-streams-offsurface: the shell owns the transcript streams and the subagent / background-task tracking, so the
-// Agent surface fills its details rail's live Tools, Subagents and Background tasks without the Cockpit ever opening, and
-// a Cockpit visit and return ends nothing (ported from the fork's commit 4ae707e98, onto our rail:
+// Agent surface fills the agent's live entries and its details rail's Subagents and Background tasks without the Cockpit
+// ever opening, and a Cockpit visit and return ends nothing (ported from the fork's commit 4ae707e98, onto our rail:
 // frontend/app/view/agents/agentdetailsrail.tsx. Ours has no shell-task chip or "Tools used" section: the rail's
-// Background tasks and Subagents come from backgroundTasksByIdAtom / subagentsByIdAtom, and the Status section's Tools
-// chips from the agent's live transcript entries, which only an open stream fills). One fixture agent, a real tab with no
+// Background tasks and Subagents come from backgroundTasksByIdAtom / subagentsByIdAtom. The rail's Tools row is gone
+// (59304b291), so the scenario reads the agent's live transcript entries instead: only an open stream fills them, the
+// rail's chips were built from them and the Chat's step lines still are). One fixture agent, a real tab with no
 // controller, whose transcript is a temp file holding a few tool calls, a running run_in_background Bash call and a
 // background subagent spawn with its own file. Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor).
@@ -44,22 +45,37 @@ const STREAM_OPEN_MS = 1_500;
 const RAIL = `document.querySelector('aside[aria-label="Agent details"]')`;
 const COCKPIT_CARD = (id) => `document.querySelector('[data-cockpit-surface] [data-agent-id="${id}"]')`;
 
-// what the rail shows: its Background tasks rows, its Subagents section text, and its Tools chip verbs (a chip is the verb,
-// then its count as "×n"); and whether the Cockpit is on screen
-const seen = `(() => {
-    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    const rail = ${RAIL};
-    const tools = [...(rail?.querySelectorAll("span.rounded-sm") ?? [])]
-        .filter((chip) => flat(chip.lastElementChild).startsWith("×"))
-        .map((chip) => flat(chip.firstElementChild));
-    return {
-        rail: rail != null,
-        cockpit: document.querySelector("[data-cockpit-surface]") != null,
-        bg: [...(rail?.querySelectorAll('[data-rail-section="bgtasks"] [data-bg-task]') ?? [])].map(flat),
-        subs: flat(rail?.querySelector('[data-rail-section="subagents"]')),
-        tools,
-    };
-})()`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// what the page shows and holds, read in one pass: the rail's Background tasks rows and its Subagents section text, whether
+// the Cockpit is on screen, and the distinct verbs, in order, of the agent's live `action` entries (what the rail's Tools
+// chips were built from; `tools` is empty until a stream is open)
+const readSeen = (h, ctx) =>
+    agentPage(
+        h,
+        `const L = await mod("app/view/agents/livetranscriptatoms.ts");
+        const rail = ${RAIL};
+        const verbs = globalStore.get(L.entriesAtomFor(${JSON.stringify(ctx.id)})).flatMap((e) => (e.kind === "action" ? [e.verb] : []));
+        return {
+            rail: rail != null,
+            cockpit: document.querySelector("[data-cockpit-surface]") != null,
+            bg: [...(rail?.querySelectorAll('[data-rail-section="bgtasks"] [data-bg-task]') ?? [])].map(flat),
+            subs: flat(rail?.querySelector('[data-rail-section="subagents"]')),
+            tools: [...new Set(verbs)],
+        };`
+    );
+
+// polls readSeen every 300 ms until pred holds or WAIT_MS passes; a failed read counts as not yet, and the last read comes
+// back either way
+async function until(h, ctx, pred) {
+    let state = null;
+    for (const end = Date.now() + WAIT_MS; ; ) {
+        state = await readSeen(h, ctx).catch(() => null);
+        if (state != null && pred(state)) return state;
+        if (Date.now() >= end) return state;
+        await sleep(300);
+    }
+}
 const hasBg = (s) => s.bg.length === 1 && s.bg[0].includes(SHELL_TASK_LABEL);
 const hasSub = (s) => s.subs.includes(SUB.type);
 const hasTools = (s, verbs) => verbs.every((v) => s.tools.includes(v));
@@ -165,27 +181,24 @@ export default function (kit) {
                 }
                 // a thrown call (the page went away, a CDP timeout) must not discard the steps recorded so far
                 try {
-                    const until = (cond) => polishWaitFor(h, `((s) => ${cond})(${seen})`, WAIT_MS);
                     const append = (...lines) => appendFileSync(ctx.path, lines.join("\n") + "\n");
                     const o = { cwd: ctx.dir };
 
-                    await until(
-                        `s.bg.length > 0 && s.subs.includes(${JSON.stringify(SUB.type)}) && ["read", "edited", "ran"].every((v) => s.tools.includes(v))`
-                    );
-                    const first = await h.ev(seen);
+                    await until(h, ctx, (s) => s.bg.length > 0 && hasSub(s) && hasTools(s, ["read", "edited", "ran"]));
+                    const first = await readSeen(h, ctx);
                     await h.shot("cdp-shots/agent-streams-offsurface-1-no-cockpit.png");
                     rec(
-                        "1. with no Cockpit visit, the rail's Background tasks lists the dev server, its Subagents the Explore agent, and its Tools the transcript's calls",
+                        "1. with no Cockpit visit, the rail's Background tasks lists the dev server, its Subagents the Explore agent, and the agent's live entries (the shell's stream) hold the transcript's calls",
                         first.rail && !first.cockpit && hasBg(first) && hasSub(first) && hasTools(first, ["read", "edited", "ran"]),
                         JSON.stringify(first)
                     );
 
                     append(...toolCall("toolu_grep1", "Grep", { pattern: SHELL_TASK_LABEL }, "config.ts:1", o));
-                    await until(`s.tools.includes("grep")`);
-                    const second = await h.ev(seen);
+                    await until(h, ctx, (s) => hasTools(s, ["grep"]));
+                    const second = await readSeen(h, ctx);
                     await h.shot("cdp-shots/agent-streams-offsurface-2-appended.png");
                     rec(
-                        "2. a line appended to the transcript reaches the rail's Tools on the Agent surface",
+                        "2. a line appended to the transcript reaches the agent's live entries on the Agent surface",
                         hasTools(second, ["grep"]) && hasBg(second) && hasSub(second),
                         JSON.stringify(second)
                     );
@@ -200,11 +213,11 @@ export default function (kit) {
                     await h.goto("agent");
                     await focusAgent(h, ctx.id);
                     append(...toolCall("toolu_glob1", "Glob", { pattern: "**/*.ts" }, "config.ts", o));
-                    await until(`s.bg.length > 0 && s.subs.includes(${JSON.stringify(SUB.type)}) && s.tools.includes("glob")`);
-                    const back = await h.ev(seen);
+                    await until(h, ctx, (s) => s.bg.length > 0 && hasSub(s) && hasTools(s, ["glob"]));
+                    const back = await readSeen(h, ctx);
                     await h.shot("cdp-shots/agent-streams-offsurface-4-back.png");
                     rec(
-                        "3. after a Cockpit visit (its card showed the transcript) and back, the rail's Background tasks, Subagents and Tools stay and the stream still delivers",
+                        "3. after a Cockpit visit (its card showed the transcript) and back, the rail's Background tasks and Subagents stay and the stream still delivers",
                         carded && !back.cockpit && hasBg(back) && hasSub(back) && hasTools(back, ["read", "edited", "ran", "grep", "glob"]),
                         JSON.stringify({ carded, ...back })
                     );
