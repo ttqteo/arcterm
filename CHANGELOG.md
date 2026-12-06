@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A Final round keeps the verdict its verifier gave: a past round in the Final stage opens to that text (a failed
+  round still opens to why it failed first), and a Final stage that passed shows it. The Final stage pane also draws
+  `go test`, vitest and final-verify output as a Tests card above the output: passed, failed and skipped counts, and
+  a row per failure with its name, where and message, five of them before "N more".
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
 - You can Pause an autonomous initiative (live runs finish, nothing new starts), and its conductor checks in with you when the initiative grows to twice the chunks it started with; Keep going, Stop, Resume and the done report are cards in Waiting on you, with the conductor's state and a control band on the initiative in Jarvis.
@@ -55,6 +59,12 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A finished task's Changes on the rail show the diff of the commit its lane landed as: the task's own files first,
+  with diffs that open and Open on Diff, then the commit's other files under "Also in this commit"; a finished
+  verifier's row lists the run's changes up to the commit Final verified. A task with no commit to read keeps the files
+  it sealed, with a line saying why.
+- The run's lane rows say how long a task has been working ("working · 12m"), asking ("asks you · 3m") or failed
+  ("verify-failed · 2m ago"); a row without that time keeps the bare word.
 - An agent in a judge pair opens its right panel on Decided, not Overview, until you pick another tab.
 - The Decided tab stays after a judge pair ends, read-only, so a D item the agent names later can still be looked up.
 - Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is
@@ -102,6 +112,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- An agent that exits before it starts a session keeps its tab instead of closing it 2 seconds later: Chat says
+  "Claude exited before it started a session" (with the harness's own name) and gives its exit code and how long it
+  ran, or "failed to start", the last lines it printed, and a Restart button. The exited state stays after a reload or
+  a restart of arcterm.
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".
