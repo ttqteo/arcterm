@@ -58,7 +58,8 @@ export interface NotifySnapshot {
 
 // attention kinds that wait on a decision of yours. An ask is left to the roster (its agent turns asking). A chunk that came due is a decision you dated yourself, told once when it comes;
 // a plan an agent proposed waits on you to accept it, told once when its initiative first has one to review. A worker
-// whose parent ended has its answer waiting on you, told once when it is raised.
+// whose parent ended has its answer waiting on you, told once when it is raised. A conductor's check-in, finished report
+// and pause are told once each when raised, naming the initiative.
 export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "gate",
     "escalation",
@@ -70,7 +71,16 @@ export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "chunk-due",
     "plan-review",
     "worker-orphan",
+    "initiative-checkin",
+    "initiative-done",
+    "initiative-paused",
 ]);
+
+const INITIATIVE_LABEL: Readonly<Record<string, string | undefined>> = {
+    "initiative-checkin": "Check-in",
+    "initiative-done": "Initiative done",
+    "initiative-paused": "Initiative paused",
+};
 
 export function snapshotOf(
     agents: readonly AgentVM[],
@@ -147,11 +157,15 @@ export function diffEvents(prev: NotifySnapshot | null, next: NotifySnapshot): N
                 const plan = i.kind === "plan-review";
                 // the orphan's text names the worker and carries the first line of its answer; its source, the worker, is the body
                 const orphan = i.kind === "worker-orphan";
-                const named = due || plan || orphan || i.kind === "run-queue-blocked";
+                // a conductor's item names its initiative as the source, and its text says what waits
+                const label = INITIATIVE_LABEL[i.kind];
+                const named = due || plan || orphan || label != null || i.kind === "run-queue-blocked";
                 out.push({
                     kind: "attention",
                     target: { kind: "attention", key },
-                    label: due ? "Due" : plan ? "Plan to review" : orphan ? "Worker's parent ended" : "Decision",
+                    label:
+                        label ??
+                        (due ? "Due" : plan ? "Plan to review" : orphan ? "Worker's parent ended" : "Decision"),
                     tone: "asking",
                     title: i.text,
                     body: named ? i.source : (i.why ?? i.source),

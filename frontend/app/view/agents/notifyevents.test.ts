@@ -470,6 +470,39 @@ describe("diffEvents: a worker whose parent ended", () => {
     });
 });
 
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each is told once when it is raised, naming its
+// initiative; the source is the initiative's title and the text says what waits
+describe("diffEvents: an initiative's conductor", () => {
+    const initiative = (kind: string, text: string) => ({
+        ...item(`${kind}:e1`, kind),
+        text,
+        source: "Nav rail",
+    });
+    it.each([
+        ["initiative-checkin", "4 chunks, twice the 2 planned", "Check-in"],
+        ["initiative-done", "Shipped the nav rail", "Initiative done"],
+        ["initiative-paused", "Paused", "Initiative paused"],
+    ])("tells %s once, naming the initiative as the body", (kind, text, label) => {
+        const raised = initiative(kind, text);
+        const [e, ...rest] = diffEvents(snap([], []), snap([], [raised]));
+        expect(rest).toEqual([]);
+        expect(e).toMatchObject({
+            kind: "attention",
+            label,
+            title: text,
+            body: "Nav rail",
+            target: { kind: "attention", key: `${kind}:e1` },
+            loud: true,
+        });
+        expect(diffEvents(snap([], [raised]), snap([], [raised]))).toEqual([]);
+    });
+    it("is not told again while its count moves under the same key", () => {
+        const before = initiative("initiative-checkin", "4 chunks, twice the 2 planned");
+        const after = { ...before, text: "5 chunks, twice the 2 planned" };
+        expect(diffEvents(snap([], [before]), snap([], [after]))).toEqual([]);
+    });
+});
+
 describe("diffEvents: a queued start that did not start", () => {
     it("is told once as a Decision, with the reason as the title and the plan as the body", () => {
         const blocked = {

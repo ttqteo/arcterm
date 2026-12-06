@@ -214,6 +214,9 @@ const NEEDS_STATUS: Record<string, string> = {
     "session-ideas": "ideas",
     "clean-slate": "stopped",
     "worker-orphan": "parent ended",
+    "initiative-checkin": "check-in",
+    "initiative-paused": "paused",
+    "initiative-done": "done",
 };
 
 function needsIcon(row: NeedsRow): LucideIcon {

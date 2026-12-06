@@ -7,7 +7,14 @@
 
 import { formatAge, type AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { CLEAN_SLATE_REF, SESSION_IDEAS_REF } from "./address";
-import { attentionAct, attentionSecondAct, orphanTabOf, type AttentionAct } from "./attentionact";
+import {
+    attentionAct,
+    attentionSecondAct,
+    INITIATIVE_KINDS,
+    initiativeOidOf,
+    orphanTabOf,
+    type AttentionAct,
+} from "./attentionact";
 import { buildEffortCards, type EffortCardModel } from "./effortmodel";
 import { openAgentFor } from "./initiativework";
 import { planReviewORef } from "./planreviewtarget";
@@ -218,6 +225,9 @@ const QUEUE_KIND_LABEL: Record<string, string> = {
     "session-ideas": "ideas",
     "clean-slate": "stopped",
     "worker-orphan": "Worker's parent ended",
+    "initiative-checkin": "Check-in",
+    "initiative-paused": "Initiative paused",
+    "initiative-done": "Initiative done",
 };
 
 export function buildAttentionQueue(input: {
@@ -264,6 +274,11 @@ export function buildAttentionQueue(input: {
         const orphan = a.kind === "worker-orphan";
         const orphanNav: QueueNav | null =
             orphan && orphanTabOf(a.oref) !== "" ? { kind: "agent", oref: a.oref! } : null;
+        // a conductor's check-in, pause or finished report names no channel: its oref is the initiative ("effort:<oid>"), which
+        // the row opens (its band shows the report) and whose buttons call the conductor on it (attentionact.ts)
+        const initiative = INITIATIVE_KINDS.has(a.kind);
+        const initiativeNav: QueueNav | null =
+            initiative && initiativeOidOf(a.oref) !== "" ? { kind: "effort", oref: a.oref! } : null;
         return {
             key: a.key,
             kind: QUEUE_KIND_LABEL[a.kind] ?? a.kind,
@@ -282,6 +297,7 @@ export function buildAttentionQueue(input: {
                 councilORef != null ||
                 ideasNav != null ||
                 orphanNav != null ||
+                initiativeNav != null ||
                 bugs
                     ? a.action
                     : null,
@@ -298,18 +314,20 @@ export function buildAttentionQueue(input: {
                             ? bugNav
                             : orphanNav != null
                               ? orphanNav
-                              : channelId !== ""
-                                ? {
-                                      kind: "channel",
-                                      channelId,
-                                      runId: a.runid != null && a.runid !== "" ? a.runid : null,
-                                  }
-                                : null,
+                              : initiativeNav != null
+                                ? initiativeNav
+                                : channelId !== ""
+                                  ? {
+                                        kind: "channel",
+                                        channelId,
+                                        runId: a.runid != null && a.runid !== "" ? a.runid : null,
+                                    }
+                                  : null,
             tone: a.kind === "dag-blocked" ? "error" : "asking",
             // a due chunk IS the initiative's row (detail carries the title), as a blocked chunk is below; so is
-            // a plan to review, whose source is the initiative's title
+            // a plan to review, whose source is the initiative's title, and so is a conductor's item
             attrib:
-                dueORef == null && a.kind !== "plan-review" && a.effortoid != null && a.effortoid !== ""
+                dueORef == null && a.kind !== "plan-review" && !initiative && a.effortoid != null && a.effortoid !== ""
                     ? [effortTitles.get(a.effortoid) ?? "", a.chunklabel ?? ""].filter((s) => s !== "").join(" · ")
                     : "",
             why: a.why ?? "",
@@ -325,8 +343,8 @@ export function buildAttentionQueue(input: {
             // Work on links the agent it starts to the initiative; while that agent is open the button goes to it
             agentOpen: dueORef != null && !!a.effortoid && openAgentFor(a.effortoid, input.roster ?? []) != null,
             ...(bugs ? { oref: a.oref ?? "", projectPath: a.projectpath ?? "" } : {}),
-            // the worker's tab, for Acknowledge (attentionrun.ts)
-            ...(orphan ? { oref: a.oref ?? "" } : {}),
+            // the worker's tab, for Acknowledge, and a conductor item's initiative, for its acts (attentionrun.ts)
+            ...(orphan || initiative ? { oref: a.oref ?? "" } : {}),
         };
     });
     // Blocked chunks and blocked records are attention the server's attention leg never sees. They follow the wire
@@ -415,6 +433,9 @@ export type KindWord =
     | "ideas"
     | "stopped"
     | "orphan"
+    | "check-in"
+    | "paused"
+    | "done"
     | "báo lỗi";
 
 // the same word from a wire kind alone, for a surface that holds no QueueRow (the tray popover's waits)
@@ -447,6 +468,12 @@ export function kindWord(wireKind: string, retry = false): KindWord {
             return "stopped";
         case "worker-orphan":
             return "orphan";
+        case "initiative-checkin":
+            return "check-in";
+        case "initiative-paused":
+            return "paused";
+        case "initiative-done":
+            return "done";
         case "bug-reports":
             return "báo lỗi";
         default:
@@ -480,8 +507,13 @@ export function queueActions(row: QueueRow): QueueAct[] {
     if (row.chunk != null) {
         return CHUNK_ACTS;
     }
-    // the ideas' line draws Next week beside Review: the way to put it off without deciding any idea
-    const next = row.wireKind === "session-ideas" ? attentionSecondAct(row) : null;
+    // the ideas' line draws Next week beside Review: the way to put it off without deciding any idea. A conductor's
+    // check-in draws Stop beside Keep going, and its finished report Report beside Acknowledge; a blocked queue entry's
+    // Remove stays the Needs you strip's
+    const next =
+        row.wireKind === "session-ideas" || row.wireKind === "initiative-checkin" || row.wireKind === "initiative-done"
+            ? attentionSecondAct(row)
+            : null;
     return next != null ? [queueAction(row), next] : [queueAction(row)];
 }
 
@@ -541,6 +573,9 @@ const KIND_PLURAL: Record<KindWord, string> = {
     ideas: "ideas",
     stopped: "stopped",
     orphan: "orphans",
+    "check-in": "check-ins",
+    paused: "paused",
+    done: "done",
     // Vietnamese has no plural: the row is one, so the count is a count of one row anyway
     "báo lỗi": "báo lỗi",
 };

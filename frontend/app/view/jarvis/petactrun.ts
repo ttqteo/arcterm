@@ -16,7 +16,8 @@ import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { agentAnswer, markAskSent, noteAnswerAccepted } from "@/app/view/agents/askanswer";
 import { loadAttention } from "@/app/view/agents/attentionstore";
 import { fireAndForget } from "@/util/util";
-import { START_NOW_TIMEOUT_MS } from "./attentionrun";
+import { confirmStopConductor, START_NOW_TIMEOUT_MS } from "./attentionrun";
+import { loadBriefingAsync } from "./briefingstore";
 import { workOnDueChunk } from "./initiativeworkaction";
 import { confirmForceLand, landAgain } from "./landrun";
 import { isPeekableAddress, openAddress, openOrPeekAddress, type OpenGesture } from "./openref";
@@ -91,6 +92,23 @@ function settleInPlace(act: PetAct): Promise<void> | null {
         case "snooze-ideas":
             // Next week: the line leaves with the reload, and a refusal lands on the button
             return settle(act, () => RpcApi.SessionIdeasMarkCommand(TabRpcClient, { op: "snooze" }));
+        case "conductor": {
+            const call = () =>
+                settle(act, async () => {
+                    await RpcApi.EffortConductorActCommand(TabRpcClient, {
+                        effortoid: act.effortOid,
+                        action: act.action,
+                    });
+                    // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this
+                    void loadBriefingAsync();
+                });
+            // Stop has the conductor finish for good, so it asks first and runs on the confirm; the rest settle at once
+            if (act.action === "stop") {
+                confirmStopConductor(act.what, () => fireAndForget(call));
+                return Promise.resolve();
+            }
+            return call();
+        }
         case "resume-cleanslate":
             // what could not come back keeps the Clean Slate, and its line: the reason lands on the button
             return settle(act, async () => {

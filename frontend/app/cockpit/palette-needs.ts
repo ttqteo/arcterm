@@ -6,6 +6,7 @@
 
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { parseDocReview } from "@/app/view/agents/docreview";
+import { INITIATIVE_KINDS } from "@/app/view/jarvis/attentionact";
 import { planReviewAgent } from "@/app/view/jarvis/planreviewtarget";
 
 export type NeedsGroup = "stopped" | "asks" | "reviews" | "plan" | "blocked" | "due" | "bugs";
@@ -37,6 +38,11 @@ const KIND_GROUP: Record<string, NeedsGroup> = {
     "session-ideas": "reviews",
     // an orphaned worker's answer waits on a read and an Acknowledge, and holds nothing up
     "worker-orphan": "reviews",
+    // a conductor's check-in waits on a Keep going or a Stop, and its finished report on a read and an Acknowledge; a paused
+    // one stays stopped until its Resume, like the Clean Slate's
+    "initiative-checkin": "reviews",
+    "initiative-done": "reviews",
+    "initiative-paused": "stopped",
     "chunk-due": "due",
     "bug-reports": "bugs",
     "clean-slate": "stopped",
@@ -147,7 +153,8 @@ export function needsTarget(row: NeedsRow): NeedsTarget | null {
     if (kind === "clean-slate") {
         return { kind: "cleanslate" };
     }
-    if ((kind === "chunk-due" || kind === "plan-review") && oref?.startsWith("effort:")) {
+    // a conductor's check-in, pause or finished report opens its initiative, where the band is (its oref, "effort:<oid>")
+    if ((kind === "chunk-due" || kind === "plan-review" || INITIATIVE_KINDS.has(kind)) && oref?.startsWith("effort:")) {
         return { kind: "effort", effortId: oref.slice("effort:".length) };
     }
     // a council item names no channel: pkg/jarvis/attention.go addresses it as "council:<id>"

@@ -217,3 +217,41 @@ describe("attentionAct: the Clean Slate's line", () => {
         expect(attentionSecondAct(slate)).toBeNull();
     });
 });
+
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each names its initiative in an `effort:` oref,
+// and the act it takes is the person's call on that initiative (EffortConductorActCommand)
+describe("attentionAct: an initiative's conductor", () => {
+    const init = (wireKind: string, over: Partial<AttentionActInput> = {}): AttentionActInput =>
+        a({ wireKind, channelId: "", runId: null, oref: "effort:e1", ...over });
+
+    it("is Keep going at the check-in, with Stop beside it", () => {
+        expect(attentionAct(init("initiative-checkin"))).toEqual({ label: "Keep going", kind: "conductor-keep-going" });
+        expect(attentionSecondAct(init("initiative-checkin"))).toEqual({ label: "Stop", kind: "conductor-stop" });
+    });
+
+    it("is Resume when paused, with no second act", () => {
+        expect(attentionAct(init("initiative-paused"))).toEqual({ label: "Resume", kind: "conductor-resume" });
+        expect(attentionSecondAct(init("initiative-paused"))).toBeNull();
+    });
+
+    it("is Acknowledge when done, with Report, which opens the initiative, beside it", () => {
+        expect(attentionAct(init("initiative-done"))).toEqual({ label: "Acknowledge", kind: "conductor-ack" });
+        expect(attentionSecondAct(init("initiative-done"))).toEqual({ label: "Report", kind: "open" });
+    });
+
+    it("opens rather than acting when the item names no initiative", () => {
+        const open = { label: "Open", kind: "open" };
+        for (const wireKind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+            for (const oref of ["", undefined, "tab:t1", "effort:"]) {
+                expect(attentionAct(init(wireKind, { oref }))).toEqual(open);
+                expect(attentionSecondAct(init(wireKind, { oref }))).toBeNull();
+            }
+        }
+    });
+
+    it("does not touch another kind that carries an effort oref", () => {
+        expect(attentionAct(init("chunk-due")).kind).toBe("work-on");
+        expect(attentionAct(init("plan-review")).kind).toBe("open");
+        expect(attentionSecondAct(init("chunk-due"))).toBeNull();
+    });
+});
