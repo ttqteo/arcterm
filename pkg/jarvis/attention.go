@@ -120,7 +120,8 @@ type AttentionInput struct {
 	BugReports      *wshrpc.BugReportStatus
 	BugReportsSince int64
 	// SessionIdeas is the ideas store as Load read it (nil: not read, no row); NowMs is the clock its 7 days are held
-	// against, unix ms. Passed in, not read off the clock, so the builder stays pure.
+	// against and an initiative's review card reads its age by, unix ms. Passed in, not read off the clock, so the
+	// builder stays pure.
 	SessionIdeas *wshrpc.SessionIdeasData
 	NowMs        int64
 	// CleanSlate is the Clean Slate in force, nil when none is (or it could not be read)
@@ -469,7 +470,7 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	due := chunkDueItems(in.Efforts, in.Today)
 	plans := planReviewItems(in.Efforts)
 	queued := queueBlockedItems(in.Queue)
-	inits := initiativeItems(in.Efforts, in.Channels)
+	inits := initiativeItems(in.Efforts, in.Channels, in.NowMs)
 	learned := learnItems(in.Learn)
 	councils := councilItems(in.Councils)
 	bugReports := bugReportItems(in.BugReports, in.BugReportsSince)
@@ -1186,11 +1187,13 @@ func GatherAttentionFromLedger(ctx context.Context, chans []*waveobj.Channel, ru
 	} else {
 		in.BugReports, in.BugReportsSince = &st, since
 	}
+	// the clock is read whether or not the ideas are: the initiatives' review cards age by it too
+	in.NowMs = time.Now().UnixMilli()
 	// and for the session ideas: an unreadable store means no row, logged, as the bug reports above
 	if ideas, ierr := sessionideas.Default().Load(); ierr != nil {
 		log.Printf("jarvis attention: session ideas unreadable, their row omitted: %v", ierr)
 	} else {
-		in.SessionIdeas, in.NowMs = &ideas, time.Now().UnixMilli()
+		in.SessionIdeas = &ideas
 	}
 	// and for the Clean Slate: an unreadable record means no row, logged, as the ideas above
 	if slate, serr := cleanslate.Load(); serr != nil {
