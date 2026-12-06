@@ -35,6 +35,12 @@ const KIND_LABEL: Record<string, string> = {
     "initiative-review": "Initiative to review",
 };
 
+/** Pure: the strip's own word for an attention kind ("Review task", "Run to land"), or `fallback` for a kind it has no
+ *  label for. The one word table: anything that names a wait the way the strip does (a run card's chip) reads it here. */
+export function kindLabel(kind: string, fallback: string): string {
+    return Object.prototype.hasOwnProperty.call(KIND_LABEL, kind) ? KIND_LABEL[kind] : fallback;
+}
+
 export type StripOpen =
     // an escalation whose asking agent is in the roster: its card, where the ask is answered
     | { kind: "agent"; agentId: string }
@@ -129,8 +135,8 @@ export function channelProjects(
 }
 
 /** Pure: the strip's rows, in the server's order (gates, escalations, then runs to acknowledge), scoped by the
- *  Cockpit's project filter like its grid. Under one project an item whose channel resolves to no project is
- *  left out; under all it shows. */
+ *  Cockpit's project filter like its grid. Under one project an item that resolves to no project (its channel names
+ *  none, and it carries no project of its own) is left out; under all it shows. */
 export function buildNeedsYouRows(input: {
     attention: AttentionItem[];
     filter: string;
@@ -151,17 +157,23 @@ export function buildNeedsYouRows(input: {
         if (learnId != null && input.learn === false) {
             continue;
         }
-        // a learned rule is tied to a skill or a project folder, never a channel, so the project filter keeps it; an item
-        // with no channel that names its folder (a council) is scoped by that folder's project
-        // an orphaned worker's answer names neither: its project is the worker's own, while its tab is in the roster
+        // a learned rule is tied to a skill or a project folder, never a channel, so the project filter keeps it. The
+        // project of every other item, in order:
+        //  - an orphaned worker's answer names no channel: its project is the worker's own, while its tab is in the roster;
+        //  - an item read off an initiative (a conductor's, a due chunk, a plan to review) names no channel either, and
+        //    the server gives it the initiative's registry name in `project`;
+        //  - an item with no channel that names its folder (a council) is scoped by that folder's project;
+        //  - else its channel's.
         const orphanAgent =
             a.kind === "worker-orphan" ? input.roster.find((r) => r.id === idOf(a.oref, "tab")) : undefined;
         const project =
             orphanAgent != null
                 ? projectOf(orphanAgent)
-                : channelId === "" && a.projectpath
-                  ? input.pathProject?.get(normProjectPath(a.projectpath))
-                  : input.channelProject.get(channelId);
+                : a.project
+                  ? a.project
+                  : channelId === "" && a.projectpath
+                    ? input.pathProject?.get(normProjectPath(a.projectpath))
+                    : input.channelProject.get(channelId);
         if (learnId == null && input.filter !== "all" && project !== input.filter) {
             continue;
         }

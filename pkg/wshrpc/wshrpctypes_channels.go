@@ -139,12 +139,21 @@ type AttentionItem struct {
 	// ProjectPath is the project folder of an item that names no channel to scope it by: today a council's (its
 	// experts' cwd). The cockpit's project filter maps it to a registry name the way it maps a channel's path.
 	ProjectPath string `json:"projectpath,omitempty"`
+	// Project is the registry name of the project an item belongs to when it names no channel to scope it by: set on
+	// every item read off an initiative (the conductor kinds, chunk-due, plan-review) from the initiative's own
+	// project, which is already a registry name. The cockpit's project filter compares it as it is, with no path to
+	// map. Empty for an unscoped initiative and for every item that has a channel.
+	Project string `json:"project,omitempty"`
 
 	// EffortOID/ChunkLabel are the initiative this waiting thing belongs to, read off the owning run's
 	// EffortRef. Only the oid travels: the effort's title is already on the Brief, so joining it here
 	// would be a second source for one fact. Empty when the run is not attributed to an initiative.
 	EffortOID  string `json:"effortoid,omitempty"`
 	ChunkLabel string `json:"chunklabel,omitempty"`
+	// OriginTabId is the tab of the session that started the run an item names (the run's OriginTabId, set by
+	// `wsh runs start`): what lets a reader tell whose turn a run's wait is without holding that run itself. Empty
+	// on an item that names no run, and on a run the cockpit started.
+	OriginTabId string `json:"origintabid,omitempty"`
 	// ProposerORef is the session ("agent:<tabid>") that proposed a plan-review item's newest chunk, read off that
 	// chunk's "proposed" note; empty when no session is known (a chunk proposed from outside a terminal).
 	ProposerORef string `json:"proposeroref,omitempty"`

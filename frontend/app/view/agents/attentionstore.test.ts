@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentVM } from "./agentsviewmodel";
 import {
     attentionAtom,
+    attentionLoadedAtom,
     brainstormAttentionItems,
     cockpitWaitingCount,
     loadAttention,
@@ -47,6 +48,69 @@ describe("loadAttention", () => {
         await olderLoad;
 
         expect(globalStore.get(attentionAtom).map((entry) => entry.key)).toEqual(["newer"]);
+    });
+
+    it("leaves the atom's array alone when the new list holds the same data", async () => {
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({
+            items: [item({ key: "a" }), item({ key: "b" })],
+        });
+        await loadAttention();
+        const first = globalStore.get(attentionAtom);
+        const seen: AttentionItem[][] = [];
+        const unsub = globalStore.sub(attentionAtom, () => seen.push(globalStore.get(attentionAtom)));
+
+        // a fresh array of equal items, as every poll brings
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({
+            items: [item({ key: "a" }), item({ key: "b" })],
+        });
+        await loadAttention();
+        unsub();
+
+        expect(globalStore.get(attentionAtom)).toBe(first);
+        expect(seen).toEqual([]);
+    });
+
+    it("replaces the array when an item changed, was added or left", async () => {
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({ items: [item({ key: "a", text: "one" })] });
+        await loadAttention();
+        const first = globalStore.get(attentionAtom);
+
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({ items: [item({ key: "a", text: "two" })] });
+        await loadAttention();
+        const changed = globalStore.get(attentionAtom);
+        expect(changed).not.toBe(first);
+        expect(changed[0].text).toBe("two");
+
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({
+            items: [item({ key: "a", text: "two" }), item({ key: "b" })],
+        });
+        await loadAttention();
+        const added = globalStore.get(attentionAtom);
+        expect(added).not.toBe(changed);
+        expect(added.map((i) => i.key)).toEqual(["a", "b"]);
+
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({ items: [] });
+        await loadAttention();
+        expect(globalStore.get(attentionAtom)).toEqual([]);
+    });
+
+    it("keeps the atom's value, and marks the list loaded, on a load that finds nothing new", async () => {
+        globalStore.set(attentionLoadedAtom, false);
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({ items: [] });
+        const before = globalStore.get(attentionAtom);
+        await loadAttention();
+        expect(globalStore.get(attentionAtom)).toBe(before);
+        expect(globalStore.get(attentionLoadedAtom)).toBe(true);
+    });
+
+    it("keeps the last list when a load fails", async () => {
+        vi.mocked(RpcApi.GetAttentionCommand).mockResolvedValueOnce({ items: [item({ key: "a" })] });
+        await loadAttention();
+        const first = globalStore.get(attentionAtom);
+
+        vi.mocked(RpcApi.GetAttentionCommand).mockRejectedValueOnce(new Error("offline"));
+        await loadAttention();
+        expect(globalStore.get(attentionAtom)).toBe(first);
     });
 });
 
