@@ -220,6 +220,27 @@ func TestConductorSkill(t *testing.T) {
 	if !strings.Contains(text, `"landing": "main"`) || strings.Contains(text, `"landing": "branch"`) {
 		t.Errorf(`conductor/SKILL.md must show the kickoff record with "landing": "main" and never "branch"`)
 	}
+	// The conductor ends with `wsh effort finish <effort> --report <file>`; the command takes no --summary, so naming
+	// one would teach a flag Arc refuses.
+	if !strings.Contains(text, "wsh effort finish <effort> --report <file>") {
+		t.Errorf("conductor/SKILL.md does not name `wsh effort finish <effort> --report <file>`")
+	}
+	if strings.Contains(text, "--summary") {
+		t.Errorf("conductor/SKILL.md names --summary: `wsh effort finish` takes no summary")
+	}
+	// The brakes are Arc's and in Arc now: no line of the skill may still say they are not.
+	for _, stale := range []string{"not in Arc yet", "With Pause and the check-in", "does not exist yet", "Until Pause and the check-in land"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("conductor/SKILL.md still says %q: Pause and the check-in are in Arc", stale)
+		}
+	}
+	// A start the brakes refuse is not a failure to retry; the skill names each refusal and the line that lifts it.
+	for _, want := range []string{"EC-CONDUCTOR-PAUSED", "EC-CONDUCTOR-CHECKIN", "EC-CONDUCTOR-STOPPED", "EC-CONDUCTOR-USAGE",
+		"`initiative: resumed`", "`initiative: check-in: keep going`", "`initiative: check-in: stop`", "`initiative: usage limit reset`"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("conductor/SKILL.md does not name %s", want)
+		}
+	}
 }
 
 // TestUXCheckSkill pins what ux-check teaches: the conditional render that snaps, the cut-short press, and the frame
