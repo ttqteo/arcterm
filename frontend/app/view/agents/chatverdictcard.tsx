@@ -6,7 +6,6 @@
 // `Fix N selected` and `Skip the review`, each sending one line. Once sent, or once the agent went on, the card folds in
 // place into its ✓ row. What the card is doing is `verdictMode`'s (chatverdict.ts); the lines and the strings are its too.
 
-import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { ArrowUpRight, SquareCheckBig } from "lucide-react";
@@ -31,7 +30,7 @@ import {
 } from "./chatverdict";
 import { sendVerdict, type SentVerdict } from "./chatverdictsend";
 import { usePathOpener } from "./pathlinkcontext";
-import { focusSubagentAtom, refreshSubagents, subagentsByIdAtom } from "./subagentsstore";
+import { openSubagent, refreshSubagents, subagentsByIdAtom } from "./subagentsstore";
 
 // the ticks you changed, by agent and verdict key: a card that remounts (a scroll, a surface switch) keeps them. A verdict
 // nobody touched has none and reads `initialTicks`; a sent one drops its entry
@@ -88,14 +87,7 @@ function OpenReview({ agent, reviewer }: { agent: AgentVM; reviewer: ReviewerCal
             type="button"
             data-chat-vcard-open
             title="Open the reviewer's conversation"
-            onClick={() =>
-                globalStore.set(focusSubagentAtom, {
-                    parentId: agent.id,
-                    agentId: sub.id,
-                    transcriptPath: sub.transcriptPath!,
-                    label: sub.type,
-                })
-            }
+            onClick={() => openSubagent(agent.id, sub)}
             className={cn(SMALL_BTN, FOCUS_RING)}
         >
             Open the review

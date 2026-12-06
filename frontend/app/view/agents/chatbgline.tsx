@@ -21,8 +21,8 @@ import { BackgroundTaskPeek } from "./backgroundtaskpeek";
 import { chatBgHeader, chatBgItems, chatBgLine, chatBgMore, type ChatBgItem } from "./chatbgtasks";
 import {
     backgroundTasksByIdAtom,
-    focusSubagentAtom,
     monitorPeekAtom,
+    openSubagent,
     stopBackgroundTask,
     subagentsByIdAtom,
 } from "./subagentsstore";
@@ -85,15 +85,7 @@ function RunningLine({ model, agent }: { model: AgentsViewModel; agent: AgentVM 
     const live = isWindows() && bgSessionLive(agent.blockId, false);
     const press = (item: ChatBgItem) => {
         if (item.kind === "subagent") {
-            const s = item.subagent;
-            if (s.transcriptPath != null) {
-                globalStore.set(focusSubagentAtom, {
-                    parentId: agent.id,
-                    agentId: s.id,
-                    transcriptPath: s.transcriptPath,
-                    label: s.type,
-                });
-            }
+            openSubagent(agent.id, item.subagent);
             return;
         }
         const taskId = item.task.taskId;
