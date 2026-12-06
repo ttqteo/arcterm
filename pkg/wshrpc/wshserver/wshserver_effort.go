@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -157,7 +158,9 @@ func (ws *WshServer) EffortMutateCommand(ctx context.Context, data wshrpc.Comman
 	}
 	author := noteAuthorFor(ctx, data)
 	var updated *waveobj.Effort
+	var before []waveobj.EffortChunk // the chunks as the update found them, for the lines the conductor is owed
 	err = effortstore.Update(ctx, data.EffortOID, func(e *waveobj.Effort) error {
+		before = slices.Clone(e.Chunks)
 		if err := jarvis.ApplyEffortOpsAs(e, data.Ops, data.Note, time.Now().UnixMilli(), author); err != nil {
 			return err
 		}
@@ -167,6 +170,7 @@ func (ws *WshServer) EffortMutateCommand(ctx context.Context, data wshrpc.Comman
 	if err != nil {
 		return nil, err
 	}
+	queueUnblockedLines(ctx, updated, before, author)
 	linkSessionToEffort(ctx, data.SourceBlock, data.EffortOID)
 	return &wshrpc.CommandEffortMutateRtnData{Effort: updated}, nil
 }

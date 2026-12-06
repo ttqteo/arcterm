@@ -372,6 +372,12 @@ func clone(e *waveobj.Effort) *waveobj.Effort {
 	}
 	c.Notes = slices.Clone(e.Notes)
 	c.Events = slices.Clone(e.Events)
+	if e.Conductor != nil {
+		cc := *e.Conductor
+		cc.Pending = slices.Clone(e.Conductor.Pending)
+		cc.DueTold = slices.Clone(e.Conductor.DueTold)
+		c.Conductor = &cc
+	}
 	if e.Meta != nil {
 		c.Meta = cloneJSON(map[string]any(e.Meta)).(map[string]any)
 	}

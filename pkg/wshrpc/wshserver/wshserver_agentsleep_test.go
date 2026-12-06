@@ -1215,7 +1215,7 @@ func TestSleepAskingAgentGoesStraightToSleepWithoutCompacting(t *testing.T) {
 		w := newSleepWorld(t, claudeMeta())
 		swap(t, &compacts, map[string]pendingCompact{})
 		sent := new(int)
-		swap(t, &sendCompact, func(string) bool { *sent++; return true })
+		swap(t, &sendCompact, func(string, string) bool { *sent++; return true })
 		swap(t, &currentSleepSettings, func() agentsleep.Settings {
 			return agentsleep.Settings{Enabled: true, After: 30 * time.Minute, Compact: true, CompactAt: 100_000}
 		})

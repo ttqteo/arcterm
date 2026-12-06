@@ -241,6 +241,49 @@ func TestTurnEndedIgnoresAnIdleFromBeforeTheRunStarted(t *testing.T) {
 	}
 }
 
+func TestWorkerContextPctKeepsTheLastShareByBlock(t *testing.T) {
+	block, other := "block:"+uuid.NewString(), "block:"+uuid.NewString()
+	if _, ok := WorkerContextPct(block); ok {
+		t.Fatal("a block that reported nothing has a share")
+	}
+	noteContext(block, 35, 200_000)
+	noteContext(other, 12.5, 1_000_000)
+	if pct, ok := WorkerContextPct(block); !ok || pct != 35 {
+		t.Fatalf("share = %v %v, want 35", pct, ok)
+	}
+	// the tokens are kept beside it, from the same snapshot
+	if n, ok := workerContextTokens(block); !ok || n != 70_000 {
+		t.Fatalf("tokens = %d %v, want 70000", n, ok)
+	}
+	// the last report wins
+	noteContext(block, 8, 200_000)
+	if pct, _ := WorkerContextPct(block); pct != 8 {
+		t.Fatalf("share after a compaction = %v, want 8", pct)
+	}
+	if pct, _ := WorkerContextPct(other); pct != 12.5 {
+		t.Fatalf("another block's share changed: %v", pct)
+	}
+	// a snapshot with no share, or with none of the figures, keeps what was known
+	NoteWorkerContext(&wps.WaveEvent{Event: wps.Event_AgentStatus, Data: baseds.AgentStatusData{ORef: block, Usage: &baseds.AgentUsage{}}})
+	NoteWorkerContext(&wps.WaveEvent{Event: wps.Event_AgentStatus, Data: baseds.AgentStatusData{ORef: block}})
+	if pct, ok := WorkerContextPct(block); !ok || pct != 8 {
+		t.Fatalf("an empty snapshot changed the share: %v %v", pct, ok)
+	}
+	// the share alone is a figure (a window the statusline did not report), and an event of another kind is ignored
+	solo := "block:" + uuid.NewString()
+	NoteWorkerContext(&wps.WaveEvent{Event: wps.Event_AgentStatus, Data: baseds.AgentStatusData{ORef: solo, Usage: &baseds.AgentUsage{ContextPct: 41}}})
+	if pct, ok := WorkerContextPct(solo); !ok || pct != 41 {
+		t.Fatalf("share with no window = %v %v, want 41", pct, ok)
+	}
+	if _, ok := workerContextTokens(solo); ok {
+		t.Fatal("tokens known with no window")
+	}
+	NoteWorkerContext(&wps.WaveEvent{Event: "block:other", Data: baseds.AgentStatusData{ORef: block, Usage: &baseds.AgentUsage{ContextPct: 99, ContextMax: 200_000}}})
+	if pct, _ := WorkerContextPct(block); pct != 8 {
+		t.Fatalf("an event of another kind changed the share: %v", pct)
+	}
+}
+
 func TestContextTokensNeedsBothFigures(t *testing.T) {
 	if n, ok := contextTokens(&baseds.AgentUsage{ContextPct: 50, ContextMax: 200_000}); !ok || n != 100_000 {
 		t.Fatalf("50%% of 200k = %d %v", n, ok)

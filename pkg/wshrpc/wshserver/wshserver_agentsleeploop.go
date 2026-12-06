@@ -116,13 +116,14 @@ func compactsWaiting() bool {
 	return len(compacts) > 0
 }
 
-// sendCompact asks a session's mod for a compaction over its control stream, which leaves the composer and any draft in
-// it alone; false when the session has no stream. The typed text is for a mod older than the Compact field. A var so
-// tests need no stream.
-var sendCompact = func(blockId string) bool {
+// sendCompact asks a session's mod for a compaction that keeps what instructions say, over its control stream, which
+// leaves the composer and any draft in it alone; false when the session has no stream. The typed text is for a mod
+// older than the Compact field. The idle sleep and the person's Sleep pass agentsleep.CompactInstructions; a conductor's
+// compaction its own (conductor.CompactInstructions). A var so tests need no stream.
+var sendCompact = func(blockId, instructions string) bool {
 	return agentctl.Send(blockId, agentctl.Msg{
-		Text:    "/compact " + agentsleep.CompactInstructions,
-		Compact: agentsleep.CompactInstructions,
+		Text:    "/compact " + instructions,
+		Compact: instructions,
 	})
 }
 
@@ -503,7 +504,7 @@ func (l *sleepLoop) tick(ctx context.Context) {
 	}
 	for _, cp := range plan.Compact {
 		row := rows[cp.TabId]
-		if !sendCompact(row.blockId) {
+		if !sendCompact(row.blockId, agentsleep.CompactInstructions) {
 			log.Printf("agent sleep: %q (block %s) took no compaction over its stream\n", row.Name, row.blockId)
 			continue
 		}

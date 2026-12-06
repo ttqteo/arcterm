@@ -14,7 +14,7 @@ import {
     type BrainstormAction,
     type BrainstormFile,
 } from "./brainstormmodel";
-import { approveAndOpenRun, closeBrainstorm, openRunLauncher, sendBrainstorm } from "./brainstormsend";
+import { approveAndOpenRun, closeBrainstorm, handOffKickoff, openRunLauncher, sendBrainstorm } from "./brainstormsend";
 import {
     attachBrainstorm,
     brainstormsAtom,
@@ -549,6 +549,112 @@ describe("approveAndOpenRun", () => {
         await expect(approveAndOpenRun(model, AGENT, STATE, fakeIO(true))).rejects.toThrow("Couldn't send to");
         expect(globalStore.get(launcherPrefillAtom)).toBeNull();
         expect(globalStore.get(model.launcherAtom)).toBeNull();
+    });
+});
+
+describe("handOffKickoff", () => {
+    const KICKOFF = {
+        effort: "e1",
+        done: "Alerts page on-call within a minute.",
+        notdoing: "No new service.",
+        failedif: "A page goes to the wrong person.",
+        landing: "main" as const,
+    };
+    const kickoffState = (over: Partial<BrainstormFile> = {}) =>
+        ({ ...STATE, file: { ...FILE, kickoff: KICKOFF, ...over } }) as BrainstormState;
+    // the hand off, with the order of every call kept next to the prompt's, so the record can be seen to go first
+    const fakeHandoff = (io: ReturnType<typeof fakeIO>, reject?: string) => {
+        const calls: unknown[] = [];
+        return {
+            calls,
+            handoff: async (data: unknown) => {
+                io.calls.push("handoff");
+                calls.push(data);
+                if (reject != null) {
+                    throw new Error(reject);
+                }
+            },
+        };
+    };
+
+    it("gives the initiative the four answers, then tells the agent it is approved", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        await handOffKickoff(AGENT, kickoffState(), io, h.handoff);
+        expect(h.calls).toEqual([
+            {
+                effortoid: "e1",
+                done: "Alerts page on-call within a minute.",
+                notdoing: "No new service.",
+                failedif: "A page goes to the wrong person.",
+                landing: "main",
+            },
+        ]);
+        expect(io.sent).toEqual([["blk-1", "brainstorm: approved"]]);
+        expect(io.calls).toEqual(["handoff", "prompt blk-1"]);
+    });
+
+    it("sends the branch landing as chosen", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        await handOffKickoff(AGENT, kickoffState({ kickoff: { ...KICKOFF, landing: "branch" } }), io, h.handoff);
+        expect(h.calls).toMatchObject([{ landing: "branch" }]);
+    });
+
+    it("refuses a refused hand off without telling the agent anything", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io, "EC-CONDUCTOR-KICKOFF: the done line is empty");
+        await expect(handOffKickoff(AGENT, kickoffState(), io, h.handoff)).rejects.toThrow(
+            "EC-CONDUCTOR-KICKOFF: the done line is empty"
+        );
+        expect(io.sent).toEqual([]);
+        expect(io.woken).toEqual([]);
+        expect(getBrainstorm(AGENT.id)?.sent).toBeNull();
+    });
+
+    it("refuses a file that is no kickoff, handing off and sending nothing", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        await expect(handOffKickoff(AGENT, STATE, io, h.handoff)).rejects.toThrow("not a kickoff");
+        expect(h.calls).toEqual([]);
+        expect(io.calls).toEqual([]);
+    });
+
+    it("refuses a brainstorm with no file yet", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        await expect(handOffKickoff(AGENT, { ...STATE, file: null } as BrainstormState, io, h.handoff)).rejects.toThrow(
+            "not a kickoff"
+        );
+        expect(io.calls).toEqual([]);
+    });
+
+    it("refuses a kickoff with no landing, with the blocker's words", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        const state = kickoffState({ kickoff: { ...KICKOFF, landing: null } });
+        await expect(handOffKickoff(AGENT, state, io, h.handoff)).rejects.toThrow("Answer the landing question");
+        expect(h.calls).toEqual([]);
+        expect(io.calls).toEqual([]);
+    });
+
+    it("refuses while the agent writes, a line already sent to it included", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        await expect(handOffKickoff(AGENT, kickoffState({ working: "w" }), io, h.handoff)).rejects.toThrow(
+            "The agent is writing"
+        );
+        const pending = { ...kickoffState(), sent: { at: 1, modifiedMs: 500, kind: "line" } } as BrainstormState;
+        await expect(handOffKickoff(AGENT, pending, io, h.handoff)).rejects.toThrow("The agent is writing");
+        expect(h.calls).toEqual([]);
+        expect(io.calls).toEqual([]);
+    });
+
+    it("leaves the record handed off when the line cannot be sent, so the press can be made again", async () => {
+        const io = fakeIO(true);
+        const h = fakeHandoff(io);
+        await expect(handOffKickoff(AGENT, kickoffState(), io, h.handoff)).rejects.toThrow("Couldn't send to");
+        expect(h.calls).toHaveLength(1);
     });
 });
 

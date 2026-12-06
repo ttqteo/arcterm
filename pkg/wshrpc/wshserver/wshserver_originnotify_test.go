@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -33,6 +34,8 @@ type originWorld struct {
 	stamps   []string
 	sent     *[]agentsDelivery
 	now      time.Time // the clock the holds read
+	// conductorReads counts the tab reads that ask whether an origin is a conductor
+	conductorReads int
 }
 
 // useOriginWorld scripts the roster over facts and returns the world. Like the store, the world's list holds only the
@@ -41,6 +44,12 @@ func useOriginWorld(t *testing.T, facts *agentRosterFacts) *originWorld {
 	t.Helper()
 	w := &originWorld{enabled: true, dags: map[string]*waveobj.TaskGroup{}}
 	w.sent = scriptAgents(t, facts)
+	swap(t, &originIsConductorTab, func(_ context.Context, tabId string) bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.conductorReads++
+		return factsTabIsConductor(facts, tabId)
+	})
 	swap(t, &originNoticeRuns, func(context.Context) ([]*waveobj.Run, error) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -594,18 +603,120 @@ func TestOriginMessage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := originMessage(tt.run, tt.dag); got != tt.want {
+			if got := originMessage(tt.run, tt.dag, false); got != tt.want {
 				t.Errorf("originMessage:\n got: %q\nwant: %q", got, tt.want)
 			}
 		})
 	}
 }
 
+// A conductor's run outcome keeps the outcome and plan lines of any origin's and ends with the conductor skill's row
+// for that outcome: the conductor starts the next chunk's run without a person, so "report to the user" and "do not
+// start another run" are never said to it.
+func TestOriginMessageForAConductor(t *testing.T) {
+	const id = "4f2a9c1e-0000-4000-8000-000000000000"
+	dag := &waveobj.TaskGroup{
+		PlanPath: `C:\work\arc\docs\superpowers\plans\2026-10-14-brainstorm.md`,
+		Tasks:    []waveobj.TaskNode{{State: "done"}, {State: "done"}},
+	}
+	run := func(land *waveobj.RunLand) *waveobj.Run {
+		return &waveobj.Run{ID: id, Goal: "Brainstorm ideas", Status: "done", ProjectPath: `C:\work\arc`, BaseBranch: "main", Land: land}
+	}
+	const landedClose = "Read its report with wsh runs show 4f2a9c1e, check the chunk against the kickoff, tick it if nothing it was for is left, re-plan the chunks that depended on it from what landed, and start what is now ready. Go on to the next open chunk without waiting for the person."
+	const heldClose = "Diagnose with wsh runs show 4f2a9c1e. Do not force the land. Retry the chunk once with a changed plan, and park it on a second failure, as arc:conductor says. Keep working the chunks that do not depend on it."
+
+	tests := []struct {
+		name string
+		run  *waveobj.Run
+		dag  *waveobj.TaskGroup
+		want string
+	}{
+		{
+			name: "landed",
+			run:  run(&waveobj.RunLand{State: "landed"}),
+			dag:  dag,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" landed: merged into main (2/2 tasks).\n" +
+				"Plan: docs/superpowers/plans/2026-10-14-brainstorm.md\n" + landedClose,
+		},
+		{
+			name: "landed with no dag",
+			run:  run(&waveobj.RunLand{State: "landed"}),
+			dag:  nil,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" landed: merged into main.\n" + landedClose,
+		},
+		{
+			name: "held",
+			run:  run(&waveobj.RunLand{State: "held", Reason: "merge conflict in pkg/a.go"}),
+			dag:  dag,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" held: merge conflict in pkg/a.go.\n" +
+				"Plan: docs/superpowers/plans/2026-10-14-brainstorm.md\n" + heldClose,
+		},
+		{
+			name: "held with no reason and no dag",
+			run:  run(&waveobj.RunLand{State: "held"}),
+			dag:  nil,
+			want: "[arc] Run 4f2a9c1e \"Brainstorm ideas\" held.\n" + heldClose,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := originMessage(tt.run, tt.dag, true)
+			if got != tt.want {
+				t.Errorf("originMessage for a conductor:\n got: %q\nwant: %q", got, tt.want)
+			}
+			for _, never := range []string{"Do not start another run", "report to the user", "propose the fix to the user"} {
+				if strings.Contains(got, never) {
+					t.Errorf("a conductor's message says %q: %q", never, got)
+				}
+			}
+		})
+	}
+}
+
+// The origin pass hands originMessage the conductor flag it already read: a conductor's run ends with the conductor
+// text, an ordinary session's with today's.
+func TestNotifyOriginsTellsAConductorToCarryOn(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	conducted := runFrom(agentsTabB, "Run for the conductor")
+	ordinary := runFrom(agentsTabC, "Run for another session")
+	w.add(conducted, ordinary)
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 2 {
+		t.Fatalf("deliveries = %+v, want one per run", *w.sent)
+	}
+	byBlock := map[string]string{}
+	for _, d := range *w.sent {
+		byBlock[d.blockId] = d.text
+	}
+	if text := byBlock[agentsBlockB]; !strings.Contains(text, "Go on to the next open chunk") || strings.Contains(text, "Do not start another run") {
+		t.Errorf("the conductor's landed notice = %q, want the carry-on text and never \"Do not start another run\"", text)
+	}
+	if text := byBlock[agentsBlockC]; !strings.HasSuffix(text, "then report to the user in a few lines. Do not start another run.") {
+		t.Errorf("the other session's landed notice = %q, want today's closing advice", text)
+	}
+
+	held := runFrom(agentsTabB, "Held for the conductor")
+	held.Land = &waveobj.RunLand{State: "held", Reason: "merge conflict"}
+	w.add(held)
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 3 {
+		t.Fatalf("deliveries = %+v, want the held run told too", *w.sent)
+	}
+	if text := (*w.sent)[2].text; !strings.Contains(text, "Retry the chunk once with a changed plan") || strings.Contains(text, "propose the fix to the user") {
+		t.Errorf("the conductor's held notice = %q, want the retry-or-park text and never \"propose the fix to the user\"", text)
+	}
+}
+
 func TestOriginMessageIsPlainText(t *testing.T) {
-	for _, land := range []*waveobj.RunLand{{State: "landed"}, {State: "held", Reason: "x"}} {
-		msg := originMessage(&waveobj.Run{ID: "4f2a9c1e", Goal: "g", Land: land}, nil)
-		if !strings.HasPrefix(msg, "[arc] Run ") {
-			t.Errorf("message %q must start with [arc], never a slash", msg)
+	for _, conducted := range []bool{false, true} {
+		for _, land := range []*waveobj.RunLand{{State: "landed"}, {State: "held", Reason: "x"}} {
+			msg := originMessage(&waveobj.Run{ID: "4f2a9c1e", Goal: "g", Land: land}, nil, conducted)
+			if !strings.HasPrefix(msg, "[arc] Run ") {
+				t.Errorf("message %q must start with [arc], never a slash", msg)
+			}
 		}
 	}
 }
@@ -649,5 +760,212 @@ func TestEvaluateRunQueueTellsOriginsWhateverTheQueueHolds(t *testing.T) {
 	evaluateRunQueue(context.Background())
 	if len(*w.sent) != 1 {
 		t.Fatalf("deliveries = %+v, want one from an evaluation that could not start anything", *w.sent)
+	}
+}
+
+// makeConductorOrigin makes the origin tab (agentsTabB) an initiative's conductor: a claude session that takes a
+// compaction over its control stream.
+func makeConductorOrigin(facts *agentRosterFacts) {
+	for i := range facts.Tabs {
+		if facts.Tabs[i].Tab.OID == agentsTabB {
+			facts.Tabs[i].Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_SessionConductor: true, waveobj.MetaKey_SessionEffort: "effort:e1"}
+			facts.Tabs[i].HasStream = true
+		}
+	}
+}
+
+// sleepOrigin puts a tab's agent to sleep.
+func sleepOrigin(facts *agentRosterFacts, tabId string) {
+	for i := range facts.Tabs {
+		if facts.Tabs[i].Tab.OID == tabId {
+			facts.Tabs[i].ShellRunning, facts.Tabs[i].Sleeping, facts.Tabs[i].Cmd = false, 1000, "claude"
+		}
+	}
+}
+
+// runFrom is a finished run the tab started.
+func runFrom(tabId, goal string) *waveobj.Run {
+	r := originRun(goal)
+	r.OriginTabId = tabId
+	return r
+}
+
+// runs:wakeorigin off keeps every origin but a conductor from hearing a run end: a conductor that never did could not
+// drive its initiative.
+func TestNotifyOriginsConductorIsToldWithWakeoriginOff(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	w.enabled = false
+	conducted := runFrom(agentsTabB, "Run for the conductor")
+	ordinary := runFrom(agentsTabC, "Run for another session")
+	w.add(conducted, ordinary)
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 1 || (*w.sent)[0].blockId != agentsBlockB || !strings.Contains((*w.sent)[0].text, "Run for the conductor") {
+		t.Fatalf("deliveries = %+v, want the conductor's run told to its block and no other", *w.sent)
+	}
+	if conducted.OriginNotifiedTs == 0 || ordinary.OriginNotifiedTs != 0 {
+		t.Errorf("stamps: conductor's run %d, other run %d; want only the conductor's", conducted.OriginNotifiedTs, ordinary.OriginNotifiedTs)
+	}
+
+	// with the setting on again the other run is told as before
+	w.enabled = true
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 2 || (*w.sent)[1].blockId != agentsBlockC {
+		t.Fatalf("deliveries = %+v, want the other run told once the setting is on", *w.sent)
+	}
+}
+
+func TestNotifyOriginsConductorIsWokenWithWakeoriginOff(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	sleepOrigin(facts, agentsTabB)
+	sleepOrigin(facts, agentsTabC)
+	w := useOriginWorld(t, facts)
+	w.enabled = false
+	conducted := runFrom(agentsTabB, "Run for the conductor")
+	ordinary := runFrom(agentsTabC, "Run for another session")
+	w.add(conducted, ordinary)
+
+	notifyOrigins(context.Background())
+	wakes := w.wakes()
+	if len(wakes) != 1 || wakes[0].blockId != agentsBlockB || !strings.Contains(wakes[0].text, "landed") {
+		t.Fatalf("wakes = %+v, want the sleeping conductor woken with its run's outcome and the other session left asleep", wakes)
+	}
+	if conducted.OriginNotifiedTs == 0 || ordinary.OriginNotifiedTs != 0 {
+		t.Errorf("stamps: conductor's run %d, other run %d; want only the conductor's", conducted.OriginNotifiedTs, ordinary.OriginNotifiedTs)
+	}
+}
+
+func TestNotifyOriginsConductorsCancelledRunIsStampedSilentlyWithWakeoriginOff(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	w.enabled = false
+	conducted := runFrom(agentsTabB, "Cancelled for the conductor")
+	conducted.Status = jarvis.RunStatus_Cancelled
+	ordinary := runFrom(agentsTabC, "Cancelled for another session")
+	ordinary.Status = jarvis.RunStatus_Cancelled
+	w.add(conducted, ordinary)
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 0 || len(w.wakes()) != 0 {
+		t.Fatalf("a cancelled run was told: %+v, wakes %+v", *w.sent, w.wakes())
+	}
+	if conducted.OriginNotifiedTs == 0 || ordinary.OriginNotifiedTs != 0 {
+		t.Errorf("stamps: conductor's run %d, other run %d; want only the conductor's (the setting still leaves the other alone)", conducted.OriginNotifiedTs, ordinary.OriginNotifiedTs)
+	}
+}
+
+func TestNotifyOriginsWithWakeoriginOffReadsAnOriginTabOncePerPass(t *testing.T) {
+	w := useOriginWorld(t, threeAgents())
+	w.enabled = false
+	w.add(runFrom(agentsTabC, "one"), runFrom(agentsTabC, "two"), runFrom(agentsTabC, "three"))
+	notifyOrigins(context.Background())
+	if w.conductorReads != 1 {
+		t.Errorf("tab reads = %d, want one for the three runs of one tab", w.conductorReads)
+	}
+	if len(*w.sent) != 0 || len(w.stamped()) != 0 {
+		t.Errorf("an ordinary origin was told with the setting off: %+v, stamps %v", *w.sent, w.stamped())
+	}
+}
+
+// A conductor whose context has passed its boundary threshold is compacted before it hears of a run: the compaction
+// delays the notice, and the notice goes once the compaction has landed.
+func TestNotifyOriginsConductorIsCompactedBeforeItHearsOfARun(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	cw := newConductorCompactWorld(t)
+	cw.pct[blockORef(agentsBlockB)] = 35
+	run := runFrom(agentsTabB, "Run for the conductor")
+	w.add(run)
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 0 || run.OriginNotifiedTs != 0 {
+		t.Fatalf("the notice went with the compaction still to land: %+v, stamped %d", *w.sent, run.OriginNotifiedTs)
+	}
+	if len(cw.sent) != 1 || cw.sent[0] != (compactSend{agentsBlockB, conductor.CompactInstructions}) {
+		t.Fatalf("compactions = %+v, want one for the conductor with its own keep and drop text", cw.sent)
+	}
+
+	// while it is pending the notice keeps waiting, and no second compaction is sent
+	notifyOrigins(context.Background())
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 0 || run.OriginNotifiedTs != 0 || len(cw.sent) != 1 {
+		t.Fatalf("a pending compaction let the notice go or sent another: deliveries %+v, compactions %+v", *w.sent, cw.sent)
+	}
+
+	// it lands: the notice goes, once, whatever share the statusline has reported since
+	dropCompactPending(agentsBlockB)
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 1 || (*w.sent)[0].blockId != agentsBlockB || !strings.Contains((*w.sent)[0].text, "Run for the conductor") {
+		t.Fatalf("deliveries = %+v, want the notice to the conductor after its compaction", *w.sent)
+	}
+	if run.OriginNotifiedTs == 0 || len(cw.sent) != 1 {
+		t.Errorf("stamped %d, compactions %d: the notice stamps the run and sends no second compaction", run.OriginNotifiedTs, len(cw.sent))
+	}
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 1 {
+		t.Errorf("a later pass told it again: %+v", *w.sent)
+	}
+}
+
+func TestNotifyOriginsConductorBelowTheThresholdIsToldAtOnce(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	cw := newConductorCompactWorld(t)
+	cw.pct[blockORef(agentsBlockB)] = 29
+	w.add(runFrom(agentsTabB, "Run for the conductor"))
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 1 || len(cw.sent) != 0 {
+		t.Fatalf("deliveries %+v, compactions %+v; want the notice at once and no compaction", *w.sent, cw.sent)
+	}
+}
+
+func TestNotifyOriginsOrdinaryOriginIsNeverCompacted(t *testing.T) {
+	w := useOriginWorld(t, threeAgents())
+	cw := newConductorCompactWorld(t)
+	cw.pct[blockORef(agentsBlockB)] = 90
+	w.add(originRun("Brainstorm ideas"))
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 1 || len(cw.sent) != 0 {
+		t.Fatalf("deliveries %+v, compactions %+v; an origin that is no conductor is told at once, whatever its context", *w.sent, cw.sent)
+	}
+}
+
+// A sleeping conductor has no process to compact: it is woken with the notice.
+func TestNotifyOriginsSleepingConductorIsWokenNotCompacted(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	sleepOrigin(facts, agentsTabB)
+	w := useOriginWorld(t, facts)
+	cw := newConductorCompactWorld(t)
+	cw.pct[blockORef(agentsBlockB)] = 90
+	w.add(runFrom(agentsTabB, "Run for the conductor"))
+
+	notifyOrigins(context.Background())
+	if len(w.wakes()) != 1 || len(cw.sent) != 0 {
+		t.Fatalf("wakes %+v, compactions %+v; want the conductor woken with its notice and nothing compacted", w.wakes(), cw.sent)
+	}
+}
+
+// A compaction the conductor's mod did not take holds nothing: the notice goes.
+func TestNotifyOriginsConductorWhoseCompactionWasNotTakenIsToldAnyway(t *testing.T) {
+	facts := threeAgents()
+	makeConductorOrigin(facts)
+	w := useOriginWorld(t, facts)
+	cw := newConductorCompactWorld(t)
+	cw.sendOK = false
+	cw.pct[blockORef(agentsBlockB)] = 90
+	w.add(runFrom(agentsTabB, "Run for the conductor"))
+
+	notifyOrigins(context.Background())
+	if len(*w.sent) != 1 || len(cw.sent) != 1 {
+		t.Fatalf("deliveries %+v, compactions %+v; want one attempt and the notice sent", *w.sent, cw.sent)
 	}
 }

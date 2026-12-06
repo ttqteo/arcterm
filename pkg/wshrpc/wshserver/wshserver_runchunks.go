@@ -21,17 +21,21 @@ import (
 const runChunksTimeout = 30 * time.Second
 
 // checkEffortChunk is CreateRun's up-front check of an effort chunk a run is to work: the initiative exists and the
-// chunk resolves in it. The errors carry the codes `wsh effort` prints.
-func checkEffortChunk(ctx context.Context, effortOID, chunkLabel string) error {
+// chunk resolves in it. It returns the initiative and the chunk's index in it, which refuseBusyChunk reads. The errors
+// carry the codes `wsh effort` prints.
+func checkEffortChunk(ctx context.Context, effortOID, chunkLabel string) (*waveobj.Effort, int, error) {
 	eff, err := effortstore.Get(ctx, effortOID)
 	if err != nil {
-		return fmt.Errorf("EC-UNKNOWN-EFFORT: %v", err)
+		return nil, -1, fmt.Errorf("EC-UNKNOWN-EFFORT: %v", err)
 	}
 	if chunkLabel == "" {
-		return fmt.Errorf("EC-UNKNOWN-CHUNK: chunklabel is required when effortoid is set")
+		return nil, -1, fmt.Errorf("EC-UNKNOWN-CHUNK: chunklabel is required when effortoid is set")
 	}
-	_, err = jarvis.ResolveChunkIndex(eff, chunkLabel)
-	return err
+	idx, err := jarvis.ResolveChunkIndex(eff, chunkLabel)
+	if err != nil {
+		return nil, -1, err
+	}
+	return eff, idx, nil
 }
 
 // applyRunChunks makes a started run the holder of the chunks it was started on (data.Chunks, from To review): each

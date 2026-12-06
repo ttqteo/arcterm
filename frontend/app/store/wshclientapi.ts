@@ -912,6 +912,12 @@ export class RpcApiType {
         return client.wshRpcCall("dumestatus", null, opts);
     }
 
+    // command "effortauto" [call]
+    EffortAutoCommand(client: WshClient, data: CommandEffortAutoData, opts?: RpcOpts): Promise<CommandEffortAutoRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortauto", data, opts);
+        return client.wshRpcCall("effortauto", data, opts);
+    }
+
     // command "effortbackfillbase" [call]
     EffortBackfillBaseCommand(client: WshClient, data: CommandEffortBackfillBaseData, opts?: RpcOpts): Promise<CommandEffortBackfillBaseRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortbackfillbase", data, opts);
@@ -948,6 +954,12 @@ export class RpcApiType {
         return client.wshRpcCall("effortget", data, opts);
     }
 
+    // command "efforthandoff" [call]
+    EffortHandoffCommand(client: WshClient, data: CommandEffortHandoffData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "efforthandoff", data, opts);
+        return client.wshRpcCall("efforthandoff", data, opts);
+    }
+
     // command "effortlist" [call]
     EffortListCommand(client: WshClient, data: CommandEffortListData, opts?: RpcOpts): Promise<CommandEffortListRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortlist", data, opts);
@@ -964,6 +976,12 @@ export class RpcApiType {
     EffortPinCommand(client: WshClient, data: CommandEffortPinData, opts?: RpcOpts): Promise<CommandEffortPinRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortpin", data, opts);
         return client.wshRpcCall("effortpin", data, opts);
+    }
+
+    // command "effortreground" [call]
+    EffortRegroundCommand(client: WshClient, data: CommandEffortRegroundData, opts?: RpcOpts): Promise<string> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortreground", data, opts);
+        return client.wshRpcCall("effortreground", data, opts);
     }
 
     // command "effortstale" [call]

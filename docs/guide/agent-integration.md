@@ -130,6 +130,7 @@ arcterm mang theo vài skill dạy agent dùng `wsh` và quy ước của cockpi
 | `arc:handoff` | Khi một plan viết xong, hỏi cách thực hiện bằng `AskUserQuestion` (Arc engine, Arc engine queued, inline, subagent-driven) thay vì hai lựa chọn của `writing-plans`; sau mỗi lần review, viết một khối `arc-review` để Chat vẽ kết quả thành thẻ verdict |
 | `arc:design` | Làm mockup `.dc.html` nhiều artboard trong thư mục nháp bị gitignore; vẽ mỗi phương án UI thành một board thay vì ASCII |
 | `arc:brainstorm` | Giữ trạng thái brainstorm trong `.superpowers/brainstorm/<chủ đề>/brainstorm.json` để arcterm hiện pane [Brainstorm](brainstorm.md) cạnh terminal |
+| `arc:conductor` | Conductor của một initiative tự chạy ([Jarvis → Run autonomously](jarvis.md#run-autonomously-initiative-tự-chạy)): kickoff với bạn, chia chunk, giao từng chunk cho worker hoặc run orchestrator, trả lời worker, ghi mỗi quyết định thành ghi chú chunk |
 | `arc:council` | Đề nghị một [Council](council.md) kèm chi phí ước tính khi cuộc trò chuyện có câu hỏi thật sự còn bỏ ngỏ, và chỉ mở khi bạn đồng ý; mở ngay khi bạn bảo; tóm tắt báo cáo khi xong |
 | `arc:detach` | Chạy dev server, database hay watcher bằng `wsh detach` để nó sống tiếp khi terminal đóng hay arcterm khởi động lại |
 | `arc:learn` | Ghi lại lời sửa hay lời dặn lặp lại của bạn (`wsh learn note`) để nó thành một luật bạn duyệt |
@@ -137,7 +138,7 @@ arcterm mang theo vài skill dạy agent dùng `wsh` và quy ước của cockpi
 | `arc:steps` | Với việc từ ba bước trở lên, viết các bước thành một khối `arc-steps` trong câu trả lời và viết lại cả khối mỗi khi một bước đổi, để Chat hiện kế hoạch thành checklist; Chat chỉ vẽ khối này cho agent Claude Code |
 | `arc:visual` | Khi một biểu đồ, hình minh họa, widget tương tác, quiz hay bản phác UI nhỏ giải thích tốt hơn chữ, viết một file HTML dưới `~/.arc/visuals` và nêu nó trong khối `arc-visual` để Chat vẽ ngay trong cuộc trò chuyện; Chat chỉ vẽ khối này cho agent Claude Code |
 
-Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `visual`).
+Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `conductor`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `visual`).
 
 ## Xem thêm
 

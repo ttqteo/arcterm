@@ -943,11 +943,41 @@ type Effort struct {
 	UpdatedTs int64         `json:"updatedts"`
 	// PinnedTs is when the effort was pinned to the Brief's cards (0 = not pinned). A pin is a view
 	// preference: setting it writes no event or note and keeps UpdatedTs.
-	PinnedTs int64       `json:"pinnedts,omitempty"`
-	Meta     MetaMapType `json:"meta"`
+	PinnedTs int64 `json:"pinnedts,omitempty"`
+	// Conductor is set while the initiative is autonomous: one long-lived agent drives it (see pkg/conductor and the
+	// conductor spec). Nil for an initiative the person drives. What the conductor is doing reads off its fields.
+	Conductor *EffortConductor `json:"conductor,omitempty"`
+	Meta      MetaMapType      `json:"meta"`
 }
 
 func (*Effort) GetOType() string { return OType_Effort }
+
+// EffortConductor is the record of an initiative's conductor. There is no state field: conductor.Phase reads the
+// phase off HandoffTs, PausedTs, CheckIn and Finished, and Arc refuses what those say no to.
+type EffortConductor struct {
+	Tab     string `json:"tab"`               // the conductor's tab id
+	Harness string `json:"harness,omitempty"` // the agent harness it runs on; "claude" for now
+	Goal    string `json:"goal,omitempty"`    // what `wsh effort auto --goal` said it should achieve, kept so a reopened conductor's launch prompt has it
+	// the kickoff's answers, filled by the hand-off
+	Done     string `json:"done,omitempty"`     // the done line
+	NotDoing string `json:"notdoing,omitempty"` // the non-goals
+	FailedIf string `json:"failedif,omitempty"` // the failure criteria
+	Landing  string `json:"landing,omitempty"`  // "branch" | "main": where the finished work lands
+	// Baseline is the initiative's chunk count at the hand-off (spec 2's doubling check-in measures against it).
+	Baseline int `json:"baseline,omitempty"`
+	// HandoffTs is when the kickoff was handed off, UnixMilli; 0 while the conductor is still in its kickoff.
+	HandoffTs int64 `json:"handoffts,omitempty"`
+	// Pending are the lines Arc owes the conductor, each starting "initiative: ", that it could not take yet. They are
+	// taken off the record before they are sent and put back when the send fails, so a line goes once.
+	Pending []string `json:"pending,omitempty"`
+	// DueTold lists each "label|due" of a due chunk whose line is already sent, so a due chunk is told once.
+	DueTold []string `json:"duetold,omitempty"`
+	// PausedTs, CheckIn and Finished belong to the pause, the doubling check-in and the end (spec 2): declared here,
+	// read by nothing in spec 1.
+	PausedTs int64 `json:"pausedts,omitempty"` // when the conductor was paused, UnixMilli; 0 when it is not
+	CheckIn  bool  `json:"checkin,omitempty"`  // the conductor is stopped at its check-in, waiting for the person
+	Finished bool  `json:"finished,omitempty"` // the conductor reported the initiative done
+}
 
 type EffortChunk struct {
 	Label  string `json:"label"`  // unique within the effort; reference key

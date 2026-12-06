@@ -22,6 +22,46 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-06
+- [ ] (arcterm) **A real small initiative, from kickoff to its first landed run** (the owner's condition, before the
+  conductor drives anything bigger). Everything the conductor does is tested against stubs; nothing has run one.
+  Make an initiative in a project with two docs-only chunks, then:
+  1. Run autonomously (the initiative head's button, the palette or `wsh effort auto <oid>`): a Claude tab named
+     `Conductor: <title>` opens in the project and its brainstorm pane asks a few questions about done, not doing and
+     failed if.
+  2. Answer them. The pane shows the four lines (landing is main) and **Approve and hand off to the conductor**: press
+     Hand off. `wsh effort show <oid> --kickoff` prints the four lines, and the conductor starts working.
+  3. The conductor starts one orchestrator run on chunk 1: in `wsh runs show` it is Autonomous and carries the chunk.
+     A second run on the same chunk is refused (`EC-CHUNK-BUSY`).
+  4. When the run lands, its outcome line reaches the conductor (also with Settings `runs:wakeorigin` off, and when the
+     conductor was asleep).
+  5. The conductor ticks the chunk and writes its calls as chunk notes, one per decision with its reason.
+  6. Close its tab. Nothing reopens it. Run autonomously again: the same record reopens, its first turn carries
+     `initiative: restarted`, and it does not ask for a kickoff again.
+
+  Then take the What's new picture of the bar: `node scripts/whatsnew-shot.mjs conductor-kickoff --selector
+  "[data-brainstorm-kickoff-bar]"`, and swap `shot: none` in the CHANGELOG line for what it prints. Commit: the one
+  adding the conductor skill (core spec, task 10).
+
+- [ ] (arcterm) **A worker's AskUserQuestion under a conductor.** During the run above, have the conductor start a
+  worker whose brief makes it raise an AskUserQuestion. With the project's Gatekeeper on, a routine question is
+  answered there. One it escalates arrives at the conductor as `initiative: ask from worker <tab8>: …` and no "@you"
+  post appears; `wsh agents answer <tab8> '[{"selectedindexes":[0]}]'` from the conductor answers it and the worker
+  goes on. With the Gatekeeper off, the same question goes straight to the conductor as the line. A question only you
+  can answer should leave the chunk `blocked` with a `Parked:` note. Commit: the one adding the conductor skill.
+
+- [ ] (arcterm) **The compaction at 30% comes before a run's outcome, and the re-ground text after it.** When the
+  conductor's context share is past 30% and a run lands, Arc sends it a compaction first and holds the outcome line
+  until that lands, then delivers it (a sleeping conductor is only woken, never compacted). After the compaction the
+  conductor re-reads `wsh effort show <oid> --kickoff` and the initiative (the SessionStart `compact` hook,
+  `wsh effort reground --inject`). Commit: the one adding the conductor skill.
+
+- [ ] (arcterm) **Run autonomously on a narrow initiative sheet, and the roster wait after pressing it.** Open an
+  initiative with a project in a narrow sheet with Work on, Run autonomously, the agent-state text, Activity and More
+  all showing: the row wraps or truncates without overlapping. Press Run autonomously: you land on the conductor's tab
+  as soon as it is in the roster, and the button is gone from the head while that conductor is live (Go to agent
+  finds it). Commit: the one adding the conductor skill.
+
 ## 2026-12-05
 - [ ] (arcterm) **Ctrl+C in a PowerShell terminal of an arcterm opened from an agent's shell.** After the next
   `! task install` typed in Claude Code (arcterm then relaunches under the agent's shell, which ignores Ctrl+C), run

@@ -93,6 +93,16 @@ export type BuilderQuestion = {
 };
 export type BuilderCall = { text: string; part?: string };
 export type BuilderCheck = { yours: BuilderQuestion[]; calls: BuilderCall[]; answered: string[]; touched?: string[] };
+// an autonomous initiative's kickoff, written by its conductor: the record Hand off gives the initiative. landing is
+// null until the landing question is answered
+export type KickoffLanding = "branch" | "main";
+export type Kickoff = {
+    effort: string;
+    done: string;
+    notdoing: string;
+    failedif: string;
+    landing: KickoffLanding | null;
+};
 export type BrainstormFile = {
     v: 1;
     title: string;
@@ -114,6 +124,8 @@ export type BrainstormFile = {
     // the agent's read of the build's size, written with the spec: "quick" when one worker builds it in one sitting
     runShape?: RunShape;
     compacted?: number;
+    // present on an initiative's kickoff: the pane then offers Hand off in place of the builder check and the run
+    kickoff?: Kickoff;
 };
 export type ParseResult = { ok: true; file: BrainstormFile } | { ok: false; error: string };
 
@@ -125,6 +137,12 @@ function isRecord(v: unknown): v is Rec {
 
 function str(v: unknown): string | undefined {
     return typeof v === "string" ? v : undefined;
+}
+
+// a string with something in it: the agent writes "" where it means unset
+function filled(v: unknown): string | undefined {
+    const s = str(v);
+    return s != null && s.trim() !== "" ? s : undefined;
 }
 
 function strings(v: unknown): string[] {
@@ -323,6 +341,30 @@ function parseCheck(raw: unknown): BuilderCheck | null {
     };
 }
 
+const LANDINGS: readonly KickoffLanding[] = ["branch", "main"];
+
+// without an effort there is no initiative to hand off to; any landing but the two reads as not yet answered. Go's
+// brainstormcheck.ApproveBlocker refuses the same files (pkg/brainstormcheck/approve.go parseApproveKickoff)
+function parseKickoff(raw: unknown): Kickoff | undefined {
+    if (raw == null) {
+        return undefined;
+    }
+    if (!isRecord(raw)) {
+        throw new FieldError("kickoff must be an object");
+    }
+    const effort = filled(raw.effort);
+    if (effort == null) {
+        throw new FieldError("kickoff has no effort");
+    }
+    return {
+        effort,
+        done: str(raw.done) ?? "",
+        notdoing: str(raw.notdoing) ?? "",
+        failedif: str(raw.failedif) ?? "",
+        landing: LANDINGS.includes(raw.landing as KickoffLanding) ? (raw.landing as KickoffLanding) : null,
+    };
+}
+
 function buildFile(j: Rec): BrainstormFile {
     if (j.v !== FILE_VERSION) {
         throw new FieldError(
@@ -343,7 +385,7 @@ function buildFile(j: Rec): BrainstormFile {
         }
         seen.add(p.id);
     }
-    return {
+    const file: BrainstormFile = {
         v: FILE_VERSION,
         title: j.title,
         spec: str(j.spec) ?? "",
@@ -358,6 +400,9 @@ function buildFile(j: Rec): BrainstormFile {
         ...(j.runShape === "quick" || j.runShape === "orchestrator" ? { runShape: j.runShape } : {}),
         ...(typeof j.compacted === "number" ? { compacted: j.compacted } : {}),
     };
+    // read last, as Go's parse does, so a file with two defects names the same one on both sides
+    const kickoff = parseKickoff(j.kickoff);
+    return kickoff != null ? { ...file, kickoff } : file;
 }
 
 export function parseBrainstorm(text: string): ParseResult {
@@ -404,10 +449,54 @@ export function brainstormCounts(f: BrainstormFile): { yours: number; guesses: n
     return { yours: n("yours"), guesses: n("guess"), open: n("asked", "open") };
 }
 
-// a question still open (one about no part can come after done) waits for its answer first
+// a question still open (one about no part can come after done) waits for its answer first. A kickoff is never checked:
+// the builder check judges a design a run builds, not an initiative's intent
 export function canCheck(f: BrainstormFile): boolean {
     const parts = decisionParts(f);
-    return f.done && f.question == null && parts.length > 0 && parts.every((p) => p.state === "yours");
+    return (
+        f.kickoff == null && f.done && f.question == null && parts.length > 0 && parts.every((p) => p.state === "yours")
+    );
+}
+
+// a done kickoff goes straight to its approve bar, whose Hand off stands in for the builder check and the run
+export function kickoffReady(f: BrainstormFile): boolean {
+    return f.kickoff != null && f.done && f.question == null && f.run == null;
+}
+
+const LANDING_ROW: Record<KickoffLanding, string> = {
+    branch: "The initiative branch, merged once at the end.",
+    main: "Main, each chunk as it lands.",
+};
+const LANDING_LINE: Record<KickoffLanding, string> = {
+    branch: "lands on the initiative branch",
+    main: "lands on main",
+};
+const NO_LANDING = "not chosen yet";
+
+// the four lines over the kickoff's approve bar
+export function kickoffRows(k: Kickoff): { label: string; text: string }[] {
+    return [
+        { label: "Done when", text: k.done },
+        { label: "Not doing", text: k.notdoing },
+        { label: "Failed if", text: k.failedif },
+        { label: "Lands on", text: k.landing != null ? LANDING_ROW[k.landing] : capitalize(NO_LANDING) },
+    ];
+}
+
+// the approve bar's line: the project, who takes it over, and where the work lands
+export function kickoffLine(project: string, landing: KickoffLanding | null): string {
+    return `${project} · conductor · ${landing != null ? LANDING_LINE[landing] : `landing ${NO_LANDING}`}`;
+}
+
+// what Hand off gives the initiative; Hand off is off while the landing is null (approveBlocker), so "" is never sent
+export function handoffData(k: Kickoff): CommandEffortHandoffData {
+    return {
+        effortoid: k.effort,
+        done: k.done,
+        notdoing: k.notdoing,
+        failedif: k.failedif,
+        landing: k.landing ?? "",
+    };
 }
 
 // a line Arc sent, which the agent has not answered yet: modifiedMs is the file's when it was sent. An answer closes
@@ -1432,7 +1521,7 @@ export function reviewHead(f: BrainstormFile, check: BuilderCheckView = { kind: 
 // what the left column holds under the question: the builder check once it is ready, else what stands before it.
 // nothing while the agent writes, nor beside the first question, when the list would only repeat it
 export function leftPanel(f: BrainstormFile): "ready" | "left" | "none" {
-    if (f.working != null) {
+    if (f.working != null || kickoffReady(f)) {
         return "none";
     }
     if (canCheck(f)) {
@@ -1889,6 +1978,11 @@ export function approveBlocker(
     }
     if (f.working != null) {
         return "The agent is writing; this opens when it is done";
+    }
+    // a kickoff hands the initiative where its work lands: nothing to hand off until that is chosen. Go's refusal
+    // says the same (pkg/brainstormcheck/approve.go approveLandingLine)
+    if (f.kickoff != null && f.kickoff.landing == null) {
+        return "Answer the landing question";
     }
     const asked = f.question != null ? `answer question ${f.question.n}` : null;
     const unanswered = f.check?.yours.filter((y) => y.a == null).length ?? 0;

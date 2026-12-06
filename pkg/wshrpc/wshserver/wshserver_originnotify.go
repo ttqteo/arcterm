@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/runqueue"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -47,10 +48,25 @@ var (
 	originStamp = stampOriginNotified
 	// originDag is the dag a run was submitted with, nil when there is none or it cannot be read.
 	originDag = loadOriginDag
-	// originWakeEnabled reads runs:wakeorigin: unset is true.
+	// originWakeEnabled reads runs:wakeorigin: unset is true. It never gates a conductor: a run's outcome and a worker's
+	// notice always reach one (originIsConductorTab).
 	originWakeEnabled = func() bool {
 		v := wconfig.GetWatcher().GetFullConfig().Settings.RunsWakeOrigin
 		return v == nil || *v
+	}
+	// originIsConductorTab says a tab is an initiative's conductor (session:conductor, conductor.IsConductorTab). A tab
+	// that cannot be read is no conductor, and the failure is logged.
+	originIsConductorTab = func(ctx context.Context, tabId string) bool {
+		tab, err := wstore.DBGet[*waveobj.Tab](ctx, tabId)
+		if err != nil {
+			log.Printf("runs: reading tab %s to see whether it is a conductor: %v", tabId, err)
+			return false
+		}
+		if tab == nil {
+			return false
+		}
+		_, ok := conductor.IsConductorTab(tab.Meta)
+		return ok
 	}
 	// originWake wakes a sleeping origin and delivers the message once it has reported in.
 	originWake = wakeAgent
@@ -117,10 +133,13 @@ func loadOriginDag(ctx context.Context, dagORef string) *waveobj.TaskGroup {
 // working or asking waits for a later pass, and so does one whose tab exists but has no agent in the roster (not
 // started yet, or relaunching); one whose tab is gone, and a cancelled run, is stamped without a message. A pass that
 // finds nothing to tell reads no roster.
+//
+// With runs:wakeorigin off only a run whose origin is an initiative's conductor is told: a conductor that never heard a
+// run end could not drive its initiative. Such a conductor is woken when it sleeps, and one at its prompt whose
+// context has passed its threshold is compacted first (compactConductorFirst, at a chunk boundary), the run's notice
+// waiting for the pass after the compaction has landed.
 func notifyOrigins(ctx context.Context) {
-	if !originWakeEnabled() {
-		return
-	}
+	wakeOn := originWakeEnabled()
 	runs, err := originNoticeRuns(ctx)
 	if err != nil {
 		log.Printf("runs: reading the runs whose origin is to hear of them: %v", err)
@@ -128,6 +147,15 @@ func notifyOrigins(ctx context.Context) {
 	}
 	var rows []agentRow
 	rosterRead := false
+	conductors := map[string]bool{} // origin tab ids read this pass
+	isConductor := func(tabId string) bool {
+		c, ok := conductors[tabId]
+		if !ok {
+			c = originIsConductorTab(ctx, tabId)
+			conductors[tabId] = c
+		}
+		return c
+	}
 	for _, run := range runs {
 		if ctx.Err() != nil {
 			return
@@ -138,6 +166,9 @@ func notifyOrigins(ctx context.Context) {
 		cancelled := run.Status == jarvis.RunStatus_Cancelled
 		if final, _, _ := runqueue.Outcome(run); !final && !cancelled {
 			continue
+		}
+		if !wakeOn && (run.OriginTabId == "" || !isConductor(run.OriginTabId)) {
+			continue // the setting is off and this run's origin is no conductor: left for a pass with it on
 		}
 		if cancelled || run.OriginTabId == "" {
 			stampOrigin(ctx, run)
@@ -166,7 +197,7 @@ func notifyOrigins(ctx context.Context) {
 		if row.State == wshrpc.AgentsState_Working || row.State == wshrpc.AgentsState_Asking {
 			continue // never in the middle of a turn the person is having; the next pass asks again
 		}
-		msg := originMessage(run, originDag(ctx, run.DagORef))
+		msg := originMessage(run, originDag(ctx, run.DagORef), isConductor(run.OriginTabId))
 		if row.State == wshrpc.AgentsState_Sleeping {
 			if err := originWake(ctx, row, msg, false); err != nil {
 				log.Printf("runs: waking %s to tell it how run %s ended: %v", row.Name, run.ID, err)
@@ -174,6 +205,9 @@ func notifyOrigins(ctx context.Context) {
 				continue
 			}
 		} else {
+			if isConductor(run.OriginTabId) && compactConductorFirst(ctx, row, true) {
+				continue // its compaction is on its way: the notice goes on a pass after it has landed
+			}
 			deliverAgentMessage(row.blockId, msg)
 		}
 		stampOrigin(ctx, run)
@@ -207,7 +241,11 @@ func originRow(rows []agentRow, tabId string) *agentRow {
 // agent envelope: the run is no agent, and offers no reply channel) whose first line names the run. A run that
 // landed asks the session to review the result; one that was held asks it to diagnose, not to force the land. A part
 // whose data is missing is left out: no dag has no task count and no plan line, no evidence has no file count.
-func originMessage(run *waveobj.Run, dag *waveobj.TaskGroup) string {
+//
+// A conductor's origin keeps the outcome and plan lines and ends with the conductor skill's row for the outcome
+// (skills/conductor/SKILL.md, "The lines Arc sends") in place of that advice: it starts the next chunk's run without a
+// person, so it is never told to report to the user, to stop starting runs, or to hand a held run to the user.
+func originMessage(run *waveobj.Run, dag *waveobj.TaskGroup, conducted bool) string {
 	id := run.ID[:min(8, len(run.ID))]
 	head := "[arc] Run " + id
 	if goal := originGoal(run.Goal); goal != "" {
@@ -229,9 +267,14 @@ func originMessage(run *waveobj.Run, dag *waveobj.TaskGroup) string {
 	if dag != nil && dag.PlanPath != "" {
 		lines = append(lines, "Plan: "+originPlanPath(dag.PlanPath, run.ProjectPath))
 	}
-	if landed {
+	switch {
+	case conducted && landed:
+		lines = append(lines, "Read its report with wsh runs show "+id+", check the chunk against the kickoff, tick it if nothing it was for is left, re-plan the chunks that depended on it from what landed, and start what is now ready. Go on to the next open chunk without waiting for the person.")
+	case conducted:
+		lines = append(lines, "Diagnose with wsh runs show "+id+". Do not force the land. Retry the chunk once with a changed plan, and park it on a second failure, as arc:conductor says. Keep working the chunks that do not depend on it.")
+	case landed:
 		lines = append(lines, "Review it as the session that wrote the plan: check the result against the spec, record anything that still needs a hand check, make sure user-facing changes have their CHANGELOG line, tick the initiative chunk if one is linked, then report to the user in a few lines. Do not start another run.")
-	} else {
+	default:
 		lines = append(lines, "Diagnose with wsh runs show "+id+". Do not force the land; propose the fix to the user.")
 	}
 	return strings.Join(lines, "\n")
