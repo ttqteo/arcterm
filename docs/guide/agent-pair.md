@@ -203,26 +203,47 @@ drop O4: không còn cần khi D1 đã chốt
 
 ### `arc-judge`: dấu của judge
 
-Judge không viết danh sách riêng. Nó chỉ đánh dấu bằng một fence `arc-judge`:
+Judge không viết danh sách riêng. Nó viết các **sửa đổi** (edit) của nó lên các mục mà câu trả lời nó chấm vừa ghi, theo
+đúng thứ tự của câu đó, rồi các bước còn thiếu, trong một fence `arc-judge`. Dưới mỗi edit là các nhận định (claim) mà
+edit đó dựa vào và judge đã tự kiểm lại trong code:
 
 ````text
 ```arc-judge
-reopen D1: ngưỡng chưa khóa trước lúc đo, xem study_pilot.py:412
-new: hai prompt không đối xứng ở loop.py:177 và :218
+keep D1 — ngưỡng đã khóa trước lúc đo
+change D2: chỉ lấy case pilot từ tập dev — tập dev trùng tập test 9 case
+  wrong: case pilot nằm ngoài tập test — split.py:41 lấy mẫu từ cả hai
+  held: — split.py:12 tập test có 305 case
+drop O3 — giờ Docker đã có trong plan
+add: ghi lại hai case bị bỏ trước McNemar — McNemar cần case theo cặp
 ```
 ````
 
-- `reopen <n>: <vì sao>` (hoặc `reopen D2: …`) đưa mục số đó về **Still open**. Mục ở trạng thái mở cho đến khi một khối
-  của working agent ghi lại mục đó: khối ấy coi như câu trả lời của working agent; judge còn không đồng ý thì mở lại lần nữa.
-- `new: <điểm>` báo một điểm mà working agent chưa liệt kê. Nó có mặt để việc dừng "không còn gì mở" không bắn khi judge
-  vừa nêu một điểm bằng văn xuôi mà working agent chưa hề thấy trong danh sách.
-- `new: another direction: <hướng đó, và nó hơn hướng hiện tại ở đâu>` là một `new:` dành cho **một hướng làm khác**
+- `keep <n>` giữ mục như cũ. `change <n>: <nên ghi thế nào> — <vì sao>` và `drop <n> — <vì sao>` đưa mục số đó về
+  **Still open**. Mục ở trạng thái mở cho đến khi một khối của working agent ghi lại mục đó: khối ấy coi như câu trả lời
+  của working agent; judge còn không đồng ý thì sửa lần nữa. Số mục viết `D2`, `O3`, `A1` hay chỉ `2` đều được.
+- `add: <bước> — <vì sao>` báo một bước mà working agent chưa liệt kê. Nó có mặt để việc dừng "không còn gì mở" không bắn
+  khi judge vừa nêu một điểm bằng văn xuôi mà working agent chưa hề thấy trong danh sách.
+- `held: <nhận định> — <bằng chứng>` (judge đã xác nhận), `wrong: …` (judge thấy sai), `unverified: …` (judge không kết
+  luận được) nằm dưới edit mà chúng đỡ. Bằng chứng ghi judge đã đọc hay chạy gì, kèm `file:dòng`. `held: — <bằng chứng>`
+  khi chính mục là nhận định. Nhận định viết trước edit đầu tiên là nhận định về cả câu trả lời. arcterm không đọc nhận
+  định để quyết gì: chúng chỉ để bạn đọc trên thẻ.
+- Dấu cũ `reopen <n>: <vì sao>` và `new: <điểm>` vẫn được đọc như `change` không có chữ mới và `add`, nên các pair cũ và
+  judge được brief trước đây vẫn hiện đúng.
+
+Trong Chat, fence này hiện thành thẻ **Judge's edits**. Đầu thẻ ghi số edit như một diff: `+1 −1 ~2` (thêm, bỏ, sửa),
+hay `No edits` khi judge giữ mọi mục. Trong thẻ, mỗi edit một dòng theo thứ tự judge viết: dấu `+`, `−` hay `~` ở cột
+trái, chữ Keep / Change / Drop / Add, số mục và chữ của mục như danh sách của pair đang ghi (dòng `change` ghi chữ mới,
+dưới đó là "The list says: …" với chữ cũ), rồi lý do. Dòng thêm có nền xanh lá, dòng bỏ nền đỏ nhạt và chữ mờ (không gạch
+ngang). Các nhận định nằm gập dưới dòng của nó, sau một nút đếm ("1 wrong · 2 held"); dòng nào có nhận định sai hay chưa
+kiểm được thì mở sẵn. Nhận định về cả câu trả lời nằm dưới hộp, ở mục "Under the whole reply". Khi mọi edit là `keep`,
+các dòng bỏ chữ Keep và thẻ ghi "No edits: the judge keeps every item as it is."
+- `new: another direction: <hướng đó, và nó hơn hướng hiện tại ở đâu>` là một điểm mới dành cho **một hướng làm khác**
   mà judge thấy đáng đi, không phải lỗi của hướng đang làm. Judge chỉ nêu khi nó đổi được kết quả, và không kéo working
   agent sang đó. Working agent đưa nó thành một mục chờ bạn với hai nút, `A<n> … [Keep <hướng của nó> | Switch to <hướng
   của judge>]`, cân nhắc trong câu trả lời nhưng không tự đổi hay tự bỏ. Bạn chọn ở tab Decided hay trên thẻ tạm dừng;
   sau đó mục ấy thành một mục `D` ghi hướng bị bỏ và vì sao. Khi mục đã nằm trong danh sách, judge không nêu lại nữa.
   Không có lượt chạy thêm nào: đây chỉ là hai câu trong brief của hai bên.
-- `no new points` (không phân biệt hoa thường) nghĩa là judge không còn điểm nào.
+- `no new points` (không phân biệt hoa thường) nghĩa là judge không còn điểm nào: mọi edit đều là `keep`.
 - `summary: <vài câu>` là phần tóm tắt cho bạn. Khi viết `no new points`, judge viết dòng này trước, bằng ngôn ngữ của
   bạn, trong cùng fence, trên một dòng riêng; có nhiều dòng `summary:` thì dòng cuối cùng tính. arcterm đặt nó ở đầu thẻ tạm
   dừng (xem [Khi nào pair dừng](#khi-nào-pair-dừng)) và cắt dòng này khỏi nội dung hiển thị, như cắt cả khối.
@@ -266,9 +287,9 @@ trong thân tin. Không có dòng trích thì phần trích là dòng đầu c�
 Việc dừng do chính hai agent nói trong tin nhắn của họ, qua các khối trên:
 
 - **Judge không còn điểm mới**: mọi judge còn sống, trong câu trả lời cho tin mới nhất của working agent, đều có
-  `no new points` và không có `reopen` hay `new:`. Có nhiều judge thì pair chỉ dừng khi **tất cả** nói vậy.
+  `no new points` và không có `change`, `drop`, `add` (hay `reopen`, `new:`). Có nhiều judge thì pair chỉ dừng khi **tất cả** nói vậy.
 - **Both agree**: danh sách gộp từ các khối của working agent không còn mục `O`, và câu trả lời của mọi judge cho tin mới
-  nhất của working agent có fence `arc-judge` không chứa `reopen` hay `new:`.
+  nhất của working agent có fence `arc-judge` không chứa `change`, `drop`, `add` (hay `reopen`, `new:`).
 - **Token cap**: tổng Input + CacheRead + CacheCreation + Output của session của các **judge** từ lúc ghép đôi (mặc
   định 3M, đổi được trong sheet), kiểm sau mỗi lượt kết thúc của một thành viên. Mức trần chỉ tính token của judge: token
   của working agent vẫn được đọc và hiện ra, nhưng phần lớn là việc nó vẫn làm khi không có judge, nên không tính vào.
