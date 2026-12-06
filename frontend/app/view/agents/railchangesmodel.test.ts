@@ -9,6 +9,7 @@ import {
     anyFileOpen,
     changesGroups,
     changesSegments,
+    endedChangesBody,
     finishedNote,
     hunkWalk,
     isCitedRow,
@@ -451,5 +452,51 @@ describe("a finished row's list", () => {
         const files = [change("a.go"), change("b.go")];
         expect(splitFinished(files, ["x.go"])).toEqual({ own: files, also: [] });
         expect(splitFinished(files, [])).toEqual({ own: files, also: [] });
+    });
+});
+
+describe("what an ended row's Changes body draws", () => {
+    // the row's run object may still be loading: its sealed files are then not known, which is not "No changes"
+    const body = (
+        filesLoading: boolean,
+        range: FinishedRange["kind"] | undefined,
+        o: { finished?: boolean; unread?: boolean } = {}
+    ) => endedChangesBody({ filesLoading, finished: o.finished ?? true, unread: o.unread ?? false, range });
+
+    it("draws the skeleton, not the sealed list, while the run loads and the range is sealed or none", () => {
+        expect(body(true, "sealed")).toBe("skeleton");
+        expect(body(true, "none")).toBe("skeleton");
+    });
+
+    it("draws the sealed files once the run has loaded, for a sealed range, one with nothing to read, or one not read for this row", () => {
+        expect(body(false, "sealed")).toBe("sealed");
+        expect(body(false, "none")).toBe("sealed");
+        expect(body(false, undefined)).toBe("sealed");
+    });
+
+    it("draws the skeleton while nothing has been read for the row yet, loaded or not", () => {
+        expect(body(false, undefined, { unread: true })).toBe("skeleton");
+        expect(body(true, undefined, { unread: true })).toBe("skeleton");
+    });
+
+    it("draws the skeleton for a row read but not for this row while the run loads", () => {
+        expect(body(true, undefined)).toBe("skeleton");
+    });
+
+    it("draws the commit's own list for a commit or verified range, whether or not the run has loaded", () => {
+        expect(body(false, "commit")).toBe("commit");
+        expect(body(true, "commit")).toBe("commit");
+        expect(body(false, "verified")).toBe("commit");
+        expect(body(true, "verified")).toBe("commit");
+    });
+
+    it("draws the skeleton for a row that is not a finished row while its run loads, the sealed files after", () => {
+        expect(body(true, undefined, { finished: false })).toBe("skeleton");
+        expect(body(false, undefined, { finished: false })).toBe("sealed");
+    });
+
+    it("leaves a row that is not a finished row on the sealed files whatever was read, as before", () => {
+        expect(body(false, undefined, { finished: false, unread: true })).toBe("sealed");
+        expect(body(false, "commit", { finished: false })).toBe("sealed");
     });
 });

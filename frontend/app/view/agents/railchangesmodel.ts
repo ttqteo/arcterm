@@ -253,6 +253,31 @@ export function finishedNote(range: FinishedRange): { before: string; commit?: s
     };
 }
 
+export type EndedChangesBody = "skeleton" | "sealed" | "commit";
+
+// what an ended row's Changes body draws. `filesLoading` is the row's run object still on its first load, so the files
+// its run sealed are not known yet: that is the skeleton, never "No changes" for a task that changed files. A commit or
+// verified range draws the commit's own list (read from git, so it needs no run; once the run loads it splits the
+// task's own files from the rest). `unread` is nothing read for the rail yet, `range` the finished row's, if read for
+// this row. A row that is not a finished row has no range: its sealed files.
+export function endedChangesBody(o: {
+    filesLoading: boolean;
+    finished: boolean;
+    unread: boolean;
+    range: FinishedRange["kind"] | undefined;
+}): EndedChangesBody {
+    const sealed = o.filesLoading ? "skeleton" : "sealed";
+    if (!o.finished) {
+        return sealed;
+    }
+    if (o.range == null) {
+        // read, but not for this row (a render between a switch and its read, or a read that found no run): the sealed
+        // files, as a row has always drawn them; nothing read at all yet is the skeleton
+        return o.unread ? "skeleton" : sealed;
+    }
+    return o.range === "commit" || o.range === "verified" ? "commit" : sealed;
+}
+
 // the other tasks of the lane a done task's commit landed, which "Also in this commit" names
 export function otherLanded(range: FinishedRange): LandedTask[] {
     return range.kind === "commit" ? range.landed.filter((t) => t.id !== range.taskId) : [];
