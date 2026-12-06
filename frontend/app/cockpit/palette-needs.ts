@@ -38,10 +38,12 @@ const KIND_GROUP: Record<string, NeedsGroup> = {
     "session-ideas": "reviews",
     // an orphaned worker's answer waits on a read and an Acknowledge, and holds nothing up
     "worker-orphan": "reviews",
-    // a conductor's check-in waits on a Keep going or a Stop, and its finished report on a read and an Acknowledge; a paused
-    // one stays stopped until its Resume, like the Clean Slate's
+    // a conductor's check-in waits on a Keep going or a Stop, its finished report on a read and an Acknowledge, and an
+    // initiative that finished on its own branch on a read and its Merge; a paused one stays stopped until its Resume, like
+    // the Clean Slate's
     "initiative-checkin": "reviews",
     "initiative-done": "reviews",
+    "initiative-review": "reviews",
     "initiative-paused": "stopped",
     "chunk-due": "due",
     "bug-reports": "bugs",

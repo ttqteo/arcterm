@@ -12,7 +12,7 @@ import { formatAge } from "@/app/view/agents/agentsviewmodel";
 import { capRegion, type CappedRows } from "./briefingmodel";
 import { initiativeLine, isIdea, type BriefLine, type LineTone, type NestedCard } from "./briefrows";
 import type { PriorityCount } from "./chunkorder";
-import { conductorWord } from "./conductorband";
+import { conductorReviewing, conductorWord } from "./conductorband";
 import type { ChunkTone, EffortCardModel } from "./effortmodel";
 import { shortDate, type InitiativeResume } from "./initiativework";
 
@@ -180,7 +180,7 @@ function statusCell(card: EffortCardModel, input: FaceInput): StatusCell {
         return { text: "● blocked", tone: "asking" };
     }
     if (card.conductor != null) {
-        const { word, tone } = conductorWord(card.conductor.phase);
+        const { word, tone } = conductorWord(card.conductor.phase, conductorReviewing(card.conductor, card.status));
         return { text: word, tone: CELL_TONE[tone] ?? "ok" };
     }
     if (input.resume?.kind === "go") {

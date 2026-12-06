@@ -8,14 +8,15 @@
 //
 // Pure: no React.
 
-import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
+import { formatAgo, type AgentVM } from "@/app/view/agents/agentsviewmodel";
 import type { LineTone } from "./briefrows";
 import type { EffortCardModel } from "./effortmodel";
 
 /** The mark before a conductor's initiative in the Brief (the row's `kind` slot). */
 export const CONDUCTOR_MARK = "Conductor";
 
-/** The conductor of a card: the summary's copy (phase, landing, tab, note, the check-in's count, the baseline). */
+/** The conductor of a card: the summary's copy (phase, landing, tab, note, the check-in's count, the baseline, and on the
+ *  branch landing the branch, its base, the last sync of main and the last Merge's hold). */
 export type CardConductor = NonNullable<EffortCardModel["conductor"]>;
 
 // conductor.Phase's words (pkg/conductor/conductor.go) and what the row says for each
@@ -29,8 +30,30 @@ const WORDS: Record<string, { word: string; tone: LineTone }> = {
     finished: { word: "done", tone: "ok" },
 };
 
-/** The state word of a phase and its tone; an unknown phase (a newer server) shows as itself, muted. */
-export function conductorWord(phase: string): { word: string; tone: LineTone } {
+/**
+ * Whether an initiative waits for its Merge: its conductor finished, it lands on its own branch, the summary still holds
+ * that branch, and the initiative is not done. The summary's twin of the server's conductor.Reviewing (the Merge clears
+ * the branch and sets the initiative done, so the answer turns false the moment the work is merged). The ledger's phase is
+ * "finished" exactly when the record's Finished flag is set, which is what the server reads.
+ */
+export function conductorReviewing(
+    summary: Pick<CardConductor, "phase" | "landing" | "branch">,
+    status?: string
+): boolean {
+    return (
+        summary.phase === "finished" &&
+        summary.landing === "branch" &&
+        (summary.branch ?? "") !== "" &&
+        status !== "done"
+    );
+}
+
+/** The state word of a phase and its tone; an unknown phase (a newer server) shows as itself, muted. An initiative that
+ *  finished on its branch and waits for its Merge is `reviewing` (conductorReviewing): the word is the person's to answer. */
+export function conductorWord(phase: string, reviewing = false): { word: string; tone: LineTone } {
+    if (reviewing) {
+        return { word: "review", tone: "asking" };
+    }
     return WORDS[phase] ?? { word: phase, tone: "muted" };
 }
 
@@ -38,9 +61,11 @@ export function conductorWord(phase: string): { word: string; tone: LineTone } {
 export type ConductorAct = "pause" | "resume" | "keep-going" | "stop" | "ack";
 
 export type BandControl = {
-    act: ConductorAct;
+    // Merge is not a conductor act: it is the Merge command (EffortMergeCommand), the one control that does not call
+    // EffortConductorActCommand
+    act: ConductorAct | "merge";
     label: string;
-    // Stop asks first: nothing new starts, and the conductor winds up
+    // Stop and Merge ask first: Stop starts nothing new and winds the conductor up, Merge lands the branch in the project
     confirm?: boolean;
 };
 
@@ -56,6 +81,9 @@ export type ConductorBandModel = {
     control: BandControl[];
     // the final report's text once the conductor finished; "" before
     report: string;
+    // why the last Merge was held, under the Merge control; absent unless the initiative waits for its Merge and the last
+    // one was held
+    hold?: string;
 };
 
 const PAUSE: BandControl = { act: "pause", label: "Pause" };
@@ -63,24 +91,45 @@ const RESUME: BandControl = { act: "resume", label: "Resume" };
 const KEEP_GOING: BandControl = { act: "keep-going", label: "Keep going" };
 const STOP: BandControl = { act: "stop", label: "Stop", confirm: true };
 const ACKNOWLEDGE: BandControl = { act: "ack", label: "Acknowledge" };
+const MERGE: BandControl = { act: "merge", label: "Merge", confirm: true };
+
+// where the work lands: main, or the initiative's own branch (its name once the hand-off opened it, and when main was last
+// merged into it, which is what the person reads to know how far behind the base it is)
+function landsLine(summary: CardConductor, now: number): string {
+    if (summary.landing === "main") {
+        return "Lands on main";
+    }
+    if (summary.landing !== "branch") {
+        return "";
+    }
+    if ((summary.branch ?? "") === "") {
+        return "Lands on a branch";
+    }
+    const synced = summary.syncedTs ?? 0;
+    return synced > 0
+        ? `Lands on ${summary.branch}, main merged in ${formatAgo(Math.max(0, now - synced))}`
+        : `Lands on ${summary.branch}, main not merged in yet`;
+}
 
 /**
  * The band of an opened initiative. `record` is the initiative's conductor record (the report), `summary` what the
  * ledger says of it (the phase and the counts), `row` the conductor's agent on the roster (null when its tab is gone),
  * `status` the initiative's own status: an initiative the person already acknowledged is `done`, and offers no second
- * Acknowledge.
+ * Acknowledge. `now` is the clock the branch's "main merged in <age>" reads.
  *
  * The control is the one the phase needs: Pause while it drives, Resume while it is paused, Keep going and Stop at the
- * check-in, Acknowledge once it finished on main. A kickoff and a conductor winding up after Stop offer none. A finished
- * conductor on a branch offers none either: its review item, with Merge, is the branch landing's (spec 3).
+ * check-in, Acknowledge once it finished on main, Merge once it finished on its branch and has not been merged (with the
+ * last Merge's hold under it). A kickoff and a conductor winding up after Stop offer none.
  */
 export function conductorBand(
     record: EffortConductor | undefined,
     summary: CardConductor,
     row: Pick<AgentVM, "state" | "activity"> | null,
-    status?: string
+    status?: string,
+    now: number = Date.now()
 ): ConductorBandModel {
-    const { word, tone } = conductorWord(summary.phase);
+    const reviewing = conductorReviewing(summary, status);
+    const { word, tone } = conductorWord(summary.phase, reviewing);
     const control: BandControl[] = [];
     switch (summary.phase) {
         case "driving":
@@ -93,23 +142,27 @@ export function conductorBand(
             control.push(KEEP_GOING, STOP);
             break;
         case "finished":
-            if (summary.landing === "main" && status !== "done" && status !== "archived") {
+            if (reviewing) {
+                control.push(MERGE);
+            } else if (summary.landing === "main" && status !== "done" && status !== "archived") {
                 control.push(ACKNOWLEDGE);
             }
             break;
     }
     const counting = summary.phase === "driving" || summary.phase === "paused" || summary.phase === "checkin";
+    const hold = reviewing ? (summary.mergeHold ?? "") : "";
     return {
         word,
         tone,
         doing: row == null ? "not running" : row.activity || row.state,
-        lands: summary.landing === "main" ? "Lands on main" : summary.landing === "branch" ? "Lands on a branch" : "",
+        lands: landsLine(summary, now),
         threshold:
             counting && summary.baseline > 0
                 ? `Check-in at ${summary.baseline * 2} chunks (now ${summary.chunkTotal})`
                 : "",
         control,
         report: summary.phase === "finished" ? (record?.report ?? "").trim() : "",
+        ...(hold !== "" ? { hold } : {}),
     };
 }
 
@@ -125,6 +178,16 @@ export function reportView(report: string): { head: string; rest: string } {
     return {
         head: lines.slice(0, REPORT_FOLD_LINES).join("\n"),
         rest: lines.slice(REPORT_FOLD_LINES).join("\n"),
+    };
+}
+
+/** The confirm Merge asks first: the same words the Waiting list's Merge uses, naming the branch it lands in where the band
+ *  knows it (the Waiting list's item names none, so it says the project's checkout). */
+export function mergeConfirm(title: string, base?: string): { title: string; message: string; confirmLabel: string } {
+    return {
+        title: "Merge the initiative",
+        message: `Merge ${title} into ${base || "the project's checkout"}? Check and Verify run on the merged result first.`,
+        confirmLabel: "Merge",
     };
 }
 

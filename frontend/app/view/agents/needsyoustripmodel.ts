@@ -32,6 +32,7 @@ const KIND_LABEL: Record<string, string> = {
     "initiative-checkin": "Check-in",
     "initiative-paused": "Initiative paused",
     "initiative-done": "Initiative done",
+    "initiative-review": "Initiative to review",
 };
 
 export type StripOpen =

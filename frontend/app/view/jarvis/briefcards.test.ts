@@ -236,6 +236,29 @@ describe("cardFace", () => {
             expect(cardFace(driven("kickoff"), { now: NOW }).status).toEqual({ text: "kickoff", tone: "ok" });
         });
 
+        // finished on its own branch and not merged yet: the word is review, in the asking tone (the Merge is the person's)
+        it("says review in the asking tone for an initiative that finished on its branch, and done once it is merged", () => {
+            const onBranch = (status: string) =>
+                card("a", {
+                    status,
+                    conductor: {
+                        phase: "finished",
+                        landing: "branch",
+                        branch: "wave/init-e1",
+                        basebranch: "main",
+                        chunktotal: 2,
+                        baseline: 2,
+                    },
+                });
+            expect(cardFace(onBranch("active"), { now: NOW }).status).toEqual({ text: "review", tone: "asking" });
+            // the Merge clears the branch and sets the initiative done
+            const merged = card("a", {
+                status: "done",
+                conductor: { phase: "finished", landing: "branch", chunktotal: 2, baseline: 2 },
+            });
+            expect(cardFace(merged, { now: NOW }).status).toEqual({ text: "done", tone: "ok" });
+        });
+
         it("still says blocked first, and keeps the plan's note when the conductor wrote none", () => {
             const stuck = driven("driving", "", [
                 { label: "One", status: "done" },

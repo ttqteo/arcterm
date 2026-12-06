@@ -15,12 +15,14 @@ const sessionIdeasMark = vi.fn();
 const resumeCleanSlate = vi.fn();
 const ackOrphan = vi.fn();
 const conductorAct = vi.fn();
+const merge = vi.fn();
 const loadBriefing = vi.fn();
 
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: {
         AgentsAckOrphanCommand: (...a: any[]) => ackOrphan(...a),
         EffortConductorActCommand: (...a: any[]) => conductorAct(...a),
+        EffortMergeCommand: (...a: any[]) => merge(...a),
         DagActionCommand: (...a: any[]) => dagAction(...a),
         SessionIdeasMarkCommand: (...a: any[]) => sessionIdeasMark(...a),
         AckRunCommand: (...a: any[]) => ackRun(...a),
@@ -41,7 +43,13 @@ vi.mock("./landrun", () => ({
 }));
 
 import { attentionAct, attentionSecondAct } from "./attentionact";
-import { attentionDoneText, runAttentionAct, START_NOW_TIMEOUT_MS, type AttentionRunRow } from "./attentionrun";
+import {
+    attentionDoneText,
+    MERGE_RPC_TIMEOUT_MS,
+    runAttentionAct,
+    START_NOW_TIMEOUT_MS,
+    type AttentionRunRow,
+} from "./attentionrun";
 
 const row = (over: Partial<AttentionRunRow> = {}): AttentionRunRow => ({
     wireKind: "dag-gate",
@@ -440,6 +448,120 @@ describe("runAttentionAct: an initiative's conductor", () => {
         const r = init("initiative-done");
         await expect(runAttentionAct(attentionSecondAct(r)!, r, fb)).resolves.toBe(false);
         expect(conductorAct).not.toHaveBeenCalled();
+        expect(fb.done).not.toHaveBeenCalled();
+    });
+});
+
+// an initiative that finished on its own branch waits for its one Merge (EffortMergeCommand): Arc's own land, which re-runs
+// Check and Verify on the merged result before it answers
+describe("runAttentionAct: an initiative's Merge", () => {
+    const review = (over: Partial<AttentionRunRow> = {}) =>
+        row({
+            wireKind: "initiative-review",
+            channelId: "",
+            runId: null,
+            taskId: "",
+            source: "Nav rail",
+            title: "wave/init-e1 → main · 3 chunks · 4 files changed",
+            oref: "effort:e1",
+            ...over,
+        });
+
+    it("says Merged · <initiative>", () => {
+        expect(attentionDoneText("conductor-merge", row())).toBe("Merged · ship the thing");
+    });
+
+    it("gives the call a budget that covers the land's own re-run of Check and Verify", () => {
+        // orchestrate.LandTimeout is 45 minutes; the server runs the land to its end whatever the caller's budget is, so a
+        // shorter one only turns a merge still running into an error on the button
+        expect(MERGE_RPC_TIMEOUT_MS).toBeGreaterThanOrEqual(20 * 60_000);
+    });
+
+    it("asks first, naming the initiative, and calls nothing until the person confirms", async () => {
+        const fb = feedback();
+        const r = review();
+        await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(false);
+        expect(pushModal).toHaveBeenCalledTimes(1);
+        const [name, props] = pushModal.mock.calls[0];
+        expect(name).toBe("ConfirmModal");
+        expect(props).toMatchObject({ confirmLabel: "Merge" });
+        expect(props.message).toBe(
+            "Merge Nav rail into the project's checkout? Check and Verify run on the merged result first."
+        );
+        expect(merge).not.toHaveBeenCalled();
+        expect(fb.done).not.toHaveBeenCalled();
+        expect(fb.fail).not.toHaveBeenCalled();
+    });
+
+    it("merges once confirmed, then reloads the list and the briefing and says so", async () => {
+        merge.mockResolvedValue({ state: "landed", commit: "abc12345" });
+        const fb = feedback();
+        const r = review();
+        await runAttentionAct(attentionAct(r), r, fb);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(fb.done).toHaveBeenCalledWith("Merged · Nav rail"));
+        expect(merge).toHaveBeenCalledTimes(1);
+        expect(merge).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1" }, { timeout: MERGE_RPC_TIMEOUT_MS });
+        expect(loadAttention).toHaveBeenCalledTimes(1);
+        // the row's word (review, then done) is read from the briefing's snapshot
+        expect(loadBriefing).toHaveBeenCalledTimes(1);
+        expect(fb.fail).not.toHaveBeenCalled();
+    });
+
+    it("throws a held Merge's reason to the feedback, and reloads so the item says it too", async () => {
+        merge.mockResolvedValue({ state: "held", reason: "Verify failed on the merged result: go test ./pkg/x" });
+        const fb = feedback();
+        const r = review();
+        await runAttentionAct(attentionAct(r), r, fb);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(fb.fail).toHaveBeenCalledTimes(1));
+        expect(fb.fail).toHaveBeenCalledWith("Merge held: Verify failed on the merged result: go test ./pkg/x");
+        expect(fb.done).not.toHaveBeenCalled();
+        // the server kept the hold on the record: the item's why and the row's card read it from the reloads
+        expect(loadAttention).toHaveBeenCalledTimes(1);
+        expect(loadBriefing).toHaveBeenCalledTimes(1);
+    });
+
+    it("says so when a held Merge names no reason", async () => {
+        merge.mockResolvedValue({ state: "held" });
+        const fb = feedback();
+        const r = review();
+        await runAttentionAct(attentionAct(r), r, fb);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(fb.fail).toHaveBeenCalledTimes(1));
+        expect(fb.fail).toHaveBeenCalledWith("Merge held: the server gave no reason");
+    });
+
+    it("shows the server's refusal as the error and leaves the item", async () => {
+        merge.mockRejectedValue(new Error("EC-CONDUCTOR-MERGE: initiative e1 is not finished on its branch"));
+        const fb = feedback();
+        const r = review();
+        await runAttentionAct(attentionAct(r), r, fb);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(fb.fail).toHaveBeenCalledTimes(1));
+        expect(fb.fail).toHaveBeenCalledWith("EC-CONDUCTOR-MERGE: initiative e1 is not finished on its branch");
+        expect(fb.done).not.toHaveBeenCalled();
+        expect(loadAttention).not.toHaveBeenCalled();
+    });
+
+    it("refuses an item that names no initiative, without calling the server", async () => {
+        const fb = feedback();
+        const r = review({ oref: "" });
+        // such an item's button is Open (attentionAct), but a Merge forced onto it must not guess an initiative
+        await runAttentionAct({ label: "Merge", kind: "conductor-merge" }, r, fb);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(fb.fail).toHaveBeenCalledTimes(1));
+        expect(fb.fail).toHaveBeenCalledWith("This item names no initiative to merge");
+        expect(merge).not.toHaveBeenCalled();
+    });
+
+    // Report is the caller's: it opens the initiative, where the band is
+    it("leaves Report to the caller", async () => {
+        const fb = feedback();
+        const r = review();
+        await expect(runAttentionAct(attentionSecondAct(r)!, r, fb)).resolves.toBe(false);
+        expect(merge).not.toHaveBeenCalled();
+        expect(pushModal).not.toHaveBeenCalled();
         expect(fb.done).not.toHaveBeenCalled();
     });
 });
