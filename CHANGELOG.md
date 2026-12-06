@@ -99,6 +99,18 @@ and a picture given to a line that is not big.
 - The phone page lists agents by project, handed over or not, and a question an agent asks shows in that agent's own row,
   answered there with a tap when it has options. An agent on the phone that waits for approval shows Approve and Deny in
   its row too.
+- A run's wait reaches the pet, the taskbar and the system notification only once the session that started the run
+  can't take it: while that session works, the wait is held and shows only in the lists (Needs you, the Brief, the
+  palette); it comes to you when the session ends its turn, or 5 minutes after it first showed if that session only
+  watches background work. A run started from the Cockpit, or from a session that is gone, reaches you at once.
+- A run card says whose turn each of its waits is: "Review task · your turn" lights the card up, and "Review task ·
+  api-agent has it" says the session that started the run (here api-agent) still holds it, and its tooltip says when
+  it comes to you.
+- A run card stays on the Cockpit while its land is under way or held (queued, resolving or held), not only until its
+  tasks finish.
+- A live worker row on a run card shows that worker's diff (`+added −removed`); pressing it opens the worker's Diff.
+- A run card keeps showing its lead's live transcript while the card stays, even once the lead has sat idle for over 5
+  minutes, instead of an older saved copy of it.
 
 ### Fixed
 
@@ -156,6 +168,8 @@ and a picture given to a line that is not big.
   tree; the newest one of this conversation is still offered first, as Wake.
 - The Agent badge on the left rail no longer counts a pair's judges, whose answers go to the agent they judge: it said
   9+ while the tree showed only 2 unread, because judges resting out of sight in the tree still counted.
+- Under a one-project filter, the Cockpit's Needs you strip shows that project's initiative cards (a conductor's
+  check-in, paused and done cards, a review, a due chunk, a plan to review), which named no project and so vanished.
 
 ## 1.15.0 — 2026-12-03
 
