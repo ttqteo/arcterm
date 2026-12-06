@@ -52,6 +52,7 @@ var snapshotMustSkip = []string{
 	"wshserver.StartCouncilRunner",
 	"wshserver.StartPairManager", // takes the answers members gave while wavesrv was down and sends them to live agents
 	"wshserver.StartRunQueue",
+	"wshserver.SyncHarnessAtBoot", // writes every harness's skills and steering under the real home
 }
 
 func withSnapshot(t *testing.T, on bool) {

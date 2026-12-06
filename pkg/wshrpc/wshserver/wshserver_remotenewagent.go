@@ -7,13 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/wavetermdev/waveterm/pkg/agentsync"
 	"github.com/wavetermdev/waveterm/pkg/claudequota"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/remotemode"
@@ -43,11 +41,6 @@ var (
 	// the client's windows, as the first one is where a new tab goes
 	remoteClientData = wcore.GetClientData
 	remoteWindow     = wcore.GetWindow
-	// remoteAgentSync is the harness sync the desk runs before it launches an agent
-	remoteAgentSync = func() error {
-		_, err := agentsync.Apply(defaultPaths(), false)
-		return err
-	}
 )
 
 // RemoteProjects is remotemode.ProjectsHook: the folders the New agent sheet lists (the New project picker's list),
@@ -160,10 +153,7 @@ func RemoteNewAgent(ctx context.Context, req remotemode.NewAgentRequest, project
 	if err := ensureRemoteProject(ctx, projectName, req.Path); err != nil {
 		return "", err
 	}
-	// the desk shows a failed sync as a warning and launches anyway
-	if err := remoteAgentSync(); err != nil {
-		log.Printf("remote new agent: syncing harness config before the start: %v\n", err)
-	}
+	syncBeforeSpawn("remote new agent")
 	tab, _, err := jarvis.SpawnPlainAgent(ctx, jarvis.PlainAgentSpec{
 		WorkspaceId: workspaceId,
 		ProjectName: projectName,

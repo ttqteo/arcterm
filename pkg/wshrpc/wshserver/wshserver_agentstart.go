@@ -259,6 +259,7 @@ func (ws *WshServer) AgentsStartCommand(ctx context.Context, data wshrpc.Command
 	if project == "" {
 		project = path.Base(strings.ReplaceAll(rtn.Cwd, "\\", "/"))
 	}
+	syncBeforeSpawn("agents start")
 	tabId, blockId, err := jarvis.SpawnPlainAgent(ctx, jarvis.PlainAgentSpec{
 		WorkspaceId:     parent.workspaceId,
 		ProjectName:     project,

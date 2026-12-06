@@ -116,6 +116,7 @@ var snapshotBootSkips = []string{
 	"wshserver.StartCouncilRunner",
 	"wshserver.StartPairManager",
 	"wshserver.StartRunQueue",
+	"wshserver.SyncHarnessAtBoot",
 	"wshserver.StartDumeLoop",
 	"remotemode.Restore",
 	"peer.Restore",
@@ -781,6 +782,12 @@ func main() {
 	orchestrate.SealRunEvidenceHook = wshserver.SealDoneRunEvidenceAsync // a run the engine closed itself gets the same evidence snapshot `wsh jarvis complete` produces; before StartWatchdog, whose first tick is immediate and can be the tick that closes one
 	orchestrate.LaunchLeadHook = wshserver.LaunchPlanLead                // a run submitted with no lead gets one at its first judgment event; before StartWatchdog, whose first tick can deliver one
 	orchestrate.RecoverAskHook = wshserver.RecoverWorkerAsk              // a worker's question its timed-out hook never registered is registered from its transcript; before StartWatchdog, whose first tick can find one
+	// before the recovery below resumes leads and RestoreLiveAgents relaunches the agents an update killed, so they and every
+	// agent wavesrv starts before the next desk launch get this build's skills; after the config watcher, which names the vault
+	if !snapshotSkips("wshserver.SyncHarnessAtBoot") { // it writes every harness's skills and steering under the real home
+		wshserver.SyncHarnessAtBoot()
+	}
+	boot.mark("harnesssync")
 	// the runs the last server left, then the watchdog, the regulator and the run queue: beside the rest of the startup
 	listening := make(chan struct{})
 	go recoverRunsAtBoot(listening)

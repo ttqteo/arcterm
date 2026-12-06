@@ -14,6 +14,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentsync"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+	"github.com/wavetermdev/waveterm/skills"
 )
 
 // useAgentSyncHome points the agentsync RPCs at a temp home and vault, with no shipped skills to seed,
@@ -169,5 +170,24 @@ func TestAgentSyncStatusMapsNoteTone(t *testing.T) {
 func TestKeepVaultMatchesWire(t *testing.T) {
 	if agentsync.KeepVault != wshrpc.AgentSyncKeepVault {
 		t.Fatalf("agentsync.KeepVault = %q, wshrpc.AgentSyncKeepVault = %q: the frontend sends the wire value", agentsync.KeepVault, wshrpc.AgentSyncKeepVault)
+	}
+}
+
+// a new build's skills reach claude at boot, before wavesrv restarts any agent: after an update a conductor started
+// before the next desk launch found no arc:conductor (2026-12-06)
+func TestSyncHarnessAtBootSeedsTheShippedSkillsIntoTheArcMod(t *testing.T) {
+	p := useAgentSyncHome(t)
+	p.Shipped = skills.FS
+	defaultPaths = func() agentsync.Paths { return p }
+	old := spawnAgentSync
+	t.Cleanup(func() { spawnAgentSync = old })
+	spawnAgentSync = realSpawnAgentSync
+	writeAgentSyncFile(t, filepath.Join(p.Home, ".claude", "settings.json"), "{}")
+	writeAgentSyncFile(t, filepath.Join(p.Home, ".arc", "claude-mod", ".claude-plugin", "plugin.json"), `{"name":"arc"}`)
+
+	SyncHarnessAtBoot()
+
+	if _, err := os.Stat(filepath.Join(p.Home, ".arc", "claude-mod", "skills", "conductor", "SKILL.md")); err != nil {
+		t.Fatalf("the arc mod has no conductor skill after the boot sync: %v", err)
 	}
 }

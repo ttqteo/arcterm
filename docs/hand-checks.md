@@ -23,6 +23,12 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **A new build's skills reach an agent arcterm starts before any desk launch.** The boot sync and the
+  sync before a conductor, `wsh agents start` or phone start are `pkg/wshrpc/wshserver`'s Go tests on a temp home.
+  Install a build that ships a changed or new skill, and as the first thing after it starts run an initiative
+  autonomously (no agent opened from the desk first): the conductor's first turn loads `arc:conductor` with no
+  "Unknown skill", and waveapp.log's `startup:` line shows `harnesssync=` only when it took 5 ms or more. Commit:
+  fix(agentsync) sync before wavesrv starts an agent.
 - [ ] (arcterm) **A real conductor on the branch landing meets a sync conflict with main.** Needs a live conductor's
   turn: the two-chunk flow (main merged in before the second chunk, one Merge landing both) is `pkg/orchestrate`'s Go
   test on real repos, and the refusal itself is `pkg/wshrpc/wshserver`'s. On a small initiative, choose the initiative

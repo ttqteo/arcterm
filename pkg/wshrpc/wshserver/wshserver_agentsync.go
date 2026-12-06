@@ -6,7 +6,9 @@ package wshserver
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsync"
@@ -18,6 +20,39 @@ import (
 
 // defaultPaths is a seam: tests point the agentsync RPCs at a temp home.
 var defaultPaths = agentsync.DefaultPaths
+
+// agentSyncMu serializes the syncs: the desk's launch, a start wavesrv makes itself and Setup's Sync now can run at
+// once, and two seeds of the same skills root would delete and write the same files.
+var agentSyncMu sync.Mutex
+
+// applyAgentSync is agentsync.Apply, one sync at a time.
+func applyAgentSync(p agentsync.Paths, dryRun bool) ([]agentsync.Action, error) {
+	agentSyncMu.Lock()
+	defer agentSyncMu.Unlock()
+	return agentsync.Apply(p, dryRun)
+}
+
+// spawnAgentSync is the harness sync (steering and skills) wavesrv runs before it starts an agent itself, as the
+// desk's launch does (launchAgent in frontend/app/cockpit/cockpit-actions.ts). Without it an agent wavesrv starts gets
+// the skills the previous build installed: after an update a conductor started before any desk launch found no
+// arc:conductor. A var so tests count it and keep it off the user's home.
+var spawnAgentSync = func() error {
+	_, err := applyAgentSync(defaultPaths(), false)
+	return err
+}
+
+// syncBeforeSpawn runs spawnAgentSync and logs a failure under who: as at the desk, a failed sync never blocks a start.
+func syncBeforeSpawn(who string) {
+	if err := spawnAgentSync(); err != nil {
+		log.Printf("%s: syncing harness config before the start: %v\n", who, err)
+	}
+}
+
+// SyncHarnessAtBoot syncs the harnesses once at startup, before wavesrv restarts the agents and leads the last server
+// left: a new build's shipped skills reach them, and every agent started before the next desk launch.
+func SyncHarnessAtBoot() {
+	syncBeforeSpawn("boot")
+}
 
 func (ws *WshServer) AgentSyncStatusCommand(ctx context.Context) (*wshrpc.CommandAgentSyncStatusRtnData, error) {
 	p := defaultPaths()
@@ -36,7 +71,7 @@ func (ws *WshServer) AgentSyncStatusCommand(ctx context.Context) (*wshrpc.Comman
 }
 
 func (ws *WshServer) AgentSyncApplyCommand(ctx context.Context, data wshrpc.CommandAgentSyncApplyData) (*wshrpc.CommandAgentSyncApplyRtnData, error) {
-	actions, err := agentsync.Apply(defaultPaths(), data.DryRun)
+	actions, err := applyAgentSync(defaultPaths(), data.DryRun)
 	if err != nil {
 		return nil, fmt.Errorf("syncing harness config: %w", err)
 	}

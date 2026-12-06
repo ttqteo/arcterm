@@ -271,6 +271,24 @@ func TestEffortAutoStartsTheConductor(t *testing.T) {
 	}
 }
 
+// the conductor's first act is the arc:conductor skill: the harness sync runs before its tab, as the desk's launch does,
+// or an update's new skill is not where claude reads it yet (2026-12-06)
+func TestEffortAutoSyncsTheHarnessesBeforeTheTab(t *testing.T) {
+	rig := newConductorRig(t)
+	oid := newConductorEffort(t, nil)
+	syncs := useSpawnSync(t, nil)
+	tabsAtSync := -1
+	counted := spawnAgentSync
+	spawnAgentSync = func() error { tabsAtSync = len(rig.specs); return counted() }
+
+	if _, err := (&WshServer{}).EffortAutoCommand(context.Background(), wshrpc.CommandEffortAutoData{EffortOID: "effort:" + oid}); err != nil {
+		t.Fatal(err)
+	}
+	if *syncs != 1 || tabsAtSync != 0 || len(rig.specs) != 1 {
+		t.Errorf("synced %d times with %d tabs open, then opened %d; want one sync before the one tab", *syncs, tabsAtSync, len(rig.specs))
+	}
+}
+
 func TestEffortAutoFailedSpawnLeavesNoRecord(t *testing.T) {
 	ctx := context.Background()
 	rig := newConductorRig(t)
