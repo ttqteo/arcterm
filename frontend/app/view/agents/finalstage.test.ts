@@ -350,6 +350,25 @@ describe("finalStageView, the steps", () => {
         expect(unverified.subline).toBe("unverified · 2 reasons");
     });
 
+    it("carries the verifier's verdict text only on a stage that ended and passed", () => {
+        const verdicttext = "Verified: the merged tree builds and the pane draws.\nNo defects.";
+        const passing = [ev("tree", S), ev("check", S), ev("verify", S), ev("final", S)];
+        const passed = finalStageView(dag({ state: "passed", round: 1, verdicttext }), passing, NOW);
+        expect(passed.verdict).toBe(verdicttext);
+
+        expect(finalStageView(dag({ state: "passed", round: 1 }), passing, NOW).verdict).toBe("");
+        // a stage still at work, or that did not pass, tells its story elsewhere (its output, its detail, its reasons)
+        expect(finalStageView(dag({ state: "verifying", round: 1, verdicttext }), passing, NOW).verdict).toBe("");
+        expect(
+            finalStageView(dag({ state: "failed", round: 1, detail: "defects", verdicttext }), passing, NOW).verdict
+        ).toBe("");
+        expect(
+            finalStageView(dag({ state: "unverified", round: 1, unverified: ["flaky"], verdicttext }), passing, NOW)
+                .verdict
+        ).toBe("");
+        expect(finalStageView(dag(undefined), [], NOW).verdict).toBe("");
+    });
+
     it("tells a stage a human ended from one that ended by itself", () => {
         const passing = [ev("tree", S), ev("check", S)];
         expect(finalStageView(dag({ state: "failed", round: 1, detail: HUMAN }), passing, NOW).endedByYou).toBe(true);
@@ -883,6 +902,40 @@ describe("pastRoundExtras", () => {
 
     it("has nothing for a round the dag does not list", () => {
         expect(pastRoundExtras(dag({ state: "", round: 2 }), 1)).toEqual({ detail: "", hasShots: false });
+    });
+
+    it("opens a round that passed to the verdict text the verifier gave", () => {
+        const verdicttext = "Verified: the merged tree builds and the pane draws.\nNo defects.";
+        const pastfinals = [{ state: "passed", round: 1, verdicttext }] as FinalStage[];
+        const group = dag({ state: "", round: 2 }, { pastfinals });
+        expect(pastRoundExtras(group, 1)).toEqual({ detail: verdicttext, hasShots: false });
+    });
+
+    it("opens a round that failed to its detail when it kept no verdict text, and to neither when it has none", () => {
+        const detail = "Final `x` failed (exit 1):\nnope";
+        const pastfinals = [
+            { state: "failed", round: 1, detail },
+            { state: "failed", round: 2 },
+            { state: "passed", round: 3 },
+        ] as FinalStage[];
+        const group = dag({ state: "", round: 4 }, { pastfinals });
+        expect(pastRoundExtras(group, 1).detail).toBe(detail);
+        expect(pastRoundExtras(group, 2).detail).toBe("");
+        expect(pastRoundExtras(group, 3).detail).toBe("");
+    });
+
+    it("opens a round that failed to its detail whole, where the verdict text is only the verifier's part", () => {
+        // a verifier that passed and an end review that failed: the Detail is the end review's block, the verdict text is the pass
+        const detail = "[End review] t-2's test asserts nothing";
+        const verdicttext = "Verified: everything the task asked for is there.";
+        const pastfinals = [{ state: "failed", round: 1, detail, verdicttext }] as FinalStage[];
+        expect(pastRoundExtras(dag({ state: "", round: 2 }, { pastfinals }), 1).detail).toBe(detail);
+
+        // a failed round whose Detail was lost still opens to what the verifier said
+        const lost = [{ state: "failed", round: 1, verdicttext: "defects: the pane is empty" }] as FinalStage[];
+        expect(pastRoundExtras(dag({ state: "", round: 2 }, { pastfinals: lost }), 1).detail).toBe(
+            "defects: the pane is empty"
+        );
     });
 
     it("leaves the earlier-rounds lines as they were", () => {

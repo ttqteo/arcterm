@@ -3,7 +3,8 @@
 //
 // The Agent surface's middle pane while the final stage's own row is focused: the stage has no session yet, so
 // where a terminal would be it shows the pipeline, the running command with its output tail, and what an ended
-// stage came to. A click on a step that ended shows the output it kept.
+// stage came to. A click on a step that ended shows the output it kept. Output that is test output (go test, vitest,
+// final-verify) gets a Tests card above it.
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
@@ -24,6 +25,7 @@ import {
 } from "./finalstageviews";
 import { leadAgentOf, stageLabel, verifierStepTarget, type RunInfo } from "./runlineage";
 import { FINAL_FILL } from "./runstrip";
+import { OutputTestCard } from "./testcard";
 
 export function FinalStagePane({ model, run }: { model: AgentsViewModel; run: RunInfo }) {
     const now = useAtomValue(model.nowAtom);
@@ -86,6 +88,8 @@ export function FinalStagePane({ model, run }: { model: AgentsViewModel; run: Ru
                 {shown?.state === "running" ? (
                     <>
                         <span className="flex-none break-all font-mono text-[12px] text-ink-hi">$ {shown.command}</span>
+                        {/* outside the scrolled tail, which is read from its end: the card stays in view */}
+                        <OutputTestCard output={view.output} />
                         <div ref={outputRef} className="sc min-h-0 flex-1 overflow-y-auto">
                             <FinalOutput output={view.output} />
                         </div>
@@ -97,7 +101,7 @@ export function FinalStagePane({ model, run }: { model: AgentsViewModel; run: Ru
                     <>
                         <span className="flex-none break-all font-mono text-[12px] text-ink-hi">$ {shown.command}</span>
                         <div className="sc min-h-0 flex-1 overflow-auto">
-                            <FinalKeptOutput key={shown.key} kept={shown.kept} />
+                            <FinalKeptOutput key={shown.key} kept={shown.kept} testCard />
                         </div>
                         <span className="flex-none text-[10.5px] tabular-nums text-muted">
                             {shown.label} {shown.text} · click it again to close
