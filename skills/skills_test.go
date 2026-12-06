@@ -203,6 +203,10 @@ func TestConductorSkill(t *testing.T) {
 	if strings.Contains(text, "--autonomous") {
 		t.Errorf("conductor/SKILL.md names --autonomous: Arc starts a conductor's runs with Autonomous approvals on its own")
 	}
+	// the re-read after a compaction or a restart is the brief show: the whole note trail grows with the initiative
+	if !strings.Contains(text, "wsh effort show <effort> --brief") {
+		t.Errorf("conductor/SKILL.md does not name `wsh effort show <effort> --brief` for its re-read")
+	}
 	starts := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		if !strings.Contains(line, "wsh runs start") {

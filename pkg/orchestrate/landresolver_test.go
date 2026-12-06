@@ -172,12 +172,25 @@ func TestLandConflictLandUnstored(t *testing.T) {
 	g := &waveobj.TaskGroup{OID: run.ID, Title: "Kael sync"}
 
 	land := landConflictLand(context.Background(), run, g, false, []string{"a.txt", "b.txt"})
-	want := "merging main into wave/init-abcd1234 conflicts in a.txt, b.txt; merge it there, then Land again"
+	// Land and `wsh runs land` find no run by an init-* key: the hint is the review item's Merge
+	want := "merging main into wave/init-abcd1234 conflicts in a.txt, b.txt; merge it there, then Merge again from the initiative's review item"
 	if land.State != LandState_Held || land.Reason != want || land.ResolverTried || !slices.Equal(land.Conflicts, []string{"a.txt", "b.txt"}) {
 		t.Fatalf("land = %+v, want held with %q", land, want)
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("%d sessions spawned, want none: an unstored run has no stage to start a session in", len(*calls))
+	}
+}
+
+// a held land names how to try it again: a run's own hint, the review item's Merge for an initiative's land
+func TestAgainHint(t *testing.T) {
+	run := &waveobj.Run{ID: "3c864cfd-19af-4eb3-8ca3-fa058dbb7976"}
+	if got := againHint(run, "Land again"); got != "Land again" {
+		t.Errorf("a run: %q, want its own hint", got)
+	}
+	initiative := &waveobj.Run{ID: InitiativeKey("e6cc6bed-4af4-40ca-897f-3fcddc3e8ba2")}
+	if got := againHint(initiative, "`wsh runs land "+initiative.ID+"`"); got != "Merge again from the initiative's review item" {
+		t.Errorf("an initiative: %q, want the review item's Merge", got)
 	}
 }
 
