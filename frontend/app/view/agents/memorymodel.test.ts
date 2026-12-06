@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
     applyAllIds,
     askState,
+    autoBatch,
+    batchLine,
     canApply,
     cardKeyAction,
     changeGroups,
@@ -126,6 +128,7 @@ function project(over: Partial<MemHygieneProject> = {}): MemHygieneProject {
         switchedat: 0,
         index: { exists: true, lines: 89, bytes: 12561 },
         changes: [],
+        batches: [],
         askwaiting: [],
         judgedby: "",
         ...over,
@@ -183,6 +186,76 @@ describe("checkResult", () => {
             text: "Check failed",
             tone: "warn",
         });
+    });
+});
+
+function batch(over: Partial<MemBatch> = {}): MemBatch {
+    return {
+        id: "b1",
+        at: CHECKED,
+        changeids: ["1", "2", "3"],
+        skipped: [],
+        indexbefore: { exists: true, lines: 92, bytes: 13000 },
+        indexafter: { exists: true, lines: 89, bytes: 12561 },
+        ...over,
+    };
+}
+
+const applied = (id: string, over: Partial<MemChange> = {}) => change(id, { status: "applied", ...over });
+
+describe("autoBatch, batchLine and the check result", () => {
+    it("names the routine changes Arc applied with the check", () => {
+        const p = project({ changes: [applied("1"), applied("2"), applied("3"), change("4")], batches: [batch()] });
+        expect(checkResult(p)).toEqual({ text: "Checked · Arc applied 3 · 1 to review", tone: "warn" });
+        expect(checkResult({ ...p, changes: p.changes.slice(0, 3) })).toEqual({
+            text: "Checked · Arc applied 3 · nothing to review",
+            tone: "ok",
+        });
+    });
+
+    it("finds only the batch the last check made", () => {
+        const older = batch({ id: "b0", at: CHECKED - 7 * 24 * 60 * 60 * 1000 });
+        expect(autoBatch(project({ batches: [older] }))).toBeNull();
+        expect(autoBatch(project({ batches: [batch(), older] }))?.id).toBe("b1");
+        expect(autoBatch(project({ batches: null as unknown as MemBatch[] }))).toBeNull();
+    });
+
+    it("reads the batch with its index move and Undo all over what is still applied", () => {
+        const p = project({ changes: [applied("1"), applied("2"), applied("3")] });
+        expect(batchLine(p, batch())).toEqual({
+            id: "b1",
+            text: "Arc applied 3 routine changes after the check",
+            index: "MEMORY.md 92 → 89 lines",
+            left: "",
+            undo: "Undo all 3",
+        });
+    });
+
+    it("counts a change undone on its own, and says Undo for the last one", () => {
+        const p = project({
+            changes: [applied("1"), change("2", { status: "kept" }), change("3", { status: "kept" })],
+        });
+        const line = batchLine(p, batch({ indexafter: batch().indexbefore }));
+        expect(line.text).toBe("Arc applied 3 routine changes after the check · 2 undone since");
+        expect(line.index).toBe("");
+        expect(line.undo).toBe("Undo");
+    });
+
+    it("says what it left for the user and why", () => {
+        const sk = (changeid: string, reason: string): MemSkip => ({
+            changeid,
+            kind: "trim",
+            title: changeid,
+            reason,
+            error: "",
+        });
+        const p = project({ changes: [applied("1")] });
+        const line = batchLine(
+            p,
+            batch({ changeids: ["1"], skipped: [sk("4", "changed"), sk("5", "failed"), sk("6", "changed")] })
+        );
+        expect(line.text).toBe("Arc applied 1 routine change after the check");
+        expect(line.left).toBe("Left for you: 2 changed on disk, 1 failed to apply");
     });
 });
 
@@ -640,6 +713,13 @@ describe("closedText", () => {
         const c = { ...settings("applied"), decidedat: decided, backupuntil: until };
         expect(closedText(splitProject([c]), c, NOW)).toBe(
             "Applied at 17:42. New cyber_assistant sessions load its own memory. Arc kept a copy of the old settings until Nov 13."
+        );
+    });
+
+    it("says Arc applied a change of a batch after the check", () => {
+        const c = change("1", { status: "applied", decidedat: decided, backupuntil: until });
+        expect(closedText(project({ changes: [c], batches: [batch({ changeids: ["1"] })] }), c, NOW)).toBe(
+            "Applied by Arc after the check at 17:42. Arc kept a copy of the old files until Nov 13."
         );
     });
 

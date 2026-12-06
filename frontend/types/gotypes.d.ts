@@ -3555,6 +3555,12 @@ declare global {
         callercwd?: string;
     };
 
+    // wshrpc.CommandUndoMemoryBatchData
+    type CommandUndoMemoryBatchData = {
+        project: string;
+        batchid: string;
+    };
+
     // wshrpc.CommandUpdateHarnessData
     type CommandUpdateHarnessData = {
         runtime: string;
@@ -5190,6 +5196,16 @@ declare global {
         runtime: string;
     };
 
+    // wshrpc.MemBatch
+    type MemBatch = {
+        id: string;
+        at: number;
+        changeids: string[];
+        skipped: MemSkip[];
+        indexbefore: MemIndexStats;
+        indexafter: MemIndexStats;
+    };
+
     // wshrpc.MemChange
     type MemChange = {
         id: string;
@@ -5274,6 +5290,7 @@ declare global {
         index: MemIndexStats;
         ownindex?: MemIndexStats;
         changes: MemChange[];
+        batches: MemBatch[];
         asking?: MemAsk;
         askwaiting: string[];
         judgedby: string;
@@ -5310,6 +5327,15 @@ declare global {
         settingspath: string;
         settingsvalue: string;
         stripharvester: boolean;
+    };
+
+    // wshrpc.MemSkip
+    type MemSkip = {
+        changeid: string;
+        kind: string;
+        title: string;
+        reason: string;
+        error: string;
     };
 
     // wshrpc.MemlintSnooze

@@ -2460,6 +2460,12 @@ export class RpcApiType {
         return client.wshRpcCall("uistate", null, opts);
     }
 
+    // command "undomemorybatch" [call]
+    UndoMemoryBatchCommand(client: WshClient, data: CommandUndoMemoryBatchData, opts?: RpcOpts): Promise<MemHygieneProject> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "undomemorybatch", data, opts);
+        return client.wshRpcCall("undomemorybatch", data, opts);
+    }
+
     // command "updateharness" [call]
     UpdateHarnessCommand(client: WshClient, data: CommandUpdateHarnessData, opts?: RpcOpts): Promise<CommandUpdateHarnessRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "updateharness", data, opts);
