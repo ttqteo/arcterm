@@ -67,7 +67,10 @@ func Decide(project, changeID, verdict string) (*wshrpc.MemHygieneProject, error
 				return err
 			}
 		case wshrpc.MemVerdict_Undo:
-			if err := entryUndo(st, c); err != nil {
+			if err := entryUndo(st, c, now); err != nil {
+				return err
+			}
+			if err := entryRestoreShared(st); err != nil {
 				return err
 			}
 			// undoing a delete made from a Review brings the Review back in its place
@@ -92,6 +95,7 @@ func Decide(project, changeID, verdict string) (*wshrpc.MemHygieneProject, error
 			c.Status, c.DecidedAt, c.ConflictFile = splitStatusOpen, 0, ""
 			return nil
 		}
+		pruneBatches(st)
 		return checkRemeasure(st)
 	})
 	if err != nil {
@@ -206,7 +210,9 @@ func entryApply(st *State, c *wshrpc.MemChange, now time.Time) error {
 	return nil
 }
 
-func entryUndo(st *State, c *wshrpc.MemChange) error {
+// entryUndo restores an applied change's backup. An undone change Arc applies on its own reads as kept:
+// left open, the next check would apply it again and undo the undo.
+func entryUndo(st *State, c *wshrpc.MemChange, now time.Time) error {
 	if c.Status != checkStatusApplied {
 		return fmt.Errorf("memory hygiene: %q in %s isn't applied, so there's nothing to undo", c.Title, st.Project)
 	}
@@ -218,9 +224,34 @@ func entryUndo(st *State, c *wshrpc.MemChange) error {
 		return fmt.Errorf("memory hygiene: can't undo %q in %s: %s changed since it was applied", c.Title, st.Project, conflict)
 	}
 	c.Status, c.ApplyId, c.BackupUntil, c.DecidedAt = splitStatusOpen, "", 0, 0
+	if autoKind(*c) {
+		c.Status, c.DecidedAt = checkStatusKept, now.UnixMilli()
+	}
 	if c.Kind == splitKindSettings {
 		st.FormerShared, st.SwitchedAt = "", 0
 	}
+	return nil
+}
+
+// entryRestoreShared puts back the shared folder a split waits on once its switch-over is undone. A
+// check after the switch measured the own folder as unshared, and the tab shows a split only for a
+// project sharing its folder, so the split that waits again would otherwise hide until the next check.
+func entryRestoreShared(st *State) error {
+	i := slices.IndexFunc(st.Changes, func(c wshrpc.MemChange) bool { return c.Kind == splitKindSettings })
+	if i < 0 || !Pending(st.Changes[i]) || len(st.SharedWith) > 0 {
+		return nil
+	}
+	resolved := Discover(registryFn(), claudeHomeFn())
+	j := slices.IndexFunc(resolved, func(r Resolved) bool { return r.Project == st.Project })
+	if j < 0 || resolved[j].Skip != "" || len(resolved[j].SharedWith) == 0 {
+		return nil
+	}
+	r := resolved[j]
+	inv, err := ReadInventory(r.Folder)
+	if err != nil {
+		return fmt.Errorf("memory hygiene: re-reading %s's shared memory after the undo: %w", st.Project, err)
+	}
+	st.Folder, st.SharedWith, st.OwnFolder, st.Memories = r.Folder, r.SharedWith, r.OwnFolder, len(inv.Memories)
 	return nil
 }
 
@@ -264,7 +295,7 @@ func entryRun(project string) {
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
 	// runCheck has already recorded and logged a failure
-	_ = runCheck(ctx, project, claudeHomeFn())
+	_ = runCheck(ctx, project, claudeHomeFn(), true)
 }
 
 func entryBackupRoot() string {

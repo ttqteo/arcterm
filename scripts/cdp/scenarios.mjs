@@ -41,6 +41,7 @@ import {
     memoryBackupDir,
     memoryStatePath,
     settleMemoryStates,
+    writeMemoryBackups,
     writeMemoryStates,
 } from "./memory-fixtures.mjs";
 import { notesWsh, vaultRemote, vaultRoot } from "./notes-wsh.mjs";
@@ -72848,6 +72849,8 @@ async function setupMemoryArrange(h) {
         }
         for (const { name } of ctx.fx.projects) await waitForProjectInConfig(h, name);
         writeMemoryStates(ctx.dataDir, ctx.fx.states);
+        // the auto project's batch undoes through real backups; teardown removes them with the applies'
+        ctx.applyIds.push(...writeMemoryBackups(ctx.dataDir, ctx.fx.auto.backups));
         await polishReload(h);
     } catch (e) {
         await setupMemoryTeardown(h, ctx).catch(() => {});
@@ -73394,6 +73397,57 @@ async function setupMemoryAssert(h, ctx) {
         };
     });
 
+    await run(
+        "1i2. setup-memory-auto-batch: the routine changes Arc applied after the check read as one line, and Undo all restores them",
+        async () => {
+            await selectProject(MEMORY_PROJECTS.auto);
+            const sel = `[data-memory-batch=${q(fx.auto.batch.id)}]`;
+            const shown = await polishWaitFor(h, `!!document.querySelector(${q(sel)})`, 5000);
+            const before = {
+                text: await text("[data-memory-batch-text]"),
+                sub: await text("[data-memory-batch-sub]"),
+                undo: await text("[data-memory-batch-undo]"),
+                rows: await queueRows(),
+                card: await cardKind(),
+            };
+            await h.shot("cdp-shots/setup-memory-auto-batch.png");
+            await click("[data-memory-batch-undo]");
+            const gone = await polishWaitFor(h, `!document.querySelector("[data-memory-batch]")`, 10000);
+            // the rows re-read as kept once the undo's state lands
+            const kept = await polishWaitFor(
+                h,
+                `[...document.querySelectorAll("[data-memory-queue-row]")].every((b) => (b.lastElementChild?.textContent ?? "").trim() === "Kept")`,
+                5000
+            );
+            const after = {
+                rows: await queueRows(),
+                error: await text("[data-memory-error]"),
+                restored: Object.entries(fx.auto.restored).map(([path, want]) => ({
+                    path,
+                    ok: existsSync(path) && readFileSync(path, "utf8") === want,
+                })),
+            };
+            await h.shot("cdp-shots/setup-memory-auto-batch-undone.png");
+            const ids = fx.auto.changes.map((c) => c.id);
+            return {
+                ok:
+                    shown &&
+                    before.text === "Arc applied 2 routine changes after the check" &&
+                    before.sub === "MEMORY.md 5 → 3 lines" &&
+                    before.undo === "Undo all 2" &&
+                    before.card === "done" &&
+                    JSON.stringify(before.rows.map((r) => r.id)) === JSON.stringify(ids) &&
+                    before.rows.every((r) => r.decided && r.status === "Deleted · Undo") &&
+                    gone &&
+                    kept &&
+                    after.rows.length === 2 &&
+                    after.error === "" &&
+                    after.restored.every((r) => r.ok),
+                detail: JSON.stringify({ before, after, gone, kept }),
+            };
+        }
+    );
+
     await run("1j. setup-memory-table-view: All changes as a table shows the table, and Review one at a time returns", async () => {
         await selectProject(MEMORY_PROJECTS.own);
         await showView("cards");
@@ -73520,7 +73574,7 @@ async function setupMemoryAssert(h, ctx) {
     });
 
     await run(
-        "4. Applied with Undo: the trim writes the trimmed bytes, reads Applied and moves on to the next change, and Undo restores the original",
+        "4. Applied with Undo: the trim writes the trimmed bytes, reads Applied and moves on to the next change, and Undo restores the original and keeps it",
         async () => {
             const original = bytes(fx.paths.trim);
             const trimmed = Buffer.from(original.toString("utf8").replace(fx.trim.old, fx.trim.new), "utf8");
@@ -73540,7 +73594,13 @@ async function setupMemoryAssert(h, ctx) {
             };
             await h.shot("cdp-shots/setup-memory-applied.png");
             await click("[data-memory-undo]");
-            const reopened = await polishWaitFor(h, `!!document.querySelector("[data-memory-apply]")`, 10000);
+            // an undone routine change reads as kept, so the next check, which applies routine changes itself,
+            // leaves it; Review again opens it
+            const reopened = await polishWaitFor(
+                h,
+                `(document.querySelector("[data-memory-undo]")?.textContent ?? "").trim() === "Review again"`,
+                10000
+            );
             const restored = same(bytes(fx.paths.trim), original);
             const row = await rowStatus(own.trim.id);
             return {
@@ -73553,7 +73613,7 @@ async function setupMemoryAssert(h, ctx) {
                     applied.row === "Applied" &&
                     reopened &&
                     restored &&
-                    row === "To review",
+                    row === "Kept",
                 detail: JSON.stringify({
                     advanced,
                     ...applied,
@@ -73737,7 +73797,8 @@ async function setupMemoryAssert(h, ctx) {
             await press("k");
             const up = await waitSelected(own.merge.id);
             await press("u");
-            const undone = await waitRowStatus(own.merge.id, "To review");
+            // an undone routine change reads as kept, so the next check leaves it
+            const undone = await waitRowStatus(own.merge.id, "Kept");
             const restoredFile = existsSync(submitFile);
             await press("j");
             const onDoc = await waitSelected(own.moveToDoc.id);
