@@ -14,7 +14,8 @@
 // (agentview.ts), and while another view holds it the surface draws no cell, so no Chat layer exists: step 5 puts the agent
 // back on Chat the way the header's Chat segment does (chatmodestore.ts selectCellView). Chat draws the card inside the
 // conversation, and a conversation with no message yet draws its empty state instead, so step 5 also gives the agent's
-// status a transcript (`transcriptpath`, as a real agent's hook reports it).
+// status a transcript (`transcriptpath`, as a real agent's hook reports it). Step 6 is a pane step again: it shows the Brainstorm
+// pane (bsShowPane) before it writes its file.
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
 import { rpcCalls, stubRpc, unstubRpc } from "./council/fixtures.mjs";
@@ -24,6 +25,7 @@ const HANDOFF = "EffortHandoffCommand";
 const APPROVED = "brainstorm: approved";
 const REFUSAL = "EC-CONDUCTOR-KICKOFF: the done line is empty; write what done looks like, then hand off again";
 const LANDING_MAIN = "Main, each chunk as it lands.";
+const LANDING_BRANCH = "The initiative branch, merged once at the end.";
 const NO_LANDING_TITLE = "Answer the landing question";
 // what step 4's file adds to the done line: step 5 waits for the pane to drop it before it leaves the pane
 const STEP4_EDIT = "Checked on staging.";
@@ -38,6 +40,8 @@ const KICKOFF = {
 
 const BAR = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-kickoff-bar]")`;
 const HANDOFF_BTN = `${BAR}?.querySelector("[data-brainstorm-handoff]")`;
+// the pane's "Working · <line>" view, which replaces the bar while a line Arc sent has not been taken (brainstormui.tsx WorkingMain)
+const WORKING = `document.querySelector("[data-brainstorm-pane] [data-brainstorm-working]")`;
 const chatCard = (tab) => `document.querySelector('[data-agent-chat="${tab}"] [data-chat-bscard-kind="check"]')`;
 
 // everything a pane step judges on the bar, in one read
@@ -57,6 +61,7 @@ const READ_BAR = `(() => {
         error: flat(bar?.querySelector("[data-brainstorm-kickoff-error]")),
         handoff: btn != null ? { text: flat(btn), disabled: btn.disabled, title: btn.title } : null,
         approveBar: document.querySelector("[data-brainstorm-pane] [data-brainstorm-approve-bar]") != null,
+        working: ${WORKING} != null,
     };
 })()`;
 
@@ -83,6 +88,7 @@ export default function (kit) {
     const {
         bsArrangeAgent,
         bsShowFile,
+        bsShowPane,
         bsTeardownAgent,
         bsWrite,
         bsClick,
@@ -202,22 +208,53 @@ export default function (kit) {
             });
 
             await run("4. a refused hand off shows its text and sends nothing", async () => {
-                // the agent writes the file again: the line Arc sent is taken and the bar is back
+                // The agent writes the file again: the line Arc sent in step 3 is taken and the bar is back. While that line
+                // is pending the pane shows "Working · Taking in your change." in place of the bar, and a press on a bar
+                // about to be swapped for it reads nothing (this step failed once that way in spec 1's Final). So the bar
+                // counts as back only once it draws this file's edit with no working line, and is read twice, a beat
+                // apart, so a swap that follows the edit is seen before the press, not after it.
                 bsWrite(ctx, kickoffFile({ ...KICKOFF, done: `${KICKOFF.done} ${STEP4_EDIT}` }));
-                const back = await wait(`${HANDOFF_BTN}?.disabled === false`);
+                const backNow = `${HANDOFF_BTN}?.disabled === false && (${BAR}?.innerText ?? "").includes(${JSON.stringify(STEP4_EDIT)}) && ${WORKING} == null`;
+                const drawn = await wait(backNow);
+                await polishNap(500);
+                const back = drawn && (await h.ev(backNow));
                 await stubRpc(h, [HANDOFF], { [HANDOFF]: { reject: REFUSAL } });
                 const before = (await calls()).length;
                 const mark = await bsMark(h, ctx, null);
                 const clicked = await bsClick(h, BAR, "Hand off");
+                // polled, and read the moment it shows: the refusal's text is on the bar before anything else can change it
                 const shown = await wait(`(${BAR}?.querySelector("[data-brainstorm-kickoff-error]")?.textContent ?? "").includes(${JSON.stringify(REFUSAL)})`);
+                const bar = await read();
+                // a refusal sends nothing, so the pane has no reason to turn to "Working": read again after the quiet wait.
+                // A working line here, after a refusal that sent no line, is a race in the poller (brainstormpoller.ts
+                // pollAndMerge), not in this step: it fails the step with `working` in its detail rather than being waited out
                 const quiet = await bsNothingTyped(h, mark);
                 const made = (await calls()).slice(before);
-                const bar = await read();
+                const late = await read();
                 await h.shot("cdp-shots/conductor-kickoff-4.png");
                 rec(
                     "4. a stubbed refusal shows its text on the bar and sends no line",
-                    back && clicked === "clicked" && made.length === 1 && shown && bar.error === REFUSAL && quiet.ok && bar.handoff?.disabled === false,
-                    { back, clicked, made: made.length, shown, error: bar.error, sent: quiet.sent, handoff: bar.handoff }
+                    back &&
+                        clicked === "clicked" &&
+                        made.length === 1 &&
+                        shown &&
+                        bar.error === REFUSAL &&
+                        quiet.ok &&
+                        !late.working &&
+                        late.error === REFUSAL &&
+                        late.handoff?.disabled === false,
+                    {
+                        drawn,
+                        back,
+                        clicked,
+                        made: made.length,
+                        shown,
+                        error: bar.error,
+                        sent: quiet.sent,
+                        handoff: late.handoff,
+                        working: late.working,
+                        lateError: late.error,
+                    }
                 );
             });
 
@@ -286,6 +323,35 @@ export default function (kit) {
                         made[0].data?.landing === "main" &&
                         typed.ok,
                     { read, layer, shown, card, clicked, made, ...typed.detail }
+                );
+            });
+
+            await run("6. a kickoff that lands on the initiative branch says so and can hand off", async () => {
+                // step 5 left the agent on its terminal: the Brainstorm pane is shown again, then the agent writes a kickoff
+                // whose landing is the branch (the second answer to the kickoff's last question)
+                const pane = (await bsShowPane(h)) || (await bsShowFile(h, ctx)) == null;
+                bsWrite(ctx, kickoffFile({ ...KICKOFF, landing: "branch" }));
+                const landsOn = `(${BAR}?.querySelector('[data-brainstorm-kickoff-row="Lands on"]')?.lastElementChild?.innerText ?? "").replace(/\\s+/g, " ").trim()`;
+                const shown = await wait(`${landsOn} === ${JSON.stringify(LANDING_BRANCH)} && ${HANDOFF_BTN}?.disabled === false && ${WORKING} == null`);
+                const bar = await read();
+                await h.shot("cdp-shots/conductor-kickoff-6.png");
+                const want = [
+                    { label: "Done when", text: KICKOFF.done },
+                    { label: "Not doing", text: KICKOFF.notdoing },
+                    { label: "Failed if", text: KICKOFF.failedif },
+                    { label: "Lands on", text: LANDING_BRANCH },
+                ];
+                rec(
+                    "6. the same file with landing branch: the Lands on row reads the initiative branch, the line says lands on the initiative branch, Hand off enabled",
+                    pane &&
+                        shown &&
+                        JSON.stringify(bar.rows) === JSON.stringify(want) &&
+                        bar.line.endsWith(" · conductor · lands on the initiative branch") &&
+                        bar.handoff?.text === "Hand off" &&
+                        bar.handoff.disabled === false &&
+                        bar.reason === "" &&
+                        bar.approveBar === false,
+                    { pane, shown, ...bar, want }
                 );
             });
             return steps;

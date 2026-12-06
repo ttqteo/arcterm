@@ -185,8 +185,9 @@ func TestShippedSkills(t *testing.T) {
 // record read with `wsh effort show <effort> --kickoff`, never a file. Arc starts every run of a conductor with
 // Autonomous approvals, so the skill names no flag for it. Every `wsh runs start` it shows names its initiative, its
 // chunk and orchestrator mode: the client refuses --chunk alone (wshcmd-runs.go), and the server refuses a conductor's
-// run with no chunk or a quick one (EC-CONDUCTOR-CHUNK, EC-CONDUCTOR-MODE). Hand off refuses the branch landing until the
-// landing spec, so the kickoff record the skill shows says main.
+// run with no chunk or a quick one (EC-CONDUCTOR-CHUNK, EC-CONDUCTOR-MODE). The kickoff's last question is where the
+// work lands, the initiative branch or main; the skill names both, and what a run on the branch is refused with
+// (EC-CONDUCTOR-SYNC).
 func TestConductorSkill(t *testing.T) {
 	doc, err := fs.ReadFile(FS, "conductor/SKILL.md")
 	if err != nil {
@@ -217,8 +218,20 @@ func TestConductorSkill(t *testing.T) {
 	if starts == 0 {
 		t.Errorf("conductor/SKILL.md shows no `wsh runs start`")
 	}
-	if !strings.Contains(text, `"landing": "main"`) || strings.Contains(text, `"landing": "branch"`) {
-		t.Errorf(`conductor/SKILL.md must show the kickoff record with "landing": "main" and never "branch"`)
+	// The landing is the kickoff's last question: the record the skill shows carries a "landing" field, and the skill
+	// names both answers and the refusal a run on the branch can meet. The old text said the branch was not there yet.
+	if !strings.Contains(text, `"landing"`) {
+		t.Errorf(`conductor/SKILL.md must show the kickoff record with a "landing" field`)
+	}
+	for _, want := range []string{"`branch`", "`main`", "EC-CONDUCTOR-SYNC", "Merge"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("conductor/SKILL.md does not name %s: the kickoff asks where the work lands, and a run on the branch can be refused", want)
+		}
+	}
+	for _, stale := range []string{"The landing is `main`", "comes with a later spec", "tell them it is not there", "It is not a question to ask"} {
+		if strings.Contains(text, stale) {
+			t.Errorf("conductor/SKILL.md still says %q: the landing is a question and the initiative branch is in Arc", stale)
+		}
 	}
 	// The conductor ends with `wsh effort finish <effort> --report <file>`; the command takes no --summary, so naming
 	// one would teach a flag Arc refuses.
