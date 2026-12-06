@@ -791,3 +791,37 @@ func TestBoardRerouteRefusals(t *testing.T) {
 		t.Error("a refused reroute reached the agent or the drawer")
 	}
 }
+
+// Remove from board on a board's last reader: the tie goes, the list no longer names the chat, and an ask is refused
+// with the line that says to pick a chat. A tie that moved to another chat meanwhile is left alone.
+func TestBoardUntie(t *testing.T) {
+	w := newBoardWorld(t)
+	info := w.makeBoard("Auth flow")
+	untie := func(tab string) error {
+		return w.ws.BoardUntieCommand(w.ctx, wshrpc.CommandBoardTakeOverData{Project: w.project, BoardId: info.ID, TabId: tab})
+	}
+
+	if err := untie(uuid.NewString()); err != nil {
+		t.Fatalf("untie from a chat the board is not tied to: %v", err)
+	}
+	if talk := w.talk(info.ID); talk.Agent == nil || talk.Agent.TabId != w.tab {
+		t.Fatalf("another chat's untie cut the tie: %+v", talk.Agent)
+	}
+
+	if err := untie(w.tab); err != nil {
+		t.Fatal(err)
+	}
+	if talk := w.talk(info.ID); talk.Agent != nil {
+		t.Errorf("after the untie the board reads %+v", talk.Agent)
+	}
+	if boards := w.boards(); len(boards) != 1 || boards[0].AgentTabId != "" {
+		t.Errorf("the list still names a chat: %+v", boards)
+	}
+	err := w.ask(info.ID, "draw the login")
+	if err == nil || err.Error() != errNoChat {
+		t.Errorf("ask on an untied board: %v", err)
+	}
+	if err := untie(w.tab); err != nil {
+		t.Errorf("a second untie: %v", err)
+	}
+}

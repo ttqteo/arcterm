@@ -2909,6 +2909,16 @@ declare global {
         text: string;
     };
 
+    // wshrpc.CommandPairEstimateRtnData
+    type CommandPairEstimateRtnData = {
+        samples: number;
+        mean: number;
+        p25: number;
+        p50: number;
+        p90: number;
+        cap: number;
+    };
+
     // wshrpc.CommandPairGetData
     type CommandPairGetData = {
         pairid: string;
@@ -2917,6 +2927,19 @@ declare global {
     // wshrpc.CommandPairHistoryData
     type CommandPairHistoryData = {
         project: string;
+    };
+
+    // wshrpc.CommandPairJudgeRequestData
+    type CommandPairJudgeRequestData = {
+        blockid: string;
+    };
+
+    // wshrpc.CommandPairJudgeRequestRtnData
+    type CommandPairJudgeRequestRtnData = {
+        workertab: string;
+        from: string;
+        reply: string;
+        replyts: number;
     };
 
     // wshrpc.CommandPairListRtnData
@@ -5025,6 +5048,8 @@ declare global {
         measured?: boolean;
         elsewhere?: boolean;
         peaks?: number[];
+        durs?: number[];
+        waitsonjob?: boolean;
     };
 
     // wshrpc.JobSlotMissed
@@ -5436,6 +5461,13 @@ declare global {
         reopenedby: string;
         newby: string;
         answer: string;
+    };
+
+    // wshrpc.PairJudgeRequestData
+    type PairJudgeRequestData = {
+        workertab: string;
+        from: string;
+        expired?: boolean;
     };
 
     // wshrpc.PairMessage
@@ -6962,6 +6994,8 @@ declare global {
         shotsdir?: string;
         reason?: string;
         shots: number;
+        files?: string[];
+        steps?: VerifyStepData[];
         started: number;
         ended: number;
         changedfile?: string;

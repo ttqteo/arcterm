@@ -8,7 +8,7 @@
 // the judge), answer-chip (a chip press sends PairSayCommand with the item to both; "other…" opens the conversation),
 // agreed-link (an agreed item opens the `pair` centre mode and sets pairScrollToAtom to its message; the scroll itself is
 // the conversation's), no-asks (nothing waiting on the person, or only answered items: no dot), unpaired (an agent in no pair
-// has no Decided tab).
+// has no Decided tab), ended (the worker of an ended pair keeps the tab, read-only).
 //
 // DOM contract: the rail is aside[aria-label="Agent details"]; its tabs [data-rail-tab="…"] with [data-rail-tab-dot]; the pane
 // [data-rail-decided="<pair id>"] (or [data-rail-decided-state="reading"]) over sections [data-decided-section="asks|agreed|open"]
@@ -382,6 +382,37 @@ export default function (kit) {
                     "unpaired: an agent in no pair has no Decided tab and no Decided pane",
                     other != null && other.tab == null && !other.tabs.includes("decided") && other.pairId == null && other.tabs[0] === "overview",
                     other
+                );
+
+                // 6. ended: once the pair has ended the worker keeps its Decided tab, read-only: no dot, Agreed first, the asks
+                // under Your answers with no chips, the pane marked ended; the agent never in it still has none
+                await seedPair(h, [{ ...ctx.view, state: "ended" }]);
+                await polishWaitFor(h, `!document.querySelector('${ASIDE_SEL} [data-decided-chip]')`, WAIT_MS);
+                await openTab(h);
+                await polishWaitFor(h, `!!document.querySelector('${ASIDE_SEL} [data-rail-decided-ended]')`, WAIT_MS);
+                await polishNap(300);
+                const ended = await h.ev(readRail);
+                const endedMark = await h.ev(`!!document.querySelector('${ASIDE_SEL} [data-rail-decided-ended]')`);
+                await shot(h, "6-ended");
+                await AC.focusAgent(h, PAIR.other);
+                await polishWaitFor(h, `!!document.querySelector('${ASIDE_SEL} [data-rail-tab="overview"]') && !${TAB}`, WAIT_MS);
+                const otherEnded = await h.ev(readRail);
+                await AC.focusAgent(h, PAIR.worker);
+                await seedPair(h, [ctx.view]);
+                rec(
+                    "ended: the worker of an ended pair keeps a read-only Decided tab (no dot, Agreed first, Your answers with no chips); an agent never in it has none",
+                    ended != null &&
+                        endedMark === true &&
+                        ended.tab != null &&
+                        ended.tab.anyDot === false &&
+                        ended.pairId === PAIR.id &&
+                        ended.sections.map((s) => s.id).join() === "agreed,asks,open" &&
+                        ended.sections.find((s) => s.id === "asks")?.label === "Your answers" &&
+                        ended.asks.every((a) => a.chips.length === 0 && a.other === false) &&
+                        ended.agreed.length === ctx.view.decided.agreed.length &&
+                        otherEnded != null &&
+                        otherEnded.tab == null,
+                    { ended, endedMark, other: otherEnded?.tabs }
                 );
                 return steps;
             },

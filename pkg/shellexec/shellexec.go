@@ -279,6 +279,10 @@ func StartLocalShellProc(logCtx context.Context, termSize waveobj.TermSize, cmdS
 		return nil, fmt.Errorf("invalid term size: %v", termSize)
 	}
 	shellutil.AddTokenSwapEntry(cmdOpts.SwapToken)
+	// the shell inherits whether it ignores Ctrl+C from this process (ctrlc_windows.go)
+	if err := letShellsTakeCtrlC(); err != nil {
+		log.Printf("clearing the inherited ignore-Ctrl+C flag before a shell starts: %v\n", err)
+	}
 	cmdPty, err := pty.StartWithSize(ecmd, &pty.Winsize{Rows: uint16(termSize.Rows), Cols: uint16(termSize.Cols)})
 	if err != nil {
 		return nil, err

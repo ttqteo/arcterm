@@ -84,7 +84,15 @@ import { canvasStateAtom } from "./canvasstore";
 import { cellInputOf } from "./cellinput";
 import { nextCellOrder } from "./cellorder";
 import { bubbleIds, cellLook, windowToOpen } from "./chatbubble";
-import { bubbleOpenAtom, bubbleSplitAtom, foldBubble, toggleBubble, toggleBubbleSplit } from "./chatbubblestore";
+import {
+    bubbleFoldingAtom,
+    bubbleOpenAtom,
+    bubbleSplitAtom,
+    foldBubble,
+    foldBubbleMoving,
+    toggleBubble,
+    toggleBubbleSplit,
+} from "./chatbubblestore";
 import { BubbleStack, BubbleWindowBar } from "./chatbubbleview";
 import { insertIntoChatBox } from "./chatinsert";
 import { chatCapable, shownChatMode } from "./chatmode";
@@ -469,6 +477,8 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const bubbleOpen = useAtomValue(bubbleOpenAtom);
     // split mode: the window as a column beside the board (chatbubble.ts cellLook)
     const bubbleSplit = useAtomValue(bubbleSplitAtom);
+    // the open window shrinking back into its bubble (chatbubblestore.ts foldBubbleMoving)
+    const bubbleFolding = useAtomValue(bubbleFoldingAtom);
     // the agent whose window is open as a split column
     const columnId = bubbleSplit ? bubbles.find((id) => bubbleOpen.has(id)) : undefined;
     // a window stays open only while its agent is a bubble on the stage: the board leaving it, the agent docked or ended or
@@ -492,10 +502,16 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
             toggleBubble(id);
         }
     }, [stageKey, agent?.id, focusedBubble]);
-    // Fold: the window goes, and the keyboard goes to its bubble (the button that held it is hidden now)
+    // Fold: the window shrinks into its bubble and goes, and the keyboard goes to the bubble at once (the button that held
+    // it goes with the window)
     const foldToBubble = (id: string) => {
-        foldBubble(id);
+        foldBubbleMoving(id);
         gridRef.current?.querySelector<HTMLElement>(`[data-chat-bubble="${CSS.escape(id)}"]`)?.focus();
+    };
+    const endFoldMotion = (id: string, e: React.AnimationEvent<HTMLDivElement>) => {
+        if (e.target === e.currentTarget && FOLD_MOTIONS.has(e.animationName)) {
+            foldBubble(id);
+        }
     };
     // Dock: the agent is no bubble of the board any more and shows alone (boardsplitstore.ts dockBubble). The window folds
     // first, so no window is left open for the agent's next bubble.
@@ -1084,6 +1100,8 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                     const drawn = cell != null || look !== "cell";
                                     // the bar over Chat: a tiled cell's, or the window's
                                     const barred = multi || windowed;
+                                    // the window shrinking back into its bubble: it folds when that motion ends
+                                    const folding = windowed && bubbleFolding === a.id;
                                     return (
                                         <div
                                             key={a.id}
@@ -1123,6 +1141,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                           ? placementStyle(cell.placement)
                                                           : undefined
                                             }
+                                            // the fold's motion ended: the window folds (not the entrance, which a fold
+                                            // pressed early cuts short)
+                                            onAnimationEnd={folding ? (e) => endFoldMotion(a.id, e) : undefined}
                                             onMouseDownCapture={isDock ? undefined : (e) => focusCell(a.id, e)}
                                             onFocus={isDock ? undefined : (e) => focusCell(a.id, e, true)}
                                             // typing into an agent ends the "Wrong project?" band it carries (a no-op for
@@ -1154,14 +1175,17 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
                                                     (multi ? "border-edge-mid" : "border-t border-border"),
                                                 stripped && !tiled && "p-[6px]",
                                                 // last, so it wins over the tiled cell's radius and border colours above
-                                                // (bubble-window-in: the entrance, tailwindsetup.css; folding is at once). 400×600,
-                                                // no taller than the stage less 32px: the conversation gets room over the
-                                                // one-row box (it was 360×470, which left it a third of the window)
+                                                // (bubble-window-in: the entrance, bubble-window-out: the fold,
+                                                // tailwindsetup.css). 400×600, no taller than the stage less 32px: the
+                                                // conversation gets room over the one-row box (it was 360×470, which left
+                                                // it a third of the window)
                                                 floats &&
                                                     "absolute bottom-[16px] right-[72px] z-[30] flex h-[600px] w-[400px] max-h-[calc(100%-32px)] max-w-[calc(100%-88px)] flex-col overflow-hidden rounded-[14px] border border-edge-strong bg-surface-raised",
-                                                floats && "bubble-window-in",
+                                                floats && (folding ? "bubble-window-out" : "bubble-window-in"),
                                                 look === "column" &&
-                                                    "bubble-column-in z-[30] overflow-hidden rounded-[8px] border border-edge-mid bg-surface-raised"
+                                                    "z-[30] overflow-hidden rounded-[8px] border border-edge-mid bg-surface-raised",
+                                                look === "column" &&
+                                                    (folding ? "bubble-column-out" : "bubble-column-in")
                                             )}
                                         >
                                             {stripped ? (
@@ -1439,6 +1463,9 @@ function BoardGridCell({
 // A chat window open as a split column beside the board: its width, and the gap between it and the board.
 const SPLIT_COLUMN_PX = 400;
 const SPLIT_GAP_PX = 6;
+
+// the keyframes a bubble's window folds on (tailwindsetup.css): its fold waits for one of them to end
+const FOLD_MOTIONS = new Set(["bubbleWindowOut", "bubbleColumnOut"]);
 
 // The details rail's place while the agent shows its brainstorm: an empty column the brainstorm's rail is portaled into
 // (brainstormRailSlotAtom). A flex row, so the rail fills its height as the details rail does

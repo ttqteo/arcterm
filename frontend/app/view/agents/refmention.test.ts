@@ -10,6 +10,9 @@ import {
     effortRefs,
     insertRef,
     liveSessionKeys,
+    PEER_MAX_ROWS,
+    peerNote,
+    peerRefs,
     queryKind,
     REF_MAX_ROWS,
     refHitMask,
@@ -570,5 +573,95 @@ describe("boardRefs", () => {
         expect(refMatches("board:aaaa0001", items).map((r) => r.id)).toEqual(["aaaa0001"]);
         expect(refMatches("huong", items).map((r) => r.id)).toEqual(["aaaa0002"]);
         expect(refToken(items[0])).toBe("board:aaaa0002");
+    });
+});
+
+describe("peerRefs and the other machines", () => {
+    const peerAgent = (tabid: string, title: string, state: string, project = "mit-thesis"): AgentInfo =>
+        ({ tabid, name: project, title, project, projectpath: "", runid: "", harness: "claude", state }) as AgentInfo;
+    const peers: PeerAgents[] = [
+        {
+            machine: "desktop-nnrea7h",
+            agents: [
+                peerAgent("99a73278-aaaa", "Thesis chapter 3", "sleeping"),
+                peerAgent("c45fdaf9-bbbb", "Grade the tool arm", "idle"),
+                peerAgent("a63088db-cccc", "", "sleeping", "arcterm"),
+            ],
+        },
+        { machine: "laptop-old", agents: [], err: "no answer" },
+    ];
+    const items: RefItem[] = [...agentRefs([agent("5065bd8c-1", "Docs rewrite draft")], ""), ...peerRefs(peers)];
+
+    it("lists a row per machine, its agents counted and the awake ones by state, or unreachable", () => {
+        const machines = peerRefs(peers).filter((r) => r.kind === "machine");
+        expect(machines.map((r) => [r.label, r.detail])).toEqual([
+            ["desktop-nnrea7h", "3 agents · 1 idle"],
+            ["laptop-old", "unreachable"],
+        ]);
+        expect(peerRefs(null)).toEqual([]);
+    });
+
+    it("names a peer agent by its title, else its name, the machine leading its detail", () => {
+        const rows = peerRefs(peers).filter((r) => r.kind === "peer");
+        expect(rows.map((r) => r.label)).toEqual(["Thesis chapter 3", "Grade the tool arm", "arcterm"]);
+        expect(rows[1].detail).toBe("desktop-nnrea7h · mit-thesis · claude · idle");
+    });
+
+    it("lists the machines for a machine word or m, and searches as before with no machine", () => {
+        expect(queryKind("máy")).toBe("machine");
+        expect(queryKind("m")).toBe("machine");
+        expect(refMatches("peer", items).map((r) => r.id)).toEqual(["desktop-nnrea7h", "laptop-old"]);
+        const local = agentRefs([agent("5065bd8c-1", "Machine learning notes")], "");
+        expect(refMatches("machine", local).map((r) => r.id)).toEqual(["5065bd8c-1"]);
+    });
+
+    it("finds a machine and its agents by the machine's name, this machine's agents ahead", () => {
+        expect(refMatches("desktop", items).map((r) => [r.kind, r.id])).toEqual([
+            ["machine", "desktop-nnrea7h"],
+            ["peer", "c45fdaf9-bbbb"],
+            ["peer", "99a73278-aaaa"],
+            ["peer", "a63088db-cccc"],
+        ]);
+        expect(refMatches("grade tool", items).map((r) => r.id)).toEqual(["c45fdaf9-bbbb"]);
+    });
+
+    it("lists a machine's agents, awake first, for <machine>: and narrows by the id after it", () => {
+        expect(refMatches("desktop-nnrea7h:", items).map((r) => r.id)).toEqual([
+            "c45fdaf9-bbbb",
+            "99a73278-aaaa",
+            "a63088db-cccc",
+        ]);
+        expect(refMatches("DESKTOP-nnrea7h:a6", items).map((r) => r.id)).toEqual(["a63088db-cccc"]);
+        const many: PeerAgents[] = [
+            {
+                machine: "desktop-nnrea7h",
+                agents: Array.from({ length: 20 }, (_, i) =>
+                    peerAgent(`${String(i).padStart(8, "0")}-x`, `t${i}`, "sleeping")
+                ),
+            },
+        ];
+        expect(refMatches("desktop-nnrea7h:", peerRefs(many))).toHaveLength(PEER_MAX_ROWS);
+    });
+
+    it("steps into a machine on its pick, and writes <machine>:<tab> for an agent there", () => {
+        const machine = peerRefs(peers)[0];
+        expect(insertRef("đọc @desk", 4, 9, machine)).toEqual({ text: "đọc @desktop-nnrea7h:", caret: 21 });
+        const peer = peerRefs(peers)[2];
+        expect(refToken(peer)).toBe("desktop-nnrea7h:c45fdaf9");
+        expect(insertRef("đọc @desktop-nnrea7h:c4 rồi", 4, 23, peer)).toEqual({
+            text: "đọc desktop-nnrea7h:c45fdaf9 rồi",
+            caret: 29,
+        });
+        expect(refHitMask("desktop-nnrea7h:", "Grade the tool arm").some(Boolean)).toBe(false);
+    });
+
+    it("says why a machine stepped into lists no agent", () => {
+        expect(peerNote("laptop-old:", items)).toBe("laptop-old cannot be reached");
+        expect(peerNote("desktop-nnrea7h:ff", items)).toBe("No agent on desktop-nnrea7h starts with ff");
+        expect(peerNote("desktop-nnrea7h:", items)).toBeNull();
+        expect(peerNote("other-box:", items)).toBeNull();
+        expect(peerNote("desktop", items)).toBeNull();
+        const idle: PeerAgents[] = [{ machine: "spare", agents: [] }];
+        expect(peerNote("spare:", peerRefs(idle))).toBe("No agents on spare");
     });
 });

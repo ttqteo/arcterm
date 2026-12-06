@@ -223,16 +223,16 @@ export function MdDoc({
         }
     };
 
-    // opened at a line: centre its block once per file and line, not on every later DOM change
-    const scrolledTo = useRef(pending.current != null ? `${fileRef.abs}:${line ?? ""}` : "");
+    // opened at a line: centre its block once per open, not on every later DOM change. Per open, not per file and line:
+    // following the same link again is a new ref (openFile) and goes back to the line the reader scrolled away from.
+    const scrolledTo = useRef<FileRef | null>(pending.current != null ? fileRef : null);
     useLayoutEffect(() => {
-        const key = `${fileRef.abs}:${line ?? ""}`;
-        if (line == null || hitIndex < 0 || scrolledTo.current === key) {
+        if (line == null || hitIndex < 0 || scrolledTo.current === fileRef) {
             return;
         }
         els[hitIndex]?.scrollIntoView({ block: "center" });
-        scrolledTo.current = key;
-    }, [hitIndex, els, fileRef.abs, line]);
+        scrolledTo.current = fileRef;
+    }, [hitIndex, els, fileRef, line]);
 
     // the marks (the :line block, the open box's blocks), each comment's gutter bar, and each image's top-right corner
     // for its Comment button, in content coordinates

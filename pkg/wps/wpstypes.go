@@ -67,6 +67,8 @@ const (
 
 	// pairs (pkg/agentpair): a pair changed (a message, a stop, a judge added, a hold), after every change
 	Event_PairUpdate = "pair:update" // type: wshrpc.PairUpdateData
+	// pairs: an agent's request for a judge reached its turn end (open the judge), or expired
+	Event_PairJudgeRequest = "pair:judgerequest" // type: wshrpc.PairJudgeRequestData
 
 	// session ideas (pkg/sessionideas): the store was written; it carries no data, the reader re-reads with SessionIdeasGet
 	Event_SessionIdeasChanged = "sessionideas:changed" // type: none
@@ -108,6 +110,7 @@ var AllEvents []string = []string{
 	Event_RemoteStatus,
 	Event_BoardUpdate,
 	Event_PairUpdate,
+	Event_PairJudgeRequest,
 	Event_SessionIdeasChanged,
 }
 

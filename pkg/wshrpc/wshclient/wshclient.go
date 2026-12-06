@@ -363,6 +363,12 @@ func BoardUndoDoneCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTurnData, o
 	return err
 }
 
+// command "boarduntie", wshserver.BoardUntieCommand
+func BoardUntieCommand(w *wshutil.WshRpc, data wshrpc.CommandBoardTakeOverData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "boarduntie", data, opts)
+	return err
+}
+
 // command "brainstormcheck", wshserver.BrainstormCheckCommand
 func BrainstormCheckCommand(w *wshutil.WshRpc, data wshrpc.CommandBrainstormCheckData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "brainstormcheck", data, opts)
@@ -1729,6 +1735,12 @@ func PairContextCommand(w *wshutil.WshRpc, data wshrpc.CommandPairContextData, o
 	return resp, err
 }
 
+// command "pairestimate", wshserver.PairEstimateCommand
+func PairEstimateCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandPairEstimateRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPairEstimateRtnData](w, "pairestimate", nil, opts)
+	return resp, err
+}
+
 // command "pairget", wshserver.PairGetCommand
 func PairGetCommand(w *wshutil.WshRpc, data wshrpc.CommandPairGetData, opts *wshrpc.RpcOpts) (*wshrpc.PairView, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.PairView](w, "pairget", data, opts)
@@ -1738,6 +1750,12 @@ func PairGetCommand(w *wshutil.WshRpc, data wshrpc.CommandPairGetData, opts *wsh
 // command "pairhistory", wshserver.PairHistoryCommand
 func PairHistoryCommand(w *wshutil.WshRpc, data wshrpc.CommandPairHistoryData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPairListRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPairListRtnData](w, "pairhistory", data, opts)
+	return resp, err
+}
+
+// command "pairjudgerequest", wshserver.PairJudgeRequestCommand
+func PairJudgeRequestCommand(w *wshutil.WshRpc, data wshrpc.CommandPairJudgeRequestData, opts *wshrpc.RpcOpts) (*wshrpc.CommandPairJudgeRequestRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandPairJudgeRequestRtnData](w, "pairjudgerequest", data, opts)
 	return resp, err
 }
 

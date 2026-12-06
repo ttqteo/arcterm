@@ -136,7 +136,7 @@ func TestPromptDrawingInView(t *testing.T) {
 func TestPromptOneDrawingAtATime(t *testing.T) {
 	first := firstPrompt(firstInput{BoardName: "Board talk"}, turnInput{Scene: Scene{}, Question: "Draw it."})
 	for _, want := range []string{
-		"One drawing at a time", `"edit": true`, "At most 200 entries across `add`, `update` and `remove`", "at most 12 words", "An agent's request has no drawing in view", `"drawing"`, "To delete a whole drawing",
+		"One drawing at a time", `"edit": true`, "At most 200 entries across `add`, `update` and `remove`", "An agent's request has no drawing in view", `"drawing"`, "To delete a whole drawing",
 		"chart", // main's vocabulary stays
 	} {
 		if !strings.Contains(first, want) {

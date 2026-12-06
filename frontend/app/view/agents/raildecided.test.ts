@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { answerChip, linkedMessage, openReason, waitsOnYou } from "./raildecided";
+import { answerChip, decidedPair, linkedMessage, openReason, waitsOnYou } from "./raildecided";
 
 const item = (num: number, kind: string, extra: Partial<PairItem> = {}): PairItem => ({
     num,
@@ -71,5 +71,19 @@ describe("linkedMessage", () => {
         expect(linkedMessage(messages, item(1, "agreed"))).toBeNull();
         expect(linkedMessage(messages, item(1, "agreed", { msgid: "gone" }))).toBeNull();
         expect(linkedMessage(undefined, item(1, "agreed", { msgid: "m1" }))).toBeNull();
+    });
+});
+
+describe("decidedPair", () => {
+    const pair = (id: string) => ({ id }) as PairInfo;
+    it("is the active pair, live, while the agent is in one", () => {
+        expect(decidedPair(pair("p2"), [pair("p2"), pair("p1")])).toEqual({ id: "p2", ended: false });
+    });
+    it("is the newest pair the agent was in, ended, once it is in none", () => {
+        expect(decidedPair(null, [pair("p2"), pair("p1")])).toEqual({ id: "p2", ended: true });
+    });
+    it("is null for an agent never in a pair", () => {
+        expect(decidedPair(null, [])).toBeNull();
+        expect(decidedPair(undefined, [])).toBeNull();
     });
 });

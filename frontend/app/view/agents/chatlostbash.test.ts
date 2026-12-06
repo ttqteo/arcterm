@@ -33,7 +33,7 @@ describe("lostBashOf", () => {
             session: S,
             text: "! task install",
             sentAt: 1000,
-            seen: 0,
+            seenAfter: 0,
             after: "m1",
         });
     });
@@ -98,10 +98,19 @@ describe("lostBashToDraw", () => {
         expect(lostBashToDraw([rec], S, ran, 5000)).toEqual([]);
     });
 
+    it("sees it landed when the window read after the restart starts later than the one it was sent against", () => {
+        // sent with an earlier run of the same command in the window; after the restart Chat reads the last lines only
+        const sentAgainst: AgentEntry[] = [{ kind: "command", name: "!", args: "task install" }, ...before];
+        const rec2 = lostBashOf(S, "! task install", sentAgainst, 1000)!;
+        const laterWindow: AgentEntry[] = [before[2], { kind: "command", name: "!", args: "task install" }];
+        expect(lostBashToDraw([rec2], S, laterWindow, 5000)).toEqual([]);
+        expect(pruneLostBash([rec2], S, laterWindow, 2000)).toEqual([]);
+    });
+
     it("still draws a second run of the same command when only the first one landed", () => {
         const ran: AgentEntry[] = [...before, { kind: "command", name: "!", args: "task install" }];
         const again = lostBashOf(S, "! task install", ran, 3000)!;
-        expect(again.seen).toBe(1);
+        expect(again.seenAfter).toBe(1);
         expect(lostBashToDraw([again], S, ran, 5000)).toEqual([again]);
     });
 });

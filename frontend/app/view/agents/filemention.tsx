@@ -11,7 +11,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { reloadFileIndex } from "@/app/view/code/codestore";
 import { makeConnRoute } from "@/util/util";
-import { Bot, File as FileGlyph, Flag, Folder, History, Play, Shapes, Users } from "lucide-react";
+import { Bot, File as FileGlyph, Flag, Folder, History, Monitor, MonitorDot, Play, Shapes, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { EditorLike, KeyLike } from "./chateditor";
 import {
@@ -29,7 +29,7 @@ import {
 import { menuGhost } from "./menughost";
 import { homeDir } from "./pathlinkroute";
 import { PickerList, type PickerLook } from "./pickerlist";
-import { insertRef, refHitMask, refMatches, refToken, type RefItem } from "./refmention";
+import { insertRef, peerNote, refHitMask, refMatches, refToken, type RefItem } from "./refmention";
 
 export interface FileMentionState {
     // the dropdown under the box, portaled out of its container (it draws nothing while no list shows)
@@ -52,9 +52,23 @@ type MentionRow =
     | { kind: "ref"; item: RefItem };
 
 const rowKey = (row: MentionRow) =>
-    row.kind === "path" ? row.path : row.kind === "entry" ? row.key : `ref:${row.item.kind}:${row.item.id}`;
+    row.kind === "path"
+        ? row.path
+        : row.kind === "entry"
+          ? row.key
+          : `ref:${row.item.kind}:${row.item.machine ?? ""}:${row.item.id}`;
 
-const REF_ICONS = { agent: Bot, run: Play, council: Users, session: History, effort: Flag, board: Shapes } as const;
+// another machine on the tailnet is a screen, an agent on it a screen with a dot
+const REF_ICONS = {
+    agent: Bot,
+    run: Play,
+    council: Users,
+    session: History,
+    effort: Flag,
+    board: Shapes,
+    machine: Monitor,
+    peer: MonitorDot,
+} as const;
 
 // one folder's listing while the picker is open: nothing yet (being read), its entries, or an error
 type DirListing = { entries?: BrowseEntry[]; error?: boolean };
@@ -197,6 +211,9 @@ export function useFileMention({
     if (refRows.length > 0) {
         rows = [...refRows, ...rows];
         note = null;
+    } else if (open && browse == null && refs != null && rows.length === 0) {
+        // a machine stepped into that lists no agent says why, rather than closing as if the pick did nothing
+        note = peerNote(mention.query, refs) ?? note;
     }
     const shown = note != null || rows.length > 0;
     const at = Math.min(pick, Math.max(rows.length - 1, 0));

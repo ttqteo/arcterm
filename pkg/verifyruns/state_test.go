@@ -101,6 +101,10 @@ func TestDeriveRowCarriesTheRunsFacts(t *testing.T) {
 	if row.Started != 1000 || row.Ended != 2000 {
 		t.Errorf("started/ended = %d/%d, want 1000/2000 (an ended run's Updated is its end)", row.Started, row.Ended)
 	}
+	// the screenshot viewer draws the scenario's own shots and every step, the passed ones too
+	if !reflect.DeepEqual(row.Files, []string{"a-01.png", "a-02.png"}) || !reflect.DeepEqual(row.Steps, someFail) {
+		t.Errorf("files/steps = %v/%v, want the scenario's own", row.Files, row.Steps)
+	}
 }
 
 func TestDeriveRunningRowsCountTheRunsFinishedScenarios(t *testing.T) {

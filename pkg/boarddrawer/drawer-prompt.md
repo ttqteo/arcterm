@@ -86,8 +86,8 @@ that becomes another drawing, never a denser one.
   string), `strokeColor`, `backgroundColor`, `link` (see links above). Arrows bound to a shape you move follow it.
 - `remove`: ids of the edited drawing's shapes to delete, or its frame's id alone to delete the whole drawing.
 - `move`: drawings to move whole, each `{"drawing":"<frame id>","x":...,"y":...}` (see above).
-- At most 200 entries across `add`, `update` and `remove` (a `chart` counts as one), and at most 12 words in any text
-  or label: Arc refuses an answer past either, unless the turn says otherwise. A drawing changes at least one shape.
+- At most 200 entries across `add`, `update` and `remove` (a `chart` counts as one): Arc refuses an answer past that,
+  unless the turn says otherwise. A drawing changes at least one shape.
 
 The `add` vocabulary:
 

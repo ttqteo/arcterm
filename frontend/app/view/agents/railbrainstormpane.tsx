@@ -14,15 +14,18 @@
 // its handler answers `b` itself, opening the Brainstorm view, which the global binding would do anywhere else.
 
 import { KeyCap } from "@/app/element/keycap";
+import { MOTION } from "@/app/element/motiontokens";
 import { useDimensionsWithCallbackRef } from "@/app/hook/useDimensions";
 import { formatChordString } from "@/util/keysym";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { LayoutTemplate } from "lucide-react";
+import { LayoutTemplate, PanelsTopLeft } from "lucide-react";
+import { motion } from "motion/react";
 import type { KeyboardEvent } from "react";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
 import { backgroundActivity, shownState } from "./bgactivity";
+import { useBoardDrawn } from "./boarddrawn";
 import type { BandBoard } from "./brainstormband";
 import { openBrainstorm, openChatBoard } from "./brainstormbandview";
 import { brainstormAtom, brainstormBandAtom } from "./brainstormstore";
@@ -182,7 +185,8 @@ const THUMB_MAX_H = 150;
 /** One board, as a card: its page drawn small (the board itself at the card's width, scaled, its top when it is tall)
  *  over its file name and `new` while the person has not seen it. The page loads lazily and takes no pointer or focus, so
  *  the card is one button: Tab reaches it, and it opens the board in the dialog over the cell (or the Brainstorm tab when
- *  the board cannot open there yet). Until wavesrv serves the design folder there is no page, and the card is its name. */
+ *  the board cannot open there yet). Until wavesrv serves the design folder there is no page, and the card is its name;
+ *  until the page has drawn, the picture is a placeholder (boarddrawn.ts). */
 function BoardChip({ agent, board }: { agent: AgentVM; board: BandBoard }) {
     const s = useAtomValue(brainstormAtom(agent.id));
     const [measureRef, , rect] = useDimensionsWithCallbackRef<HTMLDivElement>();
@@ -193,6 +197,7 @@ function BoardChip({ agent, board }: { agent: AgentVM; board: BandBoard }) {
     const h = size?.h ?? DEFAULT_BOARD_H;
     const width = rect?.width ?? 0;
     const scale = width > 0 ? width / w : 0;
+    const { frameRef, drawn, onLoad } = useBoardDrawn(board.name, scale > 0 ? src : null);
     const open = () => openChatBoard(agent.id, board.name);
     // a div with the button role, not a <button>: a button may not hold the iframe
     return (
@@ -223,17 +228,34 @@ function BoardChip({ agent, board }: { agent: AgentVM; board: BandBoard }) {
                     style={{ height: scale > 0 ? Math.min(THUMB_MAX_H, Math.round(h * scale)) : THUMB_MAX_H }}
                 >
                     {scale > 0 ? (
-                        <iframe
-                            src={src}
-                            title={board.name}
-                            aria-hidden
-                            tabIndex={-1}
-                            loading="lazy"
-                            sandbox="allow-scripts allow-same-origin"
-                            className="pointer-events-none absolute left-0 top-0 border-0"
-                            style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: "0 0" }}
-                        />
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: drawn ? 1 : 0 }}
+                            transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+                            className="absolute inset-0"
+                        >
+                            <iframe
+                                ref={frameRef}
+                                src={src}
+                                title={board.name}
+                                aria-hidden
+                                tabIndex={-1}
+                                loading="lazy"
+                                sandbox="allow-scripts allow-same-origin"
+                                onLoad={onLoad}
+                                className="pointer-events-none absolute left-0 top-0 border-0"
+                                style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: "0 0" }}
+                            />
+                        </motion.div>
                     ) : null}
+                    {drawn ? null : (
+                        <PanelsTopLeft
+                            size={18}
+                            strokeWidth={1.6}
+                            aria-hidden
+                            className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-ink-faint"
+                        />
+                    )}
                 </div>
             ) : null}
             <div className="flex h-[26px] min-w-0 items-center gap-[6px] px-[8px] text-[11px] text-secondary group-hover:text-ink-hi">

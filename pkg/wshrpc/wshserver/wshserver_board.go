@@ -25,6 +25,7 @@ var _ wshrpc.BoardCommands = (*WshServer)(nil)
 
 const (
 	errAgentEnded       = "the agent ended, so you can't ask here"
+	errNoChat           = "no chat reads this board: pick one, or drag an agent onto it"
 	errUndoLatestOnly   = "only the latest drawn turn can be undone"
 	boardAnsweringState = "answering" // BoardInfo.State while the drawer runs a turn on the board
 )
@@ -166,6 +167,9 @@ func boardToRun(ctx context.Context, project, boardId string, needLiveAgent bool
 	facts, rows, err := boardRoster(ctx)
 	if err != nil {
 		return b, err
+	}
+	if needLiveAgent && talk.Agent == nil {
+		return b, errors.New(errNoChat)
 	}
 	if needLiveAgent && boardAgentRow(rows, talk.Agent) == nil {
 		return b, errors.New(errAgentEnded)
