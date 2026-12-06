@@ -376,6 +376,7 @@ func clone(e *waveobj.Effort) *waveobj.Effort {
 		cc := *e.Conductor
 		cc.Pending = slices.Clone(e.Conductor.Pending)
 		cc.DueTold = slices.Clone(e.Conductor.DueTold)
+		cc.Planned = slices.Clone(e.Conductor.Planned)
 		c.Conductor = &cc
 	}
 	if e.Meta != nil {

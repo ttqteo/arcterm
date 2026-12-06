@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -147,8 +148,32 @@ func effortRegroundDo(out io.Writer, inject bool) {
 	fmt.Fprintln(out, string(payload))
 }
 
+// effortConductorCmd is the person's brake on a conductor (pause, resume, the check-in's answers, the done item's
+// acknowledgement). Not implemented yet: the command is registered so the CLI surface is whole while the brakes are built.
+var effortConductorCmd = &cobra.Command{
+	Use:     "conductor <effort> <pause|resume|keep-going|stop|ack>",
+	Short:   "pause, resume or answer the check-in of an initiative's conductor",
+	Args:    cobra.ExactArgs(2),
+	PreRunE: preRunSetupRpcClient,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return errors.New("not implemented")
+	},
+}
+
+// effortFinishCmd is how a conductor ends: it hands in its final report. Not implemented yet, as effortConductorCmd.
+var effortFinishCmd = &cobra.Command{
+	Use:     "finish <effort> --report <file>",
+	Short:   "finish an initiative's conductor with its final report (a conductor runs it)",
+	Args:    cobra.ExactArgs(1),
+	PreRunE: preRunSetupRpcClient,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return errors.New("not implemented")
+	},
+}
+
 func init() {
 	effortAutoCmd.Flags().String("goal", "", "what the conductor should achieve, in a sentence")
 	effortRegroundCmd.Flags().Bool("inject", false, "wrap the text as a hook injection")
-	effortCmd.AddCommand(effortAutoCmd, effortRegroundCmd)
+	effortFinishCmd.Flags().String("report", "", "the file holding the final report")
+	effortCmd.AddCommand(effortAutoCmd, effortRegroundCmd, effortConductorCmd, effortFinishCmd)
 }

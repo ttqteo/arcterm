@@ -58,6 +58,17 @@ export type EffortCardModel = {
     // a topic: other initiatives are linked under it (buildEffortCards). It gathers them rather than holding a plan of
     // its own, so it is never an idea, however few chunks it has. Absent on a card built alone.
     topic?: boolean;
+    // what the initiative's conductor is doing, copied from the summary; absent when it has none. phase is
+    // conductor.Phase's word (kickoff, driving, paused, checkin, stopping, finished); chunkTotal is the check-in's count
+    // (not the card's total, which counts skipped chunks); note is the conductor's newest chunk note.
+    conductor?: {
+        phase: string;
+        landing?: string;
+        tab?: string;
+        note?: string;
+        chunkTotal: number;
+        baseline: number;
+    };
 };
 
 // Every summary's card, each topic marked: an initiative that another one in `summaries` names as its parent. One
@@ -129,6 +140,14 @@ export function buildEffortCard(e: EffortSummary): EffortCardModel {
         shortId: e.oref.replace(/^effort:/, "").slice(0, 8),
         chunkStages: Object.fromEntries(all.map((c) => [c.label, c.stage ?? ""])),
         lastnote: e.lastnote,
+        conductor: e.conductor && {
+            phase: e.conductor.phase,
+            landing: e.conductor.landing,
+            tab: e.conductor.tab,
+            note: e.conductor.note,
+            chunkTotal: e.conductor.chunktotal,
+            baseline: e.conductor.baseline,
+        },
     };
 }
 

@@ -46,6 +46,39 @@ describe("buildEffortCard", () => {
         expect(buildEffortCard(base).pinnedTs).toBe(0);
     });
 
+    it("carries the conductor's phase, landing, tab, note and counts, camel-cased, and none when there is no conductor", () => {
+        const conductor = {
+            phase: "checkin",
+            landing: "main",
+            tab: "tab-1",
+            note: "added two chunks",
+            chunktotal: 4,
+            baseline: 2,
+        } as EffortConductorSummary;
+        expect(buildEffortCard({ ...base, conductor }).conductor).toEqual({
+            phase: "checkin",
+            landing: "main",
+            tab: "tab-1",
+            note: "added two chunks",
+            chunkTotal: 4,
+            baseline: 2,
+        });
+        // the optional ones stay absent, not empty strings
+        const bare = buildEffortCard({
+            ...base,
+            conductor: { phase: "kickoff", chunktotal: 0, baseline: 0 } as EffortConductorSummary,
+        }).conductor;
+        expect(bare).toEqual({
+            phase: "kickoff",
+            landing: undefined,
+            tab: undefined,
+            note: undefined,
+            chunkTotal: 0,
+            baseline: 0,
+        });
+        expect(buildEffortCard(base).conductor).toBeUndefined();
+    });
+
     it("projects tones and progress with the skip-shrinking denominator", () => {
         const m = buildEffortCard(base);
         expect(m.done).toBe(2);

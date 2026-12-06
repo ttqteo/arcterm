@@ -553,6 +553,23 @@ func TestMergeEffortConductor(t *testing.T) {
 	}
 }
 
+// Planned, like Pending and DueTold, is a slice the merge must copy: a write to the merged record's labels reaches
+// neither input.
+func TestMergeEffortConductorSharesNoPlanned(t *testing.T) {
+	planned := &waveobj.EffortConductor{Tab: "t1", HandoffTs: 9, Baseline: 2, Planned: []string{"a", "b"}, DueTold: []string{"a|2026-12-01"}}
+	ours := effort(20)
+	ours.Conductor = planned
+	got := MergeEffort(nil, ours, effort(10))
+	if got.Conductor == nil || !reflect.DeepEqual(got.Conductor.Planned, []string{"a", "b"}) {
+		t.Fatalf("merged Planned = %+v, want [a b]", got.Conductor)
+	}
+	got.Conductor.Planned[0] = "mutated"
+	got.Conductor.DueTold[0] = "mutated"
+	if planned.Planned[0] != "a" || planned.DueTold[0] != "a|2026-12-01" {
+		t.Fatalf("the merge shares a slice of the conductor with its input: %+v", planned)
+	}
+}
+
 func wantLabels(t *testing.T, e *waveobj.Effort, want ...string) {
 	t.Helper()
 	if got := labels(e); !reflect.DeepEqual(got, want) {
