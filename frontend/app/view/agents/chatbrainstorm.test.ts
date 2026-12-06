@@ -8,6 +8,7 @@ import {
     reviewHead,
     seenMark,
     shownFile,
+    waitsOnUser,
     type BrainstormAction,
     type BrainstormFile,
     type BrainstormPart,
@@ -1229,6 +1230,15 @@ describe("brainstormCard: the builder check", () => {
         it("is no card before the agent is done, while it asks a question, or once a run started", () => {
             expect(brainstormCard(inp({ file: settled({ kickoff: KICKOFF, done: false }) }))).toBeNull();
             expect(brainstormCard(inp({ file: settled({ kickoff: KICKOFF, run: "r1" }) }))?.kind).toBe("run");
+        });
+
+        // the conductor writes nothing back after `brainstorm: approved`: the card stayed "Waiting on you" with Hand off
+        // lit, and a press came back EC-CONDUCTOR-KICKOFF "already handed off"
+        it("is no card once the initiative is handed off, and waits on no one", () => {
+            const f: BrainstormFile = { ...kickoff(), handedOff: true };
+            expect(brainstormCard(inp({ file: f }))).toBeNull();
+            expect(waitsOnUser(f)).toBe(false);
+            expect(approveBlocker(f)).toBe("Handed off to the conductor");
         });
 
         it("leaves a file with no kickoff the card it had, with no rows to hand off", () => {

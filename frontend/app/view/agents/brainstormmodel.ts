@@ -121,6 +121,10 @@ export type BrainstormFile = {
     // Arc's own, never in the file: the run queue holds a run approved from this design (withStartingRun), so the
     // design waits on the queue, not on the user; the agent records nothing until the run starts
     queued?: true;
+    // Arc's own, never in the file: the kickoff's initiative is handed off (its conductor's handoffts). The conductor
+    // writes nothing back after `brainstorm: approved`, so without it the file stays a done kickoff and Hand off stays
+    // lit, refused by wavesrv as already handed off
+    handedOff?: true;
     // the agent's read of the build's size, written with the spec: "quick" when one worker builds it in one sitting
     runShape?: RunShape;
     compacted?: number;
@@ -458,9 +462,15 @@ export function canCheck(f: BrainstormFile): boolean {
     );
 }
 
-// a done kickoff goes straight to its approve bar, whose Hand off stands in for the builder check and the run
+// a done kickoff goes straight to its approve bar, whose Hand off stands in for the builder check and the run; one
+// handed off has nothing left to hand off
 export function kickoffReady(f: BrainstormFile): boolean {
-    return f.kickoff != null && f.done && f.question == null && f.run == null;
+    return f.kickoff != null && f.done && f.question == null && f.run == null && f.handedOff !== true;
+}
+
+// a kickoff its initiative has taken: the conductor drives from the record, and the file waits on no one
+export function kickoffHandedOff(f: BrainstormFile): boolean {
+    return f.kickoff != null && f.handedOff === true;
 }
 
 const LANDING_ROW: Record<KickoffLanding, string> = {
@@ -648,9 +658,15 @@ export function checkWaits(f: BrainstormFile): boolean {
 }
 
 // the file waits on the user: a question to answer, guesses to confirm, or the builder check's questions and review.
-// A run being started or queued from it does not: the user approved, and the start is what it waits on
+// A run being started or queued from it does not: the user approved, and the start is what it waits on. Nor does a
+// kickoff handed off: its parts may still read as guesses, but the conductor asks nothing more of them
 export function waitsOnUser(f: BrainstormFile): boolean {
-    return f.starting !== true && f.queued !== true && (isAsking(f) || awaitsReview(f) || checkWaits(f));
+    return (
+        f.starting !== true &&
+        f.queued !== true &&
+        !kickoffHandedOff(f) &&
+        (isAsking(f) || awaitsReview(f) || checkWaits(f))
+    );
 }
 
 export function asksUser(f: BrainstormFile | null, agent: Pick<AgentVM, "state" | "atPrompt">): boolean {
@@ -1983,6 +1999,9 @@ export function approveBlocker(
     // says the same (pkg/brainstormcheck/approve.go approveLandingLine)
     if (f.kickoff != null && f.kickoff.landing == null) {
         return "Answer the landing question";
+    }
+    if (kickoffHandedOff(f)) {
+        return "Handed off to the conductor";
     }
     const asked = f.question != null ? `answer question ${f.question.n}` : null;
     const unanswered = f.check?.yours.filter((y) => y.a == null).length ?? 0;
