@@ -10,8 +10,9 @@
 //   - "held": never synced, with the hold a Merge left on the record (MergeHold). Its band shows the reason under Merge.
 // EffortMergeCommand is replaced in the page (council/fixtures.mjs stubRpc), so no land runs and the server's records are
 // never touched: the scenario reads what the page sent it (rpcCalls) and what the page drew.
-//   1. the review item in the Brief's Waiting list shows the branch, the chunk count, the diff size, Merge and Report;
-//   2. the Cockpit's Needs-you strip shows it with Merge and Report;
+//   1. the review item in the Brief's Waiting list shows the branch, the chunk count, the diff size, Merge and Report, and
+//      its kind chip reads "review";
+//   2. the Cockpit's Needs-you strip shows it, as "Initiative to review", with Merge and Report;
 //   3. the command palette's Needs-you scope lists it, in its Reviews group, as a review;
 //   4. the creature's peek shows it with Merge and Report;
 //   5. Merge asks first, naming the initiative and the checkout (Cancel calls nothing); confirmed, it calls
@@ -62,9 +63,16 @@ const askBase = (title) => `Merge ${title} into ${BASE}? ${ASK_TAIL}`;
 const confirmText = () => `(document.body.innerText ?? "").replace(/\\s+/g, " ")`;
 const confirmDialog = (ask) =>
     `[...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find((d) => (d.textContent ?? "").replace(/\\s+/g, " ").includes(${q(ask)}))`;
+// DialogButton draws a key hint (<kbd>Esc</kbd>, <kbd>Enter</kbd>) inside the button, so the label is read from a clone with
+// its kbd removed, and matched whole: Merge must not match a button that only begins with the word
 const confirmButton = (ask, label) => `(() => {
     const d = ${confirmDialog(ask)};
-    return d ? [...d.querySelectorAll("button")].find((b) => b.textContent.trim() === ${q(label)}) : undefined;
+    const bare = (b) => {
+        const c = b.cloneNode(true);
+        c.querySelectorAll("kbd").forEach((k) => k.remove());
+        return c.textContent.trim();
+    };
+    return d ? [...d.querySelectorAll("button")].find((b) => bare(b) === ${q(label)}) : undefined;
 })()`;
 
 const SHEET = '[data-jarvis-brief-sheet="effort"]';
@@ -125,6 +133,8 @@ export default function (kit) {
             const row = ${briefRow(title)};
             if (!row) return null;
             return {
+                // the row's kind chip, the first span the row draws (briefrowviews.tsx WaitingRow)
+                word: (row.querySelector("span")?.textContent ?? "").trim(),
                 text: row.innerText.replace(/\\s+/g, " ").trim(),
                 acts: [...row.querySelectorAll("[data-jarvis-queue-act]")].map((b) => b.dataset.jarvisQueueAct + ":" + b.textContent.trim()),
             };
@@ -160,8 +170,19 @@ export default function (kit) {
         return until(h, `!document.querySelector("[data-pet-peek]")`, 4_000);
     }
 
+    // The Merge's confirm closed without answering it: its Cancel when it has one, else Escape, then waits for the sentence
+    // to leave, so a step that failed on it leaves no modal over the steps after it.
+    async function closeConfirm(h, ask) {
+        await h.ev(`(() => {
+            const b = ${confirmButton(ask, "Cancel")};
+            if (b) b.click();
+            else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+        })()`);
+        await until(h, `!${confirmText()}.includes(${q(ask)})`, 4_000);
+    }
+
     // The Merge's confirm answered: waits for the sentence `ask`, then presses its Merge (or Cancel). Null once it went
-    // through; else why not, for the step's detail.
+    // through; else why not, for the step's detail (the confirm is closed first when it could not be answered).
     async function answerConfirm(h, ask, label = "Merge") {
         const asked = await until(h, `${confirmText()}.includes(${q(ask)})`, 6_000);
         if (!asked) return `no confirm asking "${ask}"`;
@@ -171,7 +192,10 @@ export default function (kit) {
             b.click();
             return true;
         })()`);
-        if (!clicked) return `the confirm has no ${label} button`;
+        if (!clicked) {
+            await closeConfirm(h, ask);
+            return `the confirm has no ${label} button`;
+        }
         await until(h, `!${confirmText()}.includes(${q(ask)})`, 4_000);
         return null;
     }
@@ -307,7 +331,7 @@ export default function (kit) {
             const branch = branchOf(oids.review);
             let reviewKey = "";
 
-            await step("1. the review item in the Brief's Waiting list shows the branch, the chunk count, the diff size, Merge and Report", async () => {
+            await step("1. the review item in the Brief's Waiting list shows the branch, the chunk count, the diff size, the word review, Merge and Report", async () => {
                 await openBrief(h);
                 const shown = await inBrief(h, T_REVIEW);
                 await kit.briefNap(300);
@@ -321,11 +345,11 @@ export default function (kit) {
                     if (!row.text.includes(branch)) problems.push(`the row lacks the branch "${branch}"`);
                     if (!row.text.includes(`${CHUNKS.length} chunks`)) problems.push(`the row lacks "${CHUNKS.length} chunks"`);
                     if (!row.text.includes(DIFFSTAT)) problems.push(`the row lacks the diff size "${DIFFSTAT}"`);
-                    if (!row.text.toLowerCase().includes("initiative to review")) problems.push("the row does not read Initiative to review");
+                    if (row.word !== "review") problems.push(`the row's kind chip reads "${row.word}", want review`);
                     if (row.acts.join("|") !== "conductor-merge:Merge|open:Report") problems.push(`buttons ${row.acts.join("|")}`);
                 }
                 if (reviewKey === "") problems.push("the server raised no initiative-review item for the initiative");
-                return { ok: problems.length === 0, detail: problems.join("; ") || JSON.stringify({ key: reviewKey, row }) };
+                return { ok: problems.length === 0, detail: problems.join("; ") || JSON.stringify({ key: reviewKey, word: row?.word, row }) };
             });
 
             await step("2. the Cockpit's Needs-you strip shows the review item with Merge and Report", async () => {
