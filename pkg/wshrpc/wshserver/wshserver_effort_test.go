@@ -2,6 +2,7 @@ package wshserver
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -347,6 +348,87 @@ func TestEffortMutateAtomicBatchRejected(t *testing.T) {
 	}
 	if got.Title != "atomic" {
 		t.Fatalf("batch not atomic: %+v", got)
+	}
+}
+
+// The person moving a blocked chunk back to work owes the initiative's conductor a line. What the conductor changes
+// itself owes it nothing, and neither does an initiative whose conductor has not been handed its kickoff yet.
+func TestEffortMutateQueuesAnUnblockForTheConductor(t *testing.T) {
+	ctx := context.Background()
+	ws := &WshServer{}
+	conductorBlock, conductorTab := agentBlock(t)
+	otherBlock, _ := agentBlock(t)
+	unblocked := "initiative: chunk unblocked: a"
+
+	cases := []struct {
+		name      string
+		conductor *waveobj.EffortConductor
+		from      wshrpc.CommandEffortMutateData // who mutates: the terminal, or the cockpit's "you"
+		want      []string
+	}{
+		{"the person's unblock", &waveobj.EffortConductor{Tab: conductorTab, HandoffTs: 1}, wshrpc.CommandEffortMutateData{Author: "you"}, []string{unblocked}},
+		{"the conductor's own unblock", &waveobj.EffortConductor{Tab: conductorTab, HandoffTs: 1}, wshrpc.CommandEffortMutateData{SourceBlock: conductorBlock}, nil},
+		{"another agent's unblock", &waveobj.EffortConductor{Tab: conductorTab, HandoffTs: 1}, wshrpc.CommandEffortMutateData{SourceBlock: otherBlock}, []string{unblocked}},
+		{"a conductor still in its kickoff", &waveobj.EffortConductor{Tab: conductorTab}, wshrpc.CommandEffortMutateData{Author: "you"}, nil},
+		{"an initiative driven by the person", nil, wshrpc.CommandEffortMutateData{Author: "you"}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rtn, err := ws.EffortCreateCommand(ctx, wshrpc.CommandEffortCreateData{
+				Title:  "Unblock " + uuid.NewString()[:8],
+				Chunks: []wshrpc.CommandEffortChunkSeed{{Label: "a"}, {Label: "b"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupEffort(t, rtn.EffortOID)
+			err = effortstore.Update(ctx, rtn.EffortOID, func(e *waveobj.Effort) error {
+				e.Conductor = tc.conductor
+				e.Chunks[0].Status = "blocked"
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			data := tc.from
+			data.EffortOID = rtn.EffortOID
+			data.Ops = []wshrpc.EffortOp{{Op: "setChunkStatus", Chunk: "a", Status: "active"}}
+			if _, err := ws.EffortMutateCommand(ctx, data); err != nil {
+				t.Fatal(err)
+			}
+			e, err := effortstore.Get(ctx, rtn.EffortOID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.Chunks[0].Status != "active" {
+				t.Fatalf("the mutation did not apply: %+v", e.Chunks[0])
+			}
+			var got []string
+			if e.Conductor != nil {
+				got = e.Conductor.Pending
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("Pending = %q, want %q", got, tc.want)
+			}
+
+			// a change that leaves no chunk newly unblocked owes nothing more
+			data.Ops = []wshrpc.EffortOp{{Op: "setChunkStatus", Chunk: "b", Status: "active"}}
+			if _, err := ws.EffortMutateCommand(ctx, data); err != nil {
+				t.Fatal(err)
+			}
+			e, err = effortstore.Get(ctx, rtn.EffortOID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = nil
+			if e.Conductor != nil {
+				got = e.Conductor.Pending
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("after an unrelated change Pending = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

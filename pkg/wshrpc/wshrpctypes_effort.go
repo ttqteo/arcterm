@@ -29,6 +29,42 @@ type EffortCommands interface {
 	// EffortBackfillProposedCommand moves the pending chunks that name a recent orchestrator run to proposed, so they
 	// show in To review (the one-time backlog pass; see jarvis.PickBacklogProposals).
 	EffortBackfillProposedCommand(ctx context.Context) (*CommandEffortBackfillProposedRtnData, error)
+	// EffortAutoCommand runs an initiative autonomously: it sets the initiative's Conductor and starts the conductor, or
+	// reopens its tab when the person closed it with the record kept. An initiative that already has a live conductor is
+	// refused.
+	EffortAutoCommand(ctx context.Context, data CommandEffortAutoData) (*CommandEffortAutoRtnData, error)
+	// EffortHandoffCommand ends the conductor's kickoff: it records the person's four answers (done line, non-goals,
+	// failure criteria, landing) and the chunk count, and lets the conductor go on.
+	EffortHandoffCommand(ctx context.Context, data CommandEffortHandoffData) error
+	// EffortRegroundCommand answers the re-ground hook of a conductor's tab after a compaction: the text the hook injects
+	// to remind it of its kickoff and its rules. It answers "" when the terminal is not a handed-off conductor's.
+	EffortRegroundCommand(ctx context.Context, data CommandEffortRegroundData) (string, error)
+}
+
+// CommandEffortAutoData runs an initiative autonomously. Goal is what the conductor should achieve, in the person's
+// words; it may be empty.
+type CommandEffortAutoData struct {
+	EffortOID string `json:"effortoid"`
+	Goal      string `json:"goal,omitempty"`
+}
+
+type CommandEffortAutoRtnData struct {
+	TabId    string `json:"tabid"`              // the conductor's tab
+	Reopened bool   `json:"reopened,omitempty"` // the conductor's tab was closed and has been opened again, its record kept
+}
+
+// CommandEffortHandoffData is the kickoff's answers. Landing is "branch" or "main".
+type CommandEffortHandoffData struct {
+	EffortOID string `json:"effortoid"`
+	Done      string `json:"done"`
+	NotDoing  string `json:"notdoing"`
+	FailedIf  string `json:"failedif"`
+	Landing   string `json:"landing"`
+}
+
+// CommandEffortRegroundData names the terminal that asks, as "block:<id>".
+type CommandEffortRegroundData struct {
+	SourceBlock string `json:"sourceblock"`
 }
 
 // CommandEffortPinData pins (Pin true) or unpins an effort. Past the cap (jarvis.MaxPinnedEfforts), a pin

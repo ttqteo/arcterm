@@ -20,6 +20,28 @@ func storedPipeline() []waveobj.RunPhase {
 	}
 }
 
+func TestRunWorking(t *testing.T) {
+	cases := []struct {
+		status string
+		want   bool
+	}{
+		{RunStatus_Planning, true},
+		{RunStatus_AwaitingReview, true},
+		{RunStatus_Executing, true},
+		{RunStatus_Blocked, false},
+		{RunStatus_Paused, false},
+		{RunStatus_Done, false},
+		{RunStatus_Cancelled, false},
+		{"", false},
+		{"unknown", false},
+	}
+	for _, tc := range cases {
+		if got := RunWorking(tc.status); got != tc.want {
+			t.Errorf("RunWorking(%q) = %v, want %v", tc.status, got, tc.want)
+		}
+	}
+}
+
 func TestNewRunStartsFirstPhaseRunning(t *testing.T) {
 	r := NewRun("ship coupons", "ws1", "/repo", nil, RunMode_Pipeline, storedPipeline(), 1717000000000)
 	if r.ID == "" {

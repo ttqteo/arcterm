@@ -159,6 +159,8 @@ import detachedTreeScenarios from "./scenarios-detached-tree.mjs";
 import monitorTasksScenarios from "./scenarios-monitor-tasks.mjs";
 import runNestingScenarios from "./scenarios-run-nesting.mjs";
 import agentWorkersScenarios from "./scenarios-agent-workers.mjs";
+import conductorKickoffScenarios from "./scenarios-conductor-kickoff.mjs";
+import conductorStartScenarios from "./scenarios-conductor-start.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
 import overlaysFrostScenarios from "./scenarios-overlays-frost.mjs";
 import paletteBrainstormResumeScenarios from "./scenarios-palette-brainstorm-resume.mjs";
@@ -67833,6 +67835,10 @@ const BS_KIT = {
     bsMark,
     bsTyped,
     bsNothingTyped,
+    // the recorder bsTyped and bsNothingTyped read: install it before the lines are sent, remove it in teardown
+    // (scenarios-conductor-kickoff.mjs, docs/superpowers/plans/2026-12-05-kael-sync-conductor-core.md, Task 8)
+    BS_TYPED_INSTALL,
+    BS_TYPED_REMOVE,
     bsAgentTook,
     bsPublishStatus,
     bsPublishProc,
@@ -78447,6 +78453,8 @@ export const SCENARIOS = [
     ...detachedTreeScenarios(RT_KIT),
     ...runNestingScenarios(RT_KIT),
     ...agentWorkersScenarios(JARVIS_KIT),
+    ...conductorKickoffScenarios(BS_KIT),
+    ...conductorStartScenarios(JARVIS_KIT),
     ...kael1113DagScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113TimelineScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113FinalScenarios({ ...KAEL_KITS, run: RUN_KIT }),

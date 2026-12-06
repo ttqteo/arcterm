@@ -9,7 +9,9 @@ import type { AgentsViewModel } from "./agents";
 import { wakeAgent } from "./agentsleep";
 import { projectOf, type AgentEntry, type AgentVM } from "./agentsviewmodel";
 import {
+    approveBlocker,
     brainstormLine,
+    handoffData,
     runPrefill,
     sendBlocker,
     sentKind,
@@ -178,6 +180,32 @@ export function openRunLauncher(
             stopped: () => setStartingRun(agent.id, path, null),
         },
     });
+}
+
+type Handoff = (data: CommandEffortHandoffData) => Promise<void>;
+
+const tauriHandoff: Handoff = (data) => RpcApi.EffortHandoffCommand(TabRpcClient, data);
+
+// Hand off on a kickoff: the initiative takes the record first, so a refused hand off leaves the conductor still in its
+// kickoff with nothing sent; only once Arc holds it does the conductor hear `brainstorm: approved`. The file is read as
+// the pane shows it, so a line already sent and not yet taken (the agent writing) holds it back as it holds the button.
+// A line that cannot be sent leaves the record handed off: the press can be made again
+export async function handOffKickoff(
+    agent: AgentVM,
+    s: BrainstormState,
+    io: PromptIO = tauriPromptIO,
+    handoff: Handoff = tauriHandoff
+): Promise<void> {
+    const f = shownBrainstormFile(s);
+    if (f?.kickoff == null) {
+        throw new Error("This brainstorm is not a kickoff");
+    }
+    const blocked = approveBlocker(f);
+    if (blocked != null) {
+        throw new Error(blocked);
+    }
+    await handoff(handoffData(f.kickoff));
+    await sendBrainstorm(agent, { kind: "approved" }, io);
 }
 
 // the agent hears it is approved first, so a line that cannot be sent leaves the launcher closed

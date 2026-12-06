@@ -300,6 +300,40 @@ func TestGetReturnsIndependentCopy(t *testing.T) {
 	}
 }
 
+// the conductor record is a pointer with two slices: a caller's change to a copy must reach neither the cache nor
+// the next read
+func TestConductorIsDeepCopied(t *testing.T) {
+	useTempRoot(t)
+	e := mustCreate(t, &waveobj.Effort{Title: "auto", Conductor: &waveobj.EffortConductor{
+		Tab: "t1", Goal: "g", Pending: []string{"initiative: one"}, DueTold: []string{"a|2026-12-01"}}})
+	mutate := func(x *waveobj.Effort) {
+		x.Conductor.Tab = "mutated"
+		x.Conductor.Pending[0] = "mutated"
+		x.Conductor.DueTold[0] = "mutated"
+		x.Conductor.Pending = append(x.Conductor.Pending, "added")
+	}
+	got, err := Get(context.Background(), e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate(got)
+	all, err := GetAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate(all[0])
+	// the value Create was handed is cloned before it is cached too
+	mutate(e)
+	x, err := Get(context.Background(), e.OID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.Conductor == nil || x.Conductor.Tab != "t1" || !slices.Equal(x.Conductor.Pending, []string{"initiative: one"}) ||
+		!slices.Equal(x.Conductor.DueTold, []string{"a|2026-12-01"}) {
+		t.Fatalf("cache corrupted by a caller's mutation of the conductor: %+v", x.Conductor)
+	}
+}
+
 // `wsh effort list` prints each effort as an oref, and agents paste it straight into show/update/delete
 func TestGetUpdateDeleteAcceptTheORef(t *testing.T) {
 	root := useTempRoot(t)

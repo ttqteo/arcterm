@@ -14,6 +14,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentmsg"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/brainstormcheck"
 	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -884,4 +885,106 @@ func TestAgentsSendMarksNoticeOwed(t *testing.T) {
 			t.Fatalf("deliveries %+v, writes %+v, want the message delivered once", *sent, *writes)
 		}
 	})
+}
+
+const (
+	// a design with one guess left: the pane's Approve says "Confirm 1 guess"
+	unsettledDesign = `{"v":1,"title":"Lag alerts","parts":[{"id":"a","title":"A","state":"yours"},{"id":"b","title":"B","state":"guess"}]}`
+	settledDesign   = `{"v":1,"title":"Lag alerts","parts":[{"id":"a","title":"A","state":"yours"},{"id":"b","title":"B","state":"yours"}]}`
+)
+
+// approveWorld is the three agents with the design agent's tab (agentsTabB) attached to a brainstorm.json holding
+// design, or to no file when design is "".
+func approveWorld(t *testing.T, design string) (sent *[]agentsDelivery, file string) {
+	t.Helper()
+	facts := threeAgents()
+	if design != "" {
+		file = filepath.Join(t.TempDir(), "brainstorm.json")
+		if err := os.WriteFile(file, []byte(design), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		facts.Tabs[1].Tab.Meta = waveobj.MetaMapType{waveobj.MetaKey_SessionBrainstorm: file}
+	}
+	return scriptAgents(t, facts), file
+}
+
+func sendApprove(text string) error {
+	_, err := (&WshServer{}).AgentsSendCommand(context.Background(), wshrpc.CommandAgentsSendData{Tab: agentsTabB, Text: text, FromORef: blockORef(agentsBlockA)})
+	return err
+}
+
+func TestAgentsSendRefusesAnUnsettledApprove(t *testing.T) {
+	sent, file := approveWorld(t, unsettledDesign)
+	err := sendApprove(brainstormcheck.LineApproved)
+	if err == nil {
+		t.Fatal("an approve to a design with a guess left went through")
+	}
+	for _, want := range []string{"EC-NOT-SETTLED", `"design"`, file, "Confirm 1 guess", `send "brainstorm: approved" again`, "nothing was sent"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to contain %q", err, want)
+		}
+	}
+	if len(*sent) != 0 {
+		t.Errorf("deliveries = %+v, want none", *sent)
+	}
+	// a refused send records nothing, so the design agent's answer is not shut out
+	if agentmsg.SendBackLocked(agentsBlockB, agentsBlockA) {
+		t.Error("the refused send locked the design agent's reply")
+	}
+	// the line is what is held, not how it is typed
+	if err := sendApprove("  brainstorm: approved \n"); err == nil || !strings.Contains(err.Error(), "EC-NOT-SETTLED") {
+		t.Errorf("an approve with spaces around it: err = %v, want EC-NOT-SETTLED", err)
+	}
+}
+
+func TestAgentsSendDeliversASettledApprove(t *testing.T) {
+	sent, _ := approveWorld(t, settledDesign)
+	if err := sendApprove(brainstormcheck.LineApproved); err != nil {
+		t.Fatal(err)
+	}
+	if len(*sent) != 1 || (*sent)[0].blockId != agentsBlockB || !strings.Contains((*sent)[0].text, brainstormcheck.LineApproved) {
+		t.Errorf("deliveries = %+v, want the approve line delivered once to block %s", *sent, agentsBlockB)
+	}
+}
+
+// the pane's own rule ran for a tab it could check; the line passes where Arc has nothing to check it against
+func TestAgentsSendApproveSendsAsTodayWhenThereIsNoDesignToCheck(t *testing.T) {
+	t.Run("a tab with no brainstorm attached", func(t *testing.T) {
+		sent, _ := approveWorld(t, "")
+		if err := sendApprove(brainstormcheck.LineApproved); err != nil || len(*sent) != 1 {
+			t.Errorf("err = %v, deliveries = %d, want the line delivered", err, len(*sent))
+		}
+	})
+	t.Run("a brainstorm file that cannot be read", func(t *testing.T) {
+		sent, file := approveWorld(t, unsettledDesign)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if err := sendApprove(brainstormcheck.LineApproved); err != nil || len(*sent) != 1 {
+			t.Errorf("err = %v, deliveries = %d, want the line delivered", err, len(*sent))
+		}
+	})
+	t.Run("any other message", func(t *testing.T) {
+		sent, _ := approveWorld(t, unsettledDesign)
+		if err := sendApprove("brainstorm: approved, but look at part b first"); err != nil || len(*sent) != 1 {
+			t.Errorf("err = %v, deliveries = %d, want the message delivered", err, len(*sent))
+		}
+	})
+}
+
+// a design the pane would show an error for is no design to approve: the refusal says what is wrong with it
+func TestAgentsSendApproveRefusesADesignThePaneCannotParse(t *testing.T) {
+	sent, file := approveWorld(t, `{"v":1,"title":"Lag alerts"`)
+	err := sendApprove(brainstormcheck.LineApproved)
+	if err == nil {
+		t.Fatal("an approve to an unparseable design went through")
+	}
+	for _, want := range []string{"EC-NOT-SETTLED", file, "not valid JSON", "nothing was sent"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to contain %q", err, want)
+		}
+	}
+	if len(*sent) != 0 {
+		t.Errorf("deliveries = %+v, want none", *sent)
+	}
 }

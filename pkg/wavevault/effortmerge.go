@@ -74,8 +74,20 @@ func MergeEffort(base, ours, theirs *waveobj.Effort) *waveobj.Effort {
 		CreatedTs: minNonZero(ours.CreatedTs, theirs.CreatedTs),
 		UpdatedTs: max(ours.UpdatedTs, theirs.UpdatedTs),
 		PinnedTs:  mergePinnedTs(base.PinnedTs, ours.PinnedTs, theirs.PinnedTs),
+		Conductor: cloneConductor(pickField(hasBase, theirsNewer, base.Conductor, ours.Conductor, theirs.Conductor)),
 		Meta:      cloneMeta(pickField(hasBase, theirsNewer, base.Meta, ours.Meta, theirs.Meta)),
 	}
+}
+
+// cloneConductor deep-copies the conductor record so the merge shares nothing with its inputs.
+func cloneConductor(c *waveobj.EffortConductor) *waveobj.EffortConductor {
+	if c == nil {
+		return nil
+	}
+	cc := *c
+	cc.Pending = slices.Clone(c.Pending)
+	cc.DueTold = slices.Clone(c.DueTold)
+	return &cc
 }
 
 // pickField merges one scalar against the base: changed on one side takes that side; changed on both

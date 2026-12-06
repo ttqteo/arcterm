@@ -37,12 +37,16 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
 
 - `waveobj.Effort` gains `Conductor *EffortConductor`. Its fields:
   - `Tab`: the conductor's tab id.
-  - `Harness`.
+  - `Harness`: `claude` for now, since the skip flag, the compaction and the re-ground hook are Claude's.
+  - `Goal`: the `--goal` text, so a reopened conductor's launch prompt still has it.
   - `Done`, `NotDoing`, `FailedIf`: the kickoff's three answers.
-  - `Landing`: `branch` or `main` (spec 3).
-  - `Baseline`: the chunk count at hand-off (spec 2).
+  - `Landing`: `branch` or `main`. Only `main` is accepted until spec 3: `branch` is refused (EC-CONDUCTOR-LANDING,
+    "the initiative branch comes with the landing spec; choose main"), and spec 3 replaces that one check with
+    opening the branch.
+  - `Baseline`: the chunk count at hand-off (spec 2), every chunk not skipped.
   - `HandoffTs`.
   - `Pending []string`: lines owed to the conductor.
+  - `DueTold []string`: each `label|due` already sent as a `chunk due` line, so a due chunk's line goes once.
   - `PausedTs`, `CheckIn`, `Finished`: spec 2.
 - An initiative is autonomous while `Conductor` is set. What it is doing reads off the fields:
   - in kickoff while `HandoffTs` is 0;
@@ -61,7 +65,13 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
 - **Run autonomously** on an opened initiative in Jarvis (the initiative head, `initiativesheet.tsx`), the palette
   command of the same name, and `wsh effort auto <effort> [--goal "<what it should achieve>"]` do two things:
   - set `Conductor` and start the conductor;
-  - refuse an initiative that already has one.
+  - refuse an initiative that already has a live one (EC-CONDUCTOR-EXISTS).
+  The initiative head shows the button, and the palette row (`effort:auto`), while the initiative has a project and no
+  live conductor (`Conductor` nil, finished, or its tab gone). The palette's row checks status and project only: it
+  holds an `EffortSummary`, which names no conductor, so the server's refusal covers a live one and shows as a toast.
+  With one live, the head's existing "Go to agent" already finds it.
+  - An initiative whose conductor's tab is gone (the person closed it) is run again the same way: the record is kept
+    and a new tab opens, whose first turn carries the owed lines plus `initiative: restarted`.
 - The conductor's tab opens on chunk 15's backend tab path, as a top-level agent: no `agent:parenttab`.
   - Tab meta: `session:conductor` and `session:effort` = `effort:<oid>`, `session:project`, and
     `session:label` "Conductor: <title>".
@@ -83,43 +93,63 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
 - The brainstorm.json gets a top-level `kickoff` record (`{effort, done, notdoing, failedif, landing}`). The pane
   then shows **Approve and hand off to the conductor** in place of "Approve and start run" (`ApproveBar`,
   `brainstormcheck.tsx:373`). The bar names the project and the landing, and **Hand off** does three things:
-  - calls `EffortHandoffCommand`, which fills `Done`, `NotDoing`, `FailedIf`, `Landing`, `Baseline` and `HandoffTs`;
-  - with the branch landing, opens the initiative branch (spec 3);
-  - sends `brainstorm: approved`.
-- **Refused** (EC-CONDUCTOR-KICKOFF) for an empty done line, no chunks, or a landing that is neither `branch` nor
-  `main`.
+  - reads the four answers from the `kickoff` record in brainstorm.json and calls `EffortHandoffCommand`, which fills
+    `Done`, `NotDoing`, `FailedIf`, `Landing`, `Baseline` and `HandoffTs`;
+  - with the branch landing, opens the initiative branch (spec 3; until then the branch is refused, below);
+  - sends `brainstorm: approved`, after the call returns.
+  The Chat card's Approve on a kickoff file is the same Hand off. A second call with the same answers is harmless.
+- **Refused** for an empty done line, no chunk that is not skipped, or a landing that is neither `branch` nor `main`
+  (EC-CONDUCTOR-KICKOFF), and for `branch` until spec 3 (EC-CONDUCTOR-LANDING). So the conductor skill's kickoff
+  offers only `main` and writes `"landing": "main"`; the pane shows it on its "Lands on" line.
 - The kickoff skips the builder check, which judges a design a run builds, not intent.
 
 **Lines Arc owes the conductor.**
 
 - Every line starts `initiative: ` so the skill can tell them from the person's. Lines owed while the conductor
-  cannot take them queue in `Conductor.Pending`. They are sent joined in one message, never twice.
+  cannot take them queue in `Conductor.Pending`. They are sent joined in one message, never twice: a line is taken off
+  `Pending` before it is delivered and put back at the front when the delivery fails, so a crash between the two loses
+  it, which the conductor's next `wsh effort show` covers.
 - They are sent by a pass beside `notifyOrigins` and `notifyWorkerParents`, in the run queue's loop, with the same
   rules:
   - held while the conductor is working or asking;
   - a sleeping conductor is woken for them (`wakeAgent`);
-  - a conductor whose tab is gone is replaced by a new one on the same initiative, which gets the lines as its first
-    turn.
+  - a conductor whose tab is gone is not reopened by the pass. On `main` an agent tab survives a restart
+    (agentrestore) and sleeps rather than closes, so a gone tab is one the person closed: that is their stop, and the
+    lines wait in `Pending`. Run autonomously again (any of its three doors) reopens it with the record kept, and its
+    first turn carries the owed lines plus `initiative: restarted`. Kael's replacement existed for its own tab sweep,
+    which `main` does not have (chunk 1 was skipped).
+- **`runs:wakeorigin` does not apply to a conductor.** With it off, `notifyOrigins` sends nothing, and a conductor
+  would never hear a run end. A run whose origin tab is a conductor is always notified, and a sleeping conductor is
+  always woken (also for a worker's notice), for run outcomes and for its own lines.
 - Which events owe a line:
   - **A run's outcome** needs nothing new: a run the conductor starts has `OriginTabId` = its tab, so
-    `notifyOrigins` already tells it how the run ended and wakes it.
+    `notifyOrigins` already tells it how the run ended and wakes it (`originMessage` is the text, not an `initiative:`
+    line).
   - **A worker's notice** needs nothing new: chunk 15.
   - **New lines** (Kael's wording):
-    - `chunk unblocked: <label>` when the person moves a blocked chunk back (the effort mutate path, skipped when
-      the conductor made the change itself);
-    - `chunk due: <label>` when a chunk's due day comes (`main`'s chunk-due rule);
+    - `chunk unblocked: <label>` when the person moves a blocked chunk back, noticed in `EffortMutateCommand` only
+      (the person's path: no other status writer moves a chunk out of blocked); a change whose author's session is
+      `agent:<conductor tab>` sends nothing;
+    - `chunk due: <label>` for a chunk whose `Due` is on or before today (the local date, as the attention list reads
+      it) and whose status is pending, active or blocked, once per `label|due` (`Conductor.DueTold`);
+    - `ask from worker <tab8>: <question>` (below);
     - `resumed`, `check-in: keep going`, `check-in: stop`, `usage limit reset` (spec 2);
-    - `restarted`, when a conductor mid-turn was replaced.
+    - `restarted`, when the person closed the conductor's tab and ran it autonomously again.
 - **Not taken:** Kael's own resume and restart (`ResumeSession`, `RestartSession`, `settleAtBoot`). `main`'s wake,
   agentsleep and agentrestore already bring an agent back, and chunk 15 uses them for workers.
 
 **Runs and workers the conductor starts.**
 
 - A run whose origin tab is a conductor (`session:conductor` on `OriginTabId`'s tab) gets these at `createRun`:
-  - orchestrator mode; a quick run is refused, since it has no task review, Verify or Final;
-  - Approvals = Autonomous, whatever the profile says;
-  - `--effort` = the conductor's initiative when left out.
-  `--chunk` is still required, as `main` requires it now. `wsh runs start` passes `OriginTabId` already.
+  - orchestrator mode: an empty mode becomes orchestrator before the plan resolves, and an explicit quick or pipeline
+    mode is refused (EC-CONDUCTOR-MODE, naming `--mode orchestrator`), since a quick run has no task review, Verify
+    or Final;
+  - Approvals = Autonomous, set after the profile default, whatever the request or the profile says;
+  - `--effort` = the conductor's initiative when left out;
+  - `--chunk` is required of a conductor's run (EC-CONDUCTOR-CHUNK). It is not required of other callers: `main` checks
+    it only when `--effort` is set, and that is unchanged. The `wsh` client still refuses `--chunk` without `--effort`
+    before the request leaves, so the conductor skill passes both.
+  `wsh runs start` passes `OriginTabId` already.
 - **EC-CHUNK-BUSY** (Kael `f14319383`): a run on a chunk another run is still working (planning, plan review,
   executing) is refused for every caller. A held run does not count, so a retry after a hold still starts.
   `jarvis.RunWorking` is the one test.
@@ -127,23 +157,37 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
   - A conductor's worker asks in its terminal and ends its turn. The question reaches the conductor as chunk 15's
     notice, and the conductor answers with `wsh agents send`.
   - A worker that raises a structured ask instead (AskUserQuestion, `wsh ask`) is routed to the project's
-    Gatekeeper: `ResolveAskOwner` resolves a worker whose parent is a conductor to the initiative's project channel.
-    A routine ask is answered there.
-  - A fork the Gatekeeper escalates goes to the conductor as a line (`ask from worker <tab8>: <question>`) rather
-    than to the person. The conductor answers it or parks the chunk (spec 2).
+    Gatekeeper: `ResolveAskOwner` resolves a worker whose `agent:parenttab` is a conductor tab to the initiative
+    project's channel (`wstore.ChannelAtPath`), with the classifier task "Initiative <title>. Done when: <done>. Not
+    doing: <notdoing>." A routine ask is answered there.
+  - A fork the Gatekeeper escalates goes to the conductor as a line rather than to the person:
+    `initiative: ask from worker <tab8>: <question>` with its options and how to answer, and the "@you" post is
+    skipped. The ask itself stays on the person's attention list as any agent's ask does. The conductor answers with
+    `wsh agents answer <tab> <answers-json>` (its own workers only, one answer item per question), or parks the chunk
+    (spec 2).
+  - When the project's Gatekeeper is off (or the project has no channel), a conductor's worker's structured ask skips
+    classification and goes straight to the conductor as the same `ask from worker` line.
   - Why: the owner's decision. The Gatekeeper is `main`'s answer to routine asks, and the conductor holds the
     kickoff the fork is judged against.
 - **An unsettled approve is refused** (Kael `f14319383`): `wsh agents send` refuses `brainstorm: approved` to a tab
   whose attached brainstorm.json the pane's Approve would hold back (EC-NOT-SETTLED, naming the parts and the lines
-  that settle them). `brainstormcheck.ApproveBlocker` ports the pane's `approveBlocker` rule
-  (`brainstormmodel.ts:1876`), so the two cannot drift, and a Go test runs the same cases as the TS test.
+  that settle them). `brainstormcheck.ApproveBlocker` ports `main`'s TS `approveBlocker`
+  (`brainstormmodel.ts:1876`), not the fork's Go (whose order and wording differ), so the two cannot drift. It holds
+  only the parts of the rule the file decides: a run Arc is starting or queuing (`starting`, `queued`) is the pane's
+  own state and is not read. Both tests run one case file, `pkg/brainstormcheck/testdata/approve-cases.json`, with
+  exact strings.
 
 **Context.**
 
-- **Compaction at a chunk boundary:** when a run-outcome line is owed and the conductor's context share
-  (`AgentUsage.ContextPct`) is at 30% or more, Arc compacts it before sending. It uses agentsleep's compaction send
-  (`sendCompact`) with the conductor's own keep/drop text: keep the kickoff, the chunks' state, the calls and why;
-  drop file contents and run logs. At 40% it compacts at any prompt. Claude only.
+- **Compaction at a chunk boundary:** when a run-outcome line is owed and the conductor's context share is at 30% or
+  more, Arc compacts it before sending. It uses agentsleep's compaction send (`sendCompact`) with the conductor's own
+  keep/drop text: keep the kickoff, the chunks' state, the calls and why; drop file contents and run logs. At 40% it
+  compacts at any prompt. Claude only.
+  - The share is the statusline usage's `ContextPct`. `main` keeps no usage on the roster (`LatestAgentStatus` drops
+    stateless usage events); the only record is `orchestrate.workerContexts`, in tokens, which also keeps the
+    percentage. An unknown share compacts nothing.
+  - One compaction per held send: when a send is due and the share passes its threshold, Arc sends the compaction,
+    holds the send while it is pending (`compactPending`, with its give-up), then delivers whatever the share is.
 - **Re-grounding:** a `SessionStart` hook with matcher `compact` runs `wsh effort reground --inject`, which prints
   the initiative, its kickoff and "re-read `wsh effort show <oid> --kickoff`", as `jarvis dag rules --inject`
   re-grounds a run's lead (`wshcmd-installhooks.go:70`).
@@ -157,19 +201,29 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
   - Never hold a process to wait; end the turn.
   - Date gates are chunk due days.
   - The kickoff as above.
-  - Every brief names `wsh effort show <oid> --kickoff`.
+  - Every brief names `wsh effort show <oid> --kickoff`; the skill never names a kickoff file.
   - Run independent chunks side by side.
   - The workflow menu:
     - a worker with brainstorm or design;
     - a one-task run;
     - a bounded run;
     - a run from a spec the conductor writes itself (its in-process fork where the harness has one).
-  - No quick runs.
-  - One retry, then park the chunk as blocked with both reports.
+  - No quick runs; every `wsh runs start` it shows names `--mode orchestrator --effort <oid> --chunk "<label>"`, and
+    no flag for approvals (Arc forces Autonomous).
+  - One retry, then park the chunk as blocked with both reports. A refused start is not retried; EC-CHUNK-BUSY means
+    wait.
+  - Workers: `wsh agents start/read/send/close`, and `wsh agents answer` for a worker's structured ask.
   - Log every call as a chunk note.
-  - The check-in is Arc's.
-  - Finish with `wsh effort finish --report <file>` (spec 2).
-  - The table of `initiative:` lines.
+  - Date gates are chunk due days (`wsh effort chunk due <oid> "<label>" <date>`), kept on a pending, active or
+    blocked chunk.
+  - The check-in is Arc's (spec 2).
+  - Finish: `wsh effort finish --report <file>` is spec 2's. Until it lands, the skill says: keep the report as a chunk
+    note and set the initiative done.
+  - The table of lines: a run's outcome (`notifyOrigins`' own text, `originMessage`), a worker's notice, and the
+    `initiative:` lines this spec sends (`chunk unblocked`, `chunk due`, `restarted`, `ask from worker`). Spec 2's
+    (`resumed`, `check-in: …`, `usage limit reset`) are marked "with Pause and the check-in".
+  - The kickoff offers only the main landing until spec 3.
+  - Not kept from the fork: its idle sweep and tab sweep. `main` sleeps idle agents itself.
 
 ## Not taken
 
@@ -194,11 +248,15 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
 
 ## Docs and changelog
 
-- `CHANGELOG.md` `Added`, `<!-- big -->` with a shot of the kickoff's hand-off bar: an initiative can run on its own.
-  After a short kickoff, its conductor splits it, works each chunk through workers and autonomous runs, and asks you
-  only at the check-in, a parked chunk and the end.
-- `docs/guide/initiatives.md` (or the initiatives section of the Jarvis guide): Run autonomously, the kickoff, what
-  the conductor does, what reaches you.
+- `CHANGELOG.md` `Added`, `<!-- big -->`: an initiative can run on its own. Run autonomously starts its conductor,
+  which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous
+  runs, and asks you only when it is stuck. The line ends `<!-- shot: none -->`: a run's agents run no CDP, and
+  `whatsnew.test.ts` needs the picture to exist. The hand check takes the picture of the hand-off bar after the try
+  (`node scripts/whatsnew-shot.mjs conductor-kickoff --selector "[data-brainstorm-kickoff-bar]"`) and swaps the
+  comment.
+- The Initiatives section of the Jarvis guide (`docs/guide/jarvis.md`): Run autonomously and its three doors, the
+  kickoff and Hand off, what the conductor does, what reaches you, and that closing its tab stops it and Run
+  autonomously reopens it. `docs/guide/agent-integration.md` lists the skill.
 
 ## Checks
 
@@ -214,7 +272,9 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
     - a Gatekeeper escalation from a conductor's worker becoming a line.
   - `brainstormcheck.ApproveBlocker` against the TS cases.
 - Frontend: `kickoffReady` and the bar's model (`brainstormmodel.test.ts`).
-- Live: a scenario shows the hand-off bar on a fixture kickoff brainstorm.json, and Hand off calls the command
-  (stubbed in the scenario).
+- Live: the scenarios `conductor-kickoff` (the hand-off bar on a fixture kickoff brainstorm.json; Hand off calls the
+  command, stubbed in the scenario) and `conductor-start` (Run autonomously on the initiative head and in the
+  palette).
 - By hand (`docs/hand-checks.md`): run a small real initiative autonomously from kickoff to its first landed run,
-  before the conductor drives anything bigger (owner's condition).
+  before the conductor drives anything bigger (owner's condition); a worker's structured ask under a conductor; the
+  compaction at 30% before a run's outcome, and the re-ground text after it.

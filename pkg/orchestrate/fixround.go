@@ -24,16 +24,18 @@ import (
 // instead of the session that built it (spec 2026-11-17-worker-keeps-context-design), whatever its window.
 const FixRoundContextLimit = 150_000
 
-// workerContexts holds each agent block's latest context size in tokens, from the statusline usage its session
-// reports (baseds.AgentUsage). wavesrv keeps no usage event (they publish Persist:0), so this is the only record, and
-// it lives in memory: after a restart no figure is known and a fix round starts a fresh worker.
+// workerContexts holds each agent block's latest context size, from the statusline usage its session reports
+// (baseds.AgentUsage): in tokens (byORef), and as the share of its window in percent (pctByORef). wavesrv keeps no
+// usage event (they publish Persist:0), so this is the only record, and it lives in memory: after a restart no figure
+// is known, a fix round starts a fresh worker and a conductor is compacted by nothing until it reports again.
 var workerContexts = struct {
 	sync.Mutex
-	byORef map[string]int64
-}{byORef: map[string]int64{}}
+	byORef    map[string]int64
+	pctByORef map[string]float64
+}{byORef: map[string]int64{}, pctByORef: map[string]float64{}}
 
-// NoteWorkerContext records the context size a status event's usage snapshot carries, for its block. It runs on the
-// publish path of every status event, so it does no I/O.
+// NoteWorkerContext records the context size and share a status event's usage snapshot carries, for its block. It runs
+// on the publish path of every status event, so it does no I/O.
 func NoteWorkerContext(ev *wps.WaveEvent) {
 	if ev == nil || ev.Event != wps.Event_AgentStatus {
 		return
@@ -42,13 +44,19 @@ func NoteWorkerContext(ev *wps.WaveEvent) {
 	if utilfn.ReUnmarshal(&data, ev.Data) != nil || data.ORef == "" || data.Usage == nil {
 		return
 	}
-	tokens, ok := contextTokens(data.Usage)
-	if !ok {
+	tokens, tokensKnown := contextTokens(data.Usage)
+	pctKnown := data.Usage.ContextPct > 0
+	if !tokensKnown && !pctKnown {
 		return
 	}
 	workerContexts.Lock()
-	workerContexts.byORef[data.ORef] = tokens
-	workerContexts.Unlock()
+	defer workerContexts.Unlock()
+	if tokensKnown {
+		workerContexts.byORef[data.ORef] = tokens
+	}
+	if pctKnown {
+		workerContexts.pctByORef[data.ORef] = data.Usage.ContextPct
+	}
 }
 
 // contextTokens is a usage snapshot's context in tokens: ContextPct (a percentage) of ContextMax. A snapshot without
@@ -66,6 +74,15 @@ func workerContextTokens(blockORef string) (int64, bool) {
 	defer workerContexts.Unlock()
 	tokens, ok := workerContexts.byORef[blockORef]
 	return tokens, ok
+}
+
+// WorkerContextPct is the last context share, in percent of its window, the block reported, and whether it reported
+// one. A conductor's compaction reads it (pkg/conductor CompactDue).
+func WorkerContextPct(blockORef string) (float64, bool) {
+	workerContexts.Lock()
+	defer workerContexts.Unlock()
+	pct, ok := workerContexts.pctByORef[blockORef]
+	return pct, ok
 }
 
 // fixRoundNudge is the first turn of a worker reopened for its review fix round. It never restates the task: the

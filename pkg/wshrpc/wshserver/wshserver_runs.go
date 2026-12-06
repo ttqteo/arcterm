@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/conductor"
+	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/harness"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
@@ -130,6 +133,74 @@ func sealThenLand(channelId, runId string, force bool) (*waveobj.RunLand, error)
 		log.Printf("landing run %s: %v", runId, err)
 	}
 	return land, err
+}
+
+// applyConductorOrigin makes a run an initiative's conductor starts the shape the conductor needs, before createRun
+// reads the mode or the effort. The tab that started it (data.OriginTabId) is the conductor's when its meta says so
+// (conductor.IsConductorTab); any other origin is left as sent. A conductor's run is an orchestrator run on a chunk of
+// its own initiative and is autonomous, so its lead answers for the person: an empty mode becomes orchestrator and an
+// explicit quick or pipeline one is refused, an empty effort becomes the conductor's initiative, an empty chunk is
+// refused, and autonomous is set true whatever the request or the profile says (the profile default only fills a nil,
+// so setting it here is the same as setting it after).
+func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData) error {
+	if data.OriginTabId == "" {
+		return nil
+	}
+	tab, err := wstore.DBGet[*waveobj.Tab](ctx, data.OriginTabId)
+	if err != nil {
+		return fmt.Errorf("reading the tab that started the run: %w", err)
+	}
+	if tab == nil {
+		return nil
+	}
+	effortOID, isConductor := conductor.IsConductorTab(tab.Meta)
+	if !isConductor {
+		return nil
+	}
+	switch data.Mode {
+	case "":
+		data.Mode = jarvis.RunMode_Orchestrator
+	case jarvis.RunMode_Orchestrator:
+	default:
+		return fmt.Errorf("EC-CONDUCTOR-MODE: a conductor's run is an orchestrator run (--mode orchestrator), not %q", data.Mode)
+	}
+	if data.EffortOID == "" {
+		data.EffortOID = effortOID
+	}
+	if data.EffortOID == "" {
+		return fmt.Errorf("EC-UNKNOWN-EFFORT: this conductor's tab names no initiative (session:effort); pass --effort <id>")
+	}
+	if data.ChunkLabel == "" {
+		return fmt.Errorf("EC-CONDUCTOR-CHUNK: a conductor's run names its chunk: --chunk <label>")
+	}
+	autonomous := true
+	data.Autonomous = &autonomous
+	return nil
+}
+
+// refuseBusyChunk refuses a run on a chunk another run is still working: two would build the chunk twice and land
+// over each other. A held (blocked) run does not count, so a chunk's retry can start while it waits. It reads the
+// runs of every channel in the statuses jarvis.RunWorking is true for. A run works a chunk when its EffortRef names
+// it, or when the chunk's WorkRefs carry the run ("run:<id>", as applyRunChunks writes it): a To review run on
+// several chunks has its EffortRef on the first and holds the others only through their WorkRefs. A ref to a run that
+// is not in the working set (done, cancelled, held, gone) leaves the chunk free.
+func refuseBusyChunk(ctx context.Context, eff *waveobj.Effort, idx int) error {
+	runs, err := wstore.GetRunsByStatus(ctx, jarvis.RunStatus_Planning, jarvis.RunStatus_AwaitingReview, jarvis.RunStatus_Executing)
+	if err != nil {
+		return fmt.Errorf("listing runs to check chunk %q is free: %w", eff.Chunks[idx].Label, err)
+	}
+	for _, r := range runs {
+		busy := slices.ContainsFunc(eff.Chunks[idx].WorkRefs, func(w waveobj.ChunkWorkRef) bool { return w.ORef == "run:"+r.ID })
+		if !busy && r.EffortRef != nil && effortstore.BareOID(r.EffortRef.EffortOID) == effortstore.BareOID(eff.OID) {
+			i, err := jarvis.ResolveChunkIndex(eff, r.EffortRef.ChunkLabel)
+			busy = err == nil && i == idx
+		}
+		if busy {
+			return fmt.Errorf("EC-CHUNK-BUSY: run %s (%s) is already working chunk %q; cancel it first (wsh runs cancel %s --yes) or wait for it to land",
+				r.ID, r.Status, eff.Chunks[idx].Label, r.ID)
+		}
+	}
+	return nil
 }
 
 // tabTranscriptPath is the transcript of the agent session in a tab, "" when it has none (a plain shell, or a tab
@@ -413,6 +484,10 @@ func (ws *WshServer) CreateRunCommand(ctx context.Context, data wshrpc.CommandCr
 // createRun is CreateRunCommand with the run's WorkflowScan, which is on the run from its first write: its
 // agent calls back as a scan before anything written after the spawn could land.
 func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRunData, scan *waveobj.WorkflowScan) (*wshrpc.CommandCreateRunRtnData, error) {
+	// a conductor's run takes its shape first: the mode, the effort and the chunk are read below
+	if err := applyConductorOrigin(ctx, &data); err != nil {
+		return nil, err
+	}
 	// a plan start is refused before anything persists: a plan that will not parse, or a shape that cannot
 	// run one, must not leave a run behind
 	if data.PlanPath != "" {
@@ -441,14 +516,22 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	// effortref validated up front so its error path never depends on harness setup
 	var effortRef *waveobj.RunEffortRef
 	if data.EffortOID != "" {
-		if err := checkEffortChunk(ctx, data.EffortOID, data.ChunkLabel); err != nil {
+		eff, idx, err := checkEffortChunk(ctx, data.EffortOID, data.ChunkLabel)
+		if err != nil {
+			return nil, err
+		}
+		if err := refuseBusyChunk(ctx, eff, idx); err != nil {
 			return nil, err
 		}
 		effortRef = &waveobj.RunEffortRef{EffortOID: data.EffortOID, ChunkLabel: data.ChunkLabel}
 	}
 	// the chunks a run started from To review works: each is checked now, so a stale tick never leaves a half-started run
 	for _, ref := range data.Chunks {
-		if err := checkEffortChunk(ctx, ref.EffortOID, ref.ChunkLabel); err != nil {
+		eff, idx, err := checkEffortChunk(ctx, ref.EffortOID, ref.ChunkLabel)
+		if err != nil {
+			return nil, err
+		}
+		if err := refuseBusyChunk(ctx, eff, idx); err != nil {
 			return nil, err
 		}
 	}
