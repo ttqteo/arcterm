@@ -15,9 +15,11 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentEntry, AgentVM } from "./agentsviewmodel";
 import { showsChat } from "./chatmode";
 import { getChatMode } from "./chatmodestore";
-import { firstWindow, type LoadedWindow, type ReadAnswer } from "./railtranscriptmodel";
+import { firstWindow, keyOffsetAfter, prependChunk, type LoadedWindow, type ReadAnswer } from "./railtranscriptmodel";
 import { TranscriptCache } from "./transcriptcache";
+import { transcriptPlace } from "./transcriptplace";
 import { projectorFor } from "./transcriptregistry";
+import { unreadAgentsAtom } from "./unreadagentsstore";
 
 // lines in the first read: what a switch to the agent waits for, the last turn or two (a few KB to a few hundred).
 // The last 2,000 lines of a Claude transcript were 1–14 MB (12 recent ones, 2026-12-05), sent over the websocket and
@@ -75,27 +77,42 @@ export function cachedTranscriptEntries(path: string | undefined, runtime: strin
 
 const inFlight = new Map<string, Promise<void>>();
 
-/** Reads a transcript's first window into the cache unless one is kept; one read at a time per transcript. Undefined
+/** Pure: whether Chat opens above its end, at the first unread turn or at a place the reader left it on (`place` kept
+ *  and not left at the end). */
+export function opensAboveEnd(unread: number, placeKept: boolean): boolean {
+    return unread > 0 || placeKept;
+}
+
+/** Pure: how many lines a switch reads before it draws. A Chat opening at its end draws the last FIRST_LINES, and the
+ *  fill puts the rest in front while it stays pinned to the end. One opening above it needs the turns before the last,
+ *  which the last FIRST_LINES seldom hold (the last turn alone often runs past 50 lines): drawn at its end, it jumped up
+ *  to the unread turn or the kept place once the fill landed, the reader's view moving by itself (2026-12-06). It reads
+ *  FILL_LINES first and draws once, already there. */
+export function firstReadLines(aboveEnd: boolean): number {
+    return aboveEnd ? FILL_LINES : FIRST_LINES;
+}
+
+/** Reads a transcript's first window into the cache unless one of at least `lines` lines (or the whole file) is kept,
+ *  putting the lines before a shorter kept window in front of it; one read at a time per transcript and size. Undefined
  *  when there is nothing to read: no path, a window kept, or a pi session (read whole, too much to read ahead). */
-export function prefetchTranscript(path: string | undefined, runtime: string | undefined): Promise<void> | undefined {
-    if (!path || wholeFile(runtime, path) || viewCache.has(path, runtime)) {
+export function prefetchTranscript(
+    path: string | undefined,
+    runtime: string | undefined,
+    lines: number = FIRST_LINES
+): Promise<void> | undefined {
+    if (!path || wholeFile(runtime, path)) {
         return undefined;
     }
-    const key = `${runtime ?? ""}\u0000${path}`;
+    const kept = viewCache.has(path, runtime) ? viewCache.get(path, runtime) : undefined;
+    if (kept != null && (kept.win.start === 0 || kept.win.lines.length >= lines)) {
+        return undefined;
+    }
+    const key = `${runtime ?? ""}\u0000${path}\u0000${lines}`;
     const running = inFlight.get(key);
     if (running != null) {
         return running;
     }
-    const run = RpcApi.GetAgentTranscriptCommand(TabRpcClient, { path, maxlines: FIRST_LINES })
-        .then((rtn) => {
-            // a reader that mounted meanwhile read it too: its window stands
-            if (viewCache.has(path, runtime)) {
-                return;
-            }
-            const win = firstWindow(answerOf(rtn));
-            const entries = projectorFor(runtime, path).project(win.lines);
-            viewCache.put(path, runtime, { path, win, entries, keyOffset: 0, epoch: nextEpoch() });
-        })
+    const run = (kept == null ? readFresh(path, runtime, lines) : readFront(path, runtime, kept, lines))
         .catch(() => {
             // the reader reads it again when the agent is shown, and says what failed
         })
@@ -104,13 +121,59 @@ export function prefetchTranscript(path: string | undefined, runtime: string | u
     return run;
 }
 
-/** What a switch to `agent` waits for before it draws: its Chat's first window, when its cell shows Chat and none is
- *  kept (the read starts here if a pause on its row did not start it). Undefined when there is nothing to wait for. */
+async function readFresh(path: string, runtime: string | undefined, lines: number): Promise<void> {
+    const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, { path, maxlines: lines });
+    // a reader that mounted meanwhile read it too: its window stands
+    if (viewCache.has(path, runtime)) {
+        return;
+    }
+    const win = firstWindow(answerOf(rtn));
+    const entries = projectorFor(runtime, path).project(win.lines);
+    viewCache.put(path, runtime, { path, win, entries, keyOffset: 0, epoch: nextEpoch() });
+}
+
+// the lines before a kept window shorter than `lines`, put in front of it as the reader's own loads do (railtranscript.tsx
+// loadChunk), so its keys and a place kept under them hold. Left as it is when a reader replaced it meanwhile
+async function readFront(
+    path: string,
+    runtime: string | undefined,
+    kept: TranscriptView,
+    lines: number
+): Promise<void> {
+    const rtn = await RpcApi.GetAgentTranscriptCommand(TabRpcClient, {
+        path,
+        maxlines: lines - kept.win.lines.length,
+        before: kept.win.start,
+    });
+    if (viewCache.get(path, runtime) !== kept) {
+        return;
+    }
+    const win = prependChunk(kept.win, answerOf(rtn));
+    if (win === "reread") {
+        // the file changed under the window: the reader reads its tail again when shown
+        return;
+    }
+    const entries = projectorFor(runtime, path).project(win.lines);
+    viewCache.put(path, runtime, {
+        ...kept,
+        win,
+        entries,
+        keyOffset: keyOffsetAfter(kept.keyOffset, kept.entries.length, entries.length),
+    });
+}
+
+/** What a switch to `agent` waits for before it draws: its Chat's first window, when its cell shows Chat and none of the
+ *  lines it opens on is kept (the read starts here if a pause on its row did not start it): the last FIRST_LINES, or
+ *  FILL_LINES when it opens above its end (firstReadLines). Undefined when there is nothing to wait for. */
 export function chatReady(agent: AgentVM | undefined): Promise<void> | undefined {
     if (agent == null || !showsChat(agent, getChatMode(agent))) {
         return undefined;
     }
-    return prefetchTranscript(agent.transcriptPath, agent.agent);
+    // ChatPane's placeId (chatpane.tsx)
+    const placeId = `chat:${agent.id}:${agent.transcriptPath ?? ""}`;
+    const unread = globalStore.get(unreadAgentsAtom).get(agent.id) ?? 0;
+    const lines = firstReadLines(opensAboveEnd(unread, transcriptPlace(placeId) != null));
+    return prefetchTranscript(agent.transcriptPath, agent.agent, lines);
 }
 
 /** chatReady for the roster agent `id` (a terminal or an id not in the roster waits for nothing). */
