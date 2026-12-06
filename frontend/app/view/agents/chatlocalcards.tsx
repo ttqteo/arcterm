@@ -290,6 +290,7 @@ const SUB_STATE: Record<SubagentVM["state"], { text: string; dot: string }> = {
     success: { text: "done", dot: "bg-success/45" },
     done: { text: "done", dot: "bg-success/45" },
     failure: { text: "failed", dot: "bg-error" },
+    stopped: { text: "stopped", dot: "bg-muted" },
 };
 
 function TasksBody({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {

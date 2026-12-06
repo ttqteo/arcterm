@@ -59,7 +59,7 @@ import { entriesAtomFor, tasksAtomFor } from "./livetranscriptatoms";
 import { NarrationTimeline } from "./narrationtimeline";
 import { AgentPathLinks } from "./pathlinkcontext";
 import { SubLabel } from "./sectionlabel";
-import type { SubagentState, SubagentVM } from "./session-models/sessionviewmodel";
+import { SUBAGENT_STATE_COLOR, type SubagentVM } from "./session-models/sessionviewmodel";
 import { ActivityLine, StatusLine } from "./statusline";
 import { answerWhileAsleepPlaceholder } from "./sleepheld";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
@@ -72,13 +72,6 @@ const CTL_BOX =
 // the header's count chips (subagents, tasks, diff); each adds its own hover
 const CHIP =
     "flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-[5px] border border-edge-mid px-[7px] text-[10.5px] font-semibold tabular-nums text-ink-mid";
-
-const SUB_COLOR: Record<SubagentState, string> = {
-    working: "var(--color-working)",
-    success: "var(--color-success)",
-    failure: "var(--color-error)",
-    done: "var(--color-muted)",
-};
 
 // reads the 1s clock itself so the card does not re-render every second
 function FinishedAge({ agent, nowAtom }: { agent: AgentVM; nowAtom: Atom<number> }) {
@@ -187,12 +180,15 @@ function FanoutBadge({ subs, onOpen }: { subs: SubagentVM[]; onOpen: () => void 
                         <div key={s.id} className="flex items-center gap-2">
                             <span
                                 className="h-[7px] w-[7px] shrink-0 rounded-full"
-                                style={{ background: SUB_COLOR[s.state] }}
+                                style={{ background: SUBAGENT_STATE_COLOR[s.state] }}
                             />
                             <span className="min-w-0 flex-1 truncate text-[10.5px] text-secondary">
                                 {s.type || "subagent"}
                             </span>
-                            <span className="text-[10.5px] font-semibold" style={{ color: SUB_COLOR[s.state] }}>
+                            <span
+                                className="text-[10.5px] font-semibold"
+                                style={{ color: SUBAGENT_STATE_COLOR[s.state] }}
+                            >
                                 {s.state === "failure" ? "failed" : s.state}
                             </span>
                         </div>
