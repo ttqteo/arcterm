@@ -12,7 +12,16 @@
 // attentionact.ts and planreviewtarget.ts are pure too, and petvoice.ts is type-only, so the purity above holds
 import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
 import { CLEAN_SLATE_REF, SESSION_IDEAS_REF } from "./address";
-import { attentionAct, attentionSecondAct, orphanTabOf } from "./attentionact";
+import {
+    attentionAct,
+    attentionSecondAct,
+    conductorActionOf,
+    INITIATIVE_KINDS,
+    initiativeOidOf,
+    orphanTabOf,
+    type AttentionAct,
+    type ConductorAction,
+} from "./attentionact";
 import { openAgentFor } from "./initiativework";
 import type { PetEventSource } from "./petvoice";
 import { planReviewORef } from "./planreviewtarget";
@@ -44,7 +53,10 @@ export type PetAct =
     | { id: string; verb: "resume-cleanslate"; label: string }
     // Acknowledge on an orphaned worker's answer (its parent's tab is gone): the worker's tab, whose item it clears.
     // It settles in place (petactrun.ts)
-    | { id: string; verb: "ack-orphan"; label: string; tab: string };
+    | { id: string; verb: "ack-orphan"; label: string; tab: string }
+    // the person's call on an initiative's conductor: Keep going or Stop at its check-in, Resume after a pause, Acknowledge
+    // on its finished report. `what` names the initiative, which Stop's confirm shows. It settles in place (petactrun.ts)
+    | { id: string; verb: "conductor"; label: string; action: ConductorAction; effortOid: string; what: string };
 
 // An act's transient outcome, keyed by act id in petstore.ts. Transient on purpose: the row's real value
 // comes from its own poll, and letting an act's return value become the row's value would drift from the
@@ -163,6 +175,44 @@ export function actsForAttention(item: AttentionItem, agents: ReadonlyArray<Agen
                   { id: `${item.key}:open`, verb: "open", label: "Open", target: { kind: "oref", ref: oref } },
               ]
             : [];
+    }
+    // a conductor's check-in, pause or finished report has no run either: its oref names the initiative. The call on it
+    // settles in place (Keep going, then Stop, at the check-in; Resume; Acknowledge), and Open reads the initiative, where
+    // the band is. A finished one's Report is that same read, so it stands in for Open
+    if (item != null && INITIATIVE_KINDS.has(item.kind)) {
+        const oref = item.oref ?? "";
+        const effortOid = initiativeOidOf(oref);
+        if (effortOid === "") {
+            return [];
+        }
+        const x = { wireKind: item.kind, channelId: "", runId: null, taskId: "", retry: false, oref };
+        const call = (act: AttentionAct | null): PetAct[] => {
+            const action = act != null ? conductorActionOf(act.kind) : null;
+            return act != null && action != null
+                ? [
+                      {
+                          id: `${item.key}:${action}`,
+                          verb: "conductor",
+                          label: act.label,
+                          action,
+                          effortOid,
+                          what: item.source || item.text,
+                      },
+                  ]
+                : [];
+        };
+        const open = (id: string, label: string): PetAct => ({
+            id: `${item.key}:${id}`,
+            verb: "open",
+            label,
+            target: { kind: "oref", ref: oref },
+        });
+        const second = attentionSecondAct(x);
+        return [
+            ...call(attentionAct(x)),
+            ...(second?.kind === "open" ? [open("report", second.label)] : call(second)),
+            ...(second?.kind === "open" ? [] : [open("open", "Open")]),
+        ];
     }
     if (!item?.runid) {
         return []; // nothing addressable: an item with no run cannot be opened or resolved

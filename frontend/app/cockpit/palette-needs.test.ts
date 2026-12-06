@@ -231,3 +231,39 @@ describe("palette-needs: the Clean Slate in force", () => {
         expect(needsTarget(needsRows([slate], [])[0])).toEqual({ kind: "cleanslate" });
     });
 });
+
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each names its initiative in an `effort:` oref
+describe("palette-needs: an initiative's conductor", () => {
+    const initiative = (kind: string, oref = "effort:e1") => ({ ...item(kind, `${kind}:e1`), oref });
+
+    it("groups the check-in and the finished one as reviews, and a paused one as Stopped, not blocked", () => {
+        const g = needsGroups(
+            needsRows(
+                [
+                    initiative("initiative-checkin"),
+                    initiative("initiative-paused"),
+                    initiative("initiative-done"),
+                    item("ask", "ask:block:b1"),
+                ],
+                []
+            )
+        );
+        expect(g.map((x) => [x.group, x.rows.map((r) => r.item.kind)])).toEqual([
+            ["stopped", ["initiative-paused"]],
+            ["asks", ["ask"]],
+            ["reviews", ["initiative-checkin", "initiative-done"]],
+        ]);
+    });
+
+    it("opens the initiative, which the item names by its oref", () => {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+            expect(needsTarget(needsRows([initiative(kind)], [])[0])).toEqual({ kind: "effort", effortId: "e1" });
+        }
+    });
+
+    it("names nowhere to go when the item names no initiative", () => {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+            expect(needsTarget(needsRows([initiative(kind, "")], [])[0])).toBeNull();
+        }
+    });
+});

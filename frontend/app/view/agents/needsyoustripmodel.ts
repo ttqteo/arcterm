@@ -6,7 +6,7 @@
 // to acknowledge or land, an escalation. Each row carries what Jarvis's Waiting row does (attentionact.ts picks
 // the one button), so the same item reads the same on both surfaces. Pure; needsyoustrip.tsx draws it.
 
-import { attentionAct, attentionSecondAct, type AttentionAct } from "@/app/view/jarvis/attentionact";
+import { attentionAct, attentionSecondAct, INITIATIVE_KINDS, type AttentionAct } from "@/app/view/jarvis/attentionact";
 import type { AttentionRunRow } from "@/app/view/jarvis/attentionrun";
 import { openAgentFor } from "@/app/view/jarvis/initiativework";
 import { planReviewAgent } from "@/app/view/jarvis/planreviewtarget";
@@ -29,6 +29,9 @@ const KIND_LABEL: Record<string, string> = {
     "session-ideas": "Ideas",
     "clean-slate": "Clean Slate",
     "worker-orphan": "Worker's parent ended",
+    "initiative-checkin": "Check-in",
+    "initiative-paused": "Initiative paused",
+    "initiative-done": "Initiative done",
 };
 
 export type StripOpen =
@@ -161,7 +164,10 @@ export function buildNeedsYouRows(input: {
         if (learnId == null && input.filter !== "all" && project !== input.filter) {
             continue;
         }
-        const effortId = a.kind === "chunk-due" || a.kind === "plan-review" ? idOf(a.oref, "effort") : "";
+        const effortId =
+            a.kind === "chunk-due" || a.kind === "plan-review" || INITIATIVE_KINDS.has(a.kind)
+                ? idOf(a.oref, "effort")
+                : "";
         const councilId = a.kind === "council" ? idOf(a.oref, "council") : "";
         const run: AttentionRunRow = {
             wireKind: a.kind,
@@ -180,6 +186,8 @@ export function buildNeedsYouRows(input: {
             ...(a.kind === "bug-reports" ? { oref: a.oref ?? "", projectPath: a.projectpath ?? "" } : {}),
             // an orphaned worker's Acknowledge reads the worker's tab from the item's oref ("tab:<id>")
             ...(a.kind === "worker-orphan" ? { oref: a.oref ?? "" } : {}),
+            // a conductor item's Keep going, Stop, Resume and Acknowledge act on the initiative its oref names
+            ...(INITIATIVE_KINDS.has(a.kind) ? { oref: a.oref ?? "" } : {}),
             source: a.source,
             title: a.text,
         };

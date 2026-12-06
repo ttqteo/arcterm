@@ -3,7 +3,8 @@
 //
 // How a waiting item's in-place button runs (the button attentionact.ts chose): Approve and Retry act on the
 // exact task the server named, Accept, Land again and Land anyway on the run, Start now and Remove on a blocked
-// queue entry, Next week on the session ideas' line, Acknowledge on an orphaned worker's tab.
+// queue entry, Next week on the session ideas' line, Acknowledge on an orphaned worker's tab, Keep going, Stop, Resume
+// and Acknowledge on an initiative's conductor.
 // The Brief's Waiting list and the Cockpit's Needs-you strip both call this, so the two cannot drift apart; each
 // brings its own feedback, because the Brief answers in its undo bar and the Cockpit has none. The creature's peek
 // has its own runner (petactrun.ts), which keeps its failures on the act that caused them.
@@ -14,7 +15,14 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadAttention } from "@/app/view/agents/attentionstore";
 import { fireAndForget } from "@/util/util";
-import { orphanTabOf, type AttentionAct, type AttentionActInput } from "./attentionact";
+import {
+    conductorActionOf,
+    initiativeOidOf,
+    orphanTabOf,
+    type AttentionAct,
+    type AttentionActInput,
+} from "./attentionact";
+import { loadBriefingAsync } from "./briefingstore";
 import { confirmForceLand, landAgain } from "./landrun";
 
 // Start now runs the whole start (worktree, Setup) before it answers: the budget the run launcher gives a create
@@ -55,6 +63,14 @@ export function attentionDoneText(
             return `Removed · ${what}`;
         case "snooze-ideas":
             return "Ideas put off for a week";
+        case "conductor-keep-going":
+            return `Keeping going · ${what}`;
+        case "conductor-resume":
+            return `Resumed · ${what}`;
+        case "conductor-ack":
+            return `Acknowledged · ${what}`;
+        case "conductor-stop":
+            return `Stopping · ${what}`;
         default:
             return "";
     }
@@ -114,9 +130,38 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
             // a refusal is thrown to the feedback as the server worded it, like the acts above: the line stays
             await RpcApi.SessionIdeasMarkCommand(TabRpcClient, { op: "snooze" });
             return;
+        case "conductor-keep-going":
+        case "conductor-resume":
+        case "conductor-ack":
+        case "conductor-stop": {
+            // the item's oref names the initiative ("effort:<oid>"); attentionAct offers these only when it does. The
+            // server's refusal (an EC-… string saying why) is thrown to the feedback as it was worded
+            const effortoid = initiativeOidOf(row.oref);
+            const action = conductorActionOf(act.kind);
+            if (effortoid === "" || action == null) {
+                throw new Error("This item names no initiative to act on");
+            }
+            await RpcApi.EffortConductorActCommand(TabRpcClient, { effortoid, action });
+            // the initiative row's word (check-in, paused, done) is read from the briefing's snapshot, which nothing else
+            // reloads on a change made here
+            void loadBriefingAsync();
+            return;
+        }
         default:
             return;
     }
+}
+
+/** Stopping a conductor has it finish for good (it starts nothing new and writes its report), so it asks first, as
+ *  Remove from queue does. Shared with the creature's peek (petactrun.ts). */
+export function confirmStopConductor(what: string, onConfirm: () => void): void {
+    modalsModel.pushModal("ConfirmModal", {
+        title: "Stop the conductor",
+        message: `Stop ${what}? The conductor starts nothing new, lets live work finish, and writes its report.`,
+        confirmLabel: "Stop",
+        destructive: true,
+        onConfirm,
+    });
 }
 
 // Removing a queued start drops the plan the session handed over, so it asks first, as closing a run does.
@@ -149,6 +194,10 @@ export async function runAttentionAct(
     }
     if (act.kind === "force-land") {
         confirmForceLand(row.source || row.title, () => fireAndForget(() => settleAct(act, row, feedback)));
+        return false;
+    }
+    if (act.kind === "conductor-stop") {
+        confirmStopConductor(row.source || row.title, () => fireAndForget(() => settleAct(act, row, feedback)));
         return false;
     }
     return settleAct(act, row, feedback);
