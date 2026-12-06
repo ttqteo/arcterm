@@ -85,7 +85,7 @@ type BlockItem struct {
 	Chips []string // an A item's answer chips: [a | b]
 }
 
-// The line patterns below (itemLine, chipsTail, dropLine, reopenLine, newLine, summaryLine, noNewLine) are mirrored in
+// The line patterns below (itemLine, chipsTail, dropLine, reopenLine, newLine, summaryLine, noNewLine, editLine, addLine) are mirrored in
 // frontend/app/view/agents/pairblocks.ts, which draws the blocks as cards in Chat: keep the two sides identical.
 // `D1 text`, `O2: text`, `A3 text`; a Markdown bullet before it is read past, as parseSteps does for arc-steps
 var itemLine = regexp.MustCompile(`^\s*(?:[-*+]\s+)?([DOAdoa])(\d+):?\s+(\S.*?)\s*$`)
@@ -205,12 +205,36 @@ var (
 	newLine     = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?new\s*:\s*(\S.*?)\s*$`)
 	summaryLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?summary\s*:\s*(\S.*?)\s*$`)
 	noNewLine   = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?no\s+new\s+points?\b`)
+	// an edit to an item of the working agent's list: `keep D1 — why`, `change O2: what it should say — why`,
+	// `drop A3: why`; the separator after the number is a colon (text, then an optional ` — why`) or a dash (the why)
+	editLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?(keep|change|drop)\s+[doa]?(\d+)\s*(?:(:|—|--)\s*(.*?))?\s*$`)
+	// a step the list lacks: `add: the step — why`
+	addLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?add\s*:\s*(\S.*?)\s*$`)
 )
 
-// JudgeMarks reads a judge's marks from the last top-level arc-judge fence of its reply: `reopen D2: why` (or
-// `reopen 2: why`), `new: point`, `summary: a few sentences` (the last one counts), `no new points`, in any case. A
-// line that does not parse is skipped. ok is true when the reply has the fence, even an empty one: a judge that wrote it
-// looked at the list and had nothing to mark.
+// editWhy is an edit line's reason: the text after a dash, else after the colon the ` — why` that closes it, else the
+// text itself (`drop D3: why`).
+func editWhy(sep, rest string) string {
+	if sep != ":" {
+		return rest
+	}
+	text, why := splitNote(rest)
+	if why != "" {
+		return why
+	}
+	return text
+}
+
+// JudgeMarks reads a judge's marks from the last top-level arc-judge fence of its reply, in any case:
+//   - edits, in the order of the items they name: `keep D1`, `change D2: what it should say — why`, `drop D3 — why`,
+//     then `add: a step — why`. A change or a drop reopens the item (Reopen, its why); an add is a new point (New, the
+//     step's text). A keep raises nothing. The `held:` / `wrong:` / `unverified:` claim lines under an edit are for
+//     the person's card (frontend/app/view/agents/pairblocks.ts) and are not read here.
+//   - `reopen D2: why` (or `reopen 2: why`) and `new: point`, the marks before edits, still read the same way.
+//   - `summary: a few sentences` (the last one counts) and `no new points`.
+//
+// A line that does not parse is skipped. ok is true when the reply has the fence, even an empty one: a judge that wrote
+// it looked at the list and had nothing to mark.
 func JudgeMarks(raw string) (m Marks, ok bool) {
 	f, found := lastFence(raw, judgeLang)
 	if !found {
@@ -221,6 +245,14 @@ func JudgeMarks(raw string) (m Marks, ok bool) {
 			if num, err := strconv.Atoi(r[1]); err == nil && num >= 1 {
 				m.Reopen = append(m.Reopen, Reopen{Num: num, Why: r[2]})
 			}
+		} else if e := editLine.FindStringSubmatch(line); e != nil {
+			num, err := strconv.Atoi(e[2])
+			if err == nil && num >= 1 && !strings.EqualFold(e[1], "keep") {
+				m.Reopen = append(m.Reopen, Reopen{Num: num, Why: editWhy(e[3], e[4])})
+			}
+		} else if a := addLine.FindStringSubmatch(line); a != nil {
+			text, _ := splitNote(a[1])
+			m.New = append(m.New, text)
 		} else if n := newLine.FindStringSubmatch(line); n != nil {
 			m.New = append(m.New, n[1])
 		} else if s := summaryLine.FindStringSubmatch(line); s != nil {

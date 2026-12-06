@@ -34,8 +34,9 @@ export interface PairBlockItem {
     chips: string[];
 }
 
-// The line rules are pkg/agentpair/blocks.go's (itemLine, chipsTail, dropLine, reopenLine, newLine, summaryLine, noNewLine): keep
-// the two sides' patterns identical, so the card lists what the server reads.
+// The line rules are pkg/agentpair/blocks.go's (itemLine, chipsTail, dropLine, reopenLine, newLine, summaryLine, noNewLine,
+// editLine, addLine): keep the two sides' patterns identical, so the card lists what the server reads. CLAIM_LINE is the
+// card's alone: the server does not read claims.
 // `D1 text`, `O2: text`, `A3 text`; a Markdown bullet before it is read past
 const ITEM_LINE = /^\s*(?:[-*+]\s+)?([DOAdoa])(\d+):?\s+(\S.*?)\s*$/;
 // an A item's answer chips close its line: `[Yes, 50% | No, keep 70%]`
@@ -46,6 +47,12 @@ const REOPEN_LINE = /^\s*(?:[-*+]\s+)?reopen\s+d?(\d+)\s*(?::\s*(.*?))?\s*$/i;
 const NEW_LINE = /^\s*(?:[-*+]\s+)?new\s*:\s*(\S.*?)\s*$/i;
 const SUMMARY_LINE = /^\s*(?:[-*+]\s+)?summary\s*:\s*(\S.*?)\s*$/i;
 const NO_NEW_LINE = /^\s*(?:[-*+]\s+)?no\s+new\s+points?\b/i;
+// `keep D1 — why`, `change O2: what it should say — why`, `drop A3: why`: a colon after the number starts the text, a dash
+// the why
+const EDIT_LINE = /^\s*(?:[-*+]\s+)?(keep|change|drop)\s+([doa]?)(\d+)\s*(?:(:|—|--)\s*(.*?))?\s*$/i;
+const ADD_LINE = /^\s*(?:[-*+]\s+)?add\s*:\s*(\S.*?)\s*$/i;
+// `held: the claim — evidence`, `wrong: — evidence` (the item itself is the claim)
+const CLAIM_LINE = /^\s*(?:[-*+]\s+)?(held|wrong|unverified)\s*(:|—|--)\s*(.*?)\s*$/i;
 
 const KIND_OF: Record<string, PairKind> = { D: "agreed", O: "open", A: "asks" };
 const LETTER_OF: Record<PairKind, string> = { agreed: "D", open: "O", asks: "A" };
@@ -142,32 +149,93 @@ export function foldPairChange(list: readonly PairBlockItem[], change: PairChang
     return out;
 }
 
+/** What a judge does to an item of the working agent's list (keep, change, drop) or a step it adds. */
+export type EditKind = "keep" | "change" | "drop" | "add";
+/** What the judge found of a claim it checked. */
+export type ClaimStatus = "wrong" | "unverified" | "held";
+
+/** A claim the judge checked: its words ("" when the item itself is the claim) and the evidence. */
+export interface JudgeClaim {
+    status: ClaimStatus;
+    claim: string;
+    evidence: string;
+}
+
+/** One edit, in the order the judge wrote it: the item it names (`num`, and `ref` as written, `D2` or `2`; 0 and "" for
+ *  an add), the text it should say (a change; an add's step; "" otherwise), why, and the claims under it. A `reopen` mark
+ *  reads as a change with no text, a `new:` point as an add. */
+export interface JudgeEdit {
+    kind: EditKind;
+    num: number;
+    ref: string;
+    text: string;
+    note: string;
+    claims: JudgeClaim[];
+}
+
 /**
- * A judge's marks: the agreed items it reopens, the points it raises, whether it said it has none, and the few
- * sentences it sums the pair up with for the person (the last `summary:` line, "" when it wrote none).
+ * A judge's marks: its edits in order, the claims under the whole reply (those written before the first edit), whether
+ * it said it has no new points, and the few sentences it sums the pair up with for the person (the last `summary:` line,
+ * "" when it wrote none).
  */
 export interface JudgeMarks {
-    reopen: { num: number; why: string }[];
-    new: string[];
+    edits: JudgeEdit[];
+    claims: JudgeClaim[];
     noNewPoints: boolean;
     summary: string;
 }
 
-/** Pure: a judge's marks from an arc-judge fence's body, in any case. A line that does not parse is skipped. */
+// a claim line's words and evidence: after a dash only evidence; after the colon, `claim — evidence`, or `— evidence`
+function claimOf(status: ClaimStatus, sep: string, rest: string): JudgeClaim {
+    const dash = /^(?:—|--)\s*/.exec(rest);
+    if (sep !== ":" || dash != null) {
+        return { status, claim: "", evidence: dash != null ? rest.slice(dash[0].length).trim() : rest };
+    }
+    const { text, note } = splitNote(rest);
+    return { status, claim: text, evidence: note };
+}
+
+/** Pure: a judge's marks from an arc-judge fence's body, in any case. A line that does not parse is skipped; a claim line
+ *  belongs to the edit above it, or to the whole reply before any edit. */
 export function parseJudgeMarks(body: string): JudgeMarks {
-    const marks: JudgeMarks = { reopen: [], new: [], noNewPoints: false, summary: "" };
+    const marks: JudgeMarks = { edits: [], claims: [], noNewPoints: false, summary: "" };
+    const edit = (e: Omit<JudgeEdit, "claims">) => marks.edits.push({ ...e, claims: [] });
     for (const line of body.split(/\r?\n/)) {
         const r = REOPEN_LINE.exec(line);
         if (r != null) {
             const num = Number(r[1]);
             if (Number.isSafeInteger(num) && num >= 1) {
-                marks.reopen.push({ num, why: r[2] ?? "" });
+                edit({ kind: "change", num, ref: `D${num}`, text: "", note: r[2] ?? "" });
             }
             continue;
         }
-        const n = NEW_LINE.exec(line);
-        if (n != null) {
-            marks.new.push(n[1]);
+        const e = EDIT_LINE.exec(line);
+        if (e != null) {
+            const num = Number(e[3]);
+            if (Number.isSafeInteger(num) && num >= 1) {
+                const kind = e[1].toLowerCase() as EditKind;
+                const sep = e[4] ?? "";
+                const rest = e[5] ?? "";
+                const split = sep === ":" ? splitNote(rest) : { text: "", note: rest };
+                // a keep or a drop says no new words for the item: what follows its colon is why
+                const { text, note } =
+                    kind === "change" ? split : { text: "", note: split.note !== "" ? split.note : split.text };
+                edit({ kind, num, ref: `${e[2].toUpperCase()}${num}`, text, note });
+            }
+            continue;
+        }
+        const a = ADD_LINE.exec(line) ?? NEW_LINE.exec(line);
+        if (a != null) {
+            const { text, note } = ADD_LINE.test(line) ? splitNote(a[1]) : { text: a[1], note: "" };
+            edit({ kind: "add", num: 0, ref: "", text, note });
+            continue;
+        }
+        const c = CLAIM_LINE.exec(line);
+        if (c != null) {
+            const claim = claimOf(c[1].toLowerCase() as ClaimStatus, c[2], c[3]);
+            if (claim.claim !== "" || claim.evidence !== "") {
+                (marks.edits.at(-1)?.claims ?? marks.claims).push(claim);
+            }
             continue;
         }
         const s = SUMMARY_LINE.exec(line);
@@ -406,14 +474,20 @@ export function olderCounts(items: readonly PairBlockItem[]): string {
 
 // ---- the judge's card ----
 
-/** One mark of a judge's card: its tag (`Reopens D4`, `New point`), its text, and, for a reopen, the item it reopens as
- *  the pair's newest list has it (`D4 · text`), "" without a pair view or when the list has no such item. */
-export interface JudgeRow {
+/** One row of a judge's card: an edit as the pair's list explains it. `label` is the item's (`D2`, as the server's list
+ *  has it, else as written; "" for an add), `text` what the row says (a change's new words, the item's own text for a keep,
+ *  a drop or a change with no words, an add's step), `was` the item's text a change replaces ("" when there is nothing to
+ *  show), `claims` wrong, then unverified, then held, and `openAtFirst` whether its claims show before a press: a claim
+ *  that is not held is what the person acts on. */
+export interface JudgeEditRow {
     key: string;
-    kind: "reopen" | "new";
-    tag: string;
+    kind: EditKind;
+    label: string;
     text: string;
-    sub: string;
+    was: string;
+    note: string;
+    claims: JudgeClaim[];
+    openAtFirst: boolean;
 }
 
 // an item of the server's newest list by number (a judge's new point has none)
@@ -422,32 +496,73 @@ function itemByNum(decided: PairDecided, num: number): PairItem | null {
     return all.find((i) => i.newby === "" && i.num === num) ?? null;
 }
 
-/** Pure: a judge's card rows, reopens first, then new points; [] when the marks raise nothing (the No new points row). */
-export function judgeRowsOf(marks: JudgeMarks, decided: PairDecided | null | undefined): JudgeRow[] {
-    const reopens = marks.reopen.map((r, n): JudgeRow => {
-        const label = itemLabel("agreed", r.num);
-        const item = decided != null ? itemByNum(decided, r.num) : null;
-        const sub = item != null ? `${label} · ${item.text}` : "";
-        // a reopen with no reason reads as the item itself
-        if (r.why === "" && item != null) {
-            return { key: `r${n}`, kind: "reopen", tag: `Reopens ${label}`, text: item.text, sub: "" };
-        }
-        return { key: `r${n}`, kind: "reopen", tag: `Reopens ${label}`, text: r.why, sub };
-    });
-    const points = marks.new.map(
-        (text, n): JudgeRow => ({ key: `n${n}`, kind: "new", tag: "New point", text, sub: "" })
-    );
-    return [...reopens, ...points];
+const CLAIM_ORDER: Record<ClaimStatus, number> = { wrong: 0, unverified: 1, held: 2 };
+
+/** Pure: claims wrong first, then unverified, then held, each kind in the order written. */
+export function sortClaims(claims: readonly JudgeClaim[]): JudgeClaim[] {
+    return [...claims].sort((a, b) => CLAIM_ORDER[a.status] - CLAIM_ORDER[b.status]);
 }
 
-/** The judge card's counts: `1 reopened · 2 new points`, a part left out at 0. */
-export function judgeCounts(marks: JudgeMarks): string {
-    const parts: string[] = [];
-    if (marks.reopen.length > 0) {
-        parts.push(`${marks.reopen.length} reopened`);
-    }
-    if (marks.new.length > 0) {
-        parts.push(`${marks.new.length} new ${marks.new.length === 1 ? "point" : "points"}`);
-    }
-    return parts.join(" · ");
+/** Pure: a claims toggle's words, `1 wrong · 2 held`, a kind left out at 0. */
+export function claimCounts(claims: readonly JudgeClaim[]): string {
+    return (["wrong", "unverified", "held"] as const)
+        .map((status) => [status, claims.filter((c) => c.status === status).length] as const)
+        .filter(([, n]) => n > 0)
+        .map(([status, n]) => `${n} ${status}`)
+        .join(" · ");
+}
+
+/** Pure: a judge's card rows, one per edit in the order written. An item the server's list holds is named as that list
+ *  names it (a D item a judge reopened stays `D`), so the row reads against the card above it. */
+export function judgeEditRowsOf(marks: JudgeMarks, decided: PairDecided | null | undefined): JudgeEditRow[] {
+    return marks.edits.map((e, n): JudgeEditRow => {
+        const claims = sortClaims(e.claims);
+        const row = {
+            key: `e${n}`,
+            kind: e.kind,
+            note: e.note,
+            claims,
+            openAtFirst: claims.some((c) => c.status !== "held"),
+        };
+        if (e.kind === "add") {
+            return { ...row, label: "", text: e.text, was: "" };
+        }
+        const item = decided != null ? itemByNum(decided, e.num) : null;
+        const label =
+            item != null
+                ? itemLabel(item.reopenedby !== "" ? "agreed" : (item.kind as PairKind), item.num)
+                : /^\d/.test(e.ref)
+                  ? `#${e.num}`
+                  : e.ref;
+        const own = item?.text ?? "";
+        if (e.kind === "change" && e.text !== "") {
+            return { ...row, label, text: e.text, was: own };
+        }
+        return { ...row, label, text: own, was: "" };
+    });
+}
+
+/** Pure: whether every edit keeps its item: the rows drop their action words and the card says No edits. Marks with no
+ *  edit are not all kept. */
+export function allKept(marks: JudgeMarks): boolean {
+    return marks.edits.length > 0 && marks.edits.every((e) => e.kind === "keep");
+}
+
+/** The judge card's stat: `+1 −1 ~2` (added, dropped, changed), a kind left out at 0; "No edits" when every edit keeps. */
+export function editStat(marks: JudgeMarks): { kind: "add" | "drop" | "change"; text: string }[] {
+    return (
+        [
+            ["add", "+"],
+            ["drop", "−"],
+            ["change", "~"],
+        ] as const
+    )
+        .map(([kind, sign]) => ({ kind, n: marks.edits.filter((e) => e.kind === kind).length, sign }))
+        .filter((p) => p.n > 0)
+        .map((p) => ({ kind: p.kind, text: `${p.sign}${p.n}` }));
+}
+
+/** Pure: whether the marks draw a card: an edit or a claim; otherwise the one ✓ No new points row. */
+export function judgeHasCard(marks: JudgeMarks): boolean {
+    return marks.edits.length > 0 || marks.claims.length > 0;
 }

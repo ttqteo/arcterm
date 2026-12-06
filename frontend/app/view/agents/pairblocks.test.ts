@@ -5,11 +5,14 @@ import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./chatmodel";
 import { stepsPartKey } from "./chatsteplist";
 import {
+    allKept,
+    claimCounts,
+    editStat,
     foldPairChange,
     inServerView,
     itemBadge,
-    judgeCounts,
-    judgeRowsOf,
+    judgeEditRowsOf,
+    judgeHasCard,
     newlyAgreed,
     olderCounts,
     pairBlockKey,
@@ -146,7 +149,17 @@ describe("foldPairChange", () => {
 });
 
 describe("parseJudgeMarks", () => {
-    it("reads reopen, new and no new points in any case", () => {
+    const empty = { edits: [], claims: [], noNewPoints: false, summary: "" };
+    const ed = (kind: string, num: number, ref: string, text: string, note: string, claims: unknown[] = []) => ({
+        kind,
+        num,
+        ref,
+        text,
+        note,
+        claims,
+    });
+
+    it("reads the marks before edits, reopen and new, as a change with no words and an add", () => {
         const body = [
             "reopen D2: the pilot split leaks",
             "- REOPEN 4",
@@ -158,16 +171,56 @@ describe("parseJudgeMarks", () => {
             "a line of prose",
         ].join("\n");
         expect(parseJudgeMarks(body)).toEqual({
-            reopen: [
-                { num: 2, why: "the pilot split leaks" },
-                { num: 4, why: "" },
-                { num: 5, why: "spaced" },
+            ...empty,
+            edits: [
+                ed("change", 2, "D2", "", "the pilot split leaks"),
+                ed("change", 4, "D4", "", ""),
+                ed("change", 5, "D5", "", "spaced"),
+                ed("add", 0, "", "the oracle needs a second seed", ""),
+                ed("add", 0, "", "another", ""),
             ],
-            new: ["the oracle needs a second seed", "another"],
             noNewPoints: true,
-            summary: "",
         });
-        expect(parseJudgeMarks("")).toEqual({ reopen: [], new: [], noNewPoints: false, summary: "" });
+        expect(parseJudgeMarks("")).toEqual(empty);
+    });
+
+    it("reads edits in order, each with the claims under it, and the claims before any edit as the whole reply's", () => {
+        const body = [
+            "held: the plan's order is right — plan.md:12",
+            "keep D1 — the cache key covers the args",
+            "  held: — conn.go:212 readLoop already collects the bytes",
+            "change O2: split the parser and the store — they touch disjoint files",
+            "  wrong: the parser reuses the store's index — store.go:88 builds its own",
+            "  UNVERIFIED -- the timing was not measured",
+            "Drop A3: the migration exists already",
+            "- drop 4 -- no longer needed",
+            "add: a test for the empty case — nothing covers it",
+            "  unverified: the empty case reaches the parser",
+            "keep D2 because the words run on",
+            "held:",
+        ].join("\n");
+        expect(parseJudgeMarks(body)).toEqual({
+            ...empty,
+            claims: [{ status: "held", claim: "the plan's order is right", evidence: "plan.md:12" }],
+            edits: [
+                ed("keep", 1, "D1", "", "the cache key covers the args", [
+                    { status: "held", claim: "", evidence: "conn.go:212 readLoop already collects the bytes" },
+                ]),
+                ed("change", 2, "O2", "split the parser and the store", "they touch disjoint files", [
+                    {
+                        status: "wrong",
+                        claim: "the parser reuses the store's index",
+                        evidence: "store.go:88 builds its own",
+                    },
+                    { status: "unverified", claim: "", evidence: "the timing was not measured" },
+                ]),
+                ed("drop", 3, "A3", "", "the migration exists already"),
+                ed("drop", 4, "4", "", "no longer needed"),
+                ed("add", 0, "", "a test for the empty case", "nothing covers it", [
+                    { status: "unverified", claim: "the empty case reaches the parser", evidence: "" },
+                ]),
+            ],
+        });
     });
 
     it("reads the last summary line, in any case, as pkg/agentpair's JudgeMarks does", () => {
@@ -177,8 +230,7 @@ describe("parseJudgeMarks", () => {
             "no new points",
         ].join("\n");
         expect(parseJudgeMarks(body)).toEqual({
-            reopen: [],
-            new: [],
+            ...empty,
             noNewPoints: true,
             summary: "Both agree on D1 and D2; A5 waits on you.",
         });
@@ -361,23 +413,58 @@ describe("counts", () => {
     });
 });
 
-describe("judgeRowsOf", () => {
-    const marks = parseJudgeMarks("reopen D4: not checked\nreopen 9: gone\nnew: a point\nnew: another");
+describe("judgeEditRowsOf", () => {
+    const marks = parseJudgeMarks(
+        [
+            "keep D1",
+            "change D4: check the cell first — not checked",
+            "  held: — a.go:1",
+            "  wrong: the cell is set — b.go:2",
+            "reopen 9: gone",
+            "drop O5 — moot",
+            "add: a point — why",
+        ].join("\n")
+    );
 
-    it("names each reopened item as the pair's newest list has it", () => {
-        const d = decided({ open: [serverItem(4, "open", "the cell is empty", { reopenedby: "j" })] });
-        expect(judgeRowsOf(marks, d)).toEqual([
-            { key: "r0", kind: "reopen", tag: "Reopens D4", text: "not checked", sub: "D4 · the cell is empty" },
-            { key: "r1", kind: "reopen", tag: "Reopens D9", text: "gone", sub: "" },
-            { key: "n0", kind: "new", tag: "New point", text: "a point", sub: "" },
-            { key: "n1", kind: "new", tag: "New point", text: "another", sub: "" },
+    it("names each item as the pair's newest list has it, with a change's old words, and opens a row a doubt sits under", () => {
+        const d = decided({
+            agreed: [serverItem(1, "agreed", "lock the threshold")],
+            open: [serverItem(4, "open", "the cell is empty", { reopenedby: "j" }), serverItem(5, "open", "estimate")],
+        });
+        const rows = judgeEditRowsOf(marks, d);
+        expect(rows.map((r) => [r.kind, r.label, r.text, r.was, r.note, r.openAtFirst])).toEqual([
+            ["keep", "D1", "lock the threshold", "", "", false],
+            ["change", "D4", "check the cell first", "the cell is empty", "not checked", true],
+            ["change", "D9", "", "", "gone", false],
+            ["drop", "O5", "estimate", "", "moot", false],
+            ["add", "", "a point", "", "why", false],
         ]);
-        expect(judgeCounts(marks)).toBe("2 reopened · 2 new points");
+        // wrong first, then unverified, then held
+        expect(rows[1].claims.map((c) => c.status)).toEqual(["wrong", "held"]);
+        expect(claimCounts(rows[1].claims)).toBe("1 wrong · 1 held");
     });
 
-    it("leaves the item line out without a pair view, and draws nothing for no new points", () => {
-        expect(judgeRowsOf(marks, null)[0].sub).toBe("");
-        expect(judgeRowsOf(parseJudgeMarks("no new points"), null)).toEqual([]);
-        expect(judgeCounts(parseJudgeMarks("new: one"))).toBe("1 new point");
+    it("names an item without a pair view as written, a bare number as #n", () => {
+        const rows = judgeEditRowsOf(parseJudgeMarks("keep 3 — fine\ndrop A2 — moot"), null);
+        expect(rows.map((r) => [r.label, r.text])).toEqual([
+            ["#3", ""],
+            ["A2", ""],
+        ]);
+    });
+
+    it("counts the edits as a stat, and tells all-kept and no-card marks apart", () => {
+        expect(editStat(marks)).toEqual([
+            { kind: "add", text: "+1" },
+            { kind: "drop", text: "−1" },
+            { kind: "change", text: "~2" },
+        ]);
+        const kept = parseJudgeMarks("keep D1\nkeep D2\nno new points");
+        expect(editStat(kept)).toEqual([]);
+        expect(allKept(kept)).toBe(true);
+        expect(allKept(marks)).toBe(false);
+        expect(judgeHasCard(kept)).toBe(true);
+        expect(judgeHasCard(parseJudgeMarks("no new points"))).toBe(false);
+        expect(judgeHasCard(parseJudgeMarks("held: the order is right — plan.md:3"))).toBe(true);
+        expect(allKept(parseJudgeMarks("no new points"))).toBe(false);
     });
 });
