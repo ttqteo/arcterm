@@ -267,8 +267,10 @@ declare global {
         askoref?: string;
         learnid?: string;
         projectpath?: string;
+        project?: string;
         effortoid?: string;
         chunklabel?: string;
+        origintabid?: string;
         proposeroref?: string;
         queueid?: string;
         why?: string;
