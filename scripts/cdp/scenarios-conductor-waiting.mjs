@@ -14,6 +14,11 @@
 //   2a. the Cockpit's Needs-you strip shows the same check-in with Keep going and Stop;
 //   2b. the command palette's Needs-you scope lists it, in its Reviews group, as a check-in;
 //   2c. the creature's peek shows it with Keep going, Stop and Open;
+//   2d. each initiative is made in the project the fixture tab sits in (PROJECT), and the server's check-in and paused items
+//       carry it. With the Cockpit's project filter (agent.projectFilter) set to that project the strip still shows both
+//       rows; set to another project it shows neither; set back to all it shows both again (the items name no channel, so
+//       the item's own project is the only thing that scopes them: docs/superpowers/specs/2026-12-06-kael-sync-cockpit-
+//       picks-design.md, "2."). The filter is put back as it was in teardown;
 //   3. Keep going clears it: effortget reads checkin false and baseline 4, and the row leaves the list;
 //   4. a paused initiative shows Resume; pressing it clears pausedts on the server and the row leaves;
 //   5. a finished one on main shows its report's first line, Report and Acknowledge; pressing Acknowledge sets the status
@@ -30,6 +35,10 @@ import * as AC from "./agent-page-fixtures.mjs";
 
 const NAME = "conductor-waiting";
 const PROJECT = "verify-conductor-waiting";
+// another project, for the strip's filter in step 2d: no initiative or tab of this scenario belongs to it
+const OTHER_PROJECT = "verify-conductor-waiting-other";
+// the Cockpit's stored project scope (atomWithStorage in agents.tsx); teardown puts it back as it was
+const FILTER_KEY = "agent.projectFilter";
 const T_CHECKIN = "verify-conductor-waiting check-in";
 const T_PAUSED = "verify-conductor-waiting paused";
 const T_DONE = "verify-conductor-waiting done";
@@ -151,8 +160,9 @@ export default function (kit) {
                 for (const e of left.filter((x) => [T_CHECKIN, T_PAUSED, T_DONE, T_GROW].includes(x.title))) {
                     await h.rpc("effortdelete", { effortoid: e.oref.replace(/^effort:/, "") }).catch(() => {});
                 }
+                // each initiative is in the project the fixture tab sits in (makeTab's label is its session:project)
                 const make = async (key, title, labels) => {
-                    const made = await h.rpc("effortcreate", { title, chunks: labels.map((label) => ({ label })) });
+                    const made = await h.rpc("effortcreate", { title, project: PROJECT, chunks: labels.map((label) => ({ label })) });
                     ctx.oids[key] = made.effortoid;
                 };
                 await make("checkin", T_CHECKIN, [...PLANNED, ...ADDED]);
@@ -310,6 +320,41 @@ export default function (kit) {
                 return { ok: problems.length === 0, detail: problems.join("; ") || JSON.stringify(row) };
             });
 
+            await step("2d. under a one-project filter the strip keeps the check-in and paused rows for their project and drops them for another", async () => {
+                const checkin = await itemOf(h, "initiative-checkin", oids.checkin);
+                const paused = await itemOf(h, "initiative-paused", oids.paused);
+                const problems = [];
+                // the server's items name the initiative's project: without it the strip has nothing to scope them by
+                if (checkin == null) problems.push("the server raised no initiative-checkin item");
+                else if (checkin.project !== PROJECT) problems.push(`the check-in item's project is ${JSON.stringify(checkin.project ?? null)}, want ${JSON.stringify(PROJECT)}`);
+                if (paused == null) problems.push("the server raised no initiative-paused item");
+                else if (paused.project !== PROJECT) problems.push(`the paused item's project is ${JSON.stringify(paused.project ?? null)}, want ${JSON.stringify(PROJECT)}`);
+                if (checkin == null || paused == null) return { ok: false, detail: problems.join("; ") };
+                const rowsUp = (up) => `(${up ? "!!" : "!"}${CHECKIN_ROW(checkin.key)}) && (${up ? "!!" : "!"}${CHECKIN_ROW(paused.key)})`;
+                // the stored scope as the profile held it, read before the first change: teardown puts it back
+                ctx.savedFilter = { raw: await h.ev(`localStorage.getItem(${q(FILTER_KEY)})`) };
+                const setFilter = (value) =>
+                    AC.agentPage(h, `globalStore.set(agentsModel().projectFilterAtom, ${q(value)}); return true;`);
+                await h.goto("cockpit");
+                // the strip is the Cards view's: the office has a notice board in its place
+                await AC.agentPage(h, `const O = await mod("app/view/agents/officestore.ts"); globalStore.set(O.cockpitViewAtom, "cards"); return true;`);
+
+                await setFilter(PROJECT);
+                const own = await until(h, rowsUp(true), 15_000);
+                await h.shot(`cdp-shots/${NAME}-2d-own-project.png`);
+                // an absence read while the strip was never up proves nothing: the rows were seen first
+                await setFilter(OTHER_PROJECT);
+                const gone = own ? await until(h, rowsUp(false), 8_000) : false;
+                await h.shot(`cdp-shots/${NAME}-2d-other-project.png`);
+                // back under all the same two rows are drawn again: the filter hid them, the list never lost them
+                await setFilter("all");
+                const back = await until(h, rowsUp(true), 15_000);
+                if (!own) problems.push(`under the filter ${PROJECT} the strip does not show both the check-in and the paused row`);
+                else if (!gone) problems.push(`under the filter ${OTHER_PROJECT} the strip still shows the check-in or the paused row`);
+                if (!back) problems.push("under all the strip does not show both rows again");
+                return { ok: problems.length === 0, detail: problems.join("; ") || `shown under ${PROJECT}, hidden under ${OTHER_PROJECT}, shown again under all` };
+            });
+
             await step("3. Keep going clears the check-in on the server (checkin false, baseline 4) and the row leaves the list", async () => {
                 await openBrief(h);
                 if (!(await inBrief(h, T_CHECKIN))) return { ok: false, detail: "the check-in is not in the Waiting list" };
@@ -419,6 +464,25 @@ export default function (kit) {
             );
             await step("close the peek", () => h.ev(`document.querySelector("[data-pet-peek-backdrop]")?.click()`));
             await step("clear the viewport", () => h.cdp("Emulation.clearDeviceMetricsOverride"));
+            // the Cockpit's project scope goes back as the profile held it (removed where it held none); step 2d reads it
+            // before it changes the scope, so a run that never got there leaves the profile's own value alone
+            if (ctx.savedFilter != null) {
+                const prev = ctx.savedFilter.raw;
+                // the page's own atom first (its write is what the next load reads), then the stored value exactly as it was:
+                // two steps, so an atom that cannot be reached does not skip the stored value
+                await step("put the Cockpit's project scope back in the page", async () => {
+                    let scope = "all";
+                    try {
+                        if (prev != null) scope = JSON.parse(prev);
+                    } catch {
+                        // not JSON: the stored value below is still put back as it was
+                    }
+                    await AC.agentPage(h, `globalStore.set(agentsModel().projectFilterAtom, ${q(scope)}); return true;`);
+                });
+                await step("put the Cockpit's stored project scope back", () =>
+                    h.ev(prev == null ? `localStorage.removeItem(${q(FILTER_KEY)})` : `localStorage.setItem(${q(FILTER_KEY)}, ${q(prev)})`)
+                );
+            }
             // the records first: a seeded conductor must not outlive its initiative's deletion
             for (const oid of Object.values(ctx.oids ?? {})) {
                 await step("clear a conductor record", () => seed(h, oid, null));

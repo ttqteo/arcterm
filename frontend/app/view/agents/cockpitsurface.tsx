@@ -33,6 +33,7 @@ import {
     syncCardOrder,
     type AgentVM,
 } from "./agentsviewmodel";
+import { attentionAtom } from "./attentionstore";
 import { diffStatsByIdAtom, refreshCardGit } from "./cardgitstore";
 import {
     buildGridCards,
@@ -80,6 +81,7 @@ import { RollingCount } from "./rollingcount";
 import { ensureRunEvents, runEventsAtom } from "./runeventstore";
 import { loadRunUsage, runUsageAtom } from "./runtokenstore";
 import { summarizeUsage } from "./runusage";
+import { isRunWait, runWaitAtomsFor } from "./runwaits";
 import { useRunDigests } from "./runlineagestore";
 import { ARROW_DIR, useCockpitKeyboard, type OfficeKeys } from "./usecockpitkeyboard";
 import { CockpitOffice, type OfficeHandle } from "./cockpitoffice";
@@ -326,6 +328,9 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
     const hidden = hiddenAgentIds(agents, idsWithEntries, lineage);
     const liveVisible = visibleOrdered.filter((a) => !hidden.has(a.id));
     const allCards = buildGridCards(withActiveRunLeads(visibleOrdered, runScope, lineage), lineage, agents);
+    // a run card says whose turn each wait of its run is: the attention list's run waits, and who owns each (runwaits.ts)
+    const attention = useAtomValue(attentionAtom);
+    const waitOwners = useAtomValue(runWaitAtomsFor(model).owners);
     const leadVMs = new Map<string, LeadCardVM & { down: boolean }>();
     for (const c of allCards) {
         if (c.kind === "run") {
@@ -340,6 +345,8 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
                     leadDown: down,
                     now: structuralNow,
                     tokens: summarizeUsage(runUsage[c.run.runId]?.rows)?.total,
+                    waits: attention.filter((i) => i.runid === c.run.runId && isRunWait(i)),
+                    waitOwners,
                 }),
                 down,
             });

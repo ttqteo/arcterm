@@ -1396,6 +1396,8 @@ func TestTranscriptKinds(t *testing.T) {
 		{"an Agent spawn", `"subagent_type":"Explore"`},
 		{"its finish", "<task-notification>"},
 		{"a reply", `"type":"text","text":"The desk folds a stretch`},
+		{"a ! command run while the agent slept, riding the message that woke it", `<arc-asleep-bash exit=\"0\">\n<command>git status --short</command>`},
+		{"the reply to that message", `"type":"text","text":"Committed the three files.`},
 		{"a compaction", `"subtype":"compact_boundary"`},
 		{"its summary", `"isCompactSummary":true`},
 		{"an interrupt", "[Request interrupted by user]"},

@@ -6,8 +6,9 @@ package wshrpc
 import "context"
 
 // MemHygieneCommands is the Setup surface's Memory tab: Arc checks each registered project's Claude
-// Code auto memory (pkg/memhygiene), proposes changes with evidence, and applies only the accepted
-// ones. These types are also the stored shape of a project's state file.
+// Code auto memory (pkg/memhygiene), proposes changes with evidence, applies the routine ones itself
+// after each check (one batch, undone as a whole or change by change), and applies the rest only when
+// the user accepts them. These types are also the stored shape of a project's state file.
 type MemHygieneCommands interface {
 	ListMemoryHygieneCommand(ctx context.Context) (*CommandListMemoryHygieneRtnData, error)
 	// starts a check and returns at once: a check runs model calls, which can't fit the rpc budget
@@ -15,6 +16,8 @@ type MemHygieneCommands interface {
 	DecideMemoryChangeCommand(ctx context.Context, data CommandDecideMemoryChangeData) (*MemHygieneProject, error)
 	// starts a one-memory judge call and returns at once, like the check: a model call can't fit the rpc budget
 	AskMemoryAgentCommand(ctx context.Context, data CommandAskMemoryAgentData) error
+	// undoes a batch Arc applied after a check, newest change first; one change is DecideMemoryChange's undo
+	UndoMemoryBatchCommand(ctx context.Context, data CommandUndoMemoryBatchData) (*MemHygieneProject, error)
 }
 
 const (
@@ -27,6 +30,36 @@ const (
 	// a Review another change (a delete from it, or an agent proposal) replaced; not pending
 	MemStatus_Superseded = "superseded"
 )
+
+// why a routine change Arc applies after a check was left for the user
+const (
+	MemSkip_Changed = "changed" // its memory changed on disk since the check
+	MemSkip_Overlap = "overlap" // it acts on a memory a change earlier in the batch already rewrote
+	MemSkip_Failed  = "failed"  // the apply failed; Error says why
+)
+
+type CommandUndoMemoryBatchData struct {
+	Project string `json:"project"`
+	BatchId string `json:"batchid"`
+}
+
+// MemBatch is the routine changes Arc applied together after a check. Newest first on the project.
+type MemBatch struct {
+	Id          string        `json:"id"`
+	At          int64         `json:"at"`          // unix ms
+	ChangeIds   []string      `json:"changeids"`   // apply order
+	Skipped     []MemSkip     `json:"skipped"`     // the routine changes it left for the user
+	IndexBefore MemIndexStats `json:"indexbefore"` // the index its changes edit, before and after
+	IndexAfter  MemIndexStats `json:"indexafter"`
+}
+
+type MemSkip struct {
+	ChangeId string `json:"changeid"`
+	Kind     string `json:"kind"`
+	Title    string `json:"title"`
+	Reason   string `json:"reason"` // MemSkip_*
+	Error    string `json:"error"`  // MemSkip_Failed only
+}
 
 type CommandListMemoryHygieneRtnData struct {
 	Projects []MemHygieneProject `json:"projects"`
@@ -64,6 +97,7 @@ type MemHygieneProject struct {
 	Index        MemIndexStats  `json:"index"`              // Folder's MEMORY.md
 	OwnIndex     *MemIndexStats `json:"ownindex,omitempty"` // OwnFolder's, during a split
 	Changes      []MemChange    `json:"changes"`
+	Batches      []MemBatch     `json:"batches"`          // routine changes Arc applied, newest first
 	Asking       *MemAsk        `json:"asking,omitempty"` // the one-memory ask running now
 	AskWaiting   []string       `json:"askwaiting"`       // change ids queued behind Asking
 	JudgedBy     string         `json:"judgedby"`         // "" or "claude (OpenRouter has no key)" after the fallback

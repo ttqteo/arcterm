@@ -7,8 +7,9 @@
 
 import { formatElapsed } from "../orchestrate/dagdigest";
 import { relaunchLeadAction } from "../orchestrate/relaunchlead";
-import { formatTokens, type AgentVM } from "./agentsviewmodel";
+import { formatTokens, type AgentVM, type DiffStats } from "./agentsviewmodel";
 import { workerNeedsYou } from "./agenttreemodel";
+import { kindLabel } from "./needsyoustripmodel";
 import {
     endedWorkerId,
     formatLeft,
@@ -29,6 +30,7 @@ import { finishedRunLabel, runComplete } from "./runmodel";
 import { runStage } from "./runstage";
 import { taskStrip, taskStripLabel, type TaskStrip } from "./runstrip";
 import { detailOf } from "./runtimeline";
+import type { WaitOwner } from "./runwaits";
 import { modelLabel } from "./session-models/sessionviewmodel";
 
 export type RowTone = "run" | "ask" | "soft" | "warn" | "err" | "ok" | "muted" | "wait";
@@ -76,12 +78,28 @@ export interface TaskRowVM {
     actions: RowAction[];
 }
 
+// The run card's chip for whose turn a wait of the run is: "Review task · your turn", or "Review task · <origin> has it"
+// while the session that started the run still holds it (runwaits.ts).
+export interface RunTurnChip {
+    // the oldest wait's word, and whose turn it is
+    text: string;
+    tone: "warning" | "muted";
+    title: string;
+    // the run's other waits behind the oldest, drawn as "+N"
+    more: number;
+    // the oldest wait is yours (the tone's warning)
+    yours: boolean;
+}
+
 export interface LeadCardVM {
     rows: TaskRowVM[];
     waiting: TaskRowVM[];
     done: TaskRowVM[];
     askCount: number;
+    // a worker's question or a failed review you judge, the lead asking, or a wait of the run that is yours (turn)
     needsYou: boolean;
+    // whose turn the run's oldest wait is; absent when the run waits on nobody (or on no one known yet)
+    turn?: RunTurnChip;
     planning: boolean;
     finished: boolean;
     complete: boolean;
@@ -108,6 +126,10 @@ export interface LeadCardInput {
     now: number;
     // every session of the run summed (runtokenstore); absent until loaded
     tokens?: number;
+    // the run's waits (the attention items with its runid that pass isRunWait) and who owns each by item key
+    // (runWaitAtomsFor(model).owners); absent for a card that draws no turn
+    waits?: readonly AttentionItem[];
+    waitOwners?: ReadonlyMap<string, WaitOwner>;
 }
 
 const ROW_KEY_PREFIX = "row:";
@@ -294,12 +316,65 @@ export function runningCount(rows: Pick<TaskRowVM, "tone">[]): number {
     return rows.filter((r) => r.tone !== "wait").length;
 }
 
+/** Pure: the diff stat a task row draws at its end, the worker's own entry in the per-agent diff stats
+ *  (diffStatsByIdAtom). Only a `live` row has one, and only while it has a worker in the roster: a done row's
+ *  worker has finished and its changes are sealed as evidence, and a waiting row has not started (a tab left from
+ *  an earlier attempt is not what the row does). A lane waiting to merge is still a live row, so its row shows the
+ *  stat while its worker's tab is open. The same `+a −d` the lead's chip carries, for that worker's tab. */
+export function rowDiffStat(
+    row: Pick<TaskRowVM, "kind" | "worker">,
+    diffs: Readonly<Record<string, DiffStats>>
+): DiffStats | undefined {
+    return row.kind === "live" && row.worker != null ? diffs[row.worker.id] : undefined;
+}
+
+/** Pure: whose turn a run's oldest wait is, as the card's chip. `waits` are the run's waits (attention items with its
+ *  runid that pass isRunWait) and `owners` is runWaitAtomsFor(model).owners. The oldest wait decides the chip and the
+ *  rest are counted in `more`. Its word is the strip's own for the kind (kindLabel), the item's action for a kind the
+ *  strip has no label for.
+ *  - yours: "<word> · your turn", warning;
+ *  - held by the origin: "<word> · <origin> has it", muted, with when it comes to you in the title: when the origin ends
+ *    its turn, or in N minutes (rounded up, at least 1: the clock is coarse) if it only watches background work;
+ *  - no owner (the roster is not read yet): no chip. */
+export function runTurnChip(
+    waits: readonly AttentionItem[],
+    owners: ReadonlyMap<string, WaitOwner>,
+    now: number
+): RunTurnChip | null {
+    // oldest first; a wait with no age sorts after those that have one, and equal ages keep the list's order
+    const oldest = [...waits].sort((a, b) => Math.sign(ageKey(a) - ageKey(b) || 0))[0];
+    const owner = oldest == null ? undefined : owners.get(oldest.key);
+    if (oldest == null || owner == null) {
+        return null;
+    }
+    const word = kindLabel(oldest.kind, oldest.action);
+    const more = waits.length - 1;
+    if (owner.kind === "you") {
+        return { text: `${word} · your turn`, tone: "warning", title: "Waiting on you", more, yours: true };
+    }
+    const name = owner.name || "the origin";
+    const title =
+        owner.untilMs == null
+            ? `Comes to you when ${name} ends its turn`
+            : `Comes to you in ${Math.max(1, Math.ceil((owner.untilMs - now) / 60_000))} min if ${name} doesn't act`;
+    return { text: `${word} · ${name} has it`, tone: "muted", title, more, yours: false };
+}
+
+function ageKey(item: AttentionItem): number {
+    return item.waitingsince > 0 ? item.waitingsince : Number.POSITIVE_INFINITY;
+}
+
 /** Pure: a run's lead card. Rows keep plan order; live rows list first, then what waits, then what is done. */
 export function buildLeadCard(input: LeadCardInput): LeadCardVM {
     const { run, lead } = input;
     const dag = run.dag;
     const all = (dag?.tasks ?? []).map((t) => taskRow(input, t));
     const askCount = all.filter((r) => r.needsYou).length;
+    const waits = input.waits ?? [];
+    const owners = input.waitOwners;
+    const turn = owners ? (runTurnChip(waits, owners, input.now) ?? undefined) : undefined;
+    // any wait of the run that is yours lights the card, not only the oldest the chip names
+    const waitsOnYou = owners != null && waits.some((w) => owners.get(w.key)?.kind === "you");
     const workers = dag?.workerroute;
     const workerModel = modelLabel(workers?.model) || workers?.runtime || "default";
     const leadModel = lead ? `lead ${lead.model || lead.agent || ""}`.trim() : "no lead";
@@ -309,7 +384,8 @@ export function buildLeadCard(input: LeadCardInput): LeadCardVM {
         waiting: all.filter((r) => r.kind === "wait"),
         done: all.filter((r) => r.kind === "done"),
         askCount,
-        needsYou: askCount > 0 || lead?.state === "asking",
+        needsYou: askCount > 0 || lead?.state === "asking" || waitsOnYou,
+        turn,
         // no dag on a finished run means its lead did the goal itself, not that a plan is still coming
         planning: dag == null && !runFinished(run),
         finished: runFinished(run),
