@@ -18,6 +18,56 @@ type ClaudeCmdsCommands interface {
 	// started before the mod published, a sleeping agent, wavesrv just restarted): the chat view then falls back to
 	// ListClaudeCommandsCommand.
 	GetClaudeLiveCommandsCommand(ctx context.Context, data CommandGetClaudeLiveCommandsData) ([]ClaudeCommandInfo, error)
+	// RequestClaudeSessionCommand asks a block's Claude session (its arc mod, over the agentctl stream) to publish a
+	// snapshot of its skills and MCP servers; false, not an error, when the mod has no open stream or a full one.
+	RequestClaudeSessionCommand(ctx context.Context, data CommandRequestClaudeSessionData) (bool, error)
+	// SetClaudeSessionCommand keeps the snapshot a block's Claude session publishes (`wsh claudesession set`), in
+	// wavesrv's memory only, stamped with wavesrv's clock.
+	SetClaudeSessionCommand(ctx context.Context, data CommandSetClaudeSessionData) error
+	// GetClaudeSessionCommand is a block's newest snapshot and its stamp; ts 0 and an empty snapshot when it has none.
+	GetClaudeSessionCommand(ctx context.Context, data CommandGetClaudeSessionData) (ClaudeSessionSnapshot, error)
+	// SetClaudeMcpServerCommand asks a block's Claude session to run /mcp enable|disable <server>; false when its mod
+	// has no open stream. The mod answers with the snapshot it publishes next.
+	SetClaudeMcpServerCommand(ctx context.Context, data CommandSetClaudeMcpServerData) (bool, error)
+	// SetClaudeSkillOverrideCommand turns a skill on or off in a session's project (its local settings) or in every
+	// project (the user settings), as /skills does: a skill has no command form, and the mod cannot write settings.
+	SetClaudeSkillOverrideCommand(ctx context.Context, data CommandSetClaudeSkillOverrideData) error
+}
+
+type CommandRequestClaudeSessionData struct {
+	BlockId string `json:"blockid"`
+}
+
+// CommandSetClaudeSessionData carries the snapshot as JSON object text: its shape is the frontend's
+// (frontend/app/view/agents/sessiontoggles.ts), opaque to wavesrv.
+type CommandSetClaudeSessionData struct {
+	BlockId  string `json:"blockid"`
+	Snapshot string `json:"snapshot"`
+}
+
+type CommandGetClaudeSessionData struct {
+	BlockId string `json:"blockid"`
+}
+
+// ClaudeSessionSnapshot is a block's newest session snapshot, stamped with wavesrv's clock in unix ms when it arrived.
+type ClaudeSessionSnapshot struct {
+	Ts       int64  `json:"ts"`
+	Snapshot string `json:"snapshot"`
+}
+
+type CommandSetClaudeMcpServerData struct {
+	BlockId string `json:"blockid"`
+	Server  string `json:"server"` // the name /mcp enable|disable takes
+	Enable  bool   `json:"enable"`
+}
+
+// CommandSetClaudeSkillOverrideData names the session's working directory as Cwd: its project's local settings are
+// the project scope's file. Scope is "project" or "user".
+type CommandSetClaudeSkillOverrideData struct {
+	Cwd   string `json:"cwd"`
+	Skill string `json:"skill"`
+	Scope string `json:"scope"`
+	On    bool   `json:"on"`
 }
 
 type CommandListClaudeCommandsData struct {

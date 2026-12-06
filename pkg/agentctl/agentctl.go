@@ -14,11 +14,16 @@ const queueSize = 16
 // which wins when both are set. MidTurn asks for Text to join the turn the session is running, as typed
 // text would, instead of waiting for it to end. Btw is a side question (Chat's /btw), which wins over both:
 // the mod answers it from the session's own context and writes the answer as a notice the model never reads.
+// Measure asks the mod to publish a session snapshot (`wsh claudesession set`) at once, sending nothing into the
+// session. McpServer asks the mod to run /mcp enable (McpEnable) or disable on that server at once, never as a prompt.
 type Msg struct {
-	Text    string
-	Compact string
-	MidTurn bool
-	Btw     string
+	Text      string
+	Compact   string
+	MidTurn   bool
+	Btw       string
+	Measure   bool
+	McpServer string
+	McpEnable bool
 }
 
 var (
