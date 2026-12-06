@@ -55,6 +55,12 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Jarvis's All initiatives list runs under project headings when no project is picked, with the initiatives that have
+  no project last.
+- A live run's card in Jarvis's Activity shows how long it has been in its state beside the state word, not how long
+  ago it started.
+- Pausing an autonomous initiative no longer raises a toast: the pause is yours, and its card still waits in Waiting on
+  you.
 - An agent in a judge pair opens its right panel on Decided, not Overview, until you pick another tab.
 - The Decided tab stays after a judge pair ends, read-only, so a D item the agent names later can still be looked up.
 - Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is

@@ -23,7 +23,7 @@ import {
     type AttentionActInput,
 } from "./attentionact";
 import { loadBriefingAsync } from "./briefingstore";
-import { mergeConfirm } from "./conductorband";
+import { mergeConfirm, stopConfirm } from "./conductorband";
 import { confirmForceLand, landAgain } from "./landrun";
 
 // Start now runs the whole start (worktree, Setup) before it answers: the budget the run launcher gives a create
@@ -195,13 +195,7 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
 /** Stopping a conductor has it finish for good (it starts nothing new and writes its report), so it asks first, as
  *  Remove from queue does. Shared with the creature's peek (petactrun.ts). */
 export function confirmStopConductor(what: string, onConfirm: () => void): void {
-    modalsModel.pushModal("ConfirmModal", {
-        title: "Stop the conductor",
-        message: `Stop ${what}? The conductor starts nothing new, lets live work finish, and writes its report.`,
-        confirmLabel: "Stop",
-        destructive: true,
-        onConfirm,
-    });
+    modalsModel.pushModal("ConfirmModal", { ...stopConfirm(what), destructive: true, onConfirm });
 }
 
 /** Merging lands the initiative's whole branch in the project's checkout, so it asks first. `base` names the branch it lands
