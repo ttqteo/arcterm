@@ -278,6 +278,14 @@ func ResyncController(ctx context.Context, tabId string, blockId string, rtOpts 
 		}
 	}
 
+	// A restart runs the block again: drop a kept pre-session exit's record first, so a later wavesrv restart relaunches
+	// it instead of showing the old exit
+	if force {
+		if err := clearKeptExit(ctx, blockId, blockData.Meta); err != nil {
+			return fmt.Errorf("block %s: %w", blockId, err)
+		}
+	}
+
 	// Force restart if requested
 	if force && existing != nil {
 		DestroyBlockController(blockId)
@@ -289,11 +297,21 @@ func ResyncController(ctx context.Context, tabId string, blockId string, rtOpts 
 	if existing != nil {
 		status := existing.GetRuntimeStatus()
 		if status.ShellProcStatus == Status_Done {
+			// a terminal's first layout resyncs without force: a pre-session exit stays exited until Restart forces it
+			if keptBeforeSession(blockData.Meta, blockTabMeta(ctx, blockId)) {
+				return nil
+			}
 			log.Printf("destroying blockcontroller %s with done status before restart\n", blockId)
 			DestroyBlockController(blockId)
 			time.Sleep(100 * time.Millisecond)
 			existing = nil
 		}
+	}
+
+	// a wavesrv restart leaves no controller: a recorded pre-session exit comes back exited, not relaunched
+	isShellController := controllerName == BlockController_Shell || controllerName == BlockController_Cmd
+	if existing == nil && !force && isShellController && restoreKeptExit(ctx, tabId, blockId, controllerName, connName, blockData.Meta) {
+		return nil
 	}
 
 	// Create or restart controller

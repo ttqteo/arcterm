@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { globalStore } from "@/app/store/jotaiStore";
+import { BlockService } from "@/app/store/services";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -50,6 +51,47 @@ export function getStartErrorAtom(blockId: string): PrimitiveAtom<string | undef
         startErrorAtoms.set(blockId, errAtom);
     }
     return errAtom;
+}
+
+// keyed like lastOutputAtoms; the block's latest controller status, with the start and exit stamps and the exit code
+// Chat's empty state reads an agent that exited before it started a session from (chatempty.ts). An event only reaches a
+// window that is open, so a view that needs the status seeds it (seedControllerStatus) as it mounts.
+const controllerStatusAtoms = new Map<string, PrimitiveAtom<BlockControllerRuntimeStatus | undefined>>();
+
+export function getControllerStatusAtom(blockId: string): PrimitiveAtom<BlockControllerRuntimeStatus | undefined> {
+    let statusAtom = controllerStatusAtoms.get(blockId);
+    if (!statusAtom) {
+        statusAtom = atom(undefined) as PrimitiveAtom<BlockControllerRuntimeStatus | undefined>;
+        controllerStatusAtoms.set(blockId, statusAtom);
+    }
+    return statusAtom;
+}
+
+// The newest version wins (the backend stamps each status with a millisecond clock that a restarted controller's also
+// follows), so a read that answers after a newer event does not put the earlier state back. A running status carries no
+// exit stamp, so the exit is gone from here once the controller runs again.
+function setControllerStatus(status: BlockControllerRuntimeStatus): void {
+    const statusAtom = getControllerStatusAtom(status.blockid);
+    const cur = globalStore.get(statusAtom);
+    if (cur == null || cur.version < status.version) {
+        globalStore.set(statusAtom, status);
+    }
+}
+
+/** Reads the block's controller status once, when this window holds none: the status events before a reload are lost. A
+ * block with no controller, or a read that fails, leaves it empty (Chat then reads what the roster says). */
+export async function seedControllerStatus(blockId: string): Promise<void> {
+    if (globalStore.get(getControllerStatusAtom(blockId)) != null) {
+        return;
+    }
+    try {
+        const status = await BlockService.GetControllerStatus(blockId);
+        if (status?.blockid) {
+            setControllerStatus(status);
+        }
+    } catch (e) {
+        console.log("controller status of block", blockId, "not read:", e);
+    }
 }
 
 // set by devmock.ts while a dev fixture roster stands in for the live one (a CDP scenario's): its agents name blocks
@@ -106,6 +148,7 @@ export function setupControllerStatusSubscription() {
             if (!data?.blockid) {
                 return;
             }
+            setControllerStatus(data);
             if (data.shellprocstatus === "done") {
                 globalStore.set(getProcExitAtom(data.blockid), { code: data.shellprocexitcode, at: Date.now() });
             } else if (data.shellprocstatus === "running") {
