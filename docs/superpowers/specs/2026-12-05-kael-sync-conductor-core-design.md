@@ -43,11 +43,12 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
   - `Landing`: `branch` or `main`. Only `main` is accepted until spec 3: `branch` is refused (EC-CONDUCTOR-LANDING,
     "the initiative branch comes with the landing spec; choose main"), and spec 3 replaces that one check with
     opening the branch.
-  - `Baseline`: the chunk count at hand-off (spec 2), every chunk not skipped.
+  - `Baseline`: the chunk count at hand-off (spec 2): the chunks that are not skipped, not proposed and not saved for
+    later (`conductor.ChunkTotal`).
   - `HandoffTs`.
   - `Pending []string`: lines owed to the conductor.
   - `DueTold []string`: each `label|due` already sent as a `chunk due` line, so a due chunk's line goes once.
-  - `PausedTs`, `CheckIn`, `Finished`: spec 2.
+  - `PausedTs`, `CheckIn`, `Finished`: spec 2, which adds `UsageUntil`, `Report`, `Planned` and `Stopped`.
 - An initiative is autonomous while `Conductor` is set. What it is doing reads off the fields:
   - in kickoff while `HandoffTs` is 0;
   - paused while `PausedTs` > 0;
@@ -98,7 +99,8 @@ asked only at the kickoff, a parked chunk, the doubling check-in and the end (sp
   - with the branch landing, opens the initiative branch (spec 3; until then the branch is refused, below);
   - sends `brainstorm: approved`, after the call returns.
   The Chat card's Approve on a kickoff file is the same Hand off. A second call with the same answers is harmless.
-- **Refused** for an empty done line, no chunk that is not skipped, or a landing that is neither `branch` nor `main`
+- **Refused** for an empty done line, no chunk that counts (one that is not skipped, not proposed and not saved for
+  later), or a landing that is neither `branch` nor `main`
   (EC-CONDUCTOR-KICKOFF), and for `branch` until spec 3 (EC-CONDUCTOR-LANDING). So the conductor skill's kickoff
   offers only `main` and writes `"landing": "main"`; the pane shows it on its "Lands on" line.
 - The kickoff skips the builder check, which judges a design a run builds, not intent.

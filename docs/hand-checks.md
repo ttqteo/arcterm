@@ -23,6 +23,44 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **A real run a conductor started finishes while its initiative is paused.** Needs a live agent run: the
+  refusal itself is covered by the `conductor-waiting` scenario, which only seeds a conductor and calls the server.
+  On the small initiative below, with the conductor driving a run on chunk 1, press Pause in the band while the run is
+  working. The run keeps going and lands as usual (its outcome line still reaches the conductor), the band reads
+  `paused` with Resume, and the conductor's next start (a run or a worker) is refused with `EC-CONDUCTOR-PAUSED`, so it
+  waits and starts nothing. Resume: the conductor gets `initiative: resumed` and its next start goes through. Commit:
+  b0e09199a (the refusal), d96e1296a (the acts).
+
+- [ ] (arcterm) **A real conductor meets the check-in, then Keep going and Stop reach it.** Needs a live agent's turn:
+  the scenario raises the check-in by calling the mutate itself. Have a handed-off conductor add chunks until the
+  count reaches twice the hand-off's (`wsh effort show <oid>` shows the chunks, the band says `Check-in at N chunks`).
+  The band and Waiting on you show the check-in, naming the chunks added. The conductor's next start is refused with
+  `EC-CONDUCTOR-CHECKIN` and it stops starting. Keep going: it receives `initiative: check-in: keep going`, the
+  threshold in the band moves to twice the new count, and it starts again. Raise the check-in again and press Stop
+  (it asks first): the conductor receives `initiative: check-in: stop`, the row reads `stopping`, its starts are refused
+  with `EC-CONDUCTOR-STOPPED`, and it lets live work finish and ends with `wsh effort finish <oid> --report <file>`: the
+  band then reads `done` with the report's first three lines and a done card with Report and Acknowledge appears.
+  Commit: b0e09199a (the check-in), d96e1296a (Keep going, Stop, finish).
+
+- [ ] (arcterm) **A real usage-limit stop and the `usage limit reset` line at the reset.** Needs the account to hit its
+  limit: nothing else sets `UsageUntil` with a real reset time. When a conductor, one of its workers or a run it
+  started stops on the usage limit, its next start is refused with `EC-CONDUCTOR-USAGE` naming the reset time, and it
+  gets no line meanwhile. After the reset (within the run queue's next pass) the conductor receives
+  `initiative: usage limit reset` once, and its starts go through. Commit: 678b50ad5.
+
+- [ ] (arcterm) **The band's motion and the report's fold.** No scenario watches motion. On an initiative with a
+  conductor: press Pause then Resume in the band, and the word and the control trade with a short fade, nothing left
+  half-faded after two quick presses. When an act is refused (provoke one if you can, for example Pause pressed after
+  `wsh effort conductor <oid> pause` already paused it), the refusal's inline line opens and folds on the spring. On a finished conductor with a long report, **Show the whole
+  report** opens the rest on the spring and **Show less** folds it. In a narrow sheet the band's header row wraps without
+  overlapping. Commit: 20035fe1e.
+
+- [ ] (arcterm) **The conductor's mark, word and note on the Brief's rows, and its agent card's line.** Look only, never
+  seen in the app. On a driven initiative: the Brief's card, list row and review row show the Conductor mark, the word
+  and the note under the title, and a long title or note truncates without pushing the word off. The conductor's agent
+  card in the Cockpit reads `Conductor: <title>` (plus `paused`, `check-in` or `stopping`), truncating in a narrow
+  column. Commit: 20035fe1e (the row), 58e934b32 (the card).
+
 - [ ] (arcterm) **A real small initiative, from kickoff to its first landed run** (the owner's condition, before the
   conductor drives anything bigger). Everything the conductor does is tested against stubs; nothing has run one.
   Make an initiative in a project with two docs-only chunks, then:
