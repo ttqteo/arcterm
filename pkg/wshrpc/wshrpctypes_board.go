@@ -227,6 +227,9 @@ type BoardAnswer struct {
 	// Move is JSON array text of {drawing, x, y}: drawings moved whole, each frame's new top-left. An answer that moves
 	// adds, updates and removes nothing.
 	Move string `json:"move,omitempty"`
+	// Graph is JSON object text of boxes and arrows the board lays out itself (boarddrawer/graph.go); on an edit it
+	// draws the drawing again from it.
+	Graph string `json:"graph,omitempty"`
 	// Title is a new drawing's frame name; DrawingId is the frame an edit changes, empty for a new drawing.
 	Title     string `json:"title,omitempty"`
 	DrawingId string `json:"drawingid,omitempty"`

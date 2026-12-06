@@ -52,6 +52,9 @@ and a picture given to a line that is not big.
   project's Overview from any surface.
 - A Claude agent offers a judge at the end of a reply the next step builds on (a count, a result, a fix), with what a
   judge has cost on this machine; type yes and the judge opens on that reply when the agent's turn ends.
+- The board drawer can answer a flow, a lifecycle or an architecture as a graph that the board lays out itself, each box
+  sized to its words and each arrow label given its own place, so no label lands on another; asking it to change such a
+  drawing draws it again in the same place.
 
 ### Changed
 
