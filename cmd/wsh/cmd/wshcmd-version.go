@@ -47,11 +47,11 @@ func runVersionCmd(cmd *cobra.Command, args []string) error {
 
 	if versionJSON {
 		info := map[string]interface{}{
-			"version":       resp.Version,
-			"clientid":      resp.ClientId,
-			"buildtime":     resp.BuildTime,
-			"configdir":     resp.ConfigDir,
-			"datadir":       resp.DataDir,
+			"version":   resp.Version,
+			"clientid":  resp.ClientId,
+			"buildtime": resp.BuildTime,
+			"configdir": resp.ConfigDir,
+			"datadir":   resp.DataDir,
 		}
 		outBArr, err := json.MarshalIndent(info, "", "  ")
 		if err != nil {
