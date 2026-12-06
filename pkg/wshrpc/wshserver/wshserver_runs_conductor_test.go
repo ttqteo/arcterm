@@ -5,6 +5,7 @@ package wshserver
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
+	"github.com/wavetermdev/waveterm/pkg/orchestrate"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
@@ -49,7 +51,13 @@ func crConductor(t *testing.T, ctx context.Context) (oid, tab string) {
 // and, when override is set, a profile on the channel.
 func crCreate(t *testing.T, ctx context.Context, override *waveobj.ProfileOverride, data wshrpc.CommandCreateRunData) (*waveobj.Channel, *waveobj.Run, error) {
 	t.Helper()
-	ch, err := wstore.CreateChannel(ctx, "conductor-runs", t.TempDir())
+	return crCreateAt(t, ctx, t.TempDir(), override, data)
+}
+
+// crCreateAt is crCreate in a channel whose project is dir.
+func crCreateAt(t *testing.T, ctx context.Context, dir string, override *waveobj.ProfileOverride, data wshrpc.CommandCreateRunData) (*waveobj.Channel, *waveobj.Run, error) {
+	t.Helper()
+	ch, err := wstore.CreateChannel(ctx, "conductor-runs", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +203,251 @@ func TestCreateRunConductorOriginLeavesOthersAlone(t *testing.T) {
 			t.Fatalf("err = %v, want EC-UNKNOWN-CHUNK", err)
 		}
 		crNoRuns(t, ctx, ch)
+	})
+}
+
+// crBranchInit is an initiative whose conductor was handed off on the branch landing: a project repo, the initiative's
+// tree in it as the hand-off makes it, and the record that names them. syncInitiative is stubbed (its git is
+// orchestrate's own): syncs holds each tree it was asked to merge the base into, and afterSync, when set, runs inside
+// the merge, as a commit the merge made would.
+type crBranchInit struct {
+	oid, tab, dir, tree, branch, head string
+	git                               func(args ...string) string
+	syncs                             []orchestrate.InitiativeTree
+	afterSync                         func()
+}
+
+func crBranchInitiative(t *testing.T, ctx context.Context) *crBranchInit {
+	t.Helper()
+	dir, git := newLandingRepo(t)
+	swap(t, &conductorProjectPath, func(p string) string {
+		if p == "proj" {
+			return dir
+		}
+		return ""
+	})
+	oid, tab := crConductor(t, ctx)
+	b := &crBranchInit{oid: oid, tab: tab, dir: dir, git: git, head: git("rev-parse", "HEAD")}
+	key := orchestrate.InitiativeKey(oid)
+	b.branch = "wave/" + key
+	tree, err := orchestrate.CreateRunWorktree(ctx, dir, key, b.head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.tree = tree
+	setEffort(t, oid, func(e *waveobj.Effort) {
+		e.Project = "proj"
+		e.Conductor = &waveobj.EffortConductor{
+			Tab: tab, HandoffTs: 5, Landing: "branch", Branch: b.branch, Worktree: tree, BaseBranch: "main", BaseCommit: b.head,
+		}
+	})
+	swap(t, &syncInitiative, func(_ context.Context, tr orchestrate.InitiativeTree) ([]string, string) {
+		b.syncs = append(b.syncs, tr)
+		if b.afterSync != nil {
+			b.afterSync()
+		}
+		return nil, ""
+	})
+	return b
+}
+
+// start is a run of chunk a1 (unless data names another) from the conductor's tab, in a channel on the project.
+func (b *crBranchInit) start(t *testing.T, ctx context.Context, override *waveobj.ProfileOverride, data wshrpc.CommandCreateRunData) (*waveobj.Channel, *waveobj.Run, error) {
+	t.Helper()
+	data.OriginTabId = b.tab
+	if data.ChunkLabel == "" {
+		data.ChunkLabel = "a1"
+	}
+	return crCreateAt(t, ctx, b.dir, override, data)
+}
+
+// a run a conductor on the branch landing starts is in the initiative's tree, with the base merged into it first, and
+// lands on the branch; the main landing is left as it was
+func TestCreateRunConductorBranch(t *testing.T) {
+	ctx := context.Background()
+	stubRunServer(t, "pi", nil)
+	checkout := &waveobj.ProfileOverride{Landing: strPtr(jarvis.Landing_Checkout)}
+
+	t.Run("the run starts in the initiative's tree, off what the merge made", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		var merged string
+		b.afterSync = func() {
+			gitIn(t, b.tree, "commit", "--allow-empty", "-m", "Merge main into the initiative branch")
+			merged = gitIn(t, b.tree, "rev-parse", "HEAD")
+		}
+		ch, run, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{})
+		if err != nil {
+			t.Fatalf("CreateRunCommand: %v", err)
+		}
+		want := orchestrate.InitiativeTree{
+			Project: b.dir, Key: orchestrate.InitiativeKey(b.oid), Tree: b.tree,
+			BaseBranch: "main", BaseCommit: b.head, Title: "follow-ups",
+		}
+		if len(b.syncs) != 1 || b.syncs[0] != want {
+			t.Fatalf("the base was merged into %+v, want once into %+v", b.syncs, want)
+		}
+		got := mustRun(t, ctx, ch.OID, run.ID)
+		if got.BaseBranch != b.branch {
+			t.Errorf("BaseBranch = %q, want the initiative's branch %q: the run lands back into it", got.BaseBranch, b.branch)
+		}
+		if merged == "" || got.BaseCommit != merged {
+			t.Errorf("BaseCommit = %q, want the commit the merge made, %q: the run branches off the merged tree", got.BaseCommit, merged)
+		}
+		if got.LandPath == "" {
+			t.Error("the run has no landing tree: it does not land on a branch")
+		}
+		if c := conductorOf(t, b.oid); c.SyncedTs <= 0 {
+			t.Errorf("SyncedTs = %d, want the time of the merge", c.SyncedTs)
+		}
+	})
+
+	t.Run("an empty landing becomes the branch over a profile that lands on the checkout", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		ch, run, err := b.start(t, ctx, checkout, wshrpc.CommandCreateRunData{})
+		if err != nil {
+			t.Fatalf("CreateRunCommand: %v", err)
+		}
+		if got := mustRun(t, ctx, ch.OID, run.ID); got.LandPath == "" {
+			t.Fatal("the run lands on the checkout: with no Land record on the branch, the Merge would find no landed run")
+		}
+	})
+
+	t.Run("an explicit branch landing is accepted and an explicit checkout one is refused", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		ch, run, err := b.start(t, ctx, checkout, wshrpc.CommandCreateRunData{Landing: jarvis.Landing_Branch})
+		if err != nil {
+			t.Fatalf("--landing branch: %v", err)
+		}
+		if mustRun(t, ctx, ch.OID, run.ID).LandPath == "" {
+			t.Error("--landing branch left the run with no landing tree")
+		}
+		b = crBranchInitiative(t, ctx)
+		ch, _, err = b.start(t, ctx, nil, wshrpc.CommandCreateRunData{Landing: jarvis.Landing_Checkout})
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-LANDING") || !strings.Contains(err.Error(), b.branch) {
+			t.Fatalf("--landing checkout: err = %v, want EC-CONDUCTOR-LANDING naming %s", err, b.branch)
+		}
+		crNoRuns(t, ctx, ch)
+		if len(b.syncs) != 0 {
+			t.Errorf("a refused start merged %d times", len(b.syncs))
+		}
+	})
+
+	t.Run("the main landing is untouched", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		setEffort(t, b.oid, func(e *waveobj.Effort) {
+			e.Conductor.Landing, e.Conductor.Branch, e.Conductor.Worktree = "main", "", ""
+		})
+		ch, run, err := b.start(t, ctx, checkout, wshrpc.CommandCreateRunData{})
+		if err != nil {
+			t.Fatalf("CreateRunCommand: %v", err)
+		}
+		got := mustRun(t, ctx, ch.OID, run.ID)
+		if got.ProjectPath != b.dir || got.BaseBranch != "main" || got.LandPath != "" {
+			t.Errorf("run = project %q, base %q, landing tree %q; want the checkout, main and no tree", got.ProjectPath, got.BaseBranch, got.LandPath)
+		}
+		if len(b.syncs) != 0 {
+			t.Errorf("the main landing merged %d times", len(b.syncs))
+		}
+	})
+
+	t.Run("a conflict refuses the run, naming the files, the tree and what to do", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		swap(t, &syncInitiative, func(context.Context, orchestrate.InitiativeTree) ([]string, string) {
+			return []string{"a.txt", "dir/b.txt"}, ""
+		})
+		ch, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{})
+		if err == nil {
+			t.Fatal("want a refusal")
+		}
+		for _, w := range []string{"EC-CONDUCTOR-SYNC", "merging main into " + b.branch + " conflicts in a.txt, dir/b.txt", b.tree, "git merge main", "park the chunk"} {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("refusal %q does not name %q", err, w)
+			}
+		}
+		crNoRuns(t, ctx, ch)
+		if c := conductorOf(t, b.oid); c.SyncedTs != 0 {
+			t.Errorf("SyncedTs = %d after a merge that did not happen", c.SyncedTs)
+		}
+	})
+
+	t.Run("a reason refuses the run as it is worded", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		swap(t, &syncInitiative, func(context.Context, orchestrate.InitiativeTree) ([]string, string) {
+			return nil, "a run is landing in proj; start it again once it has"
+		})
+		ch, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{})
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-SYNC: a run is landing in proj; start it again once it has") {
+			t.Fatalf("err = %v, want EC-CONDUCTOR-SYNC with the reason", err)
+		}
+		crNoRuns(t, ctx, ch)
+		if c := conductorOf(t, b.oid); c.SyncedTs != 0 {
+			t.Errorf("SyncedTs = %d after a merge that did not happen", c.SyncedTs)
+		}
+	})
+
+	t.Run("an initiative tree that is gone refuses the run before any merge", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		gone := filepath.Join(t.TempDir(), "init-gone")
+		setEffort(t, b.oid, func(e *waveobj.Effort) { e.Conductor.Worktree = gone })
+		ch, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{})
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-SYNC") || !strings.Contains(err.Error(), gone) || !strings.Contains(err.Error(), "is gone") {
+			t.Fatalf("err = %v, want EC-CONDUCTOR-SYNC saying %s is gone", err, gone)
+		}
+		crNoRuns(t, ctx, ch)
+		if len(b.syncs) != 0 {
+			t.Errorf("merged %d times into a tree that is gone", len(b.syncs))
+		}
+	})
+}
+
+// a start the brakes, the chunk or a busy chunk refuse merges nothing: the base is merged in only for a run that goes on
+func TestCreateRunConductorBranchRefusedStartMergesNothing(t *testing.T) {
+	ctx := context.Background()
+	stubRunServer(t, "pi", nil)
+	now := time.Now()
+	swap(t, &brakeNow, func() time.Time { return now })
+
+	t.Run("braked", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		setEffort(t, b.oid, func(e *waveobj.Effort) { e.Conductor.PausedTs = now.UnixMilli() })
+		ch, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{})
+		if err == nil || !strings.Contains(err.Error(), "EC-CONDUCTOR-PAUSED") {
+			t.Fatalf("err = %v, want EC-CONDUCTOR-PAUSED", err)
+		}
+		crNoRuns(t, ctx, ch)
+		if len(b.syncs) != 0 {
+			t.Errorf("a braked start merged %d times", len(b.syncs))
+		}
+	})
+
+	t.Run("a chunk the initiative does not have", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		ch, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{ChunkLabel: "no-such-chunk"})
+		if err == nil || !strings.Contains(err.Error(), "EC-UNKNOWN-CHUNK") {
+			t.Fatalf("err = %v, want EC-UNKNOWN-CHUNK", err)
+		}
+		crNoRuns(t, ctx, ch)
+		if len(b.syncs) != 0 {
+			t.Errorf("a start on an unknown chunk merged %d times", len(b.syncs))
+		}
+	})
+
+	t.Run("a chunk another run is working", func(t *testing.T) {
+		b := crBranchInitiative(t, ctx)
+		if _, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{}); err != nil {
+			t.Fatalf("the first run: %v", err)
+		}
+		if len(b.syncs) != 1 {
+			t.Fatalf("the first run merged %d times, want once", len(b.syncs))
+		}
+		ch, _, err := b.start(t, ctx, nil, wshrpc.CommandCreateRunData{})
+		if err == nil || !strings.Contains(err.Error(), "EC-CHUNK-BUSY") {
+			t.Fatalf("err = %v, want EC-CHUNK-BUSY", err)
+		}
+		crNoRuns(t, ctx, ch)
+		if len(b.syncs) != 1 {
+			t.Errorf("a start on a busy chunk merged again (%d merges)", len(b.syncs))
+		}
 	})
 }
 
