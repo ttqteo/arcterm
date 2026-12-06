@@ -235,7 +235,8 @@ export interface FaceNeed {
     chars: string;
 }
 
-// a skeleton's text sits under "text" at any depth (a label's included); its face under "fontFamily"
+// a skeleton's text sits under "text" at any depth (a label's included), a graph's under a string "label"; its face under
+// "fontFamily"
 function skeletonText(node: unknown, texts: string[], families: Set<number>): void {
     if (Array.isArray(node)) {
         node.forEach((n) => skeletonText(n, texts, families));
@@ -245,7 +246,7 @@ function skeletonText(node: unknown, texts: string[], families: Set<number>): vo
         return;
     }
     for (const [k, v] of Object.entries(node)) {
-        if (k === "text" && typeof v === "string") {
+        if ((k === "text" || k === "label") && typeof v === "string") {
             texts.push(v);
         } else if (k === "fontFamily" && typeof v === "number") {
             families.add(v);
@@ -256,10 +257,10 @@ function skeletonText(node: unknown, texts: string[], families: Set<number>): vo
 }
 
 /** Pure: the faces landing an answer measures in, to load before it does: the faces of the board's live text and of the
- *  answer's (`skeleton`, its `add`, when it has one; a text that names no face takes Excalidraw's default), Nunito too
- *  when any of that text needs it (withReadableFont turns the board to it), each with every letter of that text. A
- *  skeleton that does not parse adds nothing: converting it throws, and the turn fails there. */
-export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: string): FaceNeed {
+ *  answer's (`skeleton`, its `add`, and `graph`, when it has them; a text that names no face takes Excalidraw's default),
+ *  Nunito too when any of that text needs it (withReadableFont turns the board to it), each with every letter of that
+ *  text. A skeleton or graph that does not parse adds nothing: landing it throws, and the turn fails there. */
+export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: string, graph?: string): FaceNeed {
     const texts: string[] = [];
     const families = new Set<number>();
     for (const el of elements) {
@@ -268,15 +269,18 @@ export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: s
             families.add((el as { fontFamily?: number }).fontFamily ?? LABEL_FONT_FAMILY);
         }
     }
-    if (skeleton) {
+    for (const json of [skeleton, graph]) {
+        if (!json) {
+            continue;
+        }
         try {
             const before = texts.length;
-            skeletonText(JSON.parse(skeleton), texts, families);
+            skeletonText(JSON.parse(json), texts, families);
             if (texts.length > before) {
                 families.add(LABEL_FONT_FAMILY);
             }
         } catch {
-            // left to convertSkeleton to throw
+            // left to landAnswer to throw
         }
     }
     const all = texts.join("");
@@ -595,6 +599,32 @@ function landEdit(
     return { elements, drawingId: frameId };
 }
 
+// An edit with a graph draws its drawing again: the drawing's live shapes go, each with its bound text, and the new
+// layout takes their top-left (an empty drawing's: inside its frame's padding). els is the caller's working copy; the
+// point the new shapes move to.
+function clearDrawing(els: ExcalidrawElement[], frameId: string, now: number): Point {
+    const frame = els.find((el) => el.id === frameId);
+    const inside = new Set(els.filter((el) => el.frameId === frameId && !el.isDeleted).map((el) => el.id));
+    const old = unionBounds(els.filter((el) => inside.has(el.id)));
+    els.forEach((el, i) => {
+        const bound = isBoundText(el) && inside.has((el as { containerId: string }).containerId);
+        if (!el.isDeleted && (inside.has(el.id) || bound)) {
+            els[i] = bump(el, { isDeleted: true }, now);
+        }
+    });
+    return old == null ? [frame.x + FRAME_PADDING, frame.y + FRAME_PADDING] : [old.minX, old.minY];
+}
+
+// the added shapes moved as one block so its top-left is `to`
+function moveAdded(els: readonly ExcalidrawElement[], addedIds: ReadonlySet<string>, to: Point): ExcalidrawElement[] {
+    const drawn = unionBounds(els.filter((el) => addedIds.has(el.id) && !el.isDeleted));
+    if (drawn == null) {
+        return [...els];
+    }
+    const [dx, dy] = [to[0] - drawn.minX, to[1] - drawn.minY];
+    return els.map((el) => (addedIds.has(el.id) ? patch(el, { x: el.x + dx, y: el.y + dy }) : el));
+}
+
 interface DrawingMove {
     drawing: string; // a drawing's frame id
     x: number; // the frame's new top-left corner
@@ -690,8 +720,9 @@ const unmeasured: MeasureText = (elements) => [...elements];
 
 // added (already converted) goes on top; update and remove skip ids the board no longer has, since you may have
 // deleted them while the drawer answered. An answer edits the drawing it names while that frame is still on the
-// board, and otherwise lands as a new drawing, on a board with drawings (wrapEarlier first, for one without). Text is
-// measured before the drawing lands, so its frame fits it as measured. After an edit lands, the drawings its grown frame
+// board, and otherwise lands as a new drawing, on a board with drawings (wrapEarlier first, for one without); an edit
+// with a graph draws its drawing again (clearDrawing). Text is measured before the drawing lands, so its frame fits it
+// as measured. After an edit lands, the drawings its grown frame
 // overlaps are pushed right (pushNeighbours); an answer that says `model` marks the frame it landed in as the board's
 // model, and unmarks any other. `undo` is the diff of the scene before and after, whatever the answer did.
 export function applyAnswer(
@@ -721,6 +752,7 @@ export function applyAnswer(
     const editing = liveFrameId(board.elements, answer.drawingid);
     const addedIds = new Set(added.map((el) => el.id));
     const els = [...board.elements, ...added];
+    const redrawAt = editing != null && answer.graph ? clearDrawing(els, editing, now) : null;
     const liveAt = (id: string): number => els.findIndex((el) => el.id === id && !el.isDeleted);
     const shapeIds = added.filter((el) => !isBoundText(el)).map((el) => el.id);
     const textIds: string[] = [];
@@ -751,7 +783,7 @@ export function applyAnswer(
     const measured = measureText(els, changedText, addedIds);
     const landed =
         editing != null
-            ? landEdit(measured, editing, addedIds, now)
+            ? landEdit(redrawAt ? moveAdded(measured, addedIds, redrawAt) : measured, editing, addedIds, now)
             : landNew(measured, board.elements, addedIds, answer.title, now);
     // the drawer's links (bare ids, "@new" for the drawing just landed) made links, on what it added and updated
     const linked = resolveLinks(

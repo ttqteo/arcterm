@@ -45,16 +45,19 @@ var updateKeys = map[string]string{
 // in its place once it lands. An overview box links to the detail drawing drawn for it in the same turn.
 const NewDrawingLink = "@new"
 
-// Answer is a checked drawer reply: a drawing, or a question flagged for the board's agent. Add and Update are
-// compact JSON arrays, "" when empty. A drawing is new, or with Edit, a change to the drawing DrawingId names: the one
-// in view, or for the agent's request the one the answer picked. An edit that removes drawings' frames deletes those
-// drawings whole: Remove then holds every shape in them and their frames, and Removed counts the frames too, so deleting
-// an empty drawing is a change like any other. Move is an answer of its own that moves drawings whole, a compact JSON
-// array of {drawing, x, y}; Changed then counts the drawings it moves. Model asks the board to mark the frame the answer
-// lands in as the model frame: the turn was made with --model, the board has none yet, and the answer adds or changes
-// shapes (a move or a delete lands in no frame).
+// Answer is a checked drawer reply: a drawing, or a question flagged for the board's agent. Add and Update are compact
+// JSON arrays and Graph a compact JSON object, "" when empty: a graph is boxes and arrows the board lays out itself, so
+// no label lands on another, and each of its nodes, edges and groups counts as one added shape (graph.go). An edit with
+// a graph draws its drawing again from it: Removed then counts every shape the drawing held. A drawing is new, or with
+// Edit, a change to the drawing DrawingId names: the one in view, or for the agent's request the one the answer picked.
+// An edit that removes drawings' frames deletes those drawings whole: Remove then holds every shape in them and their
+// frames, and Removed counts the frames too, so deleting an empty drawing is a change like any other. Move is an answer
+// of its own that moves drawings whole, a compact JSON array of {drawing, x, y}; Changed then counts the drawings it
+// moves. Model asks the board to mark the frame the answer lands in as the model frame: the turn was made with --model,
+// the board has none yet, and the answer adds or changes shapes (a move or a delete lands in no frame).
 type Answer struct {
 	Title, Add, Update, Move string
+	Graph                    string
 	Remove                   []string
 	Added, Changed, Removed  int
 	Question                 bool
@@ -104,6 +107,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 		Question bool              `json:"question"`
 		Edit     bool              `json:"edit"`
 		Drawing  string            `json:"drawing"`
+		Graph    json.RawMessage   `json:"graph"`
 	}
 	obj, err := oneObject(unfence(body))
 	if err != nil {
@@ -112,15 +116,22 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if err := json.Unmarshal(obj, &raw); err != nil {
 		return Answer{}, unusable("the reply's fields have the wrong types (%v)", err)
 	}
+	graph, err := parseGraph(raw.Graph)
+	if err != nil {
+		return Answer{}, err
+	}
 	a := Answer{
 		Title: strings.TrimSpace(raw.Title), Remove: raw.Remove,
-		Added: len(raw.Add), Changed: len(raw.Update), Removed: len(raw.Remove), Question: raw.Question, Edit: raw.Edit,
+		Added: len(raw.Add) + graph.shapes(), Changed: len(raw.Update), Removed: len(raw.Remove), Question: raw.Question, Edit: raw.Edit,
 	}
 	if len(raw.Move) > 0 {
 		return moveDrawings(a, raw.Move, scene)
 	}
+	if graph != nil && a.Edit && a.Changed+a.Removed > 0 {
+		return Answer{}, unusable("an edit with a graph draws the drawing again from it, so it cannot also update or remove shapes")
+	}
 	if n := a.Added + a.Changed + a.Removed; n > MaxShapes && scene.Model == "" {
-		return Answer{}, unusable("it has %d entries across add, update and remove, more than %d", n, MaxShapes)
+		return Answer{}, unusable("it has %d entries across add, update, remove and graph, more than %d", n, MaxShapes)
 	}
 	if a.Question && a.HasDrawing() {
 		return Answer{}, unusable("it flags a question and also changes the drawing")
@@ -128,7 +139,11 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if a.HasDrawing() && a.Title == "" {
 		return Answer{}, unusable("it changes the drawing but has no title")
 	}
-	if err := checkAdd(raw.Add, scene); err != nil {
+	graphIds, err := checkGraph(graph)
+	if err != nil {
+		return Answer{}, err
+	}
+	if err := checkAdd(raw.Add, graphIds); err != nil {
 		return Answer{}, err
 	}
 	// a chart counts as one entry above, and lands as the shapes it lays out
@@ -139,7 +154,7 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if err != nil {
 		return Answer{}, err
 	}
-	if err := checkLinks(raw.Add, raw.Update, scene, !a.Edit && a.Added > 0); err != nil {
+	if err := checkLinks(raw.Add, raw.Update, graph.links(), scene, !a.Edit && a.Added > 0); err != nil {
 		return Answer{}, err
 	}
 	for _, id := range raw.Remove {
@@ -180,6 +195,12 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if err := checkNotRedrawn(a, scene); err != nil {
 		return Answer{}, err
 	}
+	if graph != nil && a.Edit {
+		// set after the checks, which bound the reply's own counts, not the redraw's
+		if a.Removed, err = redrawn(scene, drawing); err != nil {
+			return Answer{}, err
+		}
+	}
 	if a.Edit && a.HasDrawing() {
 		a.DrawingId = drawing
 	}
@@ -189,7 +210,10 @@ func ParseAnswer(reply string, scene Scene, drawing string, pick bool) (Answer, 
 	if a.Update, err = compactArray(raw.Update); err != nil {
 		return Answer{}, err
 	}
-	return a, nil
+	if graph != nil {
+		a.Graph, err = compactObject(raw.Graph)
+	}
+	return a, err
 }
 
 // routeAnswer settles what a parsed answer does to its turn. On the person's own ask (mustDraw ""), an answer that
@@ -212,10 +236,11 @@ func couldNotDraw(what, how string) error {
 	return fmt.Errorf("the drawer could not draw %s: it %s", what, how)
 }
 
-// checkLinks checks every link the answer sets, in add and in update: it names a shape or a drawing's frame on the
-// board, or NewDrawingLink when the answer draws a new drawing; an update may clear a link with "".
-func checkLinks(add, update []json.RawMessage, scene Scene, newDrawing bool) error {
-	var targets []string
+// checkLinks checks every link the answer sets, in add, in update and on a graph's nodes (graphLinks): it names a shape
+// or a drawing's frame on the board, or NewDrawingLink when the answer draws a new drawing; an update may clear a link
+// with "".
+func checkLinks(add, update []json.RawMessage, graphLinks []string, scene Scene, newDrawing bool) error {
+	targets := graphLinks
 	for _, r := range add {
 		var e skeletonEntry
 		if json.Unmarshal(r, &e) == nil && e.Link != nil && strings.TrimSpace(*e.Link) != "" {
@@ -415,7 +440,9 @@ func checkNotRedrawn(a Answer, scene Scene) error {
 	return nil
 }
 
-func checkAdd(add []json.RawMessage, scene Scene) error {
+// checkAdd checks the add entries; graphIds are the ids the answer's graph claims, which an add entry may not reuse and
+// an add arrow may bind (a note joined to a node).
+func checkAdd(add []json.RawMessage, graphIds map[string]bool) error {
 	entries := make([]skeletonEntry, len(add))
 	ids := make(map[string]bool, len(add))
 	for i, r := range add {
@@ -429,8 +456,8 @@ func checkAdd(add []json.RawMessage, scene Scene) error {
 		if e.Id == nil || strings.TrimSpace(*e.Id) == "" {
 			return unusable("add entry %d has no id", i+1)
 		}
-		if ids[*e.Id] {
-			return unusable("the id %q is used twice in add", *e.Id)
+		if ids[*e.Id] || graphIds[*e.Id] {
+			return unusable("the id %q is used twice in add and graph", *e.Id)
 		}
 		ids[*e.Id] = true
 	}
@@ -439,8 +466,8 @@ func checkAdd(add []json.RawMessage, scene Scene) error {
 			continue
 		}
 		for _, end := range []*bindingId{e.Start, e.End} {
-			if end != nil && end.Id != nil && !ids[*end.Id] {
-				return unusable("the arrow %q binds to %q, which is not a shape in add", *e.Id, *end.Id)
+			if end != nil && end.Id != nil && !ids[*end.Id] && !graphIds[*end.Id] {
+				return unusable("the arrow %q binds to %q, which is not a shape in add or a graph node", *e.Id, *end.Id)
 			}
 		}
 	}
@@ -501,6 +528,14 @@ func hasKind(v json.RawMessage, kind string) bool {
 	}
 	var s string
 	return json.Unmarshal(v, &s) == nil
+}
+
+func compactObject(obj json.RawMessage) (string, error) {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, obj); err != nil {
+		return "", unusable("%s", err)
+	}
+	return buf.String(), nil
 }
 
 func compactArray(entries []json.RawMessage) (string, error) {
