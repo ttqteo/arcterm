@@ -11,10 +11,13 @@
 // scenario takes. The attention list is never written by hand: the gate is a real wait the server lists.
 // arrangeFixtureRun's roster file is read once at boot, so the roster is set after it with setRoster, in full, and nowhere
 // else: the run's lead, idle since 20 minutes ago (four times the grace), carrying the run id and a temp transcript that
-// holds one known message; and a plain idle agent, as long past the grace, with a transcript of its own, as the control. No
-// agent runs: the lead and the plain agent are made-up roster rows, and nothing is written into ~/.claude/projects.
+// holds one known message; a plain idle agent, as long past the grace, with a transcript of its own, as the control; and a third
+// idle agent with no transcript, which holds the focus (the always-mounted Agent surface refocuses a default agent whenever the
+// focus is cleared, and here that default would be the lead, whose focus-rule stream would stand in for the rule under test; a
+// transcript-less agent can never be streamed, so it takes the focus off both). No agent runs: the lead, the plain agent and
+// the focus holder are made-up roster rows, and nothing is written into ~/.claude/projects.
 //   1. the run's card is kept because its dag is unfinished (the app's own `runCardKept` on its lineage), and the idle lead,
-//      past the grace and not the focused agent, is one of the kept leads;
+//      past the grace and not the focused agent (the transcript-less one is), is one of the kept leads;
 //   2. the card's Lead line shows the file's message from the live stream: `entriesAtomFor(lead)` holds it, the lead has no
 //      `previousInfo` to show it from (only an asking agent has any), and the card's text carries it;
 //   3. the plain idle agent past the grace streams nothing: its live entries stay empty once the lead's have arrived.
@@ -31,6 +34,8 @@ const NAME = "cockpit-lead-stream";
 // ids of its own, not the fixture file's `fx-lead`: an earlier scenario's live entries for that id must not be read here
 const LEAD = { id: "fx-lead-stream", name: "lead stream lead", blockId: "fx-blk-lead-stream" };
 const PLAIN = { id: "fx-lead-stream-plain", name: "lead stream plain" };
+// no transcript path, so nothing streams it, whatever its state or focus
+const FOCUS = { id: "fx-lead-stream-focus", name: "lead stream focus" };
 const LEAD_MESSAGE = "Lead stream fixture: the plan waits at its gate for the person.";
 const PLAIN_MESSAGE = "Lead stream fixture: a plain idle agent past its grace, which nothing streams.";
 // four times IDLE_GRACE_MS (300 s): well past it, whatever the clock's tick
@@ -139,7 +144,8 @@ export default function (kit) {
                     assistantText(PLAIN_MESSAGE, o),
                 ]);
                 const idleSince = Date.now() - IDLE_FOR_MS;
-                // the one roster writer: the page's mock roster, the run's lead and the control (no origin agent here)
+                // the one roster writer: the page's mock roster, the run's lead, the control and the focus holder (no origin agent
+                // here)
                 await setRoster(h, [
                     {
                         id: LEAD.id,
@@ -165,12 +171,25 @@ export default function (kit) {
                         idleSince,
                         transcriptPath: ctx.plainPath,
                     },
+                    {
+                        id: FOCUS.id,
+                        name: FOCUS.name,
+                        project: "fx-lead-stream",
+                        task: "hold the focus",
+                        state: "idle",
+                        agent: "claude",
+                        model: "sonnet",
+                        idleSince,
+                    },
                 ]);
-                // no focused agent: the focus rule streams one too, which would stand in for the rule under test
+                // the focus rule streams the focused agent too, which would stand in for the rule under test, and the focus
+                // cannot be left empty: the always-mounted Agent surface refocuses a default agent (the lead here) when it is
+                // cleared. So a transcript-less agent holds it, and neither the lead nor the plain agent is streamed by the
+                // focus rule. It follows setRoster so the agent is in the roster when it is focused.
                 await agentPage(
                     h,
                     `const O = await mod("app/view/agents/officestore.ts");
-                    globalStore.set(agentsModel().focusIdAtom, undefined);
+                    globalStore.set(agentsModel().focusIdAtom, ${q(FOCUS.id)});
                     globalStore.set(O.cockpitViewAtom, "cards");
                     return true;`
                 );
@@ -198,11 +217,12 @@ export default function (kit) {
                 );
                 const k = kept.state ?? {};
                 rec(
-                    "1. the run's card is kept because its dag is unfinished, and its lead, idle past the grace and not focused, is one of the kept leads",
+                    "1. the run's card is kept because its dag is unfinished, and its lead, idle past the grace and not focused (a transcript-less agent holds the focus), is one of the kept leads",
                     kept.ok &&
                         k.dag === "awaiting-review" &&
                         k.land == null &&
                         k.recentlyIdle === false &&
+                        k.focus === FOCUS.id &&
                         k.focus !== LEAD.id &&
                         k.focus !== PLAIN.id,
                     k
