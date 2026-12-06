@@ -35,6 +35,14 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   row of a Judge's edits card: its claims open with the spring (springReveal, as Agreed opens on the Pair list card) and
   the chevron turns; press again and they fold the same way. Press twice fast: it ends folded, no row stuck half-open.
   With reduced motion it opens and folds at once.
+- [ ] (arcterm) **Jarvis's project headings open and fold on the spring.** Only `jarvis-initiative-groups`' end states
+  were seen (Final). With All initiatives showing two projects, pin the first row of one project to the cards: its
+  heading should move down onto the next row without a jump, and the leaving row fold. Then type a search that keeps one
+  project: every heading folds away with no frame where a heading sits over the wrong row. Kael sync 12-04 chunk 14.
+- [ ] (arcterm) **The initiative head's agent word at a narrow width.** `conductor-start` step 1a reads the row at 520 px
+  and 1600 px; nobody has watched it in between. Open an initiative in a Brief sheet and, in DevTools' device mode (the
+  window itself stops at 1280 px), narrow the page from wide to about 520 px: the "no agent open" / "● agent working" word should go once the row is under 480 px, and Work on, Run
+  autonomously, Activity and the menu stay whole on one line the whole way. Kael sync 12-04 chunk 25.
 - [ ] (arcterm) **A new build's skills reach an agent arcterm starts before any desk launch.** The boot sync and the
   sync before a conductor, `wsh agents start` or phone start are `pkg/wshrpc/wshserver`'s Go tests on a temp home.
   Install a build that ships a changed or new skill, and as the first thing after it starts run an initiative

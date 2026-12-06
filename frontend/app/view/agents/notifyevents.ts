@@ -59,7 +59,8 @@ export interface NotifySnapshot {
 // attention kinds that wait on a decision of yours. An ask is left to the roster (its agent turns asking). A chunk that came due is a decision you dated yourself, told once when it comes;
 // a plan an agent proposed waits on you to accept it, told once when its initiative first has one to review. A worker
 // whose parent ended has its answer waiting on you, told once when it is raised. A conductor's check-in, finished report
-// and pause are told once each when raised, naming the initiative.
+// and branch to review are told once each when raised, naming the initiative. Its pause is not: only your own Pause
+// raises it (conductor.Act), so a toast would tell you what you just did; its card still waits in the lists.
 export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "gate",
     "escalation",
@@ -73,14 +74,12 @@ export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "worker-orphan",
     "initiative-checkin",
     "initiative-done",
-    "initiative-paused",
     "initiative-review",
 ]);
 
 const INITIATIVE_LABEL: Readonly<Record<string, string | undefined>> = {
     "initiative-checkin": "Check-in",
     "initiative-done": "Initiative done",
-    "initiative-paused": "Initiative paused",
     "initiative-review": "Initiative to review",
 };
 
