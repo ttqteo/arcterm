@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/jarvisdossier"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -334,7 +335,44 @@ func EffortSummaryOf(e *waveobj.Effort) wshrpc.EffortSummary {
 		s.ActiveChunk = s.Chunks[next].Label
 	}
 	s.LastNote = lastNoteOf(e)
+	s.Conductor = conductorSummaryOf(e)
 	return s
+}
+
+// conductorSummaryOf is what the row's word and the band read of an initiative's conductor: nil when it has none. Phase
+// is conductor.Phase's word. ChunkTotal is the check-in's count (conductor.ChunkTotal), not the summary's Total, which
+// also counts skipped chunks. Note is the newest chunk note the conductor's own session ("agent:<tab>") wrote, cut to its
+// first line as every summary's note is; a later chunk's note is no candidate, as it is none for LastNote.
+func conductorSummaryOf(e *waveobj.Effort) *wshrpc.EffortConductorSummary {
+	c := e.Conductor
+	if c == nil {
+		return nil
+	}
+	out := &wshrpc.EffortConductorSummary{
+		Phase:      conductor.Phase(c),
+		Landing:    c.Landing,
+		Tab:        c.Tab,
+		ChunkTotal: len(conductor.ChunkTotal(e.Chunks)),
+		Baseline:   c.Baseline,
+	}
+	if c.Tab != "" {
+		session := "agent:" + c.Tab
+		var newest *waveobj.EffortNote
+		for _, ch := range e.Chunks {
+			if ch.Later {
+				continue
+			}
+			for i := range ch.Notes {
+				if ch.Notes[i].Session == session && (newest == nil || ch.Notes[i].Ts > newest.Ts) {
+					newest = &ch.Notes[i]
+				}
+			}
+		}
+		if newest != nil {
+			out.Note = noteLine(newest.Text)
+		}
+	}
+	return out
 }
 
 // laterItemOf is a later chunk as the Later section draws it, and whether it is still open there: a chunk that is

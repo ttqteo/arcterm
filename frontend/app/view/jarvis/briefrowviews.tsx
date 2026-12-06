@@ -16,6 +16,7 @@ import { useMemo, type ReactNode } from "react";
 import type { QueueAct } from "./briefingmodel";
 import { initiativeLine, type BriefLine } from "./briefrows";
 import { CURSOR_RING, cursorAttrs, FAINT_TEXT, REGION_LABEL, ROW_BORDER, SMALL_BTN, TONE_TEXT } from "./briefstyle";
+import { CONDUCTOR_MARK } from "./conductorband";
 import type { ChunkTone, EffortCardModel } from "./effortmodel";
 import type { InitiativeResume } from "./initiativework";
 import type { EventTone } from "./reviewmodel";
@@ -249,6 +250,22 @@ const SEGMENT_BG: Record<ChunkTone, string> = {
     skipped: "bg-edge-strong",
     pending: "bg-edge-strong",
 };
+// The mark an initiative a conductor drives wears before its title, in a card, a list row and a review row alike.
+export function ConductorMark({ className }: { className?: string }) {
+    return (
+        <span
+            data-conductor-mark
+            title="A conductor agent drives this initiative"
+            className={cn(
+                "flex-none self-center rounded-[4px] bg-pill px-1 py-px text-[9.5px] font-semibold tracking-[.02em] text-ink-mid",
+                className
+            )}
+        >
+            {CONDUCTOR_MARK}
+        </span>
+    );
+}
+
 // md: the 6px bar of a card, the sheet and the popover; sm: the 4px bar of a list row
 const SEGMENT_SIZE = { md: "h-1.5 gap-[2px]", sm: "h-1 gap-[2px]" } as const;
 
@@ -370,20 +387,23 @@ export function InitiativeRow({
     children?: ReactNode;
 }) {
     const p = line.progress ?? { done: 0, total: 0, pct: 0 };
-    // a paused or archived initiative is not where the next hour goes
-    const resting = line.state === "paused" || line.state === "archived";
-    // what the cell at the row's end says: stuck, an agent on it, its state (paused, archived), how long it has sat
-    // idle, else when it last moved
+    // a paused or archived initiative is not where the next hour goes; a conductor's "paused" is not that: it waits on you
+    const resting = (line.state === "paused" && line.conductor !== true) || line.state === "archived";
+    // what the cell at the row's end says: stuck, the conductor's word (its own agent is open on the initiative by
+    // design, so "agent open" would say nothing), an agent on it, its state (paused, archived), how long it has sat idle,
+    // else when it last moved
     const status =
         line.noteLabel === "Blocked on"
             ? { text: "● blocked", tone: "text-asking" }
-            : resume?.kind === "go"
-              ? { text: "● agent open", tone: "text-success" }
-              : line.state !== ""
-                ? { text: line.state, tone: TONE_TEXT[line.stateTone] }
-                : idle != null
-                  ? { text: idle, tone: "text-ink-faint" }
-                  : { text: resume?.kind === "work" ? resume.when : "", tone: "text-ink-mid" };
+            : line.conductor === true
+              ? { text: line.state, tone: TONE_TEXT[line.stateTone] }
+              : resume?.kind === "go"
+                ? { text: "● agent open", tone: "text-success" }
+                : line.state !== ""
+                  ? { text: line.state, tone: TONE_TEXT[line.stateTone] }
+                  : idle != null
+                    ? { text: idle, tone: "text-ink-faint" }
+                    : { text: resume?.kind === "work" ? resume.when : "", tone: "text-ink-mid" };
     // a sub-initiative sits under the one it is part of: indented, with an elbow reaching up to it
     const depth = line.depth ?? 0;
     const subCount = line.subCount ?? 0;
@@ -434,6 +454,7 @@ export function InitiativeRow({
                                     className="h-1.5 w-1.5 flex-none rounded-full bg-accent"
                                 />
                             ) : null}
+                            {line.conductor === true ? <ConductorMark /> : null}
                             <span title={line.title} className="truncate text-[13px] font-semibold text-ink-hi">
                                 {line.title}
                             </span>
@@ -466,6 +487,15 @@ export function InitiativeRow({
                             {line.note}
                         </span>
                     </div>
+                ) : line.conductor === true && line.note !== "" ? (
+                    // the conductor's newest note names no chunk, so it has no label
+                    <span
+                        data-jarvis-conductor-note
+                        title={line.note}
+                        className="min-w-0 truncate text-[12px] text-secondary"
+                    >
+                        {line.note}
+                    </span>
                 ) : (
                     <span />
                 )}
