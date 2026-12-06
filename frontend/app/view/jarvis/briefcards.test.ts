@@ -219,6 +219,44 @@ describe("cardFace", () => {
         expect(cardFace(card("a"), { now: NOW }).action).toBeUndefined();
     });
 
+    describe("a conductor drives it", () => {
+        const driven = (phase: string, note = "", chunks?: { label: string; status: string }[]) =>
+            card("a", { conductor: { phase, landing: "main", tab: "t1", note, chunktotal: 2, baseline: 2 } }, chunks);
+
+        it("says the conductor's word in the status cell, even with its own agent open on it, and wears the mark", () => {
+            const f = cardFace(driven("driving", "Shipped the schema"), { now: NOW, resume: go });
+            expect([f.status, f.conductor]).toEqual([{ text: "auto", tone: "ok" }, true]);
+            expect([f.noteLabel, f.note]).toEqual([undefined, "Shipped the schema"]);
+        });
+
+        it("says paused and check-in in the asking tone", () => {
+            expect(cardFace(driven("paused"), { now: NOW }).status).toEqual({ text: "paused", tone: "asking" });
+            expect(cardFace(driven("checkin"), { now: NOW }).status).toEqual({ text: "check-in", tone: "asking" });
+            expect(cardFace(driven("stopping"), { now: NOW }).status).toEqual({ text: "stopping", tone: "muted" });
+            expect(cardFace(driven("kickoff"), { now: NOW }).status).toEqual({ text: "kickoff", tone: "ok" });
+        });
+
+        it("still says blocked first, and keeps the plan's note when the conductor wrote none", () => {
+            const stuck = driven("driving", "", [
+                { label: "One", status: "done" },
+                { label: "Stuck", status: "blocked" },
+            ]);
+            const f = cardFace(stuck, { now: NOW });
+            expect(f.status).toEqual({ text: "● blocked", tone: "asking" });
+            expect([f.noteLabel, f.note, f.conductor]).toEqual(["Blocked on", "Stuck", true]);
+        });
+
+        it("wears no mark without a conductor", () => {
+            expect(cardFace(card("a"), { now: NOW }).conductor).toBeUndefined();
+        });
+
+        it("reaches a list row the same way", () => {
+            const [item] = listAfterCards(nestInitiatives([driven("driving", "On the RPC")]), []);
+            const f = listRowFace(item, { now: NOW });
+            expect([f.status.text, f.conductor, f.note]).toEqual(["auto", true, "On the RPC"]);
+        });
+    });
+
     it("idle for weeks: the faint idle word", () => {
         expect(cardFace(card("a"), { now: NOW, idle: "idle 2w" }).status).toEqual({ text: "idle 2w", tone: "faint" });
     });

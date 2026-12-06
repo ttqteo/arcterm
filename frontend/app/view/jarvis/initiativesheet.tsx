@@ -45,6 +45,7 @@ import { REGION_LABEL } from "./briefstyle";
 import { chunkKey, effortKey, noteKey, pendingDeleteKeysAtom } from "./briefundo";
 import { staleByLabel } from "./chunkdrift";
 import { ChunkView, ChunkViewHead } from "./chunkview";
+import { ConductorBand } from "./conductorbandview";
 import { EffortCreateForm } from "./effortcreateform";
 import { EffortDetailView } from "./effortdetailview";
 import { effortFeed, feedNoteCounts } from "./effortfeed";
@@ -450,9 +451,10 @@ export function InitiativeChunkList({
         }
         return null;
     };
-    const detail = (shown: DetailRow[]) => (
+    const detail = (shown: DetailRow[], band?: React.ReactNode) => (
         <InitiativeDetail
             rows={shown}
+            band={band}
             cursor={cursor != null ? chunkRowId(oref, cursor) : undefined}
             edits={edits}
             stale={stale}
@@ -501,7 +503,12 @@ export function InitiativeChunkList({
             </>
         );
     }
-    return detail(rows);
+    return detail(
+        rows,
+        effort.conductor != null ? (
+            <ConductorBand key={oref} model={model} oref={oref} effort={effort} card={card} />
+        ) : null
+    );
 }
 
 // the plan's rows as the sheet lays them out, the chunks and notes waiting out a delete left out
