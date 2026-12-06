@@ -635,7 +635,7 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	}
 	run := jarvis.NewRun(data.Goal, data.WorkspaceId, projectPath, resolved.Principles, mode, playbook, time.Now().UnixMilli())
 	if data.DeferStart {
-		run.Status = jarvis.RunStatus_Planning
+		jarvis.SetRunStatus(&run, jarvis.RunStatus_Planning, run.CreatedTs)
 	}
 	run.Runtime = cap.Runtime // immutable after Start; every phase and child inherits this
 	run.Model = cap.Model

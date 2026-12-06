@@ -402,7 +402,7 @@ export function linkedUnder(
 
 const needsEyes = (row: ActiveWorkRow) =>
     row.kind === "blocker" || row.chip?.tone === "blocked" || row.chip?.tone === "asking";
-// a run that needs nothing from you reads by how long it has been quiet; anything else by its state
+// a run that needs nothing from you reads by how long it has been in its status; anything else by its state
 const isDated = (row: ActiveWorkRow) => row.kind === "run" && !needsEyes(row);
 // a run quiet past seven days folds, and so does one blocked that long: a week-old block is a leftover the Runs count
 // would otherwise call live while nothing runs. An asking row stays, its ask is still open.
@@ -413,6 +413,9 @@ export function sessionLine(row: ActiveWorkRow, now: number): BriefLine & { stal
     const eyes = needsEyes(row);
     const running = row.chip?.tone === "running";
     const dated = isDated(row);
+    // the time in its state is what the row shows; the order and the week-quiet fold read row.ts, its creation, so a
+    // week-old run that changed state yesterday stays folded
+    const inState = age(row.stateTs, now);
     return {
         id: "sessions:" + row.key,
         kind: (eyes ? "!" : running ? "▶" : "·") + " " + row.kind,
@@ -420,13 +423,13 @@ export function sessionLine(row: ActiveWorkRow, now: number): BriefLine & { stal
         title: row.name,
         note: "",
         meta: row.meta,
-        state: dated ? age(row.ts, now) : (row.chip?.label ?? row.kind),
+        state: dated ? inState : (row.chip?.label ?? row.kind),
         stateTone: eyes ? "asking" : !dated && running ? "ok" : "muted",
         progress: null,
         // a run has a sheet; a blocker or a direct agent has none yet, so its row opens nothing
         target: row.kind === "run" ? { oref: row.oref } : null,
         why: "",
-        age: age(row.ts, now),
+        age: inState,
         detail: "",
         runOid: row.kind === "run" ? row.oref.replace(/^run:/, "") : undefined,
         agentId: row.kind === "agent" ? row.key.split(":")[1] : undefined,

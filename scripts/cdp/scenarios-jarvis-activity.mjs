@@ -142,6 +142,32 @@ export default function (kit) {
             );
             if (all == null) return steps;
 
+            // time in state: the live run's card says how long it has been in its status beside its stage word (the run
+            // was made held, so its status time is its creation, under a few minutes ago), and its meta carries no age
+            const inState = await h.ev(`(() => {
+                const card = [...(${ACTIVITY}?.querySelectorAll('[data-jarvis-activity-card="run"]') ?? [])]
+                    .find((c) => c.innerText.includes(${JSON.stringify(RUN_GOAL)}));
+                if (!card) return null;
+                const since = card.querySelector('[data-jarvis-activity-since]');
+                const spans = [...card.querySelectorAll(':scope > span')];
+                return {
+                    since: since?.textContent.trim() ?? null,
+                    title: since?.getAttribute('title') ?? null,
+                    besideStage: since?.previousElementSibling?.hasAttribute('data-run-paused') === true ||
+                        (since?.previousElementSibling?.textContent.trim() ?? '') !== '',
+                    meta: spans[spans.length - 1]?.textContent.trim() ?? null,
+                };
+            })()`);
+            rec(
+                "time in state: the live run's card shows its time in its status beside the stage word, and its meta no age",
+                inState != null &&
+                    /^(<1m|[1-5]m)$/.test(inState.since ?? "") &&
+                    inState.besideStage &&
+                    (inState.title ?? "").endsWith(`for ${inState.since}`) &&
+                    !/ · (just now|<1m|\d+[mhd])$/.test(inState.meta ?? ""),
+                JSON.stringify(inState)
+            );
+
             // open ended run: the cancelled run's Earlier line opens the run sheet on that run
             await h.ev(`[...(${ACTIVITY}?.querySelectorAll('[data-jarvis-activity-line="run"]') ?? [])]
                 .find((l) => l.innerText.includes(${JSON.stringify(ENDED_GOAL)}))?.click()`);
