@@ -23,7 +23,10 @@ export const FALLBACK_CARDS = 6;
 // the list's rows before "+N more"
 export const LIST_CAP = 6;
 
-type Pinnable = Pick<EffortCardModel, "oref" | "status" | "pinnedTs" | "done" | "remaining" | "skipped" | "topic">;
+type Pinnable = Pick<
+    EffortCardModel,
+    "oref" | "status" | "pinnedTs" | "done" | "remaining" | "skipped" | "topic" | "conductor"
+>;
 
 // a card or a list row is a live tracker: an archived initiative is out of both, an idea sits in Ideas
 function isLive(c: Pinnable): boolean {
@@ -32,8 +35,13 @@ function isLive(c: Pinnable): boolean {
 
 // finished: marked completed, or every chunk done though nobody marked it (initiativepickermodel reads it the same way).
 // A done initiative leaves the count, the fallback cards and the list, and waits behind "Show N done"; a pinned one
-// stays a card until you archive or unpin it.
-export function isDoneInitiative(c: Pick<EffortCardModel, "status" | "done" | "remaining">): boolean {
+// stays a card until you archive or unpin it. An initiative waiting for its Merge (its conductor finished on its branch,
+// conductorReviewing) is not done though every chunk is: it stays in the list and the count, saying "review", until the
+// Merge lands and sets it done.
+export function isDoneInitiative(c: Pick<EffortCardModel, "status" | "done" | "remaining" | "conductor">): boolean {
+    if (c.conductor != null && conductorReviewing(c.conductor, c.status)) {
+        return false;
+    }
     return c.status === "completed" || c.status === "done" || (c.remaining === 0 && c.done > 0);
 }
 
