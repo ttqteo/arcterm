@@ -85,6 +85,8 @@ type BlockControllerRuntimeStatus struct {
 	ShellProcStatus   string `json:"shellprocstatus,omitempty"`
 	ShellProcConnName string `json:"shellprocconnname,omitempty"`
 	ShellProcExitCode int    `json:"shellprocexitcode"`
+	ShellProcStartTs  int64  `json:"shellprocstartts,omitempty"` // UnixMilli the current process started running
+	ShellProcExitTs   int64  `json:"shellprocexitts,omitempty"`  // UnixMilli it ended; a failed start has no start stamp
 	LastOutputTs      int64  `json:"lastoutputts,omitempty"`
 }
 
