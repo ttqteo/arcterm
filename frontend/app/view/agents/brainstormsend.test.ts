@@ -655,6 +655,27 @@ describe("handOffKickoff", () => {
         const h = fakeHandoff(io);
         await expect(handOffKickoff(AGENT, kickoffState(), io, h.handoff)).rejects.toThrow("Couldn't send to");
         expect(h.calls).toHaveLength(1);
+        expect(getBrainstorm(AGENT.id)?.handedOff).toBeUndefined();
+    });
+
+    it("spends Hand off once the line is sent: the card reads the kickoff handed off", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(io);
+        updateBrainstorm(AGENT.id, (s) => ({ ...s, file: kickoffState().file }));
+        await handOffKickoff(AGENT, kickoffState(), io, h.handoff);
+        expect(getBrainstorm(AGENT.id)?.handedOff).toBe(true);
+        expect(shownBrainstormFile(getBrainstorm(AGENT.id))?.handedOff).toBe(true);
+    });
+
+    it("sends the line a press again finds left to send, when the record is already handed off", async () => {
+        const io = fakeIO();
+        const h = fakeHandoff(
+            io,
+            "EC-CONDUCTOR-KICKOFF: initiative e1 was already handed off to its conductor; nothing was changed"
+        );
+        await handOffKickoff(AGENT, kickoffState(), io, h.handoff);
+        expect(io.sent).toEqual([["blk-1", "brainstorm: approved"]]);
+        expect(getBrainstorm(AGENT.id)?.handedOff).toBe(true);
     });
 });
 

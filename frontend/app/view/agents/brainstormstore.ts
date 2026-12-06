@@ -68,12 +68,24 @@ export type BrainstormState = {
     starting: StartingRunMark | null;
     // the run queue holds a run approved from this brainstorm (runqueuestore syncQueuedBrainstorms); absent reads false
     queued?: boolean;
+    // the kickoff's initiative is handed off: read from its record when the poller reads a kickoff (and set by Hand
+    // off itself); absent reads false
+    handedOff?: boolean;
 };
 
-// what every view draws: the file, with a pending sent line read as the agent writing, and the run Arc started or
-// queued from it before the agent has written it down
+// what every view draws: the file, with a pending sent line read as the agent writing, the run Arc started or queued
+// from it before the agent has written it down, and a kickoff the initiative has already taken
 export function shownBrainstormFile(s: BrainstormState | null | undefined): BrainstormFile | null {
-    return s?.file != null ? withStartingRun(shownFile(s.file, s.sent), s.starting ?? null, s.queued === true) : null;
+    if (s?.file == null) {
+        return null;
+    }
+    const f = withStartingRun(shownFile(s.file, s.sent), s.starting ?? null, s.queued === true);
+    return s.handedOff === true && f.kickoff != null && f.handedOff !== true ? { ...f, handedOff: true } : f;
+}
+
+// Hand off went through, for the brainstorm at `path` only
+export function setKickoffHandedOff(agentId: string, path: string): void {
+    updateBrainstorm(agentId, (s) => (s.path === path ? { ...s, handedOff: true } : s));
 }
 
 // the run's start, for the brainstorm at `path` only: a brainstorm attached in its place meanwhile is not the one

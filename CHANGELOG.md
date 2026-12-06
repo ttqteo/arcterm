@@ -128,6 +128,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
+  Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
+  pressing it failed with "already handed off".
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".
