@@ -27,6 +27,7 @@ import {
     latestMessageText,
     type AgentEntry,
     type AgentVM,
+    type DiffStats,
 } from "./agentsviewmodel";
 import { AnswerBar, DocReviewSummary, TerminalAskNote } from "./answerbar";
 import { AttentionBanner } from "./attentioncard";
@@ -48,6 +49,7 @@ import {
     REVIEW_ACTIONS,
     reviewFindings,
     ROW_ACTION_LABEL,
+    rowDiffStat,
     runAdjustable,
     runFlowing,
     runningCount,
@@ -137,7 +139,8 @@ export function LeadCard(p: LeadCardProps) {
     const answerText = useAtomValue(model.answerTextAtom);
     const answerTab = useAtomValue(model.answerTabAtom);
     const sentIds = useAtomValue(model.sentIdsAtom);
-    const diff = useAtomValue(diffStatsByIdAtom)[lead?.id ?? ""];
+    const diffs = useAtomValue(diffStatsByIdAtom);
+    const diff = diffs[lead?.id ?? ""];
     const error = useAtomValue(runCardErrorAtom)[run.runId];
     const [panel, setPanel] = useState<"adjust" | "cancel" | null>(p.initialPanel ?? null);
     const [par, setPar] = useState<number | null>(null);
@@ -239,6 +242,22 @@ export function LeadCard(p: LeadCardProps) {
                         className="shrink-0 rounded-[5px] bg-askingbg px-[7px] py-px text-[10.5px] font-semibold tabular-nums text-warning"
                     >
                         {vm.askCount} asking you
+                    </span>
+                ) : null}
+                {vm.turn ? (
+                    // whose turn the run's oldest wait is: yours (warning), or the session that started the run has it
+                    <span
+                        data-run-turn={vm.turn.tone === "warning" ? "you" : "origin"}
+                        title={vm.turn.title}
+                        className={cn(
+                            "min-w-0 max-w-[220px] shrink truncate rounded-[5px] px-[7px] py-px text-[10.5px] tabular-nums",
+                            vm.turn.tone === "warning"
+                                ? "bg-askingbg font-semibold text-warning"
+                                : "border border-edge-mid font-medium text-muted"
+                        )}
+                    >
+                        {vm.turn.text}
+                        {vm.turn.more > 0 ? ` +${vm.turn.more}` : ""}
                     </span>
                 ) : null}
                 {diff && lead ? (
@@ -404,6 +423,8 @@ export function LeadCard(p: LeadCardProps) {
                                 onFocus={() => p.onCursor(row.key)}
                                 onOpen={() => row.openId && p.onOpen(row.openId)}
                                 onAction={(a) => fireAndForget(() => rowAction(run, row, a))}
+                                diff={rowDiffStat(row, diffs)}
+                                onOpenDiff={() => row.worker && p.onOpenDiff(row.worker.id)}
                                 tell={
                                     telling === row.key ? (
                                         <TellInput
@@ -688,6 +709,8 @@ function TaskRow({
     onFocus,
     onOpen,
     onAction,
+    diff,
+    onOpenDiff,
     tell,
     children,
 }: {
@@ -696,6 +719,9 @@ function TaskRow({
     onFocus: () => void;
     onOpen: () => void;
     onAction: (a: RowAction) => void;
+    // a live row's worker's changes (rowDiffStat), drawn at the row's end; its press opens that worker's diff
+    diff?: DiffStats;
+    onOpenDiff?: () => void;
     tell?: ReactNode;
     children?: ReactNode;
 }) {
@@ -715,7 +741,12 @@ function TaskRow({
                 focused ? "bg-surface-selected" : row.needsYou ? "bg-warning/[0.06]" : "hover:bg-surface-hover"
             )}
         >
-            <div className="grid select-none grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-3 px-2.5 py-[9px]">
+            <div
+                className={cn(
+                    "grid select-none items-center gap-x-3 px-2.5 py-[9px]",
+                    diff ? "grid-cols-[8px_minmax(0,1fr)_auto_auto]" : "grid-cols-[8px_minmax(0,1fr)_auto]"
+                )}
+            >
                 <span className={cn("h-[7px] w-[7px] rounded-full", TONE_DOT[row.tone])} />
                 <span className={cn("truncate text-[13px]", wait ? "text-ink-mid" : "font-medium text-primary")}>
                     {row.label}
@@ -735,6 +766,24 @@ function TaskRow({
                         (row.tag ?? row.age)
                     )}
                 </span>
+                {diff ? (
+                    // the shape of the lead's chip in the header; its own press, so the row is not focused by it
+                    <button
+                        type="button"
+                        data-row-diff
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenDiff?.();
+                        }}
+                        // the row opens its worker on a double-click
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        title="Review this worker's changes in Diff"
+                        className="flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-[5px] border border-edge-mid px-[7px] text-[10.5px] font-semibold tabular-nums hover:border-accent hover:bg-accent/10"
+                    >
+                        <span className="text-diff-added">+{diff.adds}</span>
+                        <span className="text-diff-removed">−{diff.dels}</span>
+                    </button>
+                ) : null}
             </div>
             {focused || tell ? (
                 <div className="flex flex-col gap-[9px] pb-[11px] pl-[30px] pr-2.5">

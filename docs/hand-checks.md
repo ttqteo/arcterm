@@ -34,6 +34,37 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   runs does nothing (the button is disabled). Undo one change from its card: the line reads "· 1 undone since" and its
   button "Undo" or "Undo all N-1". Make an undo fail (write a file by hand where Arc deleted a memory, then Undo all):
   the red alert names the project and says how many it undid before stopping.
+- [ ] (arcterm) **A run card's turn chip appears in its header and changes tone.** The `cockpit-run-picks` scenario
+  reads the chip's text, tone and tooltip, never the chip arriving. Start a run from an agent's session (`wsh runs
+  start` in it) whose plan has a gated task, and watch the run's card on the Cockpit while that session still works
+  and the gate is reached: the header row gains a muted `Review task · <session> has it` chip (its tooltip says it
+  comes to you when the session ends its turn), and the card does not light up. End the session's turn (or let it idle
+  at its prompt): the chip becomes `Review task · your turn` in the warning tone. Look for the chip to appear and
+  swap without the header's status line or buttons jumping, and `+N` to join it when a second wait stacks. Commit:
+  feat(cockpit): Kael sync cockpit picks, task 6: the run card says whose turn.
+- [ ] (arcterm) **A run card whose wait turns yours re-deals on the grid's layout spring.** Same run, same moment: when
+  the chip turns `your turn` the card gets the warning border, shows under the Asking tab and takes its needs-you share
+  and column slot, which the grid moves on its layout spring, as it already does for an ask. Look for the card to slide
+  to its new place and size rather than jump, and for no card beside it to be squashed or flicker while it does. Nothing
+  watched a wait, rather than an ask, trigger it. Commit: feat(cockpit): Kael sync cockpit picks, task 6: the run card
+  says whose turn.
+- [ ] (arcterm) **A live worker row's diff chip appears at its end.** The `cockpit-run-picks` scenario sets the stat in
+  the store and reads the chip's text and its press; nothing watched git feed it. On a run whose worker is editing
+  files, watch that worker's row on the run card: once the worker's first edit has been read (a few seconds, then at
+  most every 30 s while it works) `+a −d` appears at the row's end beside its tag, in the lead chip's shape, without
+  the label or the tag jumping. Press it: that worker is focused and the Diff opens scoped to it. A done or waiting row
+  shows none. Commit: feat(cockpit): Kael sync cockpit picks, task 8: a live worker row shows its diff stat.
+- [ ] (arcterm) **The rail's MCP servers and Skills switches against a real Claude session.** Only the
+  `rail-session-toggles` scenario has driven them, with the page standing in for the arc mod; no real mod has
+  answered a measure, run `/mcp`, or seen a skill override land. On a live Claude agent with an MCP server or two,
+  open the session breakdown (click the tokens row): the MCP servers and Skills parts fill within a second or two, a
+  claude.ai connector reads under its `claude.ai X` name, and a server you turned off in `/mcp` reads off. Turn a
+  server off between turns: the row says pending, then off, and the agent's `/mcp` shows it disabled; turn it on mid-turn:
+  the row says Claude runs /mcp only between turns. Turn a skill off: `.claude/settings.local.json` in the agent's
+  folder gains `"skillOverrides": {"<name>": "off"}` and the row lands on off within ~3 s. Watch the pending word come
+  and go, the reason fold in under the row and out again on the next toggle, and the breakdown's height as the parts
+  replace their skeleton. Then take the What's new picture (`node scripts/whatsnew-shot.mjs rail-session-toggles
+  --selector "[data-rail-session-toggles]"`) and swap the CHANGELOG line's `shot: none` for it. Commit: this run's land.
 - [ ] (arcterm) **A board drawing laid out as a graph, live.** Neither the new `board-graph-layout` scenario
   (`node scripts/cdp/final-verify.mjs board-graph-layout`: a graph answer lands with no label on another, an edit with a
   graph draws the drawing again in its frame, a Vietnamese graph lands in Nunito) nor a real drawer turn has run: the

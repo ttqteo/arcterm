@@ -9,6 +9,7 @@ import {
     escalationAgent,
     foldNeedsYouRows,
     groupAge,
+    kindLabel,
     projectsByPath,
     stripAge,
     whyLines,
@@ -523,9 +524,107 @@ describe("buildNeedsYouRows: an initiative's conductor", () => {
         }
     });
 
-    it("shows under all, and under no single project: the item names no project of its own", () => {
+    it("shows an item of an initiative with no project under all only", () => {
         expect(rowsOf([initiative("initiative-checkin")], { filter: "all" })).toHaveLength(1);
         expect(rowsOf([initiative("initiative-checkin")], { filter: "alpha" })).toHaveLength(0);
+    });
+});
+
+// an item read off an initiative names no channel; the server gives it the initiative's registry name in `project`
+// (pkg/jarvis: attentioninitiative.go for the conductor kinds, attention.go for chunk-due and plan-review)
+describe("buildNeedsYouRows: an initiative item's own project", () => {
+    const initiativeItem = (kind: string, project: string | undefined, key = `${kind}:e1`): AttentionItem =>
+        item({
+            kind,
+            key,
+            channelid: "",
+            runid: "",
+            taskid: "",
+            oref: "effort:e1",
+            effortoid: "e1",
+            source: "Nav rail",
+            text: "4 chunks, twice the 2 planned",
+            action: "Decide",
+            ...(project !== undefined ? { project } : {}),
+        });
+    const rowsOf = (
+        attention: AttentionItem[],
+        filter: string,
+        extra: Partial<Parameters<typeof buildNeedsYouRows>[0]> = {}
+    ) => buildNeedsYouRows({ ...base, attention, filter, ...extra }).map((r) => r.key);
+
+    it.each(["initiative-checkin", "chunk-due"])("scopes a %s by its project under a one-project filter", (kind) => {
+        const attention = [initiativeItem(kind, "arcterm", "mine"), initiativeItem(kind, "other", "theirs")];
+        expect(rowsOf(attention, "arcterm")).toEqual(["mine"]);
+        expect(rowsOf(attention, "other")).toEqual(["theirs"]);
+    });
+
+    it.each(["initiative-checkin", "chunk-due"])("shows a %s of every project under all", (kind) => {
+        const attention = [initiativeItem(kind, "arcterm", "mine"), initiativeItem(kind, "other", "theirs")];
+        expect(rowsOf(attention, "all")).toEqual(["mine", "theirs"]);
+    });
+
+    it.each([
+        "initiative-checkin",
+        "initiative-paused",
+        "initiative-done",
+        "initiative-review",
+        "chunk-due",
+        "plan-review",
+    ])("scopes a %s by its project", (kind) => {
+        const attention = [initiativeItem(kind, "arcterm")];
+        expect(rowsOf(attention, "arcterm")).toHaveLength(1);
+        expect(rowsOf(attention, "other")).toHaveLength(0);
+    });
+
+    it("leaves an item with no project out of a one-project filter, and shows it under all", () => {
+        const attention = [initiativeItem("initiative-paused", undefined), initiativeItem("chunk-due", "")];
+        expect(rowsOf(attention, "arcterm")).toEqual([]);
+        expect(rowsOf(attention, "all")).toHaveLength(2);
+    });
+
+    it("reads the item's project before its folder and its channel", () => {
+        const pathProject = new Map([["/work/beta", "beta"]]);
+        const both = { ...initiativeItem("initiative-checkin", "alpha"), projectpath: "/work/beta" };
+        expect(rowsOf([both], "alpha", { pathProject })).toHaveLength(1);
+        expect(rowsOf([both], "beta", { pathProject })).toHaveLength(0);
+        const withChannel = { ...initiativeItem("chunk-due", "alpha"), channelid: "c2" };
+        const channelProject = new Map([["c2", "beta"]]);
+        expect(rowsOf([withChannel], "alpha", { channelProject })).toHaveLength(1);
+        expect(rowsOf([withChannel], "beta", { channelProject })).toHaveLength(0);
+    });
+
+    it("reads an orphaned worker's own project before the item's", () => {
+        const orphan = item({
+            kind: "worker-orphan",
+            key: "worker-orphan:tab-w",
+            channelid: "",
+            runid: "",
+            taskid: "",
+            oref: "tab:tab-w",
+            project: "alpha",
+        });
+        const roster = [agent({ id: "tab-w", state: "idle", project: "beta" })];
+        expect(rowsOf([orphan], "beta", { roster })).toHaveLength(1);
+        expect(rowsOf([orphan], "alpha", { roster })).toHaveLength(0);
+    });
+});
+
+describe("kindLabel", () => {
+    it("returns the strip's own word for a kind it labels", () => {
+        expect(kindLabel("dag-gate", "Review")).toBe("Review task");
+        expect(kindLabel("escalation", "Answer")).toBe("Escalation");
+        expect(kindLabel("run-land-held", "Land")).toBe("Run to land");
+    });
+
+    it("returns the fallback for a kind the strip has no label for", () => {
+        expect(kindLabel("ask", "Answer")).toBe("Answer");
+        expect(kindLabel("no-such-kind", "Look")).toBe("Look");
+    });
+
+    it("agrees with the label a row carries", () => {
+        const [row] = buildNeedsYouRows({ ...base, attention: [item({ kind: "dag-blocked" })] });
+        expect(kindLabel("dag-blocked", "x")).toBe(row.kindLabel);
     });
 });
 

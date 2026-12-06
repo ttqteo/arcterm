@@ -1396,6 +1396,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         </>
                     ) : undefined
                 }
+                togglesBlockId={!sub && isClaude && drivable ? agent.blockId : undefined}
                 context={
                     !sub && liveTokens != null && ctxWindow && ctxCwd
                         ? {

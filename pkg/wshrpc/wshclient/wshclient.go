@@ -1178,6 +1178,12 @@ func GetClaudeQuotaCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.Com
 	return resp, err
 }
 
+// command "getclaudesession", wshserver.GetClaudeSessionCommand
+func GetClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandGetClaudeSessionData, opts *wshrpc.RpcOpts) (wshrpc.ClaudeSessionSnapshot, error) {
+	resp, err := sendRpcRequestCallHelper[wshrpc.ClaudeSessionSnapshot](w, "getclaudesession", data, opts)
+	return resp, err
+}
+
 // command "getconsumers", wshserver.GetConsumersCommand
 func GetConsumersCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.CommandGetConsumersRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandGetConsumersRtnData](w, "getconsumers", nil, opts)
@@ -2016,6 +2022,12 @@ func ReportRunPhaseCommand(w *wshutil.WshRpc, data wshrpc.CommandReportRunPhaseD
 	return resp, err
 }
 
+// command "requestclaudesession", wshserver.RequestClaudeSessionCommand
+func RequestClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandRequestClaudeSessionData, opts *wshrpc.RpcOpts) (bool, error) {
+	resp, err := sendRpcRequestCallHelper[bool](w, "requestclaudesession", data, opts)
+	return resp, err
+}
+
 // command "rescanstorage", wshserver.RescanStorageCommand
 func RescanStorageCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "rescanstorage", nil, opts)
@@ -2265,6 +2277,24 @@ func SetChannelTierCommand(w *wshutil.WshRpc, data wshrpc.CommandSetChannelTierD
 // command "setclaudelivecommands", wshserver.SetClaudeLiveCommandsCommand
 func SetClaudeLiveCommandsCommand(w *wshutil.WshRpc, data wshrpc.CommandSetClaudeLiveCommandsData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "setclaudelivecommands", data, opts)
+	return err
+}
+
+// command "setclaudemcpserver", wshserver.SetClaudeMcpServerCommand
+func SetClaudeMcpServerCommand(w *wshutil.WshRpc, data wshrpc.CommandSetClaudeMcpServerData, opts *wshrpc.RpcOpts) (bool, error) {
+	resp, err := sendRpcRequestCallHelper[bool](w, "setclaudemcpserver", data, opts)
+	return resp, err
+}
+
+// command "setclaudesession", wshserver.SetClaudeSessionCommand
+func SetClaudeSessionCommand(w *wshutil.WshRpc, data wshrpc.CommandSetClaudeSessionData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "setclaudesession", data, opts)
+	return err
+}
+
+// command "setclaudeskilloverride", wshserver.SetClaudeSkillOverrideCommand
+func SetClaudeSkillOverrideCommand(w *wshutil.WshRpc, data wshrpc.CommandSetClaudeSkillOverrideData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "setclaudeskilloverride", data, opts)
 	return err
 }
 

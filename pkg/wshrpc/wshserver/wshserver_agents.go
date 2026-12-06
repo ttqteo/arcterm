@@ -579,7 +579,7 @@ func (ws *WshServer) AgentControlCommand(ctx context.Context, data wshrpc.Comman
 				return
 			case msg := <-msgs:
 				select {
-				case ch <- wshrpc.RespOrErrorUnion[wshrpc.AgentControlMsg]{Response: wshrpc.AgentControlMsg{Text: msg.Text, Compact: msg.Compact, MidTurn: msg.MidTurn, Btw: msg.Btw}}:
+				case ch <- wshrpc.RespOrErrorUnion[wshrpc.AgentControlMsg]{Response: wshrpc.AgentControlMsg{Text: msg.Text, Compact: msg.Compact, MidTurn: msg.MidTurn, Btw: msg.Btw, Measure: msg.Measure, McpServer: msg.McpServer, McpEnable: msg.McpEnable}}:
 				case <-ctx.Done():
 					return
 				}
