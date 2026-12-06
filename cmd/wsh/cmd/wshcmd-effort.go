@@ -178,7 +178,7 @@ func topicEfforts(list []wshrpc.EffortSummary) []wshrpc.EffortSummary {
 
 var effortShowCmd = &cobra.Command{
 	Use:     "show <effort>",
-	Short:   "show an effort's full detail (chunks, statuses, owners, note trails)",
+	Short:   "show an effort's full detail (chunks, statuses, owners, note trails); --brief keeps each open chunk's newest note only",
 	Args:    cobra.ExactArgs(1),
 	PreRunE: preRunSetupRpcClient,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -197,6 +197,10 @@ var effortShowCmd = &cobra.Command{
 		}
 		if isJSON(cmd) {
 			return jsonOut(rtn)
+		}
+		if brief, _ := cmd.Flags().GetBool("brief"); brief {
+			fmt.Print(formatEffortBriefWith(rtn.Effort, rpcChunkDrift(rtn.Effort.OID)))
+			return nil
 		}
 		fmt.Print(formatEffortShowWith(rtn.Effort, rpcChunkDrift(rtn.Effort.OID)))
 		return nil
@@ -721,6 +725,17 @@ func rpcChunkDrift(effortOID string) chunkDrift {
 // formatEffortShowWith is formatEffortShow with each open chunk's base: the commit its text was written against, and
 // with drift, how far the code has moved since, so an agent picking it up knows to check it still holds.
 func formatEffortShowWith(e *waveobj.Effort, drift chunkDrift) string {
+	return formatEffort(e, drift, false)
+}
+
+// formatEffortBriefWith is `show --brief`, the conductor's re-read after a compaction or a restart: the same lines, but
+// an open chunk (jarvis.ChunkIsOpen) keeps only its newest note and a done or skipped one is its line alone, so the
+// re-read stays short however long the call log on the chunks grows. The whole trail is still the plain show's.
+func formatEffortBriefWith(e *waveobj.Effort, drift chunkDrift) string {
+	return formatEffort(e, drift, true)
+}
+
+func formatEffort(e *waveobj.Effort, drift chunkDrift, brief bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s (%s) — %d/%d\n", e.Title, e.Status, countDone(e), countProgress(e))
 	// The lines below keep position order and their stage runs; this one says which open chunk opens when, as
@@ -749,7 +764,14 @@ func formatEffortShowWith(e *waveobj.Effort, drift chunkDrift) string {
 			mark = " ← next"
 		}
 		fmt.Fprintf(&b, "  %d. [%s] %s%s%s%s%s%s%s\n", i+1, c.Status, c.Label, laterSuffix(c), ownerSuffix(c.Owner), dueSuffix(c.Due), prioritySuffix(c.Priority), baseSuffix(c, drift), mark)
-		for _, n := range c.Notes {
+		notes := c.Notes
+		if brief {
+			notes = nil
+			if jarvis.ChunkIsOpen(c) && len(c.Notes) > 0 {
+				notes = c.Notes[len(c.Notes)-1:]
+			}
+		}
+		for _, n := range notes {
 			fmt.Fprintf(&b, "      · %s: %s\n", timeStr(n.Ts), n.Text)
 		}
 	}
@@ -981,6 +1003,7 @@ func init() {
 	effortListCmd.Flags().Bool("topics", false, "only the efforts others are linked under (the parents a new effort can join)")
 	effortListCmd.Flags().Bool("json", false, "JSON output")
 	effortShowCmd.Flags().Bool("json", false, "JSON output")
+	effortShowCmd.Flags().Bool("brief", false, "each open chunk with its newest note only, each done or skipped chunk as one line (the plain show prints every note)")
 	effortShowCmd.Flags().Bool("kickoff", false, "print the kickoff the person settled with the initiative's conductor (done, not doing, failed if, landing)")
 	effortPinCmd.Flags().Bool("replace-oldest", false, "at the cap, unpin the oldest pin to make room")
 	effortPinCmd.Flags().Bool("json", false, "JSON output")
