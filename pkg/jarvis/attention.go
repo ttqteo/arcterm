@@ -469,13 +469,14 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	due := chunkDueItems(in.Efforts, in.Today)
 	plans := planReviewItems(in.Efforts)
 	queued := queueBlockedItems(in.Queue)
+	inits := initiativeItems(in.Efforts, in.Channels)
 	learned := learnItems(in.Learn)
 	councils := councilItems(in.Councils)
 	bugReports := bugReportItems(in.BugReports, in.BugReportsSince)
 	ideas := sessionIdeasItems(in.SessionIdeas, in.NowMs)
 	slate := cleanSlateItems(in.CleanSlate)
 	orphans := workerOrphanItems(in.OrphanWorkers)
-	for _, group := range [][]wshrpc.AttentionItem{gates, escalations, asks, queued, plans, unverified, orphans, due, learned, councils} {
+	for _, group := range [][]wshrpc.AttentionItem{gates, escalations, asks, queued, inits, plans, unverified, orphans, due, learned, councils} {
 		g := group
 		sort.SliceStable(g, func(i, j int) bool {
 			if g[i].WaitingSince != g[j].WaitingSince {
@@ -485,7 +486,7 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 		})
 	}
 
-	out := make([]wshrpc.AttentionItem, 0, len(gates)+len(escalations)+len(asks)+len(queued)+len(plans)+len(unverified)+len(orphans)+len(due)+len(learned)+len(councils)+len(bugReports)+len(ideas)+len(slate))
+	out := make([]wshrpc.AttentionItem, 0, len(gates)+len(escalations)+len(asks)+len(queued)+len(inits)+len(plans)+len(unverified)+len(orphans)+len(due)+len(learned)+len(councils)+len(bugReports)+len(ideas)+len(slate))
 	// a Clean Slate holds everything at once: every run and agent it stopped waits on its one Resume
 	out = append(out, slate...)
 	out = append(out, gates...)
@@ -494,6 +495,9 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	// a blocked queued start holds no worker, but the person handed it over to run without them: it outranks
 	// a finding nobody asked about, and it stays until they start it or drop it
 	out = append(out, queued...)
+	// an initiative's check-in, finished report or pause stops its conductor's work as a queued start does, so it
+	// stands with the queue, before the plans
+	out = append(out, inits...)
 	// a proposed plan waits on the person, but nothing runs while it does
 	out = append(out, plans...)
 	// an unverified outcome holds nothing at all: the run is done
