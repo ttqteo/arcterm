@@ -13,7 +13,15 @@ import { withBoardRef } from "./chatboardref";
 import { answersKeptAsk } from "./chathandoff";
 import { withResultLines } from "./chatinitiative";
 import { expandPastes, joinPastes, splitPastes } from "./chatpastes";
-import { btwQuestion, processGone, repeatsSend, sendFailure, type LastSend, type SendFailure } from "./chatpending";
+import {
+    btwQuestion,
+    processGone,
+    repeatsSend,
+    sendFailure,
+    wakeFailure,
+    type LastSend,
+    type SendFailure,
+} from "./chatpending";
 import { mergeTaken } from "./chattakeback";
 import { messageWithAttachments, type Attachment } from "./composerattachments";
 import { useFallingAsleep, type FallAsleepPhase } from "./fallasleepstore";
@@ -255,11 +263,7 @@ export function useAgentSend(
                             onDelivered?.();
                             return;
                         } catch (we) {
-                            const reason = we instanceof Error ? we.message : String(we);
-                            f = {
-                                ...f,
-                                message: `Its process had exited and it could not be started again (${reason}). It is back in the chat box.`,
-                            };
+                            f = wakeFailure(f, we instanceof Error ? we.message : String(we));
                         }
                     }
                     if (f.restore) {
