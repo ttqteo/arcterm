@@ -529,3 +529,45 @@ func TestProposedPriorityHint(t *testing.T) {
 		t.Fatalf("a plain chunk: %q; want no hint", h)
 	}
 }
+
+// --brief is the conductor's re-read: an open chunk keeps only its newest note, a done or skipped one is its line alone,
+// and the plain show keeps every note
+func TestFormatEffortBrief(t *testing.T) {
+	if effortShowCmd.Flags().Lookup("brief") == nil {
+		t.Fatal("`effort show` has no --brief")
+	}
+	note := func(min int, text string) waveobj.EffortNote {
+		return waveobj.EffortNote{Ts: time.Date(2026, 12, 3, 9, min, 0, 0, time.Local).UnixMilli(), Text: text}
+	}
+	trail := []waveobj.EffortNote{note(1, "first"), note(2, "second")}
+	e := &waveobj.Effort{Title: "T", Status: "active", Chunks: []waveobj.EffortChunk{
+		{Label: "a", Status: "done", Notes: trail},
+		{Label: "b", Status: "skipped", Notes: trail},
+		{Label: "c", Status: "deferred", Notes: trail},
+		{Label: "d", Status: "active", Stage: "Rollout", Notes: trail},
+		{Label: "e", Status: "blocked", Stage: "Rollout", Notes: trail},
+		{Label: "f", Status: "pending", Owner: "tab:1", Notes: trail},
+		{Label: "g", Status: "pending"},
+	}}
+	want := "# T (active) — 1/6\n" +
+		"Order of work: 4, 6, 7, 3, 5\n" +
+		"  1. [done] a\n" +
+		"  2. [skipped] b\n" +
+		"  3. [deferred] c\n" +
+		"      · 12-03 09:02: second\n" +
+		"  -- Rollout --\n" +
+		"  4. [active] d ← next\n" +
+		"      · 12-03 09:02: second\n" +
+		"  5. [blocked] e\n" +
+		"      · 12-03 09:02: second\n" +
+		"  6. [pending] f (owner: tab:1)\n" +
+		"      · 12-03 09:02: second\n" +
+		"  7. [pending] g\n"
+	if got := formatEffortBriefWith(e, nil); got != want {
+		t.Fatalf("brief: got:\n%s\nwant:\n%s", got, want)
+	}
+	full := formatEffortShow(e)
+	if n := strings.Count(full, "09:01: first"); n != 7-1 {
+		t.Fatalf("the plain show prints the first note %d times, want on every chunk with a trail (6):\n%s", n, full)
+	}
+}

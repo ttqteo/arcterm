@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Turn } from "./control-core";
-import { controlMsg, deliver, endTurn, steerNotice, takeLines } from "./control-core";
+import {
+    controlMsg,
+    deliver,
+    endTurn,
+    isSessionMsg,
+    MID_TURN_REFUSAL,
+    steerNotice,
+    takeLines,
+    toggleMcp,
+} from "./control-core";
 
 const idle = (): Turn => ({ isOpen: false, unread: [] });
 const running = (): Turn => ({ isOpen: true, unread: [] });
@@ -198,5 +207,50 @@ describe("endTurn", () => {
         const turn: Turn = { isOpen: true, unread: ["stop and rebase"] };
         expect(endTurn(turn)).toEqual(["stop and rebase"]);
         expect(turn).toEqual({ isOpen: false, unread: [] });
+    });
+});
+
+describe("session messages", () => {
+    it("reads a measure request and an MCP toggle, which go before every other field", () => {
+        expect(controlMsg('{"measure":true,"text":"hi"}')).toEqual({ measure: true });
+        expect(controlMsg('{"mcpserver":"my server","mcpenable":true}')).toEqual({
+            mcpServer: "my server",
+            mcpEnable: true,
+        });
+        // the wire leaves mcpenable out for a disable (omitempty)
+        expect(controlMsg('{"mcpserver":"x"}')).toEqual({ mcpServer: "x", mcpEnable: false });
+        expect(controlMsg('{"measure":"yes"}')).toBeNull();
+        expect(controlMsg('{"mcpserver":""}')).toBeNull();
+    });
+
+    it("tells a session message from a conversation one", () => {
+        expect(isSessionMsg({ measure: true })).toBe(true);
+        expect(isSessionMsg({ mcpServer: "x", mcpEnable: false })).toBe(true);
+        expect(isSessionMsg({ text: "/mcp" })).toBe(false);
+        expect(isSessionMsg({ btw: "why" })).toBe(false);
+    });
+});
+
+describe("toggleMcp", () => {
+    it("runs /mcp enable or disable between turns", async () => {
+        const { calls, session } = recorder();
+        expect(await toggleMcp(session, { mcpServer: "claude.ai Gmail", mcpEnable: true }, false)).toBeNull();
+        expect(await toggleMcp(session, { mcpServer: "fs", mcpEnable: false }, false)).toBeNull();
+        expect(calls).toEqual([
+            ["command", "mcp", "enable claude.ai Gmail"],
+            ["command", "mcp", "disable fs"],
+        ]);
+    });
+
+    it("refuses at once mid-turn, running nothing", async () => {
+        const { calls, session } = recorder();
+        expect(await toggleMcp(session, { mcpServer: "fs", mcpEnable: false }, true)).toBe(MID_TURN_REFUSAL);
+        expect(calls).toEqual([]);
+    });
+
+    it("answers the command's failure as the reason, never as a prompt", async () => {
+        const { calls, session } = recorder(undefined, undefined, new Error("no such server"));
+        expect(await toggleMcp(session, { mcpServer: "fs", mcpEnable: true }, false)).toBe("no such server");
+        expect(calls).toEqual([["command", "mcp", "enable fs"]]);
     });
 });

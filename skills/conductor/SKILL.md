@@ -11,8 +11,11 @@ answer their questions, take in the problems they turn up, and log every call yo
 briefs, plan files, specs and notes, and the workers and runs write the change. The person watches in Jarvis and on
 your agent card, and is asked only at the kickoff, when a chunk needs them, and at the end.
 
-Re-read the initiative with `wsh effort show <effort>` (every chunk with its status, owner, due day and note trail;
-`--json` adds the rest). Re-read it whenever you resume, after a compaction, and on `initiative: restarted`. Its
+Re-read the initiative with `wsh effort show <effort> --brief`: every chunk with its status, owner and due day, only
+the newest note of each open chunk, and a done or skipped chunk as one line. Re-read it whenever you resume, after a
+compaction, and on `initiative: restarted`. The plain `wsh effort show <effort>` prints every chunk's whole note
+trail (`--json` adds the rest): read it to write the final report, or for one chunk's history, since a re-read of
+every trail grows with the initiative. Its
 kickoff is `wsh effort show <effort> --kickoff`: the done line, the non-goals, the failure criteria and the landing,
 or "no kickoff handed off yet" before the person hands it off.
 
@@ -114,6 +117,8 @@ Size each chunk and give it the workflow that fits:
 
 - **No quick runs.** Every chunk that changes code lands through an orchestrator run, so task review, Verify and
   Final always apply. Arc refuses a quick or pipeline run from you (EC-CONDUCTOR-MODE); pass `--mode orchestrator`.
+  A run one of your workers starts is held to the same rules as yours (orchestrator, its chunk named, autonomous, and
+  on the branch landing in the initiative's tree), so a worker brief that has it start a run says so.
 - **Always pass both `--effort <effort>` and `--chunk "<label>"`.** The client refuses `--chunk` alone, and Arc
   refuses a run of yours that names no chunk (EC-CONDUCTOR-CHUNK). There is no flag for approvals: Arc starts every
   run of yours with Autonomous approvals, so its lead settles its own asks.
@@ -242,8 +247,8 @@ owed while you worked arrive joined in one message, and each is handled.
 | `initiative: ask from worker <tab8>: <question> …` | A worker's structured ask the Gatekeeper did not settle: answer with `wsh agents answer` (above) or park the chunk. |
 | `initiative: chunk unblocked: <label>` | The person moved a parked chunk back to work: read its newest note (their answer) and work it. |
 | `initiative: chunk due: <label>` | The due day you set on the chunk came: check its gate and start it, or its now-part; if the gate still holds, move the due day on and note why. |
-| `initiative: restarted` | The person closed your tab and ran the initiative autonomously again: re-read the initiative (`wsh effort show <effort>`, with `--kickoff`), `wsh runs list` and `wsh agents list`, and carry on from what is live and what landed. |
-| `initiative: resumed` | Pause is lifted; re-read the initiative, `wsh runs list` and `wsh agents list`, and carry on with what the pause held back. |
+| `initiative: restarted` | The person closed your tab and ran the initiative autonomously again: re-read the initiative (`wsh effort show <effort> --brief`, and `--kickoff`), `wsh runs list` and `wsh agents list`, and carry on from what is live and what landed. |
+| `initiative: resumed` | Pause is lifted; re-read the initiative (`wsh effort show <effort> --brief`), `wsh runs list` and `wsh agents list`, and carry on with what the pause held back. |
 | `initiative: check-in: keep going` | The person chose to go on; carry on where you were. The chunks now planned are the new baseline for the next check-in. |
 | `initiative: check-in: stop` | The person chose Stop: start nothing new (a start is refused with `EC-CONDUCTOR-STOPPED`); let live runs and workers finish, then finish (below). |
 | `initiative: usage limit reset` | The account's usage limit reset; carry on with what it held back. |
@@ -251,7 +256,7 @@ owed while you worked arrive joined in one message, and each is handled.
 Anything else typed into your terminal is the person steering you: apply it from your next decision, and log it as
 a call on the chunk it concerns. Closing your tab is the person's stop: Arc does not reopen it, and Run
 autonomously reopens you with the record kept. Arc compacts your context at a chunk boundary when it runs low.
-After a compaction, re-read the initiative (`wsh effort show <effort>`) and the kickoff before your next call: a
+After a compaction, re-read the initiative (`wsh effort show <effort> --brief`) and the kickoff before your next call: a
 compaction keeps only the initiative, the runs and workers in flight (their ids and chunks), your calls and why, and
 the turn in progress.
 

@@ -75,7 +75,8 @@ func CompactContext(p *Pair, worker bool) string {
 			"an item that is new or changed (another kind, other words), `drop <n>: why` to take one off. An item you leave out stays as it is here. " +
 			"Answer a judge's marks by number, in your reply: it is relayed to them, so never answer them with wsh agents send (it still reaches any other agent).")
 	} else {
-		b.WriteString("Mark items by their number in an `arc-judge` block at the end of your reply: `reopen D2: why`, `new: point`, " +
+		b.WriteString("End your reply with an `arc-judge` block of your edits to the items by number: `keep D1`, `change D2: what it should say — why`, " +
+			"`drop D2 — why`, `add: a step — why`, each with the claims you checked under it (`held:`, `wrong:`, `unverified:` the claim — evidence), " +
 			"or `no new points` with a `summary:` line above it. Answer in your reply: it is relayed to the agent, so never answer it with wsh agents send (it still reaches any other agent).")
 	}
 	return b.String()

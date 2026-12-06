@@ -9,6 +9,8 @@
 // landing is the router's own. The fourth initiative's conductor is a stubbed EffortGetCommand answer, since the record
 // is written only by a real start.
 //   1. an initiative with a project and no conductor shows Run autonomously in its head;
+//  1a. at a narrow sheet (a 520px window: the sheet is min(640px, 92vw)) the head's action row keeps Run autonomously and
+//      every control whole inside the head, the agent's word gone; at full width the word is back, unclipped;
 //   2. pressing it calls EffortAutoCommand once with the initiative's oid and lands on the Agent surface;
 //   3. an initiative with no project shows the Project pill and no Run autonomously;
 //   4. an initiative whose conductor field names a live tab shows no Run autonomously (Go to agent is what finds it);
@@ -63,6 +65,32 @@ const readHead = (h, oid) =>
             runAutoText: t(btn),
             projectPill: head.querySelector("[data-jarvis-sheet-set-project]") != null,
             work: head.querySelector("[data-jarvis-work-on]")?.getAttribute("data-jarvis-work-on") ?? null,
+        };
+    })()`);
+
+// the head's action row (initiativesheet.tsx data-jarvis-sheet-actions): its width, each control's box and whether its
+// label is cut, and whether the agent's word is drawn and whole
+const readActions = (h, oid) =>
+    h.ev(`(() => {
+        const head = ${headOf(oid)};
+        const row = head?.querySelector("[data-jarvis-sheet-actions]");
+        if (!row) return null;
+        const hb = head.getBoundingClientRect();
+        const controls = [...row.querySelectorAll("button")].map((b) => {
+            const r = b.getBoundingClientRect();
+            return {
+                label: (b.innerText || b.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim(),
+                inside: r.left >= hb.left - 0.5 && r.right <= hb.right + 0.5,
+                height: Math.round(r.height),
+                clipped: b.scrollWidth > b.clientWidth + 1,
+            };
+        });
+        const agent = row.querySelector("[data-jarvis-sheet-agent]");
+        return {
+            rowWidth: Math.round(row.getBoundingClientRect().width),
+            controls,
+            agentShown: agent != null && getComputedStyle(agent).display !== "none",
+            agentClipped: agent != null && agent.scrollWidth > agent.clientWidth + 1,
         };
     })()`);
 
@@ -164,6 +192,54 @@ const conductorStart = (kit) => {
                 if (r?.runAutoText !== "Run autonomously") problems.push(`button text "${r?.runAutoText}"`);
                 if (r?.projectPill) problems.push("the Project pill is drawn for an initiative with a project");
                 return { ok: problems.length === 0, detail: problems.join("; ") || `head ${JSON.stringify(r)}` };
+            });
+
+            await step("1a. at a narrow sheet the head keeps Run autonomously and every control whole, without the agent's word", async () => {
+                const viewport = (width, height) =>
+                    h.cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+                const settle = async (ok) => {
+                    let r = null;
+                    for (let waited = 0; waited < 4_000; waited += 200) {
+                        r = await readActions(h, ctx.oids.plain);
+                        if (r != null && ok(r)) break;
+                        await sleep(200);
+                    }
+                    return r;
+                };
+                const problems = [];
+                const check = (r, at) => {
+                    const runAuto = r.controls.find((c) => c.label === "Run autonomously");
+                    if (runAuto == null) problems.push(`${at}: no Run autonomously in the action row`);
+                    else if (runAuto.clipped || runAuto.height > 30) problems.push(`${at}: Run autonomously is cut or wraps (${JSON.stringify(runAuto)})`);
+                    for (const c of r.controls) {
+                        if (!c.inside) problems.push(`${at}: "${c.label}" runs past the head`);
+                        if (c.clipped) problems.push(`${at}: "${c.label}" is cut`);
+                    }
+                };
+                try {
+                    await viewport(520, 900);
+                    const narrow = await settle((r) => r.rowWidth < 480);
+                    await sleep(300);
+                    await h.shot("cdp-shots/conductor-start-head-narrow.png");
+                    if (narrow == null) return { ok: false, detail: "no action row in the head at 520px" };
+                    if (narrow.rowWidth >= 480) problems.push(`narrow: the action row is ${narrow.rowWidth}px, want under 480`);
+                    check(narrow, "narrow");
+                    if (narrow.agentShown) problems.push("narrow: the agent's word is still drawn under 480px");
+                    await viewport(1600, 1000);
+                    const wide = await settle((r) => r.rowWidth >= 480 && r.agentShown);
+                    await sleep(300);
+                    await h.shot("cdp-shots/conductor-start-head-wide.png");
+                    if (wide == null) return { ok: false, detail: "no action row in the head at 1600px" };
+                    check(wide, "wide");
+                    if (!wide.agentShown) problems.push(`wide: the agent's word is gone at a ${wide.rowWidth}px row`);
+                    else if (wide.agentClipped) problems.push("wide: the agent's word is cut");
+                    return {
+                        ok: problems.length === 0,
+                        detail: problems.join("; ") || `narrow ${JSON.stringify(narrow)} wide ${JSON.stringify(wide)}`,
+                    };
+                } finally {
+                    await h.cdp("Emulation.clearDeviceMetricsOverride").catch(() => {});
+                }
             });
 
             await step("2. pressing it calls EffortAutoCommand once with the initiative's oid and lands on the Agent surface", async () => {

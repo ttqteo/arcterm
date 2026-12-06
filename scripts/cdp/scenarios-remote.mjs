@@ -2522,13 +2522,15 @@ const remotePhoneStream = {
 // Fixture `chat` of cmd/remotepreview: fx-kinds ("chat-steps"), an idle claude agent the phone can take, showing
 // testdata/transcript-kinds.jsonl: a prompt, a slash command, a skill, a `!` command, one working turn of 16 calls that
 // folds (15 step rows: three edits, a Bash step with output, an Agent spawn), the spawn's finished-task notice, a reply,
-// a compaction, an interrupt, a message Arc typed and a last reply. Its first connection's backlog leaves out the last 5
+// a message that carries a `!` command run while the agent slept (chatsleepbash.ts) and its reply, a compaction, an
+// interrupt, a message Arc typed and a last reply. Its first connection's backlog leaves out the last 5
 // lines (the compaction and its summary, the interrupt, Arc's message, the last reply) and sends them one per 800 ms,
-// 4 s in all. Steps 1 to 5 read the first 40 lines, the fold of step 2 is opened and the reader put in place while the
-// held lines are still coming, and steps 6 and 7 read what those lines did.
+// 4 s in all. Steps 1 to 5 read the first 42 lines, the fold of step 2 is opened and the reader put in place while the
+// held lines are still coming, and steps 6 and 7 read what those lines did. Step 9, after them all, reads the asleep run.
 const KINDS_TAB = "fx-kinds";
-// the phone's screen height for this scenario: the chat before its held lines is 545 px tall and its stretch starts 265 px
-// down, so the body must be less than 280 px tall for the stretch to reach the top of the view
+// the phone's screen height for this scenario: the chat before its held lines ran 280 px past its stretch's top (545 px
+// tall, the stretch 265 px down) before the asleep run and its reply were added under the stretch, which only add room,
+// so a body less than 280 px tall lets the stretch reach the top of the view
 const KINDS_SCREEN_HEIGHT = 400;
 const KINDS_PROMPT = "the phone chat shows every tool call as its own line. fold a working turn like the desk's Chat does, and keep edits to one line";
 const KINDS_FOLD_TEXT = "Edited 3 files, ran a command, spawned an agent, read 6 files and searched 4 times";
@@ -2541,6 +2543,13 @@ const KINDS_SUB_TYPE = "Explore";
 const KINDS_SUB_DESC = "Map how the desk draws a stretch's steps";
 const KINDS_BANG_COMMAND = "git log --oneline -5";
 const KINDS_BANG_FIRST = "15584bf97 docs: phone chat steps spec follows the plan review";
+// the `!` command run while the agent slept, and the message it rode to the agent when that message woke it
+const KINDS_ASLEEP_COMMAND = "git status --short";
+const KINDS_ASLEEP_NOTE = "Ran while asleep · exit 0";
+const KINDS_ASLEEP_OUTPUT = ["M pkg/remotemode/web/chatmodel.test.js", "M pkg/remotemode/web/static/chat.js", "M pkg/remotemode/web/static/phone.css"];
+const KINDS_ASLEEP_MESSAGE = "commit those three, then draw the fold row";
+// the `!` card of the asleep run: the one with a note under its head
+const KINDS_ASLEEP_CARD = `[...document.querySelectorAll("[data-chat-bang]")].find((b) => b.querySelector(".cmd-note") != null)`;
 const KINDS_ARC_HEADER = "message · from lead";
 const KINDS_ARC_TEXT = "The scenario reads the fold's summary and its time.";
 const KINDS_LAST_REPLY = "Understood. Edits stay one line";
@@ -2644,7 +2653,7 @@ const remoteChatSteps = {
         await shot("1-folded");
         const took = await recorded("take", take0 + 1);
         rec(
-            "1. fx-kinds taken: the chat draws one fold row for the 16 calls (the desk's summary, its +adds −dels and 35s), closed, with no step row or output drawn, and the prompt as the only bubble",
+            "1. fx-kinds taken: the chat draws one fold row for the 16 calls (the desk's summary, its +adds −dels and 35s), closed, with no step row or output drawn, and the prompt and the message that woke the agent as the bubbles",
             took &&
                 JSON.stringify(records("take")[take0]?.data) === JSON.stringify({ tab: KINDS_TAB }) &&
                 drawn &&
@@ -2657,7 +2666,7 @@ const remoteChatSteps = {
                 fold1.folds[0].expanded === "false" &&
                 fold1.steps === 0 &&
                 fold1.outputs === 0 &&
-                same(chat1.users, [KINDS_PROMPT]) &&
+                same(chat1.users, [KINDS_PROMPT, KINDS_ASLEEP_MESSAGE]) &&
                 chat1.actions.length === 0 &&
                 chat1.name === "chat-steps",
             JSON.stringify({ drawn, fold: fold1, landed: landed1, users: chat1.users, actions: chat1.actions.length, name: chat1.name })
@@ -2760,7 +2769,7 @@ const remoteChatSteps = {
                       }
                     : null;
             };
-            const bang = document.querySelector("[data-chat-bang]");
+            const bang = [...document.querySelectorAll("[data-chat-bang]")].find((b) => b.querySelector(".cmd-note") == null);
             return {
                 command: chip("command"),
                 skill: chip("skill"),
@@ -2776,11 +2785,12 @@ const remoteChatSteps = {
             };
         })()`);
         const tap4 = await page.ev(`(() => {
-            const head = document.querySelector("[data-chat-bang] button.cmd-head");
+            const card = [...document.querySelectorAll("[data-chat-bang]")].find((b) => b.querySelector(".cmd-note") == null);
+            const head = card.querySelector("button.cmd-head");
             ${PHONE_CHAT_BODY}.scrollTop += head.getBoundingClientRect().top - ${edge} - 40;
             const before = head.getBoundingClientRect().top - ${edge};
             head.click();
-            const bang = document.querySelector("[data-chat-bang]");
+            const bang = [...document.querySelectorAll("[data-chat-bang]")].find((b) => b.querySelector(".cmd-note") == null);
             const after = bang.querySelector("button.cmd-head").getBoundingClientRect().top - ${edge};
             return {
                 before,
@@ -2790,7 +2800,7 @@ const remoteChatSteps = {
             };
         })()`);
         rec(
-            "4. /add-dir ../mit-obsidian and the skill /arc:ux-check are chips (not bubbles); the ! git log card reads 5 lines, closed, and a tap opens its five lines of output",
+            "4. /add-dir ../mit-obsidian and the skill /arc:ux-check are chips (not bubbles); the ! git log card (the one with no asleep note) reads 5 lines, closed, and a tap opens its five lines of output",
             chips4.command?.name === "/add-dir" &&
                 chips4.command.args === "../mit-obsidian" &&
                 !chips4.command.skill &&
@@ -2798,7 +2808,7 @@ const remoteChatSteps = {
                 chips4.skill?.name === "/arc:ux-check" &&
                 chips4.skill.args === "phone chat folds" &&
                 chips4.skill.skill &&
-                chips4.commands === 3 &&
+                chips4.commands === 4 &&
                 !chips4.command.bubble &&
                 !chips4.skill.bubble &&
                 chips4.bang?.text === KINDS_BANG_COMMAND &&
@@ -2920,7 +2930,7 @@ const remoteChatSteps = {
                 /^Compacted · .*tokens · auto$/.test(read6.compaction ?? "") &&
                 read6.interrupted === "Interrupted" &&
                 read6.dividers === 2 &&
-                same(read6.users, [KINDS_PROMPT]) &&
+                same(read6.users, [KINDS_PROMPT, KINDS_ASLEEP_MESSAGE]) &&
                 read6.replies.at(-1)?.startsWith(KINDS_LAST_REPLY),
             JSON.stringify(read6)
         );
@@ -2984,6 +2994,62 @@ const remoteChatSteps = {
                 reopen8.steps === KINDS_STEP_ROWS &&
                 Math.abs(reopen8.shift) <= 1,
             JSON.stringify({ prep8, close8, reopen8 })
+        );
+
+        // 9. the `!` command run while the agent slept: its own card, right in front of the message it rode, with the run's
+        // note under its head; closed, and a tap opens its output with the card staying where it was
+        const read9 = await page.ev(`(() => {
+            const text = (el) => (el?.textContent || "").trim();
+            const card = ${KINDS_ASLEEP_CARD};
+            const item = card?.closest("[data-chat-item]");
+            const next = item?.nextElementSibling;
+            return card
+                ? {
+                      bangs: document.querySelectorAll("[data-chat-bang]").length,
+                      item: item?.dataset.chatItem ?? null,
+                      text: text(card.querySelector(".cmd-text")),
+                      note: text(card.querySelector(".cmd-note")),
+                      lines: text(card.querySelector(".cmd-lines")),
+                      failed: card.classList.contains("failed"),
+                      expanded: card.querySelector("button.cmd-head")?.getAttribute("aria-expanded") ?? null,
+                      output: card.querySelector("[data-chat-bang-output]") != null,
+                      bubble: card.closest("[data-chat-user]") != null,
+                      rode: next?.dataset.chatItem === "you" ? text(next.querySelector("[data-chat-user]")) : null,
+                  }
+                : null;
+        })()`);
+        const tap9 = await page.ev(`(() => {
+            const head = ${KINDS_ASLEEP_CARD}.querySelector("button.cmd-head");
+            ${PHONE_CHAT_BODY}.scrollTop += head.getBoundingClientRect().top - ${edge} - 40;
+            const before = head.getBoundingClientRect().top - ${edge};
+            head.click();
+            const card = ${KINDS_ASLEEP_CARD};
+            return {
+                before,
+                after: card.querySelector("button.cmd-head").getBoundingClientRect().top - ${edge},
+                expanded: card.querySelector("button.cmd-head").getAttribute("aria-expanded"),
+                output: (card.querySelector("[data-chat-bang-output] .cmd-output")?.textContent || "").split("\n").map((l) => l.trim()),
+            };
+        })()`);
+        await polishNap(200);
+        await shot("9-asleep");
+        rec(
+            "9. the ! git status run while the agent slept is its own card (not a bubble) in front of the message it rode, reading Ran while asleep · exit 0 and 3 lines, closed; a tap opens its three lines and the card stays where it was",
+            read9?.bangs === 2 &&
+                read9.item === "you" &&
+                read9.text === KINDS_ASLEEP_COMMAND &&
+                read9.note === KINDS_ASLEEP_NOTE &&
+                read9.lines === "3 lines" &&
+                !read9.failed &&
+                read9.expanded === "false" &&
+                !read9.output &&
+                !read9.bubble &&
+                read9.rode === KINDS_ASLEEP_MESSAGE &&
+                tap9.expanded === "true" &&
+                same(tap9.output, KINDS_ASLEEP_OUTPUT) &&
+                tap9.before >= 0 &&
+                Math.abs(tap9.after - tap9.before) <= 1,
+            JSON.stringify({ read9, tap9 })
         );
         return steps;
     },

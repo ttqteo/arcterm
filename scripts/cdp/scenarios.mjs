@@ -123,6 +123,7 @@ import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
+import boardsGraphScenarios from "./scenarios-boards-graph.mjs";
 import boardsModelScenarios from "./scenarios-boards-model.mjs";
 import boardsSplitScenarios from "./scenarios-boards-split.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
@@ -139,6 +140,7 @@ import diffScopeScenarios from "./scenarios-diff-scope.mjs";
 import diffStatesScenarios from "./scenarios-diff-states.mjs";
 import jarvisActivityScenarios from "./scenarios-jarvis-activity.mjs";
 import jarvisCardsScenarios from "./scenarios-jarvis-cards.mjs";
+import jarvisInitiativeGroupsScenarios from "./scenarios-jarvis-initiative-groups.mjs";
 import jarvisLaterScenarios from "./scenarios-jarvis-later.mjs";
 import libraryScenarios, { openLibraryTab } from "./scenarios-library.mjs";
 import jarvisSheetScenarios from "./scenarios-jarvis-sheet.mjs";
@@ -18189,6 +18191,299 @@ const railContextBreakdown = {
                 await h.ev(restoreStorageKey(RAIL_SECTIONS_KEY, ctx.prevSections));
                 await h.ev(restoreStorageKey(TREE_COLLAPSED_KEY, ctx.prevCollapsed));
                 rmSync(ctx.outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+            },
+        });
+    },
+};
+
+// --- rail-session-toggles: a live Claude agent's MCP servers and skills, with switches, in the rail's breakdown ------
+// (sessiontogglespart.tsx, Kael sync 12-04 chunk 10). A fixture lead with a real block id and no claude: the page stands
+// in for the arc mod. It opens the block's agentctl stream itself (the stream `wsh agentctl` holds for the mod), answers
+// each {"measure":true} with a snapshot through setclaudesession, and runs each {"mcpserver"} toggle on its own state,
+// or refuses it as the mod does mid-turn. A skill switch goes the real way: wavesrv writes skillOverrides into the
+// fixture folder's .claude/settings.local.json, which the scenario reads from disk before the stand-in reports the new
+// state. The every-project globe is never clicked: it writes the real user settings.
+const TOGGLES_LEAD = "toggles lead";
+const TOGGLES_REFUSAL = "Claude runs /mcp only between turns: try again when the turn ends.";
+
+// the stand-in mod, run in the page: state is the snapshot it reports, refuse the reason it gives the next MCP toggle
+const togglesModInPage = (blockId) => `(async () => {
+    if (window.__togglesMod) return true;
+    const client = window.TabRpcClient;
+    if (!client?.wshRpcStream) return false;
+    const state = {
+        cwd: "",
+        skills: [
+            { name: "skim", description: "Read a diff fast", source: "user", state: "on", tokens: 120 },
+            { name: "deploy", description: "Ship it", source: "project", state: "off", tokens: 80, scope: "local" },
+            { name: "audit", description: "Org audit", source: "plugin", state: "on", tokens: 60, scope: "policy" },
+        ],
+        mcp: [
+            { name: "fs", toggleName: "fs", connected: true, tools: [{ name: "read", tokens: 300, loaded: true }] },
+            { name: "claude.ai Docs", toggleName: "claude.ai Docs", connected: false, reason: "disabled", tools: [] },
+        ],
+    };
+    const mod = { state, seen: [], refuse: null, refusals: {}, gen: null };
+    const publish = () =>
+        client.wshRpcCall("setclaudesession", {
+            blockid: ${JSON.stringify(blockId)},
+            snapshot: JSON.stringify({ ...state, ...(Object.keys(mod.refusals).length ? { mcpRefused: mod.refusals } : {}) }),
+        }, {});
+    mod.gen = client.wshRpcStream("agentcontrol", { oref: "block:" + ${JSON.stringify(blockId)} }, {});
+    window.__togglesMod = mod;
+    (async () => {
+        try {
+            for await (const msg of mod.gen) {
+                mod.seen.push(msg);
+                if (msg.mcpserver) {
+                    delete mod.refusals[msg.mcpserver];
+                    if (mod.refuse) {
+                        mod.refusals[msg.mcpserver] = { reason: mod.refuse, at: Date.now() };
+                        mod.refuse = null;
+                    } else {
+                        const s = state.mcp.find((x) => x.toggleName === msg.mcpserver);
+                        if (s) {
+                            s.connected = msg.mcpenable === true;
+                            if (msg.mcpenable) delete s.reason;
+                            else s.reason = "disabled";
+                        }
+                    }
+                }
+                await publish();
+            }
+        } catch (e) {
+            mod.error = String(e?.message ?? e);
+        }
+    })();
+    return true;
+})()`;
+
+// a toggle row by its data attribute and name: its switch, its phase, its note and the text of its line
+const TOGGLES_LIB = `
+    ${CTX_RAIL_LIB}
+    const row = (attr, name) => $("[" + attr + '="' + name + '"]');
+    const read = (attr, name) => {
+        const r = row(attr, name);
+        const sw = r?.querySelector('[role="switch"]');
+        return r ? {
+            phase: r.dataset.togglePhase ?? null,
+            checked: sw?.getAttribute("aria-checked") ?? null,
+            disabled: !!sw?.disabled,
+            title: sw?.getAttribute("title") ?? null,
+            failed: text(r.querySelector("[data-toggle-failed]")),
+            state: r.dataset.skillState ?? null,
+            line: text(r.firstElementChild),
+        } : null;
+    };
+`;
+
+const railSessionToggles = {
+    name: "rail-session-toggles",
+    surface: "agent",
+    async arrange(h) {
+        const cwd = mkdtempSync(join(tmpdir(), "verify-session-toggles-"));
+        const ctx = {
+            cwd,
+            blockId: randomUUID(),
+            prevRail: await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_VISIBLE_KEY)})`),
+            prevSections: await h.ev(`localStorage.getItem(${JSON.stringify(RAIL_SECTIONS_KEY)})`),
+            prevCollapsed: await h.ev(`localStorage.getItem(${JSON.stringify(TREE_COLLAPSED_KEY)})`),
+        };
+        try {
+            mkdirSync(join(cwd, ".claude"), { recursive: true });
+            ctx.transcript = join(cwd, "lead.jsonl");
+            writeCtxTranscript(ctx.transcript, cwd, 17 * 60_000);
+            await arrangeFixtureRun(h, ctx, "session-toggles", TOGGLES_LEAD, {
+                state: "idle",
+                idleSince: Date.now() - 60_000,
+                transcriptPath: ctx.transcript,
+                usage: { contextpct: 18, contextmax: CTX_RAIL_WINDOW },
+                blockId: ctx.blockId,
+            });
+            await focusFixtureLead(h, ctx, TOGGLES_LEAD);
+            // after the reload focusFixtureLead does: a reload closes the page's stream
+            ctx.modOpen = await h.ev(togglesModInPage(ctx.blockId));
+            await h.ev(`window.__togglesMod && (window.__togglesMod.state.cwd = ${JSON.stringify(cwd)})`);
+        } catch (e) {
+            ctx.arrangeError = String(e?.message ?? e);
+        }
+        return ctx;
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+        rec(
+            "0. the lead is focused and the stand-in mod holds its block's stream",
+            ctx.arrangeError == null && ctx.leadFocused === true && ctx.modOpen === true,
+            ctx.arrangeError ?? JSON.stringify({ leadFocused: ctx.leadFocused, modOpen: ctx.modOpen })
+        );
+
+        // 1. opening the breakdown asks the session once; the MCP servers and Skills parts draw its answer
+        const opened = await setCtxBreakdown(h, true);
+        const parts = await h.ev(`(async () => {
+            ${TOGGLES_LIB}
+            await until(() => $('[data-rail-session-toggles][data-session-view="ready"]') && row("data-session-mcp", "fs"));
+            const heading = (label) => text($('[data-rail-part-heading="' + label + '"]')?.lastElementChild);
+            return {
+                view: $("[data-rail-session-toggles]")?.dataset.sessionView ?? null,
+                mcpFigure: heading("MCP servers"),
+                skillsFigure: heading("Skills"),
+                measures: (window.__togglesMod?.seen ?? []).filter((m) => m.measure).length,
+                fs: read("data-session-mcp", "fs"),
+                docs: read("data-session-mcp", "claude.ai Docs"),
+                skim: read("data-session-skill", "skim"),
+                deploy: read("data-session-skill", "deploy"),
+            };
+        })()`);
+        await h.shot("cdp-shots/rail-session-toggles-open.png");
+        rec(
+            "1. opening the breakdown asks the session, and its MCP servers and skills show with switches at its state",
+            opened.ok === true &&
+                parts.view === "ready" &&
+                parts.measures >= 1 &&
+                parts.mcpFigure === "1 of 2 on" &&
+                parts.skillsFigure === "2 of 3 on" &&
+                parts.fs?.checked === "true" &&
+                parts.docs?.checked === "false" &&
+                parts.skim?.checked === "true" &&
+                parts.deploy?.checked === "false",
+            JSON.stringify({ opened, parts })
+        );
+
+        // 2. turning fs off: the row waits on the session, the stand-in gets the toggle, the row lands on off
+        const mcpOff = await h.ev(`(async () => {
+            ${TOGGLES_LIB}
+            row("data-session-mcp", "fs").querySelector('[role="switch"]').click();
+            await until(() => read("data-session-mcp", "fs")?.phase === "pending", 8);
+            const pending = read("data-session-mcp", "fs");
+            const landed = await until(() => {
+                const r = read("data-session-mcp", "fs");
+                return r?.phase == null && r?.checked === "false";
+            });
+            return {
+                pending,
+                landed,
+                after: read("data-session-mcp", "fs"),
+                asked: (window.__togglesMod?.seen ?? []).filter((m) => m.mcpserver).map((m) => [m.mcpserver, !!m.mcpenable]),
+            };
+        })()`);
+        rec(
+            "2. an MCP switch turned off waits on the session (pending, switch held), sends /mcp disable fs and lands on off",
+            mcpOff.pending?.phase === "pending" &&
+                mcpOff.pending?.disabled === true &&
+                mcpOff.pending?.checked === "true" &&
+                mcpOff.landed === true &&
+                /disabled/.test(mcpOff.after?.line ?? "") &&
+                JSON.stringify(mcpOff.asked) === JSON.stringify([["fs", false]]),
+            JSON.stringify(mcpOff)
+        );
+
+        // 3. a refused toggle: the row says why under it and keeps the session's state
+        await h.ev(`window.__togglesMod && (window.__togglesMod.refuse = ${JSON.stringify(TOGGLES_REFUSAL)})`);
+        const refused = await h.ev(`(async () => {
+            ${TOGGLES_LIB}
+            row("data-session-mcp", "fs").querySelector('[role="switch"]').click();
+            const shown = await until(() => read("data-session-mcp", "fs")?.phase === "failed");
+            return { shown, after: read("data-session-mcp", "fs") };
+        })()`);
+        await h.shot("cdp-shots/rail-session-toggles-refused.png");
+        rec(
+            "3. a toggle the session refuses shows its reason under the row, the switch still off and usable",
+            refused.shown === true &&
+                refused.after?.failed === TOGGLES_REFUSAL &&
+                refused.after?.checked === "false" &&
+                refused.after?.disabled === false,
+            JSON.stringify(refused)
+        );
+
+        // 4. a skill turned off writes this project's local settings, then lands when the session reports it
+        const skillClick = await h.ev(`(async () => {
+            ${TOGGLES_LIB}
+            row("data-session-skill", "skim").querySelector('[role="switch"]').click();
+            await until(() => read("data-session-skill", "skim")?.phase === "pending", 8);
+            return read("data-session-skill", "skim");
+        })()`);
+        const local = join(ctx.cwd, ".claude", "settings.local.json");
+        let written = null;
+        for (let i = 0; i < 40 && written == null; i++) {
+            try {
+                written = JSON.parse(readFileSync(local, "utf8"));
+            } catch {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+        }
+        await h.ev(`(() => {
+            const s = window.__togglesMod?.state.skills.find((x) => x.name === "skim");
+            if (s) { s.state = "off"; s.scope = "local"; }
+        })()`);
+        const skillLanded = await h.ev(`(async () => {
+            ${TOGGLES_LIB}
+            const landed = await until(() => {
+                const r = read("data-session-skill", "skim");
+                return r?.phase == null && r?.checked === "false";
+            });
+            return { landed, after: read("data-session-skill", "skim") };
+        })()`);
+        rec(
+            "4. a skill switched off writes skillOverrides in the project's .claude/settings.local.json and lands on off",
+            skillClick?.phase === "pending" &&
+                written?.skillOverrides?.skim === "off" &&
+                skillLanded.landed === true &&
+                skillLanded.after?.state === "off",
+            JSON.stringify({ skillClick, written, skillLanded })
+        );
+
+        // 5. a skill managed policy set cannot be switched here, and says why
+        const locked = await h.ev(`(() => { ${TOGGLES_LIB} return read("data-session-skill", "audit"); })()`);
+        rec(
+            "5. a skill set by managed policy has its switch disabled with the reason as its tooltip",
+            locked?.disabled === true && /managed policy/.test(locked?.title ?? ""),
+            JSON.stringify(locked)
+        );
+
+        // 6. the mod stops listening: Refresh is not taken, the last report stays drawn, the switches say why
+        const gone = await h.ev(`(async () => {
+            ${TOGGLES_LIB}
+            const mod = window.__togglesMod;
+            try { await mod?.gen?.return(); } catch {}
+            // the stream ends on wavesrv a moment after the page lets go of it: wait until a request is no longer taken
+            let streamGone = false;
+            for (let i = 0; i < 40 && !streamGone; i++) {
+                streamGone = (await window.TabRpcClient.wshRpcCall("requestclaudesession", { blockid: ${JSON.stringify(ctx.blockId)} }, {})) === false;
+                if (!streamGone) await nap(250);
+            }
+            await until(() => !$("[data-session-refresh]")?.disabled);
+            $("[data-session-refresh]")?.click();
+            await until(() => $('[data-rail-session-toggles][data-session-view="unanswered"]'));
+            return {
+                streamGone,
+                view: $("[data-rail-session-toggles]")?.dataset.sessionView ?? null,
+                note: text($("[data-session-unanswered]")),
+                fs: read("data-session-mcp", "fs"),
+                skim: read("data-session-skill", "skim"),
+            };
+        })()`);
+        await h.shot("cdp-shots/rail-session-toggles-unanswered.png");
+        rec(
+            "6. with no mod listening, Refresh reads unanswered, the last report stays and every switch is disabled with why",
+            gone.streamGone === true &&
+                gone.view === "unanswered" &&
+                /did not answer/.test(gone.note ?? "") &&
+                gone.fs?.disabled === true &&
+                /not listening/.test(gone.fs?.title ?? "") &&
+                gone.skim?.disabled === true,
+            JSON.stringify(gone)
+        );
+        return steps;
+    },
+    async teardown(h, ctx) {
+        await teardownFixtureRun(h, ctx, "rail-session-toggles", {
+            what: "stop the stand-in mod and restore the rail and tree preferences",
+            fn: async () => {
+                await h.ev(`(async () => { try { await window.__togglesMod?.gen?.return(); } catch {} delete window.__togglesMod; })()`);
+                await h.ev(restoreStorageKey(RAIL_VISIBLE_KEY, ctx.prevRail));
+                await h.ev(restoreStorageKey(RAIL_SECTIONS_KEY, ctx.prevSections));
+                await h.ev(restoreStorageKey(TREE_COLLAPSED_KEY, ctx.prevCollapsed));
             },
         });
     },
@@ -78395,6 +78690,7 @@ export const SCENARIOS = [
     notesWsh,
     agentTreeRail,
     railContextBreakdown,
+    railSessionToggles,
     agentTreeQuickReturn,
     agentHistory,
     agyHarness,
@@ -78533,6 +78829,7 @@ export const SCENARIOS = [
     ...sidecarScenarios(),
     ...terminalStatusLineScenarios(RT_KIT),
     ...jarvisCardsScenarios(JARVIS_KIT),
+    ...jarvisInitiativeGroupsScenarios(JARVIS_KIT),
     ...jarvisActivityScenarios(JARVIS_KIT),
     ...jarvisSheetScenarios(JARVIS_KIT),
     // chunk-priority (the sheet) and chunk-priority-rail (the Agent rail's Initiative tab): the Jarvis kit and the Chat
@@ -78589,6 +78886,7 @@ export const SCENARIOS = [
     ...chatJudgeScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
+    ...boardsGraphScenarios(CR_KIT),
     ...boardsChatScenarios(CR_KIT),
     ...chatBoardRefScenarios(CR_KIT),
     ...boardsLibraryScenarios(CR_KIT),

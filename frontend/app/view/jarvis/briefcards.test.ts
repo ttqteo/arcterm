@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     cardFace,
     countPinned,
+    groupByProject,
     isDoneInitiative,
     LIST_CAP,
     listAfterCards,
@@ -116,6 +117,47 @@ describe("listAfterCards", () => {
         const list = listAfterCards(nestInitiatives([parent, child]), []);
         expect(list.map((l) => l.depth)).toEqual([0, 1]);
         expect(listRowFace(list[1], { now: NOW }).meta).toBe("arcterm");
+    });
+});
+
+describe("groupByProject", () => {
+    const row = (id: string, project: string | undefined, depth = 0) => ({ oref: "effort:" + id, project, depth });
+
+    it("runs the rows under their projects in the order of each project's first row, no project last", () => {
+        const g = groupByProject([
+            row("n1", ""),
+            row("a1", "alpha"),
+            row("b1", "beta"),
+            row("a2", "alpha"),
+            row("n2", undefined),
+        ]);
+        expect(orefs(g.rows)).toEqual(["a1", "a2", "b1", "n1", "n2"]);
+        expect([...g.heads]).toEqual([
+            ["effort:a1", "alpha"],
+            ["effort:b1", "beta"],
+            ["effort:n1", "no project"],
+        ]);
+    });
+
+    it("keeps a sub-initiative under the row it hangs from, whatever its own project", () => {
+        const g = groupByProject([row("a1", "alpha"), row("c", "beta", 1), row("g", "", 2), row("b1", "beta")]);
+        expect(orefs(g.rows)).toEqual(["a1", "c", "g", "b1"]);
+        expect([...g.heads.keys()]).toEqual(["effort:a1", "effort:b1"]);
+    });
+
+    it("draws no heading when every row is of one project", () => {
+        const g = groupByProject([row("a1", "alpha"), row("a2", "alpha")]);
+        expect(orefs(g.rows)).toEqual(["a1", "a2"]);
+        expect(g.heads.size).toBe(0);
+    });
+
+    it("leaves out the row's project under a heading, and keeps a card parent's name", () => {
+        const [plain] = listAfterCards(nestInitiatives([card("o")]), []);
+        expect(listRowFace(plain, { now: NOW }, true).meta).toBe("");
+        expect(listRowFace(plain, { now: NOW }).meta).toBe("arcterm");
+        const parent = card("p", { pinnedts: 10 });
+        const [child] = listAfterCards(nestInitiatives([card("c", { parentoid: "p" })]), [parent]);
+        expect(listRowFace(child, { now: NOW }, true).meta).toBe("↳ T p");
     });
 });
 
