@@ -677,6 +677,7 @@ describe("sessionLine", () => {
         meta: "waveterm · executing",
         chip: { label: "executing", tone: "running" },
         ts: NOW - 10 * DAY,
+        stateTs: NOW - 10 * DAY,
     };
 
     it("folds a run silent past seven days, and dates it by its age", () => {
@@ -691,6 +692,12 @@ describe("sessionLine", () => {
             runOid: "r1",
         });
         expect(sessionLine({ ...run, ts: NOW - DAY }, NOW).stale).toBe(false);
+    });
+
+    it("shows the time in its state, and folds by its creation", () => {
+        // made ten days ago, executing since an hour ago: the row reads 1h and still folds with the week-quiet runs
+        const line = sessionLine({ ...run, stateTs: NOW - 60 * MIN }, NOW);
+        expect(line).toMatchObject({ state: "1h", age: "1h", stale: true });
     });
 
     it("folds a run blocked past seven days too, and keeps a week-old ask in view", () => {
@@ -710,6 +717,7 @@ describe("sessionLine", () => {
             meta: "claude · cad",
             chip: { label: "asking", tone: "asking" },
             ts: NOW - 20 * DAY,
+            stateTs: NOW - 20 * DAY,
         };
         expect(sessionLine(agent, NOW)).toMatchObject({
             kind: "! agent",
@@ -1227,7 +1235,7 @@ describe("runRowFace", () => {
 });
 
 describe("sessionLine age", () => {
-    it("carries the row's age for the Runs meta line", () => {
+    it("carries the row's time in its state for the Runs meta line", () => {
         const now = 10 * DAY;
         const row = {
             kind: "run",
@@ -1235,7 +1243,8 @@ describe("sessionLine age", () => {
             oref: "run:r1",
             name: "x",
             meta: "",
-            ts: now - 2 * 60 * MIN,
+            ts: now - 3 * DAY,
+            stateTs: now - 2 * 60 * MIN,
         } as ActiveWorkRow;
         expect(sessionLine(row, now).age).toBe("2h");
     });

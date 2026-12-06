@@ -200,7 +200,7 @@ func TestRecomputeStatusDoneBeatsPaused(t *testing.T) {
 	SetRunPause(&r, pausedRecord())
 	// the worker completed in the instant before its stop: the pause must not hide the finished run
 	r.Phases[0].State = PhaseState_Done
-	recomputeStatus(&r)
+	recomputeStatus(&r, 3)
 	if r.Status != RunStatus_Done {
 		t.Fatalf("all phases closed under a pause: want done, got %q", r.Status)
 	}
@@ -446,5 +446,44 @@ func TestAttachReportRefusesARunStillGoingAndAnEmptyReport(t *testing.T) {
 	r, _ = CompletePhase(r, 0, nil, 0)
 	if _, err := AttachReport(r, "  "); err == nil {
 		t.Errorf("expected error attaching an empty report")
+	}
+}
+
+func TestStatusTsMovesOnlyWhenTheStatusChanges(t *testing.T) {
+	r := NewRun("g", "ws", "/r", nil, RunMode_Quick, QuickPlaybook(), 10)
+	if r.StatusTs != 10 {
+		t.Fatalf("a new run entered its status at creation: want 10, got %d", r.StatusTs)
+	}
+	SetRunStatus(&r, r.Status, 20)
+	if r.StatusTs != 10 {
+		t.Errorf("writing the status a run already has moved StatusTs to %d", r.StatusTs)
+	}
+	SetRunStatus(&r, RunStatus_Blocked, 30)
+	if r.Status != RunStatus_Blocked || r.StatusTs != 30 {
+		t.Errorf("a new status: want blocked at 30, got %q at %d", r.Status, r.StatusTs)
+	}
+}
+
+func TestStatusTsFollowsThePhases(t *testing.T) {
+	r := NewRun("g", "ws", "/r", nil, RunMode_Quick, QuickPlaybook(), 10)
+	before := r.Status
+	r, err := FailPhase(r, RunningPhaseIndex(r), 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Status != RunStatus_Blocked || r.StatusTs != 40 {
+		t.Fatalf("a failed phase: want blocked at 40 (was %q), got %q at %d", before, r.Status, r.StatusTs)
+	}
+	SetRunPause(&r, &waveobj.RunPause{PausedTs: 50, By: "manual"})
+	if r.Status != RunStatus_Paused || r.StatusTs != 50 {
+		t.Errorf("a pause: want paused at its PausedTs 50, got %q at %d", r.Status, r.StatusTs)
+	}
+	ClearRunPause(&r, 60)
+	if r.Status != RunStatus_Blocked || r.StatusTs != 60 {
+		t.Errorf("a resume: want blocked again at 60, got %q at %d", r.Status, r.StatusTs)
+	}
+	r = CancelRun(r)
+	if r.Status != RunStatus_Cancelled || r.StatusTs != r.CancelledTs {
+		t.Errorf("a cancel: want cancelled at CancelledTs %d, got %q at %d", r.CancelledTs, r.Status, r.StatusTs)
 	}
 }

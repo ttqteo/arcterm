@@ -127,6 +127,39 @@ export function listWindow<T>(rows: T[], expanded: boolean): CappedRows<T> {
     return capRegion(rows, LIST_CAP, expanded);
 }
 
+// The list's rows under their projects' headings, for the list of every project (a picked project needs none). The
+// rows keep their order inside a project, and the projects come in the order of their first row, so the one at the
+// top of the order still leads; the initiatives with no project come last. A sub-initiative stays under the row it
+// hangs from, whatever its own project. `heads` maps the first row of each project to its heading, and is empty when
+// the rows are of one project only: a lone heading would say what every row says.
+export function groupByProject<T extends { oref: string; project?: string; depth: number }>(
+    rows: readonly T[]
+): { rows: T[]; heads: Map<string, string> } {
+    const groups = new Map<string, T[]>();
+    let root: string | null = null;
+    for (const row of rows) {
+        const own = row.project ?? "";
+        const key = row.depth > 0 && root != null ? root : own;
+        if (row.depth === 0) {
+            root = own;
+        }
+        const group = groups.get(key);
+        if (group != null) {
+            group.push(row);
+        } else {
+            groups.set(key, [row]);
+        }
+    }
+    const order = [...groups.keys()].sort((a, b) => Number(a === "") - Number(b === ""));
+    const heads = new Map<string, string>();
+    if (order.length > 1) {
+        for (const key of order) {
+            heads.set(groups.get(key)[0].oref, key || "no project");
+        }
+    }
+    return { rows: order.flatMap((key) => groups.get(key)), heads };
+}
+
 export type StatusTone = "ok" | "asking" | "faint" | "muted";
 export type StatusCell = { text: string; tone: StatusTone };
 
@@ -238,7 +271,8 @@ export function cardFace(card: EffortCardModel, input: FaceInput): InitiativeFac
     return face(card, `${projectOf(card)} · updated ${formatAge(input.now - card.updatedts)}`, 0, 0, input);
 }
 
-export function listRowFace(item: ListItem, input: FaceInput): InitiativeFace {
-    const meta = item.parentCard != null ? `↳ ${item.parentCard}` : projectOf(item);
+// `grouped`: the row sits under its project's heading (groupByProject), which says the project in its place
+export function listRowFace(item: ListItem, input: FaceInput, grouped = false): InitiativeFace {
+    const meta = item.parentCard != null ? `↳ ${item.parentCard}` : grouped ? "" : projectOf(item);
     return face(item, meta, item.depth, item.subCount, input);
 }
