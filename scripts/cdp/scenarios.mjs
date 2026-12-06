@@ -164,6 +164,7 @@ import conductorStartScenarios from "./scenarios-conductor-start.mjs";
 import conductorBandScenarios from "./scenarios-conductor-band.mjs";
 import conductorWaitingScenarios from "./scenarios-conductor-waiting.mjs";
 import conductorCardScenarios from "./scenarios-conductor-card.mjs";
+import conductorReviewScenarios from "./scenarios-conductor-review.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
 import overlaysFrostScenarios from "./scenarios-overlays-frost.mjs";
 import paletteBrainstormResumeScenarios from "./scenarios-palette-brainstorm-resume.mjs";
@@ -78461,6 +78462,7 @@ export const SCENARIOS = [
     ...conductorBandScenarios(JARVIS_KIT),
     ...conductorWaitingScenarios(JARVIS_KIT),
     ...conductorCardScenarios(JARVIS_KIT),
+    ...conductorReviewScenarios(JARVIS_KIT),
     ...kael1113DagScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113TimelineScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113FinalScenarios({ ...KAEL_KITS, run: RUN_KIT }),

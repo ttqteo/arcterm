@@ -984,6 +984,12 @@ export class RpcApiType {
         return client.wshRpcCall("effortlist", data, opts);
     }
 
+    // command "effortmerge" [call]
+    EffortMergeCommand(client: WshClient, data: CommandEffortMergeData, opts?: RpcOpts): Promise<CommandEffortMergeRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortmerge", data, opts);
+        return client.wshRpcCall("effortmerge", data, opts);
+    }
+
     // command "effortmutate" [call]
     EffortMutateCommand(client: WshClient, data: CommandEffortMutateData, opts?: RpcOpts): Promise<CommandEffortMutateRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortmutate", data, opts);

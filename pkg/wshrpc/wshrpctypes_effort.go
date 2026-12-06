@@ -49,6 +49,25 @@ type EffortCommands interface {
 	// EffortConductorSeedCommand is the dev app's fixture door: it sets (or, with no Conductor, clears) an
 	// initiative's conductor record, so a scenario can stage a pause or a check-in. It is refused outside the dev app.
 	EffortConductorSeedCommand(ctx context.Context, data CommandEffortConductorSeedData) error
+	// EffortMergeCommand is the final Merge of an initiative that finished on its own branch: it lands the branch into
+	// the project's checkout (Check and Verify re-run on the merged result). A held merge is a result, not an error; a
+	// call whose SourceBlock is the conductor's tab or one of its workers is refused, as the brakes are.
+	EffortMergeCommand(ctx context.Context, data CommandEffortMergeData) (*CommandEffortMergeRtnData, error)
+}
+
+// CommandEffortMergeData names the initiative to merge. SourceBlock is the calling terminal ("block:<id>"), which the
+// server checks is not the conductor's own tab or one of its workers; it is empty from the app.
+type CommandEffortMergeData struct {
+	EffortOID   string `json:"effortoid"`
+	SourceBlock string `json:"sourceblock,omitempty"`
+}
+
+// CommandEffortMergeRtnData is the land's result: State is "landed" or "held", Reason says why it is held, and Commit is
+// the merge commit of a landed one.
+type CommandEffortMergeRtnData struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	Commit string `json:"commit,omitempty"`
 }
 
 // CommandEffortConductorActData names the initiative and the action (conductor.ActPause, ActResume, ActKeepGoing,
@@ -321,7 +340,9 @@ type EffortSummary struct {
 
 // EffortConductorSummary is an initiative's conductor as the ledger shows it. Phase is conductor.Phase's word.
 // ChunkTotal is len(conductor.ChunkTotal(chunks)), the check-in's count, and not the summary's Total (which counts
-// skipped chunks). Note is the newest chunk note written by the conductor's own session.
+// skipped chunks). Note is the newest chunk note written by the conductor's own session. Branch, BaseBranch, SyncedTs
+// and MergeHold are the initiative branch's (the record's fields of the same names): the band says where it lands,
+// when main was last merged in, and why the last Merge was held.
 type EffortConductorSummary struct {
 	Phase      string `json:"phase"`
 	Landing    string `json:"landing,omitempty"`
@@ -329,6 +350,10 @@ type EffortConductorSummary struct {
 	Note       string `json:"note,omitempty"`
 	ChunkTotal int    `json:"chunktotal"`
 	Baseline   int    `json:"baseline"`
+	Branch     string `json:"branch,omitempty"`
+	BaseBranch string `json:"basebranch,omitempty"`
+	SyncedTs   int64  `json:"syncedts,omitempty"`
+	MergeHold  string `json:"mergehold,omitempty"`
 }
 
 // EffortLaterItem is one open later chunk as the Brief's Later section draws it, without its note trail.
