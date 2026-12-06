@@ -306,9 +306,9 @@ import { getSubagentExpandAtom, toggleSubagentExpand } from "./session-models/ag
 import { duplicateSession } from "./session-models/sessionsidebarmodel";
 import {
     SUBAGENT_FOLD_AT,
+    SUBAGENT_STATE_COLOR,
     subagentExpanded,
     visibleSubagents,
-    type SubagentState,
 } from "./session-models/sessionviewmodel";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
 import { startingMeta, type StartingRun } from "./startingrunsmodel";
@@ -348,13 +348,6 @@ import { unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking, wakingAtom } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
-
-const SUB_COLOR: Record<SubagentState, string> = {
-    working: "var(--color-working)",
-    success: "var(--color-success)",
-    failure: "var(--color-error)",
-    done: "var(--color-muted)",
-};
 
 // The agent rows picked with Ctrl/Cmd+click or Shift+click (agenttreemodel.ts), beside focusIdAtom, which stays the one
 // selected agent: with none picked the focused agent is the selection. A plain click on any row empties it
@@ -2202,7 +2195,7 @@ function ParentRow({
                                         <Slot>
                                             <span
                                                 className="h-[7px] w-[7px] shrink-0 rounded-full"
-                                                style={{ background: SUB_COLOR[s.state] }}
+                                                style={{ background: SUBAGENT_STATE_COLOR[s.state] }}
                                             />
                                         </Slot>
                                         <div className="min-w-0 flex-1">

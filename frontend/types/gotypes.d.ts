@@ -2338,6 +2338,7 @@ declare global {
     // wshrpc.CommandGetSubagentsData
     type CommandGetSubagentsData = {
         path: string;
+        counts?: boolean;
     };
 
     // wshrpc.CommandGetSubagentsRtnData
@@ -6698,6 +6699,21 @@ declare global {
         done: boolean;
         model?: string;
         endstatus?: string;
+        stopped?: boolean;
+        endedatms?: number;
+        tooluseid?: string;
+        agenttype?: string;
+        description?: string;
+        background?: boolean;
+        toolcount?: number;
+        currentcall?: SubagentLiveCall;
+    };
+
+    // wshrpc.SubagentLiveCall
+    type SubagentLiveCall = {
+        name?: string;
+        input?: {[key: string]: string};
+        startedatms?: number;
     };
 
     // wps.SubscriptionRequest
