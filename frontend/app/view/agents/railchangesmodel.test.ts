@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import type { FinishedRange } from "./agentdiffnav";
 import type { DiffLine } from "./agentsviewmodel";
 import type { GitChange } from "./gitstatus";
 import {
     anyFileOpen,
     changesGroups,
     changesSegments,
+    finishedNote,
     hunkWalk,
     isCitedRow,
     isFileOpen,
     NONE_OPEN,
     openFile,
+    otherLanded,
+    splitFinished,
     splitHunks,
     stepHunk,
     stepInto,
@@ -380,5 +384,72 @@ describe("stepping the change counter", () => {
     it("stays at none with nothing to step to", () => {
         expect(stepHunk(0, 0, "next")).toBe(0);
         expect(stepHunk(0, 0, "previous")).toBe(0);
+    });
+});
+
+describe("a finished row's list", () => {
+    const landed = [
+        { id: "t-1", label: "stats counters" },
+        { id: "t-4", label: "stats command" },
+    ];
+    const commit: FinishedRange = { kind: "commit", runId: "r1", taskId: "t-4", commit: "0123456789abcdef", landed };
+
+    it("names the commit and the lane's tasks it landed, its own task's files first", () => {
+        expect(finishedNote(commit)).toEqual({
+            before: "From commit ",
+            commit: "0123456",
+            after: ", which landed t-1 → t-4 together. t-4's own files first.",
+        });
+        expect(finishedNote({ ...commit, landed: [landed[1]] })).toEqual({
+            before: "From commit ",
+            commit: "0123456",
+            after: ".",
+        });
+    });
+
+    it("names the verifier row's commit and its round", () => {
+        expect(
+            finishedNote({ kind: "verified", runId: "r1", base: "BASE", commit: "fedcba9876543210", round: 3 })
+        ).toEqual({ before: "The run's changes at ", commit: "fedcba9", after: ", the commit round 3 verified." });
+    });
+
+    it("says why a sealed list has no diffs", () => {
+        const sealed = { kind: "sealed", runId: "r1", taskId: "t-4" } as const;
+        expect(finishedNote({ ...sealed, why: "unmerged" })).toEqual({
+            before: "t-4's lane has not landed yet, so these are the files its run recorded, without their diffs.",
+            after: "",
+        });
+        expect(finishedNote({ ...sealed, why: "unrecorded" })).toEqual({
+            before: "No commit was recorded for t-4's lane, so these are the files its run recorded, without their diffs.",
+            after: "",
+        });
+        expect(finishedNote({ ...sealed, why: "gone", commit: "0123456789abcdef" })).toEqual({
+            before: "Commit ",
+            commit: "0123456",
+            after: " can't be read in this repository, so these are the files t-4's run recorded, without their diffs.",
+        });
+    });
+
+    it("says nothing for a row that has no commit to read", () => {
+        expect(finishedNote({ kind: "none" })).toBeUndefined();
+    });
+
+    it("lists the other tasks the commit landed", () => {
+        expect(otherLanded(commit)).toEqual([{ id: "t-1", label: "stats counters" }]);
+        expect(otherLanded({ kind: "none" })).toEqual([]);
+    });
+
+    it("splits the commit's files into the task's own and the rest, each in the order given", () => {
+        const files = [change("a.go"), change("b.go"), change("c.go")];
+        expect(splitFinished(files, ["c.go", "a.go"])).toEqual({
+            own: [files[0], files[2]],
+            also: [files[1]],
+        });
+    });
+
+    it("lists every file as the task's own when none of its sealed files is in the commit", () => {
+        const files = [change("a.go"), change("b.go")];
+        expect(splitFinished(files, ["x.go"])).toEqual({ own: files, also: [] });
+        expect(splitFinished(files, [])).toEqual({ own: files, also: [] });
     });
 });
