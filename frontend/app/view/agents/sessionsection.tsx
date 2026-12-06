@@ -13,7 +13,8 @@
 // the tokens row; a single model's name is in the facts. Class fills come from usagestats.ts's CLASS_FILL (theme
 // tokens only). Spend is an estimate. For a Claude agent the breakdown opens on a Context part (what fills the
 // context in use, by source, read from Claude Code's /context on a click; ctxbreakdown.ts is its model) above the
-// Spend part.
+// Spend part. For a live Claude agent the MCP servers and Skills parts follow it: the agent's own session's servers
+// and skills, each with a switch (sessiontogglespart.tsx).
 
 import { StackedMeter } from "@/app/element/meter";
 import { foldReveal, paneReveal } from "@/app/element/motiontokens";
@@ -37,7 +38,8 @@ import {
 import { ctxBreakdownAtom, readCtxBreakdown } from "./ctxbreakdownstore";
 import { prettyModel } from "./modellabel";
 import { usageBreakdownAtom } from "./railstore";
-import { SubLabel } from "./sectionlabel";
+import { PART_BTN, PART_SECONDARY_BTN, PartHeading, SubLabel } from "./sectionlabel";
+import { SessionTogglesPart } from "./sessiontogglespart";
 import type { SessionUsage } from "./sessionusage";
 import { sessionUsageAtom, UsageUnavailable } from "./transcriptusagestore";
 import type { TokenClass } from "./usagestats";
@@ -190,24 +192,6 @@ export interface SessionContext {
     cache: string; // formatCacheCountdown's text ("43m left", "—")
     onOpenFile: (path: string) => void;
 }
-
-// a part's heading: its label, a rule and one figure
-function PartHeading({ label, figure, className }: { label: string; figure: string; className?: string }) {
-    return (
-        <div data-rail-part-heading={label} className={cn("flex items-center gap-[8px]", className)}>
-            <SubLabel>{label}</SubLabel>
-            <div className="h-px flex-1 bg-edge-faint" />
-            <span className="text-[10.5px] tabular-nums text-muted">{figure}</span>
-        </div>
-    );
-}
-
-const CTX_BTN =
-    "flex-none cursor-pointer rounded-[6px] px-[6px] py-[2px] text-[10.5px] font-semibold text-accent-soft hover:bg-surface-hover disabled:cursor-default disabled:text-muted disabled:hover:bg-transparent";
-
-// DESIGN.md's secondary button
-const CTX_SECONDARY_BTN =
-    "w-fit cursor-pointer rounded-[6px] border border-edge-mid bg-surface-raised px-[10px] py-[4px] text-[11.5px] font-medium text-muted hover:border-edge-strong hover:bg-surface-hover disabled:cursor-default disabled:hover:border-edge-mid disabled:hover:bg-surface-raised";
 
 const MESSAGES_TITLE = "context in use minus what loads every turn; includes what hooks added";
 
@@ -399,7 +383,7 @@ function ContextPart({ context }: { context: SessionContext }) {
                         type="button"
                         data-ctx-retry
                         onClick={() => void readCtxBreakdown(cwd, true)}
-                        className={CTX_SECONDARY_BTN}
+                        className={PART_SECONDARY_BTN}
                     >
                         Try again
                     </button>
@@ -417,7 +401,7 @@ function ContextPart({ context }: { context: SessionContext }) {
                         data-ctx-read
                         disabled={reading}
                         onClick={() => void readCtxBreakdown(cwd, false)}
-                        className={CTX_SECONDARY_BTN}
+                        className={PART_SECONDARY_BTN}
                     >
                         {reading ? "Reading… about 30 s" : "Read the breakdown"}
                     </button>
@@ -451,7 +435,7 @@ function ContextPart({ context }: { context: SessionContext }) {
                         disabled={reading}
                         title="Read the context again (runs /context between turns)"
                         onClick={() => void readCtxBreakdown(cwd, true)}
-                        className={cn(CTX_BTN, "-mr-[6px]")}
+                        className={cn(PART_BTN, "-mr-[6px]")}
                     >
                         {reading ? "Reading…" : "Refresh"}
                     </button>
@@ -467,6 +451,7 @@ export function SessionSection({
     state,
     actions,
     context,
+    togglesBlockId,
     compaction,
     children,
 }: {
@@ -475,6 +460,7 @@ export function SessionSection({
     state?: ReactNode; // the agent's state and cache with Resume or Stop, under the facts
     actions?: ReactNode; // Compact/Clear, on the last row
     context?: SessionContext; // a Claude agent's context in use: the breakdown opens on what fills it
+    togglesBlockId?: string; // a live Claude agent's block: the breakdown lists its MCP servers and skills, with switches
     compaction?: ReactNode; // the last compaction, under the figures (its own toggle, so not inside theirs)
     children: ReactNode; // the session's facts
 }) {
@@ -537,9 +523,10 @@ export function SessionSection({
                         exit="exit"
                         className="overflow-hidden pb-[4px]"
                     >
-                        {context ? (
+                        {context ? <ContextPart context={context} /> : null}
+                        {togglesBlockId ? <SessionTogglesPart blockId={togglesBlockId} /> : null}
+                        {context || togglesBlockId ? (
                             <>
-                                <ContextPart context={context} />
                                 <PartHeading
                                     label="Spend"
                                     figure={`${fmt(loaded.totalTokens)} processed`}

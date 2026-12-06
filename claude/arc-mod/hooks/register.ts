@@ -11,8 +11,8 @@ import { cacheMissNotice, transcriptEntries } from "./cache-core";
 import { MATH_SECTION, MATH_SECTION_ID, mathContext } from "./chatmath-core";
 import { claudeConfigDir, memoryDir, transcriptFile } from "./claudepaths-core";
 import { claudecmdsArgs, commandsPayload } from "./commands-core";
-import type { Turn } from "./control-core";
-import { controlMsg, deliver, endTurn, steerNotice, takeLines } from "./control-core";
+import type { McpToggle, Session, SessionMsg, Turn } from "./control-core";
+import { controlMsg, deliver, endTurn, isSessionMsg, steerNotice, takeLines, toggleMcp } from "./control-core";
 import { absolutePath, editTarget, foreignReason, needsAsk, parentDirs, repoKey, repoRoot } from "./foreignrepo-core";
 import { drawGoal } from "./goal-band";
 import { goalState, type GoalEntry, type GoalState } from "./goal-core";
@@ -36,6 +36,19 @@ import {
 import type { Ran } from "./mention-core";
 import { keptHereNotice, leadingMention, mentionRefusal, notAnAgent, sendArgs, sendOutcome } from "./mention-core";
 import { boardShapesContext, promptBoardIds, refsContext } from "./refs-core";
+import type { ConnectAnswer, SourceOverrides } from "./session-core";
+import {
+    claudeJsonPath,
+    clearRefusal,
+    connectorName,
+    liveRefusals,
+    mcpServerNames,
+    mcpServers,
+    newRefusals,
+    noteRefusal,
+    SCOPES,
+    sessionSkills,
+} from "./session-core";
 import { idleArgs, TurnStatus } from "./status-core";
 import {
     beginArgs,
@@ -259,6 +272,12 @@ async function listenToCockpit($: EngineInterface) {
                 if (msg === null) {
                     continue;
                 }
+                // never held behind a turn: it reads the session's state, or turns an MCP server on or off, and
+                // sends nothing into the conversation
+                if (isSessionMsg(msg)) {
+                    void answerSession($, session, msg);
+                    continue;
+                }
                 // not awaited: a prompt resolves only when its turn starts, and the next line may be due first
                 void deliver(session, msg, turn).catch((err) =>
                     $.ui.log(`arc: running the cockpit's prompt failed: ${String(err)}`, { to: "debug" })
@@ -269,6 +288,142 @@ async function listenToCockpit($: EngineInterface) {
         $.ui.log(`arc: wsh agentctl failed: ${String(err)}`, { to: "debug" });
     } finally {
         listening = false;
+    }
+}
+
+// a config file's JSON; null when it is missing or unreadable, which only means it names no servers
+async function readConfig($: EngineInterface, path: string | null): Promise<unknown> {
+    if (path === null) {
+        return null;
+    }
+    try {
+        return JSON.parse(await $.fs.read(path));
+    } catch (err) {
+        $.ui.log(`arc: reading ${path} for the MCP servers failed: ${String(err)}`, { to: "debug" });
+        return null;
+    }
+}
+
+// the global config, ~/.claude.json, not $.session.info().configRoot: that is the project's settings folder
+async function globalConfig($: EngineInterface): Promise<unknown> {
+    const path = claudeJsonPath({
+        configDir: await $.env.get("CLAUDE_CONFIG_DIR"),
+        userProfile: await $.env.get("USERPROFILE"),
+        home: await $.env.get("HOME"),
+    });
+    return readConfig($, path);
+}
+
+// the keys a failure goes under in the snapshot's errors, which the rail shows in its MCP and Skills parts
+const MCP_ERRORS = "mcp";
+const SETTINGS_ERRORS = "settings.read";
+
+// why each MCP toggle the cockpit asked for did not run, repeated in every snapshot until that server is toggled
+// again or the hold passes: the rail's own measure snapshots would otherwise land without it
+const refusals = newRefusals();
+
+// each settings source's own skillOverrides, so a skill row can say which source set it. a source whose read
+// throws is left out, its message handed to fail
+async function skillSources($: EngineInterface, fail: (err: unknown) => void): Promise<SourceOverrides> {
+    const sources: SourceOverrides = {};
+    await Promise.all(
+        SCOPES.map(async (source) => {
+            try {
+                const value = await $.settings.read({ key: "skillOverrides", source });
+                sources[source] = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+            } catch (err) {
+                fail(`${source}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+        })
+    );
+    return sources;
+}
+
+// answers the cockpit's Agent rail: gathers the session's skills and MCP servers, each part on its own so one that
+// throws leaves its message in errors and the rest still goes, and hands the snapshot to wavesrv. nothing goes into
+// the session. the breakdown is the "summary" one, counted locally: "full" would call the token-count API on every
+// request, and the rail asks once a second while a switch waits
+async function publishSession($: EngineInterface): Promise<void> {
+    const errors: Record<string, string> = {};
+    const fail = (part: string, err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        errors[part] = errors[part] ? `${errors[part]}\n${message}` : message;
+    };
+    const part = async <T>(name: string, fallback: T, get: () => Promise<T>): Promise<T> => {
+        try {
+            return await get();
+        } catch (err) {
+            fail(name, err);
+            return fallback;
+        }
+    };
+    const [breakdown, cwd, commands, overrides, sources] = await Promise.all([
+        part("usage", undefined, async () => (await $.session.usage({ breakdown: "summary" })).context.breakdown),
+        part("cwd", "", () => $.session.cwd()),
+        part("command.list", [], () => $.command.list()),
+        part(SETTINGS_ERRORS, {}, async () => (await $.settings.read({ key: "skillOverrides" })) ?? {}),
+        skillSources($, (err) => fail(SETTINGS_ERRORS, err)),
+    ]);
+    const tools = breakdown?.mcpTools ?? [];
+    const [claudeJson, mcpJson] = await Promise.all([
+        globalConfig($),
+        readConfig($, cwd === "" ? null : `${cwd}/.mcp.json`),
+    ]);
+    const names = mcpServerNames(tools, claudeJson, mcpJson, cwd);
+    // a connector's tool spelling is unlisted to connect; its config name is what /mcp takes
+    const connectors = names.map(connectorName).filter((name): name is string => name !== null);
+    const answers = new Map<string, ConnectAnswer>();
+    await Promise.all(
+        [...new Set([...names, ...connectors])].map(async (name) => {
+            try {
+                answers.set(name, await $.mcp.connect(name));
+            } catch (err) {
+                fail(MCP_ERRORS, `${name}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+        })
+    );
+    const mcpRefused = liveRefusals(refusals, Date.now());
+    const snapshot = {
+        cwd,
+        skills: sessionSkills(breakdown?.skills?.skillFrontmatter ?? [], overrides ?? {}, commands, sources),
+        mcp: mcpServers(names, answers, tools),
+        ...(mcpRefused && { mcpRefused }),
+        ...(Object.keys(errors).length > 0 && { errors }),
+    };
+    try {
+        const ran = await $.process.run([WSH, "claudesession", "set"], {
+            stdin: JSON.stringify(snapshot),
+            timeoutMs: 10_000,
+        });
+        if (ran.exitCode !== 0) {
+            $.ui.log(`arc: wsh claudesession set exited ${ran.exitCode}: ${ran.stderr.trim()}`, { to: "debug" });
+        }
+    } catch (err) {
+        $.ui.log(`arc: publishing the session snapshot failed: ${String(err)}`, { to: "debug" });
+    }
+}
+
+// runs the cockpit's MCP toggle and answers it with a fresh snapshot, carrying the reason when it did not run.
+// the stream is one-way, so the snapshot is the only answer
+async function onMcpToggle($: EngineInterface, session: Session, msg: McpToggle): Promise<void> {
+    // before any await, so no snapshot published after the toggle arrives carries the old reason
+    clearRefusal(refusals, msg.mcpServer);
+    const refused = await toggleMcp(session, msg, turn.isOpen);
+    if (refused !== null) {
+        $.ui.log(`arc: /mcp ${msg.mcpEnable ? "enable" : "disable"} ${msg.mcpServer} refused: ${refused}`, {
+            to: "debug",
+        });
+        noteRefusal(refusals, msg.mcpServer, refused, Date.now());
+    }
+    await publishSession($);
+}
+
+// a session message from the cockpit: never throws, so the stream loop needs no catch
+async function answerSession($: EngineInterface, session: Session, msg: SessionMsg): Promise<void> {
+    try {
+        await ("measure" in msg ? publishSession($) : onMcpToggle($, session, msg));
+    } catch (err) {
+        $.ui.log(`arc: answering the cockpit's session request failed: ${String(err)}`, { to: "debug" });
     }
 }
 

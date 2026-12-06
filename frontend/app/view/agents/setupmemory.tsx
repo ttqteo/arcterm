@@ -3,12 +3,14 @@
 
 // The Setup surface's Memory tab: every registered project's Claude Code auto memory and the changes the
 // weekly check proposes, reviewed one card at a time (memorycard.tsx) or as the table with the selected
-// change's evidence and diff in a rail beside it. All derivation is in memorymodel.ts, the atoms and RPCs
+// change's evidence and diff in a rail beside it. Over either view, a line says which routine changes Arc applied
+// after the last check, with Undo all. All derivation is in memorymodel.ts, the atoms and RPCs
 // in memorystore.ts, the pieces both views draw in memoryparts.tsx.
 
 import { KeyCap } from "@/app/element/keycap";
 import { widthTween } from "@/app/element/meter";
-import { microFade, viewFade } from "@/app/element/motiontokens";
+import { composerReveal, microFade, viewFade } from "@/app/element/motiontokens";
+import { PaneReveal } from "@/app/element/panereveal";
 import { globalStore } from "@/app/store/jotaiStore";
 import { buildMemoryBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
@@ -20,6 +22,8 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { MemoryCard, MemoryDoneCard, MemoryQueue } from "./memorycard";
 import {
     applyAllIds,
+    autoBatch,
+    batchLine,
     canApply,
     changeGroups,
     checkLine,
@@ -73,6 +77,7 @@ import {
     selectMemoryProject,
     setMemoryView,
     shownCard,
+    undoMemoryBatch,
     type MemVerdict,
 } from "./memorystore";
 import { PathTail } from "./pathtail";
@@ -366,6 +371,48 @@ function ChangeTable({ p, selected }: { p: MemHygieneProject; selected: string |
     );
 }
 
+// what Arc applied on its own after the last check, with Undo all. Undo of one change is its card's or row's
+// Undo. The strip folds away once nothing of the batch is left applied. The reveal's -mt cancels the pane's
+// gap while it is closed, so the cards below move with its height instead of jumping by the gap at the end.
+function AutoBatchLine({ p }: { p: MemHygieneProject }) {
+    const busy = useAtomValue(memoryBusyAtom);
+    const b = autoBatch(p);
+    const line = b != null ? batchLine(p, b) : null;
+    return (
+        <PaneReveal open={line != null} variants={composerReveal} className="-mt-3.5 flex-none">
+            {line != null ? (
+                <div className="pt-3.5">
+                    <div
+                        data-memory-batch={line.id}
+                        className="flex items-center gap-3 rounded border border-edge-mid bg-surface-raised px-3.5 py-2.5"
+                    >
+                        <Dot tone="ok" className="h-[7px] w-[7px]" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span data-memory-batch-text className="text-[12.5px] text-secondary">
+                                {line.text}
+                            </span>
+                            {line.index || line.left ? (
+                                <span data-memory-batch-sub className="text-[11.5px] text-muted">
+                                    {[line.index, line.left].filter(Boolean).join(" · ")}
+                                </span>
+                            ) : null}
+                        </div>
+                        <button
+                            type="button"
+                            data-memory-batch-undo
+                            disabled={busy}
+                            onClick={() => fireAndForget(() => undoMemoryBatch(p.project, line.id))}
+                            className={cn(BTN_SECONDARY, "h-[26px] px-2.5 text-[12px]")}
+                        >
+                            {line.undo}
+                        </button>
+                    </div>
+                </div>
+            ) : null}
+        </PaneReveal>
+    );
+}
+
 // the pane right of the rail: the project's header line and index meter, then the card view's card or the
 // table, whichever view the project is in. the card view's queue strip sits left of it (MemoryTab).
 function ProjectPane({
@@ -425,6 +472,7 @@ function ProjectPane({
                 <CheckButton p={p} label="Check now" marked />
             </div>
             {split ? <p className="m-0 text-[12.5px] leading-[1.5] text-secondary">{split}</p> : null}
+            <AutoBatchLine p={p} />
             <section
                 aria-label="Index size"
                 className={cn("grid gap-3", cards.length > 1 ? "grid-cols-2" : "grid-cols-1")}

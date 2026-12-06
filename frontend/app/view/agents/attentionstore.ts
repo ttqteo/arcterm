@@ -14,6 +14,7 @@ import type { AgentVM } from "./agentsviewmodel";
 import { asksUser, brainstormAttention } from "./brainstormmodel";
 import { shownBrainstormFile, type BrainstormState } from "./brainstormstore";
 import { needsHuman } from "./jarvisderive";
+import { keepSameData } from "./rostershare";
 
 export const attentionAtom = atom<AttentionItem[]>([]) as PrimitiveAtom<AttentionItem[]>;
 
@@ -98,12 +99,15 @@ export function taskbarSignal(
 
 // A failed poll leaves the last good list in place. Blanking the badge on one dropped request would
 // read as "nothing needs you", which is the exact lie this whole change exists to remove.
+// A poll that finds the same list leaves the atom's array alone too: the server sends a fresh array every 10 s, and a
+// new one would wake every reader (strip, nav rail, Brief, Sidecar bridge, tray, pet, NotifySync, AttentionPoller,
+// agent tree) for nothing.
 export async function loadAttention(): Promise<void> {
     const loadId = ++latestAttentionLoad;
     try {
         const rtn = await RpcApi.GetAttentionCommand(TabRpcClient);
         if (loadId === latestAttentionLoad) {
-            globalStore.set(attentionAtom, rtn.items ?? []);
+            globalStore.set(attentionAtom, keepSameData(globalStore.get(attentionAtom), rtn.items ?? []));
             globalStore.set(attentionLoadedAtom, true);
         }
     } catch {
