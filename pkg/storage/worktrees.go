@@ -127,6 +127,12 @@ func treeProject(ctx context.Context, wt string) string {
 // judge decides whether a tree may go: one the engine did not make, or whose run still goes, stays; one with
 // uncommitted changes is guarded.
 func (runWorktrees) judge(ctx context.Context, env *Env, wt string, it *StorageItem) {
+	// an autonomous initiative's tree (orchestrate.InitiativeKey, init-<oid8>) names no run, and holds the chunks that
+	// landed on its branch until the initiative's Merge lands them
+	if strings.HasPrefix(filepath.Base(wt), "init-") {
+		it.Reason = "an autonomous initiative's branch"
+		return
+	}
 	// a DUM-E tree (key dume-…, pkg/dume) names back to no run, so it is "not a run worktree" here and stays for its loop
 	runID, ok := env.RunOfWorktree(wt)
 	if !ok {

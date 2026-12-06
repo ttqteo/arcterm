@@ -185,6 +185,27 @@ func TestGuardedTreeNeedsItsOwnButton(t *testing.T) {
 	}
 }
 
+// an autonomous initiative's tree is keyed init-<oid8>, which names no run: it holds the initiative's chunks until its
+// Merge lands them, so Storage says what it is and never offers to remove it
+func TestJudgeInitiativeTree(t *testing.T) {
+	repo := newRepo(t)
+	wt := addTree(t, repo, "init-e6cc6bed")
+	env := worktreeEnv(repo, nil)
+	rep := runWorktrees{}.measure(context.Background(), env)
+	if it := itemByID(rep.Items, wt); it.Cleanable || it.Guarded || it.Reason != "an autonomous initiative's branch" {
+		t.Fatalf("an initiative's tree must read as its branch and stay: %+v", it)
+	}
+	for _, opts := range []CleanOpts{{}, {AllowGuarded: true}, {Auto: true}, {AllowGuarded: true, Auto: true}} {
+		res := runWorktrees{}.clean(context.Background(), env, []string{wt}, opts)
+		if len(res.Cleaned) != 0 || len(res.Skipped) != 1 || res.Skipped[0].Reason != "an autonomous initiative's branch" {
+			t.Fatalf("clean with %+v = %+v, want the tree skipped as an initiative's branch", opts, res)
+		}
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatal("the initiative's tree must still be there")
+	}
+}
+
 func TestWorktreeThatIsNotAnEngineTreeIsNeverCleaned(t *testing.T) {
 	repo := newRepo(t)
 	scratch := filepath.Join(worktreesRoot(repo), "scratch")
