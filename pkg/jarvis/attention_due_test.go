@@ -112,6 +112,21 @@ func TestChunkDueItemShape(t *testing.T) {
 	}
 }
 
+// a due chunk names its initiative's project, so the strip scopes it with no channel; an unscoped initiative names none
+func TestAttentionDueProject(t *testing.T) {
+	for _, project := range []string{"arcterm", ""} {
+		e := dueEffort("e1", "active", dueChunk("re-measure", "pending", "2026-10-20"))
+		e.Project = project
+		items := BuildAttention(AttentionInput{Efforts: []*waveobj.Effort{e}, Today: "2026-10-21"})
+		if len(items) != 1 || items[0].Kind != AttentionChunkDue {
+			t.Fatalf("project %q: items = %+v", project, items)
+		}
+		if items[0].Project != project {
+			t.Errorf("project %q: item.Project = %q", project, items[0].Project)
+		}
+	}
+}
+
 // moving the date on and letting it come due again is a new key, so the bubble fires again
 func TestChunkDueKeyCarriesTheDate(t *testing.T) {
 	a := dueKeys(AttentionInput{Efforts: []*waveobj.Effort{dueEffort("e1", "active", dueChunk("m", "pending", "2026-10-20"))}, Today: "2026-11-30"})

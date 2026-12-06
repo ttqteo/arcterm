@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { AgentVM } from "./agentsviewmodel";
+import type { AgentVM, DiffStats } from "./agentsviewmodel";
 import {
     buildLeadCard,
     foldOpen,
@@ -13,6 +13,7 @@ import {
     REVIEW_ACTIONS,
     reviewFindings,
     rowCardId,
+    rowDiffStat,
     rowKey,
     rowKeyActions,
     runAdjustable,
@@ -20,10 +21,12 @@ import {
     runElapsed,
     runFlowing,
     runningCount,
+    runTurnChip,
     stopSelector,
     waitTag,
 } from "./leadcardmodel";
 import type { Lineage, RunInfo } from "./runlineage";
+import type { WaitOwner } from "./runwaits";
 
 const NOW = 1_000_000;
 
@@ -282,6 +285,137 @@ describe("buildLeadCard", () => {
         // the label is shortened; the full name is what a human types into git
         expect(buildLeadCard(input(run)).settingsTitle).toBe("lands on wave/0123456789abcdef");
         expect(buildLeadCard(input(runInfo([]))).settingsTitle).toBeUndefined();
+    });
+});
+
+// a run's waits as attentionAtom lists them, and who owns each (runwaits.ts)
+function runWait(key: string, over: Partial<AttentionItem> = {}): AttentionItem {
+    return {
+        kind: "dag-gate",
+        key,
+        runid: "R",
+        source: "t1",
+        text: "",
+        action: "Review",
+        phaseidx: 0,
+        waitingsince: NOW - 60_000,
+        origintabid: "origin",
+        ...over,
+    } as AttentionItem;
+}
+const YOU: WaitOwner = { kind: "you" };
+const heldBy = (over: Partial<Extract<WaitOwner, { kind: "origin" }>> = {}): WaitOwner => ({
+    kind: "origin",
+    tabId: "origin",
+    name: "auth-origin",
+    ...over,
+});
+const ownedBy = (...entries: [string, WaitOwner][]) => new Map(entries);
+
+describe("runTurnChip", () => {
+    it("gives no chip when the run has no waits", () => {
+        expect(runTurnChip([], new Map(), NOW)).toBeNull();
+    });
+
+    it("gives no chip for a wait with no owner yet (before the roster's seed)", () => {
+        expect(runTurnChip([runWait("a")], new Map(), NOW)).toBeNull();
+    });
+
+    it("says who has a wait the origin holds while it works: muted, comes to you when its turn ends", () => {
+        const chip = runTurnChip([runWait("a")], ownedBy(["a", heldBy()]), NOW);
+        expect(chip).toEqual({
+            text: "Review task · auth-origin has it",
+            tone: "muted",
+            title: "Comes to you when auth-origin ends its turn",
+            more: 0,
+            yours: false,
+        });
+    });
+
+    it("rounds the minutes up while an idle origin watches background work", () => {
+        const wait = runWait("a");
+        const at = (untilMs: number) => runTurnChip([wait], ownedBy(["a", heldBy({ untilMs })]), NOW)!;
+        expect(at(NOW + 4 * 60_000).title).toBe("Comes to you in 4 min if auth-origin doesn't act");
+        expect(at(NOW + 3 * 60_000 + 1).title).toBe("Comes to you in 4 min if auth-origin doesn't act");
+        // the structural clock is coarse: a timer that is already up reads 1 min, never 0
+        expect(at(NOW - 1_000).title).toBe("Comes to you in 1 min if auth-origin doesn't act");
+        expect(at(NOW + 4 * 60_000)).toMatchObject({ text: "Review task · auth-origin has it", tone: "muted" });
+    });
+
+    it("says it is your turn for a wait you own: warning", () => {
+        const chip = runTurnChip([runWait("a")], ownedBy(["a", YOU]), NOW);
+        expect(chip).toMatchObject({ text: "Review task · your turn", tone: "warning", more: 0, yours: true });
+    });
+
+    it("lets the oldest wait decide and counts the others", () => {
+        const waits = [
+            runWait("new", { kind: "run-land-held", waitingsince: NOW - 10_000 }),
+            runWait("old", { kind: "dag-gate", waitingsince: NOW - 90_000 }),
+        ];
+        const owners = ownedBy(["new", YOU], ["old", heldBy()]);
+        expect(runTurnChip(waits, owners, NOW)).toMatchObject({
+            text: "Review task · auth-origin has it",
+            tone: "muted",
+            more: 1,
+            yours: false,
+        });
+        // the other way round: the oldest is yours, the newer one is held
+        const flipped = ownedBy(["new", heldBy()], ["old", YOU]);
+        expect(runTurnChip(waits, flipped, NOW)).toMatchObject({
+            text: "Review task · your turn",
+            tone: "warning",
+            more: 1,
+        });
+    });
+
+    it("sorts a wait with no age after those that have one", () => {
+        const waits = [runWait("unknown", { waitingsince: 0 }), runWait("known", { waitingsince: NOW - 5_000 })];
+        const owners = ownedBy(["unknown", heldBy()], ["known", YOU]);
+        expect(runTurnChip(waits, owners, NOW)).toMatchObject({ text: "Review task · your turn", more: 1 });
+    });
+
+    it("names an unknown kind by its action word", () => {
+        const wait = runWait("a", { kind: "something-new", action: "Look at it" });
+        expect(runTurnChip([wait], ownedBy(["a", YOU]), NOW)?.text).toBe("Look at it · your turn");
+    });
+});
+
+describe("buildLeadCard run waits", () => {
+    const run = () => runInfo([task("t1", "running")]);
+
+    it("draws no chip and leaves needsYou as it was with no waits", () => {
+        const vm = buildLeadCard(input(run()));
+        expect(vm.turn).toBeUndefined();
+        expect(vm.needsYou).toBe(false);
+    });
+
+    it("keeps needsYou false while the origin holds the wait, and carries the muted chip", () => {
+        const vm = buildLeadCard(input(run(), [], { waits: [runWait("a")], waitOwners: ownedBy(["a", heldBy()]) }));
+        expect(vm.needsYou).toBe(false);
+        expect(vm.turn).toMatchObject({ tone: "muted", text: "Review task · auth-origin has it" });
+    });
+
+    it("turns needsYou on when you own a wait of the run", () => {
+        const vm = buildLeadCard(input(run(), [], { waits: [runWait("a")], waitOwners: ownedBy(["a", YOU]) }));
+        expect(vm.needsYou).toBe(true);
+        expect(vm.turn).toMatchObject({ tone: "warning", text: "Review task · your turn" });
+        // the asks are counted apart: a wait is not a question answered inside the card
+        expect(vm.askCount).toBe(0);
+    });
+
+    it("turns needsYou on for a wait you own that is not the oldest, whatever the chip says", () => {
+        const waits = [runWait("old", { waitingsince: NOW - 90_000 }), runWait("new", { waitingsince: NOW - 5_000 })];
+        const vm = buildLeadCard(input(run(), [], { waits, waitOwners: ownedBy(["old", heldBy()], ["new", YOU]) }));
+        expect(vm.needsYou).toBe(true);
+        expect(vm.turn).toMatchObject({ tone: "muted", more: 1 });
+    });
+
+    it("keeps an existing reason for needsYou when the wait is held", () => {
+        const asking = { ...lead, state: "asking" } as AgentVM;
+        const vm = buildLeadCard(
+            input(run(), [], { lead: asking, waits: [runWait("a")], waitOwners: ownedBy(["a", heldBy()]) })
+        );
+        expect(vm.needsYou).toBe(true);
     });
 });
 
@@ -613,6 +747,59 @@ describe("runCost", () => {
         expect(runCost(1_440_000, undefined)).toBe("24m worker");
         expect(runCost(undefined, 410_000)).toBe("410k tokens");
         expect(runCost(0, 0)).toBe("");
+    });
+});
+
+// A live worker row's diff stat: the worker's entry in diffStatsByIdAtom, on a row that is `live` and has a worker
+describe("rowDiffStat", () => {
+    const STAT: DiffStats = { files: 2, adds: 14, dels: 3 };
+    // input() places a worker on the task named by its `task`
+    const worker = (id: string, runId: string, taskId: string, state = "working") =>
+        ({ id, name: id, task: taskId, state, runId }) as AgentVM;
+
+    it("gives a running task's worker its stat", () => {
+        const w = worker("w2", "c2", "t2");
+        const vm = buildLeadCard(input(runInfo([task("t2", "running", { runid: "c2" })]), [w]));
+        expect(rowDiffStat(vm.rows[0], { w2: STAT })).toBe(STAT);
+    });
+
+    it("gives a worker that is asking its stat too: the row's tone does not matter", () => {
+        const w = { ...worker("w2", "c2", "t2", "asking"), ask: { questions: [{ question: "?" }] } } as AgentVM;
+        const run = runInfo([task("t2", "running", { runid: "c2" })], {
+            tasks: [{ taskid: "t2", waitreason: "ask" } as DagTaskDigest],
+        });
+        const vm = buildLeadCard(input(run, [w]));
+        expect(vm.rows[0].tone).toBe("ask");
+        expect(rowDiffStat(vm.rows[0], { w2: STAT })).toBe(STAT);
+    });
+
+    it("gives nothing for a worker whose diff is not read or was clean", () => {
+        const w = worker("w2", "c2", "t2");
+        const vm = buildLeadCard(input(runInfo([task("t2", "running", { runid: "c2" })]), [w]));
+        expect(rowDiffStat(vm.rows[0], {})).toBeUndefined();
+        // the stat of another agent, such as the lead's own, is not this row's
+        expect(rowDiffStat(vm.rows[0], { lead: STAT })).toBeUndefined();
+    });
+
+    it("gives nothing for a live row with no worker in the roster", () => {
+        const vm = buildLeadCard(input(runInfo([task("t2", "running", { runid: "c2" })])));
+        expect(vm.rows[0].worker).toBeUndefined();
+        expect(rowDiffStat(vm.rows[0], { w2: STAT, lead: STAT })).toBeUndefined();
+    });
+
+    it("leaves done rows alone, though their worker's tab is still open", () => {
+        const w = worker("w1", "c1", "t1", "idle");
+        const vm = buildLeadCard(input(runInfo([task("t1", "done", { runid: "c1" })]), [w]));
+        expect(vm.done[0].worker).toBe(w);
+        expect(rowDiffStat(vm.done[0], { w1: STAT })).toBeUndefined();
+    });
+
+    it("leaves waiting rows alone, though a tab from an earlier attempt is still open on them", () => {
+        const w = worker("w3", "c3", "t3");
+        const run = runInfo([task("t1", "running"), task("t3", "pending", { runid: "c3", deps: ["t1"] })]);
+        const vm = buildLeadCard(input(run, [w]));
+        expect(vm.waiting[0].worker).toBe(w);
+        expect(rowDiffStat(vm.waiting[0], { w3: STAT })).toBeUndefined();
     });
 });
 
