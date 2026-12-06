@@ -18,6 +18,8 @@ import { rangeChoiceFor } from "./diffrangechoice";
 import { defaultRangeFor, scopeKey, type DiffOrigin, type DiffScope } from "./diffscope";
 import { requestFileLink } from "./filesstore";
 import { HISTORY_RPC_TIMEOUT_MS } from "./historyquery";
+import { endedRowRunId, endedVerifierOf, endedWorkerId, isFinishedRowId, type RunInfo } from "./runlineage";
+import { loadFinishedFacts } from "./runlineagestore";
 import { runTree } from "./runmodel";
 
 // runtime is the AgentVM's `agent` field: a Claude agent (absent = claude) opens on its own edits, or on the session
@@ -71,24 +73,24 @@ export function landedRunTip(
     return endCommit ?? "";
 }
 
-// A land commit that no longer resolves (gc'd, shallow clone) falls back rather than failing the diff.
-async function landCommitParents(cwd: string, landCommit: string | undefined): Promise<string[] | undefined> {
-    if (!landCommit) {
+// A commit that no longer resolves (gc'd, shallow clone) falls back rather than failing the diff.
+async function commitParents(cwd: string, commit: string | undefined): Promise<string[] | undefined> {
+    if (!commit) {
         return undefined;
     }
     try {
         const h = await RpcApi.GitHistoryCommand(
             TabRpcClient,
-            { cwd, ref: landCommit, limit: 1 },
+            { cwd, ref: commit, limit: 1 },
             { timeout: HISTORY_RPC_TIMEOUT_MS }
         );
         if (h.failure) {
-            console.warn("reading the parents of land commit", landCommit, h.failure);
+            console.warn("reading the parents of commit", commit, h.failure);
             return undefined;
         }
         return h.commits?.[0]?.parents;
     } catch (e) {
-        console.warn("reading the parents of land commit", landCommit, e);
+        console.warn("reading the parents of commit", commit, e);
         return undefined;
     }
 }
@@ -99,11 +101,146 @@ export async function openRunDiff(model: AgentsViewModel, run: Run, file?: strin
     let scope = diffScopeOfRun(run);
     if (run.land?.state === "landed") {
         const root = (await checkoutRoot(run.projectpath)) ?? runTree(run);
-        const parents = await landCommitParents(root, run.land.commit);
+        const parents = await commitParents(root, run.land.commit);
         const tip = landedRunTip(run.land.commit, parents, run.endcommit);
         scope = runDiffScope(run.id, root, run.basecommit, tip);
     }
     openDiff(model, scope, file);
+}
+
+// A finished row is one a run's worker left behind: a done task's (`ended:<run>:<task>`) and the ended verifier's
+// (`ended:<run>:verifier:<id>`). Its Changes are read from a commit, not from a worktree that is gone.
+export interface LandedTask {
+    id: string;
+    label: string;
+}
+
+// why a done task's list is only the files its run sealed, counts and no diffs: its lane's tip has not merged yet, the
+// engine recorded no commit for it, or the commit does not resolve in the checkout (gc'd, another clone)
+export type SealedWhy = "unmerged" | "unrecorded" | "gone";
+
+export type FinishedRange =
+    // a done task's lane landed as one squash commit (parent..commit); landed is the lane's tasks it carried, in order
+    | { kind: "commit"; runId: string; taskId: string; commit: string; landed: LandedTask[] }
+    // the ended verifier's row: the run's base to the commit its Final round verified
+    | { kind: "verified"; runId: string; base: string; commit: string; round: number }
+    | { kind: "sealed"; runId: string; taskId: string; why: SealedWhy; commit?: string }
+    // nothing to read: the verifier row before Final recorded a commit, which keeps its empty list
+    | { kind: "none" };
+
+// a lane is [first … tip] in dag order; the tip, where the engine records the squash, is its last task not skipped
+function laneOfTask(info: Pick<RunInfo, "dag" | "digest">, taskId: string): TaskNode[] {
+    const tasks = info.dag?.tasks ?? [];
+    const lane = info.digest?.lanes?.find((l) => l.includes(taskId)) ?? [taskId];
+    return lane.flatMap((id) => tasks.filter((t) => t.id === id)).filter((t) => t.state !== "skipped");
+}
+
+// the commit a done task's work landed as: its lane tip's entry in the digest's landed commits. Main records one squash
+// per lane and only on the tip, so a task earlier in its lane reads the tip's; "" while the tip has not merged
+function landedCommitOf(
+    info: Pick<RunInfo, "dag" | "digest">,
+    taskId: string
+): { lane: TaskNode[]; commit: string; merged: boolean } {
+    const lane = laneOfTask(info, taskId);
+    const tip = lane.at(-1);
+    const commit = tip ? (info.digest?.report?.commits?.find((c) => c.taskid === tip.id)?.commit ?? "") : "";
+    return { lane, commit, merged: tip?.merged === true };
+}
+
+export interface FinishedFacts {
+    run: Pick<Run, "basecommit" | "projectpath" | "landpath" | "land">;
+    info: RunInfo;
+}
+
+// finishedRowRange is what a finished row's Changes read, and what Open on Diff opens, from the lead's run and its dag:
+// pure, so the list and the button name one range. A commit's parent is the git read's (readFinishedRow); undefined for
+// any other row, which is read as any agent is.
+export function finishedRowRange(id: string, facts: FinishedFacts): FinishedRange | undefined {
+    const { run, info } = facts;
+    if (!isFinishedRowId(id) || endedRowRunId(id) !== info.runId) {
+        return undefined;
+    }
+    if (endedVerifierOf(info, id) != null) {
+        const final = info.dag?.final;
+        return final?.commit && run.basecommit
+            ? { kind: "verified", runId: info.runId, base: run.basecommit, commit: final.commit, round: final.round }
+            : { kind: "none" };
+    }
+    const task = info.dag?.tasks?.find((t) => endedWorkerId(info.runId, t.id) === id);
+    if (task == null) {
+        return undefined;
+    }
+    const { lane, commit, merged } = landedCommitOf(info, task.id);
+    const sealed = { kind: "sealed", runId: info.runId, taskId: task.id } as const;
+    if (!merged) {
+        return { ...sealed, why: "unmerged" };
+    }
+    if (!commit) {
+        return { ...sealed, why: "unrecorded" };
+    }
+    return {
+        kind: "commit",
+        runId: info.runId,
+        taskId: task.id,
+        commit,
+        landed: lane.map((t) => ({ id: t.id, label: t.label ?? "" })),
+    };
+}
+
+// what makes a finished row's read go stale: a lane's tip merging or its commit being recorded, a new Final round's
+// commit. The rail reads the row again when it changes.
+export function finishedRowKey(id: string, info: RunInfo | undefined): string {
+    if (info == null || !isFinishedRowId(id) || endedRowRunId(id) !== info.runId) {
+        return "";
+    }
+    if (endedVerifierOf(info, id) != null) {
+        const final = info.dag?.final;
+        return `${final?.round ?? ""}|${final?.commit ?? ""}`;
+    }
+    const task = info.dag?.tasks?.find((t) => endedWorkerId(info.runId, t.id) === id);
+    const { commit, merged } = task ? landedCommitOf(info, task.id) : { commit: "", merged: false };
+    return `${merged ? "merged" : ""}|${commit}`;
+}
+
+// a finished row's range as it is read: list is the git read to make (base..end at the run's checkout root); a commit
+// whose parent does not resolve is read as sealed, saying so
+export interface FinishedRead {
+    range: FinishedRange;
+    list?: { cwd: string; base: string; end: string };
+}
+
+export async function readFinishedRow(id: string): Promise<FinishedRead | undefined> {
+    const runId = isFinishedRowId(id) ? endedRowRunId(id) : undefined;
+    const facts = runId ? await loadFinishedFacts(runId) : undefined;
+    const range = facts ? finishedRowRange(id, facts) : undefined;
+    if (facts == null || range == null) {
+        return undefined;
+    }
+    if (range.kind === "sealed" || range.kind === "none") {
+        return { range };
+    }
+    const root = (await checkoutRoot(facts.run.projectpath)) ?? runTree(facts.run);
+    if (range.kind === "verified") {
+        return { range, list: { cwd: root, base: range.base, end: range.commit } };
+    }
+    const parent = (await commitParents(root, range.commit))?.[0];
+    if (!parent) {
+        return {
+            range: { kind: "sealed", runId: range.runId, taskId: range.taskId, why: "gone", commit: range.commit },
+        };
+    }
+    return { range, list: { cwd: root, base: parent, end: range.commit } };
+}
+
+// Open on Diff for a finished row: the very range its Changes list was read at (FinishedRead.list), so the button
+// opens at once, with no second read
+export function openFinishedRange(
+    model: AgentsViewModel,
+    runId: string,
+    list: { cwd: string; base: string; end: string },
+    file?: string
+): void {
+    openDiff(model, runDiffScope(runId, list.cwd, list.base, list.end), file);
 }
 
 export function projectDiffScope(name: string, path: string): DiffScope {

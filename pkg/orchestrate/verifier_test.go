@@ -132,6 +132,10 @@ func TestFinalVerdicts(t *testing.T) {
 			if g.Final.State != c.wantState || !slices.Equal(g.Final.Unverified, c.wantUnverified) {
 				t.Fatalf("want %s with %q, got %s with %q", c.wantState, c.wantUnverified, g.Final.State, g.Final.Unverified)
 			}
+			// a pass's text was only posted to the channel, and a fail's survived as Detail: the stage keeps both whole
+			if g.Final.VerdictText != c.text {
+				t.Fatalf("the stage keeps the verdict's text whole, got %q", g.Final.VerdictText)
+			}
 			if c.verdict == ReviewVerdict_Fail {
 				if g.Final.Detail != defects || g.Status != DagStatus_Blocked {
 					t.Fatalf("a fail keeps the defects whole and blocks the dag, got %s / %q", g.Status, g.Final.Detail)

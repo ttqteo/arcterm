@@ -28,6 +28,26 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   conductor's Chat whose initiative is already handed off, after a reload: no "Hand off to the conductor" card, no
   Hand off bar in its Brainstorm tab, and the agent card does not read as waiting on you. On a fresh kickoff, press
   Hand off: the card leaves at once and the conductor gets `brainstorm: approved` once.
+- [ ] (arcterm) **Chat's exited state opens under the title without stepping it, and nothing moves under reduced
+  motion.** The `agent-start-failed` scenario reads the state, the peek and Restart on a stand-in process; the motion
+  was not watched. Open an agent whose process ended before it reported a session (a harness that exits at launch, an
+  empty conversation). The title ("Claude exited before it started a session", with the harness's name) stays where it
+  is while the peek (the last lines it printed) and the Restart button open under it on the spring; the peek may open a
+  moment after the button. With the system's reduced motion on, they appear with no movement. Commit: eaf37d2da.
+- [ ] (arcterm) **Restart in Chat's exited state folds the peek away and the flow bar runs.** Same agent: press Restart.
+  The peek and the button fold away on the spring, the mark pulses and the flow bar runs as `starting`; if the process
+  ends again before a session, the exited state returns the same way, with the new exit and time. A second press while
+  it starts does nothing. Commit: eaf37d2da.
+- [ ] (arcterm) **A past Final round opens to its verdict text.** The `kael1113-final-stage` scenario seeds the rounds;
+  a real run's second round was not watched. On a run whose Final verifier gave a verdict and then went another round,
+  open the Final stage pane and a past round: it opens to the verifier's whole text with no jump (a failed round to why
+  it failed first), and an ended stage that passed shows its text under the outcome. Commit: 78660611c.
+- [ ] (arcterm) **The Tests card sits above a running step's output, and its "N more" opens the rest.** Needs a Final
+  step running `go test`, vitest or final-verify output: once the output parses, the card (Tests, the runner, passed /
+  failed counts, a row per failure) appears above the tail, and the scrolled tail keeps its place under it. With more
+  than 5 failures, "N more" opens them all with their whole messages (the body scrolls past 260px) and "show less"
+  folds them again. Output that does not parse draws as before, with no card. Commit: 78660611c.
+
 - [ ] (arcterm) **Memory: what Arc applied after a check, and Undo all** (`AutoBatchLine` in
   `frontend/app/view/agents/setupmemory.tsx`, `pkg/memhygiene/auto.go`, branch of run f4d78e2d). The new
   `setup-memory` step 1i2 (`node scripts/cdp/final-verify.mjs setup-memory`: the verify-mem-auto project's line reads

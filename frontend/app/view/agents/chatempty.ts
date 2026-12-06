@@ -4,27 +4,75 @@
 // What Chat shows while a conversation holds no message yet (chatpane.tsx's ChatEmpty). A new session spends a few
 // seconds starting its harness before it takes a message: that reads as the harness starting, with the project it
 // starts in, not as "No messages yet" over a separate "Working…" line. Once it waits at its prompt it reads as a new
-// conversation with its facts and how to begin; a controller that refused to start reads as that, with its reason.
+// conversation with its facts and how to begin; a controller that refused to start reads as that, with its reason; a
+// process that ended before it reported a session (the block is kept for this, pkg/blockcontroller keptBeforeSession)
+// reads as exited, with its exit, the last lines the terminal printed and a Restart.
 
 import type { AgentVM } from "./agentsviewmodel";
+import { fmtDuration } from "./runcompletion";
 import { runtimeMeta } from "./runtimemeta";
 
-export type ChatEmptyPhase = "starting" | "ready" | "asleep" | "failed";
+export type ChatEmptyPhase = "starting" | "ready" | "asleep" | "failed" | "exited";
 
 export interface ChatEmptyView {
     phase: ChatEmptyPhase;
     title: string;
-    // one line under the title: where it starts, or why it failed
+    // one line under the title: where it starts, why it failed, or how it exited
     detail?: string;
     // the session's facts on one line (model · project), only once it is up
     facts?: string;
     // how to begin, only when the box below takes a message
     hint?: string;
+    // exited only: the last rows the terminal printed (none when it printed nothing), what to call them, and the
+    // restart button's words
+    peek?: string[];
+    peekLabel?: string;
+    restart?: string;
 }
 
-/** Pure: the empty conversation's state, title and lines for an agent with no message in its transcript. */
+/** What the agent's block says about its process: the controller's status (agentcontrollerstore.ts) and the terminal's
+ * screen rows (readTermLines, null with no terminal mounted). */
+export interface ChatEmptyProc {
+    status?: Pick<
+        BlockControllerRuntimeStatus,
+        "shellprocstatus" | "shellprocexitcode" | "shellprocstartts" | "shellprocexitts"
+    >;
+    screen?: readonly string[] | null;
+}
+
+export const PEEK_MAX_LINES = 6;
+
+// pkg/blockcontroller's Status_Done, and startFailedExitCode: the exit code a launch that made no process ends with
+const PROC_DONE = "done";
+const START_FAILED_EXIT_CODE = -1;
+
+// the exit lines the cmd and shell controllers write after the process's own output (shellcontroller.go): noise in a peek
+// at what the process printed. The reason a start failed ("[failed to start: …]") is not among them: it is the point.
+const EXIT_BANNERS = [
+    /^process finished with exit code = -?\d+$/,
+    /^\[command exited\b.*\]$/,
+    /^\[shell terminated\b.*\]$/,
+];
+
+const isBlank = (row: string) => row.trim() === "";
+const isBanner = (row: string) => EXIT_BANNERS.some((re) => re.test(row.trim()));
+
+/** Pure: the rows a process printed before it ended, for a peek: the screen with its trailing blank rows and the
+ * controller's own exit lines dropped, the last PEEK_MAX_LINES of what is left. */
+export function chatEmptyPeek(screen: readonly string[] | null | undefined): string[] {
+    const rows = [...(screen ?? [])];
+    while (rows.length > 0 && (isBlank(rows[rows.length - 1]) || isBanner(rows[rows.length - 1]))) {
+        rows.pop();
+    }
+    return rows.slice(-PEEK_MAX_LINES);
+}
+
+/** Pure: the empty conversation's state, title and lines for an agent with no message in its transcript. `proc` is what
+ * its block says about its process: a process that ended reads as exited (over a roster that still says the agent
+ * works: it never reported a session), a running one as the roster's state says. */
 export function chatEmptyView(
-    agent: Pick<AgentVM, "agent" | "state" | "project" | "model" | "startError" | "sleeping">
+    agent: Pick<AgentVM, "agent" | "state" | "project" | "model" | "startError" | "sleeping">,
+    proc?: ChatEmptyProc
 ): ChatEmptyView {
     const rt = runtimeMeta(agent.agent);
     const harness = rt.id === "unknown" ? "the agent" : rt.label;
@@ -44,6 +92,17 @@ export function chatEmptyView(
             hint: "Send a message below to wake it.",
         };
     }
+    if (proc?.status?.shellprocstatus === PROC_DONE) {
+        const peek = chatEmptyPeek(proc.screen);
+        return {
+            phase: "exited",
+            title: `${capitalize(harness)} exited before it started a session`,
+            detail: exitDetail(proc.status),
+            peek,
+            ...(peek.length > 0 ? { peekLabel: peek.length === 1 ? "last line" : `last ${peek.length} lines` } : {}),
+            restart: `Restart ${harness}`,
+        };
+    }
     if (agent.state === "working") {
         return {
             phase: "starting",
@@ -58,6 +117,18 @@ export function chatEmptyView(
         facts: facts || undefined,
         hint: "Type below to start · @ mentions a file · / runs a command",
     };
+}
+
+// "exit 3 · after 2s", or "failed to start" for a launch that made no process: the stand-in exit code with no start stamp
+// (a real exit of -1, which a process a signal ended also reads as, has its start stamp)
+function exitDetail(status: NonNullable<ChatEmptyProc["status"]>): string {
+    const code = status.shellprocexitcode ?? 0;
+    const start = status.shellprocstartts;
+    const end = status.shellprocexitts;
+    if (code === START_FAILED_EXIT_CODE && !start) {
+        return "failed to start";
+    }
+    return start && end ? `exit ${code} · after ${fmtDuration(end - start)}` : `exit ${code}`;
 }
 
 // The words wavesrv starts a read's error with when the transcript file is not there (transcript.go's noTranscriptFile).

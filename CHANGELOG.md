@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A Final round keeps the verdict its verifier gave: a past round in the Final stage opens to that text (a failed
+  round still opens to why it failed first), and a Final stage that passed shows it. The Final stage pane also draws
+  `go test`, vitest and final-verify output as a Tests card above the output: passed, failed and skipped counts, and
+  a row per failure with its name, where and message, five of them before "N more".
 - A live Claude agent's session breakdown in the Agent rail lists its MCP servers and skills, each with a switch: an MCP server turns on or off through Claude's own `/mcp`, a skill for this project (or, with the globe, every project) as `/skills` does, and each row shows what the session reports, with the reason when a change did not take. <!-- big --> <!-- shot: none -->
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
@@ -62,6 +66,12 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A finished task's Changes on the rail show the diff of the commit its lane landed as: the task's own files first,
+  with diffs that open and Open on Diff, then the commit's other files under "Also in this commit"; a finished
+  verifier's row lists the run's changes up to the commit Final verified. A task with no commit to read keeps the files
+  it sealed, with a line saying why.
+- The run's lane rows say how long a task has been working ("working · 12m"), asking ("asks you · 3m") or failed
+  ("verify-failed · 2m ago"); a row without that time keeps the bare word.
 - A pair's judge now answers with edits to the agent's list (keep, change, drop, add), each with the claims it checked in the code marked held, wrong or unverified, and Chat draws them as a Judge's edits card with a +/−/~ count; a row whose claim is wrong or unverified opens on its own.
 - Jarvis's All initiatives list runs under project headings when no project is picked, with the initiatives that have
   no project last.
@@ -131,6 +141,10 @@ and a picture given to a line that is not big.
 - Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
   Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
   pressing it failed with "already handed off".
+- An agent that exits before it starts a session keeps its tab instead of closing it 2 seconds later: Chat says
+  "Claude exited before it started a session" (with the harness's own name) and gives its exit code and how long it
+  ran, or "failed to start", the last lines it printed, and a Restart button. The exited state stays after a reload or
+  a restart of arcterm.
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".

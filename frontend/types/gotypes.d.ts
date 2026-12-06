@@ -331,6 +331,8 @@ declare global {
         shellprocstatus?: string;
         shellprocconnname?: string;
         shellprocexitcode: number;
+        shellprocstartts?: number;
+        shellprocexitts?: number;
         lastoutputts?: number;
     };
 
@@ -4910,6 +4912,7 @@ declare global {
         commit?: string;
         outdir?: string;
         detail?: string;
+        verdicttext?: string;
         killed?: boolean;
         unverified?: string[];
         verifierrunid?: string;
@@ -5429,6 +5432,9 @@ declare global {
         "cmd:initscript.zsh"?: string;
         "cmd:initscript.pwsh"?: string;
         "cmd:initscript.fish"?: string;
+        "cmd:exitts"?: number;
+        "cmd:exitcode"?: number;
+        "cmd:startts"?: number;
         "tool:id"?: string;
         "tool:service"?: boolean;
         "editor:*"?: boolean;

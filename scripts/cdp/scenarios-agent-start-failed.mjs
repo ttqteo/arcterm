@@ -4,6 +4,11 @@
 // failing one's block names a remote connection, which ResyncController refuses before it starts anything
 // (pkg/blockcontroller/blockcontroller.go: a shell or cmd controller on a non-local connection); the booting one has no
 // controller, so it never starts and stays a pending launch. Nothing runs and nothing is written to disk.
+// A third tab is an agent whose process ends before it reports a session (pkg/blockcontroller keptBeforeSession: tab
+// meta session:agent, no transcript path, no resume args): its block runs a command that prints a line and exits 3 at
+// once, the controller keeps the block, and Chat's empty state reads it as exited with Restart (chatempty.ts). A real
+// harness exiting before a session is not staged: none does that on demand at no cost, and this real process exit takes
+// the same controller path. Still nothing is written to disk.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor).
 
 import { randomUUID } from "node:crypto";
@@ -13,6 +18,12 @@ const REMOTE_CONN = "ssh:arc-verify-none";
 const REFUSAL = "remote connections are not supported";
 const ROSTER_WAIT_MS = 5_000;
 const REFUSAL_WAIT_MS = 10_000;
+// the exiting block: node prints this line and ends with EXIT_CODE. The program has no quotes in it, so no shell's
+// quoting touches the one argument; "arc-exit-line" is the regex's source, which node prints as the text.
+const EXIT_LINE = "arc-exit-line";
+const EXIT_CODE = 3;
+const EXIT_PROGRAM = `console.log(/${EXIT_LINE}/.source);process.exit(${EXIT_CODE})`;
+const EXITED_WAIT_MS = 15_000;
 
 // the app's own module instances, and the app's one AgentsViewModel
 const LIB = `
@@ -96,6 +107,58 @@ const treeRow = (tabId) => `(() => {
     };
 })()`;
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Chat's empty state for one agent (chatpane.tsx ChatEmpty): its phase, the lines it shows and its Restart button
+const emptyChat = (tabId) => `(() => {
+    const empty = document.querySelector('[data-agent-chat="${tabId}"] [data-chat-empty]');
+    if (!empty) return null;
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const btn = empty.querySelector("[data-chat-empty-restart]");
+    return {
+        phase: empty.getAttribute("data-chat-empty"),
+        title: flat(empty.querySelector("[data-chat-empty-title]")),
+        detail: flat(empty.querySelector("[data-chat-empty-detail]")),
+        peek: (empty.querySelector("[data-chat-empty-peek]")?.textContent ?? "").split("\\n").filter((l) => l !== ""),
+        restart: btn ? flat(btn) : null,
+        restartEnabled: btn ? !btn.disabled : false,
+    };
+})()`;
+
+// the exited state is up, and its peek holds the printed line (the screen read can trail the status by a second)
+const exitedWithPeek = (tabId) =>
+    `(() => {
+        const empty = document.querySelector('[data-agent-chat="${tabId}"] [data-chat-empty="exited"]');
+        return !!empty && (empty.querySelector("[data-chat-empty-peek]")?.textContent ?? "").includes(${JSON.stringify(EXIT_LINE)});
+    })()`;
+
+// the block's controller status as the app's store holds it (agentcontrollerstore.ts)
+const procStatus = (h, blockId) =>
+    pageEval(
+        h,
+        `const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+        const s = globalStore.get(getControllerStatusAtom(${JSON.stringify(blockId)}));
+        return s ? { status: s.shellprocstatus, code: s.shellprocexitcode, startts: s.shellprocstartts ?? 0, exitts: s.shellprocexitts ?? 0 } : null;`
+    );
+
+// what a reload does to the store: the status events before it are lost, so Chat must read the status again
+const forgetProcStatus = (h, blockId) =>
+    pageEval(
+        h,
+        `const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+        globalStore.set(getControllerStatusAtom(${JSON.stringify(blockId)}), undefined);
+        return true;`
+    );
+
+async function waitProcStatus(h, blockId, ok, ms) {
+    let last = null;
+    for (const deadline = Date.now() + ms; Date.now() < deadline; await sleep(150)) {
+        last = await procStatus(h, blockId);
+        if (ok(last)) return last;
+    }
+    return last;
+}
+
 const termLines = (tabId) => `(() => {
     const view = document.querySelector('[data-agent-terminal="${tabId}"] [data-term-view]');
     const key = view && Object.keys(view).find((k) => k.startsWith("__reactFiber$"));
@@ -116,6 +179,7 @@ async function makeAgentTab(kit, h, ctx, label, blockMeta) {
     const tab = await kit.waveService(h, "object", "GetObject", [`tab:${tabId}`]);
     const blockId = tab?.blockids?.[0];
     if (!blockId) throw new Error(`the new tab ${label} has no block`);
+    ctx.blockIds = { ...ctx.blockIds, [tabId]: blockId };
     await h.rpc("setmeta", { oref: `block:${blockId}`, meta: blockMeta });
     await h.rpc("setmeta", { oref: `tab:${tabId}`, meta: { "session:agent": "claude", "session:project": label } });
     await pageEval(
@@ -158,6 +222,16 @@ export default function (kit) {
                         "cmd:jwt": true,
                         "cmd:cwd": "~",
                         connection: REMOTE_CONN,
+                    });
+                    // no transcript path and no resume args in cmd:args (node has no resume flag), so the controller keeps the
+                    // block when its process ends. It starts when the agent is focused and its terminal mounts.
+                    ctx.exitedId = await makeAgentTab(kit, h, ctx, `start-exited-${tag}`, {
+                        view: "term",
+                        controller: "cmd",
+                        cmd: "node",
+                        "cmd:args": ["-e", EXIT_PROGRAM],
+                        "cmd:shell": false,
+                        "cmd:cwd": "~",
                     });
                 } catch (e) {
                     ctx.arrangeError = String(e?.message ?? e);
@@ -231,6 +305,107 @@ export default function (kit) {
                     printed && lines.some((l) => l.includes("[arc] could not start:") && l.includes(REFUSAL)),
                     JSON.stringify(lines.slice(-4))
                 );
+
+                // An agent whose process ends before it reports a session keeps its tab, and Chat says why.
+                const exitedBlock = ctx.blockIds[ctx.exitedId];
+                await focusAgent(h, ctx.exitedId);
+                const showed = await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
+                const exited = await h.ev(emptyChat(ctx.exitedId));
+                await h.shot("cdp-shots/agent-start-failed-5-exited.png");
+                // past the close-on-exit delay (2 s), which a closed tab would have been gone after
+                await sleep(2_500);
+                const objectOf = async (oref) => {
+                    try {
+                        return await waveService(h, "object", "GetObject", [oref]);
+                    } catch {
+                        return null;
+                    }
+                };
+                const tabAfter = await objectOf(`tab:${ctx.exitedId}`);
+                const blockAfter = await objectOf(`block:${exitedBlock}`);
+                const first = await procStatus(h, exitedBlock);
+                rec(
+                    "5. a process that ends before it reports a session keeps its tab, and Chat reads exited with its exit, the printed line and a Restart",
+                    showed &&
+                        exited?.phase === "exited" &&
+                        exited.title.includes("exited before it started a session") &&
+                        /^exit 3 · after /.test(exited.detail) &&
+                        exited.peek.some((l) => l.includes(EXIT_LINE)) &&
+                        !exited.peek.some((l) => /process finished|command exited/.test(l)) &&
+                        (exited.restart ?? "").startsWith("Restart ") &&
+                        exited.restartEnabled &&
+                        tabAfter != null &&
+                        blockAfter != null &&
+                        first?.status === "done" &&
+                        first.code === EXIT_CODE,
+                    JSON.stringify({ exited, first, tab: tabAfter != null, block: blockAfter != null })
+                );
+
+                // A reload loses the status events, and the cell remounts: the store forgets the status as a reload does,
+                // the agent's Chat layer leaves (Terminal, another agent in focus) and comes back, and the state is the
+                // same, read from the backend, with the same stamps and the same time.
+                await pageEval(
+                    h,
+                    `document.querySelector('[data-agent-chat="${ctx.exitedId}"] [data-chat-empty]').__arcBeforeRemount = true; return true;`
+                );
+                await forgetProcStatus(h, exitedBlock);
+                await focusAgent(h, ctx.bootingId);
+                await setMode(h, ctx.exitedId, "terminal");
+                const left = await polishWaitFor(h, `!document.querySelector('[data-agent-chat="${ctx.exitedId}"]')`, ROSTER_WAIT_MS);
+                await focusAgent(h, ctx.exitedId);
+                await setMode(h, ctx.exitedId, "chat");
+                const back = await polishWaitFor(
+                    h,
+                    `(() => {
+                        const el = document.querySelector('[data-agent-chat="${ctx.exitedId}"] [data-chat-empty="exited"]');
+                        return !!el && !el.__arcBeforeRemount && (el.querySelector("[data-chat-empty-peek]")?.textContent ?? "").includes(${JSON.stringify(EXIT_LINE)});
+                    })()`,
+                    EXITED_WAIT_MS
+                );
+                const again = await h.ev(emptyChat(ctx.exitedId));
+                const reread = await procStatus(h, exitedBlock);
+                rec(
+                    "5b. after the cell remounts and the store lost the status, it is still exited, read from the backend, with the same exit stamp",
+                    left &&
+                        back &&
+                        again?.phase === "exited" &&
+                        again.detail === exited?.detail &&
+                        reread?.status === "done" &&
+                        reread.exitts === first?.exitts &&
+                        reread.startts === first?.startts &&
+                        reread.code === EXIT_CODE,
+                    JSON.stringify({ left, back, again, first, reread })
+                );
+
+                // Restart runs the block's launch again: the start stamp is newer, and the state is starting while it runs or
+                // exited again (this process ends at once) with the new stamps
+                const clicked = await h.ev(
+                    `(() => { const b = document.querySelector('[data-agent-chat="${ctx.exitedId}"] [data-chat-empty-restart]'); if (!b || b.disabled) return false; b.click(); return true; })()`
+                );
+                const ran = await waitProcStatus(
+                    h,
+                    exitedBlock,
+                    (s) =>
+                        s != null &&
+                        s.startts > (first?.startts ?? 0) &&
+                        (s.status === "running" || (s.status === "done" && s.exitts >= s.startts)),
+                    EXITED_WAIT_MS
+                );
+                await polishWaitFor(
+                    h,
+                    `(() => { const p = document.querySelector('[data-agent-chat="${ctx.exitedId}"] [data-chat-empty]')?.getAttribute("data-chat-empty"); return p === "starting" || p === "exited"; })()`,
+                    EXITED_WAIT_MS
+                );
+                const afterRestart = await h.ev(emptyChat(ctx.exitedId));
+                rec(
+                    "5c. Restart runs it again: a newer start stamp, and Chat reads starting or exited again",
+                    clicked === true &&
+                        ran != null &&
+                        ran.startts > (first?.startts ?? 0) &&
+                        (afterRestart?.phase === "starting" ||
+                            (afterRestart?.phase === "exited" && /^exit 3 · after /.test(afterRestart.detail))),
+                    JSON.stringify({ clicked, first, ran, afterRestart })
+                );
                 return steps;
             },
             // best-effort, so one failed step does not strand the rest
@@ -254,6 +429,9 @@ export default function (kit) {
                 );
                 if (ctx.bootingId) {
                     await step("drop the booting agent's Terminal mode", () => setMode(h, ctx.bootingId, "chat"));
+                }
+                if (ctx.exitedId) {
+                    await step("drop the exited agent's chat mode", () => setMode(h, ctx.exitedId, "chat"));
                 }
                 for (const tabId of ctx.tabIds ?? []) {
                     await step(`close tab ${tabId}`, () =>

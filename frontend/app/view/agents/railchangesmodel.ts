@@ -6,6 +6,7 @@
 // rail's own (railStateAtom, or the branch view's), so the tab, the Overview list and the header chip count the same
 // files.
 
+import type { FinishedRange, LandedTask } from "./agentdiffnav";
 import { fileTotals } from "./agentrailmodel";
 import type { DiffLine, EditFile } from "./agentsviewmodel";
 import type { GitChange } from "./gitstatus";
@@ -212,4 +213,80 @@ export function stepHunk(at: number, total: number, dir: "next" | "previous"): n
         return at >= total ? 1 : at + 1;
     }
     return at <= 1 ? total : at - 1;
+}
+
+const SHORT_SHA = 7;
+
+// the line over a finished row's list: the commit it was read from, set apart as `commit`, and, when the list is only
+// the files the task's run sealed, why it has no diffs. Undefined for a row with no commit to read
+export function finishedNote(range: FinishedRange): { before: string; commit?: string; after: string } | undefined {
+    if (range.kind === "verified") {
+        return {
+            before: "The run's changes at ",
+            commit: range.commit.slice(0, SHORT_SHA),
+            after: `, the commit round ${range.round} verified.`,
+        };
+    }
+    if (range.kind === "commit") {
+        const ids = range.landed.map((t) => t.id);
+        return {
+            before: "From commit ",
+            commit: range.commit.slice(0, SHORT_SHA),
+            after:
+                ids.length > 1 ? `, which landed ${ids.join(" → ")} together. ${range.taskId}'s own files first.` : ".",
+        };
+    }
+    if (range.kind !== "sealed") {
+        return undefined;
+    }
+    const without = "so these are the files its run recorded, without their diffs.";
+    if (range.why === "unmerged") {
+        return { before: `${range.taskId}'s lane has not landed yet, ${without}`, after: "" };
+    }
+    if (range.why === "unrecorded") {
+        return { before: `No commit was recorded for ${range.taskId}'s lane, ${without}`, after: "" };
+    }
+    return {
+        before: "Commit ",
+        commit: (range.commit ?? "").slice(0, SHORT_SHA),
+        after: ` can't be read in this repository, so these are the files ${range.taskId}'s run recorded, without their diffs.`,
+    };
+}
+
+export type EndedChangesBody = "skeleton" | "sealed" | "commit";
+
+// what an ended row's Changes body draws. `filesLoading` is the row's run object still on its first load, so the files
+// its run sealed are not known yet: that is the skeleton, never "No changes" for a task that changed files. A commit or
+// verified range draws the commit's own list (read from git, so it needs no run; once the run loads it splits the
+// task's own files from the rest). `unread` is nothing read for the rail yet, `range` the finished row's, if read for
+// this row. A row that is not a finished row has no range: its sealed files.
+export function endedChangesBody(o: {
+    filesLoading: boolean;
+    finished: boolean;
+    unread: boolean;
+    range: FinishedRange["kind"] | undefined;
+}): EndedChangesBody {
+    const sealed = o.filesLoading ? "skeleton" : "sealed";
+    if (!o.finished) {
+        return sealed;
+    }
+    if (o.range == null) {
+        // read, but not for this row (a render between a switch and its read, or a read that found no run): the sealed
+        // files, as a row has always drawn them; nothing read at all yet is the skeleton
+        return o.unread ? "skeleton" : sealed;
+    }
+    return o.range === "commit" || o.range === "verified" ? "commit" : sealed;
+}
+
+// the other tasks of the lane a done task's commit landed, which "Also in this commit" names
+export function otherLanded(range: FinishedRange): LandedTask[] {
+    return range.kind === "commit" ? range.landed.filter((t) => t.id !== range.taskId) : [];
+}
+
+// a done task's commit lists its own files first (the ones its run sealed), then the rest as "Also in this commit"; a
+// commit holding none of its sealed files lists them all as its own, with nothing to set apart
+export function splitFinished(files: GitChange[], own: string[]): { own: GitChange[]; also: GitChange[] } {
+    const mine = new Set(own);
+    const first = files.filter((f) => mine.has(f.path));
+    return first.length === 0 ? { own: files, also: [] } : { own: first, also: files.filter((f) => !mine.has(f.path)) };
 }
