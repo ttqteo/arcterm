@@ -385,6 +385,7 @@ declare global {
         update?: string;
         remove?: string[];
         move?: string;
+        graph?: string;
         title?: string;
         drawingid?: string;
         model?: boolean;

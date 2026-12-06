@@ -531,6 +531,74 @@ describe("applyAnswer drawings", () => {
         expect(byId(next, "n").frameId).toBe(drawingId);
     });
 
+    it("draws the edited drawing again on an edit with a graph, at the old content's top-left", () => {
+        const scene = emptyScene([
+            ...labelled("old", 100, 50, "idle").map((el) => ({ ...el, frameId: "d1" }) as ExcalidrawElement),
+            rect("old2", 100, 300, 100, 40, { frameId: "d1" }),
+            frameEl("d1", 60, 10, 280, 370, 1, "First"),
+            rect("other", 600, 0, 100, 40, { frameId: "d2" }),
+            frameEl("d2", 580, -20, 140, 80, 2, "Second"),
+        ]);
+        // the laid-out graph, as converted: near the drawer's origin
+        const added = [...labelled("n1", 10, 20, "idle"), rect("n2", 10, 220, 100, 40)];
+        const { scene: next, drawingId } = applyAnswer(
+            scene,
+            edit({ graph: '{"nodes":[]}', add: "[]", title: "Ignored" }),
+            added,
+            NOW
+        );
+        expect(drawingId).toBe("d1");
+        for (const id of ["old", "old-label", "old2"]) {
+            expect(byId(next, id)).toMatchObject({ isDeleted: true, version: 2 });
+        }
+        expect(byId(next, "other")).toBe(scene.elements[4]);
+        expect(byId(next, "d2")).toBe(scene.elements[5]);
+        expect(byId(next, "n1")).toMatchObject({ x: 100, y: 50, frameId: "d1", isDeleted: false });
+        expect(byId(next, "n1-label")).toMatchObject({ x: 160, y: 80, frameId: "d1" });
+        expect(byId(next, "n2")).toMatchObject({ x: 100, y: 250, frameId: "d1" });
+        // the frame keeps its id, title and number and fits the new shapes alone
+        expect(framesOf(next).map((f) => f.id)).toEqual(["d1", "d2"]);
+        expect(byId(next, "d1")).toMatchObject({
+            name: "First",
+            customData: { arcDrawing: 1 },
+            x: 60,
+            y: 10,
+            width: 280,
+            height: 320,
+        });
+        const ids = next.elements.map((el) => el.id);
+        expect(ids.indexOf("n2")).toBeLessThan(ids.indexOf("d1"));
+    });
+
+    it("drops a box's label with it when the label names no frame, and draws an emptied drawing inside its padding", () => {
+        const scene = emptyScene([
+            ...labelled("old", 100, 50, "idle").map((el) =>
+                el.type === "text" ? el : ({ ...el, frameId: "d1" } as ExcalidrawElement)
+            ),
+            frameEl("d1", 60, 10, 280, 160, 1, "First"),
+        ]);
+        const { scene: next } = applyAnswer(scene, edit({ graph: '{"nodes":[]}' }), [rect("n", 7, 9, 100, 40)], NOW);
+        expect(byId(next, "old-label")).toMatchObject({ isDeleted: true });
+        expect(byId(next, "n")).toMatchObject({ x: 100, y: 50, frameId: "d1" });
+
+        const emptied = emptyScene([
+            rect("gone", 0, 0, 100, 40, { frameId: "d1", isDeleted: true }),
+            frameEl("d1", 200, 100, 300, 300, 1, "First"),
+        ]);
+        const { scene: drawn } = applyAnswer(emptied, edit({ graph: '{"nodes":[]}' }), [rect("n", 7, 9, 100, 40)], NOW);
+        expect(byId(drawn, "n")).toMatchObject({ x: 240, y: 140, frameId: "d1" });
+    });
+
+    it("keeps an edit without a graph in board coordinates, the drawing's shapes kept", () => {
+        const scene = emptyScene([
+            rect("old", 100, 50, 100, 40, { frameId: "d1" }),
+            frameEl("d1", 60, 10, 180, 120, 1, "First"),
+        ]);
+        const { scene: next } = applyAnswer(scene, edit(), [rect("n", 300, 50, 100, 40)], NOW);
+        expect(byId(next, "old")).toMatchObject({ isDeleted: false, x: 100 });
+        expect(byId(next, "n")).toMatchObject({ x: 300, y: 50, frameId: "d1" });
+    });
+
     it("wraps a frameless board's shapes before landing a new drawing", () => {
         const { scene: next, drawingId } = applyAnswer(
             drawnOnce(),
@@ -922,6 +990,22 @@ describe("the faces an answer is measured in (facesToLoad)", () => {
         const need = facesToLoad([text("t", 0, 0, "API")], JSON.stringify([{ type: "text", text: "Bài toán ở đây" }]));
         expect(need.families).toEqual([5, NUNITO]);
         expect(need.chars).toContain("ở");
+    });
+
+    it("reads a graph's labels as text, so their letters and Nunito load before the layout measures", () => {
+        const graph = JSON.stringify({
+            nodes: [{ id: "a", label: "Bộ đệm", shape: "ellipse" }],
+            edges: [{ from: "a", to: "b", label: "go" }],
+            groups: [{ id: "g", label: "pool" }],
+        });
+        const need = facesToLoad([], undefined, graph);
+        expect(need.families).toEqual([5, NUNITO]);
+        for (const ch of ["ộ", "đ", "g", "p"]) {
+            expect(need.chars).toContain(ch);
+        }
+        // the shape and the ids are no text: "ellipse" would bring its i
+        expect(need.chars).not.toContain("i");
+        expect(facesToLoad([], undefined, "not json")).toEqual({ families: [], chars: "" });
     });
 
     it("leaves out deleted text and a skeleton that does not parse", () => {
