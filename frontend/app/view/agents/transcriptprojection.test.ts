@@ -82,6 +82,56 @@ describe("turnStats", () => {
         ];
         expect(turnStats(lines)).toEqual({ startedAt: Date.parse("2026-11-19T02:12:00.000Z"), outputTokens: 40 });
     });
+
+    // 2026-12-06: a question asked at 01:08 and answered at 09:38 made the working line read "8h 37m" for a turn the
+    // agent had spent nine minutes on
+    it("counts the time a question waited on you apart, from the ask to its answer", () => {
+        const ask = (id: string, ts: string) =>
+            L({
+                type: "assistant",
+                timestamp: ts,
+                message: {
+                    id: `m-${id}`,
+                    usage: { output_tokens: 10 },
+                    content: [{ type: "tool_use", id, name: "AskUserQuestion" }],
+                },
+            });
+        const answer = (id: string, ts: string) =>
+            L({ type: "user", timestamp: ts, message: { content: [{ type: "tool_result", tool_use_id: id }] } });
+        const lines = [
+            prompt("what's next?", "2026-12-05T18:01:39.000Z"),
+            reply("m1", 100, "2026-12-05T18:05:00.000Z"),
+            ask("q1", "2026-12-05T18:08:05.000Z"),
+            answer("q1", "2026-12-06T02:38:21.000Z"),
+            reply("m2", 50, "2026-12-06T02:38:31.000Z"),
+            ask("q2", "2026-12-06T02:39:00.000Z"),
+            answer("q2", "2026-12-06T02:39:30.000Z"),
+        ];
+        const waited = Date.parse("2026-12-06T02:38:21.000Z") - Date.parse("2026-12-05T18:08:05.000Z") + 30_000;
+        expect(turnStats(lines)).toEqual({
+            startedAt: Date.parse("2026-12-05T18:01:39.000Z"),
+            outputTokens: 170,
+            waitedMs: waited,
+        });
+    });
+
+    it("counts no wait for a question still open, or a tool result that answers no question", () => {
+        const lines = [
+            prompt("go", "2026-12-06T02:00:00.000Z"),
+            reply("m1", 5, "2026-12-06T02:00:05.000Z", "tool_use"),
+            result("2026-12-06T02:10:00.000Z"),
+            L({
+                type: "assistant",
+                timestamp: "2026-12-06T02:11:00.000Z",
+                message: {
+                    id: "m2",
+                    usage: { output_tokens: 5 },
+                    content: [{ type: "tool_use", id: "q", name: "AskUserQuestion" }],
+                },
+            }),
+        ];
+        expect(turnStats(lines)).toEqual({ startedAt: Date.parse("2026-12-06T02:00:00.000Z"), outputTokens: 10 });
+    });
 });
 
 const LINES: string[] = [
