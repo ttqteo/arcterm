@@ -15,6 +15,7 @@ import {
     decisionParts,
     judgeWait,
     judgeWork,
+    kickoffHandedOff,
     kickoffReady,
     kickoffRows,
     optionLetter,
@@ -700,6 +701,10 @@ export function brainstormCard(input: CardInput): ChatCard | null {
     const f = withStartingRun(input.file, input.starting);
     if (f.run != null) {
         return { kind: "run", state: input.exited ? "static" : "waiting", runId: f.run };
+    }
+    // a kickoff handed off is done with: its Hand off is spent, and its parts, guesses still, are nothing to confirm
+    if (kickoffHandedOff(f)) {
+        return null;
     }
     const q = f.question;
     const answer = q != null ? answeredBy(input.records, input.topic, q, input.modifiedMs) : null;
