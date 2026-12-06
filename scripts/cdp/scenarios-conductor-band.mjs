@@ -55,8 +55,13 @@ const BAND = `${SHEET} [data-conductor-band]`;
 // a card or a list row, whichever the Brief draws the initiative as
 const rowSel = (oid) =>
     `document.querySelector(${q(`[data-jarvis-card="effort:${oid}"], [data-jarvis-initiative-row="effort:${oid}"]`)})`;
-// the topmost modal dialog: the sheet is one too, and a confirm opens over it
-const TOP_DIALOG = `[...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].pop()`;
+// every modal dialog in the document: the sheet is one, and a confirm opens over it
+const DIALOGS = `document.querySelectorAll('[role="dialog"][aria-modal="true"]')`;
+// The Stop confirm of an initiative, found by its own words: the dialog whose text holds the message stopConfirm gives
+// (frontend/app/view/jarvis/conductorband.ts: `Stop <title>? The conductor starts nothing new, ...`). The title alone
+// is not enough, since the sheet's header shows it too, and the topmost dialog is the sheet once the confirm closes.
+const confirmDialog = (title) =>
+    `[...${DIALOGS}].find((d) => (d.textContent ?? "").replace(/\\s+/g, " ").includes(${q(`Stop ${title}? The conductor starts nothing new`)}))`;
 
 // a real click at the middle-left of the element `expr` evaluates to; false when none is drawn
 async function mouse(h, expr) {
@@ -161,12 +166,34 @@ const conductorBand = (kit) => {
         return false;
     }
 
-    // the initiative in the sheet, its plan and its band drawn
-    async function openSheet(h, oid) {
+    // What the document holds of the initiative's sheet. A sheet that is still leaving (the previous step's) is one more
+    // `[data-jarvis-brief-sheet]`, so the sheet counts as the initiative's only once it is the only one, its header holds
+    // the initiative's title and it draws a chunk row and a band.
+    const sheetRead = (title) => `(() => {
+        const sheets = document.querySelectorAll(${q(SHEET)});
+        const s = sheets.length === 1 ? sheets[0] : null;
+        return {
+            sheets: sheets.length,
+            title: (s?.querySelector("[data-jarvis-initiative-sheet-title]")?.textContent ?? "").trim(),
+            chunk: s?.querySelector("[data-jarvis-tracker-chunk]") != null,
+            phase: s?.querySelector("[data-conductor-band]")?.getAttribute("data-conductor-band") ?? null,
+            want: ${q(title)},
+        };
+    })()`;
+
+    // the initiative `title` (key `oid`) opened in the sheet, its plan and its band drawn, and the band in `phase` when one
+    // is given. Null once it is; else what the document held instead, for the step's detail.
+    async function openSheet(h, oid, title, phase) {
         await h.goto("jarvis");
         await until(h, `typeof window.__openAddress === "function"`, 5_000);
         await h.ev(`window.__openAddress(${q("effort:" + oid)})`);
-        return until(h, `!!document.querySelector(${q(`${SHEET} [data-jarvis-tracker-chunk]`)}) && !!document.querySelector(${q(BAND)})`);
+        const ready = `(() => {
+            const r = ${sheetRead(title)};
+            return r.sheets === 1 && r.title === r.want && r.chunk && r.phase !== null && (${q(phase ?? "")} === "" || r.phase === ${q(phase ?? "")});
+        })()`;
+        if (await until(h, ready)) return null;
+        const held = await h.ev(sheetRead(title)).catch((e) => `unread: ${String(e?.message ?? e)}`);
+        return `the sheet of "${title}" did not draw its plan and band${phase ? ` in phase ${phase}` : ""} (the page holds ${JSON.stringify(held)})`;
     }
 
     async function closeSheet(h) {
@@ -257,7 +284,8 @@ const conductorBand = (kit) => {
             });
 
             await step("2. its opened initiative shows the band: doing, Lands on main, the threshold, Go to conductor and Pause", async () => {
-                if (!(await openSheet(h, ctx.oids.driving))) return { ok: false, detail: "the sheet drew no plan and band" };
+                const notOpen = await openSheet(h, ctx.oids.driving, TITLES.driving, "driving");
+                if (notOpen != null) return { ok: false, detail: notOpen };
                 await sleep(300);
                 await h.shot("cdp-shots/conductor-band-driving.png");
                 const b = await readBand(h);
@@ -286,12 +314,13 @@ const conductorBand = (kit) => {
                 await h.shot("cdp-shots/conductor-band-paused.png");
                 const b = await readBand(h);
                 // the row sits behind the sheet: the word is read with the sheet closed
-                await closeSheet(h);
+                const closed = await closeSheet(h);
                 await findRow(h, ctx.oids.driving);
                 const wordShown = await until(h, `(${rowSel(ctx.oids.driving)}?.innerText ?? "").includes("paused")`, 8_000);
                 const r = await readRow(h, ctx.oids.driving);
                 const record = await serverRecord(h, ctx.oids.driving);
                 const problems = [];
+                if (!closed) problems.push("the sheet did not close, so the row's word was read behind it");
                 if (!((record?.pausedts ?? 0) > 0)) problems.push(`the server's record has pausedts ${record?.pausedts}`);
                 if (!paused) problems.push("pausedts was not set within 5s");
                 if (!resumed || JSON.stringify(b?.controls) !== JSON.stringify(["resume"])) {
@@ -302,7 +331,8 @@ const conductorBand = (kit) => {
             });
 
             await step("4. a record re-seeded as finished behind the band's back: Resume shows the EC-CONDUCTOR-ACT refusal and changes nothing", async () => {
-                if (!(await openSheet(h, ctx.oids.driving))) return { ok: false, detail: "the sheet drew no plan and band" };
+                const notOpen = await openSheet(h, ctx.oids.driving, TITLES.driving, "paused");
+                if (notOpen != null) return { ok: false, detail: notOpen };
                 const before = await readBand(h);
                 if (JSON.stringify(before?.controls) !== JSON.stringify(["resume"])) {
                     return { ok: false, detail: `the band shows ${JSON.stringify(before?.controls)} before the re-seed, want resume` };
@@ -324,12 +354,13 @@ const conductorBand = (kit) => {
             });
 
             await step("5. a check-in record: the row says check-in, the band shows Keep going and Stop, and cancelling Stop's confirm leaves checkin true", async () => {
-                await closeSheet(h);
+                if (!(await closeSheet(h))) return { ok: false, detail: "the previous step's sheet did not close" };
                 await prepare(h, ctx);
                 if (!(await findRow(h, ctx.oids.checkin))) return { ok: false, detail: "the Brief drew no row for the initiative" };
                 await until(h, `(${rowSel(ctx.oids.checkin)}?.innerText ?? "").includes("check-in")`, 8_000);
                 const r = await readRow(h, ctx.oids.checkin);
-                if (!(await openSheet(h, ctx.oids.checkin))) return { ok: false, detail: "the sheet drew no plan and band" };
+                const notOpen = await openSheet(h, ctx.oids.checkin, TITLES.checkin, "checkin");
+                if (notOpen != null) return { ok: false, detail: notOpen };
                 const b = await readBand(h);
                 await h.shot("cdp-shots/conductor-band-checkin.png");
                 const problems = [];
@@ -341,24 +372,34 @@ const conductorBand = (kit) => {
                 if (!(await mouse(h, `document.querySelector(${q(`${BAND} [data-conductor-control="stop"]`)})`))) {
                     return { ok: false, detail: "no Stop to press" };
                 }
-                const asked = await until(h, `(${TOP_DIALOG}?.innerText ?? "").includes(${q(TITLES.checkin)})`, 5_000);
+                const confirm = confirmDialog(TITLES.checkin);
+                const asked = await until(h, `!!${confirm}`, 5_000);
                 await h.shot("cdp-shots/conductor-band-stop-confirm.png");
-                const text = await h.ev(`(${TOP_DIALOG}?.innerText ?? "").replace(/\\s+/g, " ").trim()`);
-                if (!asked) return { ok: false, detail: `Stop showed no confirm naming the initiative (dialog: "${text}")` };
-                const cancelled = await mouse(h, `[...(${TOP_DIALOG}?.querySelectorAll("button") ?? [])].find((b) => /^Cancel/.test(b.innerText.trim()))`);
+                const text = await h.ev(`(${confirm}?.innerText ?? "").replace(/\\s+/g, " ").trim()`);
+                if (!asked) {
+                    const dialogs = await h.ev(`[...${DIALOGS}].map((d) => (d.innerText ?? "").replace(/\\s+/g, " ").trim().slice(0, 100))`);
+                    return { ok: false, detail: `Stop showed no confirm naming the initiative (dialogs: ${JSON.stringify(dialogs)})` };
+                }
+                const cancelled = await mouse(h, `[...(${confirm}?.querySelectorAll("button") ?? [])].find((b) => /^Cancel/.test(b.innerText.trim()))`);
                 if (!cancelled) return { ok: false, detail: "the confirm has no Cancel to press" };
-                await sleep(800);
-                const gone = !(await h.ev(`(${TOP_DIALOG}?.innerText ?? "").includes(${q(TITLES.checkin)})`));
+                // the panel leaves on a motion: the confirm is gone once no dialog holds its message
+                const gone = await until(h, `!${confirm}`, 3_000);
                 const record = await serverRecord(h, ctx.oids.checkin);
-                if (!gone) problems.push("the confirm is still open after Cancel");
+                if (!gone) {
+                    const drawn = await h.ev(`${DIALOGS}.length`);
+                    problems.push(`the confirm is still drawn 3s after Cancel (${drawn} modal dialogs in the document)`);
+                }
                 if (record?.checkin !== true) problems.push(`the server's record has checkin ${record?.checkin}, want true`);
                 if (record?.stopped === true) problems.push("the server's record is stopped");
                 return { ok: problems.length === 0, detail: problems.join("; ") || `confirm "${text}", checkin still true` };
             });
 
             await step("6. a finished record: the report folded to its first lines with Acknowledge, and the toggle unfolds it", async () => {
-                await closeSheet(h);
-                if (!(await openSheet(h, ctx.oids.finished))) return { ok: false, detail: "the sheet drew no plan and band" };
+                if (!(await closeSheet(h))) return { ok: false, detail: "the previous step's sheet did not close" };
+                // the band of the finished phase, with the report's first lines drawn, before the first read
+                const notOpen = await openSheet(h, ctx.oids.finished, TITLES.finished, "finished");
+                if (notOpen != null) return { ok: false, detail: notOpen };
+                await until(h, `!!document.querySelector(${q(`${BAND} [data-conductor-report-head]`)})`, 5_000);
                 const folded = await readBand(h);
                 await h.shot("cdp-shots/conductor-band-finished-folded.png");
                 const problems = [];
@@ -411,8 +452,16 @@ const conductorBand = (kit) => {
                     console.error(`conductor-band teardown: ${what} failed: ${e?.message ?? e}`);
                 }
             };
+            // a step that stopped with Stop's confirm open leaves it over the page: found by its words, not as the topmost dialog
             await step("close the confirm", () =>
-                h.ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`)
+                h.ev(`(() => {
+                    const d = ${confirmDialog(TITLES.checkin)};
+                    if (!d) return false;
+                    const cancel = [...d.querySelectorAll("button")].find((b) => /^Cancel/.test(b.innerText.trim()));
+                    if (cancel) cancel.click();
+                    else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+                    return true;
+                })()`)
             );
             await step("put the roster back", () => AC.restoreRoster(h));
             for (const oid of Object.values(ctx.oids ?? {})) {
