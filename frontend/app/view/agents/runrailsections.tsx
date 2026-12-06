@@ -308,7 +308,9 @@ function Lanes({ model, run, leadAsks }: { model: AgentsViewModel; run: RunInfo;
     const agents = useAtomValue(model.agentsAtom);
     const lineage = useAtomValue(model.lineageAtom);
     const focusId = useAtomValue(model.focusIdAtom);
-    const rows = laneRows(run.dag, run.digest);
+    const events = useRunEvents(run.runId, run.channelId);
+    const now = useAtomValue(model.nowAtom);
+    const rows = laneRows(run.dag, run.digest, events, now);
     if (rows.length === 0) {
         return null;
     }
