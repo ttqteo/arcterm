@@ -34,6 +34,12 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   and go, the reason fold in under the row and out again on the next toggle, and the breakdown's height as the parts
   replace their skeleton. Then take the What's new picture (`node scripts/whatsnew-shot.mjs rail-session-toggles
   --selector "[data-rail-session-toggles]"`) and swap the CHANGELOG line's `shot: none` for it. Commit: this run's land.
+- [ ] (arcterm) **A board drawing laid out as a graph, live.** Neither the new `board-graph-layout` scenario
+  (`node scripts/cdp/final-verify.mjs board-graph-layout`: a graph answer lands with no label on another, an edit with a
+  graph draws the drawing again in its frame, a Vietnamese graph lands in Nunito) nor a real drawer turn has run: the
+  run that ported it was an Arc run agent, which runs no CDP. Run the scenario, then on a real board ask "draw the
+  lifecycle of a worker" and "add a retry state": the boxes fit their words, no arrow label sits on another or across
+  a box, and the second answer replaces the drawing in place. Kael sync 12-04 chunk 9.
 - [ ] (arcterm) **A real judge answers with edits and Chat draws them.** The grammar is `pkg/agentpair` and
   `pairblocks.ts` tests and the card is the `chat-pair-blocks` scenario on a fixture fence; no live judge has written one.
   Press ⚖ under a reply of an agent whose `arc-pair` block holds a few items, Open a new judge, and read its first

@@ -123,6 +123,7 @@ import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
+import boardsGraphScenarios from "./scenarios-boards-graph.mjs";
 import boardsModelScenarios from "./scenarios-boards-model.mjs";
 import boardsSplitScenarios from "./scenarios-boards-split.mjs";
 import codeBlameDraftScenarios from "./scenarios-code-blame-draft.mjs";
@@ -78866,6 +78867,7 @@ export const SCENARIOS = [
     ...chatJudgeScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
+    ...boardsGraphScenarios(CR_KIT),
     ...boardsChatScenarios(CR_KIT),
     ...chatBoardRefScenarios(CR_KIT),
     ...boardsLibraryScenarios(CR_KIT),
