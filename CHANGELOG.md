@@ -101,6 +101,10 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A click on an agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then
+  scrolls up by itself: it draws once, already there.
+- A click on an agent in Chat answers sooner: its terminal under the conversation loads its renderer a moment later
+  instead of on the click, and the pictures in a conversation you come back to show at once instead of loading again.
 - A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back:
   Chat no longer reads "Working" for hours while the agent waits on you.
 - The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn
