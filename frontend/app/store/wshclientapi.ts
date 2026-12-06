@@ -1182,6 +1182,12 @@ export class RpcApiType {
         return client.wshRpcCall("getclaudequota", null, opts);
     }
 
+    // command "getclaudesession" [call]
+    GetClaudeSessionCommand(client: WshClient, data: CommandGetClaudeSessionData, opts?: RpcOpts): Promise<ClaudeSessionSnapshot> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getclaudesession", data, opts);
+        return client.wshRpcCall("getclaudesession", data, opts);
+    }
+
     // command "getconsumers" [call]
     GetConsumersCommand(client: WshClient, opts?: RpcOpts): Promise<CommandGetConsumersRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "getconsumers", null, opts);
@@ -2022,6 +2028,12 @@ export class RpcApiType {
         return client.wshRpcCall("reportrunphase", data, opts);
     }
 
+    // command "requestclaudesession" [call]
+    RequestClaudeSessionCommand(client: WshClient, data: CommandRequestClaudeSessionData, opts?: RpcOpts): Promise<boolean> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "requestclaudesession", data, opts);
+        return client.wshRpcCall("requestclaudesession", data, opts);
+    }
+
     // command "rescanstorage" [call]
     RescanStorageCommand(client: WshClient, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "rescanstorage", null, opts);
@@ -2272,6 +2284,24 @@ export class RpcApiType {
     SetClaudeLiveCommandsCommand(client: WshClient, data: CommandSetClaudeLiveCommandsData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "setclaudelivecommands", data, opts);
         return client.wshRpcCall("setclaudelivecommands", data, opts);
+    }
+
+    // command "setclaudemcpserver" [call]
+    SetClaudeMcpServerCommand(client: WshClient, data: CommandSetClaudeMcpServerData, opts?: RpcOpts): Promise<boolean> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "setclaudemcpserver", data, opts);
+        return client.wshRpcCall("setclaudemcpserver", data, opts);
+    }
+
+    // command "setclaudesession" [call]
+    SetClaudeSessionCommand(client: WshClient, data: CommandSetClaudeSessionData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "setclaudesession", data, opts);
+        return client.wshRpcCall("setclaudesession", data, opts);
+    }
+
+    // command "setclaudeskilloverride" [call]
+    SetClaudeSkillOverrideCommand(client: WshClient, data: CommandSetClaudeSkillOverrideData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "setclaudeskilloverride", data, opts);
+        return client.wshRpcCall("setclaudeskilloverride", data, opts);
     }
 
     // command "setconfig" [call]

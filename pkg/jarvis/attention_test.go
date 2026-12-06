@@ -269,6 +269,61 @@ func TestAskAndEscalationCarryTheWorkerRunsInitiative(t *testing.T) {
 	}
 }
 
+// an item that names a run carries that run's origin tab, whatever its kind and whichever channel holds the run: the
+// list names a run only by id, so the server, which holds the run, says whose it is. A run the cockpit started has no
+// origin, an item with no run has none, and a run no channel holds has none to read.
+func TestBuildAttentionOriginTab(t *testing.T) {
+	gateRun := &waveobj.Run{ID: "run-1", Goal: "ship auth", Status: "executing", OriginTabId: "tab-lead"}
+	heldRun := &waveobj.Run{ID: "run-held", Goal: "refactor", CompletedTs: 500, OriginTabId: "tab-held",
+		Land: &waveobj.RunLand{State: "held", Reason: "dirty"}}
+	escRun := &waveobj.Run{ID: "r9", OriginTabId: "tab-starter", Status: "executing",
+		Phases: []waveobj.RunPhase{{State: "running", WorkerOrefs: []string{"tab:w"}}}}
+	cockpitRun := &waveobj.Run{ID: "r5", Status: "executing",
+		Phases: []waveobj.RunPhase{{State: "running", WorkerOrefs: []string{"tab:c"}}}}
+	ghost := dagWithStatus("blocked")
+	ghost.ID, ghost.RunID, ghost.ChannelId = "dag-ghost", "ghost", ""
+	items := BuildAttention(AttentionInput{
+		Channels: []AttentionChannel{
+			{OID: "c1", Name: "alpha", Runs: []*waveobj.Run{escRun, cockpitRun},
+				Messages: []*waveobj.ChannelMessage{escalationMsg("m1", "block:a", "tab:w", "Which order?", 900)}},
+			{OID: "ch-1", Name: "proj", Runs: []*waveobj.Run{gateRun, heldRun}},
+		},
+		Dags: []*waveobj.TaskGroup{dagWithStatus("awaiting-review"), ghost},
+		PendingAsks: map[string]agentask.PendingAsk{
+			"block:a": {AskId: "1", Ts: 900},
+			"block:b": {AskId: "2", Ts: 950},
+			"block:c": {AskId: "3", Ts: 960},
+			"block:d": {AskId: "4", Ts: 970},
+		},
+		AskChannel:    map[string]string{"block:a": "c1", "block:b": "c1", "block:c": "c1"},
+		AskWorker:     map[string]string{"block:a": "worker-3", "block:b": "worker-3", "block:c": "worker-5", "block:d": "solo"},
+		AskWorkerORef: map[string]string{"block:a": "tab:w", "block:b": "tab:w", "block:c": "tab:c", "block:d": "tab:solo"},
+	})
+	got := map[string]string{}
+	for _, it := range items {
+		got[it.Kind+":"+it.RunId] = it.OriginTabId
+	}
+	want := map[string]string{
+		AttentionDagGate + ":run-1":        "tab-lead",    // a gate, its run in another channel than the escalation's
+		AttentionRunLandHeld + ":run-held": "tab-held",    // a held land
+		AttentionEscalation + ":r9":        "tab-starter", // an escalation
+		AttentionAsk + ":r9":               "tab-starter", // an ask of the same run
+		AttentionAsk + ":r5":               "",            // a run the cockpit started
+		AttentionAsk + ":":                 "",            // a standalone agent's ask names no run
+		AttentionDagBlocked + ":ghost":     "",            // a run no channel holds
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("origin tabs = %v\nwant         %v\nitems = %+v", got, want, items)
+	}
+	// an item built from an initiative names no run, so it carries no origin tab
+	e := dueEffort("e1", "active", dueChunk("re-measure", "pending", "2026-10-20"))
+	for _, it := range BuildAttention(AttentionInput{Efforts: []*waveobj.Effort{e}, Today: "2026-10-21"}) {
+		if it.RunId != "" || it.OriginTabId != "" {
+			t.Fatalf("an item with no run: %+v", it)
+		}
+	}
+}
+
 func TestDagGateAndBlockedWhyCountSkippedTasksAsFinished(t *testing.T) {
 	tasks := []waveobj.TaskNode{
 		{ID: "t-1", State: "done"},

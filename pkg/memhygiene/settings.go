@@ -34,12 +34,12 @@ func settingsEdit(path, value string) ([]byte, error) {
 	}
 	quoted := settingsQuote(value)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		tf.Lines = []string{"{", "  " + settingsMember(quoted), "}"}
+		tf.Lines = []string{"{", "  " + member(settingsKey, []byte(quoted)), "}"}
 		return tf.Bytes(), nil
 	}
 	bom := tf.BOM
 	tf.BOM = false
-	out, err := settingsSetMember(tf.Bytes(), quoted, tf.EOL)
+	out, err := SetMember(tf.Bytes(), settingsKey, []byte(quoted), tf.EOL)
 	if err != nil {
 		return nil, fmt.Errorf("setting %s in %s: %w", settingsKey, path, err)
 	}
@@ -48,71 +48,148 @@ func settingsEdit(path, value string) ([]byte, error) {
 	return edited.Bytes(), nil
 }
 
-// settingsSetMember edits src in place by byte offsets rather than re-encoding it, which would
-// reorder keys and lose the file's formatting.
-func settingsSetMember(src []byte, quoted, eol string) ([]byte, error) {
+// jsonMember is one member of a JSON object, as byte offsets into its source: keyStart at the key's
+// opening quote, valueStart and valueEnd around the value.
+type jsonMember struct {
+	key                            string
+	keyStart, valueStart, valueEnd int
+}
+
+// jsonObject is the layout of a JSON object's source: open just past its "{", closeEnd just past its "}".
+type jsonObject struct {
+	members        []jsonMember
+	open, closeEnd int
+}
+
+// scanObject maps src, which must be one JSON object, by byte offsets, so an edit can splice it rather
+// than re-encode it, which would reorder keys and lose the file's formatting.
+func scanObject(src []byte) (jsonObject, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(src, &obj); err != nil {
-		return nil, fmt.Errorf("the file is not a JSON object: %w", err)
+		return jsonObject{}, fmt.Errorf("not a JSON object: %w", err)
 	}
 	if obj == nil {
-		return nil, errors.New("the file is not a JSON object: null")
+		return jsonObject{}, errors.New("not a JSON object: null")
 	}
 	dec := json.NewDecoder(bytes.NewReader(src))
 	if _, err := dec.Token(); err != nil {
-		return nil, err
+		return jsonObject{}, err
 	}
-	open := int(dec.InputOffset())
-	type span struct{ start, end int }
-	var values []span
-	lastEnd := open
+	out := jsonObject{open: int(dec.InputOffset())}
+	prevEnd := out.open
 	for dec.More() {
+		keyStart := skipSpace(src, prevEnd, " \t\r\n,")
 		tok, err := dec.Token()
 		if err != nil {
-			return nil, err
+			return jsonObject{}, err
 		}
-		afterKey := int(dec.InputOffset())
+		valueStart := skipSpace(src, int(dec.InputOffset()), " \t\r\n:")
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
-			return nil, err
+			return jsonObject{}, err
 		}
-		lastEnd = int(dec.InputOffset())
-		if tok == settingsKey {
-			start := afterKey + len(src[afterKey:]) - len(bytes.TrimLeft(src[afterKey:], " \t\r\n:"))
-			values = append(values, span{start, lastEnd})
-		}
+		prevEnd = int(dec.InputOffset())
+		key, _ := tok.(string)
+		out.members = append(out.members, jsonMember{key, keyStart, valueStart, prevEnd})
 	}
 	if _, err := dec.Token(); err != nil {
-		return nil, err
+		return jsonObject{}, err
 	}
-	closeEnd := int(dec.InputOffset())
-	member := settingsMember(quoted)
-	var out []byte
-	switch {
-	case len(values) > 0:
-		out = append([]byte(nil), src...)
-		for i := len(values) - 1; i >= 0; i-- {
-			v := values[i]
-			out = append(out[:v.start], append([]byte(quoted), out[v.end:]...)...)
-		}
-	case len(obj) == 0:
-		out = append(out, src[:open-1]...)
-		out = append(out, "{"+eol+"  "+member+eol+"}"...)
-		out = append(out, src[closeEnd:]...)
-	default:
-		// the new member follows the last one, spaced like the first member is from the brace
-		first := open + len(src[open:]) - len(bytes.TrimLeft(src[open:], " \t\r\n"))
-		out = append(out, src[:lastEnd]...)
-		out = append(out, ","...)
-		out = append(out, src[open:first]...)
-		out = append(out, member...)
-		out = append(out, src[lastEnd:]...)
-	}
+	out.closeEnd = int(dec.InputOffset())
 	return out, nil
 }
 
-func settingsMember(quoted string) string {
-	return `"` + settingsKey + `": ` + quoted
+func skipSpace(src []byte, pos int, cutset string) int {
+	return pos + len(src[pos:]) - len(bytes.TrimLeft(src[pos:], cutset))
+}
+
+// MemberValue returns the byte span of the top-level key's value in the JSON object src; found is false
+// when the object has no such key.
+func MemberValue(src []byte, key string) (start, end int, found bool, err error) {
+	obj, err := scanObject(src)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	for _, m := range obj.members {
+		if m.key == key {
+			return m.valueStart, m.valueEnd, true, nil
+		}
+	}
+	return 0, 0, false, nil
+}
+
+// SetMember sets the top-level key of the JSON object src to value, which must be encoded JSON,
+// replacing every member of that key or appending one, and keeps every other byte. eol ends the lines
+// of an empty object that gains its first member.
+func SetMember(src []byte, key string, value []byte, eol string) ([]byte, error) {
+	obj, err := scanObject(src)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]byte(nil), src...)
+	replaced := false
+	for i := len(obj.members) - 1; i >= 0; i-- {
+		if m := obj.members[i]; m.key == key {
+			out = append(out[:m.valueStart], append(append([]byte(nil), value...), out[m.valueEnd:]...)...)
+			replaced = true
+		}
+	}
+	if replaced {
+		return out, nil
+	}
+	added := member(key, value)
+	if len(obj.members) == 0 {
+		out = append([]byte(nil), src[:obj.open-1]...)
+		out = append(out, "{"+eol+"  "+added+eol+"}"...)
+		return append(out, src[obj.closeEnd:]...), nil
+	}
+	// the new member follows the last one, spaced like the first member is from the brace
+	last := obj.members[len(obj.members)-1].valueEnd
+	out = append([]byte(nil), src[:last]...)
+	out = append(out, ","...)
+	out = append(out, src[obj.open:obj.members[0].keyStart]...)
+	out = append(out, added...)
+	return append(out, src[last:]...), nil
+}
+
+// RemoveMember drops every top-level member of key from the JSON object src, keeping the rest of its
+// bytes; src comes back unchanged when it has none.
+func RemoveMember(src []byte, key string) ([]byte, error) {
+	out := src
+	for {
+		obj, err := scanObject(out)
+		if err != nil {
+			return nil, err
+		}
+		i := memberIndex(obj.members, key)
+		if i < 0 {
+			return out, nil
+		}
+		// the cut takes the comma that separated the member from its neighbor, so the rest stays valid
+		var cutStart, cutEnd int
+		switch {
+		case len(obj.members) == 1:
+			cutStart, cutEnd = obj.open, obj.closeEnd-1
+		case i < len(obj.members)-1:
+			cutStart, cutEnd = obj.members[i].keyStart, obj.members[i+1].keyStart
+		default:
+			cutStart, cutEnd = obj.members[i-1].valueEnd, obj.members[i].valueEnd
+		}
+		out = append(append([]byte(nil), out[:cutStart]...), out[cutEnd:]...)
+	}
+}
+
+func memberIndex(members []jsonMember, key string) int {
+	for i, m := range members {
+		if m.key == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func member(key string, value []byte) string {
+	return settingsQuote(key) + ": " + string(value)
 }
 
 func settingsQuote(value string) string {

@@ -46,6 +46,7 @@ func initiativeItems(efforts []*waveobj.Effort, channels []AttentionChannel, now
 				Action:       action,
 				ORef:         waveobj.MakeORef(waveobj.OType_Effort, e.OID).String(),
 				EffortOID:    e.OID,
+				Project:      e.Project,
 				WaitingSince: since,
 				Why:          why,
 			}

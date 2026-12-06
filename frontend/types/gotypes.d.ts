@@ -57,6 +57,9 @@ declare global {
         compact?: string;
         midturn?: boolean;
         btw?: string;
+        measure?: boolean;
+        mcpserver?: string;
+        mcpenable?: boolean;
     };
 
     // wshrpc.AgentCpuAgent
@@ -268,8 +271,10 @@ declare global {
         askoref?: string;
         learnid?: string;
         projectpath?: string;
+        project?: string;
         effortoid?: string;
         chunklabel?: string;
+        origintabid?: string;
         proposeroref?: string;
         queueid?: string;
         why?: string;
@@ -681,6 +686,12 @@ declare global {
         model: string;
         pct: number;
         reset?: number;
+    };
+
+    // wshrpc.ClaudeSessionSnapshot
+    type ClaudeSessionSnapshot = {
+        ts: number;
+        snapshot: string;
     };
 
     // wshrpc.CleanSlateAgent
@@ -2144,6 +2155,11 @@ declare global {
         scopedweeks?: ClaudeScopedWeek[];
     };
 
+    // wshrpc.CommandGetClaudeSessionData
+    type CommandGetClaudeSessionData = {
+        blockid: string;
+    };
+
     // wshrpc.CommandGetConsumersRtnData
     type CommandGetConsumersRtnData = {
         totalbytes: number;
@@ -3151,6 +3167,11 @@ declare global {
         error?: string;
     };
 
+    // wshrpc.CommandRequestClaudeSessionData
+    type CommandRequestClaudeSessionData = {
+        blockid: string;
+    };
+
     // wshrpc.CommandResMonEndAppData
     type CommandResMonEndAppData = {
         name: string;
@@ -3380,6 +3401,27 @@ declare global {
     type CommandSetClaudeLiveCommandsData = {
         blockid: string;
         commands: ClaudeCommandInfo[];
+    };
+
+    // wshrpc.CommandSetClaudeMcpServerData
+    type CommandSetClaudeMcpServerData = {
+        blockid: string;
+        server: string;
+        enable: boolean;
+    };
+
+    // wshrpc.CommandSetClaudeSessionData
+    type CommandSetClaudeSessionData = {
+        blockid: string;
+        snapshot: string;
+    };
+
+    // wshrpc.CommandSetClaudeSkillOverrideData
+    type CommandSetClaudeSkillOverrideData = {
+        cwd: string;
+        skill: string;
+        scope: string;
+        on: boolean;
     };
 
     // wshrpc.CommandSetDossierStatusData
