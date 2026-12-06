@@ -124,7 +124,7 @@ import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
 import { artifactsView } from "./railartifacts";
 import { RailBrainstormPane } from "./railbrainstormpane";
-import { finishedNote, otherLanded, splitFinished } from "./railchangesmodel";
+import { endedChangesBody, finishedNote, otherLanded, splitFinished } from "./railchangesmodel";
 import { RailChangesHunks } from "./railchangespane";
 import { RailCommitBox, RailCommitFiles } from "./railcommitbox";
 import {
@@ -1163,11 +1163,14 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             ? `now rewrites ~${fmtTok(rewriteNow(liveTokens, contextGroups(ctxBreakdown, liveTokens)[0].tokens))}, later ${fmtTok(liveTokens)}`
             : null;
 
-    // the verifier row's own files are none: its list is the commit Final verified
+    // the verifier row's own files are none: its list is the commit Final verified. A task's are not known while its run
+    // loads, so the count does not say 0
     const fileCount = ended
         ? finishedRange?.kind === "verified"
             ? changes.length
-            : ended.files.length
+            : ended.filesLoading
+              ? null
+              : ended.files.length
         : railState?.isRepo
           ? changes.length
           : null;
@@ -1279,30 +1282,38 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     );
     // an ended row's list. A finished row's is its commit's (finishedRowRange): the task's own files with their diffs,
     // then the commit's others, and Open on Diff for the same range. With no commit to read it is the files its run
-    // sealed, counts and no diffs, with the reason. Overview keeps the short list.
+    // sealed, counts and no diffs, with the reason. Overview keeps the short list. While the task's run is still loading
+    // its sealed files are not known: the skeleton (under the reason, when there is one), never "No changes".
     const endedContent = (listed: typeof changes, full: boolean): ReactNode => {
         if (ended == null) {
             return null;
         }
-        if (!isFinishedRowId(agent.id)) {
-            return <SealedFiles files={ended.files} />;
-        }
-        if (finishedRange == null) {
-            // read, but not for this row (a render between a switch and its read, or a read that found no run): the
-            // sealed files, as a row has always drawn them; nothing read at all yet is the skeleton
-            return railState == null ? filesSkeleton : <SealedFiles files={ended.files} />;
-        }
-        if (finishedRange.kind === "none") {
-            return <SealedFiles files={ended.files} />;
-        }
-        if (finishedRange.kind === "sealed") {
-            return <SealedFiles files={ended.files} note={finishedNote(finishedRange)} />;
+        const drawn = endedChangesBody({
+            filesLoading: ended.filesLoading,
+            finished: isFinishedRowId(agent.id),
+            unread: railState == null,
+            range: finishedRange?.kind,
+        });
+        // the commit's own list is drawn for a commit or verified range only; any other is the skeleton or the sealed files
+        const commitRange =
+            finishedRange?.kind === "commit" || finishedRange?.kind === "verified" ? finishedRange : undefined;
+        if (drawn !== "commit" || commitRange == null) {
+            const sealedNote = finishedRange?.kind === "sealed" ? finishedNote(finishedRange) : undefined;
+            if (drawn === "skeleton") {
+                return (
+                    <>
+                        {sealedNote != null ? <FinishedNote note={sealedNote} /> : null}
+                        {filesSkeleton}
+                    </>
+                );
+            }
+            return <SealedFiles files={ended.files} note={sealedNote} />;
         }
         // the range this list was read at (finishedRailState): the button opens it at once
         const openOnRange = () => {
             if (railState?.cwd) {
                 globalStore.set(model.focusIdAtom, agent.id);
-                openFinishedRange(model, finishedRange.runId, {
+                openFinishedRange(model, commitRange.runId, {
                     cwd: railState.cwd,
                     base: railState.ref ?? "",
                     end: railState.end ?? "",
@@ -1310,7 +1321,11 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             }
         };
         if (!full) {
-            return finishedRange.kind === "commit" || listed.length === 0 ? (
+            // the commit's own files are sealed too, so Overview's short list waits for them as the Changes tab does
+            if (commitRange.kind === "commit" && ended.filesLoading) {
+                return filesSkeleton;
+            }
+            return commitRange.kind === "commit" || listed.length === 0 ? (
                 <SealedFiles files={ended.files} />
             ) : (
                 <FilesChangedList
@@ -1322,7 +1337,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                 />
             );
         }
-        const note = finishedNote(finishedRange);
+        const note = finishedNote(commitRange);
         const cwd = railState?.cwd;
         return (
             <>
@@ -1343,7 +1358,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             viewDiffLabel="Open on Diff"
                         />
                         {finishedFiles.also.length > 0 ? (
-                            <AlsoInCommit range={finishedRange} files={finishedFiles.also} onOpen={openChangedFile} />
+                            <AlsoInCommit range={commitRange} files={finishedFiles.also} onOpen={openChangedFile} />
                         ) : null}
                     </>
                 )}

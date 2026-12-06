@@ -202,6 +202,10 @@ export interface EndedWorker {
     agent: AgentVM;
     // the files its run sealed; the worktree it changed them in is gone
     files: EvidenceFile[];
+    // its run object is still on its first load, so `files` is not known yet (empty) rather than none. A run that
+    // cannot be found (deleted) stops loading and reads null for good: its files are then none. A reviewer's or
+    // verifier's files are none by design.
+    filesLoading: boolean;
     // the lane branch it committed on, deleted with the worktree; runs launched before it was recorded have none
     branch?: string;
 }
@@ -225,7 +229,11 @@ export function endedWorkerAtomFor(
             if (verifierRunId != null) {
                 const child = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", verifierRunId)));
                 const path = get(runTranscriptPathsAtom)[verifierRunId];
-                return { agent: endedVerifierVM(run.runId, verifierRunId, child, path), files: [] };
+                return {
+                    agent: endedVerifierVM(run.runId, verifierRunId, child, path),
+                    files: [],
+                    filesLoading: false,
+                };
             }
             const reviewer = run ? endedReviewerOf(run, id) : undefined;
             if (reviewer == null) {
@@ -233,7 +241,7 @@ export function endedWorkerAtomFor(
             }
             const child = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", reviewer.runid)));
             const path = get(runTranscriptPathsAtom)[reviewer.runid];
-            return { agent: endedReviewerVM(run.runId, reviewer, child, path), files: [] };
+            return { agent: endedReviewerVM(run.runId, reviewer, child, path), files: [], filesLoading: false };
         }
         if (role?.kind !== "worker") {
             return undefined;
@@ -245,9 +253,12 @@ export function endedWorkerAtomFor(
         }
         const child = task.runid ? get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", task.runid))) : undefined;
         const path = task.runid ? get(runTranscriptPathsAtom)[task.runid] : undefined;
+        // the loading atom, not `child == null`: a run that was deleted stays null for good and must read as no files
+        const filesLoading = task.runid ? get(WOS.getWaveObjectLoadingAtom(WOS.makeORef("run", task.runid))) : false;
         return {
             agent: endedWorkerVM(run.runId, task, child, path),
             files: child?.evidence?.files ?? [],
+            filesLoading,
             branch: child?.branch || undefined,
         };
     });

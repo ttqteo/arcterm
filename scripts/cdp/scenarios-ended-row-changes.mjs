@@ -346,6 +346,15 @@ export default function (kits) {
 
             // 3. a task whose lane has no recorded commit lists the files its run sealed, with the line saying why
             const shown3 = await showChanges(h, endedId("t-4"), `(${NOTE} ?? "").includes("No commit was recorded")`);
+            // the line comes from the digest, before t-4's own run object (where the sealed files are) has loaded: the
+            // body draws its skeleton until then, so the list is waited for as step 1 waits for its diff
+            const listed3 = shown3
+                ? await polishWaitFor(
+                      h,
+                      `[...(${BODY}?.querySelectorAll("span.truncate") ?? [])].some((s) => s.textContent.trim() === "docs/cli.md")`,
+                      15000
+                  )
+                : false;
             const read3 = await h.ev(READ_CHANGES);
             await h.shot("cdp-shots/ended-row-changes-3-sealed.png");
             rec(
@@ -355,7 +364,7 @@ export default function (kits) {
                     read3.sealed.includes("docs/cli.md") &&
                     read3.hunkFiles.length === 0 &&
                     read3.button === "",
-                { shown3, read3 }
+                { shown3, listed3, read3 }
             );
 
             // 4. the ended verifier's row: the run's base to the commit Final verified, with its round
