@@ -27,6 +27,7 @@ describe("correlateSubagents", () => {
             {
                 id: "a1",
                 type: "Explore",
+                agentType: "Explore",
                 state: "success",
                 transcriptPath: "/p/agent-a1.jsonl",
                 startedAtMs: 1,
@@ -93,15 +94,15 @@ describe("correlateSubagents", () => {
         expect(correlateSubagents([], [file({ firstprompt: "orphan", done: false })])[0].state).toBe("working");
     });
 
-    it("ends a file at its parent's notification, matched to a background spawn or not: completed is success, any other end failure", () => {
+    it("ends a file at its parent's notification, matched to a background spawn or not: completed is success, failed is failure, killed and stopped are stopped", () => {
         for (const spawns of [[], [spawn({ async: true })]]) {
             const firstprompt = spawns.length > 0 ? "look at X" : "orphan";
-            expect(correlateSubagents(spawns, [file({ firstprompt, done: true, endstatus: "stopped" })])[0].state).toBe(
-                "failure"
-            );
-            expect(
-                correlateSubagents(spawns, [file({ firstprompt, done: true, endstatus: "completed" })])[0].state
-            ).toBe("success");
+            const stateOf = (endstatus: string) =>
+                correlateSubagents(spawns, [file({ firstprompt, done: true, endstatus })])[0].state;
+            expect(stateOf("completed")).toBe("success");
+            expect(stateOf("failed")).toBe("failure");
+            expect(stateOf("killed")).toBe("stopped");
+            expect(stateOf("stopped")).toBe("stopped");
         }
         // a foreground spawn's tool_result stays the authority
         expect(correlateSubagents([spawn({ done: true })], [file({ done: true, endstatus: "stopped" })])[0].state).toBe(
@@ -136,5 +137,175 @@ describe("correlateSubagents", () => {
             "claude-haiku-4-5"
         );
         expect(correlateSubagents([spawn({})], [file({})])[0].model).toBeUndefined();
+    });
+});
+
+describe("correlateSubagents: the file's meta", () => {
+    it("joins a file to the spawn its meta names, over a prompt that matches another", () => {
+        const spawns = [spawn({ toolUseId: "toolu_a", prompt: "P1" }), spawn({ toolUseId: "toolu_b", prompt: "P2" })];
+        // the file's prompt is P1's, but its meta says toolu_b
+        const out = correlateSubagents(spawns, [file({ firstprompt: "P1", tooluseid: "toolu_b" })]);
+        expect(out[0].toolUseId).toBe("toolu_b");
+    });
+
+    it("does not match a claimed spawn again by prompt", () => {
+        const spawns = [spawn({ toolUseId: "toolu_a", prompt: "same" })];
+        const files = [
+            file({ agentid: "meta", firstprompt: "other words", tooluseid: "toolu_a" }),
+            file({ agentid: "bare", firstprompt: "same" }),
+        ];
+        const out = correlateSubagents(spawns, files);
+        expect(out[0].toolUseId).toBe("toolu_a");
+        // the bare file's only candidate was claimed, so it is an orphan: no call, a prompt label
+        expect(out[1]).not.toHaveProperty("toolUseId");
+        expect(out[1].type).toBe("same");
+    });
+
+    it("keeps the claim whatever the file order, and still pairs unclaimed same-prompt spawns 1:1", () => {
+        const spawns = [
+            spawn({ toolUseId: "a", prompt: "same", done: true }),
+            spawn({ toolUseId: "b", prompt: "same", done: true, failed: true }),
+        ];
+        const files = [
+            file({ agentid: "f1", firstprompt: "same" }),
+            file({ agentid: "f2", firstprompt: "same", tooluseid: "a" }),
+        ];
+        const out = correlateSubagents(spawns, files);
+        expect(out.map((s) => [s.id, s.toolUseId, s.state])).toEqual([
+            ["f1", "b", "failure"],
+            ["f2", "a", "success"],
+        ]);
+    });
+
+    it("falls back to prompt match for a file with no meta", () => {
+        const out = correlateSubagents([spawn({ toolUseId: "toolu_a", prompt: "P1" })], [file({ firstprompt: "P1" })]);
+        expect(out[0].toolUseId).toBe("toolu_a");
+    });
+
+    it("gives a file whose meta names a spawn out of the window no spawn, but keeps the call it names", () => {
+        // a spawn with the same prompt is no stand-in: it belongs to another file
+        const out = correlateSubagents(
+            [spawn({ toolUseId: "other", prompt: "look at X", done: true })],
+            [file({ tooluseid: "toolu_gone", agenttype: "general-purpose" })]
+        );
+        expect(out[0]).toMatchObject({ toolUseId: "toolu_gone", type: "general-purpose", state: "working" });
+    });
+
+    it("sets async from the spawn or from the meta's background", () => {
+        expect(correlateSubagents([], [file({ background: true })])[0].async).toBe(true);
+        expect(correlateSubagents([spawn({ async: true })], [file({})])[0].async).toBe(true);
+        expect(correlateSubagents([spawn({})], [file({ background: false })])[0].async).toBeUndefined();
+    });
+
+    it("types a child by its spawn, else its meta's agent type, else its prompt", () => {
+        const typeOf = (spawns: SubagentSpawn[], f: Partial<SubagentFileInfo>) =>
+            correlateSubagents(spawns, [file(f)])[0];
+        expect(typeOf([spawn({ subagentType: "Explore" })], { agenttype: "general-purpose" })).toMatchObject({
+            type: "Explore",
+            agentType: "Explore",
+        });
+        expect(typeOf([], { agenttype: "general-purpose" })).toMatchObject({
+            type: "general-purpose",
+            agentType: "general-purpose",
+        });
+        // a spawn with no subagent_type falls to the meta
+        expect(typeOf([spawn({ subagentType: "" })], { agenttype: "Plan" })).toMatchObject({
+            type: "Plan",
+            agentType: "Plan",
+        });
+        // neither: the tree's prompt label, and no agent type to head a step with
+        const bare = typeOf([], { firstprompt: "Investigate the crash" });
+        expect(bare.type).toBe("Investigate the crash");
+        expect(bare).not.toHaveProperty("agentType");
+    });
+
+    it("copies the description, the end time and the tool count, and none when the server gave none", () => {
+        const out = correlateSubagents(
+            [],
+            [file({ description: "Find the parser", endedatms: 900, toolcount: 14, done: true })]
+        );
+        expect(out[0]).toMatchObject({ description: "Find the parser", endedAtMs: 900, toolCount: 14 });
+        // a count of zero is a count
+        expect(correlateSubagents([], [file({ toolcount: 0 })])[0].toolCount).toBe(0);
+        const bare = correlateSubagents([], [file({})])[0];
+        expect(bare).not.toHaveProperty("description");
+        expect(bare).not.toHaveProperty("endedAtMs");
+        expect(bare).not.toHaveProperty("toolCount");
+    });
+
+    it("carries a working child's live call as the step its transcript would draw, and drops it once it stops working", () => {
+        const currentcall = { name: "Grep", input: { pattern: "parsePlan" }, startedatms: 5_000 };
+        const working = correlateSubagents([], [file({ currentcall })])[0];
+        expect(working.currentCall).toMatchObject({
+            kind: "action",
+            verb: "grep",
+            target: "parsePlan",
+            startedAt: 5_000,
+        });
+        // a result the parent has: its child has stopped working whatever the file still carries
+        const ended = correlateSubagents([spawn({ done: true })], [file({ currentcall })])[0];
+        expect(ended.state).toBe("success");
+        expect(ended).not.toHaveProperty("currentCall");
+        expect(correlateSubagents([], [file({})])[0]).not.toHaveProperty("currentCall");
+    });
+});
+
+// the spec's precedence, one row at a time: a stopped file, then the spawn's result or notification and the parent's
+// EndStatus, then a finished file, then the parent's end, else working
+describe("correlateSubagents: the outcome precedence", () => {
+    const stateOf = (spawns: SubagentSpawn[], f: Partial<SubagentFileInfo>, parentEnded = false) =>
+        correlateSubagents(spawns, [file(f)], { parentEnded })[0].state;
+
+    it("row 1: a stopped file is stopped, whatever else says", () => {
+        expect(stateOf([], { stopped: true, done: true })).toBe("stopped");
+        expect(stateOf([spawn({ done: true })], { stopped: true, done: true })).toBe("stopped");
+        expect(
+            stateOf([spawn({ async: true, done: true })], { stopped: true, done: true, endstatus: "completed" })
+        ).toBe("stopped");
+    });
+
+    it("row 2: a spawn's result or notification gives success, failure or stopped, over a file that still works", () => {
+        expect(stateOf([spawn({ done: true })], {})).toBe("success");
+        expect(stateOf([spawn({ done: true, failed: true })], {})).toBe("failure");
+        expect(stateOf([spawn({ async: true, done: true })], {}, true)).toBe("success");
+        expect(stateOf([spawn({ async: true, done: true, failed: true })], {})).toBe("failure");
+        // a background spawn whose in-window notice said killed or stopped
+        expect(stateOf([spawn({ async: true, done: true, stopped: true })], { done: true })).toBe("stopped");
+        expect(stateOf([spawn({ async: true, done: true, stopped: true })], {}, true)).toBe("stopped");
+    });
+
+    it("row 2: the parent's EndStatus is next: completed success, failed failure, killed and stopped stopped", () => {
+        const ended = (endstatus: string, spawns: SubagentSpawn[] = []) => stateOf(spawns, { done: true, endstatus });
+        for (const spawns of [[], [spawn({ async: true })]]) {
+            expect(ended("completed", spawns)).toBe("success");
+            expect(ended("failed", spawns)).toBe("failure");
+            expect(ended("killed", spawns)).toBe("stopped");
+            expect(ended("stopped", spawns)).toBe("stopped");
+        }
+        // and a spawn's own result outranks it
+        expect(ended("killed", [spawn({ done: true })])).toBe("success");
+        expect(ended("completed", [spawn({ async: true, done: true, failed: true })])).toBe("failure");
+    });
+
+    it("row 3: a finished file is done, with no result yet from the parent, foreground spawn or none", () => {
+        expect(stateOf([], { done: true })).toBe("done");
+        expect(stateOf([spawn({})], { done: true })).toBe("done");
+        expect(stateOf([spawn({ async: true })], { done: true })).toBe("done");
+        // done outranks the parent's end
+        expect(stateOf([spawn({})], { done: true }, true)).toBe("done");
+    });
+
+    it("row 4: an unfinished child of an ended parent is stopped", () => {
+        expect(stateOf([], {}, true)).toBe("stopped");
+        expect(stateOf([spawn({})], {}, true)).toBe("stopped");
+        expect(stateOf([spawn({ async: true })], {}, true)).toBe("stopped");
+    });
+
+    it("row 5: anything else works", () => {
+        expect(stateOf([], {})).toBe("working");
+        expect(stateOf([spawn({})], {})).toBe("working");
+        expect(stateOf([spawn({ async: true })], {})).toBe("working");
+        expect(correlateSubagents([spawn({})], [file({})], {})[0].state).toBe("working");
+        expect(correlateSubagents([spawn({})], [file({})])[0].state).toBe("working");
     });
 });

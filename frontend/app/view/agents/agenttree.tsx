@@ -320,6 +320,7 @@ import {
     dismissSubagent,
     focusSubagentAtom,
     monitorPeekAtom,
+    openSubagent,
     subagentsByIdAtom,
 } from "./subagentsstore";
 import { showTerminalMenu, splitCellMenuItems, ToolGlyph } from "./terminalsrail";
@@ -2178,12 +2179,7 @@ function ParentRow({
                                             }
                                             globalStore.set(model.focusIdAtom, agent.id);
                                             showTerminal();
-                                            globalStore.set(focusSubagentAtom, {
-                                                parentId: agent.id,
-                                                agentId: s.id,
-                                                transcriptPath: s.transcriptPath,
-                                                label: s.type || "subagent",
-                                            });
+                                            openSubagent(agent.id, s);
                                         }}
                                         className={cn(
                                             "group/sub relative flex items-center gap-[9px] rounded-[6px] py-[6px] pr-[11px] hover:bg-surface-hover",

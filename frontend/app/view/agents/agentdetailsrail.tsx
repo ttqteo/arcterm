@@ -168,7 +168,13 @@ import { SUBAGENT_STATE_COLOR } from "./session-models/sessionviewmodel";
 import { SessionSection } from "./sessionsection";
 import { spendHeadline } from "./sessionusage";
 import { StatusDot } from "./statusdot";
-import { backgroundTasksByIdAtom, focusSubagentAtom, stopBackgroundTask, subagentsByIdAtom } from "./subagentsstore";
+import {
+    backgroundTasksByIdAtom,
+    focusSubagentAtom,
+    openSubagent,
+    stopBackgroundTask,
+    subagentsByIdAtom,
+} from "./subagentsstore";
 import type { BackgroundTask } from "./transcriptprojection";
 import { loadSessionUsage, sessionUsageAtom, UsageUnavailable } from "./transcriptusagestore";
 import { pickAndAttach } from "./uploadsingest";
@@ -1437,17 +1443,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     return (
                         <div
                             key={s.id}
-                            onClick={
-                                path
-                                    ? () =>
-                                          globalStore.set(focusSubagentAtom, {
-                                              parentId: agent.id,
-                                              agentId: s.id,
-                                              transcriptPath: path,
-                                              label: s.type || "subagent",
-                                          })
-                                    : undefined
-                            }
+                            data-rail-subagent={s.id}
+                            data-subagent-state={s.state}
+                            onClick={path ? () => openSubagent(agent.id, s) : undefined}
                             className={cn(
                                 "flex items-center gap-[10px] rounded-[10px] border border-border bg-surface px-[11px] py-[9px]",
                                 path && "cursor-pointer hover:border-edge-strong"
