@@ -23,6 +23,11 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **Hand off to the conductor: the card goes once handed off** (`handOffKickoff` in
+  `frontend/app/view/agents/brainstormsend.ts`, `readHandedOff` in `brainstormpoller.ts`, commit a7df81890). In a
+  conductor's Chat whose initiative is already handed off, after a reload: no "Hand off to the conductor" card, no
+  Hand off bar in its Brainstorm tab, and the agent card does not read as waiting on you. On a fresh kickoff, press
+  Hand off: the card leaves at once and the conductor gets `brainstorm: approved` once.
 - [ ] (arcterm) **Memory: what Arc applied after a check, and Undo all** (`AutoBatchLine` in
   `frontend/app/view/agents/setupmemory.tsx`, `pkg/memhygiene/auto.go`, branch of run f4d78e2d). The new
   `setup-memory` step 1i2 (`node scripts/cdp/final-verify.mjs setup-memory`: the verify-mem-auto project's line reads
