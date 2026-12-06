@@ -58,6 +58,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A pair's judge now answers with edits to the agent's list (keep, change, drop, add), each with the claims it checked in the code marked held, wrong or unverified, and Chat draws them as a Judge's edits card with a +/−/~ count; a row whose claim is wrong or unverified opens on its own.
 - Jarvis's All initiatives list runs under project headings when no project is picked, with the initiatives that have
   no project last.
 - A live run's card in Jarvis's Activity shows how long it has been in its state beside the state word, not how long

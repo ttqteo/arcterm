@@ -1,10 +1,12 @@
 // chat-pair-blocks: Chat's pair cards (docs/superpowers/specs/2026-11-25-chat-pair-blocks-design.md,
 // frontend/app/view/agents/pairblocks.ts / chatpairblock.tsx). One fixture Claude agent over a real tab, whose transcript
-// (a temp file) holds two replies that end with a ```arc-pair list, and a third that holds a ```arc-judge fence (a judge
-// writes it in its own Chat; drawn here beside the lists so one agent shows every card). The agent is the working agent of
+// (a temp file) holds two replies that end with a ```arc-pair list, then two that hold a ```arc-judge fence (a judge writes
+// them in its own Chat; drawn here beside the lists so one agent shows every card): edits with claims, and edits that keep
+// every item. The agent is the working agent of
 // a pair in the page's dev mock (devMockPairsAtom), whose server view is the newest list with the judge's marks overlaid:
 // D2 reopened, a judge's new point, A6 not answered yet. The newest list draws in full with Agreed folded (and opened on a
-// press), the earlier list as one folded row (opened on a press), the judge's fence as its card, and a chip answers both
+// press), the earlier list as one folded row (opened on a press), the judge's fences as their edits cards (a row's claims
+// open on a press, the all-keep card says No edits), and a chip answers both
 // sides through PairSayCommand (stubbed: nothing is sent). Nothing runs and nothing is written into ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
@@ -39,11 +41,21 @@ const NEWEST = fence(
     "O5 Does §16.8 cover PREREG §16.5?",
     "A6 Is a 50% compliance threshold fine? -- the judge said 'for example 50%' [50%, go on | Keep 70%]"
 );
+// the judge's edits, in the list's order: a keep, a change with a wrong and a held claim (open at first), a drop whose one
+// claim is held (folded), an add; a claim before the first edit stands under the whole reply. Dropping O5 (an open item)
+// leaves the server's Decided as the mock has it.
 const JUDGE = fence(
     "arc-judge",
-    "reopen D2: the dev split overlaps the test split on 9 cases",
-    "new: McNemar needs paired cases; log the two dropped ones first"
+    "unverified: the 11 Docker hours hold for the full run — not re-measured",
+    "keep D1 — you sign §16 before the pilot",
+    "change D2: draw the pilot cases from the dev split only — the dev split overlaps the test split on 9 cases",
+    "  wrong: the pilot cases are outside the test split — split.py:41 samples from both",
+    "  held: — split.py:12 the test split has 305 cases",
+    "drop O5 — §16.8 already covers PREREG §16.5",
+    "  held: — PREREG.md:41 §16.8 names §16.5",
+    "add: log the two dropped cases before McNemar — McNemar needs paired cases"
 );
+const KEPT = fence("arc-judge", "keep D1", "keep D3 — the hours are measured", "summary: Both agree; A6 waits on you.", "no new points");
 
 function writeFixture(dir) {
     const at = (agoMs) => ({ cwd: dir, ts: new Date(Date.now() - agoMs).toISOString() });
@@ -53,6 +65,7 @@ function writeFixture(dir) {
         AC.userText("Go on.", at(20 * 60_000)),
         AC.assistantText(`Checked the Docker cost and the split.\n\n${NEWEST}`, at(19 * 60_000)),
         AC.assistantText(`The judge's marks, as it wrote them:\n\n${JUDGE}`, at(18 * 60_000)),
+        AC.assistantText(`The judge's next marks:\n\n${KEPT}`, at(17 * 60_000)),
     ]);
 }
 
@@ -116,7 +129,21 @@ const seen = (id) => `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
     const latest = layer?.querySelector('[data-chat-pair="latest"]');
     const older = layer?.querySelector('[data-chat-pair="older"]');
-    const judge = layer?.querySelector('[data-chat-judge="marks"]');
+    const [judge, kept] = [...(layer?.querySelectorAll('[data-chat-judge="marks"]') ?? [])];
+    const card = (j) => j == null ? null : {
+        head: flat(j.querySelector("[data-chat-bscard-head]")?.parentElement),
+        stat: flat(j.querySelector("[data-chat-judge-stat]")),
+        edits: [...j.querySelectorAll("[data-chat-judge-edit]")].map((e) => ({
+            kind: e.getAttribute("data-chat-judge-edit"),
+            open: e.hasAttribute("data-chat-judge-open"),
+            action: flat(e.querySelector("[data-chat-judge-edit-action]")),
+            text: flat(e.querySelector("[data-chat-judge-edit-text]")),
+            all: flat(e),
+            claims: [...e.querySelectorAll("[data-chat-judge-claim]")].map((c) => c.getAttribute("data-chat-judge-claim")),
+        })),
+        whole: [...j.querySelectorAll("[data-chat-judge-whole] [data-chat-judge-claim]")].map((c) => flat(c)),
+        noEdits: flat(j.querySelector("[data-chat-judge-no-edits]")),
+    };
     const labels = (id) => [...(latest?.querySelector('[data-chat-pair-section="' + id + '"]')?.querySelectorAll("[data-chat-pair-item]") ?? [])]
         // An A item's AskBox and the NumberedRow inside it both carry the hook: count the outer one.
         .filter((r) => r.parentElement?.closest("[data-chat-pair-item]") == null)
@@ -136,10 +163,8 @@ const seen = (id) => `(() => {
             other: latest.querySelector("[data-chat-pair-other]") != null,
         },
         older: older == null ? null : { open: older.hasAttribute("data-chat-pair-open"), text: flat(older) },
-        judge: judge == null ? null : {
-            head: flat(judge.querySelector("[data-chat-bscard-head]")?.parentElement),
-            marks: [...judge.querySelectorAll("[data-chat-judge-mark]")].map((m) => ({ kind: m.getAttribute("data-chat-judge-mark"), text: flat(m) })),
-        },
+        judge: card(judge),
+        kept: card(kept),
         olderCount: layer?.querySelectorAll('[data-chat-pair="older"]').length ?? 0,
         latestCount: layer?.querySelectorAll('[data-chat-pair="latest"]').length ?? 0,
         code: [...(layer?.querySelectorAll("[data-code-head]") ?? [])].filter((c) => /arc-pair|arc-judge/.test(c.textContent)).length,
@@ -210,7 +235,7 @@ export default function (kit) {
                 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
                 await run("1. newest list", async (name) => {
-                    await until(`s.latest?.current === "true" && s.judge != null`);
+                    await until(`s.latest?.current === "true" && s.judge != null && s.kept != null`);
                     await scrollTo('[data-chat-pair="latest"]');
                     await polishNap(500);
                     const s = await h.ev(seen(id));
@@ -256,19 +281,51 @@ export default function (kit) {
                     );
                 });
 
-                await run("4. judge marks", async (name) => {
+                await run("4. judge edits", async (name) => {
                     await scrollTo('[data-chat-judge="marks"]');
                     await polishNap(500);
                     const s = await h.ev(seen(id));
                     await shot(h, "4-judge");
                     const j = s.judge;
+                    const [keep, change, drop, add] = j?.edits ?? [];
                     rec(
-                        `${name}: the arc-judge fence draws as the Judge marks card: head "1 reopened · 1 new point", a Reopens D2 row with its reason and the item as the pair's list has it (D2 · Pilot cases…), then a New point row`,
-                        j != null && j.head.includes("1 reopened · 1 new point") && j.marks.length === 2 &&
-                            j.marks[0].kind === "reopen" && j.marks[0].text.includes("Reopens D2") &&
-                            j.marks[0].text.includes("the dev split overlaps") && j.marks[0].text.includes("D2 · Pilot cases outside the 305 test split") &&
-                            j.marks[1].kind === "new" && j.marks[1].text.includes("New point"),
+                        `${name}: the arc-judge fence draws as the Judge's edits card: head stat "+1 −1 ~1"; one row per edit in the list's order: Keep D1 with the item's own text, Change D2 with its new words, "The list says: Pilot cases…" and its why, opened at first on its wrong claim (Wrong before Held), Drop O5 folded on its one held claim, Add with its step; the claim before the first edit sits under "Under the whole reply"`,
+                        j != null && j.head.includes("Judge's edits") && j.stat === "+1 −1 ~1" && j.edits.length === 4 &&
+                            keep.kind === "keep" && keep.action === "Keep" && keep.text.includes("D1") && keep.text.includes("Lock the §16 threshold before the pilot") &&
+                            change.kind === "change" && change.action === "Change" && change.text.includes("draw the pilot cases from the dev split only") &&
+                            change.all.includes("The list says: Pilot cases outside the 305 test split") && change.all.includes("overlaps the test split on 9 cases") &&
+                            change.open && eq(change.claims, ["wrong", "held"]) &&
+                            drop.kind === "drop" && drop.action === "Drop" && drop.text.includes("O5") && !drop.open && eq(drop.claims, []) && drop.all.includes("1 held") &&
+                            add.kind === "add" && add.action === "Add" && add.text.includes("log the two dropped cases before McNemar") &&
+                            j.whole.length === 1 && j.whole[0].includes("Unverified") && j.whole[0].includes("the 11 Docker hours hold"),
                         s.judge
+                    );
+                });
+
+                await run("4a. a row's claims open on a press", async (name) => {
+                    await click('[data-chat-judge-edit="drop"] [data-chat-judge-claims-toggle]');
+                    const ok = await until(`s.judge?.edits[2]?.open === true && s.judge.edits[2].claims.length === 1`);
+                    await polishNap(700);
+                    const s = await h.ev(seen(id));
+                    await shot(h, "4a-judge-claims");
+                    rec(
+                        `${name}: pressing "1 held" under Drop O5 opens its claim: Held, with its evidence (PREREG.md:41 …)`,
+                        ok && s.judge.edits[2].all.includes("Held") && s.judge.edits[2].all.includes("PREREG.md:41 §16.8 names §16.5"),
+                        s.judge?.edits[2]
+                    );
+                });
+
+                await run("4c. all kept", async (name) => {
+                    await h.ev(`(() => { const all = ${layerOf(id)}?.querySelectorAll('[data-chat-judge="marks"]'); all?.[all.length - 1]?.scrollIntoView({ block: "center" }); return true; })()`);
+                    await polishNap(500);
+                    const s = await h.ev(seen(id));
+                    await shot(h, "4c-judge-kept");
+                    const k = s.kept;
+                    rec(
+                        `${name}: a fence that keeps every item draws the card with "No edits" as its stat, its keep rows without action words (D1, D3 with its why), and the line "No edits: the judge keeps every item as it is."`,
+                        k != null && k.stat === "No edits" && k.edits.length === 2 && k.edits.every((e) => e.kind === "keep" && e.action === "") &&
+                            k.edits[1].all.includes("the hours are measured") && k.noEdits.startsWith("No edits"),
+                        k
                     );
                 });
 
@@ -281,14 +338,17 @@ export default function (kit) {
                         const r = (el) => { const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
                         const head = judge.querySelector("[data-chat-bscard-head]");
                         const tag = judge.querySelector("[data-chat-bscard-tag]");
+                        const box = judge.querySelector("[data-chat-judge-edits]");
                         return {
                             card: r(judge),
+                            box: r(box),
+                            boxCut: box.scrollWidth > box.clientWidth + 1,
                             headCut: head.scrollWidth > head.clientWidth + 1,
                             tag: r(tag),
-                            marks: [...judge.querySelectorAll("[data-chat-judge-mark]")].map((m) => ({ pill: r(m.children[0]), text: r(m.children[1]) })),
+                            texts: [...judge.querySelectorAll("[data-chat-judge-edit-text]")].map(r),
                         };
                     })()`);
-                await run("4b. judge marks, narrow", async (name) => {
+                await run("4b. judge edits, narrow", async (name) => {
                     await scrollTo('[data-chat-judge="marks"]');
                     await polishNap(300);
                     const wide = await judgeBoxes();
@@ -300,13 +360,12 @@ export default function (kit) {
                     await shot(h, "4b-judge-narrow");
                     await h.ev(`(() => { const c = ${layerOf(id)}?.querySelector("[data-chat-conversation]"); if (c) c.style.removeProperty("max-width"); return true; })()`);
                     await polishNap(300);
-                    const side = (m) => m.pill.r < m.text.l && Math.abs(m.pill.t - m.text.t) <= 4;
-                    const stacked = (m, card) => m.pill.b <= m.text.t + 1 && m.text.w >= card.w - 40;
+                    // each row's text (its action and item set in its first line) takes the box's width bar the sign column
+                    const fills = (b) => b.texts.length === 4 && b.texts.every((t) => t.w >= b.box.w - 50);
                     rec(
-                        `${name}: on a wide card each mark's tag sits beside its text; on a card under 320px (Chat held to 240px, as with a board open) the tag sits above the text, which takes the card's width, and the head ("Judge marks") stays whole with its counts on one line`,
-                        wide != null && narrow != null && wide.card.w >= 354 && wide.marks.length === 2 && wide.marks.every(side) &&
-                            narrow.card.w < 354 && narrow.marks.length === 2 && narrow.marks.every((m) => stacked(m, narrow.card)) &&
-                            !narrow.headCut && narrow.tag.h <= 20,
+                        `${name}: on a wide and on a narrow card (Chat held to 240px, as with a board open) each edit's text takes the box's width bar its sign column, nothing in the box runs past its edge, and the head ("Judge's edits") stays whole with its stat on one line`,
+                        wide != null && narrow != null && wide.card.w >= 354 && narrow.card.w < 354 && fills(wide) && fills(narrow) &&
+                            !wide.boxCut && !narrow.boxCut && !narrow.headCut && narrow.tag.h <= 20,
                         { wide, narrow }
                     );
                 });
