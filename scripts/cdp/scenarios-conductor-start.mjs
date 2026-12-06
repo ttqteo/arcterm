@@ -1,6 +1,6 @@
 // conductor-start: Run autonomously on the initiative head and in the palette
-// (docs/superpowers/specs/2026-12-05-kael-sync-conductor-core-design.md, "Starting"; plan
-// docs/superpowers/plans/2026-12-05-kael-sync-conductor-core.md, Task 9). kit is scenarios.mjs's JARVIS_KIT.
+// (docs/superpowers/specs/2026-12-05-kael-sync-conductor-core-design.md, "Starting"). kit is
+// scenarios.mjs's JARVIS_KIT.
 //
 // Three initiatives of its own, made through effortcreate and deleted in teardown: one with a project and no conductor,
 // one with no project, and one whose conductor names a live tab. No conductor is started and no agent is launched
