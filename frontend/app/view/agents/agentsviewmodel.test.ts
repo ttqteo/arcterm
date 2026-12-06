@@ -13,6 +13,7 @@ import {
     buildAskAnswers,
     burstRenderMode,
     canSubmitAsk,
+    conductorLine,
     conversationText,
     deriveTerminalVMs,
     detailExceedsInline,
@@ -244,6 +245,13 @@ describe("agentVMFromInput", () => {
         expect(agentVMFromInput({ id: "tab-9", name: "x", status: "idle" }, NOW).effortId).toBeUndefined();
     });
 
+    it("carries the conductor flag of the tab, and only when it is set", () => {
+        const input = { id: "tab-9", name: "x", status: "idle", effortORef: "effort:e1" };
+        expect(agentVMFromInput({ ...input, conductor: true }, NOW).conductor).toBe(true);
+        expect(agentVMFromInput({ ...input, conductor: false }, NOW).conductor).toBeUndefined();
+        expect(agentVMFromInput(input, NOW).conductor).toBeUndefined();
+    });
+
     it("carries the reasoning effort the hooks reported", () => {
         expect(agentVMFromInput({ id: "tab-9", name: "x", status: "idle", effort: "high" }, NOW).effort).toBe("high");
         expect(agentVMFromInput({ id: "tab-9", name: "x", status: "idle" }, NOW).effort).toBeUndefined();
@@ -366,6 +374,61 @@ describe("agentVMFromInput", () => {
         expect(agentVMFromInput({ id: "t", name: "a", status: "asking", step: "1/3" }, 2000).step).toBe("1/3");
         expect(agentVMFromInput({ id: "t", name: "a", status: "waiting", step: "1/3" }, 2000).step).toBeUndefined();
         expect(agentVMFromInput({ id: "t", name: "a", status: "idle" }, 2000).step).toBeUndefined();
+    });
+});
+
+describe("conductorLine", () => {
+    const summary = (oid: string, title: string, phase?: string): EffortSummary => ({
+        oref: `effort:${oid}`,
+        title,
+        status: "active",
+        done: 0,
+        total: 1,
+        updatedts: 0,
+        ...(phase != null ? { conductor: { phase, chunktotal: 1, baseline: 1 } } : {}),
+    });
+    const conductor = mk("tab-c", "working", { conductor: true, effortId: "e1" });
+
+    it("names the initiative the conductor drives", () => {
+        expect(conductorLine(conductor, [summary("e1", "Ship the importer", "driving")])).toBe(
+            "Conductor: Ship the importer"
+        );
+    });
+
+    it("adds the word of a brake the conductor is held by: paused, check-in, stopping", () => {
+        const line = (phase: string) => conductorLine(conductor, [summary("e1", "Ship the importer", phase)]);
+        expect(line("paused")).toBe("Conductor: Ship the importer · paused");
+        expect(line("checkin")).toBe("Conductor: Ship the importer · check-in");
+        expect(line("stopping")).toBe("Conductor: Ship the importer · stopping");
+    });
+
+    it("adds no word for the phases that are not a brake: kickoff, driving, finished", () => {
+        for (const phase of ["kickoff", "driving", "finished"]) {
+            expect(conductorLine(conductor, [summary("e1", "Ship the importer", phase)])).toBe(
+                "Conductor: Ship the importer"
+            );
+        }
+    });
+
+    it("still names the initiative when its summary holds no conductor record", () => {
+        expect(conductorLine(conductor, [summary("e1", "Ship the importer")])).toBe("Conductor: Ship the importer");
+    });
+
+    it("reads the summary of its own initiative among others", () => {
+        const all = [summary("e0", "Other", "paused"), summary("e1", "Ship the importer", "driving")];
+        expect(conductorLine(conductor, all)).toBe("Conductor: Ship the importer");
+    });
+
+    it("is empty for an agent that is not a conductor, even one working on an initiative", () => {
+        const worker = mk("tab-w", "working", { effortId: "e1" });
+        expect(conductorLine(worker, [summary("e1", "Ship the importer", "paused")])).toBe("");
+        expect(conductorLine(mk("tab-x", "idle", { conductor: false, effortId: "e1" }), [summary("e1", "T")])).toBe("");
+    });
+
+    it("is empty when no summary matches: none loaded yet, or the initiative is gone", () => {
+        expect(conductorLine(conductor, [])).toBe("");
+        expect(conductorLine(conductor, [summary("e2", "Other", "paused")])).toBe("");
+        expect(conductorLine(mk("tab-c", "working", { conductor: true }), [summary("e1", "T", "paused")])).toBe("");
     });
 });
 

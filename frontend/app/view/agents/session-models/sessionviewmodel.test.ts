@@ -115,6 +115,14 @@ describe("buildSessionViewModel", () => {
         expect(vm.groups[0].sessions[0].effortORef).toBe("effort:e1");
     });
 
+    it("carries the conductor flag of a session onto its row", () => {
+        const vm = buildSessionViewModel([
+            input({ tabId: "t1", cwd: "/src/Zeta", conductor: true }),
+            input({ tabId: "t2", cwd: "/src/Zeta" }),
+        ]);
+        expect(vm.groups[0].sessions.map((s) => s.conductor)).toEqual([true, undefined]);
+    });
+
     it("routes pinned sessions into the pinned group with service in the label", () => {
         const vm = buildSessionViewModel([
             input({ tabId: "t1", agent: "claude", cwd: "/src/CorrelationEngine", pinned: true }),

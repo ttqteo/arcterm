@@ -105,6 +105,7 @@ export interface SessionInput {
     projectLabel?: string; // launch-time project name: a non-sticky default below title, above the agent name
     runORef?: string; // jarvis:runoref, stamped on a run's lead and worker tabs at spawn
     effortORef?: string; // session:effort, the initiative the session was launched from or picked, else the first it touched
+    conductor?: boolean; // session:conductor, this tab is the conductor of the initiative effortORef names
     brainstormFile?: string; // session:brainstorm, the attached brainstorm.json's absolute path
     forkOf?: string; // session:forkof, the transcript a Chat fork resumes
     forkedAt?: number; // session:forkedat, when that fork was made (UnixMilli)
@@ -132,6 +133,7 @@ export interface SessionRowVM {
     cwd?: string; // the session terminal's cwd; resolves the registered project the agent works in
     runORef?: string; // the run this session works for: a lead's own run, a worker's child run
     effortORef?: string; // the initiative this session works on
+    conductor?: boolean; // this session is that initiative's conductor
     brainstormFile?: string; // the brainstorm.json attached to this session
     forkOf?: string; // the transcript this session, a Chat fork, resumes
     forkedAt?: number; // when that fork was made (UnixMilli)
@@ -239,6 +241,7 @@ function toRow(s: SessionInput, includeService: boolean): SessionRowVM {
         cwd: s.cwd,
         runORef: s.runORef,
         effortORef: s.effortORef,
+        conductor: s.conductor,
         brainstormFile: s.brainstormFile,
         forkOf: s.forkOf,
         forkedAt: s.forkedAt,
