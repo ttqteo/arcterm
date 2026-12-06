@@ -226,7 +226,7 @@ func runningWork(transcriptPath string) (background, subagents []string) {
 	if lines, err := readTranscriptTail(transcriptPath, 2000); err == nil {
 		background = agentsleep.BackgroundRunning(lines)
 	}
-	if subs, err := listSubagents(transcriptPath); err == nil {
+	if subs, err := listSubagents(transcriptPath, false); err == nil {
 		for _, sub := range subs {
 			if sub.Done {
 				continue
