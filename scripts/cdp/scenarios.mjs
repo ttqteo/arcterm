@@ -165,6 +165,8 @@ import conductorBandScenarios from "./scenarios-conductor-band.mjs";
 import conductorWaitingScenarios from "./scenarios-conductor-waiting.mjs";
 import conductorCardScenarios from "./scenarios-conductor-card.mjs";
 import conductorReviewScenarios from "./scenarios-conductor-review.mjs";
+import cockpitLeadStreamScenarios from "./scenarios-cockpit-lead-stream.mjs";
+import cockpitRunPicksScenarios from "./scenarios-cockpit-run-picks.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
 import overlaysFrostScenarios from "./scenarios-overlays-frost.mjs";
 import paletteBrainstormResumeScenarios from "./scenarios-palette-brainstorm-resume.mjs";
@@ -68050,6 +68052,21 @@ const JARVIS_KIT = {
     openLauncherStart,
 };
 
+// what the Cockpit run-picks scenarios (scenarios-cockpit-run-picks.mjs, scenarios-cockpit-lead-stream.mjs;
+// docs/superpowers/specs/2026-12-06-kael-sync-cockpit-picks-design.md) need of this file: the Jarvis kit (arrangeFixtureRun and
+// teardownFixtureRun for a real fixture run, which the server lists a wait for), the dag seeding helper and the run-file writer
+// (seedDag, fstWriteRun), and the attention-cross-channel gate helpers that park a dag at a gate (ATTN_TASKS, attnParkAtGate,
+// ATTN_TICK_SETTLE_MS), so the tasks that fill these files need not touch this one
+const RUN_PICKS_KIT = {
+    ...JARVIS_KIT,
+    seedDag,
+    fstWriteRun,
+    waitForDispatch,
+    ATTN_TASKS,
+    attnParkAtGate,
+    ATTN_TICK_SETTLE_MS,
+};
+
 // what the Library scenario (scenarios-library.mjs) needs of this file: the sessions mock agent-history built (the page's
 // module urls, the mock and its removal), the project wait, the Mod key and the route a `wsh ui` reveal goes through, and
 // the helpers ./council/fixtures.mjs takes as its `fx` (the same ones the Jarvis kit carries)
@@ -78463,6 +78480,8 @@ export const SCENARIOS = [
     ...conductorWaitingScenarios(JARVIS_KIT),
     ...conductorCardScenarios(JARVIS_KIT),
     ...conductorReviewScenarios(JARVIS_KIT),
+    ...cockpitRunPicksScenarios(RUN_PICKS_KIT),
+    ...cockpitLeadStreamScenarios(RUN_PICKS_KIT),
     ...kael1113DagScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113TimelineScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113FinalScenarios({ ...KAEL_KITS, run: RUN_KIT }),

@@ -20,6 +20,7 @@ import {
     gridPartLayout,
     isBackgroundedRun,
     resolveCursor,
+    runCardKept,
     splitGridColumns,
     toggleChip,
     withActiveRunLeads,
@@ -123,6 +124,47 @@ describe("withActiveRunLeads", () => {
     it("leaves a finished run's lead parked, and never duplicates a shown lead", () => {
         expect(withActiveRunLeads([vm("a")], [vm("a"), vm("L", "idle")], lin("done")).map((a) => a.id)).toEqual(["a"]);
         expect(withActiveRunLeads([vm("L")], [vm("L")], lin("running")).map((a) => a.id)).toEqual(["L"]);
+    });
+    it("keeps a done run's lead while its land is held, which still waits on the person", () => {
+        const held: Lineage = {
+            roles: { L: { kind: "lead", runId: "R" } },
+            runs: { R: { ...R, dag: { status: "done" } as RunInfo["dag"], land: { state: "held" } } },
+        };
+        expect(withActiveRunLeads([vm("a")], [vm("a"), vm("L", "idle")], held).map((a) => a.id)).toEqual(["a", "L"]);
+    });
+});
+
+describe("runCardKept", () => {
+    const withDag = (status: string, land?: RunInfo["land"]): RunInfo => ({
+        ...R,
+        dag: { status } as RunInfo["dag"],
+        land,
+    });
+    it("keeps a run whose dag is unfinished", () => {
+        expect(runCardKept(withDag("running"))).toBe(true);
+        expect(runCardKept(withDag("awaiting-review"))).toBe(true);
+    });
+    it("keeps a done run while its land is pending, queued, resolving or held", () => {
+        for (const state of ["pending", "queued", "resolving", "held"]) {
+            expect(runCardKept(withDag("done", { state }))).toBe(true);
+        }
+    });
+    it("drops a done run whose held land was dismissed", () => {
+        expect(runCardKept(withDag("done", { state: "held", dismissed: true }))).toBe(false);
+        expect(runCardKept(withDag("done", { state: "held", dismissed: false }))).toBe(true);
+    });
+    it("drops a landed run", () => {
+        expect(runCardKept(withDag("done", { state: "landed" }))).toBe(false);
+    });
+    it("drops a cancelled run", () => {
+        expect(runCardKept(withDag("cancelled"))).toBe(false);
+    });
+    it("drops a run with no dag and no land", () => {
+        expect(runCardKept(R)).toBe(false);
+    });
+    it("keeps a run with no dag whose land is under way, and a running dag that has a dismissed land", () => {
+        expect(runCardKept({ ...R, land: { state: "queued" } })).toBe(true);
+        expect(runCardKept(withDag("running", { state: "held", dismissed: true }))).toBe(true);
     });
 });
 

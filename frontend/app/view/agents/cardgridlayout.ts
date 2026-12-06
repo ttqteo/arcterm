@@ -160,15 +160,28 @@ export function buildGridCards(shown: AgentVM[], lineage: Lineage, roster: Agent
 }
 
 const FINISHED_RUN = new Set(["done", "cancelled"]);
+// the land states (pkg/orchestrate/land.go) of a land still under way or waiting on the person; `landed` is over
+const LAND_UNDER_WAY = new Set(["pending", "queued", "resolving", "held"]);
 
-/** Pure: `shown` plus each lead in `scoped` whose run is still going. A lead idles between wakes, so parking it
- *  (or Live only) must not take its running run off the grid. */
+/** Pure: does a run's card stay on the grid, and its lead's stream with it. While its dag is unfinished, or while its
+ *  land is under way or waiting (`pending`, `queued`, `resolving`, `held`) and not dismissed: a done run whose land is
+ *  held still waits on the person. A landed, cancelled or never-planned run is let go. */
+export function runCardKept(run: RunInfo): boolean {
+    if (run.dag != null && !FINISHED_RUN.has(run.dag.status)) {
+        return true;
+    }
+    const land = run.land;
+    return land != null && LAND_UNDER_WAY.has(land.state) && land.dismissed !== true;
+}
+
+/** Pure: `shown` plus each lead in `scoped` whose run's card is kept (`runCardKept`). A lead idles between wakes, so
+ *  parking it (or Live only) must not take its running run off the grid. */
 export function withActiveRunLeads(shown: AgentVM[], scoped: AgentVM[], lineage: Lineage): AgentVM[] {
     const ids = new Set(shown.map((a) => a.id));
     const extra = scoped.filter((a) => {
         const role = lineage.roles[a.id];
-        const dag = role?.kind === "lead" ? lineage.runs[role.runId]?.dag : undefined;
-        return !ids.has(a.id) && dag != null && !FINISHED_RUN.has(dag.status);
+        const run = role?.kind === "lead" ? lineage.runs[role.runId] : undefined;
+        return !ids.has(a.id) && run != null && runCardKept(run);
     });
     return extra.length > 0 ? [...shown, ...extra] : shown;
 }
