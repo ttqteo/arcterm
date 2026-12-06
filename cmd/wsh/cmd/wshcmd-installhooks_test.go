@@ -172,11 +172,11 @@ func TestIsManagedStatusLine(t *testing.T) {
 	skipUnlessWindows(t)
 	cases := map[string]bool{
 		`"C:\a\bin\wsh-0.14.5-windows.x64.exe" statusline --inner=YmFzaCB4`: true,
-		`"/usr/local/bin/wsh" statusline --inner=`:                         true,
-		`wsh statusline`:                                                   true,
-		`bash /c/Users/x/statusline-command.sh`:                           false,
-		`"C:\a\bin\wsh.exe" agent-hook`:                                    false,
-		``:                                                                 false,
+		`"/usr/local/bin/wsh" statusline --inner=`:                          true,
+		`wsh statusline`:                        true,
+		`bash /c/Users/x/statusline-command.sh`: false,
+		`"C:\a\bin\wsh.exe" agent-hook`:         false,
+		``:                                      false,
 	}
 	for cmd, want := range cases {
 		if got := isManagedStatusLine(cmd); got != want {
@@ -500,14 +500,14 @@ func TestInstallPiSimplifyGateExtension_writesBothFiles(t *testing.T) {
 // TS but crashes the whole extensions dir at pi boot. Guard every template that lands there.
 func TestPiExtensionTemplatesExportAFactory(t *testing.T) {
 	templates := map[string]string{
-		"waveterm-status.ts":              piStatusExtensionTemplate,
-		"waveterm-tools.ts":               piToolsExtensionTemplate,
-		"waveterm-tools-core.ts":          piToolsCoreExtensionTemplate,
-		"waveterm-ask.ts":                 piAskExtensionTemplate,
-		"waveterm-ask-core.ts":            piAskCoreExtensionTemplate,
-		"waveterm-prose-core.ts":          piProseCoreExtensionTemplate,
-		"waveterm-simplify-gate.ts":       piSimplifyGateExtensionTemplate,
-		"waveterm-simplify-gate-core.ts":  piSimplifyGateCoreExtensionTemplate,
+		"waveterm-status.ts":             piStatusExtensionTemplate,
+		"waveterm-tools.ts":              piToolsExtensionTemplate,
+		"waveterm-tools-core.ts":         piToolsCoreExtensionTemplate,
+		"waveterm-ask.ts":                piAskExtensionTemplate,
+		"waveterm-ask-core.ts":           piAskCoreExtensionTemplate,
+		"waveterm-prose-core.ts":         piProseCoreExtensionTemplate,
+		"waveterm-simplify-gate.ts":      piSimplifyGateExtensionTemplate,
+		"waveterm-simplify-gate-core.ts": piSimplifyGateCoreExtensionTemplate,
 	}
 	for name, src := range templates {
 		if !strings.Contains(src, "export default") {
