@@ -216,6 +216,7 @@ func cloneConductor(c *waveobj.EffortConductor) *waveobj.EffortConductor {
 	cc := *c
 	cc.Pending = slices.Clone(c.Pending)
 	cc.DueTold = slices.Clone(c.DueTold)
+	cc.Planned = slices.Clone(c.Planned)
 	return &cc
 }
 

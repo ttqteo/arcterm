@@ -93,6 +93,30 @@ func TestEffortAutoCommandShape(t *testing.T) {
 	}
 }
 
+// `wsh effort conductor` and `wsh effort finish` are registered, with the arguments their implementations will take
+func TestEffortBrakeCommandsAreRegistered(t *testing.T) {
+	for _, name := range []string{"conductor", "finish"} {
+		if !hasSub(effortCmd, name) {
+			t.Fatalf("`effort %s` is not registered", name)
+		}
+	}
+	if err := effortConductorCmd.Args(effortConductorCmd, []string{"e1"}); err == nil {
+		t.Error("`effort conductor e1` with no action must be refused")
+	}
+	if err := effortConductorCmd.Args(effortConductorCmd, []string{"e1", "pause"}); err != nil {
+		t.Errorf("`effort conductor e1 pause` refused: %v", err)
+	}
+	if effortFinishCmd.Flags().Lookup("report") == nil {
+		t.Fatal("`effort finish` has no --report flag")
+	}
+	if err := effortFinishCmd.Args(effortFinishCmd, nil); err == nil {
+		t.Error("`effort finish` with no initiative must be refused")
+	}
+	if err := effortFinishCmd.Args(effortFinishCmd, []string{"e1"}); err != nil {
+		t.Errorf("`effort finish e1` refused: %v", err)
+	}
+}
+
 func kickoffEffort() *waveobj.Effort {
 	return &waveobj.Effort{OID: "e1", Title: "Importer", Conductor: &waveobj.EffortConductor{
 		Tab: "t1", HandoffTs: 1700000000000,
