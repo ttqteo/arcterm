@@ -9,7 +9,7 @@
 //   judge          the judge's brief with the working agent's latest reply in it, its reply, and the working agent's next
 //                  reply as a relay
 // Chat draws the judge's reply as the judge's own card (name, time, the line it answers, its text whole, its fence as the
-// Judge marks card), the brief as one folded line, your words as your bubble, and in the judge's Chat the working agent's
+// Judge's edits card), the brief as one folded line, your words as your bubble, and in the judge's Chat the working agent's
 // replies as its cards, the newest list in full: it is the seeded pair's anchor list (the same items and text as its fence), so
 // its A item keeps the answer chips and a press answers through the pair (the stubbed PairSayCommand records it). Nothing runs
 // and nothing is written into ~/.claude/projects.
@@ -288,7 +288,7 @@ export default function (kit) {
                     const r = s.relays[0];
                     const m = msgOf(r, "judge");
                     rec(
-                        `${name}: the first relay draws the judge's reply as its own turn (board F): the pair brief is one folded line "arcterm paired this agent with ${JUDGE_NAME} ${DOT} 14:02", then a card from the judge ${JUDGE_NAME} (14:02) whose name opens its conversation, the line it answers above its text, its text whole and its arc-judge fence as the Judge marks card; no arc-judge block is left as code, and no "message ${DOT} from arcterm pair" card`,
+                        `${name}: the first relay draws the judge's reply as its own turn (board F): the pair brief is one folded line "arcterm paired this agent with ${JUDGE_NAME} ${DOT} 14:02", then a card from the judge ${JUDGE_NAME} (14:02) whose name opens its conversation, the line it answers above its text, its text whole and its arc-judge fence as the Judge's edits card; no arc-judge block is left as code, and no "message ${DOT} from arcterm pair" card`,
                         r?.kind === "relay" && r.brief != null && r.brief.open === false &&
                             r.brief.line.includes(`arcterm paired this agent with ${JUDGE_NAME} ${DOT} 14:02`) &&
                             m != null && m.name === JUDGE_NAME && m.link && m.text.includes("14:02") &&

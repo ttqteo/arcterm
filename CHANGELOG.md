@@ -55,6 +55,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A pair's judge now answers with edits to the agent's list (keep, change, drop, add), each with the claims it checked in the code marked held, wrong or unverified, and Chat draws them as a Judge's edits card with a +/−/~ count; a row whose claim is wrong or unverified opens on its own.
 - An agent in a judge pair opens its right panel on Decided, not Overview, until you pick another tab.
 - The Decided tab stays after a judge pair ends, read-only, so a D item the agent names later can still be looked up.
 - Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is
