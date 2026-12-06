@@ -1,6 +1,6 @@
 // conductor-kickoff: the kickoff in the brainstorm pane, where Approve hands the initiative to its conductor
-// (docs/superpowers/specs/2026-12-05-kael-sync-conductor-core-design.md, "The kickoff"). Task 8 of
-// docs/superpowers/plans/2026-12-05-kael-sync-conductor-core.md; kit is scenarios.mjs's BS_KIT.
+// (docs/superpowers/specs/2026-12-05-kael-sync-conductor-core-design.md, "The kickoff"). kit is
+// scenarios.mjs's BS_KIT.
 //
 // A fixture Claude agent (bsArrangeAgent: a real tab with a shell controller, held by a nested shell so a line sent to it is
 // typed) whose brainstorm.json carries a top-level `kickoff` record. EffortHandoffCommand is replaced in the page
