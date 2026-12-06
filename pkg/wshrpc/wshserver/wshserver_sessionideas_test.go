@@ -236,6 +236,29 @@ func TestSessionIdeasKeepOnAnInitiativeAddsOnePendingChunkWithTheNote(t *testing
 	}
 }
 
+// a kept idea is a pending chunk, so it counts toward the conductor's doubling check-in, raised at the keep
+func TestSessionIdeasKeepRaisesTheConductorCheckIn(t *testing.T) {
+	store := keepFixture(t)
+	oid := createTestEffort(t, "Sidecar", "existing chunk")
+	if err := effortstore.Update(context.Background(), oid, func(e *waveobj.Effort) error {
+		e.Conductor = &waveobj.EffortConductor{HandoffTs: 9, Baseline: 1}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seedIdeas(t, store, floated("i1", "Let the wall filter by project", oid))
+	if err := keepIdea("i1", ""); err != nil {
+		t.Fatalf("keep: %v", err)
+	}
+	e, err := effortstore.Get(context.Background(), oid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.Conductor.CheckIn {
+		t.Fatalf("two counted chunks on a baseline of 1 raise the check-in, got %+v", e.Conductor)
+	}
+}
+
 func TestSessionIdeasKeepWithoutAnInitiativeMakesAnIdea(t *testing.T) {
 	store := keepFixture(t)
 	idea := floated("i1", "Let the wall filter by project", "")

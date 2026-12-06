@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -97,7 +98,12 @@ func AttachRunToChunks(ctx context.Context, refs []waveobj.RunEffortRef, runORef
 				if err != nil || len(ops) == 0 {
 					return err
 				}
-				return jarvis.ApplyEffortOps(e, ops, "", time.Now().UnixMilli())
+				if err := jarvis.ApplyEffortOps(e, ops, "", time.Now().UnixMilli()); err != nil {
+					return err
+				}
+				// a proposed chunk the run takes now counts: the doubling check-in is raised here, as a mutate raises it
+				conductor.NoteChunks(e.Conductor, e.Chunks)
+				return nil
 			})
 		}
 		if err != nil {
