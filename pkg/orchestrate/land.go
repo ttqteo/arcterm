@@ -239,6 +239,17 @@ func heldLand(reason string) *waveobj.RunLand {
 	return &waveobj.RunLand{State: LandState_Held, Reason: reason}
 }
 
+// againHint is what a held land's reason tells the reader to do once the cause is fixed: runHint, a run's own way to
+// land again (the Land button, `wsh runs land <id>`), or, for an initiative's land (LandInitiative's synthetic run, whose
+// id is its InitiativeKey), the Merge on its review item, since an init-* key is no run that Land or `wsh runs land`
+// could find.
+func againHint(run *waveobj.Run, runHint string) string {
+	if strings.HasPrefix(run.ID, initiativeKeyPrefix) {
+		return "Merge again from the initiative's review item"
+	}
+	return runHint
+}
+
 // landPrecheck is the hold the land would meet in the checkout now, nil when there is none: the cheap checks that
 // need neither Check nor Verify. The run-finished wake and the dirty-hold retry ask it too.
 func landPrecheck(ctx context.Context, run *waveobj.Run) *waveobj.RunLand {
@@ -366,7 +377,7 @@ func landingTreeHold(ctx context.Context, run *waveobj.Run) string {
 	if open := midMergeHold(ctx, run); open != "" {
 		return open
 	}
-	return fmt.Sprintf("the landing tree %s has uncommitted changes to %s, which removing the tree would delete: commit them on wave/%s or drop them, then `wsh runs land %s`", run.LandPath, strings.Join(changed, ", "), run.ID, run.ID)
+	return fmt.Sprintf("the landing tree %s has uncommitted changes to %s, which removing the tree would delete: commit them on wave/%s or drop them, then %s", run.LandPath, strings.Join(changed, ", "), run.ID, againHint(run, "`wsh runs land "+run.ID+"`"))
 }
 
 // removeLandedTree drops a landed run's tree and branch; the evidence keeps the branch's tip, so neither is needed.
@@ -682,7 +693,7 @@ func midMergeHold(ctx context.Context, run *waveobj.Run) string {
 		return "reading whether the landing tree " + run.LandPath + " is stopped mid-merge: " + err.Error()
 	}
 	if inMerge {
-		return "the landing tree " + run.LandPath + " is stopped mid-merge; finish or abort that merge there, then land again"
+		return "the landing tree " + run.LandPath + " is stopped mid-merge; finish or abort that merge there, then " + againHint(run, "land again")
 	}
 	return ""
 }
@@ -736,7 +747,7 @@ func reverifyHold(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup) (
 				continue
 			}
 			if planCommandKilled(err) {
-				return fmt.Sprintf("the run changed after the final stage verified it, and %s `%s` did not finish on the run merged with %s (%s); `wsh runs land %s` runs it again", c.name, c.cmd, run.BaseBranch, failureDetail(err), run.ID), "", ""
+				return fmt.Sprintf("the run changed after the final stage verified it, and %s `%s` did not finish on the run merged with %s (%s); %s", c.name, c.cmd, run.BaseBranch, failureDetail(err), againHint(run, "`wsh runs land "+run.ID+"` runs it again")), "", ""
 			}
 			return fmt.Sprintf("the run changed after the final stage verified it, and %s `%s` failed on the run merged with %s (%s)", c.name, c.cmd, run.BaseBranch, failureDetail(err)), "", ""
 		}

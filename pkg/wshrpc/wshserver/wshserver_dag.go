@@ -422,7 +422,7 @@ func (ws *WshServer) DagSubmitCommand(ctx context.Context, data wshrpc.CommandDa
 		if err := checkDagSubmittable(run); err != nil {
 			return err
 		}
-		run.Status = jarvis.RunStatus_Executing
+		jarvis.SetRunStatus(run, jarvis.RunStatus_Executing, time.Now().UnixMilli())
 		return nil
 	})
 	if err != nil {

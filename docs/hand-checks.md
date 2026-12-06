@@ -43,6 +43,32 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   than 5 failures, "N more" opens them all with their whole messages (the body scrolls past 260px) and "show less"
   folds them again. Output that does not parse draws as before, with no card. Commit: 78660611c.
 
+- [ ] (arcterm) **A board drawing laid out as a graph, live.** Neither the new `board-graph-layout` scenario
+  (`node scripts/cdp/final-verify.mjs board-graph-layout`: a graph answer lands with no label on another, an edit with a
+  graph draws the drawing again in its frame, a Vietnamese graph lands in Nunito) nor a real drawer turn has run: the
+  run that ported it was an Arc run agent, which runs no CDP. Run the scenario, then on a real board ask "draw the
+  lifecycle of a worker" and "add a retry state": the boxes fit their words, no arrow label sits on another or across
+  a box, and the second answer replaces the drawing in place. Kael sync 12-04 chunk 9.
+- [ ] (arcterm) **A real judge answers with edits and Chat draws them.** The grammar is `pkg/agentpair` and
+  `pairblocks.ts` tests and the card is the `chat-pair-blocks` scenario on a fixture fence; no live judge has written one.
+  Press ⚖ under a reply of an agent whose `arc-pair` block holds a few items, Open a new judge, and read its first
+  answer: its `arc-judge` fence walks the reply's items in order as `keep` / `change` / `drop` with a why, then `add:`
+  lines, with `held:` / `wrong:` / `unverified:` claims carrying `file:line` under them. In the working agent's Chat the
+  fence draws as Judge's edits with the right `+/−/~` count, a row with a wrong claim opened, and a changed or dropped
+  item shows in Decided under Still open as reopened by the judge. Commit: feat(pair) the judge answers with edits.
+- [ ] (arcterm) **The Judge's edits card's claims fold moves.** Not watched (the run's agent runs no CDP; the
+  `chat-pair-blocks` scenario checks only the end state). In the working agent's Chat, press "1 held" under a folded edit
+  row of a Judge's edits card: its claims open with the spring (springReveal, as Agreed opens on the Pair list card) and
+  the chevron turns; press again and they fold the same way. Press twice fast: it ends folded, no row stuck half-open.
+  With reduced motion it opens and folds at once.
+- [ ] (arcterm) **Jarvis's project headings open and fold on the spring.** Only `jarvis-initiative-groups`' end states
+  were seen (Final). With All initiatives showing two projects, pin the first row of one project to the cards: its
+  heading should move down onto the next row without a jump, and the leaving row fold. Then type a search that keeps one
+  project: every heading folds away with no frame where a heading sits over the wrong row. Kael sync 12-04 chunk 14.
+- [ ] (arcterm) **The initiative head's agent word at a narrow width.** `conductor-start` step 1a reads the row at 520 px
+  and 1600 px; nobody has watched it in between. Open an initiative in a Brief sheet and, in DevTools' device mode (the
+  window itself stops at 1280 px), narrow the page from wide to about 520 px: the "no agent open" / "● agent working" word should go once the row is under 480 px, and Work on, Run
+  autonomously, Activity and the menu stay whole on one line the whole way. Kael sync 12-04 chunk 25.
 - [ ] (arcterm) **A new build's skills reach an agent arcterm starts before any desk launch.** The boot sync and the
   sync before a conductor, `wsh agents start` or phone start are `pkg/wshrpc/wshserver`'s Go tests on a temp home.
   Install a build that ships a changed or new skill, and as the first thing after it starts run an initiative

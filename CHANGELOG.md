@@ -56,6 +56,9 @@ and a picture given to a line that is not big.
   project's Overview from any surface.
 - A Claude agent offers a judge at the end of a reply the next step builds on (a count, a result, a fix), with what a
   judge has cost on this machine; type yes and the judge opens on that reply when the agent's turn ends.
+- The board drawer can answer a flow, a lifecycle or an architecture as a graph that the board lays out itself, each box
+  sized to its words and each arrow label given its own place, so no label lands on another; asking it to change such a
+  drawing draws it again in the same place.
 
 ### Changed
 
@@ -65,6 +68,13 @@ and a picture given to a line that is not big.
   it sealed, with a line saying why.
 - The run's lane rows say how long a task has been working ("working · 12m"), asking ("asks you · 3m") or failed
   ("verify-failed · 2m ago"); a row without that time keeps the bare word.
+- A pair's judge now answers with edits to the agent's list (keep, change, drop, add), each with the claims it checked in the code marked held, wrong or unverified, and Chat draws them as a Judge's edits card with a +/−/~ count; a row whose claim is wrong or unverified opens on its own.
+- Jarvis's All initiatives list runs under project headings when no project is picked, with the initiatives that have
+  no project last.
+- A live run's card in Jarvis's Activity shows how long it has been in its state beside the state word, not how long
+  ago it started.
+- Pausing an autonomous initiative no longer raises a toast: the pause is yours, and its card still waits in Waiting on
+  you.
 - An agent in a judge pair opens its right panel on Decided, not Overview, until you pick another tab.
 - The Decided tab stays after a judge pair ends, read-only, so a D item the agent names later can still be looked up.
 - Switching agents answers at once: the row lights up as you press, the agent you left stays until the new one is

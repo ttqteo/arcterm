@@ -5,10 +5,12 @@
 // (docs/superpowers/specs/2026-11-05-jarvis-revamp-design.md decision 4, board Main.dc.html). Presentational: the faces
 // and the window come from briefcards.ts, the project tabs are today's, passed in, and every action is a prop.
 
+import { usePartMotion } from "@/app/element/springbatch";
 import { cn } from "@/util/util";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import type { InitiativeFace } from "./briefcards";
-import { ConductorMark, RevealRows, SegmentBar } from "./briefrowviews";
+import { ConductorMark, RevealRows, rowReveal, SegmentBar } from "./briefrowviews";
 import { CURSOR_RING, cursorAttrs } from "./briefstyle";
 import {
     NOTE_LABEL_TEXT,
@@ -83,9 +85,11 @@ function InitiativeListRow({
                         className="size-1.5 flex-none self-center rounded-full bg-accent"
                     />
                 ) : null}
-                <span data-jarvis-initiative-meta className="min-w-0 flex-none truncate text-[11px] text-muted">
-                    · {face.meta}
-                </span>
+                {face.meta !== "" ? (
+                    <span data-jarvis-initiative-meta className="min-w-0 flex-none truncate text-[11px] text-muted">
+                        · {face.meta}
+                    </span>
+                ) : null}
                 {face.subCount > 0 ? (
                     <span data-jarvis-initiative-sub className="flex-none text-[10.5px] font-medium text-ink-mid">
                         +{face.subCount} sub
@@ -139,8 +143,31 @@ function InitiativeListRow({
     );
 }
 
+// a project's heading over its first row, when the list of every project runs grouped (briefcards.ts groupByProject).
+// It opens and folds on the row spring by itself: a heading comes and goes with its row (RevealRows), but also on its own
+// row's place, when the project's first row leaves for the cards or the list falls to one project.
+function ProjectHead({ label }: { label: string | undefined }) {
+    const part = usePartMotion(rowReveal);
+    return (
+        <AnimatePresence initial={false}>
+            {label != null ? (
+                <motion.div key={label} {...part}>
+                    <div
+                        data-jarvis-initiative-group={label}
+                        title={label}
+                        className="truncate px-2.5 pb-1 pt-2 text-[11px] font-semibold text-muted"
+                    >
+                        {label}
+                    </div>
+                </motion.div>
+            ) : null}
+        </AnimatePresence>
+    );
+}
+
 export function InitiativeList({
     faces,
+    heads,
     more,
     expanded,
     onToggleMore,
@@ -153,8 +180,10 @@ export function InitiativeList({
     opened,
     ...actions
 }: {
-    // the rows the window shows (listWindow)
+    // the rows the window shows (listWindow), in their projects' order when grouped
     faces: InitiativeFace[];
+    // the heading drawn over a row that opens a project's run, by its oref; none for a flat list
+    heads?: ReadonlyMap<string, string>;
     // the rows past the window, for "+N more"
     more: number;
     expanded: boolean;
@@ -193,14 +222,19 @@ export function InitiativeList({
                             rowKey={(f) => f.oref}
                             keys={keys}
                             filter={filter}
-                            render={(f) => (
-                                <InitiativeListRow
-                                    face={f}
-                                    focused={cursor === f.oref}
-                                    opened={opened === f.oref}
-                                    actions={actions}
-                                />
-                            )}
+                            render={(f) => {
+                                return (
+                                    <>
+                                        <ProjectHead label={heads?.get(f.oref)} />
+                                        <InitiativeListRow
+                                            face={f}
+                                            focused={cursor === f.oref}
+                                            opened={opened === f.oref}
+                                            actions={actions}
+                                        />
+                                    </>
+                                );
+                            }}
                         />
                     </div>
                     {more > 0 || expanded || footer != null ? (

@@ -149,17 +149,28 @@ func NewRun(goal, workspaceId, projectPath string, principles waveobj.PrincipleL
 		Status:      RunStatus_Planning,
 		Phases:      phases,
 		CreatedTs:   ts,
+		StatusTs:    ts,
 	}
-	recomputeStatus(&r)
+	recomputeStatus(&r, ts)
 	return r
 }
 
-// recomputeStatus derives run.Status from phase states. Single source of truth: never set Status
-// directly outside this function (except CancelRun, a terminal override).
+// SetRunStatus is the one write of a stored run's Status, so StatusTs (when the run entered its status, the time
+// Jarvis shows a run in it) cannot drift from it. Writing the status a run already has keeps the time it entered it.
+func SetRunStatus(r *waveobj.Run, status string, ts int64) {
+	if r.Status == status {
+		return
+	}
+	r.Status, r.StatusTs = status, ts
+}
+
+// recomputeStatus derives run.Status from phase states, at ts (Unix ms) should it change. Single source of truth:
+// outside it a status is set only where the phases cannot say it (CancelRun, a terminal override; a run held for
+// its plan or its deferred start), and then through SetRunStatus.
 //
 // While r.Pause is set the derived status becomes paused, unless every phase is closed (a worker that finished in
 // the instant before its stop is done) or the run is cancelled: both still win over a pause.
-func recomputeStatus(r *waveobj.Run) {
+func recomputeStatus(r *waveobj.Run, ts int64) {
 	if r.Pause != nil && r.Status == RunStatus_Cancelled {
 		return
 	}
@@ -167,7 +178,7 @@ func recomputeStatus(r *waveobj.Run) {
 	if r.Pause != nil && status != RunStatus_Done {
 		status = RunStatus_Paused
 	}
-	r.Status = status
+	SetRunStatus(r, status, ts)
 }
 
 // derivePhaseStatus is the status the phases alone give.
@@ -205,7 +216,11 @@ func RunPaused(r *waveobj.Run) bool {
 // cancelled. A nil p clears the record without noting a resume; use ClearRunPause for a resume.
 func SetRunPause(r *waveobj.Run, p *waveobj.RunPause) {
 	r.Pause = p
-	recomputeStatus(r)
+	ts := time.Now().UnixMilli()
+	if p != nil && p.PausedTs > 0 {
+		ts = p.PausedTs
+	}
+	recomputeStatus(r, ts)
 }
 
 // ClearRunPause drops r's pause record, notes the resume at ts (Unix ms) for the regulator's no-flap hold, and
@@ -215,7 +230,7 @@ func ClearRunPause(r *waveobj.Run, ts int64) {
 	r.Pause = nil
 	r.LastResumedTs = ts
 	if wasPaused {
-		recomputeStatus(r)
+		recomputeStatus(r, ts)
 	}
 }
 
@@ -237,7 +252,7 @@ func CompletePhase(run waveobj.Run, phaseIdx int, artifacts []string, ts int64) 
 		run.Phases[phaseIdx+1].State = PhaseState_Running
 		run.Phases[phaseIdx+1].StartedTs = ts
 	}
-	recomputeStatus(&run)
+	recomputeStatus(&run, ts)
 	return run, nil
 }
 
@@ -274,7 +289,7 @@ func FailPhase(run waveobj.Run, phaseIdx int, ts int64) (waveobj.Run, error) {
 	}
 	run.Phases[phaseIdx].State = PhaseState_Failed
 	run.Phases[phaseIdx].DoneTs = ts
-	recomputeStatus(&run)
+	recomputeStatus(&run, ts)
 	return run, nil
 }
 
@@ -288,7 +303,7 @@ func ResumePhase(run waveobj.Run, phaseIdx int) (waveobj.Run, error) {
 	}
 	run.Phases[phaseIdx].State = PhaseState_Running
 	run.Phases[phaseIdx].DoneTs = 0
-	recomputeStatus(&run)
+	recomputeStatus(&run, time.Now().UnixMilli())
 	return run, nil
 }
 
@@ -311,9 +326,10 @@ func CancelRun(run waveobj.Run) waveobj.Run {
 			run.Phases[i].State = PhaseState_Skipped
 		}
 	}
-	run.Status = RunStatus_Cancelled
+	now := time.Now().UnixMilli()
+	SetRunStatus(&run, RunStatus_Cancelled, now)
 	if run.CancelledTs == 0 {
-		run.CancelledTs = time.Now().UnixMilli()
+		run.CancelledTs = now
 	}
 	run.Pause = nil
 	run.PausedUnder = ""

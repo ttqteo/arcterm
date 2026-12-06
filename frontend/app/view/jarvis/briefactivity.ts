@@ -11,7 +11,7 @@
 // stage face when the Brief has the Run), and the council lines (`councilLines`, paired with each council's time by
 // `activityCouncils`). Pure: no React.
 
-import { formatAge } from "@/app/view/agents/agentsviewmodel";
+import { formatAge, formatAgeShort } from "@/app/view/agents/agentsviewmodel";
 import { councilLines, type CouncilLine } from "./briefcouncils";
 import { SEVEN_DAYS_MS } from "./briefingmodel";
 import { keepsRunKind, type BriefLine, type LineTone, type RunKindFilter } from "./briefrows";
@@ -34,6 +34,9 @@ export type ActivityRunInput = {
     status: string;
     // when it started (or ended, for an ended run the caller has the time of): what orders and cuts it
     ts: number;
+    // when it entered its state (a run's status time, an agent's state time): what a live card shows beside its stage
+    // word; ts when not given
+    stateTs?: number;
     // the run's face when the Brief has its Run (runRowFace): the stage word, its tone, `runtime · project`, and
     // whether the run is paused (its card then offers Resume)
     face?: { stage: string; stageTone: LineTone; meta: string; paused?: boolean };
@@ -53,8 +56,11 @@ export type ActivityItem = {
     stage: string;
     stageTone: LineTone;
     title: string;
-    // the card's meta line, `runtime · project · age`
+    // the card's meta line: a run's `runtime · project`, a council's `project · experts · age`
     meta: string;
+    // how long a run or a direct agent has been in its state, drawn after the card's stage word; "" for a council
+    since: string;
+    // how long ago it started, or ended for an ended run: an Earlier line's time
     age: string;
     ts: number;
     // the line it came from: what the row opens (target, runOid) and what j/k walks
@@ -110,7 +116,8 @@ function runItem(r: ActivityRunInput, now: number): ActivityItem {
         stage: r.face?.stage ?? (ENDED_RUN.has(r.status) ? r.status : r.line.state),
         stageTone: r.face?.stageTone ?? (ENDED_RUN.has(r.status) ? "error" : r.line.stateTone),
         title: r.line.title,
-        meta: joined([r.face?.meta ?? r.line.meta, age]),
+        meta: r.face?.meta ?? r.line.meta,
+        since: formatAgeShort(now - (r.stateTs ?? r.ts)),
         age,
         ts: r.ts,
         line: r.line,
@@ -129,6 +136,7 @@ function councilItem(c: ActivityCouncilInput): ActivityItem {
         stageTone: c.line.stateTone,
         title: c.line.title,
         meta: joined([c.line.meta, c.line.age]),
+        since: "",
         age: c.line.age,
         ts: c.ts,
         line: c.line,

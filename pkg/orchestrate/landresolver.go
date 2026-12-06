@@ -22,7 +22,7 @@ import (
 // not keep the project's turn meanwhile.
 func landConflictLand(ctx context.Context, run *waveobj.Run, g *waveobj.TaskGroup, force bool, files []string) *waveobj.RunLand {
 	held := func(why string) *waveobj.RunLand {
-		h := heldLand(fmt.Sprintf("merging %s into wave/%s conflicts in %s; merge it there, then Land again%s", run.BaseBranch, run.ID, strings.Join(files, ", "), why))
+		h := heldLand(fmt.Sprintf("merging %s into wave/%s conflicts in %s; merge it there, then %s%s", run.BaseBranch, run.ID, strings.Join(files, ", "), againHint(run, "Land again"), why))
 		h.Conflicts = files
 		return h
 	}

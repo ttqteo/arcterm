@@ -279,7 +279,10 @@ export function InitiativeSheetHead({
                 <span className="text-[11.5px] tabular-nums text-ink-mid">{pct}%</span>
                 <SegmentBar segments={segments} className="flex-1" />
             </div>
-            <div className="flex items-center gap-2">
+            {/* the action row is its own container: where it is too narrow for the agent's word beside Run autonomously
+                (a narrow sheet, the review pass's column) the word goes, and every control keeps its whole label; Work on
+                already reads Go to agent while one is open */}
+            <div data-jarvis-sheet-actions className="@container flex min-w-0 items-center gap-2">
                 <button
                     type="button"
                     data-jarvis-work-on={agent != null ? "go" : "work"}
@@ -314,7 +317,7 @@ export function InitiativeSheetHead({
                 <span
                     data-jarvis-sheet-agent={agent?.state ?? "none"}
                     className={cn(
-                        "min-w-0 truncate text-[11px] font-semibold",
+                        "min-w-0 truncate text-[11px] font-semibold @max-[480px]:hidden",
                         agent == null
                             ? "font-normal text-muted"
                             : agent.state === "asking"

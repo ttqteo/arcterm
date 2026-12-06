@@ -15,6 +15,7 @@ declare global {
         navtarget?: string;
         workerorefs?: string[];
         mode?: string;
+        statusts?: number;
     };
 
     // baseds.AgentAnswerItem
@@ -383,6 +384,7 @@ declare global {
         update?: string;
         remove?: string[];
         move?: string;
+        graph?: string;
         title?: string;
         drawingid?: string;
         model?: boolean;
@@ -5982,6 +5984,7 @@ declare global {
         status: string;
         phases: RunPhase[];
         createdts: number;
+        statusts?: number;
         completedts?: number;
         cancelledts?: number;
         sleptms?: number;
