@@ -31,6 +31,22 @@ func TestPlanReviewOnePerInitiative(t *testing.T) {
 	}
 }
 
+// a plan-review item names its initiative's project, so the strip scopes it with no channel; an unscoped initiative
+// names none
+func TestAttentionPlanReviewProject(t *testing.T) {
+	for _, project := range []string{"arcterm", ""} {
+		e := dueEffort("e1", "active", waveobj.EffortChunk{Label: "P1", Status: "proposed", UpdatedTs: 20})
+		e.Project = project
+		got := planItems(AttentionInput{Efforts: []*waveobj.Effort{e}})
+		if len(got) != 1 {
+			t.Fatalf("project %q: items = %+v", project, got)
+		}
+		if got[0].Project != project {
+			t.Errorf("project %q: item.Project = %q", project, got[0].Project)
+		}
+	}
+}
+
 // A chunk an agent proposes from its terminal keeps its session in a "proposed" note, and the item names the session
 // of the newest one, so its review opens that agent. These agents are outside any run: a proposal that names a run
 // is To review's, not Needs you's (TestPlanReviewSkipsRunProposals).

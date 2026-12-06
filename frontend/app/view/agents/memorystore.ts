@@ -201,6 +201,12 @@ async function decideOne(project: string, changeId: string, verdict: MemVerdict)
     } catch (e) {
         throw new Error(`Could not ${verdict} the change in ${project}: ${errText(e)}`);
     }
+    landProject(updated);
+    return updated;
+}
+
+// a decision's returned project replaces the listed one at once, before the update event's re-list
+function landProject(updated: MemHygieneProject | null): void {
     const projects = globalStore.get(memoryProjectsAtom);
     if (updated != null && projects != null) {
         // a list started before the decision would land older state over it
@@ -210,7 +216,25 @@ async function decideOne(project: string, changeId: string, verdict: MemVerdict)
             projects.map((p) => (p.project === updated.project ? updated : p))
         );
     }
-    return updated;
+}
+
+// Undo all on the batch Arc applied after a check: newest change first, each undone one kept so the next check
+// leaves it. one it can't undo stops the rest with the error; the undos before it stay, and the update event's
+// re-list shows them.
+export function undoMemoryBatch(project: string, batchId: string): Promise<void> {
+    return busy(async () => {
+        let updated: MemHygieneProject;
+        try {
+            updated = await RpcApi.UndoMemoryBatchCommand(
+                TabRpcClient,
+                { project, batchid: batchId },
+                { timeout: DECIDE_TIMEOUT_MS }
+            );
+        } catch (e) {
+            throw new Error(`Could not undo what Arc applied in ${project}: ${errText(e)}`);
+        }
+        landProject(updated);
+    });
 }
 
 // once the shown change is decided, show the next one still to review. a change found changed on disk stays,

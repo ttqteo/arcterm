@@ -23,6 +23,37 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **Memory: what Arc applied after a check, and Undo all** (`AutoBatchLine` in
+  `frontend/app/view/agents/setupmemory.tsx`, `pkg/memhygiene/auto.go`, branch of run f4d78e2d). The new
+  `setup-memory` step 1i2 (`node scripts/cdp/final-verify.mjs setup-memory`: the verify-mem-auto project's line reads
+  "Arc applied 2 routine changes after the check", "MEMORY.md 5 → 3 lines", "Undo all 2"; Undo all brings both
+  memories and their index lines back and the rows read Kept) has not run: the run's agent runs no CDP. Live: Check now
+  on a project whose memory has a stale date or an unlinked memory; when the check ends the note reads "Checked · Arc
+  applied N · …" and a line under the project header says what it did. Watch Undo all: the line folds up and the index
+  cards below move up with it, no jump at the end; with reduced motion it goes at once. A second click while the undo
+  runs does nothing (the button is disabled). Undo one change from its card: the line reads "· 1 undone since" and its
+  button "Undo" or "Undo all N-1". Make an undo fail (write a file by hand where Arc deleted a memory, then Undo all):
+  the red alert names the project and says how many it undid before stopping.
+- [ ] (arcterm) **A run card's turn chip appears in its header and changes tone.** The `cockpit-run-picks` scenario
+  reads the chip's text, tone and tooltip, never the chip arriving. Start a run from an agent's session (`wsh runs
+  start` in it) whose plan has a gated task, and watch the run's card on the Cockpit while that session still works
+  and the gate is reached: the header row gains a muted `Review task · <session> has it` chip (its tooltip says it
+  comes to you when the session ends its turn), and the card does not light up. End the session's turn (or let it idle
+  at its prompt): the chip becomes `Review task · your turn` in the warning tone. Look for the chip to appear and
+  swap without the header's status line or buttons jumping, and `+N` to join it when a second wait stacks. Commit:
+  feat(cockpit): Kael sync cockpit picks, task 6: the run card says whose turn.
+- [ ] (arcterm) **A run card whose wait turns yours re-deals on the grid's layout spring.** Same run, same moment: when
+  the chip turns `your turn` the card gets the warning border, shows under the Asking tab and takes its needs-you share
+  and column slot, which the grid moves on its layout spring, as it already does for an ask. Look for the card to slide
+  to its new place and size rather than jump, and for no card beside it to be squashed or flicker while it does. Nothing
+  watched a wait, rather than an ask, trigger it. Commit: feat(cockpit): Kael sync cockpit picks, task 6: the run card
+  says whose turn.
+- [ ] (arcterm) **A live worker row's diff chip appears at its end.** The `cockpit-run-picks` scenario sets the stat in
+  the store and reads the chip's text and its press; nothing watched git feed it. On a run whose worker is editing
+  files, watch that worker's row on the run card: once the worker's first edit has been read (a few seconds, then at
+  most every 30 s while it works) `+a −d` appears at the row's end beside its tag, in the lead chip's shape, without
+  the label or the tag jumping. Press it: that worker is focused and the Diff opens scoped to it. A done or waiting row
+  shows none. Commit: feat(cockpit): Kael sync cockpit picks, task 8: a live worker row shows its diff stat.
 - [ ] (arcterm) **The rail's MCP servers and Skills switches against a real Claude session.** Only the
   `rail-session-toggles` scenario has driven them, with the page standing in for the arc mod; no real mod has
   answered a measure, run `/mcp`, or seen a skill override land. On a live Claude agent with an MCP server or two,
