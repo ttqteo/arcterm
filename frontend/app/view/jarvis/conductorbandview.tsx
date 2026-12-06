@@ -4,8 +4,9 @@
 // The band over the plan of an opened initiative a conductor drives (inlinetrackerview.tsx; its file is `...view`
 // because `conductorband` alone would resolve to the model's .ts): what the conductor does now, where the work lands,
 // when the check-in comes, Go to conductor, and the one control the phase needs. A finished conductor's report folds
-// below. The words and controls are conductorband.ts's; a refusal from the server (the record moved on behind the
-// band's back) shows inline and the band reads the record again.
+// below. An initiative that finished on its own branch has Merge instead, with the last Merge's hold under it. The words
+// and controls are conductorband.ts's; a refusal from the server (the record moved on behind the band's back) shows inline
+// and the band reads the record again.
 //
 // Motion: the word and the controls trade in place when the phase changes (microFade, arriving only: the old ones leave
 // at once, so a quick second press never meets two copies); the refusal and the rest of the report open and fold on the
@@ -23,10 +24,11 @@ import { useAtomValue } from "jotai";
 import { Pause, Play } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { mergeInitiative } from "./attentionrun";
 import { loadBriefingAsync, stateRpcTimeoutMs } from "./briefingstore";
 import { rowReveal } from "./briefrowviews";
 import { SMALL_BTN, TONE_TEXT } from "./briefstyle";
-import { conductorBand, reportView, stopConfirm, type BandControl } from "./conductorband";
+import { conductorBand, mergeConfirm, reportView, stopConfirm, type BandControl } from "./conductorband";
 import type { EffortCardModel } from "./effortmodel";
 import { effortDetailAtom } from "./effortstore";
 import { openAddress } from "./openref";
@@ -86,10 +88,16 @@ export function ConductorBand({
         setRefusal(null);
         fireAndForget(async () => {
             try {
-                await RpcApi.EffortConductorActCommand(TabRpcClient, {
-                    effortoid: effort.oid,
-                    action: control.act,
-                });
+                if (control.act === "merge") {
+                    // a held Merge is not an error here: the server keeps its reason on the record, which the read below
+                    // brings back and the band draws under Merge. A refusal is thrown and shows inline, as the rest do
+                    await mergeInitiative(effort.oid);
+                } else {
+                    await RpcApi.EffortConductorActCommand(TabRpcClient, {
+                        effortoid: effort.oid,
+                        action: control.act,
+                    });
+                }
             } catch (e) {
                 setRefusal(message(e));
             }
@@ -110,9 +118,11 @@ export function ConductorBand({
             send(control);
             return;
         }
+        // Stop winds the conductor up for good (destructive); Merge lands the branch in the base, which it names
         modalsModel.pushModal("ConfirmModal", {
-            ...stopConfirm(effort.title),
-            destructive: true,
+            ...(control.act === "merge"
+                ? mergeConfirm(effort.title, summary.baseBranch)
+                : { ...stopConfirm(effort.title), destructive: true }),
             onConfirm: () => send(control),
         });
     };
@@ -194,6 +204,13 @@ export function ConductorBand({
                 </div>
             ) : null}
             <AnimatePresence initial={false}>
+                {band.hold != null ? (
+                    <motion.div key="hold" {...reveal}>
+                        <div data-conductor-hold className="pl-4 text-[11.5px] text-warning">
+                            Last Merge held: {band.hold}
+                        </div>
+                    </motion.div>
+                ) : null}
                 {refusal != null ? (
                     <motion.div key="refusal" {...reveal}>
                         <div role="alert" data-conductor-refusal className="pl-4 text-[11.5px] text-error">

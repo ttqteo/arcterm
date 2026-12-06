@@ -16,7 +16,7 @@ import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { agentAnswer, markAskSent, noteAnswerAccepted } from "@/app/view/agents/askanswer";
 import { loadAttention } from "@/app/view/agents/attentionstore";
 import { fireAndForget } from "@/util/util";
-import { confirmStopConductor, START_NOW_TIMEOUT_MS } from "./attentionrun";
+import { confirmMerge, confirmStopConductor, mergeInitiative, START_NOW_TIMEOUT_MS } from "./attentionrun";
 import { loadBriefingAsync } from "./briefingstore";
 import { workOnDueChunk } from "./initiativeworkaction";
 import { confirmForceLand, landAgain } from "./landrun";
@@ -108,6 +108,23 @@ function settleInPlace(act: PetAct): Promise<void> | null {
                 return Promise.resolve();
             }
             return call();
+        }
+        case "merge": {
+            // the Merge lands the whole branch, so it asks first and runs on the confirm. A held answer is not an rpc error:
+            // it lands on the button as the reason, and the list is read again so the item says it too (the server kept it
+            // on the record)
+            const call = () =>
+                settle(act, async () => {
+                    const held = await mergeInitiative(act.effortOid);
+                    // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this
+                    void loadBriefingAsync();
+                    if (held != null) {
+                        await loadAttention();
+                        throw new Error(held);
+                    }
+                });
+            confirmMerge(act.what, () => fireAndForget(call));
+            return Promise.resolve();
         }
         case "resume-cleanslate":
             // what could not come back keeps the Clean Slate, and its line: the reason lands on the button

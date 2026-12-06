@@ -193,8 +193,9 @@ describe("queueLine", () => {
                 "initiative-checkin",
                 "initiative-done",
                 "initiative-paused",
+                "initiative-review",
             ].map((k) => tone(k))
-        ).toEqual(["muted", "muted", "muted", "muted", "muted", "muted", "muted", "muted"]);
+        ).toEqual(["muted", "muted", "muted", "muted", "muted", "muted", "muted", "muted", "muted"]);
         expect([
             tone("dag-blocked", { tone: "error" }),
             tone("chunk-blocked"),
@@ -304,6 +305,31 @@ describe("initiativeLine", () => {
             expect(word("checkin")).toEqual(["check-in", "asking"]);
             expect(word("stopping")).toEqual(["stopping", "muted"]);
             expect(word("finished")).toEqual(["done", "ok"]);
+        });
+
+        // finished on its own branch and not merged yet: the Merge is the person's call, so the word asks
+        it("says review, in the asking tone, for an initiative that finished on its branch until it is merged", () => {
+            const onBranch = (over: Partial<EffortSummary> = {}) =>
+                buildEffortCard(
+                    summary(plan, {
+                        conductor: {
+                            phase: "finished",
+                            landing: "branch",
+                            branch: "wave/init-e1",
+                            basebranch: "main",
+                            note: "",
+                            chunktotal: 2,
+                            baseline: 2,
+                        },
+                        ...over,
+                    })
+                );
+            expect(initiativeLine(onBranch())).toMatchObject({
+                kind: "Conductor",
+                state: "review",
+                stateTone: "asking",
+            });
+            expect(initiativeLine(onBranch({ status: "done" }))).toMatchObject({ state: "done", stateTone: "ok" });
         });
 
         it("keeps the plan's own note when the conductor has written none", () => {

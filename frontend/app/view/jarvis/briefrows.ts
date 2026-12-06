@@ -27,7 +27,7 @@ import {
     type RunRow,
     type ShippedRow,
 } from "./briefingmodel";
-import { CONDUCTOR_MARK, conductorWord } from "./conductorband";
+import { CONDUCTOR_MARK, conductorReviewing, conductorWord } from "./conductorband";
 import { headline, noteBody } from "./effortfeed";
 import type { ChunkTone, EffortCardModel } from "./effortmodel";
 import { unlistedProposals } from "./runreview";
@@ -124,8 +124,9 @@ const joined = (parts: (string | undefined)[]) => parts.filter((p) => p != null 
 // a Clean Slate in force too: every run and agent it stopped waits on your Resume
 const ANSWER_KINDS = new Set(["dag-gate", "ask", "escalation", "plan-review", "council", "clean-slate"]);
 // the waiting bug reports are one too: nothing is held up while they wait; so are the ideas waiting from your sessions,
-// and an orphaned worker's answer, which only waits to be read and acknowledged; and the three a conductor's initiative
-// raises (its check-in, its pause, its finished report), which wait on the person's word, not on anything stuck
+// and an orphaned worker's answer, which only waits to be read and acknowledged; and the four a conductor's initiative
+// raises (its check-in, its pause, its finished report, its review before the Merge), which wait on the person's word,
+// not on anything stuck
 const REMINDER_KINDS = new Set([
     "chunk-due",
     "run-unverified",
@@ -136,6 +137,7 @@ const REMINDER_KINDS = new Set([
     "initiative-checkin",
     "initiative-done",
     "initiative-paused",
+    "initiative-review",
 ]);
 
 function queueTone(q: QueueRow): LineTone {
@@ -248,7 +250,10 @@ export function initiativeLine(card: EffortCardModel & Partial<Nesting>, listed?
     const finished = card.remaining === 0 && card.done > 0;
     // a conductor's word (auto, paused, check-in, ...) takes the place of the plain state: it says more about where the
     // work is than "active" or "paused" do
-    const driven = card.conductor != null ? conductorWord(card.conductor.phase) : null;
+    const driven =
+        card.conductor != null
+            ? conductorWord(card.conductor.phase, conductorReviewing(card.conductor, card.status))
+            : null;
     // blocked first: it is the one state that is waiting on someone. Plain active says nothing: it is
     // every live card's state, so a chip for it would only repeat down the grid.
     const [state, stateTone]: [string, LineTone] =

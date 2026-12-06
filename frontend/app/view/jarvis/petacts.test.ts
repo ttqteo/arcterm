@@ -265,8 +265,17 @@ describe("actsForAttention: an initiative's conductor", () => {
         ]);
     });
 
+    // an initiative that finished on its own branch: Merge is not a conductor act (it is EffortMergeCommand), so it is a verb
+    // of its own, and Report opens the initiative where the band is, as the finished one's does
+    it("is Merge on an initiative to review, then Report, which opens the initiative", () => {
+        expect(actsForAttention(item("initiative-review", { text: "wave/init-e1 → main · 3 chunks" }))).toEqual([
+            { id: "initiative-review:e1:merge", verb: "merge", label: "Merge", effortOid: "e1", what: "Nav rail" },
+            open("initiative-review:e1", "Report"),
+        ]);
+    });
+
     it("offers nothing when the item names no initiative", () => {
-        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done", "initiative-review"]) {
             expect(actsForAttention(item(kind, { oref: "" }))).toEqual([]);
             expect(actsForAttention(item(kind, { oref: undefined }))).toEqual([]);
         }
