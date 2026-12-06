@@ -159,6 +159,88 @@ describe("laneRows", () => {
         expect(laneRows(dag, undefined)).toEqual([]);
     });
 
+    // the rows carry their time, each from its own source; a row whose source is missing keeps the bare word
+    describe("a row's time", () => {
+        const ev = (kind: string, taskid: string, ts: number, detail: unknown = { taskid }): RunEvent =>
+            ({ id: `${kind}-${taskid}-${ts}`, ts, kind, detail: JSON.stringify(detail) }) as RunEvent;
+        const one = (t: TaskNode, d: Partial<DagStatusDigest> = {}) =>
+            [{ tasks: [t] } as TaskGroup, { lanes: [[t.id]], ...d } as DagStatusDigest] as const;
+
+        it("reads a working row since its task's spawn", () => {
+            const [g, d] = one(task("t-1", "running", { spawnedts: NOW - 12 * MIN }));
+            expect(laneRows(g, d, [], NOW)[0]).toMatchObject({ state: "working", text: "working · 12m" });
+        });
+
+        it("reads a working row's bare word where the task has no spawn stamp, or no clock is given", () => {
+            const [g, d] = one(task("t-1", "running"));
+            expect(laneRows(g, d, [], NOW)[0].text).toBe("working");
+            const [g2, d2] = one(task("t-1", "running", { spawnedts: NOW - 12 * MIN }));
+            expect(laneRows(g2, d2)[0].text).toBe("working");
+        });
+
+        it("reads a spawn under a minute back as <1m", () => {
+            const [g, d] = one(task("t-1", "running", { spawnedts: NOW - 20_000 }));
+            expect(laneRows(g, d, [], NOW)[0].text).toBe("working · <1m");
+        });
+
+        it("reads an asks-you row since the digest's ask stamp", () => {
+            const [g, d] = one(task("t-1", "running", { spawnedts: NOW - 12 * MIN }), {
+                tasks: [{ taskid: "t-1", waitreason: "ask", askts: NOW - 3 * MIN } as DagTaskDigest],
+            });
+            expect(laneRows(g, d, [], NOW)[0]).toMatchObject({ state: "asking", text: "asks you · 3m" });
+        });
+
+        it("reads an asks-you row's bare word where the digest has no ask stamp", () => {
+            const [g, d] = one(task("t-1", "running", { spawnedts: NOW - 12 * MIN }), {
+                tasks: [{ taskid: "t-1", waitreason: "ask" } as DagTaskDigest],
+            });
+            expect(laneRows(g, d, [], NOW)[0].text).toBe("asks you");
+        });
+
+        it("keeps a failed row's state word and adds the time since the task's latest failure event", () => {
+            const [g, d] = one(task("t-1", "verify-failed"));
+            const events = [
+                ev("task-verify-failed", "t-1", NOW - 10 * MIN),
+                ev("task-failed", "t-1", NOW - 2 * MIN),
+                ev("task-failed", "t-1", NOW - 6 * MIN),
+            ];
+            expect(laneRows(g, d, events, NOW)[0]).toMatchObject({ state: "failed", text: "verify-failed · 2m ago" });
+        });
+
+        it.each(["task-failed", "task-verify-failed", "task-review-failed", "task-merge-failed"])(
+            "counts a %s event as the task's failure",
+            (kind) => {
+                const [g, d] = one(task("t-1", "failed"));
+                expect(laneRows(g, d, [ev(kind, "t-1", NOW - 5 * MIN)], NOW)[0].text).toBe("failed · 5m ago");
+            }
+        );
+
+        it("ignores another task's failure, an event that is no failure, and one with no readable detail", () => {
+            const [g, d] = one(task("t-1", "review-failed"));
+            const events = [
+                ev("task-failed", "t-2", NOW - MIN),
+                ev("task-review-started", "t-1", NOW - MIN),
+                { ...ev("task-failed", "t-1", NOW - MIN), detail: "{not json" },
+            ];
+            expect(laneRows(g, d, events, NOW)[0].text).toBe("review-failed");
+        });
+
+        it("keeps a failed row's bare word with no failure event, no events, or no clock", () => {
+            const [g, d] = one(task("t-1", "blocked-merge"));
+            expect(laneRows(g, d, [], NOW)[0].text).toBe("blocked-merge");
+            expect(laneRows(g, d, undefined, NOW)[0].text).toBe("blocked-merge");
+            expect(laneRows(g, d, [ev("task-merge-failed", "t-1", NOW - MIN)])[0].text).toBe("blocked-merge");
+        });
+
+        it("leaves queued, lead and done rows as they were", () => {
+            // lane B's t-4 is a lead-ask, lane C's t-5 is queued: neither has a time to carry (t-3 has no spawn stamp)
+            const events = [ev("task-failed", "t-4", NOW - MIN), ev("task-failed", "t-5", NOW - MIN)];
+            expect(laneRows(dag, digest, events, NOW).map((r) => r.text)).toEqual(["working", "lead", "queued"]);
+            const [g, d] = one(task("t-1", "done", { merged: true, spawnedts: NOW - 9 * MIN }));
+            expect(laneRows(g, d, [], NOW)[0].text).toBe("landed");
+        });
+    });
+
     // D6: a done tip waiting on its merge is not done, and reads the gate's line wherever it shows
     describe("a tip at the merge gate", () => {
         const g = {

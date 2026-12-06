@@ -15,11 +15,13 @@ import { atomWithStorage } from "jotai/utils";
 import { showTerminal } from "./agentcenter";
 import { readAgentChanges } from "./agentchanges";
 import { resolveCwd } from "./agentcwdresolve";
+import { readFinishedRow, type FinishedRange, type FinishedRead } from "./agentdiffnav";
 import { agentMemory } from "./agentmemory";
 import { linkedWorktree } from "./agentrailmodel";
 import { ensureSessionStart } from "./agentsessionstore";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
 import { parseGitChanges, type GitChanges } from "./gitstatus";
+import { isFinishedRowId } from "./runlineage";
 import { recentTabsAtom } from "./tabswitcherstore";
 import { DOCK_DEFAULT_PX, dockHostId } from "./terminaldock";
 
@@ -40,6 +42,10 @@ export interface RailGitState {
     // the whole branch's changes, from where it left the default branch; unset on the default branch itself, or when
     // no default branch resolves
     branchDiff?: BranchDiff;
+    // a finished row's list (agentdiffnav.ts finishedRowRange): the commit its lane landed as (ref..end), or the commit
+    // Final verified; or why the list is only the files its run sealed. rowId is the row it was read for, so a render
+    // between a switch and its read does not draw another row's
+    finished?: { rowId: string; range: FinishedRange };
     // why the git read failed (its message): set only on the state a throw leaves, whose isRepo is false without the
     // folder being known not to be a repository
     failure?: string;
@@ -191,9 +197,21 @@ export async function loadRailForAgent(
         globalStore.set(railStateAtom, railMemory.get(id) ?? null);
     }
 
-    const [cwd, startTs] = await Promise.all([resolveCwd(transcriptPath, blockId), ensureSessionStart(transcriptPath)]);
+    // a done task's worker and an ended verifier have no worktree to read: their list is a commit's (finishedRowRange)
+    const [cwd, startTs, finished] = await Promise.all([
+        resolveCwd(transcriptPath, blockId),
+        ensureSessionStart(transcriptPath),
+        isFinishedRowId(id) ? readFinishedRow(id).catch(() => undefined) : undefined,
+    ]);
     setRailCwd(id, cwd || null);
     if (current.id !== id) {
+        return;
+    }
+    if (finished != null) {
+        const state = await finishedRailState(id, finished);
+        if (current.id === id) {
+            showRailState(id, state);
+        }
         return;
     }
     if (!cwd) {
@@ -229,6 +247,43 @@ export async function loadRailForAgent(
         if (current.id === id) {
             showRailState(id, { ...EMPTY, cwd, failure: e instanceof Error ? e.message : String(e) });
         }
+    }
+}
+
+// A finished row's state: its commit's changes, read at the checkout root; a commit that cannot be read is the sealed
+// files' too, which the row's own run recorded (the rail draws them from the ended worker), so a failed read is no
+// error state here.
+async function finishedRailState(id: string, read: FinishedRead): Promise<RailGitState> {
+    const sealed = (range: FinishedRange): RailGitState => ({
+        ...EMPTY,
+        isRepo: true,
+        finished: { rowId: id, range },
+    });
+    const { list, range } = read;
+    if (list == null || (range.kind !== "commit" && range.kind !== "verified")) {
+        return sealed(range);
+    }
+    try {
+        const ch = await RpcApi.GitChangesCommand(TabRpcClient, { cwd: list.cwd, ref: list.base, end: list.end });
+        if (!ch.isrepo) {
+            throw new Error("not a git repository");
+        }
+        return {
+            cwd: list.cwd,
+            branch: ch.branch,
+            isRepo: true,
+            changes: parseGitChanges(ch.statusz, ch.numstat),
+            ref: list.base,
+            end: list.end,
+            finished: { rowId: id, range },
+        };
+    } catch (e) {
+        console.warn("reading the changes of", list.base, "..", list.end, "for a finished row", e);
+        return sealed(
+            range.kind === "commit"
+                ? { kind: "sealed", runId: range.runId, taskId: range.taskId, why: "gone", commit: range.commit }
+                : { kind: "none" }
+        );
     }
 }
 

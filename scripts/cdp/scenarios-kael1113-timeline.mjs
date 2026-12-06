@@ -20,7 +20,9 @@
 // `kael1113-tree-lanes`, on a fixture lead nested under a run whose tasks are seeded (t-2 done and waiting at the merge gate,
 // t-3 failed Verify), with the engine's digest patched on the page to hold t-2's merge behind t-3 (the engine port that
 // writes `mergeheldby` is another task's): the Agent tree draws the failed tone and the gate row, the rail's lanes read the
-// same lines in a capped text, and a task row with no session opens the run's DAG at it (9d633e0a0).
+// same lines in a capped text, and a task row with no session opens the run's DAG at it (9d633e0a0). The lanes carry their
+// time too: the failed t-3 reads 'verify-failed · 4m ago' after a published failure event, and t-3 re-seeded working with
+// a spawn 7 minutes back reads 'working · 7m' (b46ad3099, folded into the rail's lanes).
 // Every click on a graph or tree row is the DOM's own, so the page's listeners are what run.
 
 import { mkdtempSync } from "node:fs";
@@ -635,6 +637,39 @@ export default function (kits) {
                 { pointer, modal, selected }
             );
             if (modal) await closeDag(h);
+
+            // a lane row carries its time. A failed lane keeps its state word and adds how long ago its latest failure
+            // event was; the engine's real t-1 worker stops at once, so the working time is read off t-3, re-seeded
+            // working with a spawn some minutes back
+            const laneReads = (id, re) =>
+                `(${READ_LANES})?.some((l) => l.name.startsWith(${JSON.stringify(id + " ·")}) && new RegExp(${JSON.stringify(re.source)}).test(l.text)) === true`;
+            let failedAgo = false;
+            for (let attempt = 0; attempt < 2 && !failedAgo; attempt++) {
+                // an id published again moves to the front, so a list reload that dropped the first try gets a second
+                await publish(h, ctx, "lanes-failed", [["task-verify-failed", { taskid: "t-3", reason: "exit 1" }, 4 * 60_000]]);
+                failedAgo = await polishWaitFor(h, laneReads("t-3", /^verify-failed · 4m ago$/), 8000);
+            }
+            const failedLanes = await h.ev(READ_LANES);
+            await h.shot("cdp-shots/kael1113-tree-lanes-4-failed-time.png");
+            const failedT3 = failedLanes?.find((l) => l.name.startsWith("t-3 ·"));
+            rec(
+                "5. the failed t-3's lane keeps its 'verify-failed' word and adds 'ago' since its latest failure event, and the lane's name keeps its room",
+                failedAgo && failedT3 != null && failedT3.nameW >= 40,
+                { failedAgo, failedLanes }
+            );
+
+            const spawnedts = Date.now() - 7 * 60_000;
+            await seed(h, ctx, {}, { "t-3": { state: "running", spawnedts } });
+            await publish(h, ctx, "lanes-working", [["child-ask-cleared", { taskid: "t-3" }, 0]]);
+            const working = await polishWaitFor(h, laneReads("t-3", /^working · [78]m$/), 15000);
+            const workingLanes = await h.ev(READ_LANES);
+            await h.shot("cdp-shots/kael1113-tree-lanes-5-working-time.png");
+            const workingT3 = workingLanes?.find((l) => l.name.startsWith("t-3 ·"));
+            rec(
+                "6. a task seeded working with a spawn 7 minutes back reads 'working · 7m' in its lane, from its own spawn stamp",
+                working && workingT3 != null && workingT3.nameW >= 40,
+                { working, spawnedts, workingLanes }
+            );
             return steps;
         },
         async teardown(h, ctx) {

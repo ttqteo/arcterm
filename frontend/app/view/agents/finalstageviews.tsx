@@ -29,6 +29,7 @@ import {
 import { OutputLines } from "./outputlines";
 import { rerunFinalStage } from "./runactions";
 import { useRunEvents } from "./runeventstore";
+import { OutputTestCard } from "./testcard";
 
 const NO_RUN: Atom<Run | undefined> = atom(undefined as Run | undefined);
 
@@ -138,13 +139,30 @@ const KEPT_EMPTY: Record<LocalImageStatus, string> = {
     error: "could not read the step's output",
 };
 
-// A step's kept output whole, or a line saying why there is none.
-export function FinalKeptOutput({ kept, className }: { kept: FinalStep["kept"]; className?: string }) {
+// A step's kept output whole, or a line saying why there is none. With testCard, output that is test output gets its
+// Tests card above it.
+export function FinalKeptOutput({
+    kept,
+    className,
+    testCard,
+}: {
+    kept: FinalStep["kept"];
+    className?: string;
+    testCard?: boolean;
+}) {
     const out = useKeptOutput(kept);
     if (out.text.trim() === "") {
         return <span className="text-[10.5px] text-muted">{KEPT_EMPTY[out.status]}</span>;
     }
-    return <FinalOutput output={out.text} className={className} />;
+    if (!testCard) {
+        return <FinalOutput output={out.text} className={className} />;
+    }
+    return (
+        <div className="flex flex-col gap-[10px]">
+            <OutputTestCard output={out.text} />
+            <FinalOutput output={out.text} className={className} />
+        </div>
+    );
 }
 
 // One row per step: mark, label, state text. showCommand adds each step's command between the label and the
@@ -303,7 +321,8 @@ export function FinalOutput({ output, lines, className }: { output: string; line
     );
 }
 
-// A click on a round with a failure detail opens it beneath; a round that kept screenshots links to them.
+// A click on a round that kept its words (a failure's detail, or what the verifier said) opens them beneath; a round that
+// kept screenshots links to them.
 function PastRound({ line, group }: { line: FinalRoundLine; group: TaskGroup }) {
     const [open, setOpen] = useState(false);
     const [viewing, setViewing] = useState(false);
@@ -364,8 +383,8 @@ export function FinalPastRounds({ past, group }: { past: FinalRoundLine[]; group
     );
 }
 
-// What an ended stage came to: a failure's detail whole, every unverified reason, and a line per earlier
-// round, under pastLabel when given. Long text scrolls inside it, never cut.
+// What an ended stage came to: a failure's detail whole, what the verifier said when the stage passed, every
+// unverified reason, and a line per earlier round, under pastLabel when given. Long text scrolls inside it, never cut.
 export function FinalOutcome({
     view,
     group,
@@ -377,7 +396,7 @@ export function FinalOutcome({
     pastLabel?: string;
     className?: string;
 }) {
-    if (view.detail === "" && view.unverified.length === 0 && view.past.length === 0) {
+    if (view.detail === "" && view.verdict === "" && view.unverified.length === 0 && view.past.length === 0) {
         return null;
     }
     return (
@@ -385,6 +404,15 @@ export function FinalOutcome({
             {view.detail !== "" ? (
                 <div className="whitespace-pre-wrap break-words rounded-[6px] border border-edge-mid bg-surface-code px-[9px] py-[7px] font-mono text-[10.5px] leading-[1.55] text-ink-hi">
                     {view.detail}
+                </div>
+            ) : null}
+            {view.verdict !== "" ? (
+                // the verifier's own prose, not a command's output: the sans face, as the unverified reasons below
+                <div
+                    data-final-verdict
+                    className="whitespace-pre-wrap break-words rounded-[6px] border border-edge-mid bg-surface-code px-[9px] py-[7px] text-[12px] leading-[1.5] text-ink-hi"
+                >
+                    {view.verdict}
                 </div>
             ) : null}
             {view.unverified.length > 0 ? (

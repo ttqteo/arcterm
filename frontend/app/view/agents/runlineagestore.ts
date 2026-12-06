@@ -149,6 +149,27 @@ export function runInfoAtom(runId: string): Atom<RunInfoRead> {
     return a;
 }
 
+// loadFinishedFacts is what a finished row's Changes are read from: the lead's Run (its base commit and checkout) and
+// the run as the tree shows it (its dag, and the digest that alone knows lanes and the commits they landed as). Both
+// objects are awaited, so the read never sees a run still loading; a run Arc cannot find reads undefined, as does one
+// whose digest has not arrived (the rail reads again when it does).
+export async function loadFinishedFacts(runId: string): Promise<{ run: Run; info: RunInfo } | undefined> {
+    try {
+        const run = await WOS.loadAndPinWaveObject<Run>(WOS.makeORef("run", runId));
+        if (run == null) {
+            return undefined;
+        }
+        if (run.dagoref) {
+            await WOS.loadAndPinWaveObject<TaskGroup>(WOS.makeORef("dag", run.dagoref));
+        }
+        const info = globalStore.get(runInfoAtom(runId)).run;
+        return info?.dag != null && info.digest != null ? { run, info } : undefined;
+    } catch (e) {
+        console.warn("loading run", runId, "for a finished row's changes", e);
+        return undefined;
+    }
+}
+
 const NO_RUN = atom<RunInfoRead>({ run: undefined, loaded: true });
 
 // useRunInfo reads one run by its id and keeps its digest current while the caller is mounted.
@@ -181,6 +202,10 @@ export interface EndedWorker {
     agent: AgentVM;
     // the files its run sealed; the worktree it changed them in is gone
     files: EvidenceFile[];
+    // its run object is still on its first load, so `files` is not known yet (empty) rather than none. A run that
+    // cannot be found (deleted) stops loading and reads null for good: its files are then none. A reviewer's or
+    // verifier's files are none by design.
+    filesLoading: boolean;
     // the lane branch it committed on, deleted with the worktree; runs launched before it was recorded have none
     branch?: string;
 }
@@ -204,7 +229,11 @@ export function endedWorkerAtomFor(
             if (verifierRunId != null) {
                 const child = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", verifierRunId)));
                 const path = get(runTranscriptPathsAtom)[verifierRunId];
-                return { agent: endedVerifierVM(run.runId, verifierRunId, child, path), files: [] };
+                return {
+                    agent: endedVerifierVM(run.runId, verifierRunId, child, path),
+                    files: [],
+                    filesLoading: false,
+                };
             }
             const reviewer = run ? endedReviewerOf(run, id) : undefined;
             if (reviewer == null) {
@@ -212,7 +241,7 @@ export function endedWorkerAtomFor(
             }
             const child = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", reviewer.runid)));
             const path = get(runTranscriptPathsAtom)[reviewer.runid];
-            return { agent: endedReviewerVM(run.runId, reviewer, child, path), files: [] };
+            return { agent: endedReviewerVM(run.runId, reviewer, child, path), files: [], filesLoading: false };
         }
         if (role?.kind !== "worker") {
             return undefined;
@@ -224,9 +253,12 @@ export function endedWorkerAtomFor(
         }
         const child = task.runid ? get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", task.runid))) : undefined;
         const path = task.runid ? get(runTranscriptPathsAtom)[task.runid] : undefined;
+        // the loading atom, not `child == null`: a run that was deleted stays null for good and must read as no files
+        const filesLoading = task.runid ? get(WOS.getWaveObjectLoadingAtom(WOS.makeORef("run", task.runid))) : false;
         return {
             agent: endedWorkerVM(run.runId, task, child, path),
             files: child?.evidence?.files ?? [],
+            filesLoading,
             branch: child?.branch || undefined,
         };
     });
