@@ -972,11 +972,23 @@ type EffortConductor struct {
 	Pending []string `json:"pending,omitempty"`
 	// DueTold lists each "label|due" of a due chunk whose line is already sent, so a due chunk is told once.
 	DueTold []string `json:"duetold,omitempty"`
-	// PausedTs, CheckIn and Finished belong to the pause, the doubling check-in and the end (spec 2): declared here,
-	// read by nothing in spec 1.
-	PausedTs int64 `json:"pausedts,omitempty"` // when the conductor was paused, UnixMilli; 0 when it is not
-	CheckIn  bool  `json:"checkin,omitempty"`  // the conductor is stopped at its check-in, waiting for the person
-	Finished bool  `json:"finished,omitempty"` // the conductor reported the initiative done
+	// PausedTs, CheckIn, Finished, Stopped, UsageUntil, Report and Planned are the brakes (spec 2): the person's pause,
+	// the doubling check-in and its Stop, the usage-limit wait, and the end. conductor.Phase reads what the conductor is
+	// doing off them.
+	PausedTs int64 `json:"pausedts,omitempty"` // when the conductor was paused, UnixMilli; 0 when it is not. Starts are refused while it is set.
+	CheckIn  bool  `json:"checkin,omitempty"`  // the conductor is stopped at its check-in (twice its Baseline in chunks), waiting for the person
+	Finished bool  `json:"finished,omitempty"` // the conductor reported the initiative done (`wsh effort finish`)
+	// Stopped is set when the person chose Stop at the check-in: starts stay refused until the conductor finishes, so a
+	// Stop cannot be overlooked mid-turn any more than a pause can.
+	Stopped bool `json:"stopped,omitempty"`
+	// UsageUntil is when the usage limit the conductor (or one of its workers, or a run it started) hit resets, UnixMilli;
+	// starts are refused before it. 0 when no limit is in the way.
+	UsageUntil int64 `json:"usageuntil,omitempty"`
+	// Report is the text of the final report the conductor finished with (`wsh effort finish --report`), capped at 20 kB.
+	Report string `json:"report,omitempty"`
+	// Planned are the labels of the chunks Baseline counted at the hand-off, so the check-in can name what was added
+	// since (conductor.Added). Nil for a hand-off made before they were kept.
+	Planned []string `json:"planned,omitempty"`
 }
 
 type EffortChunk struct {

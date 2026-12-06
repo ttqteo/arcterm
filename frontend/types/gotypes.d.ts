@@ -1853,6 +1853,19 @@ declare global {
         owner?: string;
     };
 
+    // wshrpc.CommandEffortConductorActData
+    type CommandEffortConductorActData = {
+        effortoid: string;
+        action: string;
+        sourceblock?: string;
+    };
+
+    // wshrpc.CommandEffortConductorSeedData
+    type CommandEffortConductorSeedData = {
+        effortoid: string;
+        conductor?: EffortConductor;
+    };
+
     // wshrpc.CommandEffortCreateData
     type CommandEffortCreateData = {
         title: string;
@@ -1874,6 +1887,13 @@ declare global {
     // wshrpc.CommandEffortDeleteData
     type CommandEffortDeleteData = {
         effortoid: string;
+    };
+
+    // wshrpc.CommandEffortFinishData
+    type CommandEffortFinishData = {
+        effortoid: string;
+        report: string;
+        sourceblock?: string;
     };
 
     // wshrpc.CommandEffortGetData
@@ -4542,6 +4562,20 @@ declare global {
         pausedts?: number;
         checkin?: boolean;
         finished?: boolean;
+        stopped?: boolean;
+        usageuntil?: number;
+        report?: string;
+        planned?: string[];
+    };
+
+    // wshrpc.EffortConductorSummary
+    type EffortConductorSummary = {
+        phase: string;
+        landing?: string;
+        tab?: string;
+        note?: string;
+        chunktotal: number;
+        baseline: number;
     };
 
     // waveobj.EffortEvent
@@ -4647,6 +4681,7 @@ declare global {
         pinnedts?: number;
         lastnote?: EffortLastNote;
         later?: EffortLaterItem[];
+        conductor?: EffortConductorSummary;
     };
 
     // wshrpc.EndedItem

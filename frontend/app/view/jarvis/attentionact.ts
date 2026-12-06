@@ -16,7 +16,8 @@ export interface AttentionActInput {
     // the bug-reports row's three forms ride on these two (AttentionItem.oref / projectpath): "agent:<tab>" while an
     // agent holds the reports, no path while no arcterm repo is known
     // a worker-orphan item (an orphaned worker's answer) names the worker's tab in the same oref, "tab:<id>", which its
-    // Acknowledge clears
+    // Acknowledge clears; an initiative-* item (a conductor's check-in, finished report or pause) names its initiative in
+    // it, "effort:<oid>", which its acts call the conductor on
     oref?: string;
     projectPath?: string;
     reason?: string; // why a run-land-held item is held (AttentionItem.reason, the run's RunLand.Reason)
@@ -37,6 +38,20 @@ export function orphanTabOf(oref: string | null | undefined): string {
     return oref != null && oref.startsWith(ORPHAN_TAB_PREFIX) ? oref.slice(ORPHAN_TAB_PREFIX.length) : "";
 }
 
+const EFFORT_PREFIX = "effort:";
+
+/** Pure: the initiative an initiative-* item names in its oref ("effort:<oid>"), "" for anything else. */
+export function initiativeOidOf(oref: string | null | undefined): string {
+    return oref != null && oref.startsWith(EFFORT_PREFIX) ? oref.slice(EFFORT_PREFIX.length) : "";
+}
+
+/** The attention kinds a conductor's brakes raise (pkg/jarvis/attentioninitiative.go). */
+export const INITIATIVE_KINDS: ReadonlySet<string> = new Set([
+    "initiative-checkin",
+    "initiative-paused",
+    "initiative-done",
+]);
+
 export type AttentionAct = {
     label:
         | "Approve"
@@ -55,7 +70,10 @@ export type AttentionAct = {
         | "Mở agent"
         | "Chọn thư mục…"
         | "Resume"
-        | "Acknowledge";
+        | "Acknowledge"
+        | "Keep going"
+        | "Stop"
+        | "Report";
     kind:
         | "approve-dag"
         | "retry-dag"
@@ -70,8 +88,29 @@ export type AttentionAct = {
         | "snooze-ideas"
         | "process-reports"
         | "pick-repo"
-        | "resume-cleanslate";
+        | "resume-cleanslate"
+        // the person's call on an initiative's conductor (EffortConductorActCommand): the check-in's two, a pause's, a
+        // finished report's
+        | "conductor-keep-going"
+        | "conductor-resume"
+        | "conductor-ack"
+        | "conductor-stop";
 };
+
+/** The action EffortConductorActCommand takes (pkg/conductor's Act* constants) for the acts a conductor's items draw. */
+export type ConductorAction = "keep-going" | "resume" | "ack" | "stop";
+
+const CONDUCTOR_ACTIONS: Partial<Record<AttentionAct["kind"], ConductorAction>> = {
+    "conductor-keep-going": "keep-going",
+    "conductor-resume": "resume",
+    "conductor-ack": "ack",
+    "conductor-stop": "stop",
+};
+
+/** Pure: the conductor action an act calls, null for any act that is not the person's call on a conductor. */
+export function conductorActionOf(kind: AttentionAct["kind"]): ConductorAction | null {
+    return CONDUCTOR_ACTIONS[kind] ?? null;
+}
 
 // Next week on the session ideas' line: the Waiting line stays away for 7 days (SessionIdeasMark snooze, attentionrun.ts)
 const NEXT_WEEK: AttentionAct = { label: "Next week", kind: "snooze-ideas" };
@@ -136,19 +175,42 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
     if (x.wireKind === "clean-slate") {
         return { label: "Resume", kind: "resume-cleanslate" };
     }
+    // a conductor's brakes: the person's call on the initiative the item names. Keep going plans on past the check-in,
+    // Resume lifts a pause, Acknowledge closes a finished initiative; the row itself opens the initiative
+    if (initiativeOidOf(x.oref) !== "") {
+        switch (x.wireKind) {
+            case "initiative-checkin":
+                return { label: "Keep going", kind: "conductor-keep-going" };
+            case "initiative-paused":
+                return { label: "Resume", kind: "conductor-resume" };
+            case "initiative-done":
+                return { label: "Acknowledge", kind: "conductor-ack" };
+        }
+    }
     return { label: "Open", kind: "open" };
 }
 
 // The second button an item gets where there is room for one (the Needs you strip): the way out that is not the
-// first act. A blocked queue entry has Remove, and the session ideas' line has Next week; the Brief and the creature's
-// peek, which draw one button, show attentionAct alone, except that the Brief and the peek also draw Next week on the
-// session ideas' line (briefingmodel.ts queueActions, petacts.ts).
+// first act. A blocked queue entry has Remove, the session ideas' line has Next week, a check-in has Stop and a
+// finished conductor's item has Report; the Brief and the creature's peek, which draw one button, show attentionAct
+// alone, except that they also draw the second act of the session ideas' line, the check-in and the finished item
+// (briefingmodel.ts queueActions, petacts.ts).
 export function attentionSecondAct(x: AttentionActInput): AttentionAct | null {
     if (x.wireKind === "run-queue-blocked" && (x.queueId ?? "") !== "") {
         return { label: "Remove", kind: "remove-queued" };
     }
     if (x.wireKind === "session-ideas") {
         return NEXT_WEEK;
+    }
+    if (initiativeOidOf(x.oref) !== "") {
+        // Stop has the conductor finish: it starts nothing new, lets live work end and writes its report (it asks first)
+        if (x.wireKind === "initiative-checkin") {
+            return { label: "Stop", kind: "conductor-stop" };
+        }
+        // Report opens the initiative, where the band shows the report's text; the report has no page of its own
+        if (x.wireKind === "initiative-done") {
+            return { label: "Report", kind: "open" };
+        }
     }
     return null;
 }

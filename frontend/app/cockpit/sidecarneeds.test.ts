@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { IDLE_GRACE_MS, type AgentEntry } from "@/app/view/agents/agentsviewmodel";
-import type { PeekRow } from "@/app/view/jarvis/petpeekmodel";
+import { queueRows, type PeekRow } from "@/app/view/jarvis/petpeekmodel";
 import { describe, expect, it } from "vitest";
 import {
     endsInQuestion,
@@ -418,5 +418,65 @@ describe("needActsOf", () => {
         expect(needLabel("learn-proposal")).toBe("Rule to approve");
         expect(needLabel("session-ideas")).toBe("Ideas");
         expect(needLabel("something-new")).toBe("Waiting");
+    });
+});
+
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): the Sidecar names each in words and draws the
+// peek's acts for it, the settling ones filled and the ways to read it quiet
+describe("sidecarNeeds: an initiative's conductor", () => {
+    const initiative = (kind: string, over: Partial<AttentionItem> = {}): AttentionItem =>
+        item({
+            kind,
+            key: `${kind}:e1`,
+            source: "Nav rail",
+            text: "4 chunks, twice the 2 planned",
+            oref: "effort:e1",
+            effortoid: "e1",
+            ...over,
+        });
+
+    it("labels and words each kind, naming the initiative as who", () => {
+        const needs = sidecarNeeds(
+            input({
+                jarvis: [
+                    initiative("initiative-checkin", { waitingsince: NOW - 3 * MIN }),
+                    initiative("initiative-paused", { waitingsince: NOW - 2 * MIN }),
+                    initiative("initiative-done", { waitingsince: NOW - MIN }),
+                ],
+            })
+        );
+        expect(needs.map((n) => [n.key, n.who, n.word, n.label])).toEqual([
+            ["initiative-checkin:e1", "Nav rail", "check-in", "Check-in"],
+            ["initiative-paused:e1", "Nav rail", "paused", "Initiative paused"],
+            ["initiative-done:e1", "Nav rail", "done", "Initiative done"],
+        ]);
+        expect(needLabel("initiative-checkin")).toBe("Check-in");
+        expect(needLabel("initiative-paused")).toBe("Initiative paused");
+        expect(needLabel("initiative-done")).toBe("Initiative done");
+    });
+
+    it("draws Keep going and Stop filled and Open quiet at the check-in", () => {
+        const [row] = queueRows([initiative("initiative-checkin")]);
+        expect(needActsOf(row, undefined)).toEqual([
+            { id: "initiative-checkin:e1:keep-going", label: "Keep going", strong: true },
+            { id: "initiative-checkin:e1:stop", label: "Stop", strong: true },
+            { id: "initiative-checkin:e1:open", label: "Open" },
+        ]);
+    });
+
+    it("draws Acknowledge filled and Report quiet on a finished one", () => {
+        const [row] = queueRows([initiative("initiative-done")]);
+        expect(needActsOf(row, undefined)).toEqual([
+            { id: "initiative-done:e1:ack", label: "Acknowledge", strong: true },
+            { id: "initiative-done:e1:report", label: "Report" },
+        ]);
+    });
+
+    it("draws Resume filled and Open quiet on a paused one", () => {
+        const [row] = queueRows([initiative("initiative-paused")]);
+        expect(needActsOf(row, undefined)).toEqual([
+            { id: "initiative-paused:e1:resume", label: "Resume", strong: true },
+            { id: "initiative-paused:e1:open", label: "Open" },
+        ]);
     });
 });

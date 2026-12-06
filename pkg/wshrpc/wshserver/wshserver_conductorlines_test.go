@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
@@ -439,6 +440,108 @@ func TestNotifyConductorsWaitsForAConductorWithNoAgent(t *testing.T) {
 	notifyConductors(context.Background())
 	if len(*w.sent) != 1 || (*w.sent)[0].blockId != agentsBlockB {
 		t.Fatalf("deliveries = %+v, want the line sent once the agent is up", *w.sent)
+	}
+}
+
+func TestNotifyConductorsUsageClearsAPassedLimitAndQueuesTheLineOnce(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	c := handedOff()
+	c.UsageUntil = w.now.Add(-time.Minute).UnixMilli()
+	oid := addConductorEffort(t, c)
+
+	notifyConductors(context.Background())
+	want := []agentsDelivery{{agentsBlockB, conductor.UsageLimitReset()}}
+	if !slices.Equal(*w.sent, want) {
+		t.Fatalf("deliveries = %+v, want %+v", *w.sent, want)
+	}
+	got := liveConductorOf(t, oid)
+	if got.UsageUntil != 0 || len(got.Pending) != 0 {
+		t.Fatalf("after the send: UsageUntil %d, Pending %q; want the limit cleared and nothing owed", got.UsageUntil, got.Pending)
+	}
+
+	// a second pass has nothing to say: the limit is gone and the line was told once
+	notifyConductors(context.Background())
+	if len(*w.sent) != 1 {
+		t.Fatalf("the reset was told again: %+v", *w.sent)
+	}
+}
+
+// the line is queued in the same update that clears the limit, so a conductor that cannot be told yet (it works) still
+// is, once, at a later pass; a line already queued is not queued twice
+func TestNotifyConductorsUsageKeepsTheLineQueuedUntilTheConductorCanBeTold(t *testing.T) {
+	facts := threeAgents()
+	w := useConductorWorld(t, facts)
+	setAgentState(facts, agentsTabB, baseds.AgentState_Working)
+	c := handedOff("initiative: chunk unblocked: a")
+	c.UsageUntil = w.now.Add(-time.Second).UnixMilli()
+	oid := addConductorEffort(t, c)
+
+	for pass := 0; pass < 3; pass++ {
+		notifyConductors(context.Background())
+		if len(*w.sent) != 0 {
+			t.Fatalf("pass %d: a working conductor was sent %+v", pass, *w.sent)
+		}
+		got := liveConductorOf(t, oid)
+		wantPending := []string{"initiative: chunk unblocked: a", conductor.UsageLimitReset()}
+		if got.UsageUntil != 0 || !slices.Equal(got.Pending, wantPending) {
+			t.Fatalf("pass %d: UsageUntil %d, Pending %q; want the limit cleared and %q queued once", pass, got.UsageUntil, got.Pending, wantPending)
+		}
+	}
+
+	setAgentState(facts, agentsTabB, baseds.AgentState_Idle)
+	notifyConductors(context.Background())
+	want := []agentsDelivery{{agentsBlockB, "initiative: chunk unblocked: a\n" + conductor.UsageLimitReset()}}
+	if !slices.Equal(*w.sent, want) {
+		t.Fatalf("deliveries = %+v, want %+v", *w.sent, want)
+	}
+}
+
+func TestNotifyConductorsUsageSendsNothingWhileTheLimitIsAhead(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	c := handedOff("initiative: chunk unblocked: a")
+	c.UsageUntil = w.now.Add(10 * time.Minute).UnixMilli()
+	oid := addConductorEffort(t, c, waveobj.EffortChunk{Label: "re-measure", Status: "pending", Due: "2026-12-06"})
+
+	notifyConductors(context.Background())
+	notifyConductors(context.Background())
+	if len(*w.sent) != 0 || len(w.woken) != 0 || w.rosterReads != 0 {
+		t.Fatalf("deliveries %+v, wakes %+v, roster reads %d; want nothing while the limit is ahead", *w.sent, w.woken, w.rosterReads)
+	}
+	got := liveConductorOf(t, oid)
+	if got.UsageUntil != c.UsageUntil || !slices.Equal(got.Pending, []string{"initiative: chunk unblocked: a"}) || len(got.DueTold) != 0 {
+		t.Fatalf("a held conductor's record changed: UsageUntil %d, Pending %q, DueTold %q", got.UsageUntil, got.Pending, got.DueTold)
+	}
+
+	// the reset passes: the lines owed go together, the reset last of the queued ones
+	w.advance(10*time.Minute + time.Second)
+	notifyConductors(context.Background())
+	want := []agentsDelivery{{agentsBlockB, "initiative: chunk unblocked: a\n" + conductor.UsageLimitReset() + "\ninitiative: chunk due: re-measure"}}
+	if !slices.Equal(*w.sent, want) {
+		t.Fatalf("deliveries = %+v, want %+v", *w.sent, want)
+	}
+	if got := liveConductorOf(t, oid); got.UsageUntil != 0 || len(got.Pending) != 0 {
+		t.Fatalf("after the send: UsageUntil %d, Pending %q", got.UsageUntil, got.Pending)
+	}
+}
+
+// a conductor that is not handed off, or is finished, is not told of a limit: nothing is owed it
+func TestNotifyConductorsUsageLeavesAKickoffAndAFinishedConductorAlone(t *testing.T) {
+	w := useConductorWorld(t, threeAgents())
+	passed := w.now.Add(-time.Minute).UnixMilli()
+	kickoff := handedOff()
+	kickoff.HandoffTs, kickoff.UsageUntil = 0, passed
+	finished := handedOff()
+	finished.Finished, finished.UsageUntil = true, passed
+	a, b := addConductorEffort(t, kickoff), addConductorEffort(t, finished)
+
+	notifyConductors(context.Background())
+	if len(*w.sent) != 0 || len(w.woken) != 0 || w.rosterReads != 0 {
+		t.Fatalf("deliveries %+v, wakes %+v, roster reads %d; want none", *w.sent, w.woken, w.rosterReads)
+	}
+	for _, oid := range []string{a, b} {
+		if got := liveConductorOf(t, oid); len(got.Pending) != 0 {
+			t.Fatalf("%s: Pending = %q, want none", oid, got.Pending)
+		}
 	}
 }
 

@@ -39,6 +39,39 @@ type EffortCommands interface {
 	// EffortRegroundCommand answers the re-ground hook of a conductor's tab after a compaction: the text the hook injects
 	// to remind it of its kickoff and its rules. It answers "" when the terminal is not a handed-off conductor's.
 	EffortRegroundCommand(ctx context.Context, data CommandEffortRegroundData) (string, error)
+	// EffortConductorActCommand is the person's brake on an initiative's conductor: pause, resume, keep going or stop at
+	// the check-in, or acknowledge the done item (conductor.Act*). A call whose SourceBlock is the conductor's tab or
+	// one of its workers is refused: the conductor cannot lift its own pause.
+	EffortConductorActCommand(ctx context.Context, data CommandEffortConductorActData) error
+	// EffortFinishCommand is how a conductor ends: it records the final report and marks the conductor finished. Only a
+	// block in the conductor's own tab may call it, and only after the hand-off.
+	EffortFinishCommand(ctx context.Context, data CommandEffortFinishData) error
+	// EffortConductorSeedCommand is the dev app's fixture door: it sets (or, with no Conductor, clears) an
+	// initiative's conductor record, so a scenario can stage a pause or a check-in. It is refused outside the dev app.
+	EffortConductorSeedCommand(ctx context.Context, data CommandEffortConductorSeedData) error
+}
+
+// CommandEffortConductorActData names the initiative and the action (conductor.ActPause, ActResume, ActKeepGoing,
+// ActStop, ActAck). SourceBlock is the calling terminal ("block:<id>"), which the server checks is not the
+// conductor's own tab or one of its workers; it is empty from the app.
+type CommandEffortConductorActData struct {
+	EffortOID   string `json:"effortoid"`
+	Action      string `json:"action"`
+	SourceBlock string `json:"sourceblock,omitempty"`
+}
+
+// CommandEffortFinishData is the conductor's final report, the text of the file `wsh effort finish --report` read.
+// SourceBlock is the calling terminal ("block:<id>"), which must be in the conductor's own tab.
+type CommandEffortFinishData struct {
+	EffortOID   string `json:"effortoid"`
+	Report      string `json:"report"`
+	SourceBlock string `json:"sourceblock,omitempty"`
+}
+
+// CommandEffortConductorSeedData is the record the dev app's fixture door stores; nil clears it.
+type CommandEffortConductorSeedData struct {
+	EffortOID string                   `json:"effortoid"`
+	Conductor *waveobj.EffortConductor `json:"conductor,omitempty"`
 }
 
 // CommandEffortAutoData runs an initiative autonomously. Goal is what the conductor should achieve, in the person's
@@ -281,6 +314,21 @@ type EffortSummary struct {
 	// A later chunk is in no other field here: not in Chunks, Done, Total or ActiveChunk, and its notes are no LastNote
 	// candidates, so the summary's readers follow "later is not the initiative's work" without learning of the mark.
 	Later []EffortLaterItem `json:"later,omitempty"`
+	// Conductor is what the initiative's conductor is doing, for the row's word and the band; nil when the initiative
+	// has none.
+	Conductor *EffortConductorSummary `json:"conductor,omitempty"`
+}
+
+// EffortConductorSummary is an initiative's conductor as the ledger shows it. Phase is conductor.Phase's word.
+// ChunkTotal is len(conductor.ChunkTotal(chunks)), the check-in's count, and not the summary's Total (which counts
+// skipped chunks). Note is the newest chunk note written by the conductor's own session.
+type EffortConductorSummary struct {
+	Phase      string `json:"phase"`
+	Landing    string `json:"landing,omitempty"`
+	Tab        string `json:"tab,omitempty"`
+	Note       string `json:"note,omitempty"`
+	ChunkTotal int    `json:"chunktotal"`
+	Baseline   int    `json:"baseline"`
 }
 
 // EffortLaterItem is one open later chunk as the Brief's Later section draws it, without its note trail.

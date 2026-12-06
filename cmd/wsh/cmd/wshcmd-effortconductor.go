@@ -5,11 +5,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc/wshclient"
@@ -147,8 +150,112 @@ func effortRegroundDo(out io.Writer, inject bool) {
 	fmt.Fprintln(out, string(payload))
 }
 
+// effortConductorCmd is the person's brake on a conductor (pause, resume, the check-in's answers, the done item's
+// acknowledgement). The server refuses it from the conductor's own terminal and from its workers': the brakes are the
+// person's.
+var effortConductorCmd = &cobra.Command{
+	Use:   "conductor <effort> <pause|resume|keep-going|stop|ack>",
+	Short: "pause, resume or answer the check-in of an initiative's conductor",
+	Long: `The person's brakes on an initiative's conductor.
+
+  pause       nothing new starts (runs, workers); live ones finish. Only after the kickoff, before the conductor finishes.
+  resume      lifts the pause; the conductor is told.
+  keep-going  at the check-in (the initiative doubled its chunks): go on; the count of chunks starts again from now.
+  stop        at the check-in: start nothing more; the conductor writes its report and finishes.
+  ack         after a conductor finished on the main landing: acknowledge it, which sets the initiative done.
+
+A conductor, or a worker it started, cannot use these: the call is refused.`,
+	Args:    cobra.ExactArgs(2),
+	PreRunE: preRunSetupRpcClient,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return effortConductorActDo(os.Stdout, args[0], args[1])
+	},
+}
+
+// effortFinishCmd is how a conductor ends: it hands in its final report.
+var effortFinishCmd = &cobra.Command{
+	Use:   "finish <effort> --report <file>",
+	Short: "finish an initiative's conductor with its final report (a conductor runs it)",
+	Long: `A conductor's last act: it hands in its final report and is finished. --report is a file holding the report's text
+(kept up to 20 kB; a longer one is cut and says so). Only the initiative's conductor can run it, from its own terminal,
+after the kickoff.`,
+	Args:    cobra.ExactArgs(1),
+	PreRunE: preRunSetupRpcClient,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		report, _ := cmd.Flags().GetString("report")
+		return effortFinishDo(os.Stdout, args[0], report)
+	},
+}
+
+// what the brakes' commands reach outside themselves, so the tests script them
+var (
+	effortConductorActRPC = func(data wshrpc.CommandEffortConductorActData) error {
+		return wshclient.EffortConductorActCommand(RpcClient, data, nil)
+	}
+	effortFinishRPC = func(data wshrpc.CommandEffortFinishData) error {
+		return wshclient.EffortFinishCommand(RpcClient, data, nil)
+	}
+)
+
+// effortSourceBlock is the calling terminal as the server reads who is asking, "" outside a terminal.
+func effortSourceBlock() string {
+	if RpcContext.BlockId == "" {
+		return ""
+	}
+	return "block:" + RpcContext.BlockId
+}
+
+// effortConductorDid is the one line `wsh effort conductor` prints for each action it sent; an action not named here
+// is refused before the call.
+var effortConductorDid = map[string]string{
+	conductor.ActPause:     "paused the conductor of %s: nothing new starts until you resume it",
+	conductor.ActResume:    "resumed the conductor of %s",
+	conductor.ActKeepGoing: "answered the check-in of %s: keep going",
+	conductor.ActStop:      "answered the check-in of %s: stop; the conductor writes its report and finishes",
+	conductor.ActAck:       "acknowledged the conductor of %s: the initiative is done",
+}
+
+// effortConductorActDo sends one brake and prints what it changed. An action it does not know is refused before the
+// call, and a refusal from the server is the returned error, so the command exits non-zero and the caller reads why.
+func effortConductorActDo(out io.Writer, effort, action string) error {
+	did, ok := effortConductorDid[action]
+	if !ok {
+		return fmt.Errorf("EC-INVALID-ARGS: unknown action %q; use %s, %s, %s, %s or %s", action,
+			conductor.ActPause, conductor.ActResume, conductor.ActKeepGoing, conductor.ActStop, conductor.ActAck)
+	}
+	err := effortConductorActRPC(wshrpc.CommandEffortConductorActData{EffortOID: effort, Action: action, SourceBlock: effortSourceBlock()})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, did+"\n", effort)
+	return nil
+}
+
+// effortFinishDo hands the conductor's final report in. The report file must exist and hold text: a conductor does not
+// finish with nothing to read, and a refusal after the fact would leave it believing it had finished.
+func effortFinishDo(out io.Writer, effort, reportPath string) error {
+	if reportPath == "" {
+		return errors.New("EC-INVALID-ARGS: pass --report <file>, the file holding the final report")
+	}
+	b, err := os.ReadFile(reportPath)
+	if err != nil {
+		return fmt.Errorf("EC-INVALID-ARGS: reading the report %s: %w", reportPath, err)
+	}
+	report := string(b)
+	if strings.TrimSpace(report) == "" {
+		return fmt.Errorf("EC-INVALID-ARGS: the report file %s is empty; write the final report in it, then finish again", reportPath)
+	}
+	err = effortFinishRPC(wshrpc.CommandEffortFinishData{EffortOID: effort, Report: report, SourceBlock: effortSourceBlock()})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "finished the conductor of %s with its report (%d bytes)\n", effort, len(b))
+	return nil
+}
+
 func init() {
 	effortAutoCmd.Flags().String("goal", "", "what the conductor should achieve, in a sentence")
 	effortRegroundCmd.Flags().Bool("inject", false, "wrap the text as a hook injection")
-	effortCmd.AddCommand(effortAutoCmd, effortRegroundCmd)
+	effortFinishCmd.Flags().String("report", "", "the file holding the final report")
+	effortCmd.AddCommand(effortAutoCmd, effortRegroundCmd, effortConductorCmd, effortFinishCmd)
 }

@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -90,6 +92,206 @@ func TestEffortAutoCommandShape(t *testing.T) {
 	}
 	if err := effortAutoCmd.Args(effortAutoCmd, []string{"e1"}); err != nil {
 		t.Errorf("`effort auto e1` refused: %v", err)
+	}
+}
+
+// `wsh effort conductor` and `wsh effort finish` are registered, with the arguments their implementations will take
+func TestEffortBrakeCommandsAreRegistered(t *testing.T) {
+	for _, name := range []string{"conductor", "finish"} {
+		if !hasSub(effortCmd, name) {
+			t.Fatalf("`effort %s` is not registered", name)
+		}
+	}
+	if err := effortConductorCmd.Args(effortConductorCmd, []string{"e1"}); err == nil {
+		t.Error("`effort conductor e1` with no action must be refused")
+	}
+	if err := effortConductorCmd.Args(effortConductorCmd, []string{"e1", "pause"}); err != nil {
+		t.Errorf("`effort conductor e1 pause` refused: %v", err)
+	}
+	if effortFinishCmd.Flags().Lookup("report") == nil {
+		t.Fatal("`effort finish` has no --report flag")
+	}
+	if err := effortFinishCmd.Args(effortFinishCmd, nil); err == nil {
+		t.Error("`effort finish` with no initiative must be refused")
+	}
+	if err := effortFinishCmd.Args(effortFinishCmd, []string{"e1"}); err != nil {
+		t.Errorf("`effort finish e1` refused: %v", err)
+	}
+}
+
+// scriptEffortBrake scripts the two RPCs of the brakes and records what each was sent; the terminal the command runs
+// in is blockId ("" for none).
+func scriptEffortBrake(t *testing.T, blockId string, rpcErr error) (*[]wshrpc.CommandEffortConductorActData, *[]wshrpc.CommandEffortFinishData) {
+	t.Helper()
+	oldAct, oldFinish, oldBlock := effortConductorActRPC, effortFinishRPC, RpcContext.BlockId
+	t.Cleanup(func() { effortConductorActRPC, effortFinishRPC, RpcContext.BlockId = oldAct, oldFinish, oldBlock })
+	RpcContext.BlockId = blockId
+	acts, finishes := &[]wshrpc.CommandEffortConductorActData{}, &[]wshrpc.CommandEffortFinishData{}
+	effortConductorActRPC = func(data wshrpc.CommandEffortConductorActData) error {
+		*acts = append(*acts, data)
+		return rpcErr
+	}
+	effortFinishRPC = func(data wshrpc.CommandEffortFinishData) error {
+		*finishes = append(*finishes, data)
+		return rpcErr
+	}
+	return acts, finishes
+}
+
+const cmdBlock = "b1b1b1b1-2222-4333-8444-555555555555"
+
+func TestEffortConductorCmdSendsEachActionAndSaysWhatChanged(t *testing.T) {
+	cases := []struct{ action, want string }{
+		{"pause", "paused the conductor of e1: nothing new starts until you resume it\n"},
+		{"resume", "resumed the conductor of e1\n"},
+		{"keep-going", "answered the check-in of e1: keep going\n"},
+		{"stop", "answered the check-in of e1: stop; the conductor writes its report and finishes\n"},
+		{"ack", "acknowledged the conductor of e1: the initiative is done\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.action, func(t *testing.T) {
+			acts, finishes := scriptEffortBrake(t, "", nil)
+			var out bytes.Buffer
+			if err := effortConductorActDo(&out, "e1", tc.action); err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != tc.want {
+				t.Errorf("printed %q, want %q", out.String(), tc.want)
+			}
+			if want := (wshrpc.CommandEffortConductorActData{EffortOID: "e1", Action: tc.action}); len(*acts) != 1 || (*acts)[0] != want {
+				t.Errorf("sent %+v, want [%+v]", *acts, want)
+			}
+			if len(*finishes) != 0 {
+				t.Errorf("a brake sent a finish: %+v", *finishes)
+			}
+		})
+	}
+}
+
+// the server reads who is calling off the terminal: the brake from a conductor's terminal is refused there
+func TestEffortConductorCmdSendsTheTerminalItRunsIn(t *testing.T) {
+	acts, _ := scriptEffortBrake(t, cmdBlock, nil)
+	if err := effortConductorActDo(&bytes.Buffer{}, "e1", "pause"); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*acts)[0].SourceBlock; got != "block:"+cmdBlock {
+		t.Errorf("SourceBlock = %q, want %q", got, "block:"+cmdBlock)
+	}
+}
+
+func TestEffortConductorCmdRefusesAnUnknownActionBeforeTheCall(t *testing.T) {
+	acts, _ := scriptEffortBrake(t, "", nil)
+	var out bytes.Buffer
+	for _, action := range []string{"", "Pause", "abort", "keep_going", "keepgoing"} {
+		err := effortConductorActDo(&out, "e1", action)
+		if err == nil || !strings.HasPrefix(err.Error(), "EC-INVALID-ARGS") {
+			t.Errorf("action %q: err = %v, want an EC-INVALID-ARGS refusal", action, err)
+			continue
+		}
+		for _, name := range []string{"pause", "resume", "keep-going", "stop", "ack"} {
+			if !strings.Contains(err.Error(), name) {
+				t.Errorf("action %q: err = %v, want it to list %q", action, err, name)
+			}
+		}
+	}
+	if len(*acts) != 0 || out.Len() != 0 {
+		t.Errorf("an unknown action reached the server (%+v) or printed %q", *acts, out.String())
+	}
+}
+
+// a refusal is the command's error, so it exits non-zero and the caller reads why; nothing is printed as changed
+func TestEffortConductorCmdReturnsARefusal(t *testing.T) {
+	scriptEffortBrake(t, "", errors.New("EC-CONDUCTOR-ACT: the brakes are the person's; a conductor or its worker cannot resume them"))
+	var out bytes.Buffer
+	err := effortConductorActDo(&out, "e1", "resume")
+	if err == nil || !strings.HasPrefix(err.Error(), "EC-CONDUCTOR-ACT") {
+		t.Fatalf("err = %v, want the server's refusal", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q after a refusal", out.String())
+	}
+}
+
+func TestEffortConductorCmdTakesTheInitiativeAndTheAction(t *testing.T) {
+	for _, args := range [][]string{nil, {"e1"}, {"e1", "pause", "extra"}} {
+		if err := effortConductorCmd.Args(effortConductorCmd, args); err == nil {
+			t.Errorf("`effort conductor %v` must be refused", args)
+		}
+	}
+	if err := effortConductorCmd.Args(effortConductorCmd, []string{"e1", "pause"}); err != nil {
+		t.Errorf("`effort conductor e1 pause` refused: %v", err)
+	}
+}
+
+func writeReport(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "report.md")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestEffortFinishCmdSendsTheReportFileAndTheTerminal(t *testing.T) {
+	_, finishes := scriptEffortBrake(t, cmdBlock, nil)
+	text := "Everything landed.\n\n- chunk a\n- chunk b\n"
+	var out bytes.Buffer
+	if err := effortFinishDo(&out, "e1", writeReport(t, text)); err != nil {
+		t.Fatal(err)
+	}
+	want := wshrpc.CommandEffortFinishData{EffortOID: "e1", Report: text, SourceBlock: "block:" + cmdBlock}
+	if len(*finishes) != 1 || (*finishes)[0] != want {
+		t.Errorf("sent %+v, want [%+v]", *finishes, want)
+	}
+	if want := "finished the conductor of e1 with its report (" + "40" + " bytes)\n"; out.String() != want {
+		t.Errorf("printed %q, want %q", out.String(), want)
+	}
+}
+
+// an empty, blank or missing report is refused before the call: a conductor must not finish with nothing to read
+func TestEffortFinishCmdRefusesAMissingOrEmptyReportBeforeTheCall(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "nowhere.md")
+	cases := map[string]string{
+		"no --report":         "",
+		"a file that is gone": missing,
+		"an empty file":       writeReport(t, ""),
+		"a blank file":        writeReport(t, " \n\t\n"),
+		"a directory":         t.TempDir(),
+	}
+	for name, path := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, finishes := scriptEffortBrake(t, cmdBlock, nil)
+			var out bytes.Buffer
+			err := effortFinishDo(&out, "e1", path)
+			if err == nil || !strings.HasPrefix(err.Error(), "EC-INVALID-ARGS") {
+				t.Fatalf("err = %v, want an EC-INVALID-ARGS refusal", err)
+			}
+			if len(*finishes) != 0 || out.Len() != 0 {
+				t.Errorf("the refusal reached the server (%+v) or printed %q", *finishes, out.String())
+			}
+		})
+	}
+}
+
+func TestEffortFinishCmdReturnsARefusal(t *testing.T) {
+	scriptEffortBrake(t, cmdBlock, errors.New("EC-CONDUCTOR-FINISH: only the initiative's conductor finishes it, from its own terminal"))
+	var out bytes.Buffer
+	err := effortFinishDo(&out, "e1", writeReport(t, "done"))
+	if err == nil || !strings.HasPrefix(err.Error(), "EC-CONDUCTOR-FINISH") {
+		t.Fatalf("err = %v, want the server's refusal", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q after a refusal", out.String())
+	}
+}
+
+// the report is the whole of what a conductor hands in: there is no --summary
+func TestEffortFinishCmdTakesOnlyTheReport(t *testing.T) {
+	if effortFinishCmd.Flags().Lookup("summary") != nil {
+		t.Error("`effort finish` has a --summary flag; the report is all it takes")
+	}
+	if effortFinishCmd.Flags().Lookup("report") == nil {
+		t.Error("`effort finish` has no --report flag")
 	}
 }
 

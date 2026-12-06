@@ -201,6 +201,11 @@ func (ws *WshServer) AgentsStartCommand(ctx context.Context, data wshrpc.Command
 	if err != nil {
 		return nil, err
 	}
+	// a conductor's worker, or a worker's, is not started while the person's brakes hold: before any memory read,
+	// worktree or tab
+	if err := refuseBrakedStart(ctx, parent.tab.OID); err != nil {
+		return nil, err
+	}
 	if agentworker.IsRunAgent(parent.tab.Meta, parent.blockMeta) {
 		return nil, errors.New(agentworker.RunAgentRefusal)
 	}

@@ -295,6 +295,57 @@ describe("queueRows — an orphaned worker's answer", () => {
     });
 });
 
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each names no channel, and its oref is the initiative
+describe("queueRows — an initiative's conductor", () => {
+    const INIT = (kind: string, over: Partial<AttentionItem> = {}) =>
+        item({
+            kind,
+            key: `${kind}:e1`,
+            channelid: "",
+            runid: "",
+            oref: "effort:e1",
+            effortoid: "e1",
+            action: "Decide",
+            source: "Nav rail",
+            text: "4 chunks, twice the 2 planned",
+            ...over,
+        });
+
+    it("keeps going in place at the check-in, with Stop and Open beside it, and shows the count", () => {
+        const row = queueRows([INIT("initiative-checkin")])[0];
+        expect(row.primary).toMatchObject({ verb: "conductor", label: "Keep going", action: "keep-going" });
+        expect(row.links).toMatchObject([
+            { verb: "conductor", label: "Stop", action: "stop" },
+            { verb: "open", label: "Open", target: { kind: "oref", ref: "effort:e1" } },
+        ]);
+        expect(row.detail).toBe("4 chunks, twice the 2 planned");
+        expect(enterHintLabel(row.primary)).toBe("keep going");
+        expect(rowKindLabel("initiative-checkin")).toBe("Check-in");
+        expect(rowPeekTarget(row)).toEqual({ kind: "oref", ref: "effort:e1" });
+    });
+
+    it("resumes in place on a paused conductor, which says its word in the kind alone", () => {
+        const row = queueRows([INIT("initiative-paused", { text: "Paused", action: "Resume" })])[0];
+        expect(row.primary).toMatchObject({ verb: "conductor", label: "Resume", action: "resume" });
+        expect(row.links).toMatchObject([{ verb: "open", label: "Open" }]);
+        expect(row.detail).toBeNull();
+        expect(enterHintLabel(row.primary)).toBe("resume");
+        expect(rowKindLabel("initiative-paused")).toBe("Initiative paused");
+    });
+
+    it("acknowledges a finished one in place, shows the report's line, and Report opens the initiative", () => {
+        const row = queueRows([INIT("initiative-done", { text: "Shipped the nav rail", action: "Acknowledge" })])[0];
+        expect(row.primary).toMatchObject({ verb: "conductor", label: "Acknowledge", action: "ack" });
+        expect(row.links).toMatchObject([
+            { verb: "open", label: "Report", target: { kind: "oref", ref: "effort:e1" } },
+        ]);
+        expect(row.detail).toBe("Shipped the nav rail");
+        expect(enterHintLabel(row.primary)).toBe("acknowledge");
+        expect(enterHintLabel(row.links[0])).toBe("open");
+        expect(rowKindLabel("initiative-done")).toBe("Initiative done");
+    });
+});
+
 describe("enterHintLabel", () => {
     it("names what Enter does to the focused row", () => {
         expect(enterHintLabel(queueRows([item({ kind: "run-unverified", key: "u" })])[0].primary)).toBe("acknowledge");

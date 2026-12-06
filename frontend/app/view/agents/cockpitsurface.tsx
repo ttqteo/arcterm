@@ -4,12 +4,14 @@
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, useSetAtom, type PrimitiveAtom } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { MonitorUp } from "lucide-react";
 import { shapeTransition, useSpringBatch } from "@/app/element/springbatch";
 import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { buildCockpitBindings } from "@/app/store/keybindings/bindings";
 import { focusClaimed } from "@/app/store/keybindings/dispatcher";
+import { briefingStateAtom, loadBriefingIfNone } from "@/app/view/jarvis/briefingstore";
 import { openTarget } from "@/app/view/jarvis/openref";
 import { useKeybindings } from "@/app/store/keybindings/store";
 import { dismissAgent, toggleAgentBackground } from "./agentactions";
@@ -24,6 +26,7 @@ import {
     moveCursor,
     nextAskId,
     applyAgentOrder,
+    conductorLine,
     matchesProjectFilter,
     dedupBackgroundAgents,
     partitionBackgrounded,
@@ -140,6 +143,11 @@ const TAB_TONE: Record<ChipFilter, { text: string; line: string }> = {
 // the Office panel's card fills the panel: no floor, so a card that asks never outgrows it
 const POPUP_SHARE: CardShare = { grow: 1, minPx: 0 };
 
+// The initiative summaries the Brief last loaded, which a conductor's card names its initiative and its brake from. The
+// selection keeps the array across the briefing's loading flag, so the surface is drawn again only when the summaries move.
+const NO_SUMMARIES: EffortSummary[] = [];
+const effortSummariesAtom = selectAtom(briefingStateAtom, (s) => s.snapshot?.state.efforts);
+
 // Bridges a model PrimitiveAtom to a useState-shaped [value, setter] pair so the lifted orchestration
 // state reads/writes through the model while the existing call sites (incl. functional updaters) work.
 function useModelAtom<T>(a: PrimitiveAtom<T>): [T, (v: T | ((p: T) => T)) => void] {
@@ -153,6 +161,16 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
     const agents = useAtomValue(model.agentsAtom);
     const seeded = useAtomValue(rosterSeededAtom);
     const { asking, working, idle } = groupAgents(agents);
+
+    // a conductor's card reads its initiative off the briefing, which nothing loads until Jarvis opens: a conductor on the
+    // roster loads it once when none is in
+    const summaries = useAtomValue(effortSummariesAtom) ?? NO_SUMMARIES;
+    const hasConductor = agents.some((a) => a.conductor === true);
+    useEffect(() => {
+        if (hasConductor) {
+            loadBriefingIfNone();
+        }
+    }, [hasConductor]);
 
     // channel-aware "needs you": excludes asks Jarvis already auto-answered, so it matches the Channels
     // rail dot and nav badge (raw asking historically over-counted). it feeds the need-you tab (liveAsking)
@@ -912,6 +930,7 @@ export function CockpitSurface({ model }: { model: AgentsViewModel }) {
             grid={grid}
             isCursor={cursorId === a.id}
             pulse={pulseId === a.id}
+            conductorLine={conductorLine(a, summaries)}
             selections={answerSel[a.id] ?? {}}
             texts={answerText[a.id] ?? {}}
             sent={sentIds.has(askSentKey(a) ?? "")}

@@ -35,8 +35,10 @@ var (
 
 // notifyConductors sends each conductor the lines it is owed, beside notifyOrigins and notifyWorkerParents in the run
 // queue's loop. A handed-off conductor that is not finished is owed its Pending lines and a line for each chunk of its
-// initiative that came due and it was not told of (conductor.DueLines). A pass with nothing owed reads no roster; one
-// that finds something owed reads it once. The conductor's row is found by its tab: no row (its tab is gone, or its
+// initiative that came due and it was not told of (conductor.DueLines). A conductor held at the usage limit (UsageUntil,
+// ahead) is sent nothing, its turn would hit the limit again; at the reset the pass clears it and queues `usage limit
+// reset` with the rest (releaseUsageLimit). A pass with nothing owed reads no roster; one that finds something owed
+// reads it once. The conductor's row is found by its tab: no row (its tab is gone, or its
 // shell is not up yet) leaves the lines queued, and the conductor is not asked about again at once, as an origin tab
 // with no agent is not. A conductor that is working or asking waits for a later pass; a sleeping one is woken with the
 // lines; an idle one is typed into, unless its context asks to be compacted first (compactConductorFirst).
@@ -59,6 +61,22 @@ func notifyConductors(ctx context.Context) {
 		c := e.Conductor
 		if c == nil || c.HandoffTs == 0 || c.Finished {
 			continue
+		}
+		if c.UsageUntil != 0 {
+			// a conductor held at the usage limit is sent nothing: its turn would hit the limit again
+			nowMs := originNow().UnixMilli()
+			if c.UsageUntil > nowMs {
+				continue
+			}
+			pending, released, err := releaseUsageLimit(ctx, e.OID, nowMs)
+			if err != nil {
+				log.Printf("conductor: clearing the usage limit of %s, whose reset has passed: %v", e.OID, err)
+				continue
+			}
+			if !released {
+				continue // cleared by another pass, or a new limit came in since this one read the record
+			}
+			c.Pending = pending // the record this pass read lacks the line the update queued
 		}
 		dueLines, _ := conductor.DueLines(e, today)
 		if len(c.Pending)+len(dueLines) == 0 {
@@ -112,6 +130,28 @@ func notifyConductors(ctx context.Context) {
 }
 
 func conductorHoldKey(effortOID string) string { return conductorHoldPrefix + effortOID }
+
+// releaseUsageLimit clears the usage limit of an initiative whose reset has passed (UsageUntil at or before nowMs) and
+// queues the line that tells its conductor, in one store update: a failed write loses neither. A line already queued is
+// not queued twice. It answers the conductor's Pending after the update, and released false when there was nothing to
+// clear (another pass did, or a later limit has set UsageUntil ahead again).
+func releaseUsageLimit(ctx context.Context, effortOID string, nowMs int64) (pending []string, released bool, err error) {
+	err = effortstore.Update(ctx, effortOID, func(e *waveobj.Effort) error {
+		if e.Conductor == nil || e.Conductor.UsageUntil == 0 || e.Conductor.UsageUntil > nowMs {
+			return errNothingOwed
+		}
+		e.Conductor.UsageUntil = 0
+		if line := conductor.UsageLimitReset(); !slices.Contains(e.Conductor.Pending, line) {
+			e.Conductor.Pending = append(e.Conductor.Pending, line)
+		}
+		pending = slices.Clone(e.Conductor.Pending)
+		return nil
+	})
+	if errors.Is(err, errNothingOwed) {
+		return nil, false, nil
+	}
+	return pending, err == nil, err
+}
 
 // queueUnblockedLines owes the initiative's conductor a line for each chunk the mutation moved out of blocked. before is
 // the initiative's chunks as the update found them. Only a conductor that has been handed off is told, and not of what

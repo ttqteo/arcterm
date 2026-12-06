@@ -14,10 +14,13 @@ const pushModal = vi.fn();
 const sessionIdeasMark = vi.fn();
 const resumeCleanSlate = vi.fn();
 const ackOrphan = vi.fn();
+const conductorAct = vi.fn();
+const loadBriefing = vi.fn();
 
 vi.mock("@/app/store/wshclientapi", () => ({
     RpcApi: {
         AgentsAckOrphanCommand: (...a: any[]) => ackOrphan(...a),
+        EffortConductorActCommand: (...a: any[]) => conductorAct(...a),
         DagActionCommand: (...a: any[]) => dagAction(...a),
         SessionIdeasMarkCommand: (...a: any[]) => sessionIdeasMark(...a),
         AckRunCommand: (...a: any[]) => ackRun(...a),
@@ -31,6 +34,7 @@ vi.mock("@/app/store/modalmodel", () => ({
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("@/app/cockpit/cleanslateactions", () => ({ resumeCleanSlate: (...a: any[]) => resumeCleanSlate(...a) }));
 vi.mock("@/app/view/agents/attentionstore", () => ({ loadAttention: (...a: any[]) => loadAttention(...a) }));
+vi.mock("./briefingstore", () => ({ loadBriefingAsync: (...a: any[]) => loadBriefing(...a) }));
 vi.mock("./landrun", () => ({
     landAgain: (...a: any[]) => landAgain(...a),
     confirmForceLand: (...a: any[]) => confirmForceLand(...a),
@@ -343,6 +347,99 @@ describe("runAttentionAct: the Clean Slate's Resume", () => {
         const fb = feedback();
         await expect(runAttentionAct(attentionAct(slate()), slate(), fb)).resolves.toBe(false);
         expect(fb.fail).toHaveBeenCalledWith("Resumed 1 run, woke 4 agents; 1 thing could not resume: x (why)");
+        expect(fb.done).not.toHaveBeenCalled();
+    });
+});
+
+describe("runAttentionAct: an initiative's conductor", () => {
+    const init = (wireKind: string, over: Partial<AttentionRunRow> = {}) =>
+        row({
+            wireKind,
+            channelId: "",
+            runId: null,
+            taskId: "",
+            source: "Nav rail",
+            title: "4 chunks, twice the 2 planned",
+            oref: "effort:e1",
+            ...over,
+        });
+
+    it("says each act in its own words", () => {
+        expect(attentionDoneText("conductor-keep-going", row())).toBe("Keeping going · ship the thing");
+        expect(attentionDoneText("conductor-resume", row())).toBe("Resumed · ship the thing");
+        expect(attentionDoneText("conductor-ack", row())).toBe("Acknowledged · ship the thing");
+        expect(attentionDoneText("conductor-stop", row())).toBe("Stopping · ship the thing");
+    });
+
+    it.each([
+        ["initiative-checkin", "keep-going", "Keeping going · Nav rail"],
+        ["initiative-paused", "resume", "Resumed · Nav rail"],
+        ["initiative-done", "ack", "Acknowledged · Nav rail"],
+    ])(
+        "%s calls %s on the initiative its oref names, then reloads the list and the briefing and says so",
+        async (wireKind, action, said) => {
+            const fb = feedback();
+            const r = init(wireKind);
+            await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(true);
+            expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action });
+            expect(loadAttention).toHaveBeenCalledTimes(1);
+            // the initiative row's word comes from the briefing's snapshot, which nothing else reloads on this change
+            expect(loadBriefing).toHaveBeenCalledTimes(1);
+            expect(fb.done).toHaveBeenCalledWith(said);
+            expect(fb.fail).not.toHaveBeenCalled();
+        }
+    );
+
+    it("does not reload the briefing for an act that is not a call on a conductor", async () => {
+        const fb = feedback();
+        const r = row({ wireKind: "run-unverified", taskId: "" });
+        await runAttentionAct(attentionAct(r), r, fb);
+        expect(loadBriefing).not.toHaveBeenCalled();
+    });
+
+    it("asks before stopping, naming the initiative, and calls nothing until the person confirms", async () => {
+        const fb = feedback();
+        const r = init("initiative-checkin");
+        await expect(runAttentionAct(attentionSecondAct(r)!, r, fb)).resolves.toBe(false);
+        expect(pushModal).toHaveBeenCalledTimes(1);
+        const [name, props] = pushModal.mock.calls[0];
+        expect(name).toBe("ConfirmModal");
+        expect(props).toMatchObject({ confirmLabel: "Stop", destructive: true });
+        expect(props.message).toBe(
+            "Stop Nav rail? The conductor starts nothing new, lets live work finish, and writes its report."
+        );
+        expect(conductorAct).not.toHaveBeenCalled();
+        expect(fb.done).not.toHaveBeenCalled();
+    });
+
+    it("stops once confirmed, then reloads the list and says so", async () => {
+        const fb = feedback();
+        const r = init("initiative-checkin");
+        await runAttentionAct(attentionSecondAct(r)!, r, fb);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(fb.done).toHaveBeenCalledWith("Stopping · Nav rail"));
+        expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action: "stop" });
+        expect(loadAttention).toHaveBeenCalledTimes(1);
+        expect(loadBriefing).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the server's refusal as the error and leaves the item", async () => {
+        conductorAct.mockRejectedValue(new Error("EC-CONDUCTOR-ACT: no check-in is waiting on this initiative"));
+        const fb = feedback();
+        const r = init("initiative-checkin");
+        await expect(runAttentionAct(attentionAct(r), r, fb)).resolves.toBe(false);
+        expect(fb.fail).toHaveBeenCalledWith("EC-CONDUCTOR-ACT: no check-in is waiting on this initiative");
+        expect(fb.done).not.toHaveBeenCalled();
+        expect(loadAttention).not.toHaveBeenCalled();
+        expect(loadBriefing).not.toHaveBeenCalled();
+    });
+
+    // Report is the caller's: it opens the initiative, where the band shows the report
+    it("leaves Report to the caller", async () => {
+        const fb = feedback();
+        const r = init("initiative-done");
+        await expect(runAttentionAct(attentionSecondAct(r)!, r, fb)).resolves.toBe(false);
+        expect(conductorAct).not.toHaveBeenCalled();
         expect(fb.done).not.toHaveBeenCalled();
     });
 });

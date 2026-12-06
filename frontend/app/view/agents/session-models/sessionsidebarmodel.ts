@@ -131,6 +131,7 @@ export const sessionSidebarViewModelAtom = atom<SidebarViewModel>((get) => {
             projectLabel: meta["session:project"],
             runORef: sessionRunORef(meta, termBlock?.meta),
             effortORef: meta["session:effort"],
+            conductor: meta["session:conductor"] === true,
             brainstormFile: meta["session:brainstorm"],
             forkOf: meta["session:forkof"],
             forkedAt: meta["session:forkedat"],

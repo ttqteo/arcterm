@@ -229,6 +229,7 @@ export const AgentRow = memo(function AgentRow({
     onBackground,
     onDismiss,
     pulse,
+    conductorLine,
     share,
     grid,
     ref,
@@ -255,6 +256,9 @@ export const AgentRow = memo(function AgentRow({
     onBackground?: () => void;
     onDismiss?: () => void;
     pulse?: boolean;
+    // a conductor's line under the header: the initiative it drives and the brake that holds it (conductorLine); none
+    // for any other agent
+    conductorLine?: string;
     share: CardShare; // flex share of its column and its floor (cardgridlayout.ts)
     // the grid's own call passes it: the card slides on the spring by its layoutId (the Office panel's card takes none)
     grid?: GridCardMotion;
@@ -442,6 +446,18 @@ export const AgentRow = memo(function AgentRow({
             {working ? (
                 <motion.div {...part("flow")} className="h-[2px] shrink-0 overflow-hidden bg-lane">
                     <div className="h-full w-[26%] bg-gradient-to-r from-transparent via-working to-transparent animate-[flowBar_1.9s_linear_infinite] motion-reduce:animate-none" />
+                </motion.div>
+            ) : null}
+
+            {/* a conductor says what it is: the initiative it drives, and the brake that holds it */}
+            {conductorLine ? (
+                <motion.div
+                    {...part("conductor")}
+                    data-agent-conductor-line
+                    title={conductorLine}
+                    className="shrink-0 truncate border-b border-edge-mid px-3 py-1 text-[11px] text-muted"
+                >
+                    {conductorLine}
                 </motion.div>
             ) : null}
 

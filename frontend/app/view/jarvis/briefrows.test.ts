@@ -181,10 +181,20 @@ describe("queueLine", () => {
             "asking",
         ]);
         // the ideas waiting from your sessions are a reminder too, not the red an unknown kind gets, and so is an
-        // orphaned worker's answer, which only waits to be read
+        // orphaned worker's answer, which only waits to be read; so are a conductor's check-in, pause and finished
+        // report, which wait on your word and hold nothing stuck
         expect(
-            ["chunk-due", "run-unverified", "learn-proposal", "session-ideas", "worker-orphan"].map((k) => tone(k))
-        ).toEqual(["muted", "muted", "muted", "muted", "muted"]);
+            [
+                "chunk-due",
+                "run-unverified",
+                "learn-proposal",
+                "session-ideas",
+                "worker-orphan",
+                "initiative-checkin",
+                "initiative-done",
+                "initiative-paused",
+            ].map((k) => tone(k))
+        ).toEqual(["muted", "muted", "muted", "muted", "muted", "muted", "muted", "muted"]);
         expect([
             tone("dag-blocked", { tone: "error" }),
             tone("chunk-blocked"),
@@ -255,6 +265,77 @@ describe("initiativeLine", () => {
             stateTone: "ok",
             noteLabel: "Done",
             note: "all 2 chunks done",
+        });
+    });
+
+    describe("an initiative a conductor drives", () => {
+        const plan = [
+            { label: "A", status: "done" },
+            { label: "B", status: "active" },
+        ];
+        const driven = (phase: string, over: Partial<EffortSummary> = {}, note = "") =>
+            buildEffortCard(
+                summary(plan, {
+                    conductor: { phase, landing: "main", tab: "t1", note, chunktotal: 2, baseline: 2 },
+                    ...over,
+                })
+            );
+
+        it("wears the conductor mark, its word in place of the plain state, and its newest note with no label", () => {
+            const line = initiativeLine(driven("driving", {}, "Shipped the schema; starting the RPC"));
+            expect(line).toMatchObject({
+                kind: "Conductor",
+                conductor: true,
+                state: "auto",
+                stateTone: "ok",
+                note: "Shipped the schema; starting the RPC",
+            });
+            expect(line.noteLabel).toBeUndefined();
+        });
+
+        it("says each phase's word, paused and check-in in the asking tone", () => {
+            const word = (phase: string) => {
+                const l = initiativeLine(driven(phase));
+                return [l.state, l.stateTone];
+            };
+            expect(word("kickoff")).toEqual(["kickoff", "active"]);
+            expect(word("driving")).toEqual(["auto", "ok"]);
+            expect(word("paused")).toEqual(["paused", "asking"]);
+            expect(word("checkin")).toEqual(["check-in", "asking"]);
+            expect(word("stopping")).toEqual(["stopping", "muted"]);
+            expect(word("finished")).toEqual(["done", "ok"]);
+        });
+
+        it("keeps the plan's own note when the conductor has written none", () => {
+            expect(initiativeLine(driven("driving"))).toMatchObject({ noteLabel: "Next", note: "B", state: "auto" });
+        });
+
+        it("lets N blocked win the state, and archived win over both", () => {
+            const blocked = buildEffortCard(
+                summary(
+                    [
+                        { label: "A", status: "active" },
+                        { label: "B needs the key", status: "blocked" },
+                    ],
+                    { conductor: { phase: "driving", landing: "main", note: "", chunktotal: 2, baseline: 2 } }
+                )
+            );
+            expect(initiativeLine(blocked)).toMatchObject({
+                state: "1 blocked",
+                stateTone: "asking",
+                kind: "Conductor",
+            });
+            expect(initiativeLine(driven("driving", { status: "archived" }))).toMatchObject({ state: "archived" });
+        });
+
+        it("takes the place of the person's own pause of the initiative", () => {
+            expect(initiativeLine(driven("driving", { status: "paused" }))).toMatchObject({ state: "auto" });
+        });
+
+        it("leaves an initiative with no conductor with no mark", () => {
+            const line = initiativeLine(buildEffortCard(summary(plan)));
+            expect(line.kind).toBe("");
+            expect(line.conductor).toBeUndefined();
         });
     });
 

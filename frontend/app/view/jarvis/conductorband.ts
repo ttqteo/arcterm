@@ -1,0 +1,138 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// What an initiative's conductor looks like in Jarvis: the state word the Brief's row wears, and the band over the plan
+// of the opened initiative (docs/superpowers/specs/2026-12-05-kael-sync-conductor-brakes-design.md, "Where it shows").
+// The phase is the server's (conductor.Phase, carried on the effort summary): there is no state to keep in step here,
+// only words and the one control each phase needs.
+//
+// Pure: no React.
+
+import type { AgentVM } from "@/app/view/agents/agentsviewmodel";
+import type { LineTone } from "./briefrows";
+import type { EffortCardModel } from "./effortmodel";
+
+/** The mark before a conductor's initiative in the Brief (the row's `kind` slot). */
+export const CONDUCTOR_MARK = "Conductor";
+
+/** The conductor of a card: the summary's copy (phase, landing, tab, note, the check-in's count, the baseline). */
+export type CardConductor = NonNullable<EffortCardModel["conductor"]>;
+
+// conductor.Phase's words (pkg/conductor/conductor.go) and what the row says for each
+const WORDS: Record<string, { word: string; tone: LineTone }> = {
+    kickoff: { word: "kickoff", tone: "active" },
+    driving: { word: "auto", tone: "ok" },
+    // the person's own brake, and a check-in waits on the person: both are theirs to answer
+    paused: { word: "paused", tone: "asking" },
+    checkin: { word: "check-in", tone: "asking" },
+    stopping: { word: "stopping", tone: "muted" },
+    finished: { word: "done", tone: "ok" },
+};
+
+/** The state word of a phase and its tone; an unknown phase (a newer server) shows as itself, muted. */
+export function conductorWord(phase: string): { word: string; tone: LineTone } {
+    return WORDS[phase] ?? { word: phase, tone: "muted" };
+}
+
+/** The acts of EffortConductorActCommand (pkg/conductor ActPause … ActAck). */
+export type ConductorAct = "pause" | "resume" | "keep-going" | "stop" | "ack";
+
+export type BandControl = {
+    act: ConductorAct;
+    label: string;
+    // Stop asks first: nothing new starts, and the conductor winds up
+    confirm?: boolean;
+};
+
+export type ConductorBandModel = {
+    word: string;
+    tone: LineTone;
+    // what the conductor's agent is doing: its roster activity, else its state, else "not running" (its tab is gone)
+    doing: string;
+    // where the work lands; "" until the kickoff settles it
+    lands: string;
+    // when the check-in comes; "" where none is coming (no baseline yet, or the conductor is winding up or done)
+    threshold: string;
+    control: BandControl[];
+    // the final report's text once the conductor finished; "" before
+    report: string;
+};
+
+const PAUSE: BandControl = { act: "pause", label: "Pause" };
+const RESUME: BandControl = { act: "resume", label: "Resume" };
+const KEEP_GOING: BandControl = { act: "keep-going", label: "Keep going" };
+const STOP: BandControl = { act: "stop", label: "Stop", confirm: true };
+const ACKNOWLEDGE: BandControl = { act: "ack", label: "Acknowledge" };
+
+/**
+ * The band of an opened initiative. `record` is the initiative's conductor record (the report), `summary` what the
+ * ledger says of it (the phase and the counts), `row` the conductor's agent on the roster (null when its tab is gone),
+ * `status` the initiative's own status: an initiative the person already acknowledged is `done`, and offers no second
+ * Acknowledge.
+ *
+ * The control is the one the phase needs: Pause while it drives, Resume while it is paused, Keep going and Stop at the
+ * check-in, Acknowledge once it finished on main. A kickoff and a conductor winding up after Stop offer none. A finished
+ * conductor on a branch offers none either: its review item, with Merge, is the branch landing's (spec 3).
+ */
+export function conductorBand(
+    record: EffortConductor | undefined,
+    summary: CardConductor,
+    row: Pick<AgentVM, "state" | "activity"> | null,
+    status?: string
+): ConductorBandModel {
+    const { word, tone } = conductorWord(summary.phase);
+    const control: BandControl[] = [];
+    switch (summary.phase) {
+        case "driving":
+            control.push(PAUSE);
+            break;
+        case "paused":
+            control.push(RESUME);
+            break;
+        case "checkin":
+            control.push(KEEP_GOING, STOP);
+            break;
+        case "finished":
+            if (summary.landing === "main" && status !== "done" && status !== "archived") {
+                control.push(ACKNOWLEDGE);
+            }
+            break;
+    }
+    const counting = summary.phase === "driving" || summary.phase === "paused" || summary.phase === "checkin";
+    return {
+        word,
+        tone,
+        doing: row == null ? "not running" : row.activity || row.state,
+        lands: summary.landing === "main" ? "Lands on main" : summary.landing === "branch" ? "Lands on a branch" : "",
+        threshold:
+            counting && summary.baseline > 0
+                ? `Check-in at ${summary.baseline * 2} chunks (now ${summary.chunkTotal})`
+                : "",
+        control,
+        report: summary.phase === "finished" ? (record?.report ?? "").trim() : "",
+    };
+}
+
+/** How many lines of the report the folded band shows. */
+export const REPORT_FOLD_LINES = 3;
+
+/**
+ * The report as the band draws it: its first lines (always drawn) and the rest (drawn while the report is open, on its
+ * own reveal). `rest` is "" for a report short enough to need no fold; the whole report is `head + "\n" + rest`.
+ */
+export function reportView(report: string): { head: string; rest: string } {
+    const lines = report.replace(/\s+$/, "").split("\n");
+    return {
+        head: lines.slice(0, REPORT_FOLD_LINES).join("\n"),
+        rest: lines.slice(REPORT_FOLD_LINES).join("\n"),
+    };
+}
+
+/** The confirm Stop asks first: the same words the Waiting list's Stop uses. */
+export function stopConfirm(title: string): { title: string; message: string; confirmLabel: string } {
+    return {
+        title: "Stop the conductor",
+        message: `Stop ${title}? The conductor starts nothing new, lets live work finish, and writes its report.`,
+        confirmLabel: "Stop",
+    };
+}

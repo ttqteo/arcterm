@@ -932,6 +932,18 @@ func EffortChunkDriftCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortChunkDr
 	return resp, err
 }
 
+// command "effortconductoract", wshserver.EffortConductorActCommand
+func EffortConductorActCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortConductorActData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "effortconductoract", data, opts)
+	return err
+}
+
+// command "effortconductorseed", wshserver.EffortConductorSeedCommand
+func EffortConductorSeedCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortConductorSeedData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "effortconductorseed", data, opts)
+	return err
+}
+
 // command "effortcreate", wshserver.EffortCreateCommand
 func EffortCreateCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortCreateData, opts *wshrpc.RpcOpts) (*wshrpc.CommandEffortCreateRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandEffortCreateRtnData](w, "effortcreate", data, opts)
@@ -941,6 +953,12 @@ func EffortCreateCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortCreateData,
 // command "effortdelete", wshserver.EffortDeleteCommand
 func EffortDeleteCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortDeleteData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "effortdelete", data, opts)
+	return err
+}
+
+// command "effortfinish", wshserver.EffortFinishCommand
+func EffortFinishCommand(w *wshutil.WshRpc, data wshrpc.CommandEffortFinishData, opts *wshrpc.RpcOpts) error {
+	_, err := sendRpcRequestCallHelper[any](w, "effortfinish", data, opts)
 	return err
 }
 

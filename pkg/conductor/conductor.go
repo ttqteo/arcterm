@@ -10,6 +10,7 @@ package conductor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -27,12 +28,25 @@ const (
 	PhasePaused   = "paused"
 	PhaseCheckIn  = "checkin"
 	PhaseFinished = "finished"
+	// PhaseStopping is a conductor the person told to stop at its check-in: it is winding up toward its final report
+	// and is started no more.
+	PhaseStopping = "stopping"
 	PhaseDriving  = "driving"
 )
 
+// The actions of EffortConductorActCommand (`wsh effort conductor <effort> <action>`): the person's brakes.
+const (
+	ActPause     = "pause"
+	ActResume    = "resume"
+	ActKeepGoing = "keep-going"
+	ActStop      = "stop"
+	ActAck       = "ack"
+)
+
 // Phase reads what the conductor is doing off its record, in this order: in its kickoff while HandoffTs is 0, paused
-// while PausedTs is set, at its check-in while CheckIn, finished while Finished, otherwise driving. There is no state
-// field to keep in step: the fields are what Arc enforces. An initiative with no conductor (nil) has no phase: "".
+// while PausedTs is set, at its check-in while CheckIn, finished while Finished, stopping while Stopped, otherwise
+// driving. There is no state field to keep in step: the fields are what Arc enforces. An initiative with no conductor
+// (nil) has no phase: "".
 func Phase(c *waveobj.EffortConductor) string {
 	switch {
 	case c == nil:
@@ -45,8 +59,56 @@ func Phase(c *waveobj.EffortConductor) string {
 		return PhaseCheckIn
 	case c.Finished:
 		return PhaseFinished
+	case c.Stopped:
+		return PhaseStopping
 	}
 	return PhaseDriving
+}
+
+// ChunkTotal is the labels of the chunks that count toward the doubling check-in, in plan order: those that are not
+// skipped, not proposed and not saved for later (Later). The hand-off's Baseline and the check-in's threshold both
+// read this one count; the effort summary's Total includes skipped chunks and is a different number.
+func ChunkTotal(chunks []waveobj.EffortChunk) (labels []string) {
+	for _, ch := range chunks {
+		if ch.Status == "skipped" || ch.Status == "proposed" || ch.Later {
+			continue
+		}
+		labels = append(labels, ch.Label)
+	}
+	return labels
+}
+
+// Added is the counted labels (ChunkTotal) that the hand-off did not plan, for the check-in to name. It is nil when the
+// record kept no Planned: a hand-off made before they were kept has nothing to compare with.
+func Added(c *waveobj.EffortConductor, chunks []waveobj.EffortChunk) []string {
+	if c == nil || c.Planned == nil {
+		return nil
+	}
+	var added []string
+	for _, label := range ChunkTotal(chunks) {
+		if !slices.Contains(c.Planned, label) {
+			added = append(added, label)
+		}
+	}
+	return added
+}
+
+// firstLineMax is the most runes FirstLine keeps.
+const firstLineMax = 200
+
+// FirstLine is the first non-empty line of a report, trimmed, at most 200 runes: what a card shows of it.
+func FirstLine(report string) string {
+	for _, line := range strings.Split(report, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if r := []rune(line); len(r) > firstLineMax {
+			line = string(r[:firstLineMax])
+		}
+		return line
+	}
+	return ""
 }
 
 // IsConductorTab reports whether a tab's meta marks it as an initiative's conductor, and which initiative: the oid is
@@ -72,6 +134,26 @@ func ChunkDue(label string) string {
 // and ran the initiative autonomously again.
 func Restarted() string {
 	return LinePrefix + "restarted"
+}
+
+// Resumed is the line owed when the person resumes a paused conductor.
+func Resumed() string {
+	return LinePrefix + "resumed"
+}
+
+// CheckInKeepGoing is the line owed when the person answers the check-in with Keep going.
+func CheckInKeepGoing() string {
+	return LinePrefix + "check-in: keep going"
+}
+
+// CheckInStop is the line owed when the person answers the check-in with Stop: the conductor winds up and finishes.
+func CheckInStop() string {
+	return LinePrefix + "check-in: stop"
+}
+
+// UsageLimitReset is the line owed when the usage limit that held the conductor has reset.
+func UsageLimitReset() string {
+	return LinePrefix + "usage limit reset"
 }
 
 // AskFromWorker is the line for a structured question (AskUserQuestion, `wsh ask`) one of the conductor's workers

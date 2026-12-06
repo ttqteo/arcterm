@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
+	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/jarvisdossier"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -363,6 +364,85 @@ func TestEffortSummaryCarriesPinnedTs(t *testing.T) {
 	if got := EffortSummaryOf(&waveobj.Effort{OID: "e2"}).PinnedTs; got != 0 {
 		t.Fatalf("unpinned summary PinnedTs = %d, want 0", got)
 	}
+}
+
+// An initiative with a conductor carries it on its summary, for the row's word and the band: the phase, the landing,
+// the tab, the count the check-in measures (not Total, which counts skipped chunks), the baseline, and the newest chunk
+// note the conductor's own session wrote, first line only.
+func TestEffortSummaryConductor(t *testing.T) {
+	chunks := []waveobj.EffortChunk{
+		{Label: "a", Status: "done", Notes: []waveobj.EffortNote{
+			{Ts: 100, Text: "done a\nwith a second line", Session: "agent:tab-c"},
+		}},
+		{Label: "b", Status: "active", Notes: []waveobj.EffortNote{
+			{Ts: 300, Text: "someone else's note", Session: "agent:tab-w"},
+			{Ts: 200, Text: "  the conductor's newest\nmore  ", Session: "agent:tab-c"},
+		}},
+		{Label: "skipped one", Status: "skipped"},
+		{Label: "proposed one", Status: "proposed"},
+		{Label: "saved for later", Status: "pending", Later: true, Notes: []waveobj.EffortNote{
+			{Ts: 900, Text: "a later note", Session: "agent:tab-c"},
+		}},
+		{Label: "c", Status: "pending"},
+	}
+	conductorOf := func(c waveobj.EffortConductor) *waveobj.Effort {
+		return &waveobj.Effort{OID: "e1", Title: "t", Status: "active", Chunks: chunks, Conductor: &c}
+	}
+
+	t.Run("no conductor, no summary", func(t *testing.T) {
+		if got := EffortSummaryOf(&waveobj.Effort{OID: "e0", Chunks: chunks}).Conductor; got != nil {
+			t.Fatalf("an initiative with no conductor carries %+v", got)
+		}
+	})
+
+	t.Run("a driving conductor", func(t *testing.T) {
+		s := EffortSummaryOf(conductorOf(waveobj.EffortConductor{
+			Tab: "tab-c", Landing: "main", Baseline: 2, HandoffTs: 50,
+		}))
+		got := s.Conductor
+		if got == nil {
+			t.Fatal("the summary carries no conductor")
+		}
+		want := wshrpc.EffortConductorSummary{
+			Phase: conductor.PhaseDriving, Landing: "main", Tab: "tab-c", Note: "the conductor's newest",
+			ChunkTotal: 3, Baseline: 2,
+		}
+		if *got != want {
+			t.Fatalf("conductor summary = %+v, want %+v", *got, want)
+		}
+		// the summary's Total counts the skipped chunk, the check-in's count does not: the two must not be mixed up
+		if s.Total != 4 {
+			t.Fatalf("Total = %d, want 4 (done, active, skipped, pending)", s.Total)
+		}
+	})
+
+	t.Run("the phase is conductor.Phase's word", func(t *testing.T) {
+		cases := []struct {
+			name string
+			c    waveobj.EffortConductor
+			want string
+		}{
+			{"kickoff", waveobj.EffortConductor{Tab: "tab-c"}, conductor.PhaseKickoff},
+			{"paused", waveobj.EffortConductor{Tab: "tab-c", HandoffTs: 1, PausedTs: 5}, conductor.PhasePaused},
+			{"check-in", waveobj.EffortConductor{Tab: "tab-c", HandoffTs: 1, CheckIn: true}, conductor.PhaseCheckIn},
+			{"stopping", waveobj.EffortConductor{Tab: "tab-c", HandoffTs: 1, Stopped: true}, conductor.PhaseStopping},
+			{"finished", waveobj.EffortConductor{Tab: "tab-c", HandoffTs: 1, Finished: true}, conductor.PhaseFinished},
+		}
+		for _, tc := range cases {
+			if got := EffortSummaryOf(conductorOf(tc.c)).Conductor; got == nil || got.Phase != tc.want {
+				t.Errorf("%s: phase = %+v, want %q", tc.name, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("no note without a tab, or from another session", func(t *testing.T) {
+		if got := EffortSummaryOf(conductorOf(waveobj.EffortConductor{HandoffTs: 1})).Conductor; got == nil || got.Note != "" {
+			t.Fatalf("a conductor with no tab carries note %+v", got)
+		}
+		if got := EffortSummaryOf(conductorOf(waveobj.EffortConductor{Tab: "tab-none", HandoffTs: 1})).Conductor; got == nil || got.Note != "" {
+			t.Fatalf("a conductor whose session wrote nothing carries note %+v", got)
+		}
+	})
 }
 
 // the summary's chunks carry their level, so the frontend sites that rank chunks (the Brief's card, the band, the

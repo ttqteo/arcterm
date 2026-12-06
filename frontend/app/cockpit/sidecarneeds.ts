@@ -75,6 +75,9 @@ const KIND_LABEL: Record<string, string> = {
     "session-ideas": "Ideas",
     "clean-slate": "Clean Slate",
     "worker-orphan": "Worker's parent ended",
+    "initiative-checkin": "Check-in",
+    "initiative-paused": "Initiative paused",
+    "initiative-done": "Initiative done",
 };
 
 /** A Jarvis item's label: its kind in words, "Task failed" for a blocked task a retry can rerun. */

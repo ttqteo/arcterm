@@ -169,6 +169,10 @@ const ROW_DOT: Record<string, string> = {
     "clean-slate": "bg-warning",
     // an orphaned worker's answer only waits to be read and acknowledged
     "worker-orphan": "bg-muted",
+    // a check-in or a pause holds the initiative's starts until you answer; a finished report only waits to be read
+    "initiative-checkin": "bg-warning",
+    "initiative-paused": "bg-warning",
+    "initiative-done": "bg-muted",
 };
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
