@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/effortstore"
@@ -194,6 +195,117 @@ func TestCreateRunConductorOriginLeavesOthersAlone(t *testing.T) {
 			t.Fatalf("err = %v, want EC-UNKNOWN-CHUNK", err)
 		}
 		crNoRuns(t, ctx, ch)
+	})
+}
+
+// crWorker is a worker tab under parent: its agent:parenttab names the tab that started it.
+func crWorker(t *testing.T, ctx context.Context, parent string) string {
+	t.Helper()
+	return crTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_AgentParentTab: parent})
+}
+
+// the brakes refuse a run started from the conductor's tab or from a worker below it, before anything persists; an
+// origin outside the conductor's tree and a conductor that is let go are not braked
+func TestCreateRunConductorBraked(t *testing.T) {
+	ctx := context.Background()
+	stubRunServer(t, "pi", nil)
+	now := time.Now()
+	swap(t, &brakeNow, func() time.Time { return now })
+
+	cases := []struct {
+		name  string
+		brake func(c *waveobj.EffortConductor)
+		want  string
+	}{
+		{"paused", func(c *waveobj.EffortConductor) { c.PausedTs = now.UnixMilli() }, "EC-CONDUCTOR-PAUSED"},
+		{"at the check-in", func(c *waveobj.EffortConductor) { c.CheckIn = true }, "EC-CONDUCTOR-CHECKIN"},
+		{"stopped", func(c *waveobj.EffortConductor) { c.Stopped = true }, "EC-CONDUCTOR-STOPPED"},
+		{"before the usage limit resets", func(c *waveobj.EffortConductor) { c.UsageUntil = now.Add(time.Hour).UnixMilli() }, "EC-CONDUCTOR-USAGE"},
+	}
+	for _, tc := range cases {
+		for _, origin := range []string{"the conductor", "a worker two levels down"} {
+			t.Run(tc.name+", from "+origin, func(t *testing.T) {
+				oid, cond := crConductor(t, ctx)
+				from := cond
+				if origin != "the conductor" {
+					from = crWorker(t, ctx, crWorker(t, ctx, cond))
+				}
+				c := &waveobj.EffortConductor{Tab: cond, HandoffTs: 5}
+				tc.brake(c)
+				setEffort(t, oid, func(e *waveobj.Effort) { e.Conductor = c })
+
+				ch, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: from, Mode: jarvis.RunMode_Orchestrator, EffortOID: oid, ChunkLabel: "a1"})
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want %s", err, tc.want)
+				}
+				crNoRuns(t, ctx, ch)
+			})
+		}
+	}
+
+	t.Run("a run goes through after Resume and after the usage reset", func(t *testing.T) {
+		oid, cond := crConductor(t, ctx)
+		c := &waveobj.EffortConductor{Tab: cond, HandoffTs: 5, PausedTs: now.UnixMilli(), UsageUntil: now.Add(time.Hour).UnixMilli()}
+		setEffort(t, oid, func(e *waveobj.Effort) { e.Conductor = c })
+		worker := crWorker(t, ctx, cond)
+
+		setEffort(t, oid, func(e *waveobj.Effort) { e.Conductor.PausedTs = 0 })
+		if ch, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: worker, ChunkLabel: "a1", EffortOID: oid}); err == nil ||
+			!strings.Contains(err.Error(), "EC-CONDUCTOR-USAGE") {
+			t.Fatalf("after Resume but before the reset: err = %v, want EC-CONDUCTOR-USAGE", err)
+		} else {
+			crNoRuns(t, ctx, ch)
+		}
+
+		now = now.Add(2 * time.Hour) // the limit resets
+		for _, from := range []string{cond, worker} {
+			ch, run, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: from, ChunkLabel: "a2", EffortOID: oid})
+			if err != nil {
+				t.Fatalf("from %s, after the reset: %v", from, err)
+			}
+			if got := mustRun(t, ctx, ch.OID, run.ID); got.EffortRef == nil || got.EffortRef.ChunkLabel != "a2" {
+				t.Fatalf("run = %+v, want one on chunk a2", got)
+			}
+			// a run on the chunk holds it (EC-CHUNK-BUSY): finish it so the next origin can start on it too
+			if err := wstore.UpdateRun(ctx, ch.OID, run.ID, func(r *waveobj.Run) error { r.Status = jarvis.RunStatus_Done; return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	t.Run("a conductor that is not braked, in its kickoff, or finished lets a run through", func(t *testing.T) {
+		for name, c := range map[string]*waveobj.EffortConductor{
+			"in its kickoff": {PausedTs: now.UnixMilli()},
+			"finished":       {HandoffTs: 5, Finished: true, PausedTs: now.UnixMilli()},
+			"driving":        {HandoffTs: 5},
+		} {
+			oid, cond := crConductor(t, ctx)
+			c.Tab = cond
+			setEffort(t, oid, func(e *waveobj.Effort) { e.Conductor = c })
+			if _, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: cond, ChunkLabel: "a1"}); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	})
+
+	t.Run("a run from a tab outside the conductor's tree is not braked", func(t *testing.T) {
+		for _, name := range []string{"an ordinary tab on the initiative", "a worker of that tab", "no origin"} {
+			// a run holds its chunk, so each origin gets an initiative of its own
+			oid, cond := crConductor(t, ctx)
+			setEffort(t, oid, func(e *waveobj.Effort) {
+				e.Conductor = &waveobj.EffortConductor{Tab: cond, HandoffTs: 5, PausedTs: now.UnixMilli()}
+			})
+			origin := ""
+			switch name {
+			case "an ordinary tab on the initiative":
+				origin = crTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_SessionEffort: waveobj.OType_Effort + ":" + oid})
+			case "a worker of that tab":
+				origin = crWorker(t, ctx, crTab(t, ctx, waveobj.MetaMapType{waveobj.MetaKey_SessionEffort: waveobj.OType_Effort + ":" + oid}))
+			}
+			if _, _, err := crCreate(t, ctx, nil, wshrpc.CommandCreateRunData{OriginTabId: origin, Mode: jarvis.RunMode_Quick, EffortOID: oid, ChunkLabel: "a1"}); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
 	})
 }
 

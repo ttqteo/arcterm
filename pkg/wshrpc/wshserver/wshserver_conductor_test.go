@@ -419,7 +419,8 @@ func TestEffortHandoffFillsTheKickoff(t *testing.T) {
 	newConductorRig(t)
 	oid := newConductorEffort(t, &waveobj.EffortConductor{Tab: "t", Harness: "claude", Goal: "g", Pending: []string{"initiative: chunk due: a"}})
 	setEffort(t, oid, func(e *waveobj.Effort) {
-		e.Chunks = append(e.Chunks, waveobj.EffortChunk{Label: "c", Status: "skipped"}, waveobj.EffortChunk{Label: "d", Status: "proposed"})
+		e.Chunks = append(e.Chunks, waveobj.EffortChunk{Label: "c", Status: "skipped"}, waveobj.EffortChunk{Label: "d", Status: "proposed"},
+			waveobj.EffortChunk{Label: "e", Status: "pending", Later: true})
 	})
 
 	if err := (&WshServer{}).EffortHandoffCommand(ctx, handedOffData("effort:"+oid)); err != nil {
@@ -429,8 +430,11 @@ func TestEffortHandoffFillsTheKickoff(t *testing.T) {
 	if c.Done != "synced" || c.NotDoing != "the rest" || c.FailedIf != "it loses data" || c.Landing != "main" {
 		t.Errorf("answers = %+v, want the four, trimmed", c)
 	}
-	if c.Baseline != 3 {
-		t.Errorf("Baseline = %d, want 3: every chunk but the skipped one", c.Baseline)
+	if c.Baseline != 2 {
+		t.Errorf("Baseline = %d, want 2: the chunks that count (not skipped, not proposed, not saved for later)", c.Baseline)
+	}
+	if !slices.Equal(c.Planned, []string{"a", "b"}) {
+		t.Errorf("Planned = %q, want the labels Baseline counted, so the check-in can name what was added since", c.Planned)
 	}
 	if c.HandoffTs <= 0 {
 		t.Errorf("HandoffTs = %d, want a time", c.HandoffTs)
@@ -460,6 +464,11 @@ func TestEffortHandoffRefusals(t *testing.T) {
 				e.Chunks = []waveobj.EffortChunk{{Label: "a", Status: "skipped"}, {Label: "b", Status: "skipped"}}
 			},
 			want: []string{"EC-CONDUCTOR-KICKOFF", "chunk"}},
+		{name: "only proposed and saved-for-later chunks", record: &waveobj.EffortConductor{Tab: "t"},
+			setup: func(e *waveobj.Effort) {
+				e.Chunks = []waveobj.EffortChunk{{Label: "a", Status: "proposed"}, {Label: "b", Status: "pending", Later: true}, {Label: "c", Status: "skipped"}}
+			},
+			want: []string{"EC-CONDUCTOR-KICKOFF", "chunk", "proposed", "later"}},
 		{name: "an unknown landing", record: &waveobj.EffortConductor{Tab: "t"},
 			data: func(d *wshrpc.CommandEffortHandoffData) { d.Landing = "trunk" }, want: []string{"EC-CONDUCTOR-KICKOFF", "landing", "trunk", "branch", "main"}},
 		{name: "no landing", record: &waveobj.EffortConductor{Tab: "t"},

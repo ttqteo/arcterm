@@ -488,6 +488,12 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	if err := applyConductorOrigin(ctx, &data); err != nil {
 		return nil, err
 	}
+	// a conductor, or a worker below one, starts nothing while the person's brakes hold
+	if data.OriginTabId != "" {
+		if err := refuseBrakedStart(ctx, data.OriginTabId); err != nil {
+			return nil, err
+		}
+	}
 	// a plan start is refused before anything persists: a plan that will not parse, or a shape that cannot
 	// run one, must not leave a run behind
 	if data.PlanPath != "" {

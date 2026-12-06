@@ -5,9 +5,13 @@ package wshserver
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentworker"
 	"github.com/wavetermdev/waveterm/pkg/conductor"
+	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
@@ -44,4 +48,31 @@ func conductorAbove(ctx context.Context, tabId string) (effortOID string, ok boo
 		id = agentworker.ParentOf(tab.Meta)
 	}
 	return "", false, nil
+}
+
+// brakeNow is the clock the usage brake is read against; the tests replace it.
+var brakeNow = time.Now
+
+// refuseBrakedStart is the brake on starts: it refuses a run or a worker started from tabId when that tab is an
+// initiative's conductor, or is under one (conductorAbove), and the conductor's record holds a brake
+// (conductor.StartBlocked: paused, at its check-in, stopped, or before its usage limit resets). The refusal is the
+// EC-CONDUCTOR-… string StartBlocked words. A tab with no conductor above it, a conductor flagged with no initiative
+// named and an initiative that is gone refuse nothing. A tab or an initiative that cannot be read is an error: a start
+// that cannot tell whether it is braked does not go through.
+func refuseBrakedStart(ctx context.Context, tabId string) error {
+	effortOID, under, err := conductorAbove(ctx, tabId)
+	if err != nil {
+		return fmt.Errorf("checking the brakes of the conductor above tab %s: %w", tabId, err)
+	}
+	if !under || effortOID == "" {
+		return nil
+	}
+	e, err := effortstore.Get(ctx, effortOID)
+	if errors.Is(err, wstore.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading initiative %s for its brakes: %w", effortOID, err)
+	}
+	return conductor.StartBlocked(effortOID, e.Conductor, brakeNow().UnixMilli())
 }

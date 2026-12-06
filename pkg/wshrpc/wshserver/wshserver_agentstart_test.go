@@ -15,6 +15,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentworker"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
+	"github.com/wavetermdev/waveterm/pkg/effortstore"
 	"github.com/wavetermdev/waveterm/pkg/gitinfo"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -395,6 +396,75 @@ func TestAgentsStartFailureRemovesItsWorktree(t *testing.T) {
 	if workerBlocksAny() {
 		t.Errorf("worker blocks = %v after a failed start", workerBlocksList())
 	}
+}
+
+// a conductor's start and its worker's are refused while the brakes hold, before the memory is read, a worktree is made
+// or a tab opened; a conductor that is let go starts a worker as any agent does
+func TestAgentsStartBraked(t *testing.T) {
+	t.Cleanup(effortstore.UseRootForTest(t.TempDir()))
+	swap(t, &brakeNow, func() time.Time { return time.UnixMilli(startNowMs) })
+
+	cases := []struct {
+		name   string
+		record *waveobj.EffortConductor
+		want   string // "" for a start that goes through
+	}{
+		{"paused", &waveobj.EffortConductor{HandoffTs: 5, PausedTs: 9}, "EC-CONDUCTOR-PAUSED"},
+		{"at the check-in", &waveobj.EffortConductor{HandoffTs: 5, CheckIn: true}, "EC-CONDUCTOR-CHECKIN"},
+		{"stopped", &waveobj.EffortConductor{HandoffTs: 5, Stopped: true}, "EC-CONDUCTOR-STOPPED"},
+		{"before the usage limit resets", &waveobj.EffortConductor{HandoffTs: 5, UsageUntil: startNowMs + 1}, "EC-CONDUCTOR-USAGE"},
+		{"after Resume", &waveobj.EffortConductor{HandoffTs: 5}, ""},
+		{"after the usage limit reset", &waveobj.EffortConductor{HandoffTs: 5, UsageUntil: startNowMs}, ""},
+	}
+	for _, tc := range cases {
+		for _, caller := range []string{"the conductor", "its worker"} {
+			t.Run(tc.name+", from "+caller, func(t *testing.T) {
+				oid := newConductorEffort(t, tc.record)
+				w := newTabWorld(t)
+				w.conductor("cond", oid)
+				w.worker("w1", "cond")
+				w.metas[agentsTabA] = w.metas["cond"]
+				if caller == "its worker" {
+					w.worker(agentsTabA, "w1")
+				}
+				tab, block := skippingParent(t, t.TempDir())
+				rig := scriptStart(t, tab, block, 8*startGiB)
+				data := startData("go")
+				data.Worktree = true
+				_, err := (&WshServer{}).startForTest(data)
+				if tc.want == "" {
+					if err != nil {
+						t.Fatalf("a start that is not braked: %v", err)
+					}
+					if len(rig.spawns) != 1 {
+						t.Fatalf("opened %d tabs, want 1", len(rig.spawns))
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want %s", err, tc.want)
+				}
+				if len(rig.spawns) != 0 || len(rig.worktrees) != 0 || rig.memoryReads != 0 || workerBlocksAny() {
+					t.Errorf("a braked start read the memory %d times, made %d worktrees and opened %d tabs", rig.memoryReads, len(rig.worktrees), len(rig.spawns))
+				}
+			})
+		}
+	}
+
+	t.Run("an agent no conductor started is not braked", func(t *testing.T) {
+		oid := newConductorEffort(t, &waveobj.EffortConductor{HandoffTs: 5, PausedTs: 9})
+		w := newTabWorld(t)
+		w.conductor("cond", oid)
+		w.metas[agentsTabA] = waveobj.MetaMapType{waveobj.MetaKey_SessionEffort: waveobj.OType_Effort + ":" + oid}
+		tab, block := skippingParent(t, t.TempDir())
+		rig := scriptStart(t, tab, block, 8*startGiB)
+		if _, err := (&WshServer{}).startForTest(startData("go")); err != nil {
+			t.Fatalf("an ordinary agent's start: %v", err)
+		}
+		if len(rig.spawns) != 1 {
+			t.Fatalf("opened %d tabs, want 1", len(rig.spawns))
+		}
+	})
 }
 
 // a real repository, as the orchestrate worktree tests use: git is a requirement of the project's tests
