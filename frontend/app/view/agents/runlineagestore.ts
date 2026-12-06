@@ -149,6 +149,27 @@ export function runInfoAtom(runId: string): Atom<RunInfoRead> {
     return a;
 }
 
+// loadFinishedFacts is what a finished row's Changes are read from: the lead's Run (its base commit and checkout) and
+// the run as the tree shows it (its dag, and the digest that alone knows lanes and the commits they landed as). Both
+// objects are awaited, so the read never sees a run still loading; a run Arc cannot find reads undefined, as does one
+// whose digest has not arrived (the rail reads again when it does).
+export async function loadFinishedFacts(runId: string): Promise<{ run: Run; info: RunInfo } | undefined> {
+    try {
+        const run = await WOS.loadAndPinWaveObject<Run>(WOS.makeORef("run", runId));
+        if (run == null) {
+            return undefined;
+        }
+        if (run.dagoref) {
+            await WOS.loadAndPinWaveObject<TaskGroup>(WOS.makeORef("dag", run.dagoref));
+        }
+        const info = globalStore.get(runInfoAtom(runId)).run;
+        return info?.dag != null && info.digest != null ? { run, info } : undefined;
+    } catch (e) {
+        console.warn("loading run", runId, "for a finished row's changes", e);
+        return undefined;
+    }
+}
+
 const NO_RUN = atom<RunInfoRead>({ run: undefined, loaded: true });
 
 // useRunInfo reads one run by its id and keeps its digest current while the caller is mounted.
