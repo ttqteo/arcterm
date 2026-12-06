@@ -99,6 +99,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back:
+  Chat no longer reads "Working" for hours while the agent waits on you.
 - An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
 - A `! command` that restarts arcterm (`! task install`) no longer shows twice in Chat, once with "its output was not
   kept" and once with its output, when the transcript did keep it.
