@@ -1313,8 +1313,100 @@ describe("buildAttentionQueue: an orphaned worker's answer", () => {
     });
 });
 
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each names no channel, its source is the
+// initiative's title and its oref is the initiative, which the row opens; the buttons are the person's call on it
+describe("buildAttentionQueue: an initiative's conductor", () => {
+    const initiative = (kind: string, over: Partial<AttentionItem> = {}): AttentionItem =>
+        ({
+            kind,
+            key: `${kind}:e1`,
+            source: "Nav rail",
+            text: "4 chunks, twice the 2 planned",
+            action: "Decide",
+            phaseidx: 0,
+            waitingsince: 1000,
+            oref: "effort:e1",
+            effortoid: "e1",
+            why: "Added since the hand-off: a, b.",
+            ...over,
+        }) as AttentionItem;
+    const efforts = [{ oref: "effort:e1", title: "Nav rail", blockedChunks: [] }] as unknown as EffortCardModel[];
+
+    it("reads Check-in, opens the initiative, and draws Keep going then Stop", () => {
+        const [row] = buildAttentionQueue({ attention: [initiative("initiative-checkin")], efforts });
+        expect(row.kind).toBe("Check-in");
+        expect(row.title).toBe("4 chunks, twice the 2 planned");
+        expect(row.source).toBe("Nav rail");
+        expect(row.why).toBe("Added since the hand-off: a, b.");
+        expect(row.action).toBe("Decide");
+        expect(row.nav).toEqual({ kind: "effort", oref: "effort:e1" });
+        expect(queueOpenTarget(row.nav)).toEqual({ kind: "oref", oref: "effort:e1" });
+        // the source already names the initiative, so the row does not name it again
+        expect(row.attrib).toBe("");
+        // the acts read the initiative from the row
+        expect(row.oref).toBe("effort:e1");
+        expect(queueActions(row)).toEqual([
+            { label: "Keep going", kind: "conductor-keep-going" },
+            { label: "Stop", kind: "conductor-stop" },
+        ]);
+        expect(queueKindLabel(row)).toBe("check-in");
+    });
+
+    it("reads Initiative paused and draws Resume alone", () => {
+        const [row] = buildAttentionQueue({
+            attention: [initiative("initiative-paused", { text: "Paused", action: "Resume" })],
+            efforts,
+        });
+        expect(row.kind).toBe("Initiative paused");
+        expect(row.nav).toEqual({ kind: "effort", oref: "effort:e1" });
+        expect(queueActions(row)).toEqual([{ label: "Resume", kind: "conductor-resume" }]);
+        expect(queueKindLabel(row)).toBe("paused");
+    });
+
+    it("reads Initiative done and draws Acknowledge, then Report, which opens the initiative", () => {
+        const [row] = buildAttentionQueue({
+            attention: [initiative("initiative-done", { text: "Shipped the nav rail", action: "Acknowledge" })],
+            efforts,
+        });
+        expect(row.kind).toBe("Initiative done");
+        expect(row.title).toBe("Shipped the nav rail");
+        expect(row.nav).toEqual({ kind: "effort", oref: "effort:e1" });
+        expect(queueActions(row)).toEqual([
+            { label: "Acknowledge", kind: "conductor-ack" },
+            { label: "Report", kind: "open" },
+        ]);
+        expect(queueKindLabel(row)).toBe("done");
+    });
+
+    it("stays a static row, with no button, when the item names no initiative", () => {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+            const [row] = buildAttentionQueue({ attention: [initiative(kind, { oref: "" })], efforts });
+            expect(row.action).toBeNull();
+            expect(row.nav).toBeNull();
+            expect(queueAction(row)).toEqual({ label: "Open", kind: "open" });
+            expect(queueActions(row)).toEqual([{ label: "Open", kind: "open" }]);
+        }
+    });
+
+    it("counts each as its own word in the queue's summary", () => {
+        const q = buildAttentionQueue({
+            attention: [
+                initiative("initiative-checkin"),
+                initiative("initiative-checkin", { key: "initiative-checkin:e2", oref: "effort:e2" }),
+                initiative("initiative-paused", { key: "initiative-paused:e3", oref: "effort:e3" }),
+                initiative("initiative-done", { key: "initiative-done:e4", oref: "effort:e4" }),
+            ],
+            efforts,
+        });
+        expect(summarizeAttentionQueue(q, 1000 + 5 * 60_000)).toBe("2 check-ins · paused · done · oldest 5m");
+    });
+});
+
 describe("kindWord", () => {
     it("is the Brief's short kind for a wire kind", () => {
+        expect(kindWord("initiative-checkin")).toBe("check-in");
+        expect(kindWord("initiative-paused")).toBe("paused");
+        expect(kindWord("initiative-done")).toBe("done");
         expect(kindWord("worker-orphan")).toBe("orphan");
         expect(kindWord("session-ideas")).toBe("ideas");
         expect(kindWord("bug-reports")).toBe("báo lỗi");

@@ -936,6 +936,18 @@ export class RpcApiType {
         return client.wshRpcCall("effortchunkdrift", data, opts);
     }
 
+    // command "effortconductoract" [call]
+    EffortConductorActCommand(client: WshClient, data: CommandEffortConductorActData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortconductoract", data, opts);
+        return client.wshRpcCall("effortconductoract", data, opts);
+    }
+
+    // command "effortconductorseed" [call]
+    EffortConductorSeedCommand(client: WshClient, data: CommandEffortConductorSeedData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortconductorseed", data, opts);
+        return client.wshRpcCall("effortconductorseed", data, opts);
+    }
+
     // command "effortcreate" [call]
     EffortCreateCommand(client: WshClient, data: CommandEffortCreateData, opts?: RpcOpts): Promise<CommandEffortCreateRtnData> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortcreate", data, opts);
@@ -946,6 +958,12 @@ export class RpcApiType {
     EffortDeleteCommand(client: WshClient, data: CommandEffortDeleteData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortdelete", data, opts);
         return client.wshRpcCall("effortdelete", data, opts);
+    }
+
+    // command "effortfinish" [call]
+    EffortFinishCommand(client: WshClient, data: CommandEffortFinishData, opts?: RpcOpts): Promise<void> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "effortfinish", data, opts);
+        return client.wshRpcCall("effortfinish", data, opts);
     }
 
     // command "effortget" [call]

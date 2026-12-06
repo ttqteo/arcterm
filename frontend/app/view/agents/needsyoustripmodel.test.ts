@@ -455,6 +455,69 @@ describe("buildNeedsYouRows: an orphaned worker's answer", () => {
     });
 });
 
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each names no channel, its source is the
+// initiative's title and its oref is the initiative, which the row opens
+describe("buildNeedsYouRows: an initiative's conductor", () => {
+    const initiative = (kind: string, over: Partial<AttentionItem> = {}): AttentionItem =>
+        item({
+            kind,
+            key: `${kind}:e1`,
+            channelid: "",
+            runid: "",
+            taskid: "",
+            oref: "effort:e1",
+            effortoid: "e1",
+            source: "Nav rail",
+            text: "4 chunks, twice the 2 planned",
+            action: "Decide",
+            ...over,
+        });
+    const rowsOf = (attention: AttentionItem[], extra: Partial<Parameters<typeof buildNeedsYouRows>[0]> = {}) =>
+        buildNeedsYouRows({ ...base, attention, ...extra });
+
+    it("reads Check-in and offers Keep going with Stop beside it, which both act on the initiative", () => {
+        const [row] = rowsOf([initiative("initiative-checkin")]);
+        expect(row.kindLabel).toBe("Check-in");
+        expect(row.tone).toBe("asking");
+        expect(row.source).toBe("Nav rail");
+        expect(row.text).toBe("4 chunks, twice the 2 planned");
+        expect(row.act).toEqual({ label: "Keep going", kind: "conductor-keep-going" });
+        expect(row.secondAct).toEqual({ label: "Stop", kind: "conductor-stop" });
+        expect(row.run).toMatchObject({ wireKind: "initiative-checkin", oref: "effort:e1", source: "Nav rail" });
+        expect(row.open).toEqual({ kind: "effort", effortId: "e1" });
+    });
+
+    it("reads Initiative paused and offers Resume alone", () => {
+        const [row] = rowsOf([initiative("initiative-paused", { text: "Paused", action: "Resume" })]);
+        expect(row.kindLabel).toBe("Initiative paused");
+        expect(row.act).toEqual({ label: "Resume", kind: "conductor-resume" });
+        expect(row.secondAct).toBeNull();
+        expect(row.open).toEqual({ kind: "effort", effortId: "e1" });
+    });
+
+    it("reads Initiative done and offers Acknowledge, with Report, which opens the initiative, beside it", () => {
+        const [row] = rowsOf([initiative("initiative-done", { text: "Shipped the nav rail", action: "Acknowledge" })]);
+        expect(row.kindLabel).toBe("Initiative done");
+        expect(row.act).toEqual({ label: "Acknowledge", kind: "conductor-ack" });
+        expect(row.secondAct).toEqual({ label: "Report", kind: "open" });
+        expect(row.open).toEqual({ kind: "effort", effortId: "e1" });
+    });
+
+    it("opens rather than acts, and opens nowhere, when the item names no initiative", () => {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+            const [row] = rowsOf([initiative(kind, { oref: "" })]);
+            expect(row.act).toEqual({ label: "Open", kind: "open" });
+            expect(row.secondAct).toBeNull();
+            expect(row.open).toBeNull();
+        }
+    });
+
+    it("shows under all, and under no single project: the item names no project of its own", () => {
+        expect(rowsOf([initiative("initiative-checkin")], { filter: "all" })).toHaveLength(1);
+        expect(rowsOf([initiative("initiative-checkin")], { filter: "alpha" })).toHaveLength(0);
+    });
+});
+
 describe("buildNeedsYouRows: a blocked queue entry", () => {
     const blocked = item({
         kind: "run-queue-blocked",

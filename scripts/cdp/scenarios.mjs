@@ -161,6 +161,9 @@ import runNestingScenarios from "./scenarios-run-nesting.mjs";
 import agentWorkersScenarios from "./scenarios-agent-workers.mjs";
 import conductorKickoffScenarios from "./scenarios-conductor-kickoff.mjs";
 import conductorStartScenarios from "./scenarios-conductor-start.mjs";
+import conductorBandScenarios from "./scenarios-conductor-band.mjs";
+import conductorWaitingScenarios from "./scenarios-conductor-waiting.mjs";
+import conductorCardScenarios from "./scenarios-conductor-card.mjs";
 import { frostProbe, frostVerdict } from "./overlays-frost/frostcheck.mjs";
 import overlaysFrostScenarios from "./scenarios-overlays-frost.mjs";
 import paletteBrainstormResumeScenarios from "./scenarios-palette-brainstorm-resume.mjs";
@@ -78455,6 +78458,9 @@ export const SCENARIOS = [
     ...agentWorkersScenarios(JARVIS_KIT),
     ...conductorKickoffScenarios(BS_KIT),
     ...conductorStartScenarios(JARVIS_KIT),
+    ...conductorBandScenarios(JARVIS_KIT),
+    ...conductorWaitingScenarios(JARVIS_KIT),
+    ...conductorCardScenarios(JARVIS_KIT),
     ...kael1113DagScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113TimelineScenarios({ ...KAEL_KITS, run: RUN_KIT }),
     ...kael1113FinalScenarios({ ...KAEL_KITS, run: RUN_KIT }),

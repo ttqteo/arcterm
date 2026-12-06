@@ -27,6 +27,7 @@ import {
     type RunRow,
     type ShippedRow,
 } from "./briefingmodel";
+import { CONDUCTOR_MARK, conductorWord } from "./conductorband";
 import { headline, noteBody } from "./effortfeed";
 import type { ChunkTone, EffortCardModel } from "./effortmodel";
 import { unlistedProposals } from "./runreview";
@@ -71,6 +72,10 @@ export type BriefLine = {
     subCount?: number;
     // a run-queue entry drawn among the Runs (briefqueue.ts): its id, whether it is blocked and why
     queued?: QueuedFace;
+    // an initiative a conductor drives: `kind` is its mark, `state` the conductor's word (conductorband.ts) in place of the
+    // plain state, `note` the conductor's newest chunk note. The state word is also what the row's status cell says, ahead
+    // of "agent open" (the conductor's own agent is open on it by design).
+    conductor?: boolean;
 };
 
 // What nestInitiatives adds to a card: its depth under the top-level initiatives (0 at the top), the sub-initiatives
@@ -119,7 +124,8 @@ const joined = (parts: (string | undefined)[]) => parts.filter((p) => p != null 
 // a Clean Slate in force too: every run and agent it stopped waits on your Resume
 const ANSWER_KINDS = new Set(["dag-gate", "ask", "escalation", "plan-review", "council", "clean-slate"]);
 // the waiting bug reports are one too: nothing is held up while they wait; so are the ideas waiting from your sessions,
-// and an orphaned worker's answer, which only waits to be read and acknowledged
+// and an orphaned worker's answer, which only waits to be read and acknowledged; and the three a conductor's initiative
+// raises (its check-in, its pause, its finished report), which wait on the person's word, not on anything stuck
 const REMINDER_KINDS = new Set([
     "chunk-due",
     "run-unverified",
@@ -127,6 +133,9 @@ const REMINDER_KINDS = new Set([
     "bug-reports",
     "session-ideas",
     "worker-orphan",
+    "initiative-checkin",
+    "initiative-done",
+    "initiative-paused",
 ]);
 
 function queueTone(q: QueueRow): LineTone {
@@ -237,6 +246,9 @@ export function initiativeLine(card: EffortCardModel & Partial<Nesting>, listed?
     }
     const blocked = card.blockedChunks.length;
     const finished = card.remaining === 0 && card.done > 0;
+    // a conductor's word (auto, paused, check-in, ...) takes the place of the plain state: it says more about where the
+    // work is than "active" or "paused" do
+    const driven = card.conductor != null ? conductorWord(card.conductor.phase) : null;
     // blocked first: it is the one state that is waiting on someone. Plain active says nothing: it is
     // every live card's state, so a chip for it would only repeat down the grid.
     const [state, stateTone]: [string, LineTone] =
@@ -244,24 +256,31 @@ export function initiativeLine(card: EffortCardModel & Partial<Nesting>, listed?
             ? ["archived", "faint"]
             : blocked > 0
               ? [`${blocked} blocked`, "asking"]
-              : finished || card.status === "done"
-                ? ["done", "ok"]
-                : card.activeTone === "deferred"
-                  ? ["deferred", "muted"]
-                  : card.status === "paused"
-                    ? ["paused", "muted"]
-                    : ["", "ok"];
+              : driven != null
+                ? [driven.word, driven.tone]
+                : finished || card.status === "done"
+                  ? ["done", "ok"]
+                  : card.activeTone === "deferred"
+                    ? ["deferred", "muted"]
+                    : card.status === "paused"
+                      ? ["paused", "muted"]
+                      : ["", "ok"];
+    // a conductor's newest chunk note is what the row says, with no label (it is not a chunk's name); a conductor that
+    // has written none yet leaves the row to say what the plan does
+    const conductorNote = card.conductor?.note ?? "";
     const [noteLabel, note]: [BriefLine["noteLabel"], string] =
-        blocked > 0
-            ? ["Blocked on", card.blockedChunks[0]]
-            : finished
-              ? ["Done", `all ${plural(card.done, "chunk")} done`]
-              : card.activeChunk != null
-                ? ["Next", card.activeChunk]
-                : [undefined, ""];
+        conductorNote !== ""
+            ? [undefined, conductorNote]
+            : blocked > 0
+              ? ["Blocked on", card.blockedChunks[0]]
+              : finished
+                ? ["Done", `all ${plural(card.done, "chunk")} done`]
+                : card.activeChunk != null
+                  ? ["Next", card.activeChunk]
+                  : [undefined, ""];
     return {
         id: "initiatives:" + card.oref,
-        kind: "",
+        kind: driven != null ? CONDUCTOR_MARK : "",
         kindTone: "muted",
         title: card.title,
         // the whole label: the card gives it a line of its own and truncates it there
@@ -280,6 +299,7 @@ export function initiativeLine(card: EffortCardModel & Partial<Nesting>, listed?
         why: "",
         age: "",
         detail: "",
+        ...(driven != null ? { conductor: true } : {}),
         ...nestingFields(card),
         ...proposed,
     };

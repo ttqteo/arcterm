@@ -18,8 +18,9 @@ or "no kickoff handed off yet" before the person hands it off.
 
 **A refused start is not an error to work around.** Arc refuses a start with an `EC-…` message that says why and
 what to do: a run on a chunk another run is still working (EC-CHUNK-BUSY), a worker start the person's Token burn
-gate declines, memory that is short. Never retry a refused start in a loop and never start the same work another
-way. EC-CHUNK-BUSY means wait: that run's outcome reaches you, and the chunk is free again.
+gate declines, memory that is short, a pause or check-in of the person's (below). Never retry a refused start in a
+loop and never start the same work another way. EC-CHUNK-BUSY means wait: that run's outcome reaches you, and the
+chunk is free again.
 
 **Never hold a process to wait.** When nothing is left to do until a run lands, a worker answers or a day comes, end
 your turn. Arc types a line into your terminal for each event you are owed (the table below), and wakes you if you
@@ -191,8 +192,13 @@ stays for the person.
   the moves.
 - **Tick a chunk `done`** (`wsh effort chunk status <effort> "<label>" done`) when its run landed and nothing it was
   for is left; `skipped` with a note when it is no longer needed.
-- **Pause and the check-in are Arc's, and not in Arc yet.** When they land, Arc refuses your starts while the
-  person has paused you or a check-in waits, and you neither count nor ask. Their lines are in the table, marked.
+- **Pause, the check-in and the usage limit are Arc's brakes, and yours to obey.** A start refused with
+  `EC-CONDUCTOR-PAUSED` (the person paused you), `EC-CONDUCTOR-CHECKIN` (the initiative doubled its chunks and waits
+  for their check-in), `EC-CONDUCTOR-STOPPED` (they chose Stop there) or `EC-CONDUCTOR-USAGE` (the account's usage
+  limit is reached) is not a failure. Do not retry it and do not work around it (no other worker, no run under
+  another tab): end your turn. Live runs and workers finish, and their lines still reach you. The line that lifts the
+  brake comes when it lifts (`resumed`, `check-in: keep going`, `usage limit reset`; the table), and Stop is lifted
+  by finishing. Arc counts the chunks for the check-in and holds the pause, so you neither count nor ask.
 
 ## The lines Arc sends
 
@@ -208,10 +214,10 @@ owed while you worked arrive joined in one message, and each is handled.
 | `initiative: chunk unblocked: <label>` | The person moved a parked chunk back to work: read its newest note (their answer) and work it. |
 | `initiative: chunk due: <label>` | The due day you set on the chunk came: check its gate and start it, or its now-part; if the gate still holds, move the due day on and note why. |
 | `initiative: restarted` | The person closed your tab and ran the initiative autonomously again: re-read the initiative (`wsh effort show <effort>`, with `--kickoff`), `wsh runs list` and `wsh agents list`, and carry on from what is live and what landed. |
-| `initiative: resumed` | With Pause and the check-in: Pause is lifted; re-read the initiative, `wsh runs list` and `wsh agents list`, and carry on. |
-| `initiative: check-in: keep going` | With Pause and the check-in: the person chose to go on; carry on where you were. |
-| `initiative: check-in: stop` | With Pause and the check-in: start nothing new; let live runs and workers finish, then finish (below). |
-| `initiative: usage limit reset` | With Pause and the check-in: the account's usage limit reset; carry on. |
+| `initiative: resumed` | Pause is lifted; re-read the initiative, `wsh runs list` and `wsh agents list`, and carry on with what the pause held back. |
+| `initiative: check-in: keep going` | The person chose to go on; carry on where you were. The chunks now planned are the new baseline for the next check-in. |
+| `initiative: check-in: stop` | The person chose Stop: start nothing new (a start is refused with `EC-CONDUCTOR-STOPPED`); let live runs and workers finish, then finish (below). |
+| `initiative: usage limit reset` | The account's usage limit reset; carry on with what it held back. |
 
 Anything else typed into your terminal is the person steering you: apply it from your next decision, and log it as
 a call on the chunk it concerns. Closing your tab is the person's stop: Arc does not reopen it, and Run
@@ -222,14 +228,15 @@ the turn in progress.
 
 ## Finishing
 
-When the done line (as moved) is met, and no run or worker of yours is live:
+When the done line (as moved) is met, or the person chose Stop at the check-in, and no run or worker of yours is
+live:
 
 1. Read the whole initiative with `wsh effort show <effort>` (every chunk's note trail is your call log), and write
-   the final report: what landed (chunks and runs), the calls you made and why, how the done line moved, and what
-   went to follow-ups (the `deferred` chunks).
-2. Until Pause and the check-in land, keep the report as a note on the chunk it bears on most
-   (`wsh effort chunk note <effort> "<label>" --note "Final report: …"`), then set the initiative done:
-   `wsh effort status <effort> done`. Their spec replaces both steps with
-   `wsh effort finish <effort> --report <file> --summary "<one line>"`, which does not exist yet: never run it now.
+   the final report to a file: what landed (chunks and runs), the calls you made and why, how the done line moved,
+   and what went to follow-ups (the `deferred` chunks).
+2. Hand it in: `wsh effort finish <effort> --report <file>`. The report is kept on the initiative whole up to 20 kB
+   (not as a chunk note), and Arc raises the person's done item with it. Arc refuses a finish from any terminal but
+   yours, before the hand-off, and a second one. On the main landing the person's Acknowledge on that item closes
+   the initiative: do not set it done yourself.
 
 Do not archive the initiative or start anything after finishing; end your turn.

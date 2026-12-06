@@ -198,7 +198,8 @@ function RowActs({ row, ny }: { row: StripRow; ny: NeedsYou }) {
                     {row.secondAct.label}
                 </button>
             ) : null}
-            {row.act.kind !== "open" && row.open != null ? (
+            {/* a finished conductor's Report is that same open, so the row does not draw a second one beside it */}
+            {row.act.kind !== "open" && row.secondAct?.kind !== "open" && row.open != null ? (
                 <button
                     type="button"
                     data-needs-you-open={row.open.kind}

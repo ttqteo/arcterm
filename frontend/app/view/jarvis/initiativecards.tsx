@@ -12,7 +12,7 @@ import { Ellipsis, Pin } from "lucide-react";
 import { AnimatePresence, motion, type TargetAndTransition, type Variants } from "motion/react";
 import type { ReactNode } from "react";
 import type { InitiativeFace, StatusTone } from "./briefcards";
-import { SegmentBar } from "./briefrowviews";
+import { ConductorMark, SegmentBar } from "./briefrowviews";
 import { CURSOR_RING, cursorAttrs } from "./briefstyle";
 import type { ChunkPriority, PriorityCount } from "./chunkorder";
 
@@ -243,6 +243,7 @@ function InitiativeCard({
                         {face.title}
                     </span>
                     <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+                        {face.conductor === true ? <ConductorMark /> : null}
                         {face.moved ? (
                             <span
                                 aria-label="Changed since you opened Jarvis"
@@ -289,6 +290,15 @@ function InitiativeCard({
                             {face.note}
                         </span>
                     </>
+                ) : face.conductor === true && face.note !== "" ? (
+                    // the conductor's newest note names no chunk, so it has no label
+                    <span
+                        data-jarvis-conductor-note
+                        title={face.note}
+                        className="line-clamp-2 text-[12.5px] leading-[17px] text-secondary"
+                    >
+                        {face.note}
+                    </span>
                 ) : (
                     <span className="text-[12px] text-ink-faint">No open chunk.</span>
                 )}

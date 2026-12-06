@@ -172,6 +172,7 @@ export interface AgentVM {
     sessionId?: string; // pi control-channel session id (agentstatus --session-id)
     runId?: string; // the run this agent works for, when a run spawned it: a lead's own run, a worker's child run
     effortId?: string; // the initiative this agent works on: launched from it, or last read or wrote through `wsh effort`
+    conductor?: boolean; // session:conductor on the tab: this agent is the conductor of the initiative effortId names
     brainstormFile?: string; // session:brainstorm on the tab: the attached brainstorm.json's absolute path
     forkOf?: string; // session:forkof on the tab: the transcript a Chat fork resumes (chatfork.ts forkShowsSource)
     forkedAt?: number; // session:forkedat on the tab: when that fork was made (UnixMilli; chatfork.ts turnInFork)
@@ -651,6 +652,7 @@ export interface LiveAgentInput {
     sessionId?: string; // pi control-channel session id (agentstatus --session-id)
     runORef?: string; // jarvis:runoref on the tab: "run:<id>"
     effortORef?: string; // session:effort on the tab: "effort:<oid>"
+    conductor?: boolean; // session:conductor on the tab
     brainstormFile?: string; // session:brainstorm on the tab
     forkOf?: string; // session:forkof on the tab
     forkedAt?: number; // session:forkedat on the tab
@@ -709,6 +711,9 @@ export function agentVMFromInput(input: LiveAgentInput, now: number): AgentVM {
     if (input.effortORef?.startsWith("effort:")) {
         vm.effortId = input.effortORef.slice("effort:".length);
     }
+    if (input.conductor) {
+        vm.conductor = true;
+    }
     if (input.brainstormFile) {
         vm.brainstormFile = input.brainstormFile;
     }
@@ -752,6 +757,25 @@ export function agentVMFromInput(input: LiveAgentInput, now: number): AgentVM {
         vm.edited = true;
     }
     return vm;
+}
+
+// the word the card adds for a conductor held by a brake, by conductor.Phase's name for it (pkg/conductor)
+const CONDUCTOR_BRAKE_WORD: Record<string, string> = { paused: "paused", checkin: "check-in", stopping: "stopping" };
+
+/** Pure: the line a conductor's agent card carries under its name: "Conductor: <initiative title>", with " · paused",
+ *  " · check-in" or " · stopping" while a brake holds it (the phase of the summary's conductor). "" for any agent that
+ *  is not a conductor, and for one whose initiative no summary names (none loaded yet, or the initiative is gone). */
+export function conductorLine(vm: AgentVM, summaries: EffortSummary[]): string {
+    if (!vm.conductor || vm.effortId == null) {
+        return "";
+    }
+    const oref = `effort:${vm.effortId}`;
+    const summary = summaries.find((s) => s.oref === oref);
+    if (summary == null) {
+        return "";
+    }
+    const word = CONDUCTOR_BRAKE_WORD[summary.conductor?.phase ?? ""];
+    return word != null ? `Conductor: ${summary.title} · ${word}` : `Conductor: ${summary.title}`;
 }
 
 /** A session-sidebar row, narrowed to the fields terminal-derivation needs. */

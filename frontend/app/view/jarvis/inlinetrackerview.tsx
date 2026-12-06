@@ -133,11 +133,14 @@ export function InitiativeDetail({
     onToggleStage,
     onOpenChunk,
     stale,
+    band,
 }: {
     // the initiative sheet's plan (spec decision 7): rows with a glyph, a two-line label, a note count and a status
     // word, the next chunk raised with an accent →, a folded stage's preview with its "+N more", and no footer (the
     // sheet's head carries rename, details, pause, archive and delete)
     rows: DetailRow[];
+    // the conductor's band (conductorbandview.tsx), over the plan: only an initiative a conductor drives has one
+    band?: React.ReactNode;
     cursor: string | undefined;
     edits: TrackerEdits;
     onSelectChunk: (id: string) => void;
@@ -647,6 +650,7 @@ export function InitiativeDetail({
 
     return (
         <div data-jarvis-initiative-detail="sheet" className="flex flex-col pb-4">
+            {band}
             <AnimatePresence initial={false} custom={batch}>
                 {rows.map((row, i) => drawRow(row, i))}
             </AnimatePresence>

@@ -10,8 +10,9 @@
 
 import { formatAge } from "@/app/view/agents/agentsviewmodel";
 import { capRegion, type CappedRows } from "./briefingmodel";
-import { initiativeLine, isIdea, type BriefLine, type NestedCard } from "./briefrows";
+import { initiativeLine, isIdea, type BriefLine, type LineTone, type NestedCard } from "./briefrows";
 import type { PriorityCount } from "./chunkorder";
+import { conductorWord } from "./conductorband";
 import type { ChunkTone, EffortCardModel } from "./effortmodel";
 import { shortDate, type InitiativeResume } from "./initiativework";
 
@@ -136,6 +137,9 @@ export type InitiativeFace = {
     // false for a topic with no chunks of its own: the count and the bar are left out rather than drawn 0/0
     hasProgress: boolean;
     status: StatusCell;
+    // a conductor drives it: the mark before the title, its word in the status cell, and (the note then having no label)
+    // the conductor's newest chunk note in the note's place
+    conductor?: boolean;
     // "Next" (accent), "Blocked on" (amber) or "Done", with that chunk; absent when there is nothing to name
     noteLabel?: BriefLine["noteLabel"];
     note: string;
@@ -165,11 +169,19 @@ function lastMoved(card: EffortCardModel): string {
     return shortDate(card.lastnote?.ts ?? card.updatedts);
 }
 
-// The status cell: stuck first (it waits on someone), then an agent on it, a paused initiative, how long it sat
+// a line's tone as the status cell has it: the cell has no "active", "running" or "error" of its own
+const CELL_TONE: Partial<Record<LineTone, StatusTone>> = { asking: "asking", faint: "faint", muted: "muted" };
+
+// The status cell: stuck first (it waits on someone), then the conductor's word (a conductor's own agent is open on the
+// initiative by design, so "agent open" would say nothing there), an agent on it, a paused initiative, how long it sat
 // idle, else the day it last moved.
 function statusCell(card: EffortCardModel, input: FaceInput): StatusCell {
     if (card.blockedChunks.length > 0) {
         return { text: "● blocked", tone: "asking" };
+    }
+    if (card.conductor != null) {
+        const { word, tone } = conductorWord(card.conductor.phase);
+        return { text: word, tone: CELL_TONE[tone] ?? "ok" };
     }
     if (input.resume?.kind === "go") {
         return { text: "● agent open", tone: "ok" };
@@ -200,6 +212,7 @@ function face(card: EffortCardModel, meta: string, depth: number, subCount: numb
         priorities: card.priorities ?? [],
         hasProgress: line.progress != null,
         status: statusCell(card, input),
+        ...(line.conductor === true ? { conductor: true } : {}),
         ...(line.noteLabel != null ? { noteLabel: line.noteLabel } : {}),
         note: line.note,
         when: lastMoved(card),

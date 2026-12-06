@@ -216,6 +216,7 @@ func cloneConductor(c *waveobj.EffortConductor) *waveobj.EffortConductor {
 	cc := *c
 	cc.Pending = slices.Clone(c.Pending)
 	cc.DueTold = slices.Clone(c.DueTold)
+	cc.Planned = slices.Clone(c.Planned)
 	return &cc
 }
 
@@ -234,14 +235,11 @@ func (ws *WshServer) EffortHandoffCommand(ctx context.Context, data wshrpc.Comma
 		case done == "":
 			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: the done line is empty; say what done looks like for initiative %s, then hand it off again", e.OID)
 		}
-		baseline := 0
-		for _, ch := range e.Chunks {
-			if ch.Status != "skipped" {
-				baseline++
-			}
-		}
-		if baseline == 0 {
-			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s has no chunk that is not skipped; plan its chunks first (wsh effort chunk add %s \"<label>\"), then hand it off again", e.OID, e.OID)
+		// the chunks that count are the doubling check-in's too (conductor.ChunkTotal): the labels are kept so the
+		// check-in can name what was added since
+		planned := conductor.ChunkTotal(e.Chunks)
+		if len(planned) == 0 {
+			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: initiative %s has no chunk that counts (one that is not skipped, not proposed and not saved for later); plan its chunks first (wsh effort chunk add %s \"<label>\"), then hand it off again", e.OID, e.OID)
 		}
 		switch landing {
 		case "main":
@@ -251,7 +249,7 @@ func (ws *WshServer) EffortHandoffCommand(ctx context.Context, data wshrpc.Comma
 			return fmt.Errorf("EC-CONDUCTOR-KICKOFF: the landing is %q; it must be \"branch\" or \"main\"", landing)
 		}
 		c.Done, c.NotDoing, c.FailedIf, c.Landing = done, notDoing, failedIf, landing
-		c.Baseline = baseline
+		c.Planned, c.Baseline = planned, len(planned)
 		c.HandoffTs = time.Now().UnixMilli()
 		return nil
 	})

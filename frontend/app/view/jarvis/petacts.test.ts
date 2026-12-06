@@ -212,6 +212,67 @@ describe("actsForAttention: an orphaned worker's answer", () => {
     });
 });
 
+// a conductor's brakes raise three items (pkg/jarvis/attentioninitiative.go): each names its initiative in its oref, and the
+// peek settles the person's call on it in place (Keep going, Stop, Resume, Acknowledge), or opens the initiative
+describe("actsForAttention: an initiative's conductor", () => {
+    const item = (kind: string, over: Partial<AttentionItem> = {}): AttentionItem =>
+        ({
+            kind,
+            key: `${kind}:e1`,
+            source: "Nav rail",
+            text: "4 chunks, twice the 2 planned",
+            action: "Decide",
+            phaseidx: 0,
+            waitingsince: 1000,
+            oref: "effort:e1",
+            effortoid: "e1",
+            ...over,
+        }) as AttentionItem;
+    const conductor = (key: string, label: string, action: string) => ({
+        id: `${key}:${action}`,
+        verb: "conductor",
+        label,
+        action,
+        effortOid: "e1",
+        what: "Nav rail",
+    });
+    const open = (key: string, label: string) => ({
+        id: `${key}:${label === "Report" ? "report" : "open"}`,
+        verb: "open",
+        label,
+        target: { kind: "oref", ref: "effort:e1" },
+    });
+
+    it("is Keep going and Stop at the check-in, then Open to the initiative", () => {
+        expect(actsForAttention(item("initiative-checkin"))).toEqual([
+            conductor("initiative-checkin:e1", "Keep going", "keep-going"),
+            conductor("initiative-checkin:e1", "Stop", "stop"),
+            open("initiative-checkin:e1", "Open"),
+        ]);
+    });
+
+    it("is Resume on a paused conductor, then Open to the initiative", () => {
+        expect(actsForAttention(item("initiative-paused"))).toEqual([
+            conductor("initiative-paused:e1", "Resume", "resume"),
+            open("initiative-paused:e1", "Open"),
+        ]);
+    });
+
+    it("is Acknowledge on a finished one, then Report, which opens the initiative where the report is", () => {
+        expect(actsForAttention(item("initiative-done"))).toEqual([
+            conductor("initiative-done:e1", "Acknowledge", "ack"),
+            open("initiative-done:e1", "Report"),
+        ]);
+    });
+
+    it("offers nothing when the item names no initiative", () => {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+            expect(actsForAttention(item(kind, { oref: "" }))).toEqual([]);
+            expect(actsForAttention(item(kind, { oref: undefined }))).toEqual([]);
+        }
+    });
+});
+
 describe("actsForAttention: a chunk that came due", () => {
     it("is Work on its initiative, then Open, with no run to address", () => {
         const item = {

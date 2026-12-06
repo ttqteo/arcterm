@@ -14,6 +14,26 @@ func chunk(label, status, due string) waveobj.EffortChunk {
 	return waveobj.EffortChunk{Label: label, Status: status, Due: due}
 }
 
+func TestBrakeLines(t *testing.T) {
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"resumed", Resumed(), "initiative: resumed"},
+		{"keep going", CheckInKeepGoing(), "initiative: check-in: keep going"},
+		{"stop", CheckInStop(), "initiative: check-in: stop"},
+		{"usage limit reset", UsageLimitReset(), "initiative: usage limit reset"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.got != tc.want {
+				t.Fatalf("got %q, want %q", tc.got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDueLines(t *testing.T) {
 	const today = "2026-12-06"
 	later := chunk("saved for later", "pending", "2026-12-01")

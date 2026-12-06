@@ -55,6 +55,10 @@ const DETAIL_KINDS = new Set([
     "clean-slate",
     // the source is the worker's name: its text ("<name>: its parent ended. <first line of its answer>") is the answer
     "worker-orphan",
+    // the source is the initiative's title: the check-in's text ("4 chunks, twice the 2 planned") is the count, and the
+    // finished one's is the first line of its report. A pause's ("Paused") is its kind, so it shows no detail
+    "initiative-checkin",
+    "initiative-done",
 ]);
 
 // A row names its kind in a word beside its dot, so the kind never rides on colour alone.
@@ -71,6 +75,9 @@ const ROW_KIND_LABEL: Record<string, string> = {
     "session-ideas": "Ideas",
     "clean-slate": "Clean Slate",
     "worker-orphan": "Worker's parent ended",
+    "initiative-checkin": "Check-in",
+    "initiative-done": "Initiative done",
+    "initiative-paused": "Initiative paused",
 };
 
 export function rowKindLabel(kind: string): string {
@@ -245,6 +252,9 @@ export function enterHintLabel(act: PetAct | null): string {
             return "retry";
         case "start-queued":
             return "start now";
+        case "conductor":
+            // Keep going, Stop, Resume, Acknowledge: the act's own word
+            return act.label.toLowerCase();
         default:
             return "open";
     }

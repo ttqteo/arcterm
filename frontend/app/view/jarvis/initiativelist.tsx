@@ -8,7 +8,7 @@
 import { cn } from "@/util/util";
 import type { ReactNode } from "react";
 import type { InitiativeFace } from "./briefcards";
-import { RevealRows, SegmentBar } from "./briefrowviews";
+import { ConductorMark, RevealRows, SegmentBar } from "./briefrowviews";
 import { CURSOR_RING, cursorAttrs } from "./briefstyle";
 import {
     NOTE_LABEL_TEXT,
@@ -60,7 +60,8 @@ function InitiativeListRow({
                 "group relative grid h-9 flex-none cursor-pointer grid-cols-[minmax(0,1.2fr)_120px_minmax(0,1.6fr)_54px_24px] items-center gap-3.5 rounded-[6px] border border-transparent px-2.5 hover:bg-surface-hover",
                 focused && cn("bg-surface-hover", CURSOR_RING),
                 opened && OPENED_OUTLINE,
-                face.status.text === "paused" && "opacity-60"
+                // a conductor's paused waits on the person: it is not a row to dim
+                face.status.text === "paused" && face.conductor !== true && "opacity-60"
             )}
         >
             {face.depth > 0 ? (
@@ -71,6 +72,7 @@ function InitiativeListRow({
                 />
             ) : null}
             <span title={face.title} className="flex min-w-0 items-baseline gap-1.5">
+                {face.conductor === true ? <ConductorMark /> : null}
                 {/* the title keeps a few words when the level badges crowd a narrow row: the badges clip instead */}
                 <span className="min-w-[72px] truncate text-[12.5px] font-semibold text-ink-hi">{face.title}</span>
                 {face.moved ? (
@@ -102,7 +104,25 @@ function InitiativeListRow({
                 <span />
             )}
             <span title={face.note} className="min-w-0 truncate text-[12px] text-muted">
-                {label != null ? (
+                {face.conductor === true ? (
+                    // the conductor's word always shows, then what it last wrote (or the chunk the plan names)
+                    <>
+                        <span data-jarvis-conductor-word className={STATUS_TEXT[face.status.tone]}>
+                            {face.status.text}
+                        </span>
+                        {face.note !== "" ? (
+                            <>
+                                {" · "}
+                                {label != null ? (
+                                    <span className={cn("text-[10.5px] font-semibold", NOTE_LABEL_TEXT[label])}>
+                                        {label}{" "}
+                                    </span>
+                                ) : null}
+                                <span data-jarvis-conductor-note>{face.note}</span>
+                            </>
+                        ) : null}
+                    </>
+                ) : label != null ? (
                     <>
                         <span className={cn("text-[10.5px] font-semibold", NOTE_LABEL_TEXT[label])}>{label} </span>
                         {face.note}

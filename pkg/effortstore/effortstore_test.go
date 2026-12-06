@@ -300,17 +300,19 @@ func TestGetReturnsIndependentCopy(t *testing.T) {
 	}
 }
 
-// the conductor record is a pointer with two slices: a caller's change to a copy must reach neither the cache nor
+// the conductor record is a pointer with three slices: a caller's change to a copy must reach neither the cache nor
 // the next read
 func TestConductorIsDeepCopied(t *testing.T) {
 	useTempRoot(t)
 	e := mustCreate(t, &waveobj.Effort{Title: "auto", Conductor: &waveobj.EffortConductor{
-		Tab: "t1", Goal: "g", Pending: []string{"initiative: one"}, DueTold: []string{"a|2026-12-01"}}})
+		Tab: "t1", Goal: "g", Pending: []string{"initiative: one"}, DueTold: []string{"a|2026-12-01"}, Planned: []string{"a", "b"}}})
 	mutate := func(x *waveobj.Effort) {
 		x.Conductor.Tab = "mutated"
 		x.Conductor.Pending[0] = "mutated"
 		x.Conductor.DueTold[0] = "mutated"
+		x.Conductor.Planned[0] = "mutated"
 		x.Conductor.Pending = append(x.Conductor.Pending, "added")
+		x.Conductor.Planned = append(x.Conductor.Planned, "added")
 	}
 	got, err := Get(context.Background(), e.OID)
 	if err != nil {
@@ -329,7 +331,7 @@ func TestConductorIsDeepCopied(t *testing.T) {
 		t.Fatal(err)
 	}
 	if x.Conductor == nil || x.Conductor.Tab != "t1" || !slices.Equal(x.Conductor.Pending, []string{"initiative: one"}) ||
-		!slices.Equal(x.Conductor.DueTold, []string{"a|2026-12-01"}) {
+		!slices.Equal(x.Conductor.DueTold, []string{"a|2026-12-01"}) || !slices.Equal(x.Conductor.Planned, []string{"a", "b"}) {
 		t.Fatalf("cache corrupted by a caller's mutation of the conductor: %+v", x.Conductor)
 	}
 }

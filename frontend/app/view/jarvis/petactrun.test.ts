@@ -15,6 +15,9 @@ const getAttention = vi.fn();
 const answerAgent = vi.fn();
 const startNow = vi.fn();
 const sessionIdeasMark = vi.fn();
+const conductorAct = vi.fn();
+const loadBriefing = vi.fn();
+const pushModal = vi.fn();
 
 vi.mock("./openref", async (orig) => ({
     ...(await orig<typeof import("./openref")>()),
@@ -31,7 +34,12 @@ vi.mock("@/app/store/wshclientapi", () => ({
         AnswerAgentCommand: (...a: any[]) => answerAgent(...a),
         RunQueueStartNowCommand: (...a: any[]) => startNow(...a),
         SessionIdeasMarkCommand: (...a: any[]) => sessionIdeasMark(...a),
+        EffortConductorActCommand: (...a: any[]) => conductorAct(...a),
     },
+}));
+vi.mock("./briefingstore", () => ({ loadBriefingAsync: (...a: any[]) => loadBriefing(...a) }));
+vi.mock("@/app/store/modalmodel", () => ({
+    modalsModel: { pushModal: (...a: any[]) => pushModal(...a) },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
@@ -234,6 +242,73 @@ describe("runAct — Next week on the session ideas' line", () => {
 
     it("does not navigate, so the peek keeps focus", () => {
         expect(actNavigates(act)).toBe(false);
+    });
+});
+
+describe("runAct — an initiative's conductor", () => {
+    const row = { key: "initiative-checkin:e1" } as AttentionItem;
+    const act = (action: "keep-going" | "resume" | "ack" | "stop"): PetAct => ({
+        id: `initiative-checkin:e1:${action}`,
+        verb: "conductor",
+        label: action,
+        action,
+        effortOid: "e1",
+        what: "Nav rail",
+    });
+
+    afterEach(() => globalStore.set(attentionAtom, []));
+
+    it.each(["keep-going", "resume", "ack"] as const)(
+        "%s calls the conductor on the initiative, drops the row at once, and leaves the peek open",
+        async (action) => {
+            globalStore.set(petPeekOpenAtom, true);
+            globalStore.set(attentionAtom, [row]);
+            conductorAct.mockResolvedValue(undefined);
+            getAttention.mockResolvedValue({ items: [] });
+            await runAct(model, act(action));
+            expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action });
+            // the initiative row's word comes from the briefing's snapshot, which nothing else reloads on this change
+            expect(loadBriefing).toHaveBeenCalledTimes(1);
+            expect(globalStore.get(attentionAtom)).toEqual([]);
+            expect(globalStore.get(petPeekOpenAtom)).toBe(true);
+            expect(globalStore.get(petActStateAtom)[`initiative-checkin:e1:${action}`]).toEqual({ status: "done" });
+        }
+    );
+
+    it("asks before stopping, and calls nothing until the person confirms", async () => {
+        globalStore.set(attentionAtom, [row]);
+        conductorAct.mockResolvedValue(undefined);
+        getAttention.mockResolvedValue({ items: [] });
+        await runAct(model, act("stop"));
+        expect(conductorAct).not.toHaveBeenCalled();
+        expect(pushModal).toHaveBeenCalledTimes(1);
+        const [name, props] = pushModal.mock.calls[0];
+        expect(name).toBe("ConfirmModal");
+        expect(props.message).toBe(
+            "Stop Nav rail? The conductor starts nothing new, lets live work finish, and writes its report."
+        );
+        props.onConfirm();
+        await vi.waitFor(() =>
+            expect(globalStore.get(petActStateAtom)["initiative-checkin:e1:stop"]).toEqual({ status: "done" })
+        );
+        expect(conductorAct).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1", action: "stop" });
+        expect(globalStore.get(attentionAtom)).toEqual([]);
+    });
+
+    it("reports a refusal on the act and keeps the row", async () => {
+        globalStore.set(attentionAtom, [row]);
+        conductorAct.mockRejectedValue(new Error("EC-CONDUCTOR-ACT: no check-in is waiting on this initiative"));
+        await runAct(model, act("keep-going"));
+        expect(globalStore.get(petActStateAtom)["initiative-checkin:e1:keep-going"]).toEqual({
+            status: "error",
+            text: "EC-CONDUCTOR-ACT: no check-in is waiting on this initiative",
+        });
+        expect(globalStore.get(attentionAtom)).toEqual([row]);
+        expect(loadBriefing).not.toHaveBeenCalled();
+    });
+
+    it("does not navigate, so the peek keeps focus", () => {
+        expect(actNavigates(act("stop"))).toBe(false);
     });
 });
 
