@@ -56,7 +56,7 @@ Acceptance: `go build ./...`; `go test ./pkg/orchestrate -run 'TestInitiativeKey
 `node --check scripts/cdp/scenarios-conductor-review.mjs`.
 
 ### Task 2: The branch in git: merge the base in, land
-**Depends on:** Task 1
+**Depends on:** Task 1 (fills its `landinitiative.go` stubs)
 **Model:** sonnet
 **Files:** `pkg/orchestrate/landinitiative.go`, `pkg/orchestrate/landinitiative_test.go`, `pkg/orchestrate/landresolver.go`, `pkg/orchestrate/landresolver_test.go`, `pkg/storage/worktrees.go`, `pkg/storage/worktrees_test.go`
 
@@ -98,7 +98,7 @@ Acceptance: `go test ./pkg/orchestrate -run 'TestSyncInitiative|TestLandInitiati
 `go test ./pkg/storage -run 'TestJudgeInitiativeTree'` pass.
 
 ### Task 3: The hand-off opens the branch, a conductor's run starts in it, and a reviewing initiative is not restarted
-**Depends on:** Task 1
+**Depends on:** Task 1 (adds to its `wshserver_conductorbranch.go`; uses `InitiativeTree`, `SyncInitiative`, `conductor.Reviewing`)
 **Model:** sonnet
 **Files:** `pkg/wshrpc/wshserver/wshserver_conductorbranch.go`, `pkg/wshrpc/wshserver/wshserver_conductorbranch_test.go`, `pkg/wshrpc/wshserver/wshserver_conductor.go`, `pkg/wshrpc/wshserver/wshserver_conductor_test.go`, `pkg/wshrpc/wshserver/wshserver_runs.go`, `pkg/wshrpc/wshserver/wshserver_runs_conductor_test.go`
 
@@ -132,7 +132,7 @@ Spec "Calls made for main's shape": the hand-off, each chunk's run, the base mer
 Acceptance: `go test ./pkg/wshrpc/wshserver -run 'TestOpenInitiativeBranch|TestEffortHandoff|TestCreateRunConductor|TestRefuseConductorStart|TestEffortAuto'` passes.
 
 ### Task 4: The Merge, and the review item
-**Depends on:** Task 1
+**Depends on:** Task 1 (fills its `wshserver_conductormerge.go`; uses `initiativeTree`, `LandInitiative`, `conductor.Reviewing`)
 **Model:** sonnet
 **Files:** `pkg/wshrpc/wshserver/wshserver_conductormerge.go`, `pkg/wshrpc/wshserver/wshserver_conductormerge_test.go`, `pkg/wshrpc/wshserver/wshserver_conductoract.go`, `pkg/wshrpc/wshserver/wshserver_conductoract_test.go`, `pkg/jarvis/attentioninitiative.go`, `pkg/jarvis/attentioninitiative_test.go`
 
@@ -160,7 +160,7 @@ Acceptance: `go test ./pkg/wshrpc/wshserver -run 'TestEffortMerge|TestEffortFini
 `go test ./pkg/jarvis -run 'TestInitiativeItemsReview'` pass.
 
 ### Task 5: Merge in Waiting, the strip, the palette, the peek and on the band, and the branch on the band
-**Depends on:** Task 1
+**Depends on:** Task 1 (fills its `scenarios-conductor-review.mjs`; uses the generated `EffortMergeCommand` and summary fields)
 **Model:** sonnet
 **Files:** `frontend/app/view/jarvis/attentionact.ts`, `frontend/app/view/jarvis/attentionact.test.ts`, `frontend/app/view/jarvis/attentionrun.ts`, `frontend/app/view/jarvis/attentionrun.test.ts`, `frontend/app/view/jarvis/petacts.ts`, `frontend/app/view/jarvis/petacts.test.ts`, `frontend/app/view/jarvis/petactrun.ts`, `frontend/app/view/jarvis/petactrun.test.ts`, `frontend/app/view/jarvis/petpeek.tsx`, `frontend/app/view/jarvis/petpeekmodel.ts`, `frontend/app/view/jarvis/petpeekmodel.test.ts`, `frontend/app/view/jarvis/briefingmodel.ts`, `frontend/app/view/jarvis/briefingmodel.test.ts`, `frontend/app/view/jarvis/briefrows.ts`, `frontend/app/view/jarvis/briefrows.test.ts`, `frontend/app/view/jarvis/briefcards.ts`, `frontend/app/view/jarvis/briefcards.test.ts`, `frontend/app/view/jarvis/effortmodel.ts`, `frontend/app/view/jarvis/effortmodel.test.ts`, `frontend/app/cockpit/command-palette.tsx`, `frontend/app/cockpit/palette-needs.ts`, `frontend/app/cockpit/palette-needs.test.ts`, `frontend/app/cockpit/sidecarneeds.ts`, `frontend/app/cockpit/sidecarneeds.test.ts`, `frontend/app/view/agents/needsyoustripmodel.ts`, `frontend/app/view/agents/needsyoustripmodel.test.ts`, `frontend/app/view/agents/notifyevents.ts`, `frontend/app/view/agents/notifyevents.test.ts`, `frontend/app/view/jarvis/conductorband.ts`, `frontend/app/view/jarvis/conductorband.test.ts`, `frontend/app/view/jarvis/conductorbandview.tsx`, `scripts/cdp/scenarios-conductor-review.mjs`
 
@@ -196,7 +196,7 @@ Acceptance: `npx vitest run` on the test files above; `node --check scripts/cdp/
 scenario `conductor-review` steps 1–7.
 
 ### Task 6: The kickoff asks where it lands; the skill, the guide, the changelog and the hand checks
-**Depends on:** Task 2, Task 3, Task 4, Task 5
+**Depends on:** Task 2 (the skill and the guide describe its sync refusals and the Merge's holds), Task 3 (the hand-off and runs on the branch), Task 4 (the Merge), Task 5 (the band and the card)
 **Model:** sonnet
 **Files:** `skills/conductor/SKILL.md`, `skills/skills_test.go`, `scripts/cdp/scenarios-conductor-kickoff.mjs`, `docs/guide/jarvis.md`, `CHANGELOG.md`, `docs/hand-checks.md`
 
