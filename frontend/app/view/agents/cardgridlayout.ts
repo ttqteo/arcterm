@@ -174,6 +174,21 @@ export function runCardKept(run: RunInfo): boolean {
     return land != null && LAND_UNDER_WAY.has(land.state) && land.dismissed !== true;
 }
 
+/** Pure: the tab ids of the leads whose cards the grid keeps: for each run `runCardKept` keeps, the lead its card
+ *  carries (`leadAgentOf`: the tab the run names now before one a relaunch left behind), when that lead is in `agents`.
+ *  These are the ids the shell streams a transcript for past the idle grace (`streamableTranscriptAgents`'s `keptIds`),
+ *  so the stream ends with the card: when the run finishes and its land settles. Lineage order, one lead a run. */
+export function keptLeadIds(lineage: Lineage, agents: { id: string }[]): string[] {
+    const ids: string[] = [];
+    for (const [runId, run] of Object.entries(lineage.runs)) {
+        const lead = runCardKept(run) ? leadAgentOf(lineage, agents, runId) : undefined;
+        if (lead != null) {
+            ids.push(lead.id);
+        }
+    }
+    return ids;
+}
+
 /** Pure: `shown` plus each lead in `scoped` whose run's card is kept (`runCardKept`). A lead idles between wakes, so
  *  parking it (or Live only) must not take its running run off the grid. */
 export function withActiveRunLeads(shown: AgentVM[], scoped: AgentVM[], lineage: Lineage): AgentVM[] {

@@ -19,6 +19,7 @@ import {
     gridLayoutKey,
     gridPartLayout,
     isBackgroundedRun,
+    keptLeadIds,
     resolveCursor,
     runCardKept,
     splitGridColumns,
@@ -165,6 +166,46 @@ describe("runCardKept", () => {
     it("keeps a run with no dag whose land is under way, and a running dag that has a dismissed land", () => {
         expect(runCardKept({ ...R, land: { state: "queued" } })).toBe(true);
         expect(runCardKept(withDag("running", { state: "held", dismissed: true }))).toBe(true);
+    });
+});
+
+describe("keptLeadIds", () => {
+    const runOf = (runId: string, status: string, land?: RunInfo["land"], leadTabIds?: string[]): RunInfo => ({
+        ...R,
+        runId,
+        dag: { status } as RunInfo["dag"],
+        land,
+        leadTabIds,
+    });
+    const lineage: Lineage = {
+        roles: {
+            "L-live": { kind: "lead", runId: "live" },
+            "W-live": { kind: "worker", leadRunId: "live", taskId: "t-1" },
+            "L-held": { kind: "lead", runId: "held" },
+            "L-landed": { kind: "lead", runId: "landed" },
+            "L-old": { kind: "lead", runId: "relaunched" },
+            "L-new": { kind: "lead", runId: "relaunched" },
+        },
+        runs: {
+            live: runOf("live", "running"),
+            held: runOf("held", "done", { state: "held" }),
+            landed: runOf("landed", "done", { state: "landed" }),
+            relaunched: runOf("relaunched", "running", undefined, ["L-new"]),
+            leadless: runOf("leadless", "running"),
+        },
+    };
+    const roster = ["L-live", "W-live", "L-held", "L-landed", "L-old", "L-new", "plain"].map((id) => ({ id }));
+
+    it("lists the lead of each run whose card is kept, and not a worker", () => {
+        expect(keptLeadIds(lineage, roster)).toEqual(["L-live", "L-held", "L-new"]);
+    });
+    it("lists a relaunched run's current lead, not the tab the relaunch left behind", () => {
+        expect(keptLeadIds(lineage, roster)).not.toContain("L-old");
+    });
+    it("lists nothing for a landed run, a run with no lead in the roster, or no runs", () => {
+        expect(keptLeadIds({ roles: lineage.roles, runs: { landed: lineage.runs.landed } }, roster)).toEqual([]);
+        expect(keptLeadIds({ roles: {}, runs: { leadless: lineage.runs.leadless } }, roster)).toEqual([]);
+        expect(keptLeadIds({ roles: {}, runs: {} }, roster)).toEqual([]);
     });
 });
 

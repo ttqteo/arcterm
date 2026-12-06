@@ -1161,9 +1161,17 @@ export function isRecentlyIdle(agent: AgentVM, now: number, graceMs = IDLE_GRACE
 
 /** pure: agents whose transcript stays streamed, on every surface. just-finished agents keep streaming through the
  *  idle grace window, so a fast final Codex/Claude write cannot race the stop event; the focused agent streams so the
- *  Agent surface's rail has live entries for it. roster order, no duplicates. */
-export function streamableTranscriptAgents(agents: AgentVM[], now: number, opts: { focusId?: string } = {}): AgentVM[] {
+ *  Agent surface's rail has live entries for it. `keptIds` are agents whose card the grid keeps while they idle (the leads
+ *  of runs `runCardKept` keeps): they stream past the grace too, so the card's transcript stays live instead of falling
+ *  back to its last saved lines. A plain idle agent has no card past the grace and is not in it. roster order, no
+ *  duplicates. */
+export function streamableTranscriptAgents(
+    agents: AgentVM[],
+    now: number,
+    opts: { focusId?: string; keptIds?: Iterable<string> } = {}
+): AgentVM[] {
     const seen = new Set<string>();
+    const kept = new Set(opts.keptIds);
     return agents.filter((a) => {
         if (!a.transcriptPath || seen.has(a.id)) {
             return false;
@@ -1172,7 +1180,8 @@ export function streamableTranscriptAgents(agents: AgentVM[], now: number, opts:
             a.state === "asking" ||
             a.state === "working" ||
             isRecentlyIdle(a, now) ||
-            (a.id === opts.focusId && a.kind !== "terminal");
+            (a.id === opts.focusId && a.kind !== "terminal") ||
+            kept.has(a.id);
         if (wanted) {
             seen.add(a.id);
         }
