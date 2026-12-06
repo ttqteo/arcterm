@@ -256,6 +256,15 @@ function LiveCard({
                     >
                         {item.stage}
                     </span>
+                    {item.since !== "" ? (
+                        <span
+                            data-jarvis-activity-since
+                            title={`${item.stage || "In this state"} for ${item.since}`}
+                            className="flex-none text-[10.5px] tabular-nums text-muted"
+                        >
+                            {item.since}
+                        </span>
+                    ) : null}
                 </span>
                 <span title={item.title} className="line-clamp-2 break-words text-[12.5px] leading-[17px] text-ink-hi">
                     {item.title}

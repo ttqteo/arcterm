@@ -64,6 +64,9 @@ export interface RunRow {
     workerOrefs: string[];
     mode: string;
     ts: number;
+    // when the run entered its status (the time Jarvis shows it in it); ts for a run stored before the field.
+    // Optional so a RunRow built outside projectBriefing still compiles.
+    statusTs?: number;
 }
 export interface BlockerRow {
     oref: string;
@@ -126,7 +129,10 @@ export interface ActiveWorkRow {
     name: string;
     meta: string;
     chip: { label: string; tone: "blocked" | "asking" | "running" | "muted" } | null;
+    // what the order and the week-quiet fold read: a run's creation time
     ts: number;
+    // when the row entered its state, the time it shows: a run's status time, an agent's state time
+    stateTs: number;
 }
 
 // The needs-you queue: one actionable row per waiting thing, replacing the single count banner that
@@ -627,6 +633,7 @@ export function mergeActiveWork(input: {
                     ? { label: "blocked", tone: "blocked" as const }
                     : { label: r.status || "running", tone: "running" as const },
             ts: r.ts,
+            stateTs: r.statusTs ?? r.ts,
         })),
         ...input.blockers.map((b) => ({
             key: "blocker:" + b.oref,
@@ -636,6 +643,7 @@ export function mergeActiveWork(input: {
             meta: b.blockers,
             chip: b.project == null ? { label: "Unscoped record", tone: "muted" as const } : null,
             ts: b.ts,
+            stateTs: b.ts,
         })),
         ...input.directAgents.map((a) => ({
             key: "agent:" + a.id,
@@ -645,6 +653,7 @@ export function mergeActiveWork(input: {
             meta: [a.runtime, a.project].filter(Boolean).join(" · "),
             chip: { label: a.state, tone: a.state === "asking" ? ("asking" as const) : ("running" as const) },
             ts: a.startedTs,
+            stateTs: a.startedTs,
         })),
     ];
     // A row's key is its identity alone. With its position appended, one row arriving or leaving re-keyed every
@@ -761,6 +770,7 @@ export function projectBriefing(input: BriefingModelInput): BriefingModel {
             workerOrefs: a.workerorefs ?? [],
             mode: a.mode ?? "",
             ts: a.ts,
+            statusTs: a.statusts || a.ts,
         })),
         (r) => (r.status === "blocked" ? 0 : 1),
         (r) => r.ts,
