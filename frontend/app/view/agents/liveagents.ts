@@ -86,6 +86,7 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
                 project: registeredProjectFor(row.cwd ?? "", projects) || row.projectLabel,
                 runORef: row.runORef,
                 effortORef: row.effortORef,
+                conductor: row.conductor,
                 brainstormFile: row.brainstormFile,
                 forkOf: row.forkOf,
                 forkedAt: row.forkedAt,
