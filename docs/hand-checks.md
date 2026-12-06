@@ -23,6 +23,25 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-06
+- [ ] (arcterm) **A real conductor on the branch landing meets a sync conflict with main.** Needs a live conductor's
+  turn: the two-chunk flow (main merged in before the second chunk, one Merge landing both) is `pkg/orchestrate`'s Go
+  test on real repos, and the refusal itself is `pkg/wshrpc/wshserver`'s. On a small initiative, choose the initiative
+  branch at the kickoff's last question and hand off (the band reads `Lands on wave/init-<oid8>, main not merged in
+  yet`). Let chunk 1 land, then commit to main a change to a file chunk 1 also changed, and have the conductor start
+  chunk 2. Its start is refused with `EC-CONDUCTOR-SYNC` naming the file and the tree, and nothing started. The
+  conductor either parks chunk 2 (a `Parked:` note, the initiative on the Brief's top) or starts a worker in the tree
+  that merges main and resolves it, then starts the run again; the run starts in the tree and the band's `main merged
+  in` moves. When it finishes, the Initiative to review card carries Merge: press it, and the merge commit holds both
+  chunks and the main change. Commit: 79bc13a1e (the sync), 7e677fc7e (the refusal, the run in the tree).
+
+- [ ] (arcterm) **A real finish on the branch shows Merge in place of Acknowledge, and a held Merge shows its
+  reason.** Look only, the scenario stubs the Merge. On the initiative above, when the conductor finishes
+  (`wsh effort finish`): the band's word reads `review`, its control is **Merge** (not Acknowledge) and asks first, the
+  row's word reads `review` and Waiting on you holds an Initiative to review card with Merge and Report. Make the
+  Merge hold (break the project's Verify command, then press Merge): the band shows the reason under Merge, the card
+  its first line, and the branch and tree are still there. Fix it and press Merge again: it lands, the initiative
+  turns `done` and the card goes. Commit: 7927de970 (the Merge), 7afde5d0c (the card and the band).
+
 - [ ] (arcterm) **A real run a conductor started finishes while its initiative is paused.** Needs a live agent run: the
   refusal itself is covered by the `conductor-waiting` scenario, which only seeds a conductor and calls the server.
   On the small initiative below, with the conductor driving a run on chunk 1, press Pause in the band while the run is
