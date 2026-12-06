@@ -3,7 +3,6 @@
 **Effort:** effort:e6cc6bed-4af4-40ca-897f-3fcddc3e8ba2
 **Spec:** `docs/superpowers/specs/2026-12-05-kael-sync-conductor-brakes-design.md`
 **Verify:** `node scripts/verify.mjs ./pkg/conductor/... ./pkg/jarvis/... ./pkg/jarvisstate/... ./pkg/effortstore/... ./pkg/wavevault/... ./pkg/wshrpc/... ./cmd/wsh/... ./skills/...`
-**Check:** `go build ./... && node --check scripts/cdp/scenarios-conductor-band.mjs && node --check scripts/cdp/scenarios-conductor-card.mjs`
 **Final:** `node scripts/cdp/final-verify.mjs conductor-band conductor-waiting conductor-card`
 
 The Final of round 1 passed 15 of 19 steps (`conductor-waiting` passed whole). The four that failed are defects in
