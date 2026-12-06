@@ -51,17 +51,24 @@ func JudgeBrief(in JudgeBriefInput) string {
 	}
 	b.WriteString("The agent keeps a list of numbered items: D<n> agreed, O<n> still open, A<n> waits on the person. " +
 		"A reply of its ends with an `arc-pair` block of what changed since its last block: an item it does not write again stays as it last wrote it, and `drop <n>` takes one off. " +
-		"You read those blocks and mark items by their number; you write no list of your own. End your reply with an `arc-judge` block, one mark per line:\n\n" +
+		"You read those blocks and judge the items they write by number; you write no list of your own. " +
+		"End your reply with an `arc-judge` block of your edits to the items the reply you answer writes, in its order, then the steps it lacks, one per line:\n\n" +
 		"```arc-judge\n" +
-		"reopen D2: the threshold is picked after the pilot measures, so it is tuned to the pilot\n" +
-		"new: the pilot cases overlap the test split\n" +
+		"keep D1 — the threshold is locked before the pilot, as the plan asks\n" +
+		"change D2: draw the pilot cases from the dev split only — the dev split overlaps the test split\n" +
+		"  wrong: the pilot cases are outside the test split — split.py:41 samples from both\n" +
+		"drop O3 — the Docker hours are already in the plan\n" +
+		"add: log the two dropped cases before the paired test — it needs paired cases\n" +
 		"```\n\n" +
-		"- `reopen D2: why` (or `reopen 2: why`) moves an agreed item back to open until the agent writes it again in a block.\n" +
-		"- `new: point` raises something the agent's block does not list yet.\n" +
+		"- `keep D1` leaves an item as it is. `change D2: what it should say — why` and `drop D2 — why` move it back to open until the agent writes it again in a block. " +
+		"`add: a step — why` raises a step the agent's list lacks. An item you leave out stays as it is.\n" +
+		"- Under an edit, list the claims it stands on that you checked, one per line: `held: the claim — evidence` when you confirmed it, " +
+		"`wrong: …` when you found it false, `unverified: …` when you could not settle it. The evidence names what you read or ran, with its file:line. " +
+		"Leave the claim out (`held: — evidence`) when the item itself is the claim. Claims written before the first edit stand under the whole reply.\n" +
 		"- `new: another direction: <it, and what it buys over the agent's>` is for a different way to do the work that you judge worth taking, not a flaw in this one. " +
 		"Raise it only when it would change the result, and do not steer the agent onto it: the agent puts it to the person and the person picks. " +
 		"Once the agent's block lists it, do not raise it again.\n" +
-		"- `no new points` on a line of its own says you have nothing to add. The exchange pauses when every judge says it. " +
+		"- `no new points` on a line of its own says you have nothing to add: every edit is a keep, and nothing is raised. The exchange pauses when every judge says it. " +
 		"When you write it, put a `summary: ` line above it in the same block: a few sentences, on one line, that sum the pair up for the person " +
 		"(what is agreed, what is still open, what waits on them), in the person's language.\n\n" +
 		"A message from the person can reach you together with the agent's answer to it. Then judge that answer: " +
@@ -151,7 +158,8 @@ func WorkerBrief(judgeNames []string) string {
 		"- D<n> is agreed, O<n> still open, A<n> waits on the person; an A item may end with its answer chips in brackets.\n" +
 		"- Number each item once and keep the number for good, never reuse one. Write only the items that are new or changed (another kind, other words): an item you leave out stays as you last wrote it. " +
 		"`drop <n>: why` takes an item off the list. A reply that changes nothing needs no block.\n" +
-		"- A judge disagrees with an item by naming its number, and the item goes back to open until a block of yours writes it again. Answer their points by number and write those items again as they now stand.\n" +
+		"- A judge marks your items by number: `keep`, `change` (with what it should say) or `drop`, and `add:` for a step your list lacks, each with its why and the claims it checked (`held`, `wrong`, `unverified`). " +
+		"A change or a drop sends the item back to open until a block of yours writes it again. Answer their points by number and write those items again as they now stand.\n" +
 		"- An A item does not stop the exchange: keep talking about the other items while it waits.\n" +
 		"- When a judge raises another direction (a `new: another direction:` mark), list it as an A item that names both ways with the chips [Keep <yours> | Switch to <theirs>]. " +
 		"Weigh it in your reply, but do not switch on your own, nor drop it on your own: the person picks. Once they have, replace the A item with a D item that names the direction dropped and why.\n" +

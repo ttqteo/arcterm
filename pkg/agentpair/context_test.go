@@ -44,7 +44,7 @@ func TestCompactContextGivesAJudgeTheListAndHowToMarkIt(t *testing.T) {
 	worker(p, pairBlock("D1 one"))
 	answer(p, 0, "go on")
 	got := CompactContext(p, false)
-	for _, want := range []string{`judge of "Plan oracle"`, "D1 one\n", "`reopen D2: why`", "`no new points`", "`summary:`"} {
+	for _, want := range []string{`judge of "Plan oracle"`, "D1 one\n", "`change D2: what it should say — why`", "`held:`", "`no new points`", "`summary:`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the judge's context does not hold %q:\n%s", want, got)
 		}

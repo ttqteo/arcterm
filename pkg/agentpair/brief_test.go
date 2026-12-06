@@ -30,7 +30,8 @@ func TestJudgeBriefHoldsWhatTheSpecSays(t *testing.T) {
 		"do not edit files",
 		"do not run heavy commands",
 		"never with wsh agents send",
-		"mark items by their number", // it reads the block and marks by number
+		"judge the items they write by number", // it reads the block and marks by number
+		"`held: the claim — evidence`",         // each edit carries the claims it checked
 		"you write no list of your own",
 		"Start your reply with `> `",
 		"A note from the person:\nmind the §16 threshold\n",
@@ -151,7 +152,8 @@ func TestJudgeBriefRaisesAnotherDirectionForThePerson(t *testing.T) {
 func TestJudgeBriefExampleFenceParses(t *testing.T) {
 	brief := JudgeBrief(JudgeBriefInput{WorkerName: "w", WorkerTab: "t"})
 	marks, ok := JudgeMarks(brief)
-	if !ok || len(marks.Reopen) != 1 || marks.Reopen[0].Num != 2 || len(marks.New) != 1 {
+	// keep D1 raises nothing, change D2 and drop O3 reopen, the add is a new point; the claim line is the card's
+	if !ok || len(marks.Reopen) != 2 || marks.Reopen[0].Num != 2 || marks.Reopen[1].Num != 3 || len(marks.New) != 1 {
 		t.Fatalf("the example fence reads as %#v, ok %v", marks, ok)
 	}
 }
@@ -212,7 +214,7 @@ func TestWorkerBriefHoldsWhatTheSpecSays(t *testing.T) {
 		"an item you leave out stays as you last wrote it",
 		"`drop <n>: why` takes an item off the list",
 		"A reply that changes nothing needs no block",
-		"naming its number",
+		"marks your items by number",
 		"A item does not stop the exchange",
 		"Held:",
 		"light commands",
