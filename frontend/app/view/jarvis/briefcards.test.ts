@@ -169,6 +169,45 @@ describe("isDoneInitiative", () => {
         expect(isDoneInitiative(topic)).toBe(false);
     });
 
+    describe("an initiative whose conductor finished on its branch", () => {
+        const allDone = [{ label: "One", status: "done" }];
+        const finished = (over: Partial<NonNullable<EffortSummary["conductor"]>> = {}, status = "active") =>
+            card(
+                "m",
+                {
+                    status,
+                    conductor: {
+                        phase: "finished",
+                        landing: "branch",
+                        branch: "init-1a2b3c4d",
+                        chunktotal: 1,
+                        baseline: 1,
+                        ...over,
+                    },
+                },
+                allDone
+            );
+
+        it("is not done while it waits for its Merge, though every chunk is done", () => {
+            expect(isDoneInitiative(finished())).toBe(false);
+            // the pinned heading counts it as open, not done
+            expect(pinnedHeading([finished()])).toBe("Pinned 0 of 1");
+        });
+
+        it("is done once the Merge landed and set the initiative done", () => {
+            expect(isDoneInitiative(finished({}, "done"))).toBe(true);
+        });
+
+        it("is done on the main landing, which has no Merge to wait for", () => {
+            expect(isDoneInitiative(finished({ landing: "main" }))).toBe(true);
+        });
+
+        it("is done when its branch is empty, nothing is left to merge", () => {
+            expect(isDoneInitiative(finished({ branch: "" }))).toBe(true);
+            expect(isDoneInitiative(finished({ branch: undefined }))).toBe(true);
+        });
+    });
+
     it("keeps a done initiative out of the fallback cards", () => {
         const cards = [card("a", { status: "completed" }), card("b"), card("c")];
         expect(orefs(pinnedCards(cards, cards))).toEqual(["b", "c"]);
@@ -234,6 +273,29 @@ describe("cardFace", () => {
             expect(cardFace(driven("checkin"), { now: NOW }).status).toEqual({ text: "check-in", tone: "asking" });
             expect(cardFace(driven("stopping"), { now: NOW }).status).toEqual({ text: "stopping", tone: "muted" });
             expect(cardFace(driven("kickoff"), { now: NOW }).status).toEqual({ text: "kickoff", tone: "ok" });
+        });
+
+        // finished on its own branch and not merged yet: the word is review, in the asking tone (the Merge is the person's)
+        it("says review in the asking tone for an initiative that finished on its branch, and done once it is merged", () => {
+            const onBranch = (status: string) =>
+                card("a", {
+                    status,
+                    conductor: {
+                        phase: "finished",
+                        landing: "branch",
+                        branch: "wave/init-e1",
+                        basebranch: "main",
+                        chunktotal: 2,
+                        baseline: 2,
+                    },
+                });
+            expect(cardFace(onBranch("active"), { now: NOW }).status).toEqual({ text: "review", tone: "asking" });
+            // the Merge clears the branch and sets the initiative done
+            const merged = card("a", {
+                status: "done",
+                conductor: { phase: "finished", landing: "branch", chunktotal: 2, baseline: 2 },
+            });
+            expect(cardFace(merged, { now: NOW }).status).toEqual({ text: "done", tone: "ok" });
         });
 
         it("still says blocked first, and keeps the plan's note when the conductor wrote none", () => {

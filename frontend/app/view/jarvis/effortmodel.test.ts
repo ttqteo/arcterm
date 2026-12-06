@@ -79,6 +79,37 @@ describe("buildEffortCard", () => {
         expect(buildEffortCard(base).conductor).toBeUndefined();
     });
 
+    it("carries an initiative branch's name, its base, when main was last merged in and the last Merge's hold, camel-cased", () => {
+        const conductor = {
+            phase: "finished",
+            landing: "branch",
+            tab: "tab-1",
+            chunktotal: 3,
+            baseline: 3,
+            branch: "wave/init-e1",
+            basebranch: "main",
+            syncedts: 1_700_000_000_000,
+            mergehold: "Verify failed on the merged result",
+        } as EffortConductorSummary;
+        expect(buildEffortCard({ ...base, conductor }).conductor).toMatchObject({
+            branch: "wave/init-e1",
+            baseBranch: "main",
+            syncedTs: 1_700_000_000_000,
+            mergeHold: "Verify failed on the merged result",
+        });
+        // a conductor that lands on main has none of the four
+        const onMain = buildEffortCard({
+            ...base,
+            conductor: { phase: "driving", landing: "main", chunktotal: 1, baseline: 1 } as EffortConductorSummary,
+        }).conductor;
+        expect([onMain?.branch, onMain?.baseBranch, onMain?.syncedTs, onMain?.mergeHold]).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+        ]);
+    });
+
     it("projects tones and progress with the skip-shrinking denominator", () => {
         const m = buildEffortCard(base);
         expect(m.done).toBe(2);

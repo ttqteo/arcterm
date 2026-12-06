@@ -164,6 +164,23 @@ func TestResolvingLandKeepsItsPlaceAndForce(t *testing.T) {
 	}
 }
 
+// an initiative's land has no run in the store: a resolver is a stage session of a run's dag, and the land the
+// resolver's end would save has no run to go on, so the conflict is held naming its files
+func TestLandConflictLandUnstored(t *testing.T) {
+	calls := captureSpawns(t)
+	run := &waveobj.Run{ID: "init-abcd1234", ProjectPath: t.TempDir(), LandPath: t.TempDir(), BaseBranch: "main"}
+	g := &waveobj.TaskGroup{OID: run.ID, Title: "Kael sync"}
+
+	land := landConflictLand(context.Background(), run, g, false, []string{"a.txt", "b.txt"})
+	want := "merging main into wave/init-abcd1234 conflicts in a.txt, b.txt; merge it there, then Land again"
+	if land.State != LandState_Held || land.Reason != want || land.ResolverTried || !slices.Equal(land.Conflicts, []string{"a.txt", "b.txt"}) {
+		t.Fatalf("land = %+v, want held with %q", land, want)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("%d sessions spawned, want none: an unstored run has no stage to start a session in", len(*calls))
+	}
+}
+
 func TestLandConflictHoldsWhenNoResolverCanTry(t *testing.T) {
 	t.Run("one already tried", func(t *testing.T) {
 		f, _ := landFixture(t)

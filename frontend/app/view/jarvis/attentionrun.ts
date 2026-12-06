@@ -4,7 +4,7 @@
 // How a waiting item's in-place button runs (the button attentionact.ts chose): Approve and Retry act on the
 // exact task the server named, Accept, Land again and Land anyway on the run, Start now and Remove on a blocked
 // queue entry, Next week on the session ideas' line, Acknowledge on an orphaned worker's tab, Keep going, Stop, Resume
-// and Acknowledge on an initiative's conductor.
+// and Acknowledge on an initiative's conductor, and Merge on an initiative that finished on its own branch.
 // The Brief's Waiting list and the Cockpit's Needs-you strip both call this, so the two cannot drift apart; each
 // brings its own feedback, because the Brief answers in its undo bar and the Cockpit has none. The creature's peek
 // has its own runner (petactrun.ts), which keeps its failures on the act that caused them.
@@ -23,10 +23,18 @@ import {
     type AttentionActInput,
 } from "./attentionact";
 import { loadBriefingAsync } from "./briefingstore";
+import { mergeConfirm } from "./conductorband";
 import { confirmForceLand, landAgain } from "./landrun";
 
 // Start now runs the whole start (worktree, Setup) before it answers: the budget the run launcher gives a create
 export const START_NOW_TIMEOUT_MS = 180_000;
+
+// The Merge is Arc's own land: it re-runs Check and Verify on the merged result before it answers, so it takes the land's
+// whole budget (orchestrate.LandTimeout, 20 minutes each for Check and Verify and 5 for the merge, plus the 10 s of slack
+// landrun.ts LAND_RPC_TIMEOUT_MS adds). The server runs the land to its end whatever the caller waits, so a shorter one
+// would only report a merge that is still running as an error. Shared by the Waiting list, the Needs-you strip, the
+// creature's peek (petactrun.ts) and the band (conductorbandview.tsx).
+export const MERGE_RPC_TIMEOUT_MS = 45 * 60_000 + 10_000;
 
 // what a run reads off an item: the ids the call needs, and the two words its confirmation names the item by
 export interface AttentionRunRow extends AttentionActInput {
@@ -71,9 +79,26 @@ export function attentionDoneText(
             return `Acknowledged · ${what}`;
         case "conductor-stop":
             return `Stopping · ${what}`;
+        case "conductor-merge":
+            return `Merged · ${what}`;
         default:
             return "";
     }
+}
+
+/** Pure: what a Merge answer says when it did not land, else null. A held Merge is not an rpc error (the server answers
+ *  with the reason, and keeps it on the record for the item and the band), so it is read here as a failure, or the button
+ *  would report success on a branch that is still not merged. */
+export function mergeHeldText(rtn: { state?: string; reason?: string } | null | undefined): string | null {
+    return rtn?.state === "landed" ? null : `Merge held: ${rtn?.reason || "the server gave no reason"}`;
+}
+
+/** The Merge of an initiative that finished on its own branch (EffortMergeCommand), with the land's whole budget. Resolves
+ *  with null once it landed, and with the held text (mergeHeldText) when the server held it; a refusal (an EC-… string
+ *  saying why) is thrown as it was worded. The Waiting list, the strip, the peek and the band all call this one. */
+export async function mergeInitiative(effortoid: string): Promise<string | null> {
+    const rtn = await RpcApi.EffortMergeCommand(TabRpcClient, { effortoid }, { timeout: MERGE_RPC_TIMEOUT_MS });
+    return mergeHeldText(rtn);
 }
 
 // returns the confirmation to say instead of attentionDoneText, for an act that went through but did not finish
@@ -147,6 +172,21 @@ async function call(act: AttentionAct, row: AttentionRunRow): Promise<string | v
             void loadBriefingAsync();
             return;
         }
+        case "conductor-merge": {
+            const effortoid = initiativeOidOf(row.oref);
+            if (effortoid === "") {
+                throw new Error("This item names no initiative to merge");
+            }
+            const held = await mergeInitiative(effortoid);
+            // the row's word (review, then done) and the band's Merge are read from the briefing's snapshot
+            void loadBriefingAsync();
+            if (held != null) {
+                // the server kept the hold on the record: the item's why says it once the list is read again
+                await loadAttention();
+                throw new Error(held);
+            }
+            return;
+        }
         default:
             return;
     }
@@ -164,6 +204,12 @@ export function confirmStopConductor(what: string, onConfirm: () => void): void 
     });
 }
 
+/** Merging lands the initiative's whole branch in the project's checkout, so it asks first. `base` names the branch it lands
+ *  in where the caller knows it. Shared with the creature's peek (petactrun.ts). */
+export function confirmMerge(what: string, onConfirm: () => void, base?: string): void {
+    modalsModel.pushModal("ConfirmModal", { ...mergeConfirm(what, base), onConfirm });
+}
+
 // Removing a queued start drops the plan the session handed over, so it asks first, as closing a run does.
 function confirmRemoveQueued(what: string, onConfirm: () => void): void {
     modalsModel.pushModal("ConfirmModal", {
@@ -177,8 +223,8 @@ function confirmRemoveQueued(what: string, onConfirm: () => void): void {
 
 // Runs the item's button. true: it went through, and the attention list is reloaded so the item leaves now rather
 // than on the next poll. false: it failed (the feedback says why), or the act only opens, starts an agent or picks a
-// folder, which needs the cockpit and is the caller's to do, or it waits on a confirm (Remove, Land anyway) and runs, with the same feedback,
-// when the person confirms.
+// folder, which needs the cockpit and is the caller's to do, or it waits on a confirm (Remove, Land anyway, Stop, Merge)
+// and runs, with the same feedback, when the person confirms.
 export async function runAttentionAct(
     act: AttentionAct,
     row: AttentionRunRow,
@@ -198,6 +244,10 @@ export async function runAttentionAct(
     }
     if (act.kind === "conductor-stop") {
         confirmStopConductor(row.source || row.title, () => fireAndForget(() => settleAct(act, row, feedback)));
+        return false;
+    }
+    if (act.kind === "conductor-merge") {
+        confirmMerge(row.source || row.title, () => fireAndForget(() => settleAct(act, row, feedback)));
         return false;
     }
     return settleAct(act, row, feedback);

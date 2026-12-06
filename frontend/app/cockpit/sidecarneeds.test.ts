@@ -479,4 +479,21 @@ describe("sidecarNeeds: an initiative's conductor", () => {
             { id: "initiative-paused:e1:open", label: "Open" },
         ]);
     });
+
+    it("labels and words an initiative to review, and draws Merge filled and Report quiet", () => {
+        const review = initiative("initiative-review", { text: "wave/init-e1 → main · 3 chunks", action: "Review" });
+        const [need] = sidecarNeeds(input({ jarvis: [review] }));
+        expect([need.key, need.who, need.word, need.label]).toEqual([
+            "initiative-review:e1",
+            "Nav rail",
+            "review",
+            "Initiative to review",
+        ]);
+        expect(needLabel("initiative-review")).toBe("Initiative to review");
+        const [row] = queueRows([review]);
+        expect(needActsOf(row, undefined)).toEqual([
+            { id: "initiative-review:e1:merge", label: "Merge", strong: true },
+            { id: "initiative-review:e1:report", label: "Report" },
+        ]);
+    });
 });

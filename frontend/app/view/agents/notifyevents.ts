@@ -74,12 +74,14 @@ export const DECISION_KINDS: ReadonlySet<string> = new Set([
     "initiative-checkin",
     "initiative-done",
     "initiative-paused",
+    "initiative-review",
 ]);
 
 const INITIATIVE_LABEL: Readonly<Record<string, string | undefined>> = {
     "initiative-checkin": "Check-in",
     "initiative-done": "Initiative done",
     "initiative-paused": "Initiative paused",
+    "initiative-review": "Initiative to review",
 };
 
 export function snapshotOf(

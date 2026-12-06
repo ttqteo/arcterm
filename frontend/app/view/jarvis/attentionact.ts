@@ -16,8 +16,8 @@ export interface AttentionActInput {
     // the bug-reports row's three forms ride on these two (AttentionItem.oref / projectpath): "agent:<tab>" while an
     // agent holds the reports, no path while no arcterm repo is known
     // a worker-orphan item (an orphaned worker's answer) names the worker's tab in the same oref, "tab:<id>", which its
-    // Acknowledge clears; an initiative-* item (a conductor's check-in, finished report or pause) names its initiative in
-    // it, "effort:<oid>", which its acts call the conductor on
+    // Acknowledge clears; an initiative-* item (a conductor's check-in, finished report or pause, or an initiative to
+    // review) names its initiative in it, "effort:<oid>", which its acts call the conductor (or the Merge) on
     oref?: string;
     projectPath?: string;
     reason?: string; // why a run-land-held item is held (AttentionItem.reason, the run's RunLand.Reason)
@@ -45,11 +45,13 @@ export function initiativeOidOf(oref: string | null | undefined): string {
     return oref != null && oref.startsWith(EFFORT_PREFIX) ? oref.slice(EFFORT_PREFIX.length) : "";
 }
 
-/** The attention kinds a conductor's brakes raise (pkg/jarvis/attentioninitiative.go). */
+/** The attention kinds an autonomous initiative raises (pkg/jarvis/attentioninitiative.go): a conductor's brakes, and the
+ *  review of one that finished on its own branch. */
 export const INITIATIVE_KINDS: ReadonlySet<string> = new Set([
     "initiative-checkin",
     "initiative-paused",
     "initiative-done",
+    "initiative-review",
 ]);
 
 export type AttentionAct = {
@@ -73,7 +75,8 @@ export type AttentionAct = {
         | "Acknowledge"
         | "Keep going"
         | "Stop"
-        | "Report";
+        | "Report"
+        | "Merge";
     kind:
         | "approve-dag"
         | "retry-dag"
@@ -94,7 +97,10 @@ export type AttentionAct = {
         | "conductor-keep-going"
         | "conductor-resume"
         | "conductor-ack"
-        | "conductor-stop";
+        | "conductor-stop"
+        // the final Merge of an initiative that finished on its own branch (EffortMergeCommand): not a conductor act, so
+        // it has no ConductorAction
+        | "conductor-merge";
 };
 
 /** The action EffortConductorActCommand takes (pkg/conductor's Act* constants) for the acts a conductor's items draw. */
@@ -176,7 +182,8 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
         return { label: "Resume", kind: "resume-cleanslate" };
     }
     // a conductor's brakes: the person's call on the initiative the item names. Keep going plans on past the check-in,
-    // Resume lifts a pause, Acknowledge closes a finished initiative; the row itself opens the initiative
+    // Resume lifts a pause, Acknowledge closes a finished initiative, Merge lands the branch one finished on; the row
+    // itself opens the initiative
     if (initiativeOidOf(x.oref) !== "") {
         switch (x.wireKind) {
             case "initiative-checkin":
@@ -185,6 +192,8 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
                 return { label: "Resume", kind: "conductor-resume" };
             case "initiative-done":
                 return { label: "Acknowledge", kind: "conductor-ack" };
+            case "initiative-review":
+                return { label: "Merge", kind: "conductor-merge" };
         }
     }
     return { label: "Open", kind: "open" };
@@ -192,9 +201,9 @@ export function attentionAct(x: AttentionActInput): AttentionAct {
 
 // The second button an item gets where there is room for one (the Needs you strip): the way out that is not the
 // first act. A blocked queue entry has Remove, the session ideas' line has Next week, a check-in has Stop and a
-// finished conductor's item has Report; the Brief and the creature's peek, which draw one button, show attentionAct
-// alone, except that they also draw the second act of the session ideas' line, the check-in and the finished item
-// (briefingmodel.ts queueActions, petacts.ts).
+// finished conductor's item, or one to review, has Report; the Brief and the creature's peek, which draw one button, show
+// attentionAct alone, except that they also draw the second act of the session ideas' line, the check-in and the
+// finished and review items (briefingmodel.ts queueActions, petacts.ts).
 export function attentionSecondAct(x: AttentionActInput): AttentionAct | null {
     if (x.wireKind === "run-queue-blocked" && (x.queueId ?? "") !== "") {
         return { label: "Remove", kind: "remove-queued" };
@@ -207,8 +216,9 @@ export function attentionSecondAct(x: AttentionActInput): AttentionAct | null {
         if (x.wireKind === "initiative-checkin") {
             return { label: "Stop", kind: "conductor-stop" };
         }
-        // Report opens the initiative, where the band shows the report's text; the report has no page of its own
-        if (x.wireKind === "initiative-done") {
+        // Report opens the initiative, where the band shows the report's text; the report has no page of its own. The
+        // review's is the same read, where the band holds the branch's line and the Merge's hold
+        if (x.wireKind === "initiative-done" || x.wireKind === "initiative-review") {
             return { label: "Report", kind: "open" };
         }
     }

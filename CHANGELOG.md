@@ -35,6 +35,7 @@ and a picture given to a line that is not big.
 ### Added
 
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
+- An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
 - You can Pause an autonomous initiative (live runs finish, nothing new starts), and its conductor checks in with you when the initiative grows to twice the chunks it started with; Keep going, Stop, Resume and the done report are cards in Waiting on you, with the conductor's state and a control band on the initiative in Jarvis.
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->

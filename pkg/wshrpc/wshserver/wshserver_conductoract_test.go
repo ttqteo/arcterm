@@ -6,6 +6,8 @@ package wshserver
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -465,6 +467,161 @@ func TestEffortFinishFailsClosedOnASourceItCannotPlace(t *testing.T) {
 	}
 	if w.effort().Conductor.Finished {
 		t.Error("a finish from an unplaced caller went through")
+	}
+}
+
+// onBranch is a conductor on the branch landing, as the hand-off leaves it
+func onBranch() *waveobj.EffortConductor {
+	c := driving()
+	c.Landing, c.Branch, c.Worktree = conductor.LandingBranch, "wave/init-deadbeef", "/trees/init-deadbeef"
+	c.BaseBranch, c.BaseCommit = "main", "c0ffee"
+	return c
+}
+
+// diffStatFake stands in for the git read of the branch's size: it answers out and err, and keeps what it was asked.
+type diffStatFake struct {
+	asked [][3]string // project, base, branch
+}
+
+func fakeDiffStat(t *testing.T, project, out string, err error) *diffStatFake {
+	t.Helper()
+	f := &diffStatFake{}
+	swap(t, &conductorProjectPath, func(string) string { return project })
+	swap(t, &conductorDiffStat, func(_ context.Context, project, base, branch string) (string, error) {
+		f.asked = append(f.asked, [3]string{project, base, branch})
+		return out, err
+	})
+	return f
+}
+
+// the branch landing's finish writes how big the branch is, for the review item: the base against the branch, read in
+// the project before the record is updated
+func TestEffortFinishDiffStatIsWrittenOnTheBranchLanding(t *testing.T) {
+	w := newActWorld(t, onBranch())
+	f := fakeDiffStat(t, "/work/proj", " 4 files changed, 90 insertions(+), 3 deletions(-)\n", nil)
+	if err := w.finish("done", actCondBlock); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][3]string{{"/work/proj", "main", "wave/init-deadbeef"}}; !slices.Equal(f.asked, want) {
+		t.Errorf("git was asked %q, want %q", f.asked, want)
+	}
+	got := w.effort().Conductor
+	if got.DiffStat != "4 files changed, 90 insertions(+), 3 deletions(-)" {
+		t.Errorf("DiffStat = %q, want git's line without its padding and newline", got.DiffStat)
+	}
+	if !got.Finished {
+		t.Error("the conductor was not finished")
+	}
+}
+
+// a branch with nothing on it differs by nothing: git prints no line, and the card shows none
+func TestEffortFinishDiffStatEmptyWhenGitSaysNothing(t *testing.T) {
+	w := newActWorld(t, onBranch())
+	fakeDiffStat(t, "/work/proj", "", nil)
+	if err := w.finish("done", actCondBlock); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.effort().Conductor; got.DiffStat != "" || !got.Finished {
+		t.Errorf("record = Finished %v DiffStat %q", got.Finished, got.DiffStat)
+	}
+}
+
+// a read that fails never fails the finish: the conductor is done whether or not the size can be shown. It leaves the
+// size empty and logs why.
+func TestEffortFinishDiffStatLeftEmptyWhenTheReadFails(t *testing.T) {
+	t.Run("git fails", func(t *testing.T) {
+		logged := captureLog(t)
+		w := newActWorld(t, onBranch())
+		fakeDiffStat(t, "/work/proj", "", errors.New("fatal: bad revision 'main...wave/init-deadbeef'"))
+		if err := w.finish("done", actCondBlock); err != nil {
+			t.Fatalf("a failed diff failed the finish: %v", err)
+		}
+		if got := w.effort().Conductor; !got.Finished || got.DiffStat != "" {
+			t.Errorf("record = Finished %v DiffStat %q, want finished with no size", got.Finished, got.DiffStat)
+		}
+		if !strings.Contains(logged.String(), w.oid) || !strings.Contains(logged.String(), "bad revision") {
+			t.Errorf("log = %q, want it to name the initiative and say why", logged.String())
+		}
+	})
+	t.Run("the project has no folder", func(t *testing.T) {
+		logged := captureLog(t)
+		w := newActWorld(t, onBranch())
+		f := fakeDiffStat(t, "", "should not be read", nil)
+		if err := w.finish("done", actCondBlock); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.asked) != 0 {
+			t.Errorf("git ran with no project folder: %q", f.asked)
+		}
+		if got := w.effort().Conductor; !got.Finished || got.DiffStat != "" {
+			t.Errorf("record = Finished %v DiffStat %q", got.Finished, got.DiffStat)
+		}
+		if !strings.Contains(logged.String(), w.oid) {
+			t.Errorf("log = %q, want it to name the initiative", logged.String())
+		}
+	})
+}
+
+// the real read, in a real repository: the branch against the base it forked from, so what the base did since is not the
+// branch's; no difference is no line; a branch git does not know is an error
+func TestEffortFinishDiffStatRealGit(t *testing.T) {
+	repo := editsRepo(t, map[string]string{"a.txt": "one\n"})
+	editsGit(t, repo, "switch", "-q", "-c", "wave/init-deadbeef")
+	if err := os.WriteFile(filepath.Join(repo, "b.txt"), []byte("x\ny\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	editsGit(t, repo, "add", "-A")
+	editsGit(t, repo, "commit", "-q", "-m", "chunk 1")
+	// the base moves on after the fork: the three-dot form leaves its commit out of the branch's size
+	editsGit(t, repo, "switch", "-q", "main")
+	if err := os.WriteFile(filepath.Join(repo, "c.txt"), []byte("1\n2\n3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	editsGit(t, repo, "add", "-A")
+	editsGit(t, repo, "commit", "-q", "-m", "main moves on")
+	ctx := context.Background()
+
+	got, err := conductorDiffStat(ctx, repo, "main", "wave/init-deadbeef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 file changed, 2 insertions(+)"; strings.TrimSpace(got) != want {
+		t.Errorf("shortstat = %q, want %q", got, want)
+	}
+
+	editsGit(t, repo, "branch", "wave/init-untouched", "main")
+	if got, err := conductorDiffStat(ctx, repo, "main", "wave/init-untouched"); err != nil || strings.TrimSpace(got) != "" {
+		t.Errorf("a branch with nothing on it: %q, %v, want no line and no error", got, err)
+	}
+	if got, err := conductorDiffStat(ctx, repo, "main", "wave/init-gone"); err == nil || got != "" {
+		t.Errorf("an unknown branch: %q, %v, want an error", got, err)
+	}
+}
+
+// the main landing has no branch to measure, and a finish that is refused reads nothing
+func TestEffortFinishDiffStatReadsNothingWhereThereIsNoBranchToMeasure(t *testing.T) {
+	cases := []struct {
+		name   string
+		c      *waveobj.EffortConductor
+		source string
+	}{
+		{"the main landing", driving(), actCondBlock},
+		{"a branch the hand-off never made", func() *waveobj.EffortConductor { c := onBranch(); c.Branch = ""; return c }(), actCondBlock},
+		{"a finish from a worker", onBranch(), actWorkerBlock},
+		{"a conductor that already finished", func() *waveobj.EffortConductor { c := onBranch(); c.Finished = true; return c }(), actCondBlock},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newActWorld(t, tc.c)
+			f := fakeDiffStat(t, "/work/proj", "1 file changed", nil)
+			_ = w.finish("done", tc.source)
+			if len(f.asked) != 0 {
+				t.Errorf("git was asked %q, want no read", f.asked)
+			}
+			if got := w.effort().Conductor.DiffStat; got != "" {
+				t.Errorf("DiffStat = %q, want none", got)
+			}
+		})
 	}
 }
 

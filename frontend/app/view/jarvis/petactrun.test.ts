@@ -16,6 +16,7 @@ const answerAgent = vi.fn();
 const startNow = vi.fn();
 const sessionIdeasMark = vi.fn();
 const conductorAct = vi.fn();
+const merge = vi.fn();
 const loadBriefing = vi.fn();
 const pushModal = vi.fn();
 
@@ -35,6 +36,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
         RunQueueStartNowCommand: (...a: any[]) => startNow(...a),
         SessionIdeasMarkCommand: (...a: any[]) => sessionIdeasMark(...a),
         EffortConductorActCommand: (...a: any[]) => conductorAct(...a),
+        EffortMergeCommand: (...a: any[]) => merge(...a),
     },
 }));
 vi.mock("./briefingstore", () => ({ loadBriefingAsync: (...a: any[]) => loadBriefing(...a) }));
@@ -45,6 +47,7 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
 import { attentionAtom } from "@/app/view/agents/attentionstore";
 import { atom } from "jotai";
+import { MERGE_RPC_TIMEOUT_MS } from "./attentionrun";
 import { actNavigates, runAct, sendErrand, streamConsult } from "./petactrun";
 import type { PetAct } from "./petacts";
 import { petActStateAtom, petErrandAtom, petPeekOpenAtom } from "./petstore";
@@ -309,6 +312,85 @@ describe("runAct — an initiative's conductor", () => {
 
     it("does not navigate, so the peek keeps focus", () => {
         expect(actNavigates(act("stop"))).toBe(false);
+    });
+});
+
+// an initiative that finished on its own branch: the peek's Merge is EffortMergeCommand, which asks first and answers once
+// the land has re-run Check and Verify on the merged result
+describe("runAct — an initiative's Merge", () => {
+    const row = { key: "initiative-review:e1" } as AttentionItem;
+    const act: PetAct = {
+        id: "initiative-review:e1:merge",
+        verb: "merge",
+        label: "Merge",
+        effortOid: "e1",
+        what: "Nav rail",
+    };
+
+    afterEach(() => globalStore.set(attentionAtom, []));
+
+    it("asks first, naming the initiative, and calls nothing until the person confirms", async () => {
+        globalStore.set(attentionAtom, [row]);
+        await runAct(model, act);
+        expect(merge).not.toHaveBeenCalled();
+        expect(pushModal).toHaveBeenCalledTimes(1);
+        const [name, props] = pushModal.mock.calls[0];
+        expect(name).toBe("ConfirmModal");
+        expect(props).toMatchObject({ confirmLabel: "Merge" });
+        expect(props.message).toBe(
+            "Merge Nav rail into the project's checkout? Check and Verify run on the merged result first."
+        );
+        expect(globalStore.get(petActStateAtom)[act.id]).toBeUndefined();
+    });
+
+    it("merges once confirmed with the land's own budget, drops the row at once, and leaves the peek open", async () => {
+        globalStore.set(petPeekOpenAtom, true);
+        globalStore.set(attentionAtom, [row]);
+        merge.mockResolvedValue({ state: "landed", commit: "abc12345" });
+        getAttention.mockResolvedValue({ items: [] });
+        await runAct(model, act);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(globalStore.get(petActStateAtom)[act.id]).toEqual({ status: "done" }));
+        expect(merge).toHaveBeenCalledTimes(1);
+        expect(merge).toHaveBeenCalledWith(expect.anything(), { effortoid: "e1" }, { timeout: MERGE_RPC_TIMEOUT_MS });
+        // the initiative row's word is read from the briefing's snapshot, which nothing else reloads on this change
+        expect(loadBriefing).toHaveBeenCalledTimes(1);
+        expect(globalStore.get(attentionAtom)).toEqual([]);
+        expect(globalStore.get(petPeekOpenAtom)).toBe(true);
+    });
+
+    it("reports a held Merge's reason on the act, keeps the row, and reloads so the item says it too", async () => {
+        globalStore.set(attentionAtom, [row]);
+        merge.mockResolvedValue({ state: "held", reason: "a run is landing in arcterm; Merge again once it has" });
+        getAttention.mockResolvedValue({ items: [row] });
+        await runAct(model, act);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(globalStore.get(petActStateAtom)[act.id]?.status).toBe("error"));
+        expect(globalStore.get(petActStateAtom)[act.id]).toEqual({
+            status: "error",
+            text: "Merge held: a run is landing in arcterm; Merge again once it has",
+        });
+        expect(globalStore.get(attentionAtom)).toEqual([row]);
+        expect(getAttention).toHaveBeenCalledTimes(1);
+        expect(loadBriefing).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a refusal on the act and keeps the row", async () => {
+        globalStore.set(attentionAtom, [row]);
+        merge.mockRejectedValue(new Error("EC-CONDUCTOR-MERGE: initiative e1 is not finished on its branch"));
+        await runAct(model, act);
+        pushModal.mock.calls[0][1].onConfirm();
+        await vi.waitFor(() => expect(globalStore.get(petActStateAtom)[act.id]?.status).toBe("error"));
+        expect(globalStore.get(petActStateAtom)[act.id]).toEqual({
+            status: "error",
+            text: "EC-CONDUCTOR-MERGE: initiative e1 is not finished on its branch",
+        });
+        expect(globalStore.get(attentionAtom)).toEqual([row]);
+        expect(loadBriefing).not.toHaveBeenCalled();
+    });
+
+    it("does not navigate, so the peek keeps focus", () => {
+        expect(actNavigates(act)).toBe(false);
     });
 });
 

@@ -141,41 +141,47 @@ func sealThenLand(channelId, runId string, force bool) (*waveobj.RunLand, error)
 // its own initiative and is autonomous, so its lead answers for the person: an empty mode becomes orchestrator and an
 // explicit quick or pipeline one is refused, an empty effort becomes the conductor's initiative, an empty chunk is
 // refused, and autonomous is set true whatever the request or the profile says (the profile default only fills a nil,
-// so setting it here is the same as setting it after).
-func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData) error {
+// so setting it here is the same as setting it after). A handed-off conductor on the branch landing also starts its run in
+// the initiative's tree and lands it on the branch (applyInitiativeBranch); the initiative's record is then returned, for
+// createRun to merge the base into once the start's own refusals have passed. It is nil for any other run.
+func applyConductorOrigin(ctx context.Context, data *wshrpc.CommandCreateRunData) (*waveobj.Effort, error) {
 	if data.OriginTabId == "" {
-		return nil
+		return nil, nil
 	}
 	tab, err := wstore.DBGet[*waveobj.Tab](ctx, data.OriginTabId)
 	if err != nil {
-		return fmt.Errorf("reading the tab that started the run: %w", err)
+		return nil, fmt.Errorf("reading the tab that started the run: %w", err)
 	}
 	if tab == nil {
-		return nil
+		return nil, nil
 	}
 	effortOID, isConductor := conductor.IsConductorTab(tab.Meta)
 	if !isConductor {
-		return nil
+		return nil, nil
 	}
 	switch data.Mode {
 	case "":
 		data.Mode = jarvis.RunMode_Orchestrator
 	case jarvis.RunMode_Orchestrator:
 	default:
-		return fmt.Errorf("EC-CONDUCTOR-MODE: a conductor's run is an orchestrator run (--mode orchestrator), not %q", data.Mode)
+		return nil, fmt.Errorf("EC-CONDUCTOR-MODE: a conductor's run is an orchestrator run (--mode orchestrator), not %q", data.Mode)
 	}
 	if data.EffortOID == "" {
 		data.EffortOID = effortOID
 	}
 	if data.EffortOID == "" {
-		return fmt.Errorf("EC-UNKNOWN-EFFORT: this conductor's tab names no initiative (session:effort); pass --effort <id>")
+		return nil, fmt.Errorf("EC-UNKNOWN-EFFORT: this conductor's tab names no initiative (session:effort); pass --effort <id>")
 	}
 	if data.ChunkLabel == "" {
-		return fmt.Errorf("EC-CONDUCTOR-CHUNK: a conductor's run names its chunk: --chunk <label>")
+		return nil, fmt.Errorf("EC-CONDUCTOR-CHUNK: a conductor's run names its chunk: --chunk <label>")
 	}
 	autonomous := true
 	data.Autonomous = &autonomous
-	return nil
+	// the branch is the conductor's own initiative's: the tab's, or the one sent when the tab names none
+	if effortOID == "" {
+		effortOID = effortstore.BareOID(data.EffortOID)
+	}
+	return applyInitiativeBranch(ctx, data, effortOID)
 }
 
 // refuseBusyChunk refuses a run on a chunk another run is still working: two would build the chunk twice and land
@@ -484,8 +490,11 @@ func (ws *WshServer) CreateRunCommand(ctx context.Context, data wshrpc.CommandCr
 // createRun is CreateRunCommand with the run's WorkflowScan, which is on the run from its first write: its
 // agent calls back as a scan before anything written after the spawn could land.
 func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRunData, scan *waveobj.WorkflowScan) (*wshrpc.CommandCreateRunRtnData, error) {
-	// a conductor's run takes its shape first: the mode, the effort and the chunk are read below
-	if err := applyConductorOrigin(ctx, &data); err != nil {
+	// a conductor's run takes its shape first: the mode, the effort and the chunk are read below. initiative is the
+	// record of the initiative branch the run starts on (nil for any other run): the base is merged into it below,
+	// once the start's own refusals have passed.
+	initiative, err := applyConductorOrigin(ctx, &data)
+	if err != nil {
 		return nil, err
 	}
 	// a conductor, or a worker below one, starts nothing while the person's brakes hold
@@ -561,6 +570,13 @@ func (ws *WshServer) createRun(ctx context.Context, data wshrpc.CommandCreateRun
 	ch, err := wstore.DBMustGet[*waveobj.Channel](ctx, data.ChannelId)
 	if err != nil {
 		return nil, fmt.Errorf("loading channel: %w", err)
+	}
+	// the base is merged into the initiative's branch before the tree is read, so the run branches off the merged tree;
+	// every refusal above has passed, so a refused start merges nothing
+	if initiative != nil {
+		if err := syncInitiativeBeforeRun(ctx, initiative); err != nil {
+			return nil, err
+		}
 	}
 	projectPath := ch.ProjectPath
 	if data.Worktree != "" {

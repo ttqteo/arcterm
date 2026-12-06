@@ -255,14 +255,22 @@ describe("palette-needs: an initiative's conductor", () => {
         ]);
     });
 
+    // an initiative that finished on its own branch waits for its Merge: a review, as the finished report is
+    it("groups an initiative to review with the reviews", () => {
+        const g = needsGroups(needsRows([initiative("initiative-review"), initiative("initiative-checkin")], []));
+        expect(g.map((x) => [x.group, x.rows.map((r) => r.item.kind)])).toEqual([
+            ["reviews", ["initiative-review", "initiative-checkin"]],
+        ]);
+    });
+
     it("opens the initiative, which the item names by its oref", () => {
-        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done", "initiative-review"]) {
             expect(needsTarget(needsRows([initiative(kind)], [])[0])).toEqual({ kind: "effort", effortId: "e1" });
         }
     });
 
     it("names nowhere to go when the item names no initiative", () => {
-        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done"]) {
+        for (const kind of ["initiative-checkin", "initiative-paused", "initiative-done", "initiative-review"]) {
             expect(needsTarget(needsRows([initiative(kind, "")], [])[0])).toBeNull();
         }
     });
