@@ -5,7 +5,8 @@
 // through the dev app's fixture door (effortconductorseed): the record's tab is a real tab, flagged session:conductor and
 // session:effort as a started conductor's is, with nothing running in it. The Agent roster is a fixture
 // (agent-page-fixtures.mjs) holding that tab's row and a worker's row on the same initiative, as conductor-start does,
-// so no agent is launched. The line reads the initiative's title and phase off the briefing's summary, which the page
+// so no agent is launched. Both rows carry an activity line: the Cockpit draws no card for a working agent that has
+// nothing to show. The line reads the initiative's title and phase off the briefing's summary, which the page
 // loads from the server, so the seeded record is what the card shows.
 //   1. the conductor's card reads `Conductor: <title>`, and the worker's card, on the same initiative, draws no line;
 //   2. with the record paused, the conductor's card reads `Conductor: <title> · paused`.
@@ -20,8 +21,16 @@ const WORKER = { id: "fx-conductor-card-worker", name: "verify-conductor-card wo
 // the Cockpit draws cards or the office: the line is the card's, and the view is stored, so a profile that last left it on
 // the office would put the agent in a room with no card (kael-ask-keys sets it the same way)
 const VIEW_KEY = "cockpit.view";
+// the project scope is stored too (read at boot): another project's scope would leave both fixture rows off the grid
+const FILTER_KEY = "agent.projectFilter";
+// the Cockpit leaves an agent off its grid until it has something to show (cardHasContent, cockpitsurfacemodel.ts): a
+// working row with no activity is "No agents running". A real conductor has transcript entries, so the fixture rows get
+// an activity line, as conductor-band's roster row does.
+const ACTIVITY = "Reading the plan";
 // the page's first briefing is the Brief's own read of every ledger, which takes well past a few seconds on a warm corpus
 const BRIEFING_WAIT_MS = 90_000;
+// the Cockpit's first draw of the fixture roster after the page loaded
+const CARDS_WAIT_MS = 10_000;
 
 const q = (s) => JSON.stringify(s);
 const until = (h, expr, ms = 10_000) => waitFor((e) => h.ev(e), expr, ms);
@@ -39,6 +48,21 @@ const readLine = (h, id) =>
         return {
             text: (el.innerText ?? "").replace(/\\s+/g, " ").trim(),
             ellipsis: getComputedStyle(el).textOverflow === "ellipsis",
+        };
+    })()`);
+
+// what the page holds when a card is not on the Cockpit, for a step's detail: whether the surface is up, how many agent
+// cards it draws, the header's counts as drawn ("0 working"), and the two stored choices that can leave a card off it
+const readCockpit = (h) =>
+    h.ev(`(() => {
+        const surface = document.querySelector("[data-cockpit-surface]");
+        const tabs = surface?.querySelector("h1")?.nextElementSibling?.querySelectorAll("button") ?? [];
+        return {
+            surface: surface != null,
+            cards: surface?.querySelectorAll("[data-agent-id]").length ?? 0,
+            counts: [...tabs].map((b) => (b.innerText ?? "").replace(/\\s+/g, " ").trim()),
+            view: localStorage.getItem(${q(VIEW_KEY)}),
+            projectFilter: localStorage.getItem(${q(FILTER_KEY)}),
         };
     })()`);
 
@@ -72,6 +96,8 @@ const conductorCard = (kit) => {
             project: PROJECT,
             task: "",
             state: "working",
+            activity: ACTIVITY,
+            stateSince: Date.now() - 60_000,
             agent: "claude",
             model: "opus",
             activeMs: 60_000,
@@ -86,6 +112,8 @@ const conductorCard = (kit) => {
             project: PROJECT,
             task: "",
             state: "working",
+            activity: ACTIVITY,
+            stateSince: Date.now() - 60_000,
             agent: "claude",
             model: "opus",
             activeMs: 60_000,
@@ -103,13 +131,23 @@ const conductorCard = (kit) => {
         ...extra,
     });
 
-    // a reload clears the page's roster fixture, so each step starts from a page that has it and the Cockpit open
+    // a reload clears the page's roster fixture, so a step that reloads starts from a page that has it and the Cockpit open.
+    // The two stored choices are read at boot, so they are set before the reload: the grid of every project, as cards. The
+    // Live-only toggle and the status tab are in memory and start off and on "live", so a reload clears them too.
+    // Returns null once both cards are drawn, else what the page held instead (a fixture problem reads as one, not as a
+    // line that reads null).
     async function prepare(h, ctx) {
-        await h.ev(`localStorage.setItem(${q(VIEW_KEY)}, ${q(JSON.stringify("cards"))})`);
+        await h.ev(`(() => {
+            localStorage.setItem(${q(VIEW_KEY)}, ${q(JSON.stringify("cards"))});
+            localStorage.setItem(${q(FILTER_KEY)}, ${q(JSON.stringify("all"))});
+        })()`);
         await kit.briefReload(h);
         await kit.briefViewport(h, 1600, 1000);
         await AC.setRoster(h, rows(ctx));
         await h.goto("cockpit");
+        if (await until(h, `!!${CARD(ctx.tab.tabId)} && !!${CARD(WORKER.id)}`, CARDS_WAIT_MS)) return null;
+        const held = await readCockpit(h).catch((e) => `unreadable: ${String(e?.message ?? e)}`);
+        return `the Cockpit did not draw both cards within ${CARDS_WAIT_MS / 1000} s; the page holds ${JSON.stringify(held)}`;
     }
 
     return {
@@ -120,7 +158,10 @@ const conductorCard = (kit) => {
             const ctx = {};
             try {
                 await h.goto("jarvis");
-                ctx.prevView = await h.ev(`localStorage.getItem(${q(VIEW_KEY)})`);
+                // null where the profile never stored one; teardown puts each back as it was
+                ctx.saved = await h.ev(
+                    `({ view: localStorage.getItem(${q(VIEW_KEY)}), filter: localStorage.getItem(${q(FILTER_KEY)}) })`
+                );
                 // a run that stopped half way left an initiative behind
                 const left = (await h.rpc("effortlist", {}))?.efforts ?? [];
                 for (const e of left.filter((x) => x.title === TITLE)) {
@@ -155,7 +196,8 @@ const conductorCard = (kit) => {
             };
 
             await step("1. the conductor's card reads Conductor: <title>, and a worker's card on the same initiative draws no line", async () => {
-                await prepare(h, ctx);
+                const notUp = await prepare(h, ctx);
+                if (notUp != null) return { ok: false, detail: notUp };
                 const phase = await waitForPhase(h, ctx.oid, "driving");
                 if (!phase.ok) {
                     return { ok: false, detail: `the briefing's summary never held the conductor driving: ${JSON.stringify(phase.seen)}` };
@@ -177,7 +219,9 @@ const conductorCard = (kit) => {
 
             await step("2. with the record paused, the conductor's card reads Conductor: <title> · paused", async () => {
                 await h.rpc("effortconductorseed", { effortoid: ctx.oid, conductor: record(ctx, { pausedts: Date.now() }) });
-                // the line reads the briefing's summary: the page loads it again, as any act that changes a record does
+                // the line reads the briefing's summary: the page loads it again, as any act that changes a record does. The
+                // page is not reloaded, so step 1's Cockpit and roster fixture are still up (a step that reloads calls
+                // prepare first)
                 await AC.agentPage(h, `const B = await mod("app/view/jarvis/briefingstore.ts"); B.loadBriefing(); return true;`);
                 const phase = await waitForPhase(h, ctx.oid, "paused");
                 if (!phase.ok) {
@@ -187,10 +231,10 @@ const conductorCard = (kit) => {
                 const drawn = await until(h, `${LINE(ctx.tab.tabId)}?.innerText?.trim() === ${q(want)}`, 10_000);
                 await h.shot("cdp-shots/conductor-card-paused.png");
                 const line = await readLine(h, ctx.tab.tabId);
-                return {
-                    ok: drawn,
-                    detail: drawn ? `conductor ${JSON.stringify(line)}` : `the conductor's card reads ${JSON.stringify(line?.text ?? null)}, want ${JSON.stringify(want)}`,
-                };
+                if (drawn) return { ok: true, detail: `conductor ${JSON.stringify(line)}` };
+                // a card that is not drawn at all is a fixture problem, and the detail says so
+                const held = line == null ? ` (the card is not on the Cockpit: the page holds ${JSON.stringify(await readCockpit(h).catch(() => null))})` : "";
+                return { ok: false, detail: `the conductor's card reads ${JSON.stringify(line?.text ?? null)}, want ${JSON.stringify(want)}${held}` };
             });
 
             return steps;
@@ -205,13 +249,14 @@ const conductorCard = (kit) => {
                 }
             };
             await step("put the roster back", () => AC.restoreRoster(h));
-            await step("put the Cockpit's view back", () =>
-                h.ev(
-                    ctx.prevView == null
-                        ? `localStorage.removeItem(${q(VIEW_KEY)})`
-                        : `localStorage.setItem(${q(VIEW_KEY)}, ${q(ctx.prevView)})`
-                )
-            );
+            // each stored choice goes back as it was: removed where the profile had none. Skipped when arrange never read
+            // them, which leaves the profile's own values alone.
+            const stored = ctx.saved == null ? [] : [["view", VIEW_KEY, ctx.saved.view], ["project scope", FILTER_KEY, ctx.saved.filter]];
+            for (const [what, key, prev] of stored) {
+                await step(`put the Cockpit's ${what} back`, () =>
+                    h.ev(prev == null ? `localStorage.removeItem(${q(key)})` : `localStorage.setItem(${q(key)}, ${q(prev)})`)
+                );
+            }
             await step("close the tab", () => closeTabs(h, ctx));
             if (ctx.oid != null) {
                 await step("delete the initiative", () => h.rpc("effortdelete", { effortoid: ctx.oid }));
