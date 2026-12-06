@@ -648,12 +648,13 @@ function shortDuration(ms: number): string {
 }
 
 /** Pure: what the working line adds of the turn under way, as the TUI's "(1m 11s · ↓ 3.1k tokens)": how long it has
- *  run and the output tokens of its replies so far (transcriptprojection.ts turnStats). The tokens are left out before
+ *  run, less the time its questions waited on the person, and the output tokens of its replies so far
+ *  (transcriptprojection.ts turnStats). The tokens are left out before
  *  the first reply lands, and the time when the prompt carried none. */
 export function turnStatsLabel(stats: TurnStats, now: number): string {
     const parts: string[] = [];
     if (Number.isFinite(stats.startedAt)) {
-        parts.push(shortDuration(now - stats.startedAt));
+        parts.push(shortDuration(now - stats.startedAt - (stats.waitedMs ?? 0)));
     }
     if (stats.outputTokens > 0) {
         parts.push(`↓ ${shortCount(stats.outputTokens)} ${stats.outputTokens === 1 ? "token" : "tokens"}`);
