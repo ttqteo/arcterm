@@ -175,7 +175,7 @@ func countNonEmptyLines(data []byte) int {
 // readTail reads back from the end of the first size bytes of f in doubling blocks until it holds n non-empty
 // lines that start on a line boundary, or the whole file. It returns that boundary and the bytes from it on, so a
 // tail read costs the tail, not the file: subagent transcripts reach tens of MB. An unterminated last line counts.
-func readTail(f *os.File, size int64, n int) (int64, []byte, error) {
+func readTail(f io.ReaderAt, size int64, n int) (int64, []byte, error) {
 	var data []byte
 	pos := size
 	for block := int64(tailBlockSize); pos > 0; block *= 2 {
@@ -898,33 +898,9 @@ func recordTimeMs(line string) int64 {
 	return t.UnixMilli()
 }
 
-// terminalTailLines is how far back subagentTail reads: past the hook attachments claude appends after a
-// child's last message, to the tool_use a final tool_result answers.
-const terminalTailLines = 40
-
-// handbackTool is the tool a background subagent delivers its report with; its result ends the child.
-const handbackTool = "SubagentHandback"
-
-type transcriptBlock struct {
-	Type      string `json:"type"`
-	Name      string `json:"name"`
-	ID        string `json:"id"`
-	ToolUseID string `json:"tool_use_id"`
-	IsError   bool   `json:"is_error"`
-	Text      string `json:"text"`
-}
-
 type transcriptMessage struct {
-	Type   string
-	Model  string // the model an assistant turn names
-	Blocks []transcriptBlock
-	Text   string // a message whose content is a bare string
-}
-
-// subagentTail returns the user/assistant messages among the last terminalTailLines records of a subagent's
-// transcript; records of any other type, such as hook attachments, are skipped. An unreadable file has none.
-func subagentTail(path string) []transcriptMessage {
-	return transcriptTailMessages(path, terminalTailLines)
+	Type  string
+	Model string // the model an assistant turn names
 }
 
 // fallbackTailLines is how many records from a transcript's end safeguardFallbackModel reads for the latest model
@@ -953,18 +929,13 @@ func transcriptTailMessages(path string, n int) []transcriptMessage {
 		var rec struct {
 			Type    string `json:"type"`
 			Message struct {
-				Model   string          `json:"model"`
-				Content json.RawMessage `json:"content"`
+				Model string `json:"model"`
 			} `json:"message"`
 		}
 		if json.Unmarshal([]byte(line), &rec) != nil || (rec.Type != "user" && rec.Type != "assistant") {
 			continue
 		}
-		m := transcriptMessage{Type: rec.Type, Model: rec.Message.Model}
-		if json.Unmarshal(rec.Message.Content, &m.Blocks) != nil {
-			_ = json.Unmarshal(rec.Message.Content, &m.Text) // content is either blocks or a string
-		}
-		msgs = append(msgs, m)
+		msgs = append(msgs, transcriptMessage{Type: rec.Type, Model: rec.Message.Model})
 	}
 	return msgs
 }
@@ -980,107 +951,56 @@ func latestModel(msgs []transcriptMessage) string {
 	return ""
 }
 
-// lastRecordTerminal reports whether a subagent's transcript says the child has finished, from its last
-// user/assistant message in msgs (subagentTail). A child has finished when that message is:
-//   - an assistant turn with text and no tool_use (end_turn);
-//   - the result of its SubagentHandback (a background child delivered its report);
-//   - the user's interrupt, which stops the child for good.
-//
-// A pending tool_use or any other tool_result is a live child. On 2026-10-06, 182 of 305 real subagent files
-// ended with a handback and 33 with hook attachments after the text turn; reading only the last record read
-// every one of them as live.
-func lastRecordTerminal(msgs []transcriptMessage) bool {
-	if len(msgs) == 0 {
-		return false
-	}
-	last := msgs[len(msgs)-1]
-	if last.Type == "assistant" {
-		hasText := false
-		for _, b := range last.Blocks {
-			if b.Type == "tool_use" {
-				return false // a tool call awaits its result: still working
-			}
-			if b.Type == "text" {
-				hasText = true
-			}
-		}
-		return hasText
-	}
-	if strings.HasPrefix(last.Text, "[Request interrupted by user") {
-		return true
-	}
-	for _, b := range last.Blocks {
-		if b.Type == "text" && strings.HasPrefix(b.Text, "[Request interrupted by user") {
-			return true
-		}
-		if b.Type == "tool_result" && !b.IsError && toolNameFor(msgs[:len(msgs)-1], b.ToolUseID) == handbackTool {
-			return true
-		}
-	}
-	return false
-}
-
-// toolNameFor names the tool_use with id in msgs, latest first, or "" when it is not among them.
-func toolNameFor(msgs []transcriptMessage, id string) string {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		for _, b := range msgs[i].Blocks {
-			if b.Type == "tool_use" && b.ID == id {
-				return b.Name
-			}
-		}
-	}
-	return ""
-}
-
 // listSubagents returns one SubagentFileInfo per agent-*.jsonl in the parent's subagents dir, sorted by
 // StartedAtMs ascending. A missing dir yields an empty slice (not an error) — a parent that never
-// spawned a subagent has no dir.
-func listSubagents(parentPath string) ([]wshrpc.SubagentFileInfo, error) {
+// spawned a subagent has no dir. counts asks for ToolCount on every child, which reads each file whole once and then
+// only what was appended; without it a child costs its tail, or a stat when it has not changed. What each child's
+// records say is read by the fold in subagentfacts.go.
+func listSubagents(parentPath string, counts bool) ([]wshrpc.SubagentFileInfo, error) {
 	if parentPath == "" {
 		return nil, fmt.Errorf("parent transcript path is required")
 	}
-	matches, err := filepath.Glob(filepath.Join(subagentsDir(parentPath), "agent-*.jsonl"))
+	dir := subagentsDir(parentPath)
+	matches, err := filepath.Glob(filepath.Join(dir, "agent-*.jsonl"))
 	if err != nil {
 		return nil, fmt.Errorf("globbing subagents: %w", err)
 	}
-	infos := make([]wshrpc.SubagentFileInfo, 0, len(matches))
+	now := subagentFactsClock()
+	subagentFacts.sweep(now)
+	subagentFacts.prune(dir, matches)
+	reads := make([]subagentRead, 0, len(matches))
 	for _, path := range matches {
-		head, err := readTranscriptHead(path, 1)
-		if err != nil || len(head) == 0 {
-			continue
+		read, err := subagentFacts.read(path, counts, now)
+		switch {
+		case err == nil:
+			reads = append(reads, read)
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, errNoSubagentRecords):
+			// gone since the glob, or not written yet
+		default:
+			log.Printf("subagent facts: %s: %v\n", path, err)
 		}
-		tail := subagentTail(path)
-		info := wshrpc.SubagentFileInfo{
-			AgentId:        strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "agent-"), ".jsonl"),
-			TranscriptPath: path,
-			FirstPrompt:    firstPromptOf(head[0]),
-			Done:           lastRecordTerminal(tail),
-			Model:          latestModel(tail),
-		}
-		if st, statErr := os.Stat(path); statErr == nil {
-			info.LastWriteMs = st.ModTime().UnixMilli()
-		}
-		info.StartedAtMs = recordTimeMs(head[0])
-		if info.StartedAtMs == 0 {
-			info.StartedAtMs = info.LastWriteMs
-		}
-		infos = append(infos, info)
 	}
 	// a child cut off mid-tool never writes its own ending: its parent's notification is the only one it gets
 	var ends map[string]subagentEnd
-	for i := range infos {
-		if infos[i].Done {
-			continue
-		}
-		if ends == nil {
-			if ends = parentSubagentEnds(parentPath); ends == nil {
-				break
+	endsRead := false
+	infos := make([]wshrpc.SubagentFileInfo, 0, len(reads))
+	for _, read := range reads {
+		info := read.info
+		if !info.Done {
+			if !endsRead {
+				ends, endsRead = parentSubagentEnds(parentPath), true
+			}
+			if status := endedByParent(ends, info.AgentId, info.LastWriteMs); status != "" {
+				info.Done = true
+				info.EndStatus = status
 			}
 		}
-		if status := endedByParent(ends, infos[i].AgentId, infos[i].LastWriteMs); status != "" {
-			infos[i].Done = true
-			infos[i].EndStatus = status
+		if info.Done {
+			info.EndedAtMs = read.endedAt
+		} else {
+			info.CurrentCall = read.call
 		}
+		infos = append(infos, info)
 	}
 	sort.Slice(infos, func(i, j int) bool { return infos[i].StartedAtMs < infos[j].StartedAtMs })
 	return infos, nil
