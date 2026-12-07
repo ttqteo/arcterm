@@ -7,6 +7,9 @@
 // Mirrors cardgitstore.ts: refresh on enter, scheduleSubagents (debounced) on parent-transcript
 // activity, drop on leave. The source of truth is the on-disk subagents/ dir (GetSubagentsCommand);
 // the parent transcript tail supplies the Task spawns that correlate type + outcome onto each file.
+// While a counted parent has a child working, its listing alone is re-read every LIVE_LISTING_POLL_MS (pollListing,
+// driven by subagenttracking) against the spawns of the last full refresh: a background child runs while its parent
+// sits quiet, so no parent activity reads it.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -26,6 +29,7 @@ import {
     extractSubagentSpawns,
     runningBackgroundTasks,
     type BackgroundTask,
+    type SubagentSpawn,
 } from "./transcriptprojection";
 
 export interface FocusSubagent {
@@ -111,6 +115,59 @@ export async function stopBackgroundTask(agentId: string, blockId: string, task:
 // the child interior currently open in the focused view (null = show the parent terminal)
 export const focusSubagentAtom = atom<FocusSubagent | null>(null) as PrimitiveAtom<FocusSubagent | null>;
 
+/** Open a subagent's interior in the center, as the child of its parent. A child with no transcript on disk has nothing
+ *  to show: its callers draw it as not openable, and this opens nothing for it. */
+export function openSubagent(parentId: string, sub: SubagentVM): void {
+    if (sub.transcriptPath == null) {
+        return;
+    }
+    globalStore.set(focusSubagentAtom, {
+        parentId,
+        agentId: sub.id,
+        transcriptPath: sub.transcriptPath,
+        label: sub.type || "subagent",
+    });
+}
+
+/** How a parent's subagent listing is read, whoever starts the read (the tracking hook's refreshes and polls,
+ *  scheduleSubagents, a card's own refreshSubagents). counts asks the server for each child's tool count, which reads
+ *  whole child files: only the focused agent and the parent of the open subagent have it (countedParentIds).
+ *  parentEnded says the parent's session is over (asleep, or its process gone), which loses its unfinished children
+ *  as stopped; it is called after the listing returns, so it reads the state of then. */
+export interface SubagentReadOpts {
+    parentEnded?: () => boolean;
+    counts?: boolean;
+}
+const readOpts = new Map<string, SubagentReadOpts>();
+
+/** Set how the parent `id`'s listing is read from now on; dropSubagents clears it. */
+export function setSubagentReadOpts(id: string, opts: SubagentReadOpts): void {
+    readOpts.set(id, opts);
+}
+
+// a first counted read may take whole child files (they reach 65 MB), past the 5 s rpc default; a call with no timeout
+// that ran out would clear the list and start the same slow read again
+const COUNTED_LISTING_TIMEOUT_MS = 30_000;
+
+function readListing(id: string, path: string): Promise<CommandGetSubagentsRtnData> {
+    if (readOpts.get(id)?.counts === true) {
+        return RpcApi.GetSubagentsCommand(
+            TabRpcClient,
+            { path, counts: true },
+            { timeout: COUNTED_LISTING_TIMEOUT_MS }
+        );
+    }
+    return RpcApi.GetSubagentsCommand(TabRpcClient, { path });
+}
+
+// the children of a listing, correlated against the parent's spawns; an empty list is none at all
+function childrenOf(id: string, files: SubagentFileInfo[], spawns: SubagentSpawn[]): SubagentVM[] | null {
+    if (files.length === 0) {
+        return null;
+    }
+    return correlateSubagents(spawns, files, { parentEnded: readOpts.get(id)?.parentEnded?.() === true });
+}
+
 // the parent transcript tail read for its Task spawns and background tasks: a chatty Monitor writes a line per event, and
 // 1000 lines dropped the spawn (so the task left the Agent tree) while it still ran; the fork reads 2000
 export const PARENT_TAIL_LINES = 2000;
@@ -119,6 +176,8 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const loadSeq = new Map<string, number>();
 // each parent's transcript window: the first refresh reads the tail, later ones only what was written after it
 const parentTails = new Map<string, ParentTail>();
+// each parent's spawns from its last full read, which a poll of the listing alone correlates against
+const spawnsById = new Map<string, SubagentSpawn[]>();
 
 /** How many parents hold a transcript window here, and the lines they hold (the launch census, launchcensus.ts). */
 export function parentTailCounts(): { parents: number; lines: number } {
@@ -169,6 +228,7 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
     loadSeq.set(id, seq);
     if (!transcriptPath) {
         parentTails.delete(id);
+        spawnsById.delete(id);
         setIn(subagentsByIdAtom, id, null);
         setIn(backgroundTasksByIdAtom, id, null);
         setIn(compactionsByIdAtom, id, null);
@@ -176,7 +236,7 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
     }
     try {
         const [subs, tr] = await Promise.all([
-            RpcApi.GetSubagentsCommand(TabRpcClient, { path: transcriptPath }),
+            readListing(id, transcriptPath),
             // tasksdir: where a running Monitor writes its output, which its start result does not say
             readParentTail(id, transcriptPath),
         ]);
@@ -187,11 +247,12 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
         const tasks = extractBackgroundTasks(tr.lines ?? [], { now: Date.now(), tasksDir: tr.tasksdir });
         setIn(backgroundTasksByIdAtom, id, tasks);
         setIn(compactionsByIdAtom, id, extractCompactions(tr.lines ?? []));
-        const files = subs.subagents ?? [];
-        const children = files.length === 0 ? [] : correlateSubagents(extractSubagentSpawns(tr.lines ?? []), files);
-        setIn(subagentsByIdAtom, id, children.length === 0 ? null : children);
+        const spawns = extractSubagentSpawns(tr.lines ?? []);
+        spawnsById.set(id, spawns);
+        const children = childrenOf(id, subs.subagents ?? [], spawns);
+        setIn(subagentsByIdAtom, id, children);
         // the window stays only for an agent that will be read again soon; a quiet one reads its tail afresh
-        const busy = runningBackgroundTasks(tasks).length > 0 || children.some((s) => s.state === "working");
+        const busy = runningBackgroundTasks(tasks).length > 0 || (children ?? []).some((s) => s.state === "working");
         if (keepParentTail(globalStore.get(lastActivityByIdAtom)[id], Date.now(), busy)) {
             parentTails.set(id, tr.tail);
         } else {
@@ -200,9 +261,29 @@ export async function refreshSubagents(id: string, transcriptPath: string | unde
     } catch {
         parentTails.delete(id); // a failed read starts again from the tail
         if (loadSeq.get(id) === seq) {
+            spawnsById.delete(id);
             setIn(subagentsByIdAtom, id, null);
             setIn(backgroundTasksByIdAtom, id, null);
             setIn(compactionsByIdAtom, id, null);
+        }
+    }
+}
+
+/** Re-read the parent's subagent listing alone, and correlate it against the spawns of its last full read: a background
+ *  child runs while its parent sits quiet, so the live poll (subagenttracking) reads only what the child's files say.
+ *  It never supersedes a full refresh; a refresh (or a drop) that began while it read discards it. A failed read clears
+ *  the list, as a failed full read does, and the next read starts afresh. */
+export async function pollListing(id: string, transcriptPath: string): Promise<void> {
+    const seq = loadSeq.get(id) ?? 0;
+    try {
+        const subs = await readListing(id, transcriptPath);
+        if (loadSeq.get(id) !== seq) {
+            return;
+        }
+        setIn(subagentsByIdAtom, id, childrenOf(id, subs.subagents ?? [], spawnsById.get(id) ?? []));
+    } catch {
+        if (loadSeq.get(id) === seq) {
+            setIn(subagentsByIdAtom, id, null);
         }
     }
 }
@@ -223,7 +304,8 @@ export function scheduleSubagents(id: string, transcriptPath: string | undefined
 }
 
 /** Stop tracking a parent that left the rendered set: cancel pending work, invalidate in-flight loads,
- *  drop its list, and close the interior and the task peek if they belonged to this parent. */
+ *  drop its list, its spawns and its read options, and close the interior and the task peek if they belonged to this
+ *  parent. */
 export function dropSubagents(id: string): void {
     const existing = timers.get(id);
     if (existing) {
@@ -232,6 +314,8 @@ export function dropSubagents(id: string): void {
     }
     loadSeq.set(id, (loadSeq.get(id) ?? 0) + 1);
     parentTails.delete(id);
+    spawnsById.delete(id);
+    readOpts.delete(id);
     setIn(subagentsByIdAtom, id, null);
     setIn(backgroundTasksByIdAtom, id, null);
     setIn(compactionsByIdAtom, id, null);

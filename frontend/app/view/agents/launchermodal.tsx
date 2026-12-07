@@ -538,11 +538,10 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     }, [open, model]);
     // the clock the 7-day window reads, once per opening, so the chips hold still while the dialog is up
     const openedAt = useMemo(() => Date.now(), [open]);
-    const { shown: shownProjects, more: moreProjects } = projectChips(visible, pickedName, filter, {
-        times: recentTimes,
-        live,
-        now: openedAt,
-    });
+    // an open search box lists every project, even before a letter is typed: "+N more" and / open it to pick from all
+    const { shown: shownProjects, more: moreProjects } = projectSearch
+        ? { shown: visible, more: 0 }
+        : projectChips(visible, pickedName, filter, { times: recentTimes, live, now: openedAt });
     const picks = projectColumnPicks(shownProjects, homeShown, filter);
     // Home is picked only by hand: when it is not on offer, the pick falls back to a registered project
     const atHome = homeShown && pickedName === HOME_PICK;

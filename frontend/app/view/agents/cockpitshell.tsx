@@ -158,7 +158,7 @@ function AgentStreams({ model }: { model: AgentsViewModel }) {
         })),
         { trackGit: true }
     );
-    useSubagentTracking(agents);
+    useSubagentTracking(agents, focusId);
     return null;
 }
 

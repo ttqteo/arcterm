@@ -28,8 +28,8 @@ import { groupOf, slashGroups, type SlashCommand } from "./slashcommands";
 import { fetchSlashCommands } from "./slashmenu";
 import {
     backgroundTasksByIdAtom,
-    focusSubagentAtom,
     monitorPeekAtom,
+    openSubagent,
     refreshSubagents,
     stopBackgroundTask,
     subagentsByIdAtom,
@@ -290,6 +290,7 @@ const SUB_STATE: Record<SubagentVM["state"], { text: string; dot: string }> = {
     success: { text: "done", dot: "bg-success/45" },
     done: { text: "done", dot: "bg-success/45" },
     failure: { text: "failed", dot: "bg-error" },
+    stopped: { text: "stopped", dot: "bg-muted" },
 };
 
 function TasksBody({ model, agent }: { model: AgentsViewModel; agent: AgentVM }) {
@@ -329,16 +330,7 @@ function TasksBody({ model, agent }: { model: AgentsViewModel; agent: AgentVM })
                     <span className="text-[11px] font-medium text-muted">Subagents</span>
                     {subs.map((s) => {
                         const st = SUB_STATE[s.state];
-                        const open =
-                            s.transcriptPath != null
-                                ? () =>
-                                      globalStore.set(focusSubagentAtom, {
-                                          parentId: agent.id,
-                                          agentId: s.id,
-                                          transcriptPath: s.transcriptPath!,
-                                          label: s.type,
-                                      })
-                                : undefined;
+                        const open = s.transcriptPath != null ? () => openSubagent(agent.id, s) : undefined;
                         return (
                             <button
                                 key={s.id}

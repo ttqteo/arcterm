@@ -13,12 +13,13 @@ import { currentModelAlias } from "./chatfootermodel";
 import { shortModel } from "./modelname";
 import { backgroundTaskKind, backgroundTaskSubline, isWaitShell } from "./monitortasks";
 import type { SubagentVM } from "./session-models/sessionviewmodel";
+import { subagentCallWords, subagentElapsed } from "./subagentline";
 import type { BackgroundTask } from "./transcriptprojection";
 
 interface ItemBase {
     key: string;
     name: string; // a shell command (drawn in mono), a Monitor's description, a subagent's type
-    sub: string; // how long it has run, or what it is ("subagent · haiku")
+    sub: string; // how long it has run, what it waits on ("Fetching apple.com · 1m 04s"), or what it is ("subagent · haiku")
     startMs?: number;
 }
 
@@ -32,6 +33,17 @@ export function subagentSubline(s: Pick<SubagentVM, "model">): string {
         return "subagent";
     }
     return `subagent · ${currentModelAlias(s.model) ?? shortModel(s.model)}`;
+}
+
+/** Pure: a running background subagent's second line: the call it waits on and how long it has run ("Fetching
+ *  apple.com · 1m 04s"), or its kind and model family while it has no call. */
+function subagentWords(s: SubagentVM, now: number): string {
+    const call = subagentCallWords(s);
+    if (call == null) {
+        return subagentSubline(s);
+    }
+    const elapsed = subagentElapsed(s, now);
+    return elapsed == null ? call : `${call} · ${elapsed}`;
 }
 
 /** Pure: the agent's running background work, the one started most recently first; one whose start is unknown goes
@@ -67,7 +79,7 @@ export function chatBgItems(input: {
             kind: "subagent",
             key: `sub:${s.id}`,
             name: s.type,
-            sub: subagentSubline(s),
+            sub: subagentWords(s, input.now),
             startMs: s.startedAtMs,
             subagent: s,
         });

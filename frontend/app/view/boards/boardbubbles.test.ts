@@ -12,6 +12,7 @@ import {
     parseBubbles,
     pruneBubbles,
     stageOnScreen,
+    standsInFor,
     toggledAlone,
     type BubbleTab,
     type Bubbles,
@@ -294,6 +295,27 @@ describe("stageOnScreen", () => {
         const bubbles = { [B2]: ["a"] };
         expect(stageOnScreen(input({ bubbles, stage: { board: B1, holder: "a" } }))).toBe(B1);
         expect(stageOnScreen(input({ bubbles, stage: { board: B1, holder: "c" } }))).toBe(B2);
+    });
+});
+
+describe("standsInFor", () => {
+    const roster = [tab("a"), tab("b")];
+    const stage = { board: B1, holder: "a" };
+
+    it("is true for the holder of the board in front that is no bubble of it", () => {
+        expect(standsInFor(stage, B1, "a", {}, roster)).toBe(true);
+    });
+
+    it("is false for a holder that is a live bubble of the board: it shows over it", () => {
+        expect(standsInFor(stage, B1, "a", { [B1]: ["a"] }, roster)).toBe(false);
+    });
+
+    it("is false for another agent, with no stage, or while the stage's board is not in front", () => {
+        expect(standsInFor(stage, B1, "b", {}, roster)).toBe(false);
+        expect(standsInFor(stage, B1, undefined, {}, roster)).toBe(false);
+        expect(standsInFor(null, B1, "a", {}, roster)).toBe(false);
+        expect(standsInFor(stage, null, "a", {}, roster)).toBe(false);
+        expect(standsInFor(stage, B2, "a", {}, roster)).toBe(false);
     });
 });
 

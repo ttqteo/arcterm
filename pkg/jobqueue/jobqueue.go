@@ -5,7 +5,7 @@
 // typecheck, whole test suites) to a few at a time, so concurrent runs stop starving each other of CPU and
 // disk. One FIFO; no job overtakes another, except a Protect request (`wsh protect`), which goes ahead of every
 // queued job. By default (jobs:mode auto) the head starts as soon as its RAM peak fits, so a job waits only when
-// running it would push the machine into swap; jobs:mode slots also caps how many run at once, and off never makes
+// running it would push the machine into swap, and never once no heavy job runs; jobs:mode slots also caps how many run at once, and off never makes
 // one wait. Where the OS reads its own memory pressure (macOS) that decides instead of the free-RAM count, and
 // jobs:pauseuntil turns the queue off for a while. jobs:hold (Clean Slate) holds it: nothing queued starts, Protect,
 // engine steps and NoCPU calls included, until it is released; running jobs finish, and Run now still starts one.
@@ -181,6 +181,9 @@ func (s Source) For() string {
 type Basis struct {
 	Measured  bool
 	Elsewhere bool // measured only in another project
+	// Capped: the peaks × 1.2 came to more than jobpeaks' cap (a quarter of the RAM, never under the table's figure),
+	// so Bytes is the cap
+	Capped bool
 	// Peaks are the kept peaks, newest first; 0 is none. The array's length is how many runs are kept, defined here
 	// once: nothing else spells out the 5.
 	Peaks [5]uint64
@@ -349,8 +352,8 @@ func clampSlots(n int) int {
 // CPU (in ModeAuto: a NoCPU call neither counts nor waits on it), and the RAM allows it. With a pressure reading
 // that is the pressure: normal starts it, beside a job still ramping up only when the free RAM fits both (the
 // pressure has not seen that job's peak yet); warn and critical only once no job runs. With none it is the free
-// RAM less the peaks of jobs still ramping up, which must fit its peak. It stops at the first job that cannot
-// start, and returns why the rest wait.
+// RAM less the peaks of jobs still ramping up, which must fit its peak, unless no job runs: then the head starts
+// alone whatever its peak. It stops at the first job that cannot start, and returns why the rest wait.
 //
 // Protect is read first, before ModeOff: a Protect job (Acquire queues it at the front) starts once no CPU job runs,
 // whatever the slots, RAM or pressure say, and while one is queued or running no other job starts unless it is
@@ -444,7 +447,9 @@ func plan(jobs []Job, slots, cpus int, mode string, available uint64, pressure P
 			why = ReasonPressureCritical
 		case pressure == PressureWarn && running > 0:
 			why = ReasonPressureHigh
-		case (pressure == PressureUnknown || pressure == PressureNormal && rampingJobs > 0) &&
+		// and short RAM, likewise: the RAM it waits for is held outside the queue, so with nothing running no finished
+		// job frees it. j415 (verify.mjs, 12.3 GB) waited 11 h with 8-10 GB free and nothing running (2026-12-06)
+		case running > 0 && (pressure == PressureUnknown || pressure == PressureNormal && rampingJobs > 0) &&
 			!memgate.Fits(memgate.Job{Name: j.Name, Bytes: j.Bytes}, free):
 			why = fmt.Sprintf("needs %s, %s free", memgate.FormatGB(j.Bytes), memgate.FormatGB(free))
 		}

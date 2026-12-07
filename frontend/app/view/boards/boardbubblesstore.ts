@@ -20,6 +20,7 @@ import {
     parseBubbles,
     pruneBubbles,
     stageOnScreen,
+    standsInFor,
     type BubbleTab,
     type Bubbles,
     type Stage,
@@ -56,19 +57,28 @@ export interface StageModel {
 
 // One atom per pair of atoms, so a caller that wraps the same two atoms in a new object each render still gets the atom it
 // got before (a new atom per render would never settle).
-const shownAtoms = new WeakMap<object, WeakMap<object, Atom<string | null>>>();
+type ModelAtoms = WeakMap<object, WeakMap<object, Atom<string | null>>>;
+function perModel(cache: ModelAtoms, model: StageModel, make: () => Atom<string | null>): Atom<string | null> {
+    let byAgents = cache.get(model.focusIdAtom);
+    if (byAgents == null) {
+        byAgents = new WeakMap();
+        cache.set(model.focusIdAtom, byAgents);
+    }
+    let made = byAgents.get(model.agentsAtom);
+    if (made == null) {
+        made = make();
+        byAgents.set(model.agentsAtom, made);
+    }
+    return made;
+}
+const shownAtoms: ModelAtoms = new WeakMap();
+const standInAtoms: ModelAtoms = new WeakMap();
 
 // The board in front, as a boardKey, or null: boardbubbles.ts stageOnScreen over the focus, the attachments, the stage,
 // the open boards and the agents roster (terminals are no bubble, so only agents are read).
 export function stageShownAtom(model: StageModel): Atom<string | null> {
-    let byAgents = shownAtoms.get(model.focusIdAtom);
-    if (byAgents == null) {
-        byAgents = new WeakMap();
-        shownAtoms.set(model.focusIdAtom, byAgents);
-    }
-    let shown = byAgents.get(model.agentsAtom);
-    if (shown == null) {
-        shown = atom((get) =>
+    return perModel(shownAtoms, model, () =>
+        atom((get) =>
             stageOnScreen({
                 focusId: get(model.focusIdAtom),
                 bubbles: get(boardBubblesAtom),
@@ -77,17 +87,35 @@ export function stageShownAtom(model: StageModel): Atom<string | null> {
                 roster: get(model.agentsAtom),
                 alone: get(bubbleAloneAtom),
             })
-        );
-        byAgents.set(model.agentsAtom, shown);
-    }
-    return shown;
+        )
+    );
+}
+
+// The focused agent the board in front stands in for (boardbubbles.ts standsInFor), or null: a board with no live bubble
+// opened while it was in focus, so the board shows in its place. The tree does not mark its row as the selection.
+export function standInForAtom(model: StageModel): Atom<string | null> {
+    return perModel(standInAtoms, model, () =>
+        atom((get) => {
+            const focusId = get(model.focusIdAtom);
+            const front = get(stageShownAtom(model));
+            return standsInFor(get(boardStageAtom), front, focusId, get(boardBubblesAtom), get(model.agentsAtom))
+                ? (focusId ?? null)
+                : null;
+        })
+    );
 }
 
 // A tree row picked `id`: a bubble whose board is not the one in front shows alone (bubbleAloneAtom); one of the board in
 // front stays its bubble, its window opening over the board. Read before the focus moves, while the board in front is
-// still the one the person saw.
+// still the one the person saw. A pick of the agent a board with no bubble stands in for shows that agent again: the stage
+// clears (the focus is on it already, so no focus move would clear it, and the board would stay in front).
 export function pickFromTree(model: StageModel, id: string): void {
-    showAloneUnlessInFront(id, globalStore.get(stageShownAtom(model)));
+    const front = globalStore.get(stageShownAtom(model));
+    const stage = globalStore.get(boardStageAtom);
+    if (standsInFor(stage, front, id, globalStore.get(boardBubblesAtom), globalStore.get(model.agentsAtom))) {
+        globalStore.set(boardStageAtom, null);
+    }
+    showAloneUnlessInFront(id, front);
 }
 
 // The focus moves to `id` while `front` was the board in front (null for none): a bubble of another board shows alone

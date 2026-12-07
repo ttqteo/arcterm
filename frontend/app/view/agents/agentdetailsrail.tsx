@@ -173,11 +173,17 @@ import { agentProject, endedRowRunId, isFinishedRowId, roleRunId } from "./runli
 import { useRunInfo } from "./runlineagestore";
 import { NeedsYouSection, RunSection, TaskSection, useRunAsks } from "./runrailsections";
 import { SubLabel } from "./sectionlabel";
-import type { SubagentState } from "./session-models/sessionviewmodel";
+import { SUBAGENT_STATE_COLOR } from "./session-models/sessionviewmodel";
 import { SessionSection } from "./sessionsection";
 import { spendHeadline } from "./sessionusage";
 import { StatusDot } from "./statusdot";
-import { backgroundTasksByIdAtom, focusSubagentAtom, stopBackgroundTask, subagentsByIdAtom } from "./subagentsstore";
+import {
+    backgroundTasksByIdAtom,
+    focusSubagentAtom,
+    openSubagent,
+    stopBackgroundTask,
+    subagentsByIdAtom,
+} from "./subagentsstore";
 import type { BackgroundTask } from "./transcriptprojection";
 import { loadSessionUsage, sessionUsageAtom, UsageUnavailable } from "./transcriptusagestore";
 import { pickAndAttach } from "./uploadsingest";
@@ -195,13 +201,6 @@ const GAUGE_TEXT: Record<"ok" | "warn" | "hot", string> = {
     ok: "text-accent",
     warn: "text-warning",
     hot: "text-error",
-};
-
-const SUB_COLOR: Record<SubagentState, string> = {
-    working: "var(--color-working)",
-    success: "var(--color-success)",
-    failure: "var(--color-error)",
-    done: "var(--color-muted)",
 };
 
 const RailFilesCap = 8; // a 296px rail can't show a large worktree; the summary line under it counts them all
@@ -1488,11 +1487,14 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                 <div className="flex items-center gap-[8px]">
                     <span
                         className="h-[7px] w-[7px] shrink-0 rounded-full"
-                        style={{ background: SUB_COLOR[subVM?.state ?? "done"] }}
+                        style={{ background: SUBAGENT_STATE_COLOR[subVM?.state ?? "done"] }}
                     />
                     <span className="min-w-0 truncate text-[14px] font-semibold text-primary">{sub?.label}</span>
                     {subVM ? (
-                        <span className="ml-auto text-[10.5px] font-semibold" style={{ color: SUB_COLOR[subVM.state] }}>
+                        <span
+                            className="ml-auto text-[10.5px] font-semibold"
+                            style={{ color: SUBAGENT_STATE_COLOR[subVM.state] }}
+                        >
                             {subVM.state === "failure" ? "failed" : subVM.state}
                         </span>
                     ) : null}
@@ -1621,17 +1623,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     return (
                         <div
                             key={s.id}
-                            onClick={
-                                path
-                                    ? () =>
-                                          globalStore.set(focusSubagentAtom, {
-                                              parentId: agent.id,
-                                              agentId: s.id,
-                                              transcriptPath: path,
-                                              label: s.type || "subagent",
-                                          })
-                                    : undefined
-                            }
+                            data-rail-subagent={s.id}
+                            data-subagent-state={s.state}
+                            onClick={path ? () => openSubagent(agent.id, s) : undefined}
                             className={cn(
                                 "flex items-center gap-[10px] rounded-[10px] border border-border bg-surface px-[11px] py-[9px]",
                                 path && "cursor-pointer hover:border-edge-strong"
@@ -1639,7 +1633,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         >
                             <span
                                 className="h-[6px] w-[6px] shrink-0 rounded-full"
-                                style={{ background: SUB_COLOR[s.state] }}
+                                style={{ background: SUBAGENT_STATE_COLOR[s.state] }}
                             />
                             <div className="min-w-0 flex-1">
                                 <div className="truncate text-[11.5px] font-semibold text-secondary">
@@ -1649,7 +1643,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                             </div>
                             <span
                                 className="whitespace-nowrap text-[10.5px] font-semibold"
-                                style={{ color: SUB_COLOR[s.state] }}
+                                style={{ color: SUBAGENT_STATE_COLOR[s.state] }}
                             >
                                 {s.state === "failure" ? "failed" : s.state}
                             </span>
