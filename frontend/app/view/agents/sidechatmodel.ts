@@ -96,6 +96,13 @@ export function threadBusy(thread: SideChatThread | null | undefined): boolean {
     return (thread?.messages ?? []).some((m) => m.state === QUEUED || m.state === ANSWERING);
 }
 
+/** Pure: Esc in the Ask box takes the staged passage back. Only when a passage is staged, the box holds no words (spaces
+ *  alone are none) and no turn is running; otherwise the box keeps its own Esc and the key travels on as it always did, so
+ *  a person who has typed a question never loses it to the key. */
+export function escTakesQuoteBack(quote: string | undefined, draft: string, locked: boolean): boolean {
+    return quote != null && quote !== "" && draft.trim() === "" && !locked;
+}
+
 /** Pure: the answer's one button, Into the chat box, is on for a message that has answered, and only while the agent
  *  has a chat box to put it in. */
 export function canInsert(msg: SideChatMessage, hasBox: boolean): boolean {
