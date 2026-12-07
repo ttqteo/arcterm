@@ -70,8 +70,8 @@ export async function fetchSlashCommands(
     return { commands: mergeCommands(BUILTIN_COMMANDS, found ?? []), live: false };
 }
 
-// A query no command matches shows nothing, so a `/` meant as text never blocks Enter; a query that already names the
-// highlighted command lets Enter send it (Tab completes). `cwd` is where the agent works (project-level skills and
+// A query no command matches shows nothing, so a `/` meant as text never blocks Enter; Enter on a query that already
+// names the highlighted command fills it in as Tab does, and the next Enter sends it. `cwd` is where the agent works (project-level skills and
 // commands are read from there on the fallback), "" when unknown; `blockId` is the agent's terminal block, the key of its
 // live list. `off` keeps the menu closed (a recalled message sits in the box). `setText` takes the caret a pick puts
 // the text's caret at, for a box that draws the text again (the chat editor places it as it does). `look` and `frame` are
@@ -172,10 +172,8 @@ export function useSlashMenu({
             const n = matches.length;
             setPick((at + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
         } else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
-            // Enter on a command already typed in full is a send
-            if (e.key === "Enter" && matches[at].name === query) {
-                return;
-            }
+            // Enter on a command typed in full fills it in too (`/btw ` waits for its question): the list closes once the
+            // space follows, so the next Enter sends
             e.preventDefault();
             e.stopPropagation();
             choose(matches[at], e.key === "Tab" ? "complete" : "pick");

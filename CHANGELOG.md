@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In the chat box's `/` menu, Enter on a command you typed in full fills it in as Tab does (`/btw ` waits for your
+  question) instead of sending it bare; the next Enter sends.
 - New agent's Model menu is now the same menu as the chat box's: Default, then Fable 5.2, Opus 5.5, Sonnet 5.5 and
   Haiku 5.5 (1–4 pick one while it is open), with Effort and More models beside it. The agent starts on the exact
   model and effort you picked, for that launch only.

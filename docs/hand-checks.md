@@ -279,3 +279,7 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `Model: Default`: the menu reveals from the button's corner, over the dialog's bottom edge, with nothing cut off.
   Hover Effort, then More models: each opens to the menu's left and the other folds, no flicker. Click the button
   twice fast: it ends shut, no panel left half-faded. With the window short (under ~500 px), the panels scroll.
+
+- [ ] (arcterm) **Enter in the `/` menu fills a command typed in full.** In a Claude agent's chat box type `/btw` and
+  press Enter: the box reads `/btw ` with the caret after the space, the menu closes, nothing is sent. Type a question,
+  Enter sends it as a side answer. `/clear` + Enter, Enter clears; `/usage` + Enter still opens its card at once.
