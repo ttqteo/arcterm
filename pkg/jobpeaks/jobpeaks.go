@@ -85,6 +85,37 @@ type Store struct {
 	learnedOut []string
 	// stale: load dropped keys of an older file version, so Open writes the file back at once
 	stale bool
+	// ram is the machine's physical RAM (SetRAM), which caps a measured figure; 0 caps nothing
+	ram uint64
+}
+
+// RAMShare caps a measured figure at the RAM / RAMShare. Past what is free Windows pages out idle memory, which this
+// SSD box takes without a stall (jobqueue.PressureFromCommit), so one mis-measured peak must not hold a job back for
+// hours: verify.mjs's 10.3 GB (runs of 1.1-4.5 GB) made 12.3 GB, and the queue waited 11 h with 8-10 GB free on
+// 31.8 GB (2026-12-06). A quarter is still above every real peak measured here (4.5 GB the most).
+const RAMShare = 4
+
+// SetRAM gives the store the machine's physical RAM, which caps every measured figure Estimate returns.
+func (s *Store) SetRAM(total uint64) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ram = total
+}
+
+// capped is a measured figure held to the cap: the RAM / RAMShare, never under table, the figure memgate gives the
+// command when nothing is measured. No RAM reading caps nothing.
+func (s *Store) capped(bytes, table uint64, b jobqueue.Basis) (uint64, jobqueue.Basis) {
+	if s.ram == 0 {
+		return bytes, b
+	}
+	if limit := max(s.ram/RAMShare, table); bytes > limit {
+		b.Capped = true
+		return limit, b
+	}
+	return bytes, b
 }
 
 // Open reads the store at path (jobpeaks.json) and drops the keys idle for more than Expiry. A missing file is an
@@ -164,7 +195,8 @@ func (s *Store) RecordDuration(pattern, project string, d time.Duration) {
 
 // Estimate is the figure to admit pattern's next run in project on, and what it rests on: the key's largest kept
 // peak × 1.2; else, for a learned unknown pattern, the largest peak over its other projects × 1.2 (Basis.Elsewhere,
-// Basis.Peaks those of the project holding it, the lowest project name on a tie); else table, the zero Basis.
+// Basis.Peaks those of the project holding it, the lowest project name on a tie); else table, the zero Basis. A
+// measured figure stops at the cap (capped, Basis.Capped).
 func (s *Store) Estimate(pattern, project string, table uint64) (uint64, jobqueue.Basis) {
 	if s == nil {
 		return table, jobqueue.Basis{}
@@ -172,7 +204,7 @@ func (s *Store) Estimate(pattern, project string, table uint64) (uint64, jobqueu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e := s.keys[key{pattern, project}]; e != nil {
-		return figure(e.Peaks), basisOf(e, false)
+		return s.capped(figure(e.Peaks), table, basisOf(e, false))
 	}
 	var best *entry
 	var bestMax uint64
@@ -188,7 +220,7 @@ func (s *Store) Estimate(pattern, project string, table uint64) (uint64, jobqueu
 	if best == nil {
 		return table, jobqueue.Basis{}
 	}
-	return figure(best.Peaks), basisOf(best, true)
+	return s.capped(figure(best.Peaks), table, basisOf(best, true))
 }
 
 // Has reports whether the store keeps peaks for the key (pattern, project).

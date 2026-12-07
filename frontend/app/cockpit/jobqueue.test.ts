@@ -415,6 +415,13 @@ describe("jobqueue", () => {
             expect(sizeLabel(job({ bytes: 3 * GB }))).toEqual(expected);
             expect(sizeLabel(job({ bytes: 3 * GB, measured: false, peaks: [1 * GB] }))).toEqual(expected);
         });
+        it("names the cap when one mis-measured peak would have made the figure", () => {
+            const label = sizeLabel(job({ bytes: 8 * GB, measured: true, capped: true, peaks: [4 * GB, 10 * GB] }));
+            expect(label.tag).toBe("capped");
+            expect(label.title).toBe(
+                "8 GB: capped at a quarter of this machine's RAM; max of the last 2 runs × 1.2 (4, 10 GB) is 12 GB"
+            );
+        });
         it("still says measured when a measured figure carries no peaks", () => {
             const label = sizeLabel(job({ bytes: 2.1 * GB, measured: true }));
             expect(label.measured).toBe(true);

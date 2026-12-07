@@ -242,6 +242,18 @@ export function sizeLabel(job: JobQueueJob): { text: string; tag: string; title:
         // one unit after the list ("1.8, 1.2, 0.9 GB"), not after each peak
         const list = peaks.map((p) => formatGB(p).replace(/ GB$/, "")).join(", ");
         rule = `${text}: ${whose} ${runs} × 1.2 (${list} GB)`;
+        if (job.capped) {
+            // wavesrv held the figure to a quarter of the RAM (jobpeaks.RAMShare): one mis-measured peak no longer
+            // makes a job wait for RAM it will not use
+            const uncapped = formatGB(Math.max(...peaks) * 1.2);
+            const why = `${whose} ${runs} × 1.2 (${list} GB) is ${uncapped}`;
+            return {
+                text,
+                tag: "capped",
+                title: `${text}: capped at a quarter of this machine's RAM; ${why}`,
+                measured: true,
+            };
+        }
     }
     return { text, tag: "measured", title: rule, measured: true };
 }
