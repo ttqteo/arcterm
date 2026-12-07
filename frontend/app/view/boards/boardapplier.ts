@@ -19,6 +19,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
 import type { Atom } from "jotai";
 import type { SurfaceKey } from "../agents/agents";
+import { wrapEarlierIfDrawn } from "./boardearlier";
 import { BoardFileError, parseBoardFile, serializeBoard } from "./boardmodel";
 import { openBoard, type BoardOpenModel } from "./boardsplitstore";
 import {
@@ -52,8 +53,11 @@ async function saveToFile(answer: BoardAnswer): Promise<LiveLanding> {
         if (read?.info?.loaderror) {
             throw new BoardFileError(`the board's file won't open: ${read.info.loaderror}`);
         }
+        // read as the canvas reads it: a board the drawer drew on before drawings has its shapes wrapped first
+        const now = Date.now();
+        const board = wrapEarlierIfDrawn(parseBoardFile(read.data), read.info, now);
         // no canvas has loaded the board's faces here: measured before they load, its text would clip once drawn
-        const { scene, shapeIds, undo } = await landAnswerInFaces(parseBoardFile(read.data), answer, Date.now());
+        const { scene, shapeIds, undo } = await landAnswerInFaces(board, answer, now);
         const saved = await RpcApi.BoardSaveCommand(TabRpcClient, {
             ...ref,
             data: serializeBoard(scene),

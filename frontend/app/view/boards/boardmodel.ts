@@ -537,7 +537,7 @@ function newFrame(n: number, title: string | null, around: Bounds, now: number):
 
 /** Pure: a board drawn before drawings were frames keeps its live shapes as one drawing, "Earlier drawings", number 1,
  *  the frame after its children. A board with a frame, or with nothing live, comes back as the same object, so shapes
- *  drawn loose beside drawings stay loose. */
+ *  drawn loose beside drawings stay loose. Only for a board the drawer drew on: callers go through wrapEarlierIfDrawn. */
 export function wrapEarlier(scene: BoardScene, now: number): BoardScene {
     const shown = live(scene.elements);
     if (shown.length === 0 || shown.some(isFrame)) {
@@ -720,7 +720,8 @@ const unmeasured: MeasureText = (elements) => [...elements];
 
 // added (already converted) goes on top; update and remove skip ids the board no longer has, since you may have
 // deleted them while the drawer answered. An answer edits the drawing it names while that frame is still on the
-// board, and otherwise lands as a new drawing, on a board with drawings (wrapEarlier first, for one without); an edit
+// board, and otherwise lands as a new drawing beside what the board holds (a frameless board's shapes were wrapped, when
+// the drawer's, as the board was read: wrapEarlierIfDrawn; your own stay loose); an edit
 // with a graph draws its drawing again (clearDrawing). Text is measured before the drawing lands, so its frame fits it
 // as measured. After an edit lands, the drawings its grown frame
 // overlaps are pushed right (pushNeighbours); an answer that says `model` marks the frame it landed in as the board's
@@ -748,10 +749,9 @@ export function applyAnswer(
             undo: turnUndo(scene.elements, els),
         };
     }
-    const board = wrapEarlier(scene, now);
-    const editing = liveFrameId(board.elements, answer.drawingid);
+    const editing = liveFrameId(scene.elements, answer.drawingid);
     const addedIds = new Set(added.map((el) => el.id));
-    const els = [...board.elements, ...added];
+    const els = [...scene.elements, ...added];
     const redrawAt = editing != null && answer.graph ? clearDrawing(els, editing, now) : null;
     const liveAt = (id: string): number => els.findIndex((el) => el.id === id && !el.isDeleted);
     const shapeIds = added.filter((el) => !isBoundText(el)).map((el) => el.id);
@@ -784,7 +784,7 @@ export function applyAnswer(
     const landed =
         editing != null
             ? landEdit(redrawAt ? moveAdded(measured, addedIds, redrawAt) : measured, editing, addedIds, now)
-            : landNew(measured, board.elements, addedIds, answer.title, now);
+            : landNew(measured, scene.elements, addedIds, answer.title, now);
     // the drawer's links (bare ids, "@new" for the drawing just landed) made links, on what it added and updated
     const linked = resolveLinks(
         landed.elements,
@@ -798,7 +798,7 @@ export function applyAnswer(
     }
     const final = answer.model ? markModelFrame(room, landed.drawingId, now) : room;
     return {
-        scene: { ...board, elements: final },
+        scene: { ...scene, elements: final },
         shapeIds: [...new Set(shapeIds)].filter((id) => liveAt(id) >= 0),
         textIds: changedText,
         drawingId: landed.drawingId,

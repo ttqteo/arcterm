@@ -74,13 +74,30 @@ const partOf = (id, x, y, title) => [
 ];
 const ELEMENTS_3 = [...partOf("harness", 0, 0, "Harness"), ...partOf("bench", 2400, 0, "Benchmark"), ...partOf("rq", 0, 1800, "Research questions")];
 
-// the drawings steps (17-18): B4 is a board drawn before drawings were frames (its shapes are loose in the file, and the
-// canvas wraps them in "Earlier drawings" on opening), B5 has nothing on it. Each drawing the drawer answers is a skeleton
-// as the drawer writes it: a labelled box, or a free text.
+// the drawings steps (17-18): B4 is a board the drawer drew on before drawings were frames (its shapes are loose in the
+// file, its talk has a drawn turn, and the canvas wraps them in "Earlier drawings" on opening), B5 has nothing on it, and
+// B6 holds shapes only you drew (no drawn turn: they stay loose, 18g2). Each drawing the drawer answers is a skeleton as
+// the drawer writes it: a labelled box, or a free text.
 const B4 = "b0a5b004";
 const B4_NAME = "auth-flow";
 const B5 = "b0a5b005";
 const B5_NAME = "blank-board";
+const B6 = "b0a5b006";
+const B6_NAME = "my-sketch";
+const ELEMENTS_6 = [...filled(boxElements("my-box", 40, 40, "mine"), "#d0bfff"), textElement("my-note", 40, 160, "my own note")];
+// a turn whose drawing landed before drawings were frames: what makes a board's loose shapes the drawer's (BoardInfo.drawnts)
+const drewBefore = (id, now, shapeids) => ({
+    id,
+    ts: now - 900_000,
+    kind: "ask",
+    question: "draw it",
+    title: "Draw it",
+    state: "answered",
+    added: shapeids.length,
+    shapeids,
+    startedts: now - 900_000,
+    answeredts: now - 890_000,
+});
 const EARLIER = "Earlier drawings";
 const ELEMENTS_4 = [...filled(boxElements("host-box", 40, 40, "host"), "#a5d8ff"), ...filled(boxElements("key-box", 300, 40, "key"), "#ffec99")];
 const skBox = (x, y, label) => ({ type: "rectangle", x, y, width: 180, height: 70, label: { text: label } });
@@ -229,7 +246,8 @@ export default function (kit) {
                 await putBoard(h, { id: B1, name: B1_NAME, project: PROJECT, agent, turns: baseTurns(Date.now()), elements: ELEMENTS_1 });
                 await putBoard(h, { id: B2, name: B2_NAME, project: PROJECT, agent, turns: [], elements: ELEMENTS_2, createdts: Date.now() - 7_200_000 });
                 // tied to the other agent, so A's switcher lists only B1 and B2 until 8b opens it there
-                await putBoard(h, { id: B3, name: B3_NAME, project: PROJECT, agent: { tabid: ctx.other.tabId, title: `claude · ${PROJECT} 2` }, turns: [], elements: ELEMENTS_3, createdts: Date.now() - 9_000_000 });
+                // drawn by the drawer before drawings were frames, so it opens as one Earlier drawings (8b)
+                await putBoard(h, { id: B3, name: B3_NAME, project: PROJECT, agent: { tabid: ctx.other.tabId, title: `claude · ${PROJECT} 2` }, turns: [drewBefore("t-b3-old", Date.now(), ["harness-a"])], elements: ELEMENTS_3, createdts: Date.now() - 9_000_000 });
             } catch (e) {
                 ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
             }
@@ -1572,9 +1590,9 @@ export default function (kit) {
             });
 
             // --- 18. drawings: each answer is a numbered frame, listed in the strip's row ---
-            await run("18a. an old board opens as one drawing: the row has one chip, 1 Earlier drawings, current, and the saved file holds that frame", async (name) => {
+            await run("18a. an old board the drawer drew on opens as one drawing: the row has one chip, 1 Earlier drawings, current, and the saved file holds that frame", async (name) => {
                 await closeBoardOn();
-                await putBoard(h, { id: B4, name: B4_NAME, project: PROJECT, agent: { tabid: A, title: AGENT_TITLE }, turns: [], elements: ELEMENTS_4, createdts: Date.now() - 5_400_000 });
+                await putBoard(h, { id: B4, name: B4_NAME, project: PROJECT, agent: { tabid: A, title: AGENT_TITLE }, turns: [drewBefore("t-b4-old", Date.now(), ["host-box", "key-box"])], elements: ELEMENTS_4, createdts: Date.now() - 5_400_000 });
                 await openBoardOn(B4);
                 const ready = await canvasReady(B4);
                 await until(async () => (await rowNow()).length === 1);
@@ -1857,6 +1875,47 @@ export default function (kit) {
                         chips === 0 &&
                         edit === "Edit",
                     { canvasLine, lines, chips, edit }
+                );
+            });
+
+            await run("18g2. a board only you drew on opens with your shapes loose and no row; the drawer's first answer lands beside them as drawing 1, and they stay loose", async (name) => {
+                await closeBoardOn();
+                await putBoard(h, { id: B6, name: B6_NAME, project: PROJECT, agent: { tabid: A, title: AGENT_TITLE }, turns: [], elements: ELEMENTS_6, createdts: Date.now() - 1_200_000 });
+                await openBoardOn(B6);
+                const ready = await canvasReady(B6);
+                await polishNap(600);
+                const loose = () => canvasPage(`return app()?.scene.getNonDeletedElements().filter((e) => ["my-box", "my-note"].includes(e.id)).map((e) => e.frameId ?? null) ?? null;`);
+                const opened = { frames: await framesNow(), chips: await rowNow(), loose: await loose() };
+                // whatever the canvas saved on opening (its text refitted), the file holds no frame
+                const openFrames = (await framesInFile(B6)).length;
+                await shot("18g2-hand-drawn");
+                const { acked, ack } = await land(B6, "t-b6-1", { add: JSON.stringify(DRAWING_4.add), title: DRAWING_4.title });
+                const oneChip = await until(async () => (await rowNow()).length === 1);
+                await polishNap(600);
+                const after = { frames: await framesNow(), chips: await rowNow(), loose: await loose() };
+                const inFile = ((await boardFile(h, B6))?.elements ?? []).filter((e) => ["my-box", "my-note"].includes(e.id)).map((e) => e.frameId ?? null);
+                await shot("18g2-answer-landed");
+                await closeBoardOn();
+                rec(
+                    name,
+                    ready &&
+                        opened.frames.length === 0 &&
+                        opened.chips.length === 0 &&
+                        opened.loose?.join() === "," &&
+                        openFrames === 0 &&
+                        acked &&
+                        ack?.error == null &&
+                        oneChip &&
+                        after.frames.length === 1 &&
+                        after.frames[0].n === 1 &&
+                        after.frames[0].name === DRAWING_4.title &&
+                        after.chips.length === 1 &&
+                        after.chips[0].n === "1" &&
+                        after.chips[0].title === DRAWING_4.title &&
+                        !after.chips.some((c) => c.title === EARLIER) &&
+                        after.loose?.join() === "," &&
+                        inFile.join() === ",",
+                    { opened, openFrames, ack, after, inFile }
                 );
             });
 

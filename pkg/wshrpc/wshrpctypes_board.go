@@ -42,7 +42,7 @@ type BoardInfo struct {
 	Path       string `json:"path"` // the .excalidraw file, absolute
 	CreatedTs  int64  `json:"createdts"`
 	ActiveTs   int64  `json:"activets"`          // last turn or answer, else created
-	DrawnTs    int64  `json:"drawnts,omitempty"` // when the last drawing turn was applied
+	DrawnTs    int64  `json:"drawnts,omitempty"` // when the last drawing still on the board landed (undone turns not counted); 0: none
 	State      string `json:"state,omitempty"`   // "answering" while a turn runs, "failed" when the last turn failed
 	LoadError  string `json:"loaderror,omitempty"`
 	Turns      int    `json:"turns,omitempty"`

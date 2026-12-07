@@ -389,7 +389,8 @@ describe("undoTurn", () => {
         expect(back.elements.map((el) => el.id)).toEqual(["a", "box", "box-label", "b", "d1", "c", "d2"]);
     });
 
-    it("takes back a new drawing, and the wrapping of a board that had none", () => {
+    // a board's Earlier drawings wrap is made as it is read (wrapEarlierIfDrawn), not by the turn, so it is not the turn's
+    it("takes back a new drawing landed beside loose shapes, which stay as they were", () => {
         const scene = emptyScene([text("note", 0, 0, "my note"), rect("r", 0, 40, 100, 60)]);
         const result = applyAnswer(
             scene,
@@ -397,7 +398,7 @@ describe("undoTurn", () => {
             [rect("n", 0, 0, 100, 40)],
             NOW
         );
-        expect(result.scene.elements.filter((el) => el.type === "frame")).toHaveLength(2);
+        expect(result.scene.elements.filter((el) => el.type === "frame")).toHaveLength(1);
         const back = undoTurn(result.scene.elements, result.undo, LATER);
         expect(back.kept).toBe(0);
         expect(content(back.elements)).toEqual(content(scene.elements));

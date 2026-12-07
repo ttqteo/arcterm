@@ -170,6 +170,55 @@ describe("landing answers", () => {
         expect(pushToast).not.toHaveBeenCalled();
     });
 
+    // a closed board's file holds a loose rectangle and no frame: yours, unless the drawer's drawings stand on the board
+    // (its read's drawnts), from before drawings were frames
+    const looseBoard = JSON.stringify({
+        arc: { name: "Startup", createdts: 1 },
+        elements: [
+            {
+                id: "mine",
+                type: "rectangle",
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 50,
+                isDeleted: false,
+                frameId: null,
+                version: 1,
+            },
+        ],
+        appState: {},
+        files: {},
+    });
+
+    async function landOnLooseBoard(drawnts: number | undefined): Promise<readonly ExcalidrawElement[]> {
+        rpc.BoardAnswerInboxCommand.mockResolvedValue([answer({ title: "Request flow" })]);
+        rpc.BoardReadCommand.mockResolvedValue({ ...readRtn("rev-1", { drawnts }), data: looseBoard });
+        stop = startBoardApplier(model);
+        emit({ project: "arcterm", boardid: BOARD, what: "answer" });
+        await vi.waitFor(() => expect(rpc.BoardAnswerAckCommand).toHaveBeenCalledOnce());
+        expect(rpc.BoardAnswerAckCommand.mock.calls[0][1].error).toBeUndefined();
+        return parseBoardFile(rpc.BoardSaveCommand.mock.calls[0][1].data).elements;
+    }
+
+    it("keeps your own shapes loose on a closed board the drawer never drew on: the answer is drawing 1", async () => {
+        const saved = await landOnLooseBoard(undefined);
+        const frames = saved.filter((el) => el.type === "frame");
+        expect(frames).toHaveLength(1);
+        expect(frames[0]).toMatchObject({ name: "Request flow", customData: { arcDrawing: 1 } });
+        expect(saved.find((el) => el.id === "mine")?.frameId).toBeNull();
+    });
+
+    it("wraps a closed board's shapes as Earlier drawings when the drawer drew on it: the answer is drawing 2", async () => {
+        const saved = await landOnLooseBoard(1000);
+        const frames = saved.filter((el) => el.type === "frame");
+        expect(frames.map((f) => [f.name, f.customData?.arcDrawing])).toEqual([
+            ["Earlier drawings", 1],
+            ["Request flow", 2],
+        ]);
+        expect(saved.find((el) => el.id === "mine")?.frameId).toBe(frames[0].id);
+    });
+
     it("re-reads and lands again when the save lost to another writer", async () => {
         rpc.BoardAnswerInboxCommand.mockResolvedValue([answer()]);
         rpc.BoardReadCommand.mockResolvedValueOnce(readRtn("rev-1")).mockResolvedValueOnce(readRtn("rev-9"));
