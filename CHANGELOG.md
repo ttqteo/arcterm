@@ -123,6 +123,7 @@ and a picture given to a line that is not big.
 - The phone page lists agents by project, handed over or not, and a question an agent asks shows in that agent's own row,
   answered there with a tap when it has options. An agent on the phone that waits for approval shows Approve and Deny in
   its row too.
+- A subagent's step in Chat shows what it is doing now and opens it.
 - A run's wait reaches the pet, the taskbar and the system notification only once the session that started the run
   can't take it: while that session works, the wait is held and shows only in the lists (Needs you, the Brief, the
   palette); it comes to you when the session ends its turn, or 5 minutes after it first showed if that session only
@@ -138,6 +139,16 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A judge arcterm opens for a judge pair no longer shows up in Claude Desktop's Import Claude Code CLI Sessions, as a
+  run's workers already don't.
+- Opening a board with no agent on it from the sidebar no longer leaves the agent you were on marked too, and clicking
+  that agent's row brings it back; before, the board stayed in front until you picked another agent and came back.
+- In New agent, "+N more" and / open the project search with every project listed to pick from; before, the box said
+  "15 of 15" but still showed only the last used few until you typed.
+- A heavy job whose RAM estimate is more than the machine has free now starts on its own once no other heavy job is
+  running, instead of waiting in the Jobs queue for hours and holding every job behind it.
+- A heavy job's measured RAM figure stops at a quarter of the machine's RAM (the Jobs popover says "capped"), so one
+  run measured wrong no longer makes the command wait for RAM it never uses.
 - Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
   Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
   pressing it failed with "already handed off".

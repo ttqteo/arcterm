@@ -22,6 +22,7 @@ import {
     subagentWorking,
     sessionRunORef,
     sessionTitle,
+    SUBAGENT_STATE_COLOR,
     subagentExpanded,
     visibleSubagents,
     withDismissed,
@@ -691,6 +692,18 @@ describe("visibleSubagents", () => {
     it("returns [] when every child has finished cleanly", () => {
         expect(visibleSubagents([{ id: "a", type: "E", state: "success" }])).toEqual([]);
         expect(visibleSubagents([])).toEqual([]);
+    });
+    it("drops a stopped child: the person or a session end stopped it, so it has no tree row", () => {
+        const subs: SubagentVM[] = [
+            { id: "a", type: "E", state: "working" },
+            { id: "s", type: "E", state: "stopped" },
+        ];
+        expect(visibleSubagents(subs).map((s) => s.id)).toEqual(["a"]);
+        expect(visibleSubagents([{ id: "s", type: "E", state: "stopped" }])).toEqual([]);
+    });
+    it("colors every state, a stopped one muted", () => {
+        expect(SUBAGENT_STATE_COLOR.stopped).toBe("var(--color-muted)");
+        expect(Object.keys(SUBAGENT_STATE_COLOR).sort()).toEqual(["done", "failure", "stopped", "success", "working"]);
     });
     // the case from 2026-11-24: a Task 3 attempt cut off by a session restart (last write 18:36:59), redone from 18:42
     it("drops a failure once the agent started another subagent after it ended", () => {

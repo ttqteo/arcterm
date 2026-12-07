@@ -261,6 +261,7 @@ func JobQueueData(s jobqueue.Snapshot) wshrpc.JobQueueData {
 			Bytes:      j.Bytes,
 			Measured:   j.Basis.Measured,
 			Elsewhere:  j.Basis.Elsewhere,
+			Capped:     j.Basis.Capped,
 			Peaks:      basisPeaks(j.Basis),
 			Durs:       basisDurs(j.Basis),
 			WaitsOnJob: !j.Running && jobqueue.WaitsOnJob(j.Reason),

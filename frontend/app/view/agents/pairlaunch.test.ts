@@ -50,6 +50,7 @@ import type { AgentsViewModel } from "./agents";
 import type { AgentVM, PendingLaunch } from "./agentsviewmodel";
 import {
     JUDGE_BOOT_MS,
+    JUDGE_ENV,
     judgeBoot,
     judgeChoices,
     judgeFolder,
@@ -141,6 +142,7 @@ describe("judgeResumeOpts", () => {
             projectName: "arcterm",
             label: "Judge: Plan oracle",
             focus: false,
+            env: { CLAUDE_CODE_ENTRYPOINT: "bench" },
         });
     });
 });
@@ -166,7 +168,15 @@ describe("judgeLabel and judgeLaunchOpts", () => {
             projectName: "mit-thesis",
             label: "Judge: Plan oracle-tightening",
             focus: false,
+            env: { CLAUDE_CODE_ENTRYPOINT: "bench" },
         });
+    });
+
+    it("runs the judge under the engine's entrypoint, which Claude Desktop's CLI import skips", () => {
+        const opts = judgeLaunchOpts({ workerName: "w", project: "p", folder: "C:/p", brief: "b" });
+        expect(opts.env).toStrictEqual(JUDGE_ENV);
+        // a copy: a launch that adds to its env must not change the next judge's
+        expect(opts.env).not.toBe(JUDGE_ENV);
     });
 
     it("takes no focus: the judge's pane mounts and starts hidden, and the person stays on the worker", () => {
@@ -486,6 +496,7 @@ describe("openNewJudge", () => {
             projectName: "mit-thesis",
             label: "Judge: Plan oracle-tightening",
             focus: false,
+            env: { CLAUDE_CODE_ENTRYPOINT: "bench" },
         });
         // a judge arcterm launched for the job: briefed, and launched, so it rests when the round ends
         expect(mocks.start).toHaveBeenCalledWith({}, pairStartData(WORKER, JUDGE, true, true));

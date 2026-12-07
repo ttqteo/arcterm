@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from "vitest";
 import type { SubagentVM } from "./session-models/sessionviewmodel";
-import { backgroundRunningIds, statusChangedIds, workingChildIds } from "./subagentrefresh";
+import {
+    backgroundRunningIds,
+    countedParentIds,
+    statusChangedIds,
+    watchedParentIds,
+    workingChildIds,
+} from "./subagentrefresh";
 import type { BackgroundTask, BackgroundTaskStatus } from "./transcriptprojection";
 
 describe("statusChangedIds", () => {
@@ -46,6 +52,53 @@ describe("workingChildIds", () => {
     it("names only parents with a child still working", () => {
         const subs = { a: [sub("done"), sub("working")], b: [sub("done")], c: [sub("failure")] };
         expect(workingChildIds([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }], subs)).toEqual(["a"]);
+    });
+});
+
+// the parents whose children are read with their tool counts, and of those the ones worth a 2 s listing poll
+describe("countedParentIds", () => {
+    const agents = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+    it("names the focused agent and the parent of the open subagent", () => {
+        expect(countedParentIds("a", null, agents)).toEqual(["a"]);
+        expect(countedParentIds("a", { parentId: "c" }, agents)).toEqual(["a", "c"]);
+        expect(countedParentIds(undefined, { parentId: "b" }, agents)).toEqual(["b"]);
+    });
+
+    it("names one parent once, when the focus and the open subagent agree", () => {
+        expect(countedParentIds("b", { parentId: "b" }, agents)).toEqual(["b"]);
+    });
+
+    it("names none with nothing focused, and skips an id that left the roster", () => {
+        expect(countedParentIds(undefined, null, agents)).toEqual([]);
+        expect(countedParentIds("gone", { parentId: "also-gone" }, agents)).toEqual([]);
+    });
+
+    it("counts a parent whether or not a child works", () => {
+        // the quiet parent keeps its finished children's counts while it stays focused
+        expect(countedParentIds("a", null, [{ id: "a" }])).toEqual(["a"]);
+    });
+});
+
+describe("watchedParentIds", () => {
+    const sub = (state: SubagentVM["state"]): SubagentVM => ({ id: state, type: "Explore", state });
+    const agents = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    const subs = { a: [sub("working")], b: [sub("done")], c: [sub("working")] };
+
+    it("names a counted parent with a child still working", () => {
+        expect(watchedParentIds("a", null, agents, subs)).toEqual(["a"]);
+        expect(watchedParentIds("b", { parentId: "c" }, agents, subs)).toEqual(["c"]);
+    });
+
+    it("leaves out a counted parent whose children all ended", () => {
+        expect(watchedParentIds("b", null, agents, subs)).toEqual([]);
+    });
+
+    it("leaves out a parent that works a child but is not counted", () => {
+        // the 15 s refresh reads it: counting it would read whole child files for every agent in the roster
+        expect(watchedParentIds(undefined, null, agents, subs)).toEqual([]);
+        // a and c work a child, but only b is focused
+        expect(watchedParentIds("b", null, agents, subs)).toEqual([]);
     });
 });
 

@@ -221,6 +221,26 @@ export function stageOnScreen(input: {
     return null;
 }
 
+// Whether the board in front (`front`, stageOnScreen's answer) stands in for `id`: it is the agent that was in focus when
+// a board with no live bubble opened (the stage's holder, no bubble of it), and the board shows in its place. Its tree row
+// does not read as selected then, and picking it shows it again (boardbubblesstore.ts pickFromTree). A live bubble that
+// holds the stage is not stood in for: it shows over its board.
+export function standsInFor(
+    stage: Stage | null,
+    front: string | null,
+    id: string | undefined,
+    bubbles: Bubbles,
+    roster: readonly BubbleTab[]
+): boolean {
+    return (
+        id != null &&
+        stage != null &&
+        front === stage.board &&
+        stage.holder === id &&
+        !liveBubbles(bubbles, stage.board, roster).includes(id)
+    );
+}
+
 // A project's grid saved with a board cell (the board beside agents) opens as the board alone: its other cells become the
 // board's bubbles, in grid order (the first board of a grid takes them; a grid never held two boards' agents apart), and
 // the grid is its focused tab alone. A grid with no tab left goes. A cell saved before boards were cells of their own

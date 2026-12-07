@@ -22,6 +22,35 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-07
+- [ ] (arcterm) **A judge stays out of Claude Desktop's import** (`pairlaunch.ts` JUDGE_ENV, `cockpit-actions.ts`
+  env, 5a7afc151). Unit tests only. Open a new judge for an agent and let it answer once: the first record of its
+  transcript under `~/.claude/projects/<slug>/` has `"entrypoint":"bench"`, its row still reports in (status, verdict
+  folded in the worker's Chat), and Claude Desktop's Help → Troubleshooting → Import Claude Code CLI Sessions… no
+  longer counts it.
+- [ ] (arcterm) **A subagent's Agent step in Chat, against a real Claude session.** Not watched moving: the plan's
+  `agent-subagents-transcript` scenario checks the `↳` line's cross-fade (step 2b) and the end states, and runs in the
+  Final, but nothing watches the line arrive. In a live Claude agent's Chat with its stretch open, have it start an
+  Agent call (an Explore, then one with `run_in_background`): within a couple of seconds of the child's file appearing,
+  the step gets a muted `↳ <its call> · <elapsed> · N tools` line that grows in on the spring (the step row's own
+  bottom padding gives up 5 px in the first frame, the one step in it: say if it reads as a jump), its type heads the
+  step in place of a generic name, and Open sits before the spinner. Each new call
+  cross-fades into the line; when the child ends the spinner is gone and the line reads `↳ done · …`. Open shows its
+  interior, Esc comes back, and the same Open is on the child's finish notice. A long call (a long path or pattern)
+  truncates with the full line as its tooltip and Open stays in view.
+- [ ] (arcterm) **Held agent's bar stays on one row on Windows** (`heldpane.tsx`, Add button capped at
+  240px). Hold an agent whose suggested initiative has a long title, with the Agent surface wide (bar at its
+  760px): the machine line, Remove, "Add to …" (cut with …, full title in its tooltip) and Start now `Enter` sit on
+  one row; in the narrow float beside the tree the bar still wraps, Start now last.
+- [ ] (arcterm) **New agent: project search lists every project** (`shownProjects` in
+  `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
+  every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
+  the box and the row folds back to the last used.
+- [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
+  `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
+  RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits
+  where "measured" did without widening the row, and the tooltip names the cap and the uncapped figure.
+
 ## 2026-12-06
 - [ ] (arcterm) **Hand off to the conductor: the card goes once handed off** (`handOffKickoff` in
   `frontend/app/view/agents/brainstormsend.ts`, `readHandedOff` in `brainstormpoller.ts`, commit a7df81890). In a
@@ -412,3 +441,10 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   builder check, judge or engine worker on Opus 5.5 gets flagged (security-adjacent thesis work trips it), its terminal
   shows no "Model switch" question: the transcript gets a `model_refusal_fallback` line and the next request is on
   `claude-opus-4-8` within seconds, not minutes. An agent you started yourself from New agent still asks.
+
+- [ ] (arcterm) **A board with no bubble no longer keeps the agent it opened over marked and stuck**
+  (`standsInFor` in `frontend/app/view/boards/boardbubbles.ts`, `pickFromTree` / `standInForAtom` in
+  `boardbubblesstore.ts`). Unit tests only. Focus an agent, then click a board's row in the sidebar whose chat is not a
+  live agent (no bubble in its corner): only the board's row reads selected, not the agent's. Click the agent's row: the
+  agent's terminal and Chat come back and the board's row goes unlit. Click the board again: it opens again. A board
+  with live bubbles behaves as before: clicking a bubble's row keeps it over its board.

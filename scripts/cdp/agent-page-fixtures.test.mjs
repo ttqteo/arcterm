@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     agentPage,
@@ -18,8 +18,10 @@ import {
     usage,
     userText,
     writeSubagent,
+    writeSubagentMeta,
     writeTranscript,
 } from "./agent-page-fixtures.mjs";
+import { SESSION, SUBAGENTS, advanceFind, finishFind, writeSubagentsFixture } from "./transcript-subagents-fixture.mjs";
 
 const dirs = [];
 const tmp = () => {
@@ -108,6 +110,17 @@ describe("writers", () => {
         const path = writeSubagent(dir, "parent", "a1", [userText("child")]);
         expect(path).toBe(join(dir, "parent", "subagents", "agent-a1.jsonl"));
         expect(JSON.parse(readFileSync(path, "utf8").trim()).message.content).toBe("child");
+    });
+
+    // the meta file Claude Code writes beside a child's transcript, where the reader looks for it
+    it("writeSubagentMeta puts <name>/subagents/agent-<id>.meta.json beside the child, holding the meta as JSON", () => {
+        const dir = tmp();
+        const meta = { agentType: "Explore", description: "Find it", toolUseId: "toolu_1", stoppedByUser: true };
+        const path = writeSubagentMeta(dir, "parent", "a1", meta);
+        expect(path).toBe(join(dir, "parent", "subagents", "agent-a1.meta.json"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(meta);
+        // the transcript and its meta share the folder, whichever is written first
+        expect(path.startsWith(dirname(writeSubagent(dir, "parent", "a1", [userText("child")])))).toBe(true);
     });
 });
 
@@ -294,5 +307,129 @@ describe("tabFixtures", () => {
         const ctx = {};
         await closeTabs(fakePage(), ctx);
         expect(ctx.tabIds).toEqual([]);
+    });
+});
+
+// the fixture behind agent-subagents-transcript (transcript-subagents-fixture.mjs): what its scenario's steps read must be
+// what it writes
+describe("transcript-subagents fixture", () => {
+    const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const records = (path) =>
+        readFileSync(path, "utf8")
+            .trim()
+            .split("\n")
+            .map((l) => JSON.parse(l));
+    const blocks = (path) =>
+        records(path).flatMap((r) => (Array.isArray(r.message?.content) ? r.message.content : []));
+    const toolCalls = (path) => blocks(path).filter((b) => b.type === "tool_use");
+    const answered = (path) => new Set(blocks(path).filter((b) => b.type === "tool_result").map((b) => b.tool_use_id));
+    const metaOf = (dir, sub) =>
+        JSON.parse(readFileSync(join(dir, SESSION, "subagents", `agent-${sub.agentId}.meta.json`), "utf8"));
+    const write = () => {
+        const dir = tmp();
+        return { dir, ...writeSubagentsFixture(dir, { now: NOW }) };
+    };
+
+    it("writes the parent and six children, each child's meta naming its spawn and its type", () => {
+        const f = write();
+        expect(Object.keys(f.childPaths).sort()).toEqual(Object.keys(SUBAGENTS).sort());
+        const spawns = toolCalls(f.parentPath).filter((c) => c.name === "Agent");
+        expect(spawns).toHaveLength(6);
+        for (const sub of Object.values(SUBAGENTS)) {
+            const spawn = spawns.find((c) => c.id === sub.toolUseId);
+            expect(spawn.input).toMatchObject({ subagent_type: sub.type, description: sub.description });
+            expect(spawn.input.run_in_background === true).toBe(sub.background);
+            expect(metaOf(f.dir, sub)).toMatchObject({
+                agentType: sub.type,
+                description: sub.description,
+                toolUseId: sub.toolUseId,
+                requestShape: sub.background ? "background" : "foreground",
+            });
+        }
+    });
+
+    it("each child's file holds the tool calls its table says, the running one included", () => {
+        const f = write();
+        for (const [key, sub] of Object.entries(SUBAGENTS)) {
+            expect(toolCalls(f.childPaths[key]), key).toHaveLength(sub.tools);
+        }
+        // the running ones end on an unanswered call, named by the table
+        for (const key of ["find", "research", "audit"]) {
+            const calls = toolCalls(f.childPaths[key]);
+            const last = calls.at(-1);
+            expect(last.name).toBe(SUBAGENTS[key].current.name);
+            expect(answered(f.childPaths[key]).has(last.id)).toBe(false);
+        }
+    });
+
+    it("the audit child's first prompt differs from its spawn's, so only its meta joins it", () => {
+        const f = write();
+        const spawn = toolCalls(f.parentPath).find((c) => c.id === SUBAGENTS.audit.toolUseId);
+        const first = records(f.childPaths.audit)[0].message.content;
+        expect(first).toBe(SUBAGENTS.audit.childPrompt);
+        expect(first).not.toBe(spawn.input.prompt);
+        // every other child starts with its spawn's own prompt
+        for (const key of ["find", "tests", "research", "guide", "stopped"]) {
+            expect(records(f.childPaths[key])[0].message.content).toBe(SUBAGENTS[key].prompt);
+        }
+    });
+
+    it("the stopped child ends on the interrupt marker with meta stoppedByUser, and its spawn is never answered", () => {
+        const f = write();
+        const last = records(f.childPaths.stopped).at(-1);
+        expect(last.message.content[0].text).toBe("[Request interrupted by user]");
+        expect(metaOf(f.dir, SUBAGENTS.stopped)).toMatchObject({ stoppedByUser: true });
+        expect(metaOf(f.dir, SUBAGENTS.stopped)).not.toHaveProperty("finished");
+        expect(answered(f.parentPath).has(SUBAGENTS.stopped.toolUseId)).toBe(false);
+    });
+
+    it("only the guide and the tests child are finished, and only the guide's spawn is notified", () => {
+        const f = write();
+        for (const [key, sub] of Object.entries(SUBAGENTS)) {
+            const finished = key === "guide" || key === "tests";
+            expect("finished" in metaOf(f.dir, sub), key).toBe(finished);
+        }
+        const notices = records(f.parentPath).filter(
+            (r) => typeof r.message?.content === "string" && r.message.content.includes("<task-notification>")
+        );
+        expect(notices).toHaveLength(1);
+        expect(notices[0].message.content).toContain(`<tool-use-id>${SUBAGENTS.guide.toolUseId}</tool-use-id>`);
+        expect(notices[0].message.content).toContain("<status>completed</status>");
+        // the foreground Explore answered; the running foreground one did not
+        expect(answered(f.parentPath).has(SUBAGENTS.tests.toolUseId)).toBe(true);
+        expect(answered(f.parentPath).has(SUBAGENTS.find.toolUseId)).toBe(false);
+    });
+
+    it("every record is stamped off `now`, in order, so writing again with the same now changes nothing", () => {
+        const f = write();
+        for (const path of [f.parentPath, ...Object.values(f.childPaths)]) {
+            const stamps = records(path).map((r) => Date.parse(r.timestamp));
+            expect(stamps.every((t) => Number.isFinite(t) && t <= NOW), path).toBe(true);
+            expect(stamps, path).toEqual([...stamps].sort((a, b) => a - b));
+        }
+        const before = [f.parentPath, ...Object.values(f.childPaths)].map((p) => readFileSync(p, "utf8"));
+        writeSubagentsFixture(f.dir, { now: NOW });
+        expect([f.parentPath, ...Object.values(f.childPaths)].map((p) => readFileSync(p, "utf8"))).toEqual(before);
+    });
+
+    it("advanceFind answers the Grep and starts a Read, for 10 tools; finishFind answers it and ends the child", () => {
+        const f = write();
+        const path = f.childPaths.find;
+        advanceFind(path, NOW + 5_000);
+        const calls = toolCalls(path);
+        expect(calls).toHaveLength(SUBAGENTS.find.tools + 1);
+        expect(calls.at(-1)).toMatchObject({ name: "Read", input: SUBAGENTS.find.next.input });
+        expect(answered(path).has(calls.at(-2).id)).toBe(true);
+        expect(answered(path).has(calls.at(-1).id)).toBe(false);
+
+        finishFind(path, NOW + 9_000);
+        expect(toolCalls(path)).toHaveLength(SUBAGENTS.find.tools + 1);
+        expect(answered(path).has(calls.at(-1).id)).toBe(true);
+        const last = records(path).at(-1);
+        expect(last).toMatchObject({ type: "assistant" });
+        expect(last.message.content[0].type).toBe("text");
+        // the file stays in time order after both appends
+        const stamps = records(path).map((r) => Date.parse(r.timestamp));
+        expect(stamps).toEqual([...stamps].sort((a, b) => a - b));
     });
 });

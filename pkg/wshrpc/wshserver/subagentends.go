@@ -39,8 +39,9 @@ type subagentEnd struct {
 }
 
 type parentEndsScan struct {
-	offset int64 // bytes read so far, always at a line start
-	ends   map[string]subagentEnd
+	offset  int64 // bytes read so far, always at a line start
+	ends    map[string]subagentEnd
+	touched time.Time // the last read of it: the sweep drops a scan nobody read for a while
 }
 
 var (
@@ -68,6 +69,7 @@ func parentSubagentEnds(parentPath string) map[string]subagentEnd {
 		scan = &parentEndsScan{ends: map[string]subagentEnd{}}
 		parentEndsCache[parentPath] = scan
 	}
+	scan.touched = subagentFactsClock()
 	if st.Size() == scan.offset {
 		return scan.ends
 	}
@@ -86,6 +88,18 @@ func parentSubagentEnds(parentPath string) map[string]subagentEnd {
 		}
 	}
 	return scan.ends
+}
+
+// sweepParentEnds drops the scans of parents nobody read for longer than idle. A parent read again later is scanned
+// from the start, once.
+func sweepParentEnds(now time.Time, idle time.Duration) {
+	parentEndsMu.Lock()
+	defer parentEndsMu.Unlock()
+	for path, scan := range parentEndsCache {
+		if now.Sub(scan.touched) > idle {
+			delete(parentEndsCache, path)
+		}
+	}
 }
 
 // readNotificationEnds records the ends the <task-notification>s in one transcript record name. A notification
