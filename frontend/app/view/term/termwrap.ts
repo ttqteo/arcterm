@@ -46,6 +46,7 @@ import {
     handleOsc7Command,
     type ShellIntegrationStatus,
 } from "./osc-handlers";
+import { isTermCovered, onTermCoverChange } from "./termcover";
 import { formatFitDiag, isStaleFit } from "./termfitdiag";
 import { nextMouseEncoding, withMouseEncoding } from "./termmodes";
 import { registerTermHandle } from "./termpaste";
@@ -73,6 +74,9 @@ const WebglLossWindowMs = 30_000;
 // how long a pane stays hidden before it gives its WebGL context back (see handleResize): long enough that flipping
 // between agents does not rebuild a context each time
 const WebGLParkDelayMs = 30_000;
+// how long a pane shown under its Chat waits before it loads WebGL again or rebuilds the glyph atlas (termcover.ts): past
+// the switch that showed it, which draws in about half a second
+const CoveredShowDelayMs = 1500;
 // how long redraw holds the PTY one column narrower: long enough that the TUI sees two size changes, not one it
 // can skip as a no-op
 const RedrawNudgeMs = 120;
@@ -237,6 +241,8 @@ export class TermWrap {
     // a hidden pane's WebGL context was given back and comes back when the pane shows
     webglParked = false;
     webglParkTimer: ReturnType<typeof setTimeout> | null = null;
+    // a pane shown under its Chat loads its renderer this long after (showRendererLater)
+    private showLaterTimer: ReturnType<typeof setTimeout> | null = null;
     pasteActive: boolean = false;
     lastUpdated: number;
     promptMarkers: TermTypes.IMarker[] = [];
@@ -462,6 +468,14 @@ export class TermWrap {
             handleResizeDebounced();
         };
         this.terminal.open(this.connectElem);
+        // the Chat over the pane went away: it is seen now, so it shows at once (handleResize)
+        this.toDispose.push({
+            dispose: onTermCoverChange(this.blockId, () => {
+                if (!isTermCovered(this.blockId)) {
+                    this.handleResize_debounced();
+                }
+            }),
+        });
 
         // native drag-drop is off so HTML5 drag works, and a dropped file carries no path in the webview. The
         // drop bubbles up to CockpitFocusPane, which copies the file and pastes its path (uploadsingest.ts);
@@ -785,6 +799,10 @@ export class TermWrap {
             clearTimeout(this.webglParkTimer);
             this.webglParkTimer = null;
         }
+        if (this.showLaterTimer != null) {
+            clearTimeout(this.showLaterTimer);
+            this.showLaterTimer = null;
+        }
         this.disposeWebGl();
         this.terminal.dispose();
         this.toDispose.forEach((d) => {
@@ -945,6 +963,39 @@ export class TermWrap {
         }
     }
 
+    // A pane coming on screen loads WebGL again when it was parked, else rebuilds the glyph atlas: every WebGL terminal
+    // shares one, which the visible ones grow and repack while this one is hidden; shown again, it drew from stale glyph
+    // positions and its text came out garbled until a window focus rebuilt the atlas. Showing a pane (choosing its
+    // agent) rebuilds it here, for every terminal (rebuildGlyphAtlas), or the panes already on screen beside it would
+    // draw from the emptied atlas.
+    private showRenderer() {
+        if (this.showLaterTimer != null) {
+            clearTimeout(this.showLaterTimer);
+            this.showLaterTimer = null;
+        }
+        const reloadedWebGl = this.unparkWebGl();
+        if (this.hiddenSinceShown) {
+            this.hiddenSinceShown = false;
+            if (!reloadedWebGl) {
+                rebuildGlyphAtlas();
+            }
+        }
+    }
+
+    // showRenderer once the pane has stayed on screen under its Chat for CoveredShowDelayMs: a WebGL context and its
+    // shaders cost the main thread about 0.1 s, which on the click that showed it was a stall as the new agent drew
+    private showRendererLater() {
+        if (this.showLaterTimer != null) {
+            return;
+        }
+        this.showLaterTimer = setTimeout(() => {
+            this.showLaterTimer = null;
+            if (!this.isHidden()) {
+                this.showRenderer();
+            }
+        }, CoveredShowDelayMs);
+    }
+
     // display:none on the pane or an ancestor: offsetParent null, 0 size
     private isHidden(): boolean {
         return (
@@ -961,19 +1012,19 @@ export class TermWrap {
         if (this.isHidden()) {
             this.fitDiag.hiddenSkips++;
             this.hiddenSinceShown = true;
+            if (this.showLaterTimer != null) {
+                clearTimeout(this.showLaterTimer);
+                this.showLaterTimer = null;
+            }
             this.parkWebGlWhenHidden();
             return;
         }
-        const reloadedWebGl = this.unparkWebGl();
-        // every WebGL terminal shares one glyph atlas, which the visible ones grow and repack while this one is
-        // hidden; shown again, it drew from stale glyph positions and its text came out garbled until a window
-        // focus rebuilt the atlas. Showing a pane (choosing its agent) rebuilds it here, for every terminal
-        // (rebuildGlyphAtlas), or the panes already on screen beside it would draw from the emptied atlas.
-        if (this.hiddenSinceShown) {
-            this.hiddenSinceShown = false;
-            if (!reloadedWebGl) {
-                rebuildGlyphAtlas();
-            }
+        // under a Chat (termcover.ts) nothing of the pane is seen: what showing it costs waits until the switch that
+        // brought it has drawn, and a pane passed over on the way to another agent never pays it
+        if (isTermCovered(this.blockId)) {
+            this.showRendererLater();
+        } else {
+            this.showRenderer();
         }
         const oldRows = this.terminal.rows;
         const oldCols = this.terminal.cols;

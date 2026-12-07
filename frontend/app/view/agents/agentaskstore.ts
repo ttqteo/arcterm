@@ -3,9 +3,11 @@
 
 import { globalStore } from "@/app/store/jotaiStore";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
+import { onWSReconnect } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
+import { askAfterReconnect } from "./askreconnect";
 import { loadAttention } from "./attentionstore";
 
 // keyed by block ORef string ("block:<uuid>"); null = no pending ask
@@ -58,12 +60,47 @@ function recheckAsk(oref: string) {
     })();
 }
 
+// reads a block's retained last ask again after the socket came back: an ask raised or cleared while it was down never
+// arrives (2026-12-06: a question asked at 01:08 showed nowhere in Chat until 09:38)
+function rereadAsk(oref: string) {
+    void (async () => {
+        let retained: AgentAskData | undefined;
+        try {
+            const events = await RpcApi.EventReadHistoryCommand(TabRpcClient, {
+                event: "agent:ask",
+                scope: oref,
+                maxitems: 1,
+            });
+            retained = events?.[events.length - 1]?.data as AgentAskData | undefined;
+        } catch (err) {
+            console.warn(`reading the ask of ${oref} again after a reconnect failed`, err);
+            return;
+        }
+        const askAtom = getAgentAskAtom(oref);
+        const shown = globalStore.get(askAtom);
+        const next = askAfterReconnect(shown, retained);
+        if (next === shown) {
+            return;
+        }
+        globalStore.set(askAtom, next);
+        if (shown != null && next?.askid !== shown.askid) {
+            forgetSentAsk(shown.askid);
+        }
+        void loadAttention();
+    })();
+}
+
 let subscribed = false;
 export function setupAgentAskSubscription() {
     if (subscribed) {
         return;
     }
     subscribed = true;
+    onWSReconnect(() => {
+        for (const oref of agentAskAtoms.keys()) {
+            rereadAsk(oref);
+        }
+    });
     waveEventSubscribeSingle({
         eventType: "agent:ask",
         handler: (event) => {

@@ -336,6 +336,12 @@ export class RpcApiType {
         return client.wshRpcCall("boardread", data, opts);
     }
 
+    // command "boardrename" [call]
+    BoardRenameCommand(client: WshClient, data: CommandBoardRenameData, opts?: RpcOpts): Promise<BoardInfo> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardrename", data, opts);
+        return client.wshRpcCall("boardrename", data, opts);
+    }
+
     // command "boardreroute" [call]
     BoardRerouteCommand(client: WshClient, data: CommandBoardTurnData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "boardreroute", data, opts);

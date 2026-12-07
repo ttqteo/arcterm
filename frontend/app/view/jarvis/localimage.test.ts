@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { doneReportPath, imageStatus, localFileUrl, typedBlob } from "./localimage";
+import { doneReportPath, ImageKeep, imageStatus, localFileUrl, typedBlob } from "./localimage";
 
 describe("localFileUrl", () => {
     it("encodes a Windows path with mixed separators, drive colon and spaces into the query", () => {
@@ -98,5 +98,54 @@ describe("the packaged CSP", () => {
             .map((d: string) => d.trim().split(/\s+/))
             .find((d: string[]) => d[0] === "img-src");
         expect(imgSrc).toContain("blob:");
+    });
+});
+
+describe("ImageKeep", () => {
+    const img = (url: string) => ({ url, width: 10, height: 20 });
+
+    it("a picture read again while kept is taken, not read twice", () => {
+        const revoked: string[] = [];
+        const keep = new ImageKeep(2, (u) => revoked.push(u));
+        const a = keep.put("/a.png", img("blob:a"));
+        keep.release("/a.png", a);
+        expect(keep.take("/a.png")).toBe(a);
+        expect(a.refs).toBe(1);
+        expect(revoked).toEqual([]);
+    });
+
+    it("two readers that both read it keep the first, and the second's URL goes", () => {
+        const revoked: string[] = [];
+        const keep = new ImageKeep(2, (u) => revoked.push(u));
+        const first = keep.put("/a.png", img("blob:1"));
+        const second = keep.put("/a.png", img("blob:2"));
+        expect(second).toBe(first);
+        expect(first.refs).toBe(2);
+        expect(revoked).toEqual(["blob:2"]);
+    });
+
+    it("keeps pictures still drawn, and only the newest idle ones past the cap", () => {
+        const revoked: string[] = [];
+        const keep = new ImageKeep(2, (u) => revoked.push(u));
+        const drawn = keep.put("/drawn.png", img("blob:drawn"));
+        const idle = ["a", "b", "c"].map((n) => [`/${n}.png`, keep.put(`/${n}.png`, img(`blob:${n}`))] as const);
+        for (const [p, k] of idle) keep.release(p, k);
+        expect(revoked).toEqual(["blob:a"]);
+        expect(keep.peek("/a.png")).toBeUndefined();
+        expect(keep.peek("/b.png")?.url).toBe("blob:b");
+        expect(keep.peek("/drawn.png")).toBe(drawn);
+    });
+
+    it("a picture drawn again becomes the newest idle one when let go", () => {
+        const revoked: string[] = [];
+        const keep = new ImageKeep(1, (u) => revoked.push(u));
+        const a = keep.put("/a.png", img("blob:a"));
+        const b = keep.put("/b.png", img("blob:b"));
+        keep.release("/a.png", a);
+        keep.release("/b.png", b);
+        expect(revoked).toEqual(["blob:a"]);
+        keep.release("/b.png", b);
+        expect(b.refs).toBe(0);
+        expect(revoked).toEqual(["blob:a"]);
     });
 });

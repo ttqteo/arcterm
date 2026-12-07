@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeAgentStatusData, normalizeAgentUsage, seedAgentStatus } from "./agentstatusstore";
+import { mergeAgentStatusData, normalizeAgentUsage, seedAgentStatus, statusAfterReconnect } from "./agentstatusstore";
 
 function status(over: Partial<AgentStatusData>): AgentStatusData {
     return { oref: "block:uuid-1", state: "working", ts: 1, ...over };
@@ -117,6 +117,35 @@ describe("seedAgentStatus", () => {
     it("seeds nothing from a missing or stateless event", () => {
         expect(seedAgentStatus(null, undefined)).toBeNull();
         expect(seedAgentStatus(null, status({ state: "" }))).toBeNull();
+    });
+});
+
+// 2026-12-06: the socket dropped at 01:07 and came back at 09:27. The "waiting" an AskUserQuestion reported at 01:08
+// never arrived, and Chat read "Working" for eight hours while the agent waited on the person
+describe("statusAfterReconnect", () => {
+    it("takes the newest retained state the socket missed, keeping the fields it omits", () => {
+        const stale = status({ state: "working", ts: 1, title: "t", model: "opus" });
+        const missed = status({ state: "waiting", ts: 5 });
+        expect(statusAfterReconnect(stale, [status({ state: "working", ts: 3 }), missed])).toEqual(
+            status({ state: "waiting", ts: 5, title: "t", model: "opus" })
+        );
+    });
+    it("skips stateless deltas at the end of the history", () => {
+        const stale = status({ state: "working", ts: 1 });
+        const got = statusAfterReconnect(stale, [status({ state: "idle", ts: 4 }), status({ state: "", ts: 6 })]);
+        expect(got?.state).toBe("idle");
+    });
+    it("keeps a live event newer than anything the read found", () => {
+        const live = status({ state: "working", ts: 9 });
+        expect(statusAfterReconnect(live, [status({ state: "waiting", ts: 5 })])).toBe(live);
+    });
+    it("keeps the atom as it is when the history holds no state", () => {
+        const current = status({ state: "working", ts: 1 });
+        expect(statusAfterReconnect(current, [])).toBe(current);
+        expect(statusAfterReconnect(null, [undefined])).toBeNull();
+    });
+    it("fills an empty atom", () => {
+        expect(statusAfterReconnect(null, [status({ state: "idle", ts: 2 })])?.state).toBe("idle");
     });
 });
 

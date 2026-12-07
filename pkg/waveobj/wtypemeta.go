@@ -149,6 +149,7 @@ type ParkedLaunch struct {
 	ResumeOf    string   `json:"resumeof,omitempty"`    // the transcript of the session it resumes; empty starts a new one
 	ResumePath  string   `json:"resumepath,omitempty"`  // pi's session file, checked before the tab is made
 	ResumeTitle string   `json:"resumetitle,omitempty"` // the resumed session's title, which names a held resume with no task
+	Account     string   `json:"account,omitempty"`     // the dialog's Claude account pick (agent:claudeaccount), only when it moved the launch off its usual account
 	Task        string   `json:"task"`
 	Images      []string `json:"images,omitempty"` // the pasted or dropped images, kept under ~/.arc/attachments
 	Files       []string `json:"files,omitempty"`  // the other attached files: a pasted or dropped one's kept copy, a picked one where it is
