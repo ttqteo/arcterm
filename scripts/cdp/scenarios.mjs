@@ -125,6 +125,7 @@ import chatSuggestCardScenarios from "./scenarios-chat-suggest-card.mjs";
 import agentAccountScenarios from "./scenarios-agent-account.mjs";
 import gitAccountsScenarios from "./scenarios-git-accounts.mjs";
 import chatJudgeScenarios from "./scenarios-chat-judge.mjs";
+import railAskScenarios from "./scenarios-rail-ask.mjs";
 import boardsChatScenarios from "./scenarios-boards-chat.mjs";
 import chatBoardRefScenarios from "./scenarios-chat-board-ref.mjs";
 import boardsLibraryScenarios from "./scenarios-boards-library.mjs";
@@ -51684,10 +51685,10 @@ const chatQuote = {
             const wantBody = (text) =>
                 new RegExp(`^From agent "${CQ_NAME}" \\(agent:${A}\\), \\d{4}-\\d{2}-\\d{2}\\n\\n> ${text}$`);
             rec(
-                "10. the menu reads Reply, Copy, Save as idea, Save for later (no initiative named: the agent is linked to none), Add note; Save as idea makes an idea named by the passage, in the agent's project, no chunks, whose one note is yours: where it was said, then the passage quoted; a toast says so with Open",
+                "10. the menu reads Reply, Copy, Ask privately, Save as idea, Save for later (no initiative named: the agent is linked to none), Add note; Save as idea makes an idea named by the passage, in the agent's project, no chunks, whose one note is yours: where it was said, then the passage quoted; a toast says so with Open",
                 sel10 &&
                     up10 &&
-                    JSON.stringify(menu10) === JSON.stringify(["Reply", "Copy", "Save as idea", "Save for later", "Add note"]) &&
+                    JSON.stringify(menu10) === JSON.stringify(["Reply", "Copy", "Ask privately", "Save as idea", "Save for later", "Add note"]) &&
                     later10?.found === true &&
                     later10?.sublabel == null &&
                     pressed10 &&
@@ -79434,6 +79435,7 @@ export const SCENARIOS = [
     ...agentAccountScenarios(CR_KIT),
     ...gitAccountsScenarios(CR_KIT),
     ...chatJudgeScenarios(CR_KIT),
+    ...railAskScenarios(CR_KIT),
     ...boardsSplitScenarios(CR_KIT),
     ...boardsModelScenarios(CR_KIT),
     ...boardsGraphScenarios(CR_KIT),

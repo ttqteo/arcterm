@@ -2862,6 +2862,7 @@ export function ChatConversation({
             {agent != null ? (
                 <ChatQuoteMenu
                     agentId={agent.id}
+                    blockId={agent.blockId}
                     name={agent.name}
                     project={projectOf(agent) || undefined}
                     session={sessionIdFromTranscript(agent.transcriptPath)}

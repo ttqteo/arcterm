@@ -47,6 +47,7 @@ import {
 const has = (o: Partial<RailHas> = {}): RailHas => ({
     tree: false,
     transcript: false,
+    ask: false,
     council: false,
     brainstorm: false,
     initiative: false,
@@ -537,6 +538,65 @@ describe("the Council tab", () => {
         const keys = stripKeys(p, h(false, true, true));
         expect(keys).toEqual(["overview", "changes", "transcript", "council", ...p.files.map((f) => fileKey(f.id))]);
         expect(selectKey(p, "council", h(false, true, true)).tab).toBe("council");
+    });
+});
+
+describe("the Ask tab", () => {
+    const p = panelFor({}, "x", "overview");
+    it("shows after Transcript and before Council, only while the agent has a side chat", () => {
+        expect(visibleTabs(p, has({ tree: true, transcript: true, ask: true, council: true }))).toEqual([
+            "overview",
+            "tree",
+            "changes",
+            "transcript",
+            "ask",
+            "council",
+        ]);
+        expect(visibleTabs(p, has({ ask: true }))).toEqual(["overview", "changes", "ask"]);
+        expect(visibleTabs(p, has({ tree: true, transcript: true, council: true }))).not.toContain("ask");
+    });
+
+    it("sits between Transcript and Council in the strip's keys, ahead of an open file", () => {
+        const f = openFile(p, a);
+        const all = has({ transcript: true, ask: true, council: true });
+        expect(stripKeys(f, all)).toEqual([
+            "overview",
+            "changes",
+            "transcript",
+            "ask",
+            "council",
+            ...f.files.map((x) => fileKey(x.id)),
+        ]);
+    });
+
+    it("is never a stored default", () => {
+        expect(panelFor({}, "x", "ask").tab).toBe("overview");
+    });
+
+    it("is selected only while there is a side chat, and falls back to Overview when it is gone", () => {
+        expect(selectTab(p, "ask", has())).toBe(p);
+        const on = selectTab(p, "ask", has({ ask: true }));
+        expect(on).toMatchObject({ tab: "ask", prevTab: "overview" });
+        expect(shownTab(on, has({ ask: true }))).toBe("ask");
+        expect(shownTab(on, has())).toBe("overview");
+        expect(on.tab).toBe("ask");
+        expect(shownKey(on, has({ ask: true }))).toBe("ask");
+        expect(shownKey(on, has())).toBe("overview");
+    });
+
+    // what openRailAsk calls: the caller knows the agent has a side chat, so nothing else is claimed
+    it("is selected from any tab by what openRailAsk passes, keeping the tab before it as prevTab", () => {
+        const ask = { ...has(), ask: true };
+        const fromChanges = selectTab(selectTab(p, "changes", has()), "ask", ask);
+        expect(fromChanges).toMatchObject({ tab: "ask", prevTab: "changes" });
+        const fromFile = selectTab(openFile(p, a), "ask", ask);
+        expect(fromFile).toMatchObject({ tab: "ask", prevTab: "file" });
+        expect(selectTab(fromChanges, "ask", ask)).toBe(fromChanges);
+        expect(selectKey(p, "ask", ask).tab).toBe("ask");
+    });
+
+    it("stays at Overview's fixed width, so the rail does not resize when it opens", () => {
+        expect(wideTabOf("ask")).toBeNull();
     });
 });
 
