@@ -15,6 +15,12 @@
 // selection as the conversation scrolls. QuoteMenu is the same over any box (a council's chat, councilchat.tsx): the
 // box is named by `target`, given the selection.
 //
+// Ask privately (chatquoteask.ts, the side chat on the right rail) is Chat's alone: ChatQuoteMenu gives QuoteMenu an
+// `ask` for an agent that has a block, which adds a third button (the a key) and an item under Copy; the QuoteMenu of a
+// council's chat and the File tab gets none, so it stays as it was. Asking stages the passage as the side chat's pending
+// quote and opens the Ask tab with the caret in its box, and writes nothing to the store: the thread is made by the first
+// question sent, so pressing a and changing your mind leaves no tab behind.
+//
 // Save for later (savelater.ts) keeps the passage as a later chunk of an initiative, to tick off from Jarvis. An agent
 // linked to an initiative saves into it at once (the item's sublabel names it); an unlinked one opens the initiative
 // picker at the pointer. Its toast offers Open and Move to… (the picker again, at the button pressed).
@@ -31,12 +37,14 @@ import { openAddress } from "@/app/view/jarvis/openref";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
-import { Check, Clock, Copy, Lightbulb, Reply, StickyNote } from "lucide-react";
+import { Check, Clock, Copy, Lightbulb, MessageCircleQuestion, Reply, StickyNote } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { openRailAsk } from "./agentrailstore";
 import type { AgentsViewModel } from "./agents";
 import { chatBoxText, hasChatBox, replaceChatBox } from "./chatinsert";
 import { withChatQuote, withQuote } from "./chatquote";
+import { askQuote, barWidth, BTN_GAP, BTN_W } from "./chatquoteask";
 import {
     laterItem,
     laterSublabel,
@@ -46,13 +54,9 @@ import {
     type SavedFrom,
 } from "./chatsaveselection";
 import { LaterSaveError, moveLaterChunk, saveLaterTo } from "./savelater";
+import { setPendingQuote } from "./sidechatstore";
 
 const BTN = 22;
-// one button's width: its icon and its key hint (↩ `q`, copy `c`)
-const BTN_W = 38;
-const BTN_GAP = 2;
-// the two buttons side by side
-const BAR_W = BTN_W * 2 + BTN_GAP;
 // how long the copy button shows its check after a copy
 const COPIED_MS = 1200;
 const BTN_CLASS =
@@ -93,6 +97,7 @@ const NO_TITLE = atom<string | undefined>(undefined);
 
 export function ChatQuoteMenu({
     agentId,
+    blockId,
     name,
     project,
     session,
@@ -101,6 +106,9 @@ export function ChatQuoteMenu({
     rootRef,
 }: {
     agentId: string;
+    // the agent's block, which keys its side chat (Ask privately): an agent with none (a subagent's interior, an ended
+    // session) is not offered it
+    blockId?: string;
     name: string;
     project?: string;
     session?: string;
@@ -137,7 +145,28 @@ export function ChatQuoteMenu({
         }),
         [agentId, name, project, session, model, oref, title]
     );
-    return <QuoteMenu rootRef={rootRef} target={target} save={save} />;
+    // Ask privately: the passage waits as the side chat's pending quote and the Ask tab opens (showing the rail if it is
+    // hidden), the caret in its box. Nothing goes to the thread store until a question is sent.
+    const ask = useCallback(
+        (text: string) => {
+            const passage = askQuote(text);
+            if (blockId == null || blockId === "" || passage === "") {
+                return;
+            }
+            setPendingQuote(blockId, passage);
+            openRailAsk(agentId);
+            // the pane takes the caret itself when it mounts or when the staged passage changes; this is for a pane that is
+            // already open on the same passage, which neither of those moves
+            requestAnimationFrame(() =>
+                document
+                    .querySelector<HTMLTextAreaElement>(`[data-rail-ask="${blockId}"] [data-rail-ask-input]`)
+                    ?.focus({ preventScroll: true })
+            );
+        },
+        [agentId, blockId]
+    );
+    const offered = blockId != null && blockId !== "";
+    return <QuoteMenu rootRef={rootRef} target={target} save={save} ask={offered ? ask : undefined} />;
 }
 
 /** Where Save as idea, Save for later and Add note say the passage came from; `model` opens what they made from their
@@ -335,16 +364,28 @@ function reply(target: QuoteTarget, p: Picked) {
     }
 }
 
+// the passage asked about privately: its selection goes first, so the caret is the pane's box and not the page's
+function askAbout(ask: (text: string) => void, p: Picked) {
+    window.getSelection()?.removeAllRanges();
+    ask(p.text);
+}
+
 export function QuoteMenu({
     rootRef,
     target,
     save,
+    ask,
 }: {
     rootRef: RefObject<HTMLElement>;
     target: QuoteTarget;
     save?: SaveTarget;
+    /** Ask privately about the passage (Chat's only): a third button, the a key and an item under Copy. Left out, the
+     *  menu is Reply and Copy as it was. */
+    ask?: (text: string) => void;
 }) {
     const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+    // Reply and Copy, and Ask where it is offered
+    const barW = barWidth(ask != null ? 3 : 2);
     // the pickers Save for later (at the menu's pointer) and its toast's Move to… (at the button pressed) open
     const [laterAt, setLaterAt] = useState<{ x: number; y: number; text: string; open: boolean } | null>(null);
     const [moveAt, setMoveAt] = useState<(LaterMove & { open: boolean }) | null>(null);
@@ -414,7 +455,7 @@ export function QuoteMenu({
             }
             setAt({
                 top,
-                left: Math.min(Math.max(right + CORNER_GAP, view.left + 8), view.right - BAR_W - 8),
+                left: Math.min(Math.max(right + CORNER_GAP, view.left + 8), view.right - barW - 8),
             });
         };
         document.addEventListener("selectionchange", update);
@@ -426,7 +467,7 @@ export function QuoteMenu({
             window.removeEventListener("scroll", update, true);
             window.removeEventListener("resize", update);
         };
-    }, [rootRef, target]);
+    }, [rootRef, target, barW]);
 
     // the right-click menu
     useEffect(() => {
@@ -468,6 +509,17 @@ export function QuoteMenu({
                         icon: <Copy size={15} />,
                         click: () => void navigator.clipboard.writeText(p.text),
                     },
+                    ...(ask != null
+                        ? [
+                              {
+                                  label: "Ask privately",
+                                  accel: "a",
+                                  icon: <MessageCircleQuestion size={15} />,
+                                  click: () => askAbout(ask, p),
+                                  attrs: { "data-chat-ask": "" },
+                              },
+                          ]
+                        : []),
                     // a passage of no words gets no title, and `picked` already refuses one
                     ...(save != null && selectionTitle(p.text) !== ""
                         ? [
@@ -509,13 +561,21 @@ export function QuoteMenu({
             document.removeEventListener("mousedown", onDown, true);
             document.removeEventListener("contextmenu", onMenu, true);
         };
-    }, [rootRef, target, save, openMove, openLaterPicker]);
+    }, [rootRef, target, save, ask, openMove, openLaterPicker]);
 
     const press = () => {
         const root = rootRef.current;
         const p = root != null ? picked(root, target) : null;
         if (p != null) {
             reply(target, p);
+        }
+        setAt(null);
+    };
+    const pressAsk = () => {
+        const root = rootRef.current;
+        const p = root != null && ask != null ? picked(root, target) : null;
+        if (p != null && ask != null) {
+            askAbout(ask, p);
         }
         setAt(null);
     };
@@ -540,7 +600,8 @@ export function QuoteMenu({
         );
         return true;
     }, [rootRef, target]);
-    // q replies and c copies too, while the buttons show: never from a box being typed in, which takes the letter
+    // q replies, c copies and (where Ask is offered) a asks too, while the buttons show: never from a box being typed in,
+    // which takes the letter
     const shown = at != null;
     useEffect(() => {
         if (!shown) {
@@ -550,13 +611,13 @@ export function QuoteMenu({
         }
         const onKey = (e: globalThis.KeyboardEvent) => {
             if (
-                (e.key !== "q" && e.key !== "c") ||
+                (e.key !== "q" && e.key !== "c" && !(e.key === "a" && ask != null)) ||
                 e.ctrlKey ||
                 e.metaKey ||
                 e.altKey ||
                 e.repeat ||
                 editable(e.target as Node | null) ||
-                // the right-click menu is open: its rows take q and c (their accel), and close it
+                // the right-click menu is open: its rows take q, c and a (their accel), and close it
                 globalStore.get(contextMenuAtom) != null
             ) {
                 return;
@@ -575,13 +636,17 @@ export function QuoteMenu({
             }
             e.preventDefault();
             e.stopPropagation();
-            reply(target, p);
+            if (e.key === "a" && ask != null) {
+                askAbout(ask, p);
+            } else {
+                reply(target, p);
+            }
             setAt(null);
         };
         // capture: before the cockpit's single-letter keys see it
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [shown, rootRef, target, copy]);
+    }, [shown, rootRef, target, copy, ask]);
     const closeLater = () => setLaterAt((p) => (p != null ? { ...p, open: false } : p));
     const closeMove = () => setMoveAt((p) => (p != null ? { ...p, open: false } : p));
     return (
@@ -672,6 +737,23 @@ export function QuoteMenu({
                                   {formatChordString("c")}
                               </span>
                           </button>
+                          {ask != null ? (
+                              <button
+                                  type="button"
+                                  data-chat-quote-ask
+                                  title={`Ask privately: ask about the selection in a side chat, nothing is sent to the agent (${formatChordString("a")})`}
+                                  aria-label="Ask privately"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={pressAsk}
+                                  style={{ width: BTN_W, height: BTN }}
+                                  className={BTN_CLASS}
+                              >
+                                  <MessageCircleQuestion size={13} strokeWidth={2.2} aria-hidden />
+                                  <span className="font-mono text-[10.5px] leading-none text-muted" aria-hidden>
+                                      {formatChordString("a")}
+                                  </span>
+                              </button>
+                          ) : null}
                       </div>,
                       document.body
                   )

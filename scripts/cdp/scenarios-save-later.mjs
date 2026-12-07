@@ -1,6 +1,6 @@
 // save-later: Save for later on Chat's right-click menu (docs/superpowers/specs/2026-11-27-ask-later-design.md Decisions 3 and
 // 7, Builder's calls 6, 8 and 10; plan 2026-11-27-ask-later.md Task 6; board A-direct-when-linked). Text selected in a reply
-// opens a menu of Reply, Copy, Save as idea, Save for later and Add note. For an agent linked to an initiative the item names
+// opens a menu of Reply, Copy, Ask privately, Save as idea, Save for later and Add note. For an agent linked to an initiative the item names
 // it ("to <title>") and a click adds the passage there at once, as a later chunk whose first note holds the passage, the
 // agent's `agent:<tab>` and the conversation's id; the toast reads "Saved for later in <title>" with Open and Move to…. Move to…
 // opens the picker at the button pressed, leaving out the initiative the chunk is in, and moves the chunk with its note. For an
@@ -44,7 +44,8 @@ const REPLY_B = `Two more are open.\n\n${P3}, and note it on the ticket.\n\n${P4
 const ASK_A = "what is left before the release?";
 const ASK_B = "and on the other branch?";
 
-const FIVE = ["Reply", "Copy", "Save as idea", "Save for later", "Add note"];
+// Chat's selection menu in order: Ask privately sits under Copy, above the Save items (the fixture agents have a block)
+const SIX = ["Reply", "Copy", "Ask privately", "Save as idea", "Save for later", "Add note"];
 const WAIT_MS = 15000;
 
 // Whether the picker's rect sits where floating-ui's bottom-start, offset 6, flip and shift put it for a point. Vertically
@@ -323,14 +324,14 @@ export default function (kit) {
                 await AC.focusAgent(h, A);
                 const loaded = await polishWaitFor(h, `!!${prose(A, 0)}`, WAIT_MS);
 
-                // 1. a linked agent: right-clicking a selection opens the five items in order, with "to <title>" on Save for later
-                await run("1. the menu: Reply, Copy, Save as idea, Save for later, Add note, the Save for later row naming the agent's initiative", async (name) => {
+                // 1. a linked agent: right-clicking a selection opens the six items in order, with "to <title>" on Save for later
+                await run("1. the menu: Reply, Copy, Ask privately, Save as idea, Save for later, Add note, the Save for later row naming the agent's initiative", async (name) => {
                     const m = await menuOn(A, P1);
                     await polishNap(300);
                     await shot(h, "1-menu");
                     rec(
                         name,
-                        loaded && m.sel && m.up && JSON.stringify(m.menu?.items) === JSON.stringify(FIVE) && m.menu?.later?.sublabel === `to ${TITLE.first}`,
+                        loaded && m.sel && m.up && JSON.stringify(m.menu?.items) === JSON.stringify(SIX) && m.menu?.later?.sublabel === `to ${TITLE.first}`,
                         { loaded, sel: m.sel, up: m.up, menu: m.menu }
                     );
                 });
@@ -430,7 +431,7 @@ export default function (kit) {
                 });
 
                 // 5. an unlinked agent: the click opens the picker at the pointer, Recent first; a Recent row takes the chunk
-                await run("5. an agent linked to none: Save for later names no initiative and opens the picker at the pointer, Recent first, then \"Other projects · N\" and \"+ New initiative from this session\"; picking a Recent row adds the chunk there", async (name) => {
+                await run("5. an agent linked to none: the menu is the same six items, Save for later names no initiative and opens the picker at the pointer, Recent first, then \"Other projects · N\" and \"+ New initiative from this session\"; picking a Recent row adds the chunk there", async (name) => {
                     const m = await menuOn(B, P3);
                     const pressed = m.up ? await pressElement(h, laterItem) : null;
                     const { up, picker } = pressed != null ? await pickerUp("Save for later in…") : { up: false, picker: null };
@@ -452,7 +453,7 @@ export default function (kit) {
                         name,
                         m.sel &&
                             m.up &&
-                            JSON.stringify(m.menu?.items) === JSON.stringify(FIVE) &&
+                            JSON.stringify(m.menu?.items) === JSON.stringify(SIX) &&
                             m.menu?.later != null &&
                             m.menu.later.sublabel == null &&
                             pressed != null &&

@@ -44,6 +44,7 @@ declare global {
         | "pair:update"
         | "pair:judgerequest"
         | "sessionideas:changed"
+        | "sidechat:update"
     ;
 
     type WaveEvent = {
@@ -89,7 +90,8 @@ declare global {
         { event: "board:update"; data?: BoardUpdateData; } | 
         { event: "pair:update"; data?: PairUpdateData; } | 
         { event: "pair:judgerequest"; data?: PairJudgeRequestData; } | 
-        { event: "sessionideas:changed"; data?: null; }
+        { event: "sessionideas:changed"; data?: null; } | 
+        { event: "sidechat:update"; data?: SideChatUpdateData; }
     );
 
 }
