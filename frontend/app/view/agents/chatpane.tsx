@@ -75,7 +75,7 @@ import { ChatComposer } from "./chatcomposer";
 import { BtwCard, ChatConversation, SlashLine, youBubbleBox } from "./chatconversation";
 import { isDocReviewAsk } from "./chatdocreview";
 import { ChatDocReviewCard } from "./chatdocreviewcard";
-import { chatEmptyError, chatEmptyView } from "./chatempty";
+import { chatEmptyError, chatEmptyView, processEnded } from "./chatempty";
 import { ChatFileCards } from "./chatfilecards";
 import { splitAttachments } from "./chatfiles";
 import { chatFocusReadOnAtom, chatFocusReadSizeAtom } from "./chatfocusreadstore";
@@ -650,7 +650,7 @@ function ChatEmpty({ agent, error }: { agent: AgentVM; error: string | null }) {
             fireAndForget(() => seedControllerStatus(blockId));
         }
     }, [blockId, hasStatus]);
-    const ended = status?.shellprocstatus === "done" && agent.sleeping == null && !agent.startError;
+    const ended = processEnded(agent, status);
     const screen = useEndedScreen(blockId, ended);
     const v = chatEmptyView(agent, { status, screen });
     const [restarting, setRestarting] = useState(false);

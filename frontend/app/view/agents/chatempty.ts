@@ -67,6 +67,33 @@ export function chatEmptyPeek(screen: readonly string[] | null | undefined): str
     return rows.slice(-PEEK_MAX_LINES);
 }
 
+/** Pure: whether the agent's process ended while the agent is awake and did not fail to start: the reading that makes
+ * Chat's empty area draw the exited phase (chatEmptyView), and that ChatEmpty reads the terminal's last rows on. */
+export function processEnded(
+    agent: Pick<AgentVM, "startError" | "sleeping">,
+    status: ChatEmptyProc["status"] | null | undefined
+): boolean {
+    return !agent.startError && agent.sleeping == null && status?.shellprocstatus === PROC_DONE;
+}
+
+/** Pure: whether the agent's process ended before it ever reported a session: the exited phase of Chat's empty area
+ * (processEnded), and no transcript path, which the harness's first hook reports (pkg/blockcontroller keptBeforeSession
+ * reads the same). A send to it reaches no process, and wavesrv's roster does not list it, so a wake cannot bring it
+ * back: Chat gives the text back and points at Restart (chatpending.ts exitedFailure). An agent that ended after its
+ * session started has a transcript path and keeps the wake. */
+export function exitedBeforeSession(
+    agent: Pick<AgentVM, "startError" | "sleeping" | "transcriptPath">,
+    status: ChatEmptyProc["status"] | null | undefined
+): boolean {
+    return processEnded(agent, status) && !agent.transcriptPath;
+}
+
+/** Pure: how Chat names the agent's harness ("Claude Code"), or "the agent" when its runtime is none it knows. */
+export function harnessLabel(agent: string | undefined): string {
+    const rt = runtimeMeta(agent);
+    return rt.id === "unknown" ? "the agent" : rt.label;
+}
+
 /** Pure: the empty conversation's state, title and lines for an agent with no message in its transcript. `proc` is what
  * its block says about its process: a process that ended reads as exited (over a roster that still says the agent
  * works: it never reported a session), a running one as the roster's state says. */
@@ -74,8 +101,7 @@ export function chatEmptyView(
     agent: Pick<AgentVM, "agent" | "state" | "project" | "model" | "startError" | "sleeping">,
     proc?: ChatEmptyProc
 ): ChatEmptyView {
-    const rt = runtimeMeta(agent.agent);
-    const harness = rt.id === "unknown" ? "the agent" : rt.label;
+    const harness = harnessLabel(agent.agent);
     const project = agent.project?.trim() || undefined;
     if (agent.startError) {
         return {
@@ -92,7 +118,7 @@ export function chatEmptyView(
             hint: "Send a message below to wake it.",
         };
     }
-    if (proc?.status?.shellprocstatus === PROC_DONE) {
+    if (proc?.status != null && processEnded(agent, proc.status)) {
         const peek = chatEmptyPeek(proc.screen);
         return {
             phase: "exited",

@@ -160,8 +160,8 @@ async function waitProcStatus(h, blockId, ok, ms) {
 }
 
 // a message sent to the exited agent: Chat's box (the Lexical editor, chateditor.tsx: a contenteditable, not a textarea) and
-// everything the send leaves on screen. Its wake cannot bring the agent back (the program exits at once), so the send ends
-// in the error toast and the text back in the box; a bubble still pending then is the bug.
+// everything the send leaves on screen. The agent ended before it reported a session, so the send starts nothing: it ends
+// in the error toast that points at Restart and the text back in the box; a bubble still pending then is the bug.
 const chatBox = (tabId) => `document.querySelector('[data-agent-chat="${tabId}"] [data-agent-chat-composer] [data-chat-input]')`;
 const flatText = (s) => s.replace(/\s+/g, " ").trim();
 const boxText = (tabId) => `((e) => (e ? e.innerText.replace(/\\s+/g, " ").trim() : null))(${chatBox(tabId)})`;
@@ -177,8 +177,12 @@ const sendState = (tabId) => `(() => {
     };
 })()`;
 const NOT_SENT = "not sent";
-// the wake's ready timeout (60 s) and the call's own (70 s) are the longest a send waits on a restart
-const SEND_WAIT_MS = 75_000;
+// the toast of a send to an agent that ended before its session names Restart, and shows nothing of wavesrv's wake error
+// (its tab id, its CLI hint)
+const RESTART_HINT = "Restart";
+const WAKE_ERROR = "not a live agent session";
+// a multi-line message can wait out the 8 s echo stage before it fails; no wake runs, so nothing waits longer
+const SEND_WAIT_MS = 20_000;
 
 async function pressKey(h, key, vk, modifiers = 0, commands) {
     for (const type of ["keyDown", "keyUp"]) {
@@ -465,17 +469,22 @@ export default function (kit) {
 
                 // A message typed into Chat's box while the agent is exited goes to a dead terminal: a one-line message of
                 // 200 characters or fewer fails typing, a multi-line or longer one goes in as a paste and fails at its
-                // Enter, and both read "no shell input chan" (chatpending.ts processGone). Either way the agent is started
-                // again with the message, and this program exits at once, so the wake cannot bring it back: the send must
-                // not stay a pending bubble (which hid Restart and waited out the pending limit) but end with the text back
-                // in the box, an error toast naming the agent, and the exited state with its Restart drawn again.
+                // Enter, and both read "no shell input chan" (chatpending.ts processGone). This agent ended before it
+                // reported a session (no transcript path), so the send starts nothing (chatempty.ts exitedBeforeSession): the
+                // send must not stay a pending bubble (which hid Restart and waited out the pending limit) but end with the
+                // text back in the box, an error toast that names the agent and points at Restart (with none of wavesrv's
+                // wake error: its tab id, its CLI hint), and the exited state with its Restart drawn again.
                 const exitedAgain = await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
                 const oneLine = "ping the exited agent";
                 const manyLines = Array.from({ length: 6 }, (_, i) => `line ${i + 1} of a message sent to an exited agent`).join("\n");
                 const sends = [
-                    { step: "6. a one-line message sent to the exited agent does not stay pending", text: oneLine, shot: "6" },
                     {
-                        step: "6b. a multi-line message of over 200 characters sent to it does not stay pending either",
+                        step: "6. a one-line message sent to the exited agent comes back to the box with a toast that points at Restart",
+                        text: oneLine,
+                        shot: "6",
+                    },
+                    {
+                        step: "6b. a multi-line message of over 200 characters sent to it comes back the same way",
                         text: manyLines,
                         shot: "6b",
                     },
@@ -494,7 +503,7 @@ export default function (kit) {
                     const typed = await sendFromChatBox(h, ctx.exitedId, send.text);
                     const ended = await polishWaitFor(
                         h,
-                        `(() => { const s = ${sendState(ctx.exitedId)}; return s.pending === 0 && s.toasts.some((t) => t.includes(${JSON.stringify(NOT_SENT)})); })()`,
+                        `(() => { const s = ${sendState(ctx.exitedId)}; return s.pending === 0 && s.toasts.some((t) => t.includes(${JSON.stringify(NOT_SENT)}) && t.includes(${JSON.stringify(RESTART_HINT)})); })()`,
                         SEND_WAIT_MS
                     );
                     const outcome = await h.ev(sendState(ctx.exitedId));
@@ -514,8 +523,11 @@ export default function (kit) {
                             outcome.pending === 0 &&
                             outcome.box === flatText(send.text) &&
                             toast.includes("start-exited-") &&
+                            toast.includes(RESTART_HINT) &&
+                            !toast.includes(WAKE_ERROR) &&
+                            !toast.includes(ctx.exitedId) &&
                             backExited,
-                        JSON.stringify({ exitedAgain, typed: typed === flatText(send.text), ended, outcome, backExited })
+                        JSON.stringify({ exitedAgain, typed: typed === flatText(send.text), ended, outcome, toast, backExited })
                     );
                 }
                 return steps;
