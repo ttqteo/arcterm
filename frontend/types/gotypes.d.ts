@@ -3498,6 +3498,19 @@ declare global {
         timeoutms?: number;
     };
 
+    // wshrpc.CommandSideChatAskData
+    type CommandSideChatAskData = {
+        blockid: string;
+        quote?: string;
+        question: string;
+        turns?: string[];
+    };
+
+    // wshrpc.CommandSideChatGetData
+    type CommandSideChatGetData = {
+        blockid: string;
+    };
+
     // wshrpc.CommandSizeBuildOutputData
     type CommandSizeBuildOutputData = {
         projects?: string[];
@@ -6614,6 +6627,39 @@ declare global {
         effortoid?: string;
         chunklabel?: string;
         mode?: string;
+    };
+
+    // wshrpc.SideChatMessage
+    type SideChatMessage = {
+        id: string;
+        question: string;
+        quote?: string;
+        answer?: string;
+        error?: string;
+        model?: string;
+        state: string;
+        ts: number;
+        startts?: number;
+        endts?: number;
+        tokens?: number;
+    };
+
+    // wshrpc.SideChatThread
+    type SideChatThread = {
+        blockid: string;
+        messages: SideChatMessage[];
+        ts: number;
+    };
+
+    // wshrpc.SideChatUpdateData
+    type SideChatUpdateData = {
+        blockid: string;
+        msgid: string;
+        state: string;
+        answer?: string;
+        error?: string;
+        startts?: number;
+        endts?: number;
     };
 
     // baseds.SleptData

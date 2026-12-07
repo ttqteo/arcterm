@@ -2376,6 +2376,18 @@ export class RpcApiType {
         return client.wshRpcCall("shellrun", data, opts);
     }
 
+    // command "sidechatask" [call]
+    SideChatAskCommand(client: WshClient, data: CommandSideChatAskData, opts?: RpcOpts): Promise<SideChatThread> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "sidechatask", data, opts);
+        return client.wshRpcCall("sidechatask", data, opts);
+    }
+
+    // command "sidechatget" [call]
+    SideChatGetCommand(client: WshClient, data: CommandSideChatGetData, opts?: RpcOpts): Promise<SideChatThread> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "sidechatget", data, opts);
+        return client.wshRpcCall("sidechatget", data, opts);
+    }
+
     // command "sizebuildoutput" [call]
     SizeBuildOutputCommand(client: WshClient, data: CommandSizeBuildOutputData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "sizebuildoutput", data, opts);
