@@ -54,8 +54,6 @@ and a picture given to a line that is not big.
 
 - An agent whose launch died, one that exited before it started a session or whose start was refused, no longer
   notifies "Finished", counts as unread or shows as finished in the Cockpit's Events rail: no turn of it ever ended.
-- A terminal whose shell ended no longer reads "Exited before it started a session" in the Cockpit's Idle list: a
-  terminal has no session to start.
 - After a reload, an agent that exited before it started a session is listed in the Cockpit's Idle list at once,
   instead of staying out of sight until you opened its Chat or its idle grace ended.
 - Chat reads "Starting…" while a Restart boots an agent that exited before its session, instead of "New conversation".
