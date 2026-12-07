@@ -11,7 +11,7 @@
 // turn the drawer is on, the next one queued, or the latest turn when it failed; with none of those it is not there, so a
 // step that reads it puts that turn last (statusTurn picks from the talk). A dense board (B3) reads one part at a time (8b),
 // a small one (B1) reads whole on the stage. The header's × (step 8) closes the board and leaves the agent alone, its
-// bubbles still the board's; the tree row opens it again with them.
+// bubbles still the board's; its tree row leaves with it until the board is active again, then opens it with them.
 //
 // Steps 17 and 18 are the drawings (docs/superpowers/specs/2026-11-25-kael-sync-boards-drawings-design.md): a board opens
 // in Excalidraw's view mode with an Edit switch in the strip above it (17), and each drawer answer is a numbered frame, a
@@ -177,7 +177,7 @@ export default function (kit) {
     const { waveService, polishNap, ahReload, GRID_KEY, GRID_EMPTY } = kit;
     const { makeTab, closeTabs } = AC.tabFixtures({ waveService });
     // board.bubbles: which agents are bubbles of which board (saved), so the run starts with none and leaves none
-    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles"];
+    const LS_KEYS = [GRID_KEY, "agent.chatmode", "agent.openboards", "agent.header.buttons", "board.bubbles", "board.tree.hidden"];
 
     const rosterRows = (ctx) =>
         [ctx.agent, ctx.other, ctx.third, ctx.fourth].filter(Boolean).map((tab, i) => ({
@@ -337,6 +337,13 @@ export default function (kit) {
                         review: globalStore.get(D.docReviewStateAtom(${q(A)}))?.mode ?? null,
                         focus: globalStore.get(agentsModel().focusIdAtom),
                     };`
+                );
+            // the boards Close took off the tree (boardsplitstore.ts hiddenBoardsAtom): key → the board's activets then
+            const hiddenBoards = () =>
+                AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/boards/boardsplitstore.ts");
+                    return structuredClone(globalStore.get(S.hiddenBoardsAtom) ?? {});`
                 );
             // The chat window of the bubble in focus opens as a board shows (the surface opens it when the focus is a bubble of
             // the board in front) and floats over the canvas's lower right, where a pointer step aims. Folded, the board is all
@@ -923,7 +930,7 @@ export default function (kit) {
             });
 
             // --- 8. the board header's x: the agent alone again, the board's bubbles kept for when it opens ---
-            await run("8. Close (the board header's x) takes the board off the stage: the agent in focus shows alone, its bubbles stay the board's, and the tree row opens it again with them", async (name) => {
+            await run("8. Close (the board header's x) takes the board off the stage and its tree row with it: the agent in focus shows alone, its bubbles stay the board's, and once the board is active again its row is back and opens it with them", async (name) => {
                 const bubbleBefore = await count(BUBBLE(A));
                 const clicked = await click(`${STAGE(B1)} [data-board-close]`);
                 const closed = await until(async () => (await count(BOARD)) === 0 && (await count("[data-board-cell]")) === 0 && (await state()).split == null && (await gridCount()) === "1");
@@ -937,14 +944,21 @@ export default function (kit) {
                 const st = await state();
                 const look = await lookOf(A);
                 const stacks = await count("[data-chat-bubbles]");
-                const rowOpen = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
+                // Close is dismissBoard (0c5d6285b): the row leaves the tree with the board, kept out by its activets then
+                const rowGone = await until(async () => (await count(TREE_ROW(B1))) === 0);
+                const hiddenAt = (await hiddenBoards())[KEY(B1)] ?? null;
                 await shot("8-closed");
-                // opening it again from its tree row: the stage is back with the bubble it had
+                // the board is active again (its talk with later turns): the row is back, reading closed
+                await putTurns(h, B1, baseTurns(Date.now()));
+                const rowBack = await until(async () => (await count(TREE_ROW(B1))) === 1);
+                const rowOpen = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
+                // opening it again from its tree row: the stage is back with the bubble it had, the board off the hidden list
                 const reopened = await click(TREE_ROW(B1));
                 const back = await until(async () => (await box(STAGE(B1))) != null && (await count(BUBBLE(A))) === 1);
                 await canvasReady(B1);
                 const windowBack = await until(async () => (await lookOf(A)) === "window", 4000);
                 const stBack = await state();
+                const unhidden = !(KEY(B1) in (await hiddenBoards()));
                 await shot("8-reopened");
                 await foldWindows();
                 rec(
@@ -962,21 +976,27 @@ export default function (kit) {
                         JSON.stringify(term) === JSON.stringify(termBefore) &&
                         // the same pane, never rebuilt
                         (await paneKept()) &&
-                        // the board left the open list and its entry left storage, the focus stayed on the agent, the row reads closed
+                        // the board left the open list and its entry left storage, the focus stayed on the agent
                         st.split == null &&
                         st.stage == null &&
                         st.focus === A &&
                         !(st.stored ?? "").includes(A) &&
-                        rowOpen === false &&
+                        // its tree row went with it, hidden at the board's activets
+                        rowGone &&
+                        typeof hiddenAt === "number" &&
                         // the bubble is still the board's
                         (st.bubbles[KEY(B1)] ?? []).join() === A &&
+                        // active again, the row is back and reads closed
+                        rowBack &&
+                        rowOpen === false &&
                         reopened &&
                         back &&
+                        unhidden &&
                         // the window opens again with the focus on a bubble of the board in front
                         windowBack &&
                         stBack.stage === KEY(B1) &&
                         (stBack.bubbles[KEY(B1)] ?? []).join() === A,
-                    { grid, cell, chat, look, stacks, rowOpen, stored: st.stored, bubbles: st.bubbles, back, windowBack, stBack: { stage: stBack.stage, bubbles: stBack.bubbles } }
+                    { grid, cell, chat, look, stacks, rowGone, hiddenAt, rowBack, rowOpen, stored: st.stored, bubbles: st.bubbles, back, unhidden, windowBack, stBack: { stage: stBack.stage, bubbles: stBack.bubbles } }
                 );
             });
 
@@ -1629,8 +1649,16 @@ export default function (kit) {
 
             await run("18b. on the stage an answer with a title lands as drawing 2: its chip enters and is current, the view eases to it and its frame ends inside the canvas", async (name) => {
                 const reduced = await h.ev(`matchMedia("(prefers-reduced-motion: reduce)").matches`);
-                // the board on the stage is always drawn expanded (it takes the whole grid), whatever room a drawing has
-                const expandedAttr = await h.ev(`document.querySelector(${q(STAGE(B4))})?.dataset.boardExpanded ?? null`);
+                // the board on the stage always takes the whole grid, whatever room a drawing has: its wrapper is the grid's
+                // area and its cell fills the wrapper (bcb67fe82 dropped Expand and the always-"true" data-board-expanded)
+                const grid = await box(GRID);
+                const wrap = await box(STAGE_OF(B4));
+                const cell = await box(STAGE(B4));
+                const fillsGrid =
+                    grid != null &&
+                    wrap != null &&
+                    cell != null &&
+                    ["l", "r", "t", "b"].every((k) => near(wrap[k], grid[k], 4) && near(cell[k], wrap[k], 4));
                 const before = await framesNow();
                 // the view once per animation frame, from before the answer lands until the ease is over
                 await canvasPage(`
@@ -1666,7 +1694,7 @@ export default function (kit) {
                 await shot("18b-new-drawing");
                 rec(
                     name,
-                    expandedAttr === "true" &&
+                    fillsGrid &&
                         acked &&
                         ack?.error == null &&
                         ack?.shapeids?.length === 2 &&
@@ -1692,7 +1720,7 @@ export default function (kit) {
                         // it eased: the view moved over several frames and did not jump (reduced motion jumps)
                         ease.frames >= 10 &&
                         (reduced || ease.movingFrames >= 3),
-                    { expandedAttr, ack, old, next, onCv, chips, inView, ease }
+                    { grid, wrap, cell, ack, old, next, onCv, chips, inView, ease }
                 );
             });
 
