@@ -13,7 +13,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { buildFinalShotsBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
 import { cn } from "@/util/util";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -30,6 +30,7 @@ import {
     type ShotRound,
     type ShotScenario,
     type ShotVerdict,
+    type StepView,
 } from "./finalshotsmodel";
 import { finalShotsViewerOpenAtom } from "./finalshotsstore";
 import { useLocalImage } from "./localimage";
@@ -594,6 +595,137 @@ function FilmThumb({ path, file, on, onPick }: { path: string; file: string; on:
     );
 }
 
+const SUB_BTN =
+    "inline-flex w-fit cursor-pointer items-center gap-1 rounded-[4px] text-[11px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent";
+
+// An opened step, most telling first: the checks that broke (what the scenario wanted, what it saw), the count of those
+// that held, what the step claims, then the state it read. That state is a short table of its fields, open under a step
+// with no checks to say what broke and folded under one that has them; Raw JSON shows the whole of it, indented.
+function StepBody({ v, failed }: { v: StepView; failed: boolean }) {
+    const part = usePartMotion(springReveal);
+    const hasChecks = v.failedChecks.length > 0 || v.heldChecks > 0;
+    const [stateOpen, setStateOpen] = useState(!hasChecks);
+    const [raw, setRaw] = useState(false);
+    const fieldCount = (v.fields?.length ?? 0) + v.moreFields;
+    return (
+        <div className="flex flex-col gap-1.5 pb-2 pl-[54px] pr-1.5 pt-0.5">
+            {v.failedChecks.map((c, i) => (
+                <div
+                    key={i}
+                    data-final-shots-check={c.name}
+                    className="flex flex-col gap-0.5 rounded-md bg-error/10 px-2 py-1.5 text-[11px] leading-[1.45]"
+                >
+                    <span className="flex items-center gap-1.5 font-medium text-error-soft">
+                        <X size={10} strokeWidth={3} aria-label="failed" className="flex-none" />
+                        {c.name}
+                    </span>
+                    {c.want != null && (
+                        <span className="break-words font-mono text-[10.5px] text-secondary">
+                            <span className="text-muted">want </span>
+                            {c.want}
+                        </span>
+                    )}
+                    {c.got != null && (
+                        <span className="break-words font-mono text-[10.5px] text-secondary">
+                            <span className="text-muted">got&nbsp; </span>
+                            {c.got}
+                        </span>
+                    )}
+                </div>
+            ))}
+            {v.heldChecks > 0 && (
+                <span className="flex items-center gap-1.5 text-[11px] text-muted">
+                    <Check size={10} strokeWidth={3} aria-hidden className="flex-none text-success" />
+                    {v.failedChecks.length > 0
+                        ? `${v.heldChecks} other ${v.heldChecks === 1 ? "check" : "checks"} held`
+                        : `${v.heldChecks} ${v.heldChecks === 1 ? "check" : "checks"} held`}
+                </span>
+            )}
+            {v.claim !== "" && (
+                <span className={cn("text-[12px] leading-normal", failed ? "text-secondary" : "text-ink-mid")}>
+                    {v.claim}
+                </span>
+            )}
+            {v.fields != null ? (
+                <>
+                    {hasChecks && (
+                        <button
+                            type="button"
+                            aria-expanded={stateOpen}
+                            onClick={() => setStateOpen((o) => !o)}
+                            className={SUB_BTN}
+                        >
+                            {stateOpen ? <ChevronDown size={11} aria-hidden /> : <ChevronRight size={11} aria-hidden />}
+                            State read · {fieldCount} {fieldCount === 1 ? "field" : "fields"}
+                        </button>
+                    )}
+                    <AnimatePresence initial={false}>
+                        {stateOpen && (
+                            <motion.div key="state" {...part} className="overflow-hidden">
+                                <div className="flex flex-col gap-1">
+                                    {v.fields.length > 0 && (
+                                        <dl
+                                            data-final-shots-fields=""
+                                            className="m-0 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-2 gap-y-0.5 rounded-md bg-background px-2 py-1.5 text-[10.5px] leading-[1.45]"
+                                        >
+                                            {v.fields.map((f) => (
+                                                <div key={f.key} className="contents">
+                                                    <dt className="truncate font-mono text-muted" title={f.key}>
+                                                        {f.key}
+                                                    </dt>
+                                                    <dd
+                                                        className="m-0 break-words text-secondary"
+                                                        title={f.full !== f.value ? f.full : undefined}
+                                                    >
+                                                        {f.value}
+                                                    </dd>
+                                                </div>
+                                            ))}
+                                        </dl>
+                                    )}
+                                    <div className="flex items-center gap-3">
+                                        {v.moreFields > 0 && (
+                                            <span className="text-[11px] text-muted">+ {v.moreFields} more</span>
+                                        )}
+                                        <button
+                                            type="button"
+                                            aria-expanded={raw}
+                                            onClick={() => setRaw((r) => !r)}
+                                            className={SUB_BTN}
+                                        >
+                                            {raw ? (
+                                                <ChevronDown size={11} aria-hidden />
+                                            ) : (
+                                                <ChevronRight size={11} aria-hidden />
+                                            )}
+                                            Raw JSON
+                                        </button>
+                                    </div>
+                                    <AnimatePresence initial={false}>
+                                        {raw && (
+                                            <motion.div key="raw" {...part} className="overflow-hidden">
+                                                <pre className="m-0 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-background px-2 py-1.5 font-mono text-[10.5px] leading-[1.45] text-muted">
+                                                    {v.detail}
+                                                </pre>
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </>
+            ) : (
+                v.detail !== "" && (
+                    <pre className="m-0 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-background px-2 py-1.5 font-mono text-[10.5px] leading-[1.45] text-muted">
+                        {v.detail}
+                    </pre>
+                )
+            )}
+        </div>
+    );
+}
+
 // Each step is one row: its badge and its name ("1. newest list"). What it checked and the state it read open under it
 // on a press; a failed step starts open, so the drawer reads as the list of names with the failures spelled out.
 function StepsDrawer({ scenario }: { scenario: ShotScenario }) {
@@ -611,7 +743,7 @@ function StepsDrawer({ scenario }: { scenario: ShotScenario }) {
                     const badge = STEP_BADGE[st.state] ?? STEP_BADGE.skip;
                     const failed = st.state === "fail";
                     const v = stepView(st);
-                    const hasMore = v.claim !== "" || v.detail !== "";
+                    const hasMore = v.claim !== "" || v.detail !== "" || v.failedChecks.length > 0 || v.heldChecks > 0;
                     const open = hasMore && (toggled[i] ?? failed);
                     const Chevron = open ? ChevronDown : ChevronRight;
                     return (
@@ -645,23 +777,7 @@ function StepsDrawer({ scenario }: { scenario: ShotScenario }) {
                             <AnimatePresence initial={false}>
                                 {open && (
                                     <motion.div key="open" {...part} className="overflow-hidden">
-                                        <div className="flex flex-col gap-1.5 pb-2 pl-[54px] pr-1.5 pt-0.5">
-                                            {v.claim !== "" && (
-                                                <span
-                                                    className={cn(
-                                                        "text-[12px] leading-normal",
-                                                        failed ? "text-secondary" : "text-ink-mid"
-                                                    )}
-                                                >
-                                                    {v.claim}
-                                                </span>
-                                            )}
-                                            {v.detail !== "" && (
-                                                <pre className="m-0 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-background px-2 py-1.5 font-mono text-[10.5px] leading-[1.45] text-muted">
-                                                    {v.detail}
-                                                </pre>
-                                            )}
-                                        </div>
+                                        <StepBody v={v} failed={failed} />
                                     </motion.div>
                                 )}
                             </AnimatePresence>
