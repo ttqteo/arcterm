@@ -22,6 +22,12 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-07
+- [ ] (arcterm) **New agent: project search lists every project** (`shownProjects` in
+  `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
+  every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
+  the box and the row folds back to the last used.
+
 ## 2026-12-06
 - [ ] (arcterm) **Hand off to the conductor: the card goes once handed off** (`handOffKickoff` in
   `frontend/app/view/agents/brainstormsend.ts`, `readHandedOff` in `brainstormpoller.ts`, commit a7df81890). In a
