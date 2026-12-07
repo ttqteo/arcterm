@@ -23,6 +23,11 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A judge stays out of Claude Desktop's import** (`pairlaunch.ts` JUDGE_ENV, `cockpit-actions.ts`
+  env, 5a7afc151). Unit tests only. Open a new judge for an agent and let it answer once: the first record of its
+  transcript under `~/.claude/projects/<slug>/` has `"entrypoint":"bench"`, its row still reports in (status, verdict
+  folded in the worker's Chat), and Claude Desktop's Help → Troubleshooting → Import Claude Code CLI Sessions… no
+  longer counts it.
 - [ ] (arcterm) **Held agent's bar stays on one row on Windows** (`heldpane.tsx`, Add button capped at
   240px). Hold an agent whose suggested initiative has a long title, with the Agent surface wide (bar at its
   760px): the machine line, Remove, "Add to …" (cut with …, full title in its tooltip) and Start now `Enter` sit on
