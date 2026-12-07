@@ -243,9 +243,9 @@ const chipTone = (open: boolean) => (open ? "bg-surface-hover" : "hover:bg-surfa
 // each panel is a sibling and frosts the chat behind it.
 const MENU_BOX = "absolute bottom-[calc(100%+8px)] right-0 z-10";
 const MENU = "rounded-[10px] border border-edge-mid frost p-[6px] shadow-popover";
-const MENU_CAPTION = "px-2 pb-[6px] pt-1 text-[11.5px] text-muted";
+export const MENU_CAPTION = "px-2 pb-[6px] pt-1 text-[11.5px] text-muted";
 const MENU_FOOT = "px-2 pb-0.5 pt-1.5 text-[11.5px] text-ink-faint";
-const row = (on: boolean) =>
+export const menuRow = (on: boolean) =>
     cn(
         "flex w-full cursor-pointer items-center gap-2 rounded-[6px] px-2 py-[6px] text-[13px] text-primary transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none motion-reduce:transition-none",
         on && "bg-surface-selected"
@@ -320,7 +320,7 @@ function SubmenuRow({ name, label, value, m }: { name: string; label: string; va
             data-opens-sub={name}
             onPointerEnter={() => m.openSub(name, false)}
             onClick={(e) => m.openSub(name, e.detail === 0)}
-            className={row(on)}
+            className={menuRow(on)}
         >
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
             {value !== "" ? <span className="flex-none text-[12px] text-muted">{value}</span> : null}
@@ -357,7 +357,7 @@ function ModelRow({
             // the pointer back on a plain row folds an open submenu, as a native menu does
             onPointerEnter={m.sub != null && digit != null ? () => m.openSub(null, false) : undefined}
             onClick={() => onPick(id)}
-            className={row(on)}
+            className={menuRow(on)}
         >
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
             <span className="flex w-[14px] flex-none justify-center text-[12px] tabular-nums text-ink-faint">
@@ -498,8 +498,19 @@ function EffortMeter({ filled }: { filled: number }) {
     );
 }
 
-// the Effort submenu's rows: Claude Code's five levels, each with its meter and a note, then Auto
-function EffortRows({ effort, onPick }: { effort: EffortLevel | null; onPick: (level: EffortLevel | "auto") => void }) {
+// The Effort submenu's rows: Claude Code's five levels, each with its meter and a note, then Auto (the New agent dialog
+// checks it when its pick adds no --effort, `autoOn`), and `foot`, what a pick does.
+export function EffortRows({
+    effort,
+    onPick,
+    autoOn = false,
+    foot = "Sends /effort to Claude Code",
+}: {
+    effort: EffortLevel | null;
+    onPick: (level: EffortLevel | "auto") => void;
+    autoOn?: boolean;
+    foot?: string;
+}) {
     return (
         <>
             <div className={MENU_CAPTION}>Effort</div>
@@ -512,7 +523,7 @@ function EffortRows({ effort, onPick }: { effort: EffortLevel | null; onPick: (l
                     tabIndex={-1}
                     data-chat-effort-choice={c.level}
                     onClick={() => onPick(c.level)}
-                    className={row(c.level === effort)}
+                    className={menuRow(c.level === effort)}
                 >
                     <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[7px] bg-accent/10">
                         <EffortMeter filled={i + 1} />
@@ -529,11 +540,11 @@ function EffortRows({ effort, onPick }: { effort: EffortLevel | null; onPick: (l
             <button
                 type="button"
                 role="menuitemradio"
-                aria-checked={false}
+                aria-checked={autoOn}
                 tabIndex={-1}
                 data-chat-effort-choice="auto"
                 onClick={() => onPick("auto")}
-                className={row(false)}
+                className={menuRow(autoOn)}
             >
                 <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[7px] bg-surface-hover">
                     <EffortMeter filled={0} />
@@ -542,9 +553,11 @@ function EffortRows({ effort, onPick }: { effort: EffortLevel | null; onPick: (l
                     <span className="truncate">Auto</span>
                     <span className="truncate text-[11.5px] text-muted">The model's own default</span>
                 </span>
-                <span className="w-[14px] flex-none" />
+                <span className="flex w-[14px] flex-none justify-center">
+                    {autoOn ? <Check size={13} aria-hidden /> : null}
+                </span>
             </button>
-            <div className={MENU_FOOT}>Sends /effort to Claude Code</div>
+            <div className={MENU_FOOT}>{foot}</div>
         </>
     );
 }
@@ -580,7 +593,7 @@ function ModeChip({ mode, onPick }: { mode: ClaudeMode; onPick: (target: ClaudeM
                             tabIndex={-1}
                             data-chat-mode-choice={c.mode}
                             onClick={() => onPick(c.mode, m)}
-                            className={row(c.mode === mode)}
+                            className={menuRow(c.mode === mode)}
                         >
                             <span className="flex min-w-0 flex-1 flex-col items-start gap-px">
                                 <span>{modeLabel(c.mode)}</span>

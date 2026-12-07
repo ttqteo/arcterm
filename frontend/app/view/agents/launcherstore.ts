@@ -13,7 +13,7 @@ import { atom, type PrimitiveAtom } from "jotai";
 import { clearDraftAttachments, draftAttachments } from "./composerattachments";
 import type { Runtime } from "./launch";
 import { draftShown, type LauncherKind } from "./launcher";
-import type { LaunchModel } from "./launchermodel";
+import type { LaunchEffort, LaunchModel } from "./launchermodel";
 import { appendPage, RESUME_PAGE, resumeScopeKey } from "./launcherresume";
 import {
     applySuggestion,
@@ -68,10 +68,11 @@ export const launcherBranchListAtom = atom(false) as PrimitiveAtom<boolean>;
 // the project's account, else the active one (claudeaccount.ts pickedLaunchAccount).
 export const launcherAccountMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherAccountAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
-// The title row's Claude model menu, and its pick for this launch (launchermodel.ts). Unlike the draft, the pick never
-// outlives the open: each open starts on Default.
+// The title row's Claude model menu, and its model and effort picks for this launch (launchermodel.ts). Unlike the
+// draft, the picks never outlive the open: each open starts on Default.
 export const launcherModelMenuAtom = atom(false) as PrimitiveAtom<boolean>;
 export const launcherModelAtom = atom<LaunchModel>("default") as PrimitiveAtom<LaunchModel>;
+export const launcherEffortAtom = atom<LaunchEffort>("default") as PrimitiveAtom<LaunchEffort>;
 // the recent sessions the agent half offers to resume; null until this open's load lands
 export const launcherSessionsAtom = atom<SessionInfo[] | null>(null) as PrimitiveAtom<SessionInfo[] | null>;
 // The Resume list's paging: the scope (launcherresume.ts resumeScopeKey) the list was last loaded for, the cursor of
@@ -155,6 +156,7 @@ export function openLauncher(
     }
     closedAt = null;
     globalStore.set(launcherModelAtom, "default");
+    globalStore.set(launcherEffortAtom, "default");
     const kind: LauncherKind = prefill != null ? "run" : door;
     globalStore.set(launcherKindAtom, kind);
     globalStore.set(launcherRestoredAtom, prefill == null && draftShown(keptDraft()));

@@ -28613,8 +28613,11 @@ const launcherScenario = {
         );
 
         // 29. the model pick (docs/superpowers/specs/2026-12-01-launcher-model-pick-design.md): Claude Code's title row has
-        // a Model menu on Default, Alt+M cycles it and wraps, another agent hides it and keeps the pick, and the launched
-        // block's agent:baseargs carry --model opus. The launch runs `claude --version` with no task, so no agent works.
+        // the chat footer's Model menu on Default (the four current models, Effort and More models), Alt+M cycles it and
+        // wraps, 2 picks Opus 5.5 while it is open, its Effort submenu picks High, another agent hides it and keeps the
+        // picks, and the launched block's agent:baseargs carry --model claude-opus-5-5 --effort high. The launch runs
+        // `claude --version` with no task, so no agent works. The menu is portaled out of the dialog, which would clip it,
+        // so its parts are found on the document.
         await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         await polishWaitFor(h, `!${LAUNCHER}`, 3000);
         await h.ev(OPEN_NEW_AGENT);
@@ -28627,34 +28630,58 @@ const launcherScenario = {
         const modelNow = () => h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.getAttribute('data-launcher-model') ?? null`);
         const modelOpened = await modelNow();
         await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
-        await polishWaitFor(h, `!!${LAUNCHER}?.querySelector('[data-launcher-model-menu]')`, 2000);
+        await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
         const menuItems = await h.ev(
-            `[...(${LAUNCHER}?.querySelectorAll('[data-launcher-model-item]') ?? [])].map((b) => b.getAttribute('data-launcher-model-item'))`
+            `[...document.querySelectorAll('[data-launcher-model-menu] [data-launcher-model-item]')].map((b) => b.getAttribute('data-launcher-model-item'))`
         );
         await h.shot("cdp-shots/launcher-14-model-menu.png");
         await launcherPress(h, "Escape");
-        const menuShut = await polishWaitFor(h, `!${LAUNCHER}?.querySelector('[data-launcher-model-menu]')`, 2000);
+        const menuShut = await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
         const dialogStays = await h.ev(`!!${LAUNCHER}`);
         const cycled = [];
         for (let i = 0; i < 6; i++) {
             await launcherPress(h, "m", { alt: true });
             cycled.push(await modelNow());
         }
-        await h.shot("cdp-shots/launcher-15-model-opus.png");
+        // the open menu's 2 picks the second current model, and shuts it
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
+        await launcherPress(h, "2");
+        const digitPick = await modelNow();
+        const digitShut = await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
+        // Effort opens to the menu's left; High is picked and named on the button
+        await h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.click()`);
+        await polishWaitFor(h, `!!document.querySelector('[data-launcher-model-menu]')`, 2000);
+        await h.ev(`document.querySelector('[data-launcher-opens-sub="effort"]')?.click()`);
+        const effortShown = await polishWaitFor(h, `!!document.querySelector('[data-launcher-submenu="effort"]')`, 2000);
+        await polishNap(300);
+        await h.shot("cdp-shots/launcher-15-model-effort.png");
+        await h.ev(`document.querySelector('[data-launcher-submenu="effort"] [data-chat-effort-choice="high"]')?.click()`);
+        await polishWaitFor(h, `!document.querySelector('[data-launcher-model-menu]')`, 2000);
+        const effortNow = () => h.ev(`${LAUNCHER}?.querySelector('[data-launcher-model]')?.getAttribute('data-launcher-effort') ?? null`);
+        const effortPicked = await effortNow();
         await launcherPickStart(h, "terminal");
         const hiddenOnTerminal = (await modelNow()) === null;
         await launcherPickStart(h, "claude");
         const keptPick = await modelNow();
+        const keptEffort = await effortNow();
         rec(
-            "29. Claude Code's title row shows the Model menu on Default with its five picks; Esc shuts it, not the dialog; Alt+M cycles Opus → Sonnet → Haiku → Fable → Default and on; Terminal hides it and Claude Code brings the pick back",
+            "29. Claude Code's title row shows the Model menu on Default with Default and the four current models; Esc shuts it, not the dialog; Alt+M cycles them and wraps; 2 picks Opus 5.5; Effort picks High; Terminal hides it and Claude Code brings both picks back",
             modelOpened === "default" &&
-                JSON.stringify(menuItems) === JSON.stringify(["default", "opus", "sonnet", "haiku", "fable"]) &&
+                JSON.stringify(menuItems) ===
+                    JSON.stringify(["default", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) &&
                 menuShut &&
                 dialogStays &&
-                JSON.stringify(cycled) === JSON.stringify(["opus", "sonnet", "haiku", "fable", "default", "opus"]) &&
+                JSON.stringify(cycled) ===
+                    JSON.stringify(["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "default", "claude-fable-5-2"]) &&
+                digitPick === "claude-opus-5-5" &&
+                digitShut &&
+                effortShown &&
+                effortPicked === "high" &&
                 hiddenOnTerminal &&
-                keptPick === "opus",
-            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, hiddenOnTerminal, keptPick })
+                keptPick === "claude-opus-5-5" &&
+                keptEffort === "high",
+            JSON.stringify({ modelOpened, menuItems, menuShut, dialogStays, cycled, digitPick, digitShut, effortShown, effortPicked, hiddenOnTerminal, keptPick, keptEffort })
         );
 
         await h.ev(`(async () => {
@@ -28681,15 +28708,24 @@ const launcherScenario = {
         const launchedMeta = modelAdded.length === 1 ? (await waveService(h, "object", "GetObject", [`block:${modelAdded[0]}`]))?.meta : null;
         const baseArgs = launchedMeta?.["agent:baseargs"] ?? [];
         const at = baseArgs.indexOf("--model");
+        const effortAt = baseArgs.indexOf("--effort");
         await h.ev(OPEN_NEW_AGENT);
         await polishWaitFor(h, `!!${LAUNCHER}`, 5000);
         await polishNap(400);
         await launcherPickStart(h, "claude");
         const reopenedModel = await modelNow();
+        const reopenedEffort = await effortNow();
         rec(
-            "30. Launch agent on Opus starts a block whose agent:baseargs hold --model opus, and the next open starts on Default",
-            modelLaunchClosed && launchedMeta?.cmd === "claude" && at >= 0 && baseArgs[at + 1] === "opus" && reopenedModel === "default",
-            JSON.stringify({ modelLaunchClosed, modelAdded, cmd: launchedMeta?.cmd, baseArgs, reopenedModel })
+            "30. Launch agent on Opus 5.5 at High starts a block whose agent:baseargs hold --model claude-opus-5-5 --effort high, and the next open starts on Default",
+            modelLaunchClosed &&
+                launchedMeta?.cmd === "claude" &&
+                at >= 0 &&
+                baseArgs[at + 1] === "claude-opus-5-5" &&
+                effortAt >= 0 &&
+                baseArgs[effortAt + 1] === "high" &&
+                reopenedModel === "default" &&
+                reopenedEffort === "default",
+            JSON.stringify({ modelLaunchClosed, modelAdded, cmd: launchedMeta?.cmd, baseArgs, reopenedModel, reopenedEffort })
         );
         await h.ev(`${LAUNCHER}?.querySelector('button[aria-label="Close"]')?.click()`);
         return steps;

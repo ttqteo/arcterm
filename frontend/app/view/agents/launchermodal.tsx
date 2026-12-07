@@ -19,7 +19,7 @@
 // reopens it on the last pick; Mod+N and Mod+Shift+R, and the Brief's `r`, open it at the agent or the run door.
 
 import { launchAgent } from "@/app/cockpit/cockpit-actions";
-import { springPop, viewFade } from "@/app/element/motiontokens";
+import { viewFade } from "@/app/element/motiontokens";
 import { DialogButton } from "@/app/modals/dialogbutton";
 import { focusTrapTarget } from "@/app/modals/modalfocus";
 import { ModalShell } from "@/app/modals/modalshell";
@@ -45,12 +45,13 @@ import {
     X,
     Zap,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { centerModeAtom, overviewProjectAtom, showCouncilSetup } from "./agentcenter";
 import type { AgentsViewModel } from "./agents";
 import { channelsAtom, primeChannels } from "./channelsstore";
 import type { EditorLike } from "./chateditor";
+import { MODEL_CHOICES } from "./chatfootermodel";
 import { expandPastes } from "./chatpastes";
 import {
     accountLaunchMeta,
@@ -110,7 +111,8 @@ import {
     type StartRowId,
 } from "./launcher";
 import { AgentFields, useProjectBranches } from "./launcheragentfields";
-import { applyLaunchModel, LAUNCH_MODELS, launchModelLabel, nextLaunchModel, type LaunchModel } from "./launchermodel";
+import { applyLaunchEffort, applyLaunchModel, nextLaunchModel } from "./launchermodel";
+import { LaunchModelPicker, pickLaunchModel } from "./launchermodelpicker";
 import {
     createPeekLoader,
     PEEK_COUNT,
@@ -151,6 +153,7 @@ import {
     launcherBusyAtom,
     launcherChunksAtom,
     launcherCommandAtom,
+    launcherEffortAtom,
     launcherFlagMenuAtom,
     launcherGoalAtom,
     launcherKindAtom,
@@ -356,88 +359,6 @@ function AccountPicker({
     );
 }
 
-// The title row of a claude launch: the model it runs on, a click (or Alt+M) away from the others. The pick is for this
-// launch only and never changes the default in ~/.claude/settings.json; Default adds no flag.
-function ModelPicker({ current, chord, open }: { current: LaunchModel; chord: string; open: boolean }) {
-    const setOpen = (v: boolean) => globalStore.set(launcherModelMenuAtom, v);
-    return (
-        <div
-            className="relative shrink-0"
-            onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                    setOpen(false);
-                }
-            }}
-        >
-            <button
-                type="button"
-                tabIndex={-1}
-                data-launcher-model={current}
-                aria-haspopup="menu"
-                aria-expanded={open}
-                title={`Run this agent on another model, this launch only (${chord})`}
-                onClick={() => setOpen(!open)}
-                className={cn(
-                    "flex cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-[3px] text-[12px]",
-                    open ? "bg-accentbg text-accent-soft" : "text-muted hover:bg-surface-hover hover:text-primary"
-                )}
-            >
-                <span>Model: {launchModelLabel(current)}</span>
-                <span className="font-mono text-[10px] text-ink-faint">{chord}</span>
-                <ChevronDown size={12} strokeWidth={2} className="shrink-0" />
-            </button>
-            {/* it pops on the spring from the button's corner (DESIGN.md Motion); Alt+M changes the pick without it */}
-            <AnimatePresence>
-                {open ? (
-                    <motion.div
-                        key="menu"
-                        role="menu"
-                        data-launcher-model-menu
-                        variants={springPop}
-                        initial="initial"
-                        animate="animate"
-                        exit="exit"
-                        style={{ transformOrigin: "top right" }}
-                        className="absolute right-0 top-full z-10 mt-1 flex min-w-[160px] flex-col rounded-[10px] border border-edge-mid frost p-1 shadow-popover"
-                    >
-                        {LAUNCH_MODELS.map((m) => {
-                            const on = m === current;
-                            return (
-                                <button
-                                    key={m}
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={on}
-                                    tabIndex={-1}
-                                    data-launcher-model-item={m}
-                                    onClick={() => {
-                                        globalStore.set(launcherModelAtom, m);
-                                        setOpen(false);
-                                    }}
-                                    className={cn(
-                                        "flex cursor-pointer items-center gap-2 rounded-[7px] px-2 py-[6px] text-left text-[12.5px]",
-                                        on ? "bg-accentbg text-accent-soft" : "text-primary hover:bg-surface-hover"
-                                    )}
-                                >
-                                    <span className="min-w-0 flex-1 truncate">{launchModelLabel(m)}</span>
-                                    {m === "default" ? (
-                                        <span className="shrink-0 text-[11px] text-muted">Claude Code decides</span>
-                                    ) : null}
-                                    <Check
-                                        size={13}
-                                        strokeWidth={2}
-                                        className={cn("shrink-0", on ? "" : "invisible")}
-                                    />
-                                </button>
-                            );
-                        })}
-                    </motion.div>
-                ) : null}
-            </AnimatePresence>
-        </div>
-    );
-}
-
 export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const door = useAtomValue(model.launcherAtom);
     const open = door != null;
@@ -481,6 +402,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
     const accountPick = useAtomValue(launcherAccountAtom);
     const accountMenuOpen = useAtomValue(launcherAccountMenuAtom);
     const modelPick = useAtomValue(launcherModelAtom);
+    const effortPick = useAtomValue(launcherEffortAtom);
     const modelMenuOpen = useAtomValue(launcherModelMenuAtom);
     const shape = useAtomValue(runShapeAtom);
     const start = useAtomValue(startAtom);
@@ -614,9 +536,15 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
             globalStore.set(launcherModelMenuAtom, false);
         }
     }, [claudeLaunch]);
-    // the pick on a startup command: a new launch keeps a --model typed in the Command field, a resume swaps its own
-    const withModel = (command: string, resumed: boolean) =>
-        claudeLaunch ? applyLaunchModel(command, modelPick, resumed ? "replace" : "keep") : command;
+    // the picks on a startup command: a new launch keeps a --model or --effort typed in the Command field, a resume
+    // swaps its own
+    const withModel = (command: string, resumed: boolean) => {
+        if (!claudeLaunch) {
+            return command;
+        }
+        const mode = resumed ? "replace" : "keep";
+        return applyLaunchEffort(applyLaunchModel(command, modelPick, mode), effortPick, mode);
+    };
     const footer = footerLine({
         kind,
         shape,
@@ -1363,6 +1291,7 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 branchListOpen: branchListShown,
                 accountMenuOpen: accountMenuShown,
                 modelMenuOpen: modelMenuShown,
+                modelCount: MODEL_CHOICES.length,
                 modelOffered: claudeLaunch,
                 resumePicked: resume != null,
                 stepShown,
@@ -1462,6 +1391,9 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                 return;
             case "cycle-model":
                 globalStore.set(launcherModelAtom, nextLaunchModel(modelPick));
+                return;
+            case "pick-model":
+                pickLaunchModel(MODEL_CHOICES[action.index].id);
                 return;
             case "dismiss-inner":
                 // the inner thing takes this Escape; ModalShell's would close the dialog
@@ -1626,7 +1558,12 @@ export function LauncherModal({ model }: { model: AgentsViewModel }) {
                             </span>
                         ) : null}
                         {claudeLaunch ? (
-                            <ModelPicker current={modelPick} chord={altKey("m")} open={modelMenuShown} />
+                            <LaunchModelPicker
+                                current={modelPick}
+                                effort={effortPick}
+                                chord={altKey("m")}
+                                open={modelMenuShown}
+                            />
                         ) : null}
                         <button
                             type="button"
