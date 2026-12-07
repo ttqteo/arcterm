@@ -23,6 +23,19 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-08
+- [ ] (arcterm) **The What's new picture for Ask in side chat is still `shot: none`** (the CHANGELOG line that opens
+  Added: select a passage in Chat, press `a`). A run can't take it: with the Ask tab open on an answered question in
+  the dev app, run `node scripts/whatsnew-shot.mjs rail-ask --selector 'aside[aria-label="Agent details"]'` and
+  replace the `<!-- shot: none -->` in that line with the comment it prints.
+- [ ] (arcterm) **The Ask tab's motion** (`railaskpane.tsx`; the CDP scenario `rail-ask-side-chat` checks end states,
+  not motion). On a live Claude agent, select a passage in Chat, press `a` and ask a question: the tab fades in when
+  the first question is asked; its green dot on the tab and the state line's dot ("Answering · N s") pulse while the
+  turn runs; the caret at the end of the streaming text pulses; nothing jumps when the answer finishes.
+- [ ] (arcterm) **The Ask tab's layout against the canvas `rail-ask-side-chat`**, at the rail's 300px: the quote above
+  the question's bubble, the answer, the button that puts it into the chat box, the red failure line when a turn
+  fails, and the box locked while a turn runs and open after it.
+
 ## 2026-12-07
 - [ ] (arcterm) **A session Claude's safeguards moved to Opus 4.8 says so** (`readSafeguardSwitch` in
   `wshcmd-agenthook.go`, `safeguardmark.ts`). A real flag can't be staged: the next time Claude Code writes "Opus 4.8
