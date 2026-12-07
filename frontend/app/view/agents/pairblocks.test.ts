@@ -6,6 +6,7 @@ import type { ChatItem } from "./chatmodel";
 import { stepsPartKey } from "./chatsteplist";
 import {
     allKept,
+    claimCountParts,
     claimCounts,
     editStat,
     foldPairChange,
@@ -22,6 +23,7 @@ import {
     parsePairDrops,
     parsePairItems,
     placePairLists,
+    splitKept,
     waitingCount,
     waitingLabel,
     type PairBlockItem,
@@ -442,6 +444,23 @@ describe("judgeEditRowsOf", () => {
         // wrong first, then unverified, then held
         expect(rows[1].claims.map((c) => c.status)).toEqual(["wrong", "held"]);
         expect(claimCounts(rows[1].claims)).toBe("1 wrong · 1 held");
+    });
+
+    it("folds the keeps under the edits, but not a keep a doubt sits under, and not when every edit keeps", () => {
+        const lines = ["keep D1", "keep D2 — fine", "  wrong: x — a.go:1", "change D3: new — why", "keep D4", "add: p"];
+        const rows = judgeEditRowsOf(parseJudgeMarks(lines.join("\n")), null);
+        const { shown, kept } = splitKept(rows, false);
+        expect(shown.map((r) => r.label || r.kind)).toEqual(["D2", "D3", "add"]);
+        expect(kept.map((r) => r.label)).toEqual(["D1", "D4"]);
+        expect(splitKept(rows, true)).toEqual({ shown: rows, kept: [] });
+    });
+
+    it("splits the claim counts by kind, so a wrong can stand out", () => {
+        const rows = judgeEditRowsOf(marks, null);
+        expect(claimCountParts(rows[1].claims)).toEqual([
+            { status: "wrong", text: "1 wrong" },
+            { status: "held", text: "1 held" },
+        ]);
     });
 
     it("names an item without a pair view as written, a bare number as #n", () => {

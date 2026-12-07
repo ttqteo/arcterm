@@ -36,6 +36,8 @@ describe("btwPrompt", () => {
         const p = btwPrompt("which file?");
         expect(p).toMatch(/side question/);
         expect(p).toMatch(/no tools/);
+        // the running turn's request is in the fork's context, unanswered: the fork must leave it to the main agent
+        expect(p).toMatch(/belongs to the main agent/);
         expect(p.trimEnd().endsWith("which file?")).toBe(true);
     });
 });
