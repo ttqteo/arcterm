@@ -707,6 +707,33 @@ describe("wakeFailure", () => {
     it("keeps the failure it was made from: the stage and reason the log line names", () => {
         const f = wakeFailure(sendFailure(new SubmitError("enter", "no shell input chan")), "timed out");
         expect(f).toMatchObject({ stage: "enter", reason: "no shell input chan" });
+        expect(f.restart).toBeFalsy();
+    });
+    it("reads a wake refused as not asleep as an agent still starting: send again once it is up", () => {
+        // a controller with no input chan yet whose process has not ended: AgentsWakeCommand answers "not asleep"
+        const f = wakeFailure(
+            sendFailure(new SubmitError("type", "no shell input chan")),
+            'agent "Lumen" is not asleep'
+        );
+        expect(f.restore).toBe(true);
+        expect(f.message).toContain("still starting");
+        expect(f.message).toContain("send it again once it is up");
+        expect(f.message).not.toContain("exited");
+        expect(f.message).not.toContain("could not be started again");
+        expect(f.message).not.toContain("not asleep");
+        expect(f.restart).toBeFalsy();
+    });
+    it("shows nothing of the roster's refusal and offers Restart instead", () => {
+        const f = wakeFailure(
+            sendFailure(new SubmitError("type", "no shell input chan")),
+            'tab "6904fb40-cf3e-4554-8484-e0d8d0f424d7" is not a live agent session; wsh agents list shows the live agents'
+        );
+        expect(f.restore).toBe(true);
+        expect(f.restart).toBe(true);
+        expect(f.message).toContain("restart it, then send it again");
+        expect(f.message).not.toContain("not a live agent session");
+        expect(f.message).not.toContain("6904fb40");
+        expect(f.message).not.toContain("wsh");
     });
 });
 
@@ -719,8 +746,10 @@ describe("exitedFailure", () => {
             expect(e.restore).toBe(true);
             expect(e.message).toContain("Claude Code exited before it started a session");
             expect(e.message).toContain("nothing was sent");
-            expect(e.message).toContain("press Restart");
+            expect(e.message).toContain("restart it, then send it again");
             expect(e.message).toContain("back in the chat box");
+            // the toast offers Restart itself: a compact composer has no Restart of its own
+            expect(e.restart).toBe(true);
         }
     });
     it("names the harness as given, capitalised, and says the agent when it knows none", () => {

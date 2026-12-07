@@ -44,13 +44,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { goalFromLines } from "../../../../claude/arc-mod/hooks/goal-core";
 import { BoardPointerContext } from "../boards/boardphrase";
 import { boardPointerShapesAtom } from "../boards/boardpointerstore";
-import { readTermLines, readTermShapes } from "../term/termpaste";
+import { readTermLines } from "../term/termpaste";
 import { confirmCloseSession } from "./agentactions";
 import { canStop } from "./agentcomposer";
 import {
     getControllerStatusAtom,
     getProcExitAtom,
-    resyncController,
+    restartAgentProcess,
     seedControllerStatus,
 } from "./agentcontrollerstore";
 import { agentCwd } from "./agentcwd";
@@ -654,23 +654,16 @@ function ChatEmpty({ agent, error }: { agent: AgentVM; error: string | null }) {
     const screen = useEndedScreen(blockId, ended);
     const v = chatEmptyView(agent, { status, screen });
     const [restarting, setRestarting] = useState(false);
-    // a forced resync stops the old controller and runs the block's launch again; the status turns running (the view
-    // returns to starting) or the process ends again with a newer start stamp. A refused one reaches the roster as the
-    // agent's start error (resyncController), which reads as failed.
+    // the view returns to starting, or reads exited again with a newer start stamp, or failed when the start was refused
+    // (restartAgentProcess)
     const restart = () => {
         if (blockId == null || restarting) {
             return;
         }
         setRestarting(true);
-        const shape = readTermShapes(blockId).at(-1);
         fireAndForget(async () => {
             try {
-                await resyncController({
-                    tabid: agent.id,
-                    blockid: blockId,
-                    forcerestart: true,
-                    rtopts: shape != null ? { termsize: { rows: shape.rows, cols: shape.cols } } : undefined,
-                });
+                await restartAgentProcess(agent.id, blockId);
             } finally {
                 setRestarting(false);
             }

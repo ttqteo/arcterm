@@ -5,7 +5,7 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { getControllerStatusAtom } from "./agentcontrollerstore";
+import { getControllerStatusAtom, restartAgentProcess, seedControllerStatus } from "./agentcontrollerstore";
 import { wakeAgent, wakeErrorToast } from "./agentsleep";
 import { askBtw, logLine, submitToAgent } from "./agentsubmit";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
@@ -262,10 +262,13 @@ export function useAgentSend(
                 } catch (e) {
                     let f = sendFailure(e);
                     if (agent != null && processGone(f)) {
+                        // the status events before a reload are lost, and only Chat seeds the status as it mounts: a
+                        // composer elsewhere reads it from the backend first, so it decides as Chat would
+                        await seedControllerStatus(target);
                         if (exitedBeforeSession(agent, globalStore.get(getControllerStatusAtom(target)))) {
                             // it ended before it ever reported a session: wavesrv's roster does not list it, so a wake
                             // cannot bring it back, and it most often died at launch. The text goes back to the box
-                            // and the toast points at Chat's Restart, which the pending bubble's going brings back
+                            // and the toast offers Restart (in Chat its empty area does too, once the bubble is gone)
                             logLine(
                                 `[chat-send] exited-before-session block=${target.slice(0, 8)} after="${f.reason}"`
                             );
@@ -289,10 +292,18 @@ export function useAgentSend(
                     if (f.restore && own !== "") {
                         putBack(own);
                     }
+                    const tabId = agent?.id;
                     pushToast({
                         title: name ? `Message to ${name} not sent` : "Message not sent",
                         message: f.message,
                         level: "error",
+                        action:
+                            f.restart && tabId != null
+                                ? {
+                                      label: "Restart",
+                                      run: () => fireAndForget(() => restartAgentProcess(tabId, target)),
+                                  }
+                                : undefined,
                     });
                     onFailed?.(f);
                 }
