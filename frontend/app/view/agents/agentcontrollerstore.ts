@@ -7,6 +7,7 @@ import { waveEventSubscribeSingle } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
+import { readTermShapes } from "../term/termpaste";
 
 // keyed by bare block id (BlockControllerRuntimeStatus.blockid, not an oref); undefined = no output seen yet
 const lastOutputAtoms = new Map<string, PrimitiveAtom<number | undefined>>();
@@ -133,6 +134,20 @@ export async function resyncController(data: CommandControllerResyncData): Promi
         throw e;
     }
     globalStore.set(errAtom, undefined);
+}
+
+/** Runs an agent's block launch again, at its terminal's last size: a forced resync stops the old controller and starts
+ * the launch, so the status turns running or the process ends again with a newer start stamp; a refused one reaches the
+ * roster as the agent's start error (resyncController). Chat's exited Restart and the Restart a failed send's toast
+ * offers (agentcomposer.tsx) both run it. */
+export async function restartAgentProcess(tabId: string, blockId: string): Promise<void> {
+    const shape = readTermShapes(blockId).at(-1);
+    await resyncController({
+        tabid: tabId,
+        blockid: blockId,
+        forcerestart: true,
+        rtopts: shape != null ? { termsize: { rows: shape.rows, cols: shape.cols } } : undefined,
+    });
 }
 
 let subscribed = false;
