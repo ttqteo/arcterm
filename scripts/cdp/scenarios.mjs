@@ -30,6 +30,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 as zlibCrc32, deflateSync } from "node:zlib";
 import { SURFACE_LABEL } from "./attach.mjs";
+import { checks } from "./checks.mjs";
 import { narrationFeed } from "./narrationfeed.mjs";
 import {
     MEMORY_ASK_ERROR,
@@ -45,6 +46,7 @@ import {
     writeMemoryStates,
 } from "./memory-fixtures.mjs";
 import { notesWsh, vaultRemote, vaultRoot } from "./notes-wsh.mjs";
+import { openShort, readOrder, swapVerdict, verdictLine } from "./toaststack.mjs";
 import {
     clipShot as officeClipShot,
     dev as officeDev,
@@ -74994,8 +74996,134 @@ const toastsDismissed = (h) =>
         return until(() => document.querySelector("[data-notification-toast]") == null, 2000);
     `);
 
+// Toasts arriving together (docs/superpowers/specs/2026-12-07-toast-stack-no-overlap-design.md). Each swap starts from an
+// empty stack with its starting toasts at rest, makes its whole change in one task (so it lands in one frame) through the
+// store's own pushToast / dismissToast, and samples every animation frame for TOAST_SAMPLE_MS. `dismiss` indexes `start`.
+// Titles are distinct, since they tell one toast from another across frames; D leans on the store keeping five (MAX_TOASTS).
+const TOAST_SAMPLE_MS = 1200;
+const TOAST_SWAPS = [
+    { key: "A", name: "two toasts pushed together onto an empty stack", start: [], dismiss: [], push: ["A new 1", "A new 2"] },
+    { key: "B", name: "three toasts pushed together onto a stack holding one", start: ["B old 1"], dismiss: [], push: ["B new 1", "B new 2", "B new 3"] },
+    { key: "C", name: "one toast dismissed and two pushed together onto a stack of two", start: ["C old 1", "C old 2"], dismiss: [1], push: ["C new 1", "C new 2"] },
+    {
+        key: "D",
+        name: "two toasts pushed together onto a full stack of five, the two oldest evicted",
+        start: ["D old 1", "D old 2", "D old 3", "D old 4", "D old 5"],
+        dismiss: [],
+        push: ["D new 1", "D new 2"],
+    },
+];
+
+// what both page scripts below start from: the store, and a way to take every toast down and wait for the last exit
+const TOAST_LIB = `
+    const { pushToast, dismissToast, toastsAtom } = await mod("app/cockpit/notificationstore.ts");
+    const { globalStore } = await mod("app/store/jotaiStore.ts");
+    const items = () => [...document.querySelectorAll("[data-notification-item]")];
+    const clearToasts = () => {
+        for (const t of globalStore.get(toastsAtom)) dismissToast(t.id);
+        return until(() => items().length === 0, 4000);
+    };
+`;
+
+// the stack emptied: toastsAtom is clear, no timer is left on a toast, and no card is still drawn on its way out
+const toastsCleared = (h) => lookEval(h, `${TOAST_LIB} return clearToasts();`);
+
+// one swap, run in the page: { reduce, frames, settled, atom, rest }. frames is one entry per animation frame, { t, toasts },
+// each toast { title, item, slot, overflow, opacity, content, clip, inline, running } (toaststack.mjs); rest is the same
+// toasts once the stack came to rest, atom the titles in toastsAtom (oldest first, main's order)
+const toastSwap = (h, swap) =>
+    lookEval(h, `
+        ${TOAST_LIB}
+        const swap = ${JSON.stringify(swap)};
+        const stack = document.querySelector("[data-pet-avoid][role=status]");
+        if (stack == null) throw new Error("no toast stack in the page");
+        // a toast stays the whole swap: the 6 s a toast lives by default would take one down mid-sample
+        const push = (title) => pushToast({ title, message: "", level: "info", ttlMs: 60000 });
+        // at rest: the stack's height has not moved for 300 ms, which every slot opening or closing would move
+        const settle = async () => {
+            let last = -1;
+            let since = Date.now();
+            for (const t0 = Date.now(); Date.now() - t0 < 4000; await nap(50)) {
+                const height = stack.getBoundingClientRect().height;
+                if (height !== last) {
+                    last = height;
+                    since = Date.now();
+                } else if (Date.now() - since >= 300) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const px = (n) => Math.round(n * 100) / 100;
+        const rectOf = (el) => {
+            const r = el.getBoundingClientRect();
+            return { left: px(r.left), top: px(r.top), right: px(r.right), bottom: px(r.bottom) };
+        };
+        // what a faded ancestor takes off a card: computed opacity multiplied from the card up to the stack
+        const opacityOf = (el) => {
+            let o = 1;
+            for (let e = el; e != null; e = e.parentElement) {
+                o *= Number(getComputedStyle(e).opacity);
+                if (e === stack) break;
+            }
+            return Math.round(o * 1000) / 1000;
+        };
+        // content, clip, inline and running say why a slot is not open or still clips: what it has to open to (the card plus
+        // its mt-2, which sits inside the slot), whether the slot's own measure holds it clipped, what its inline style
+        // says, and how many animations it still has
+        const read = () =>
+            items().map((item) => {
+                const slot = item.closest("[data-notification-slot]");
+                return {
+                    title: flat(item.querySelector("[data-notification-toast]")),
+                    item: rectOf(item),
+                    slot: slot == null ? null : rectOf(slot),
+                    overflow: slot == null ? null : getComputedStyle(slot).overflow,
+                    opacity: opacityOf(item),
+                    content: px(item.getBoundingClientRect().height + (parseFloat(getComputedStyle(item).marginTop) || 0)),
+                    clip: slot == null ? null : slot.hasAttribute("data-notification-clip"),
+                    inline: slot == null ? null : { height: slot.style.height, overflow: slot.style.overflow, opacity: slot.style.opacity },
+                    running: slot == null ? null : slot.getAnimations().length,
+                };
+            });
+        const sample = (ms) =>
+            new Promise((resolve) => {
+                const frames = [];
+                const t0 = performance.now();
+                const tick = () => {
+                    const t = performance.now() - t0;
+                    frames.push({ t: Math.round(t), toasts: read() });
+                    if (t < ms) requestAnimationFrame(tick);
+                    else resolve(frames);
+                };
+                requestAnimationFrame(tick);
+            });
+
+        await clearToasts();
+        const ids = swap.start.map(push);
+        await until(() => items().length === swap.start.length, 4000);
+        await settle();
+        // the change, in one task: React renders all of it in one frame, and the sampler is waiting for the next one
+        const sampling = (() => {
+            for (const i of swap.dismiss) dismissToast(ids[i]);
+            for (const title of swap.push) push(title);
+            return sample(${TOAST_SAMPLE_MS});
+        })();
+        const frames = await sampling;
+        await until(() => items().length === globalStore.get(toastsAtom).length, 4000);
+        const settled = await settle();
+        return {
+            reduce: matchMedia("(prefers-reduced-motion: reduce)").matches,
+            frames,
+            settled,
+            atom: globalStore.get(toastsAtom).map((t) => t.title),
+            rest: read(),
+        };
+    `);
+
 // the toasts are checked in each of Jarvis's forms: the hologram (the default) stays put and the stack stands above it, and Sprout
-// steps off the stretch under a new toast within 2 s. The form is read once at boot, so each pass reloads into it
+// steps off the stretch under a new toast within 2 s. The form is read once at boot, so each pass reloads into it. The
+// hologram pass also runs the TOAST_SWAPS, toasts arriving together, before the reload into Sprout
 const notificationToasts = {
     name: "notification-toasts",
     surface: "cockpit",
@@ -75012,6 +75140,58 @@ const notificationToasts = {
         const shown = await toastsShown(h);
         await h.shot(lookShot("notification-toasts"));
         const dismissed = await toastsDismissed(h);
+        // a swap that threw (no module, no stack) is its own failed check, not a scenario that threw and lost the steps above
+        const swaps = [];
+        for (const swap of TOAST_SWAPS) swaps.push(await toastSwap(h, swap).catch((e) => ({ error: String(e?.message ?? e) })));
+        await toastsCleared(h); // the Sprout pass starts from an empty stack
+        const together = checks();
+        const togetherLines = [];
+        TOAST_SWAPS.forEach((swap, i) => {
+            const ran = swaps[i];
+            const label = `${swap.key}: ${swap.name}`;
+            if (ran.error != null) {
+                together.is(label, false, `the swap threw: ${ran.error}`);
+                togetherLines.push(`${swap.key}: threw`);
+                return;
+            }
+            const v = swapVerdict(ran.frames, { reduce: ran.reduce });
+            together.is(label, v.ok, verdictLine(v));
+            togetherLines.push(`${swap.key}: ${verdictLine(v)}${ran.reduce ? " (reduced motion)" : ""}`);
+        });
+        // main's order once the stack is at rest, after B (three arrive onto one) and D (two arrive and two are evicted), and
+        // every slot open to its card's full height and no longer clipping
+        const order = checks();
+        const orderLines = [];
+        for (const swap of TOAST_SWAPS.filter((s) => s.key === "B" || s.key === "D")) {
+            const ran = swaps[TOAST_SWAPS.indexOf(swap)];
+            if (ran.error != null) {
+                order.is(`${swap.key}: the swap ran`, false, ran.error);
+                orderLines.push(`${swap.key}: threw`);
+                continue;
+            }
+            orderLines.push(`${swap.key}: ${JSON.stringify(ran.atom)}`);
+            const last = ran.rest.find((t) => t.title === ran.atom[ran.atom.length - 1]);
+            order.is(`${swap.key}: the stack came to rest`, ran.settled === true, ran.settled);
+            order.eq(`${swap.key}: titles read top to bottom are toastsAtom's, oldest first`, readOrder(ran.rest), ran.atom);
+            order.is(
+                `${swap.key}: the newest card's bottom is the lowest`,
+                last != null && ran.rest.every((t) => t.item.bottom <= last.item.bottom),
+                { newest: last?.item.bottom ?? null, bottoms: ran.rest.map((t) => t.item.bottom) }
+            );
+            order.eq(`${swap.key}: every slot's overflow`, ran.rest.map((t) => t.overflow), ran.rest.map(() => "visible"));
+            const short = openShort(ran.rest);
+            order.eq(`${swap.key}: every slot is open to its card's full height`, short, []);
+            // a slot that still clips, or stopped short of its card, says why in the step's own text: one line per toast
+            // with what its slot held at rest (a check's got is cut at 160 characters, the detail is not)
+            if (short.length > 0 || ran.rest.some((t) => t.overflow !== "visible")) {
+                for (const t of ran.rest) {
+                    const slot = t.slot == null ? null : Math.round((t.slot.bottom - t.slot.top) * 100) / 100;
+                    orderLines.push(
+                        `${swap.key} slot ${JSON.stringify({ title: t.title, overflow: t.overflow, clip: t.clip, inline: t.inline, running: t.running, slot, content: t.content })}`
+                    );
+                }
+            }
+        }
         await intoForm("sprout");
         const sprout = await toastsShown(h);
         await h.shot(lookShot("notification-toasts-sprout"));
@@ -75038,6 +75218,18 @@ const notificationToasts = {
                 detail: `gap=${shown.holoGap}px cornerGap=${shown.cornerGap}px`,
             },
             { step: "a click dismisses a toast", ok: dismissed === true, detail: `dismissed=${dismissed}` },
+            {
+                step: "toasts arriving together never overlap while they enter",
+                ok: together.ok,
+                detail: togetherLines.join("\n"),
+                checks: together.list,
+            },
+            {
+                step: "the stack settles in main's order, newest nearest the corner",
+                ok: order.ok,
+                detail: orderLines.join("\n"),
+                checks: order.list,
+            },
             {
                 step: "no toast is covered by Sprout: it steps off the stretch under the stack within 2 s",
                 ok: sprout.covered === 0 && sprout.pets.includes("pet"),
