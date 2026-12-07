@@ -541,6 +541,13 @@ describe("launcherKey", () => {
         expect(launcherKey({ ...offered, zone: "input" }, altM)).toEqual({ kind: "none" });
         expect(launcherKey({ ...offered, zone: "textarea" }, altM)).toEqual({ kind: "none" });
     });
+    it("the open model menu's digits pick its models, not a project, and not over a field", () => {
+        const open: LauncherKeyCtx = { ...at("other"), projectCount: 5, modelMenuOpen: true, modelCount: 4 };
+        expect(launcherKey(open, key("1"))).toEqual({ kind: "pick-model", index: 0 });
+        expect(launcherKey(open, key("4"))).toEqual({ kind: "pick-model", index: 3 });
+        expect(launcherKey(open, key("5"))).toEqual({ kind: "none" });
+        expect(launcherKey({ ...open, zone: "input" }, key("2"))).toEqual({ kind: "none" });
+    });
     it("Escape shuts the open model menu before the dialog", () => {
         expect(launcherKey({ ...at("other"), modelMenuOpen: true }, key("Escape"))).toEqual({
             kind: "dismiss-inner",

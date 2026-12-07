@@ -274,3 +274,8 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   post appears; `wsh agents answer <tab8> '[{"selectedindexes":[0]}]'` from the conductor answers it and the worker
   goes on. With the Gatekeeper off, the same question goes straight to the conductor as the line. A question only you
   can answer should leave the chunk `blocked` with a `Parked:` note. Commit: the one adding the conductor skill.
+
+- [ ] (arcterm) **New agent's Model menu moves like the chat box's.** Open New agent on Claude Code and click
+  `Model: Default`: the menu reveals from the button's corner, over the dialog's bottom edge, with nothing cut off.
+  Hover Effort, then More models: each opens to the menu's left and the other folds, no flicker. Click the button
+  twice fast: it ends shut, no panel left half-faded. With the window short (under ~500 px), the panels scroll.
