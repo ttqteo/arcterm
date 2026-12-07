@@ -808,9 +808,9 @@ func laterSuffix(c waveobj.EffortChunk) string {
 	return " · later"
 }
 
-// inProgressTotal says whether a chunk counts toward the progress total, as the cockpit counts it (the initiative band
-// and its popover, popoverProgress in initiativepopovermodel.ts, and the Brief's row): a proposed chunk is not work until
-// it is accepted, and a skipped one has left the plan.
+// inProgressTotal says whether a chunk counts toward the progress total, as the Brief's row counts it: a proposed chunk
+// is not work until it is accepted, and a skipped one has left the plan. The agent's Initiative tab (popoverProgress in
+// initiativepopovermodel.ts) keeps skipped chunks in its total, as settled, to match its Chunks list.
 func inProgressTotal(status string) bool {
 	return status != "proposed" && status != "skipped"
 }

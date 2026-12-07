@@ -23,6 +23,11 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **Skipped chunks stay in the Initiative tab's bar, in a lighter grey** (`initiativepopovermodel.ts`
+  popoverProgress, `briefrowviews.tsx` SEGMENT_BG). Unit tests only. Open the rail's Initiative tab on an agent of an
+  initiative with skipped chunks (Kael sync 12-04): the count beside the bar has the Chunks list's total (`36/51`,
+  done and skipped together), the skipped chunks' segments are a lighter grey than the pending track, and the header
+  ◇ chip and a split cell's bar read the same count.
 - [ ] (arcterm) **A judge stays out of Claude Desktop's import** (`pairlaunch.ts` JUDGE_ENV, `cockpit-actions.ts`
   env, 5a7afc151). Unit tests only. Open a new judge for an agent and let it answer once: the first record of its
   transcript under `~/.claude/projects/<slug>/` has `"entrypoint":"bench"`, its row still reports in (status, verdict
