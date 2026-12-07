@@ -37,6 +37,12 @@ and a picture given to a line that is not big.
 - Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
   `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 
+### Changed
+
+- The Steps panel beside a scenario's screenshots (Final check and the rail's Verify) lists each step on one line, its
+  result and its name. A failed step opens on what it checked, a passing one opens on a click, and the state the
+  scenario read shows indented in a box that scrolls, instead of one long line of JSON under every step.
+
 ### Fixed
 
 - A `/btw` asked while the agent is still working answers only your side question: before, it also answered (or

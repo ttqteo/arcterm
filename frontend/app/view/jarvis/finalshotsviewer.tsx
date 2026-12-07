@@ -5,7 +5,7 @@
 // boards). Opened from the run sheet; everything it shows is derived in finalshotsmodel.ts. The rail's Verify tile opens
 // the same viewer (ShotsViewer) on its one round, from verifymodel.ts's verifyShots.
 
-import { MOTION, microFade, springPop } from "@/app/element/motiontokens";
+import { MOTION, microFade, springPop, springReveal } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
 import { focusTrapTarget, takeModalFocus } from "@/app/modals/modalfocus";
 import { registerModal } from "@/app/modals/modalstack";
@@ -13,6 +13,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { buildFinalShotsBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
 import { cn } from "@/util/util";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +26,7 @@ import {
     shotPath,
     shotRounds,
     stepShot,
+    stepView,
     type ShotRound,
     type ShotScenario,
     type ShotVerdict,
@@ -310,7 +312,7 @@ export function ShotsViewer({
                                         {...drawer}
                                         className="flex flex-none overflow-hidden"
                                     >
-                                        <StepsDrawer scenario={scenario} />
+                                        <StepsDrawer key={scenario.name} scenario={scenario} />
                                     </motion.div>
                                 )}
                             </AnimatePresence>
@@ -592,42 +594,77 @@ function FilmThumb({ path, file, on, onPick }: { path: string; file: string; on:
     );
 }
 
+// Each step is one row: its badge and its name ("1. newest list"). What it checked and the state it read open under it
+// on a press; a failed step starts open, so the drawer reads as the list of names with the failures spelled out.
 function StepsDrawer({ scenario }: { scenario: ShotScenario }) {
+    const part = usePartMotion(springReveal);
+    // a row the person opened or closed, against its default; the drawer is keyed by its scenario, so this resets per tab
+    const [toggled, setToggled] = useState<Record<number, boolean>>({});
     return (
         <aside aria-label="Steps" className="flex w-[360px] flex-none flex-col border-l border-edge-mid bg-modalbg">
             <div className="flex items-baseline gap-2 px-4 pb-1.5 pt-3">
                 <span className="text-[13px] font-semibold">{scenario.name}</span>
                 <span className="text-xs text-ink-mid">{scenarioTally(scenario).long}</span>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto px-4 pb-3.5">
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto px-2.5 pb-3.5">
                 {scenario.steps.map((st, i) => {
                     const badge = STEP_BADGE[st.state] ?? STEP_BADGE.skip;
                     const failed = st.state === "fail";
+                    const v = stepView(st);
+                    const hasMore = v.claim !== "" || v.detail !== "";
+                    const open = hasMore && (toggled[i] ?? failed);
+                    const Chevron = open ? ChevronDown : ChevronRight;
                     return (
-                        <div key={i} className="flex gap-2.5 border-b border-edge-mid py-[9px]">
-                            <span
-                                className={cn(
-                                    "h-fit w-10 flex-none rounded border py-0.5 text-center text-[10.5px] tracking-[.04em]",
-                                    badge.cls
-                                )}
+                        <div key={i} data-final-shots-step={i} className="border-b border-edge-mid py-[3px]">
+                            <button
+                                type="button"
+                                aria-expanded={hasMore ? open : undefined}
+                                disabled={!hasMore}
+                                title={v.claim !== "" ? `${v.title}: ${v.claim}` : v.title}
+                                onClick={() => setToggled((t) => ({ ...t, [i]: !(t[i] ?? failed) }))}
+                                className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:cursor-default disabled:hover:bg-transparent"
                             >
-                                {badge.label}
-                            </span>
-                            <div className="flex min-w-0 flex-col gap-1">
                                 <span
                                     className={cn(
-                                        "text-[13px] leading-normal",
+                                        "w-10 flex-none rounded border py-0.5 text-center text-[10.5px] tracking-[.04em]",
+                                        badge.cls
+                                    )}
+                                >
+                                    {badge.label}
+                                </span>
+                                <span
+                                    className={cn(
+                                        "min-w-0 flex-1 truncate text-[12.5px]",
                                         failed ? "font-semibold text-foreground" : "text-secondary"
                                     )}
                                 >
-                                    {st.step}
+                                    {v.title}
                                 </span>
-                                {st.detail && (
-                                    <span className="break-words text-[11.5px] leading-normal text-ink-mid">
-                                        {st.detail}
-                                    </span>
+                                {hasMore && <Chevron size={12} aria-hidden className="flex-none text-muted" />}
+                            </button>
+                            <AnimatePresence initial={false}>
+                                {open && (
+                                    <motion.div key="open" {...part} className="overflow-hidden">
+                                        <div className="flex flex-col gap-1.5 pb-2 pl-[54px] pr-1.5 pt-0.5">
+                                            {v.claim !== "" && (
+                                                <span
+                                                    className={cn(
+                                                        "text-[12px] leading-normal",
+                                                        failed ? "text-secondary" : "text-ink-mid"
+                                                    )}
+                                                >
+                                                    {v.claim}
+                                                </span>
+                                            )}
+                                            {v.detail !== "" && (
+                                                <pre className="m-0 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-background px-2 py-1.5 font-mono text-[10.5px] leading-[1.45] text-muted">
+                                                    {v.detail}
+                                                </pre>
+                                            )}
+                                        </div>
+                                    </motion.div>
                                 )}
-                            </div>
+                            </AnimatePresence>
                         </div>
                     );
                 })}

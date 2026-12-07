@@ -25388,7 +25388,19 @@ const FS_READ = `(() => {
             path: film[0]?.parentElement?.querySelector(":scope > span")?.textContent ?? null,
             zoom: zoom ? { text: flat(zoom), on: zoom.getAttribute("aria-pressed") === "true" } : null,
             steps: steps ? { text: flat(steps), expanded: steps.getAttribute("aria-expanded") } : null,
-            drawer: drawer ? { fails: [...drawer.querySelectorAll("span")].filter((s) => s.textContent === "FAIL").length } : null,
+            // settled: the drawer's box has grown to its aside's width (the aside keeps its width while the box springs open)
+            drawer: drawer
+                ? {
+                      fails: [...drawer.querySelectorAll("span")].filter((s) => s.textContent === "FAIL").length,
+                      settled: drawer.parentElement.getBoundingClientRect().width >= drawer.getBoundingClientRect().width - 0.5,
+                      // each step: its badge, whether its row is open, and what opened under it
+                      rows: [...drawer.querySelectorAll("[data-final-shots-step]")].map((r) => ({
+                          badge: flat(r.querySelector("button > span")),
+                          expanded: r.querySelector(":scope > button")?.getAttribute("aria-expanded") ?? null,
+                          body: flat(r.querySelector(":scope > div")),
+                      })),
+                  }
+                : null,
             img: img ? { loaded: img.complete && img.naturalWidth > 0, alt: img.alt } : null,
             missing: flat(v.querySelector("[data-final-shots-missing]")) || null,
         };
@@ -25554,7 +25566,10 @@ const finalShotsScenario = {
         );
         s = await finalShotsUntil(
             h,
-            (x) => x.viewer?.tabs[0]?.text.startsWith("jarvis-peek") && x.viewer.drawer != null && x.viewer.img?.loaded === true
+            (x) =>
+                x.viewer?.tabs[0]?.text.startsWith("jarvis-peek") &&
+                x.viewer.drawer?.settled === true &&
+                x.viewer.img?.loaded === true
         );
         v = s?.viewer;
         rec(
@@ -25568,6 +25583,25 @@ const finalShotsScenario = {
             JSON.stringify({ rounds: v?.rounds, tab: v?.tabs[0], steps: v?.steps, drawer: v?.drawer })
         );
         await h.shot("cdp-shots/final-shots-4-round-1.png");
+
+        // a step is one line, its badge and name; a failed one starts open on what it checked, a passing one opens on a press
+        const rowsBefore = v?.drawer?.rows ?? [];
+        await finalShotsClick(h, `${FS_VIEWER}?.querySelector('aside[aria-label="Steps"] [data-final-shots-step="0"] > button')`);
+        s = await finalShotsUntil(h, (x) => x.viewer?.drawer?.rows?.[0]?.expanded === "true" && x.viewer.drawer.rows[0].body !== "", 2000);
+        await polishNap(600); // the row's reveal settles before the shot
+        const rowsAfter = s?.viewer?.drawer?.rows ?? [];
+        rec(
+            "4b. the drawer's steps are one line each: its failed steps open on what they checked, a passing one opens on a press",
+            rowsBefore.length === 7 &&
+                rowsBefore.every((r) => (r.badge === "FAIL") === (r.expanded === "true")) &&
+                rowsBefore.filter((r) => r.badge === "FAIL").every((r) => r.body !== "") &&
+                rowsBefore.filter((r) => r.badge === "PASS").every((r) => r.body === "") &&
+                rowsAfter[0]?.badge === "PASS" &&
+                rowsAfter[0].expanded === "true" &&
+                rowsAfter[0].body !== "",
+            JSON.stringify({ before: rowsBefore, after: rowsAfter[0] })
+        );
+        await h.shot("cdp-shots/final-shots-4b-step-open.png");
 
         // ArrowUp/Down are the Jarvis list's keys too, and with the sheet open they would open the next run
         const before = await h.ev(FS_JARVIS);

@@ -90,6 +90,40 @@ export function scenarioTally(s: ShotScenario): { short: string; long: string } 
     return { short: `${ran - failed}/${ran}`, long };
 }
 
+// a step's name before its claim ("1. newest list: the newest list draws as …"): short, and no quote in it, so a claim
+// that only holds a colon somewhere ("head "2 agreed: 3 open"") is not cut there
+const STEP_TITLE = /^([^":\n]{1,48}):\s+([\s\S]+)$/;
+
+export type StepView = { title: string; claim: string; detail: string };
+
+// about what the drawer's one line holds beside its badge: a step with no name longer than this is cut there
+const STEP_TITLE_FITS = 48;
+
+/** Pure: what the steps drawer draws for a step. Its title is the step's name, the one line a folded row shows; the claim
+ *  is what the step checked; a JSON detail (the state a scenario read, often one long line) is indented to read. A step
+ *  with no name is its own title, and when it is too long for the line its whole sentence is the claim, so it opens. */
+export function stepView(st: FinalShotStep): StepView {
+    const step = st.step ?? "";
+    const m = STEP_TITLE.exec(step);
+    return {
+        title: m ? m[1].trim() : step,
+        claim: m ? m[2].trim() : step.length > STEP_TITLE_FITS ? step : "",
+        detail: prettyDetail(st.detail ?? ""),
+    };
+}
+
+function prettyDetail(detail: string): string {
+    const t = detail.trim();
+    if (!(t.startsWith("{") || t.startsWith("["))) {
+        return detail;
+    }
+    try {
+        return JSON.stringify(JSON.parse(t), null, 2);
+    } catch {
+        return detail;
+    }
+}
+
 // "40 of 42 steps passed, 4 skipped"; a plain listing counts its screenshots instead
 export function roundTally(r: ShotRound): string {
     if (!r.manifest) {
