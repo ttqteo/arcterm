@@ -47,6 +47,8 @@ and a picture given to a line that is not big.
   bottom (a keep with a wrong or unverified claim stays in place), a Change row is marked in amber like Add and Drop,
   each edit's colored edge runs down past its reason, and a wrong or unverified count on a claims toggle shows in its
   color.
+- Chat draws earlier messages by itself as you scroll up to the top of a conversation, so Show earlier no longer needs
+  a press, and the list of your prompts fills in as you go. Opening an agent reads no more than before.
 
 ### Fixed
 

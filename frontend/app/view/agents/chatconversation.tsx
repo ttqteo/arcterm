@@ -113,6 +113,7 @@ import { councilEndedOnce, councilReports, placeCouncilCards } from "./chatcounc
 import { ChatCouncilCard, ChatCouncilEnded, ChatCouncilSummary } from "./chatcouncilcard";
 import { useChatCouncils, useCouncilsEndedOnce } from "./chatcouncilstore";
 import { ChatDocReviewCard, ChatDocReviewDone } from "./chatdocreviewcard";
+import { earlierAction, readerScrolls } from "./chatearlier";
 import { ChatFileCards } from "./chatfilecards";
 import { splitAttachments } from "./chatfiles";
 import { canForkInChat, forkPointOfProse, forkPointOfYou, type ForkPoint } from "./chatfork";
@@ -1759,6 +1760,72 @@ export function ChatConversation({
         heightBeforeGrow.current = null;
         scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
     }, [firstKey]);
+
+    // Scrolled up to the top, the reader gets the earlier items without pressing Show earlier (chatearlier.ts): only once
+    // they moved the scroll by hand, so the first load, a restored place and the unread jump read and draw no more than
+    // before. Measured on each scroll and each change of the items, not observed: after a step the top may stay near and
+    // fire nothing new
+    const armedRef = useRef(false);
+    const reachedAt = useRef<number | null>(null); // the item count the earlier lines were last asked for at
+    const earlierLive = useRef({ showEarlier, hidden, itemCount: items.length, canLoad: onLoadEarlier != null });
+    earlierLive.current = { showEarlier, hidden, itemCount: items.length, canLoad: onLoadEarlier != null };
+    const checkEarlier = useCallback(() => {
+        const scroller = scrollParent(rootRef.current);
+        const root = rootRef.current;
+        if (scroller == null || root == null || scroller.clientHeight === 0) {
+            return;
+        }
+        const now = earlierLive.current;
+        const action = earlierAction({
+            armed: armedRef.current,
+            topGap: scroller.getBoundingClientRect().top - root.getBoundingClientRect().top,
+            hidden: now.hidden,
+            itemCount: now.itemCount,
+            canLoad: now.canLoad,
+            reachedAt: reachedAt.current,
+        });
+        if (action === "reach") {
+            reachedAt.current = now.itemCount;
+        }
+        if (action !== "none") {
+            now.showEarlier();
+        }
+    }, []);
+    useEffect(() => {
+        armedRef.current = false;
+        reachedAt.current = null;
+    }, [placeId]);
+    useEffect(() => {
+        checkEarlier();
+    }, [checkEarlier, firstKey, items.length]);
+    useEffect(() => {
+        const scroller = scrollParent(rootRef.current);
+        if (scroller == null) {
+            return;
+        }
+        const arm = (e: Event) => {
+            // a press counts only on the scroller itself (its scrollbar), not a click on a row
+            if (e.type === "pointerdown" && e.target !== scroller) {
+                return;
+            }
+            if (readerScrolls(e as WheelEvent & KeyboardEvent)) {
+                armedRef.current = true;
+                // a wheel at the very top scrolls nothing, so it fires no scroll event to check on
+                checkEarlier();
+            }
+        };
+        const kinds = ["wheel", "keydown", "touchmove", "pointerdown"] as const;
+        for (const kind of kinds) {
+            scroller.addEventListener(kind, arm, { passive: true });
+        }
+        scroller.addEventListener("scroll", checkEarlier, { passive: true });
+        return () => {
+            for (const kind of kinds) {
+                scroller.removeEventListener(kind, arm);
+            }
+            scroller.removeEventListener("scroll", checkEarlier);
+        };
+    }, [checkEarlier]);
 
     // Whether the scroller has a size. A board's bubble mounts its Chat hidden (display: none) and opens its window a
     // moment later: a place restored or an unread jump made before then reads every rect as 0 and is spent on a view

@@ -50292,6 +50292,182 @@ const chatScrollKeep = {
     },
 };
 
+// --- chat-earlier-lazy: Chat draws earlier items by itself once the reader scrolls up to the top (chatearlier.ts), and
+// not before: the first load and a scroll the code makes read and draw nothing more. One fixture Claude agent over a real
+// tab, its transcript longer than the first read (FILL_LINES), so the top holds both hidden items and unread lines.
+const CEL_NAME = "earlier lazy";
+const CEL_PAIRS = 170;
+const CEL_SETTLE_MS = 1500;
+
+const celRead = (id) => `(() => {
+    const s = document.querySelector('[data-agent-chat="${id}"] .overflow-y-auto');
+    if (s == null) return { found: false };
+    const box = s.getBoundingClientRect();
+    const items = [...s.querySelectorAll("[data-chat-item]")];
+    const users = [...s.querySelectorAll("[data-chat-you]")].map((b) => b.textContent.trim());
+    return { found: true, items: items.length, first: items[0]?.getAttribute("data-chat-item") ?? null, top: Math.round(s.scrollTop),
+        earlier: s.querySelector("[data-chat-earlier]") != null, hasFirst: users.some((u) => u.includes("question 0:")),
+        firstUser: users[0] ?? null, boxTop: box.top, boxBottom: box.bottom };
+})()`;
+// where the item with this key sits against the scroller, after an earlier step drew items above it
+const celInView = (id, key) => `(() => {
+    const s = document.querySelector('[data-agent-chat="${id}"] .overflow-y-auto');
+    const el = s?.querySelector('[data-chat-item="${key}"]');
+    if (el == null) return { found: false };
+    const box = s.getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    return { found: true, top: Math.round(at.top - box.top), inView: at.top < box.bottom && at.bottom > box.top };
+})()`;
+// the reader's wheel, up, on the scroller (a synthetic one scrolls nothing: the step the handler starts is what moves)
+const celWheel = (id) => `(() => {
+    const s = document.querySelector('[data-agent-chat="${id}"] .overflow-y-auto');
+    if (s == null) return false;
+    s.scrollTop = 0;
+    s.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+    return true;
+})()`;
+
+const chatEarlierLazy = {
+    name: "chat-earlier-lazy",
+    surface: "agent",
+    async arrange(h) {
+        const ctx = {
+            dir: mkdtempSync(join(tmpdir(), "verify-chat-earlier-lazy-")),
+            tabs: {},
+            prevGrid: await h.ev(`localStorage.getItem(${JSON.stringify(GRID_KEY)})`),
+            prevModes: await h.ev(`localStorage.getItem("agent.chatmode")`),
+        };
+        let at = "writing the transcript";
+        try {
+            const base = Date.now() - 3_600_000;
+            const o = (sec) => ({ cwd: ctx.dir, ts: new Date(base + sec * 1000).toISOString() });
+            const lines = [];
+            for (let i = 0; i < CEL_PAIRS; i++) {
+                lines.push(AC.userText(`question ${i}: what does step ${i} of the import do?`, o(i * 10)));
+                lines.push(AC.assistantText(`Step ${i} reads the next batch, checks each row and writes what passed.`, o(i * 10 + 2)));
+            }
+            ctx.transcript = AC.writeTranscript(ctx.dir, "earlier-lazy", lines);
+            at = "resetting the grid";
+            await h.ev(`localStorage.setItem(${JSON.stringify(GRID_KEY)}, ${JSON.stringify(JSON.stringify(GRID_EMPTY))})`);
+            await h.ev(`localStorage.removeItem("agent.chatmode")`);
+            if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
+            await h.goto("agent");
+            at = "making the tab";
+            ctx.tabs.main = await acMakeTab(h, ctx, { label: CEL_NAME });
+            at = "setting the roster";
+            const now = Date.now();
+            await AC.setRoster(h, [
+                {
+                    project: "arcterm",
+                    task: "",
+                    agent: "claude",
+                    model: "opus",
+                    state: "idle",
+                    idleSince: now - 60_000,
+                    id: ctx.tabs.main.tabId,
+                    name: CEL_NAME,
+                    blockId: ctx.tabs.main.blockId,
+                    transcriptPath: ctx.transcript,
+                },
+            ]);
+        } catch (e) {
+            ctx.arrangeError = `${at}: ${String(e?.message ?? e)}`;
+        }
+        return ctx;
+    },
+    async assert(h, ctx) {
+        const steps = [];
+        const rec = (step, ok, detail) => steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+        if (ctx.arrangeError != null) {
+            rec("0. the fixture agent and its transcript", false, ctx.arrangeError);
+            return steps;
+        }
+        const A = ctx.tabs.main.tabId;
+        const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+        try {
+            await AC.focusAgent(h, A);
+            const loaded = await polishWaitFor(h, `(${acLayer(A)}?.querySelectorAll("[data-chat-item]").length ?? 0) >= 10`, 15000);
+            await nap(CEL_SETTLE_MS);
+            const opened = await h.ev(celRead(A));
+            await nap(CEL_SETTLE_MS);
+            const still = await h.ev(celRead(A));
+            rec(
+                "1. the chat opens on the latest items with Show earlier above and draws no more by itself",
+                loaded && opened.found && opened.earlier && !opened.hasFirst && still.items === opened.items && still.first === opened.first,
+                { loaded, opened, still: still.items }
+            );
+
+            // 2. the code scrolls to the top (as a restored place or the unread jump does): no input, so nothing is drawn
+            await h.ev(`(() => { const s = document.querySelector('[data-agent-chat="${A}"] .overflow-y-auto'); s.scrollTop = 0; s.dispatchEvent(new Event("scroll")); return true; })()`);
+            await nap(CEL_SETTLE_MS);
+            const jumped = await h.ev(celRead(A));
+            rec(
+                "2. a scroll to the top made by code, with no wheel or key, draws nothing earlier",
+                jumped.found && jumped.items === opened.items && jumped.first === opened.first,
+                { before: opened.items, after: jumped.items, first: jumped.first }
+            );
+
+            // 3. the reader's wheel up at the top: the hidden items above are drawn, and the item that was first stays in view
+            const headKey = jumped.first;
+            await h.ev(celWheel(A));
+            const grew = await polishWaitFor(h, `(${celRead(A)}).items > ${jumped.items}`, 5000);
+            await nap(300);
+            const afterWheel = await h.ev(celRead(A));
+            const head = await h.ev(celInView(A, headKey));
+            rec(
+                "3. a wheel up at the top draws the items above, and the item that headed the view stays in view",
+                grew && afterWheel.items > jumped.items && head.found && head.inView,
+                { before: jumped.items, after: afterWheel.items, head }
+            );
+            await h.shot("cdp-shots/chat-earlier-lazy-drawn-above.png");
+
+            // 4. on to the start: each wheel at the top draws the next step, reading earlier lines once all are drawn,
+            // until the first question shows and Show earlier is gone
+            let end = afterWheel;
+            let wheels = 0;
+            while (wheels < 15 && (end.earlier || !end.hasFirst)) {
+                const before = end.items;
+                await h.ev(celWheel(A));
+                await polishWaitFor(h, `(() => { const r = ${celRead(A)}; return r.items > ${before} || !r.earlier; })()`, 5000);
+                await nap(300);
+                end = await h.ev(celRead(A));
+                wheels += 1;
+            }
+            rec(
+                "4. wheeling up at the top reaches the first question of the transcript, and Show earlier is gone",
+                end.hasFirst && !end.earlier,
+                { wheels, items: end.items, firstUser: end.firstUser, earlier: end.earlier }
+            );
+        } catch (e) {
+            rec("the steps ran to the end", false, String(e?.message ?? e));
+        }
+        return steps;
+    },
+    async teardown(h, ctx) {
+        const step = async (what, fn) => {
+            try {
+                await fn();
+            } catch (e) {
+                console.error(`chat-earlier-lazy teardown: ${what} failed: ${e?.message ?? e}`);
+            }
+        };
+        await step("restore the roster", () => AC.restoreRoster(h));
+        await step("close the fixture tab", () => acCloseTabs(h, ctx));
+        await step("restore the grid and the chat modes", () =>
+            h.ev(`(() => {
+                for (const [key, prev] of [[${JSON.stringify(GRID_KEY)}, ${JSON.stringify(ctx.prevGrid)}], ["agent.chatmode", ${JSON.stringify(ctx.prevModes)}]]) {
+                    if (prev == null) localStorage.removeItem(key);
+                    else localStorage.setItem(key, prev);
+                }
+                return true;
+            })()`)
+        );
+        await step("remove the fixture transcript", () => rmSync(ctx.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));
+        await step("reload onto the live roster", () => ahReload(h));
+        await step("go home", () => h.goto("cockpit"));
+    },
+};
+
 // --- chat-asleep-attach-jump: Chat's box takes a pasted picture while its agent is asleep, the picture rides the message
 // that wakes it, and the box lets go of the text and the chip at the press while the message shows as a bubble with
 // Waking… under it (a failed wake drops the bubble and puts both back); and Mod+↓ (⌘↓ on a Mac) jumps a
@@ -79192,6 +79368,7 @@ export const SCENARIOS = [
     agentSleep,
     agentChat,
     chatScrollKeep,
+    chatEarlierLazy,
     chatAsleepAttachJump,
     chatFork,
     chatQuote,
