@@ -6,8 +6,9 @@
 // a pair in the page's dev mock (devMockPairsAtom), whose server view is the newest list with the judge's marks overlaid:
 // D2 reopened, a judge's new point, A6 not answered yet. The newest list draws in full with Agreed folded (and opened on a
 // press), the earlier list as one folded row (opened on a press), the judge's fences as their edits cards (a row's claims
-// open on a press, the all-keep card says No edits), and a chip answers both
-// sides through PairSayCommand (stubbed: nothing is sent). Nothing runs and nothing is written into ~/.claude/projects.
+// open on a press, the keeps fold into one Kept row that opens on a press, the all-keep card says No edits), and a chip
+// answers both sides through PairSayCommand (stubbed: nothing is sent). Nothing runs and nothing is written into
+// ~/.claude/projects.
 // kit is scenarios.mjs's RT_KIT (polishWaitFor, polishNap, waveService).
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -143,6 +144,8 @@ const seen = (id) => `(() => {
         })),
         whole: [...j.querySelectorAll("[data-chat-judge-whole] [data-chat-judge-claim]")].map((c) => flat(c)),
         noEdits: flat(j.querySelector("[data-chat-judge-no-edits]")),
+        kept: flat(j.querySelector("[data-chat-judge-kept-toggle]")),
+        keptOpen: j.querySelector("[data-chat-judge-kept]")?.getAttribute("data-chat-judge-kept") ?? null,
     };
     const labels = (id) => [...(latest?.querySelector('[data-chat-pair-section="' + id + '"]')?.querySelectorAll("[data-chat-pair-item]") ?? [])]
         // An A item's AskBox and the NumberedRow inside it both carry the hook: count the outer one.
@@ -272,11 +275,11 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await shot(h, "3-older-open");
                     rec(
-                        `${name}: the earlier list draws as one folded row ("Pair list", "1 agreed · 2 open · 1 waits on you", "a newer list replaced it"), and a press opens its lines (badged Agreed 1, Open 2, Open 3, Ask 4)`,
+                        `${name}: the earlier list draws as one folded row ("Pair list", "1 agreed · 2 open · 1 waits on you", "a newer list replaced it"), and a press opens its lines (badged Agreed #1, Open #2, Open #3, Ask #4)`,
                         s.olderCount === 1 && before.older?.open === false &&
                             before.older.text.includes("1 agreed · 2 open · 1 waits on you") &&
                             before.older.text.includes("a newer list replaced it") && ok &&
-                            ["Agreed 1", "Open 2", "Open 3", "Ask 4"].every((l) => s.older.text.includes(l)),
+                            ["Agreed #1", "Open #2", "Open #3", "Ask #4"].every((l) => s.older.text.includes(l)),
                         { before: before.older, after: s.older }
                     );
                 });
@@ -287,14 +290,14 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await shot(h, "4-judge");
                     const j = s.judge;
-                    const [keep, change, drop, add] = j?.edits ?? [];
+                    const [change, drop, add] = j?.edits ?? [];
                     rec(
-                        `${name}: the arc-judge fence draws as the Judge's edits card: head stat "+1 −1 ~1"; one row per edit in the list's order: Keep D1 with the item's own text, Change D2 with its new words, "The list says: Pilot cases…" and its why, opened at first on its wrong claim (Wrong before Held), Drop O5 folded on its one held claim, Add with its step; the claim before the first edit sits under "Under the whole reply"`,
-                        j != null && j.head.includes("Judge's edits") && j.stat === "+1 −1 ~1" && j.edits.length === 4 &&
-                            keep.kind === "keep" && keep.action === "Keep" && keep.text.includes("D1") && keep.text.includes("Lock the §16 threshold before the pilot") &&
+                        `${name}: the arc-judge fence draws as the Judge's edits card: head stat "+1 −1 ~1"; the edits in the list's order: Change D2 with its new words, "The list says: Pilot cases…" and its why, opened at first on its wrong claim (Wrong before Held, the toggle "1 wrong · 1 held"), Drop O5 folded on its one held claim, Add with its step; Keep D1 folded under them as "Kept · D1"; the claim before the first edit sits under "Under the whole reply"`,
+                        j != null && j.head.includes("Judge's edits") && j.stat.replace(/\s/g, "") === "+1−1~1" && j.edits.length === 3 &&
+                            j.kept === "Kept · D1" && j.keptOpen === "folded" &&
                             change.kind === "change" && change.action === "Change" && change.text.includes("draw the pilot cases from the dev split only") &&
                             change.all.includes("The list says: Pilot cases outside the 305 test split") && change.all.includes("overlaps the test split on 9 cases") &&
-                            change.open && eq(change.claims, ["wrong", "held"]) &&
+                            change.open && eq(change.claims, ["wrong", "held"]) && change.all.includes("1 wrong · 1 held") &&
                             drop.kind === "drop" && drop.action === "Drop" && drop.text.includes("O5") && !drop.open && eq(drop.claims, []) && drop.all.includes("1 held") &&
                             add.kind === "add" && add.action === "Add" && add.text.includes("log the two dropped cases before McNemar") &&
                             j.whole.length === 1 && j.whole[0].includes("Unverified") && j.whole[0].includes("the 11 Docker hours hold"),
@@ -304,14 +307,29 @@ export default function (kit) {
 
                 await run("4a. a row's claims open on a press", async (name) => {
                     await click('[data-chat-judge-edit="drop"] [data-chat-judge-claims-toggle]');
-                    const ok = await until(`s.judge?.edits[2]?.open === true && s.judge.edits[2].claims.length === 1`);
+                    const ok = await until(`s.judge?.edits[1]?.open === true && s.judge.edits[1].claims.length === 1`);
                     await polishNap(700);
                     const s = await h.ev(seen(id));
                     await shot(h, "4a-judge-claims");
                     rec(
                         `${name}: pressing "1 held" under Drop O5 opens its claim: Held, with its evidence (PREREG.md:41 …)`,
-                        ok && s.judge.edits[2].all.includes("Held") && s.judge.edits[2].all.includes("PREREG.md:41 §16.8 names §16.5"),
-                        s.judge?.edits[2]
+                        ok && s.judge.edits[1].all.includes("Held") && s.judge.edits[1].all.includes("PREREG.md:41 §16.8 names §16.5"),
+                        s.judge?.edits[1]
+                    );
+                });
+
+                await run("4d. kept opens", async (name) => {
+                    await click('[data-chat-judge="marks"] [data-chat-judge-kept-toggle]');
+                    const ok = await until(`s.judge?.keptOpen === "open" && s.judge.edits.length === 4`);
+                    await polishNap(700);
+                    const s = await h.ev(seen(id));
+                    await shot(h, "4d-judge-kept-open");
+                    const keep = s.judge?.edits[3];
+                    rec(
+                        `${name}: pressing "Kept · D1" opens its keep row under the edits: Keep D1 with the item's own text and its why`,
+                        ok && keep?.kind === "keep" && keep.action === "Keep" && keep.text.includes("D1") &&
+                            keep.text.includes("Lock the §16 threshold before the pilot") && keep.all.includes("you sign §16 before the pilot"),
+                        s.judge
                     );
                 });
 
@@ -361,7 +379,7 @@ export default function (kit) {
                     await h.ev(`(() => { const c = ${layerOf(id)}?.querySelector("[data-chat-conversation]"); if (c) c.style.removeProperty("max-width"); return true; })()`);
                     await polishNap(300);
                     // each row's text (its action and item set in its first line) takes the box's width bar the sign column
-                    const fills = (b) => b.texts.length === 4 && b.texts.every((t) => t.w >= b.box.w - 50);
+                    const fills = (b) => b.texts.length >= 3 && b.texts.every((t) => t.w >= b.box.w - 50);
                     rec(
                         `${name}: on a wide and on a narrow card (Chat held to 240px, as with a board open) each edit's text takes the box's width bar its sign column, nothing in the box runs past its edge, and the head ("Judge's edits") stays whole with its stat on one line`,
                         wide != null && narrow != null && wide.card.w >= 354 && narrow.card.w < 354 && fills(wide) && fills(narrow) &&

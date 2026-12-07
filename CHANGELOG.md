@@ -37,8 +37,20 @@ and a picture given to a line that is not big.
 - Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
   `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 
+### Changed
+
+- The Steps panel beside a scenario's screenshots (Final check and the rail's Verify) lists each step on one line, its
+  result and its name. A failed step opens on what it checked, a passing one opens on a click, and the state the
+  scenario read shows indented in a box that scrolls, instead of one long line of JSON under every step.
+- A judge's edits card puts what the judge changes first: the items it keeps fold into one "Kept · D1, D3" row at the
+  bottom (a keep with a wrong or unverified claim stays in place), a Change row is marked in amber like Add and Drop,
+  each edit's colored edge runs down past its reason, and a wrong or unverified count on a claims toggle shows in its
+  color.
+
 ### Fixed
 
+- A `/btw` asked while the agent is still working answers only your side question: before, it also answered (or
+  drafted) the request the agent was busy with.
 - The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches
   the Chunks list below it; the ◇ chip in the agent header and a split cell's bar read the same.
 - A message sent to an agent that exited before it started a session comes back with a toast that has a Restart
