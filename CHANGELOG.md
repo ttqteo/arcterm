@@ -138,6 +138,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A judge arcterm opens for a judge pair no longer shows up in Claude Desktop's Import Claude Code CLI Sessions, as a
+  run's workers already don't.
 - Opening a board with no agent on it from the sidebar no longer leaves the agent you were on marked too, and clicking
   that agent's row brings it back; before, the board stayed in front until you picked another agent and came back.
 - In New agent, "+N more" and / open the project search with every project listed to pick from; before, the box said

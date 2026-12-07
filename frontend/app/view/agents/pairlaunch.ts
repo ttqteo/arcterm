@@ -37,6 +37,12 @@ import { railCwdsAtom } from "./railstore";
  *  leaves room for a slow disk or a first login. */
 export const JUDGE_BOOT_MS = 120_000;
 
+/** The environment a judge arcterm launches runs under: the engine's entrypoint (agentobserve.EngineEntrypoint, "bench"),
+ *  which Claude Code records on each transcript record in place of "cli". Claude Desktop's Import of CLI sessions skips
+ *  it, so judges stay out of its Code sidebar as the engine's workers and judges do, and arcterm's session ideas read
+ *  it as a machine session. Its hooks still report: bench is not a print-mode mark. */
+export const JUDGE_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_ENTRYPOINT: "bench" };
+
 /** The roster name of a judge arcterm launched: it names the agent it judges. */
 export function judgeLabel(workerName: string): string {
     return `Judge: ${workerName}`;
@@ -109,6 +115,7 @@ export function judgeLaunchOpts(a: {
         projectName: a.project,
         label: judgeLabel(a.workerName),
         focus: false,
+        env: { ...JUDGE_ENV },
     };
 }
 
@@ -130,6 +137,7 @@ export function judgeResumeOpts(a: {
         projectName: a.project,
         label: judgeLabel(a.workerName),
         focus: false,
+        env: { ...JUDGE_ENV },
     };
 }
 
