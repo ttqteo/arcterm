@@ -72,6 +72,9 @@ export interface LaunchAgentOpts {
     focus?: boolean;
     // block meta for the Claude account the New dialog picked for this launch (claudeaccount.ts accountLaunchMeta)
     accountMeta?: Record<string, string>;
+    // environment the launched process gets on top of the block's own (block meta cmd:env), e.g. a judge's
+    // CLAUDE_CODE_ENTRYPOINT (pairlaunch.ts JUDGE_ENV)
+    env?: Record<string, string>;
 }
 
 // A new tab and the id of the term block it opens with, for the caller to configure with SetMeta before the block
@@ -141,6 +144,7 @@ export async function launchAgent(model: AgentsViewModel, opts: LaunchAgentOpts)
             }),
             ...(opts.asleep ? asleepLaunchMeta(opts.asleep) : {}),
             ...opts.accountMeta,
+            ...(opts.env ? { "cmd:env": opts.env } : {}),
         },
     });
     // Refresh the frontend's cached block object. getWaveObjectAtom does a one-time fetch and does
