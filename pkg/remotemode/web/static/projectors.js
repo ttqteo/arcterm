@@ -1974,9 +1974,9 @@ function rowVerb(verb, a, running) {
   }
   return running ? verb.doing : verb.done;
 }
-function stepOf(action, live) {
+function stepOf(action, live, link) {
   const known = verbOf(action);
-  const type = action.verb === "spawned" ? action.subagent?.subagentType : void 0;
+  const type = action.verb === "spawned" ? action.subagent?.subagentType ?? link?.agentType : void 0;
   let all;
   if (type != null) {
     all = [{ kind: "text", text: type }];
@@ -1995,7 +1995,7 @@ function stepOf(action, live) {
     meta = firstLine(action.target);
   }
   const command = all[0]?.kind === "command" || all[0]?.kind === "description";
-  const running = inFlight(action, live);
+  const running = link != null ? link.state === "working" : inFlight(action, live);
   return {
     verb: command ? "" : rowVerb(known ?? USED, action, running),
     chips: all.slice(0, MAX_STEP_CHIPS),

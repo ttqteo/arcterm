@@ -22,6 +22,18 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-07
+- [ ] (arcterm) **A subagent's Agent step in Chat, against a real Claude session.** Not watched moving: the plan's
+  `agent-subagents-transcript` scenario checks the `↳` line's cross-fade (step 2b) and the end states, and runs in the
+  Final, but nothing watches the line arrive. In a live Claude agent's Chat with its stretch open, have it start an
+  Agent call (an Explore, then one with `run_in_background`): within a couple of seconds of the child's file appearing,
+  the step gets a muted `↳ <its call> · <elapsed> · N tools` line that grows in on the spring (the step row's own
+  bottom padding gives up 5 px in the first frame, the one step in it: say if it reads as a jump), its type heads the
+  step in place of a generic name, and Open sits before the spinner. Each new call
+  cross-fades into the line; when the child ends the spinner is gone and the line reads `↳ done · …`. Open shows its
+  interior, Esc comes back, and the same Open is on the child's finish notice. A long call (a long path or pattern)
+  truncates with the full line as its tooltip and Open stays in view.
+
 ## 2026-12-06
 - [ ] (arcterm) **The rail's MCP servers and Skills switches against a real Claude session.** Only the
   `rail-session-toggles` scenario has driven them, with the page standing in for the arc mod; no real mod has

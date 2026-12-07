@@ -799,14 +799,45 @@ export function InterruptedDivider({ dropped }: { dropped?: string }) {
     );
 }
 
+// Open on a subagent's Agent step or its finish notice: its interior, in place of Chat, until Esc. A press does not reach
+// the step row it sits in (which opens its output).
+export function OpenSubagentButton({ subagentId, onOpen }: { subagentId: string; onOpen: () => void }) {
+    return (
+        <button
+            type="button"
+            data-subagent-open={subagentId}
+            onClick={(e) => {
+                e.stopPropagation();
+                onOpen();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[4px] px-1.5 py-px text-[11px] text-muted hover:bg-surface-hover hover:text-secondary"
+        >
+            <ArrowUpRight size={12} strokeWidth={2.2} aria-hidden />
+            Open
+        </button>
+    );
+}
+
 // A finished background Task/subagent (<task-notification>). Collapsed: a "Task" chip + summary +
-// status pill; expands to the child's full result via MarkdownMessage (result can be large).
-export function TaskNotificationRow({ summary, status, result }: { summary: string; status?: string; result?: string }) {
+// status pill; expands to the child's full result via MarkdownMessage (result can be large). `subagent`: the child the
+// notice is of, when Chat links one, and the press that opens its interior (Open, beside the bar).
+export function TaskNotificationRow({
+    summary,
+    status,
+    result,
+    subagent,
+}: {
+    summary: string;
+    status?: string;
+    result?: string;
+    subagent?: { id: string; onOpen: () => void };
+}) {
     const [open, setOpen] = useState(false);
     const canExpand = !!result;
     const ok = status == null || status === "completed";
     return (
-        <div className="mt-2 flex gap-2.5">
+        <div data-task-notification className="mt-2 flex gap-2.5">
             <span
                 className={cn(
                     "mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border text-[12px]",
@@ -816,39 +847,44 @@ export function TaskNotificationRow({ summary, status, result }: { summary: stri
                 ⑃
             </span>
             <div className="min-w-0 flex-1">
-                <button
-                    type="button"
-                    disabled={!canExpand}
-                    onClick={() => setOpen((v) => !v)}
-                    className={cn(
-                        "flex w-full items-center gap-2 rounded-[8px] border border-edge-mid bg-surface px-2.5 py-1.5 text-left",
-                        canExpand ? "cursor-pointer hover:border-edge-strong" : "cursor-default"
-                    )}
-                >
-                    <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-mid">
-                        Task
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-secondary">{summary || "Subagent finished"}</span>
-                    {status ? (
-                        <span
-                            className={cn(
-                                "shrink-0 rounded-[4px] px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-[0.06em]",
-                                ok ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
-                            )}
-                        >
-                            {status}
+                <div className="flex items-center gap-1.5">
+                    <button
+                        type="button"
+                        disabled={!canExpand}
+                        onClick={() => setOpen((v) => !v)}
+                        className={cn(
+                            "flex min-w-0 flex-1 items-center gap-2 rounded-[8px] border border-edge-mid bg-surface px-2.5 py-1.5 text-left",
+                            canExpand ? "cursor-pointer hover:border-edge-strong" : "cursor-default"
+                        )}
+                    >
+                        <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-mid">
+                            Task
                         </span>
-                    ) : null}
-                    {canExpand ? (
-                        <span className="flex shrink-0 text-muted">
-                            {open ? (
-                                <ChevronDown size={12} strokeWidth={2.2} aria-hidden />
-                            ) : (
-                                <ChevronRight size={12} strokeWidth={2.2} aria-hidden />
-                            )}
+                        <span className="min-w-0 flex-1 truncate text-[12.5px] text-secondary">
+                            {summary || "Subagent finished"}
                         </span>
-                    ) : null}
-                </button>
+                        {status ? (
+                            <span
+                                className={cn(
+                                    "shrink-0 rounded-[4px] px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-[0.06em]",
+                                    ok ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
+                                )}
+                            >
+                                {status}
+                            </span>
+                        ) : null}
+                        {canExpand ? (
+                            <span className="flex shrink-0 text-muted">
+                                {open ? (
+                                    <ChevronDown size={12} strokeWidth={2.2} aria-hidden />
+                                ) : (
+                                    <ChevronRight size={12} strokeWidth={2.2} aria-hidden />
+                                )}
+                            </span>
+                        ) : null}
+                    </button>
+                    {subagent != null ? <OpenSubagentButton subagentId={subagent.id} onOpen={subagent.onOpen} /> : null}
+                </div>
                 <AnimatePresence initial={false}>
                     {open && result ? (
                         <motion.div
