@@ -24,6 +24,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A step in the screenshots viewer's Steps panel opens and folds on the spring** (`finalshotsviewer.tsx`
+  StepsDrawer). Open a Verify or Final check viewer with Steps on, click a PASS row twice slowly, then twice fast: its
+  text and indented JSON grow down from the row and fold back up, never snapping or sticking half-open; a long JSON box
+  scrolls inside itself. The `final-shots` scenario checks the end states only.
 - [ ] (arcterm) **A `/btw` asked mid-turn answers only the side question** (`btw-core.ts` btwPrompt). In Chat, give
   an agent a request that takes a while, and while it works send `/btw <an unrelated question>`: the btw card answers
   that question alone, with no draft of the running request and no "two questions" opening. Commit 24ece2d5b.

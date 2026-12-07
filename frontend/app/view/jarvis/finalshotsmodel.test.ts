@@ -13,6 +13,7 @@ import {
     shotRounds,
     stageHasShots,
     stepShot,
+    stepView,
     type ShotRound,
 } from "./finalshotsmodel";
 
@@ -388,5 +389,41 @@ describe("stageHasShots", () => {
         expect(stageHasShots({ ...stage("passed", 1), shots: [{ name: "s", files: ["s.png"] }] })).toBe(true);
         expect(stageHasShots({ ...stage("failed", 1), shots: [{ name: "s", files: [] }] })).toBe(false);
         expect(stageHasShots(stage("failed", 1))).toBe(false);
+    });
+});
+
+describe("stepView", () => {
+    it("splits a step's name from its claim, and indents a JSON detail", () => {
+        const v = stepView({
+            step: '1. newest list: the newest list draws as the Pair list card: head "2 agreed · 3 open"',
+            state: "pass",
+            detail: '{"latest":{"asks":["A6"]},"code":0}',
+        });
+        expect(v.title).toBe("1. newest list");
+        expect(v.claim).toBe('the newest list draws as the Pair list card: head "2 agreed · 3 open"');
+        expect(v.detail).toBe(JSON.stringify({ latest: { asks: ["A6"] }, code: 0 }, null, 2));
+        expect(v.detail.split("\n")).toHaveLength(8);
+    });
+
+    it("keeps a step with no short name before a colon whole", () => {
+        expect(stepView({ step: "the scenario threw", state: "fail" })).toEqual({
+            title: "the scenario threw",
+            claim: "",
+            detail: "",
+        });
+        // a quote before the colon: the colon is in the claim, not after a name
+        expect(stepView({ step: 'head "2 agreed: 3 open" shows', state: "pass" }).claim).toBe("");
+    });
+
+    it("opens a long step with no name onto its whole sentence", () => {
+        const step = "4. the narrow panel stays bounded with a pinned header and the list scrolling under it";
+        expect(stepView({ step, state: "fail" })).toEqual({ title: step, claim: step, detail: "" });
+    });
+
+    it("leaves a plain or broken detail as it is", () => {
+        expect(stepView({ step: "a", state: "fail", detail: "the step threw: boom" }).detail).toBe(
+            "the step threw: boom"
+        );
+        expect(stepView({ step: "a", state: "fail", detail: "{not json" }).detail).toBe("{not json");
     });
 });
