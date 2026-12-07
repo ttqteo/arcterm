@@ -68,6 +68,12 @@ and the controller's own exit banner dropped), and a **Restart <Harness>** butto
 `controllerstatus` event and reads the status once on mount, so a reload still shows the exited state with the same
 times. Main's existing `failed` phase (a controller that refused to start, `startError`) stays as it is.
 
+A message sent from Chat's box in this state does not restart the agent (follow-up run 6904fb40): the send finds no
+process (`processGone`, at stage `type` or `enter`), `exitedBeforeSession` (`chatempty.ts`: process done, awake, no start
+error, no transcript path) skips `wakeAgent`, and `exitedFailure` puts the text back in the box with a toast pointing at
+Restart. The roster does not list such a tab, so a wake could not reach it, and a pre-session exit is usually a launch
+failure the person should see before restarting. An agent that exited after its session started keeps the wake path.
+
 Not taken: Kael's Rendered-view component and its "starting with terminal peek" state. Main's Chat already has a
 starting state, and the Rendered view is a non-goal.
 
