@@ -469,6 +469,9 @@ export interface SendFailure {
     reason: string;
     restore: boolean;
     message: string;
+    /** The agent's process ended and the send could not start it again: the toast offers Restart, which runs the block's
+     *  launch again (agentcontrollerstore.ts restartAgentProcess), so the way on is there in every composer. */
+    restart?: boolean;
 }
 
 export function sendFailure(e: unknown): SendFailure {
@@ -516,10 +519,36 @@ export function processGone(f: SendFailure): boolean {
     );
 }
 
+// wavesrv's two wake refusals (AgentsWakeCommand) that mean something other than a failed restart: the agent is not
+// asleep and its process did not exit (a controller with no input chan yet is still starting), and the roster does not
+// list the tab (resolveAgentTab: a tab whose process ended and that is not asleep)
+const WAKE_NOT_ASLEEP = /\bis not asleep\b/;
+const WAKE_NOT_LISTED = /\bis not a live agent session\b/;
+
 /** The failure of a send whose process was gone (processGone) when starting the agent again failed too (wakeAgent threw
  *  `reason`): the stage and reason stay the first write's (the log line names them), but the text goes back into the
- *  chat box whichever stage it was. Not even an Enter-stage failure leaves it in a terminal here: no process took it. */
+ *  chat box whichever stage it was. Not even an Enter-stage failure leaves it in a terminal here: no process took it.
+ *  The toast says it in the person's terms: a wake refused as "not asleep" found a controller that is only starting, so
+ *  the message waits for it to be up; one refused because the roster does not list the tab shows nothing of wavesrv's
+ *  words (its tab id, its CLI hint) and offers Restart; any other failure of the restart names its reason. */
 export function wakeFailure(f: SendFailure, reason: string): SendFailure {
+    if (WAKE_NOT_ASLEEP.test(reason)) {
+        return {
+            ...f,
+            restore: true,
+            message:
+                "It is still starting, so nothing was sent. It is back in the chat box: send it again once it is up.",
+        };
+    }
+    if (WAKE_NOT_LISTED.test(reason)) {
+        return {
+            ...f,
+            restore: true,
+            restart: true,
+            message:
+                "Its process had exited and it could not be started again from here, so nothing was sent. It is back in the chat box: restart it, then send it again.",
+        };
+    }
     return {
         ...f,
         restore: true,
@@ -530,14 +559,16 @@ export function wakeFailure(f: SendFailure, reason: string): SendFailure {
 /** The failure of a send whose process was gone (processGone) for an agent that ended before it started a session
  *  (chatempty.ts exitedBeforeSession): the send does not start it again (it most often died at launch, so a restart with a
  *  queued message would fail again out of sight), so the stage and reason stay the first write's (the log line names them)
- *  and the text goes back into the chat box, whichever stage it was, with a note in the person's terms that Chat's Restart
- *  is the way on. `harness` is the harness's own label (chatempty.ts harnessLabel): "Claude Code", or "the agent". */
+ *  and the text goes back into the chat box, whichever stage it was. The toast offers Restart itself, so the way on is
+ *  where the person is: a compact composer (an agent card, the Idle list) has no Restart of its own, only Chat's empty
+ *  area does. `harness` is the harness's own label (chatempty.ts harnessLabel): "Claude Code", or "the agent". */
 export function exitedFailure(f: SendFailure, harness: string): SendFailure {
     const name = harness.charAt(0).toUpperCase() + harness.slice(1);
     return {
         ...f,
         restore: true,
-        message: `${name} exited before it started a session, so nothing was sent. It is back in the chat box: press Restart, then send it again.`,
+        restart: true,
+        message: `${name} exited before it started a session, so nothing was sent. It is back in the chat box: restart it, then send it again.`,
     };
 }
 
