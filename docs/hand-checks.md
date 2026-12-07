@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A table in Chat keeps its planned columns while the reply streams and while the panel is resized**
+  (`chattable.tsx`, `tablecolumns.ts`). Ask an agent for a 4-column comparison with two long prose columns: as rows
+  arrive, a short column (a rank) stays on one line and no long column drops to a word a line; drag the Chat panel
+  narrower and wider, and the columns re-share the width each time (below ~600px the table scrolls in its box). The
+  `chat-table` scenario checks a finished reply only.
 - [ ] (arcterm) **A step in the screenshots viewer's Steps panel opens and folds on the spring** (`finalshotsviewer.tsx`
   StepsDrawer). Open a Verify or Final check viewer with Steps on, click a PASS row twice slowly, then twice fast: its
   text and indented JSON grow down from the row and fold back up, never snapping or sticking half-open; a long JSON box
