@@ -61,6 +61,20 @@ func runFakePiHelper(args []string) {
 		fmt.Println(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"pkg/services/idle.go"}}]}}`)
 		fmt.Println(`{"type":"assistant","message":{"content":[{"type":"text","text":"found "},{"type":"text","text":"it"}]}}`)
 		fmt.Println(`{"type":"result","subtype":"success","result":"found it","usage":{"input_tokens":10,"cache_read_input_tokens":900,"cache_creation_input_tokens":40,"output_tokens":50}}`)
+	case "claude-stream":
+		// claude with --include-partial-messages: a thinking delta, the reply as text deltas, then the assistant event
+		// that repeats those words, then the result
+		fmt.Println(`{"type":"system","subtype":"init"}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"message_start","message":{"role":"assistant","content":[]}}}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"found "}}}`)
+		fmt.Println(`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"it"}}}`)
+		fmt.Println(`{"type":"assistant","message":{"content":[{"type":"text","text":"found it"}]}}`)
+		fmt.Println(`{"type":"result","subtype":"success","result":"found it","usage":{"input_tokens":10,"cache_read_input_tokens":900,"cache_creation_input_tokens":40,"output_tokens":50}}`)
+	case "env":
+		// the two variables the env tests set, one per line
+		fmt.Println("key=" + os.Getenv("CONSULT_TEST_KEY"))
+		fmt.Println("only=" + os.Getenv("CONSULT_TEST_ONLY"))
 	case "two-errors":
 		fmt.Println(`{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"first failure"}}`)
 		fmt.Println(`{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"second failure"}}`)
@@ -118,7 +132,7 @@ func TestRunClaudeSpec_reportsToolsReplyAndUsage(t *testing.T) {
 	spec := fakePiSpec("claude")
 	spec.ParseLine = claudeParseLine
 	var tools []string
-	full, usage, err := runClaudeSpec(context.Background(), spec, "", "prompt", "sonnet", func(d string) { tools = append(tools, d) })
+	full, usage, err := runClaudeSpec(context.Background(), spec, "", "prompt", "sonnet", func(d string) { tools = append(tools, d) }, nil)
 	if err != nil {
 		t.Fatalf("runClaudeSpec error: %v", err)
 	}
@@ -132,7 +146,7 @@ func TestRunClaudeSpec_reportsToolsReplyAndUsage(t *testing.T) {
 		t.Errorf("usage = %+v, want %+v", usage, want)
 	}
 	// a nil onTool is allowed
-	if _, _, err := runClaudeSpec(context.Background(), spec, "", "prompt", "", nil); err != nil {
+	if _, _, err := runClaudeSpec(context.Background(), spec, "", "prompt", "", nil, nil); err != nil {
 		t.Fatalf("runClaudeSpec with no onTool: %v", err)
 	}
 }
@@ -142,12 +156,133 @@ func TestRunClaudeSpec_replyIsTheFinalTurn(t *testing.T) {
 	t.Cleanup(func() { os.Unsetenv(fakePiHelperEnv) })
 	spec := fakePiSpec("claude-fallback")
 	spec.ParseLine = claudeParseLine
-	full, _, err := runClaudeSpec(context.Background(), spec, "", "prompt", "opus", nil)
+	full, _, err := runClaudeSpec(context.Background(), spec, "", "prompt", "opus", nil, nil)
 	if err != nil {
 		t.Fatalf("runClaudeSpec error: %v", err)
 	}
 	if want := `{"answers": []}`; full != want {
 		t.Errorf("reply = %q, want only the fallback's %q", full, want)
+	}
+}
+
+// The reply's words reach OnText as they arrive, once per text delta (a thinking delta is not reply text), and the
+// answer RunClaude hands back is still the result event's text, once: the assistant event after the deltas repeats
+// the same words and must not be added to them.
+func TestCallOptsEnvOnTextStreamsDeltasAndKeepsTheReplyOnce(t *testing.T) {
+	os.Setenv(fakePiHelperEnv, "1")
+	t.Cleanup(func() { os.Unsetenv(fakePiHelperEnv) })
+	spec := fakePiSpec("claude-stream")
+	spec.ParseLine = claudeParseLine
+	var got []string
+	full, usage, err := runClaudeSpec(context.Background(), spec, "", "prompt", "sonnet", nil, func(d string) { got = append(got, d) })
+	if err != nil {
+		t.Fatalf("runClaudeSpec error: %v", err)
+	}
+	if want := []string{"found ", "it"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("OnText got %q, want %q", got, want)
+	}
+	if full != "found it" {
+		t.Errorf("reply = %q, want %q once", full, "found it")
+	}
+	if want := (Usage{Model: "sonnet", TotalTokens: 1000}); usage != want {
+		t.Errorf("usage = %+v, want %+v", usage, want)
+	}
+	// without an OnText the same stream still runs, and Run's own accumulation (no result override) is not doubled
+	if _, _, err := runClaudeSpec(context.Background(), spec, "", "prompt", "", nil, nil); err != nil {
+		t.Fatalf("runClaudeSpec with no onText: %v", err)
+	}
+	raw, err := Run(context.Background(), spec, "", "prompt", func(string) {})
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if raw != "found it" {
+		t.Errorf("Run reply = %q, want %q: a delta must not be counted as reply text", raw, "found it")
+	}
+}
+
+// startCmd builds a call's command from the spec; the helper runs it as the fake CLI and reads back the two test
+// variables it saw.
+func runEnvHelper(t *testing.T, spec RuntimeSpec) (key, only string) {
+	t.Helper()
+	os.Setenv(fakePiHelperEnv, "1")
+	t.Cleanup(func() { os.Unsetenv(fakePiHelperEnv) })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Bin, spec.BaseArgs, spec.ParseLine, spec.PromptViaStdin = exe, []string{"env"}, nil, false
+	out, err := Run(context.Background(), spec, "", "prompt", func(string) {})
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "key="):
+			key = strings.TrimPrefix(line, "key=")
+		case strings.HasPrefix(line, "only="):
+			only = strings.TrimPrefix(line, "only=")
+		}
+	}
+	return key, only
+}
+
+// A call's own Env reaches the command it spawns, next to the claude spec's own (the short prompt cache) and
+// without writing through the shared spec.
+func TestCallOptsEnvReachesTheSpawnedCommand(t *testing.T) {
+	spec, err := claudeCallSpec(CallOpts{Env: []string{"CONSULT_TEST_KEY=from-call", "CONSULT_TEST_ONLY=also"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{PromptCacheTTLEnv + "=" + ShortSessionCacheTTL, "CONSULT_TEST_KEY=from-call", "CONSULT_TEST_ONLY=also"} {
+		if !slices.Contains(spec.Env, want) {
+			t.Errorf("spec.Env lacks %q: %v", want, spec.Env)
+		}
+	}
+	key, only := runEnvHelper(t, spec)
+	if key != "from-call" || only != "also" {
+		t.Errorf("the spawned command saw key=%q only=%q, want from-call / also", key, only)
+	}
+	// the shared claude spec keeps only its own env
+	if base, _ := SpecFor("claude"); slices.Contains(base.Env, "CONSULT_TEST_KEY=from-call") {
+		t.Errorf("CallOpts.Env was written into the shared claude spec: %v", base.Env)
+	}
+	// no Env, no change
+	plain, err := claudeCallSpec(CallOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base, _ := SpecFor("claude"); !slices.Equal(plain.Env, base.Env) {
+		t.Errorf("a call with no Env got %v, want the spec's %v", plain.Env, base.Env)
+	}
+}
+
+// The account of the project holding the call's cwd (ExtraEnvFor) is the ambient one; a call that names its own
+// environment wins over it for a key both set, and the ambient entry stays for a key the call leaves alone.
+func TestExtraEnvForLosesToTheSpecEnv(t *testing.T) {
+	orig := ExtraEnvFor
+	t.Cleanup(func() { ExtraEnvFor = orig })
+	ExtraEnvFor = func(bin, cwd string) []string {
+		return []string{"CONSULT_TEST_KEY=from-project", "CONSULT_TEST_ONLY=from-project"}
+	}
+	spec, err := claudeCallSpec(CallOpts{Env: []string{"CONSULT_TEST_KEY=from-call"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, only := runEnvHelper(t, spec)
+	if key != "from-call" {
+		t.Errorf("key = %q, want the call's own value to win over the project's", key)
+	}
+	if only != "from-project" {
+		t.Errorf("only = %q, want the project's value for a key the call does not set", only)
+	}
+	// a call with no Env of its own takes the project's, as before
+	plain, err := claudeCallSpec(CallOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, _ := runEnvHelper(t, plain); key != "from-project" {
+		t.Errorf("a call with no Env got key = %q, want the project's", key)
 	}
 }
 

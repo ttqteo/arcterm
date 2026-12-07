@@ -290,7 +290,7 @@ func HeadlessEnv(bin, dir string, projects map[string]wconfig.ProjectKeywords, h
 	if !isClaudeBin(bin) {
 		return nil
 	}
-	return envList(ProjectLaunchEnv("", dir, projects, home))
+	return EnvList(ProjectLaunchEnv("", dir, projects, home))
 }
 
 func isClaudeBin(bin string) bool {
@@ -301,7 +301,9 @@ func isClaudeBin(bin string) bool {
 	return base == "claude"
 }
 
-func envList(m map[string]string) []string {
+// EnvList is a launch-env map as the sorted KEY=value entries consult.CallOpts.Env and RuntimeSpec.Env take; nil when
+// the map is empty.
+func EnvList(m map[string]string) []string {
 	if len(m) == 0 {
 		return nil
 	}

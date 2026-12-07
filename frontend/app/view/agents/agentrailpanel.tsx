@@ -22,6 +22,7 @@ import {
     LayoutTemplate,
     Lightbulb,
     ListChecks,
+    MessageCircleQuestion,
     MessagesSquare,
     Monitor,
     Paperclip,
@@ -81,6 +82,7 @@ export function RailTabStrip({
     panel,
     has,
     council,
+    askDot,
     brainstormDot,
     initiativeDot,
     decidedDot,
@@ -89,6 +91,9 @@ export function RailTabStrip({
     panel: PanelState;
     has: RailHas;
     council: Council | null; // the council the agent started: the Council tab's, none without one
+    // the Ask tab's dot (ASK_DOT_RUNNING): working while a question of the side chat is queued or answering, so the
+    // person on another tab can see it answer
+    askDot: string | null;
     // the Brainstorm tab's dot (a RAIL_DOT class): asking while the agent asks through it, new while a board is unseen
     brainstormDot: string | null;
     // the Initiative tab's dot: asking while the initiative holds a proposed plan waiting for a decision
@@ -203,6 +208,15 @@ export function RailTabStrip({
                     <ScrollText size={16} strokeWidth={1.8} aria-hidden />
                 </button>
             ) : null}
+            {has.ask ? (
+                <RailDotTab
+                    icon={MessageCircleQuestion}
+                    label="Ask privately"
+                    dot={askDot}
+                    on={current === "ask"}
+                    tabProps={tabProps("ask")}
+                />
+            ) : null}
             {council != null ? (
                 <RailCouncilTab
                     key={council.id}
@@ -259,10 +273,10 @@ function railTabDotClass(on: boolean, color: string): string {
     );
 }
 
-// The Brainstorm, Initiative and Decided tabs: an icon, there only while the agent has the thing, and a dot while it holds
-// something the person must answer (Brainstorm: the agent asks through it; Initiative: a proposed plan; Decided: an item
-// of the pair waits on them; all asking) or has not seen (Brainstorm: a new board, accent). They fade in as the Council
-// tab does.
+// The Brainstorm, Initiative, Decided and Ask tabs: an icon, there only while the agent has the thing, and a dot while it
+// holds something the person must answer (Brainstorm: the agent asks through it; Initiative: a proposed plan; Decided: an
+// item of the pair waits on them; all asking) or has not seen (Brainstorm: a new board, accent), or is at work (Ask: a
+// question being answered, working). They fade in as the Council tab does.
 function RailDotTab({
     icon: Icon,
     label,
@@ -298,6 +312,10 @@ function RailDotTab({
 
 // the dot colours of the Brainstorm, Initiative and Decided tabs, on the strip and on the folded panel's icons alike
 export const RAIL_DOT = { asking: "bg-asking", new: "bg-accent" } as const;
+
+/** The Ask tab's dot while a turn of the side chat runs (the green of a working agent), on the strip and on the folded
+ *  panel's icon alike; the tab has no other dot. */
+export const ASK_DOT_RUNNING = "bg-working";
 
 const COUNCIL_DOT = { working: "bg-working", asking: "bg-asking", error: "bg-error" } as const;
 

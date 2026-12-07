@@ -128,6 +128,14 @@ export function openRailCouncil(agentId: string): void {
     globalStore.set(railVisibleAtom, true);
 }
 
+// Opens the rail on the agent's Ask tab (the side chat, Ask privately), showing the rail when it is hidden: Chat's `a` key
+// and quote menu open it with the rail possibly folded away. The caller has staged the passage (setPendingQuote) or knows
+// the agent has a thread; Ask's place in the strip depends on nothing else, so everything else is false.
+export function openRailAsk(agentId: string): void {
+    update(agentId, (p) => selectTab(p, "ask", { ...RAIL_HAS_NONE, ask: true }));
+    globalStore.set(railVisibleAtom, true);
+}
+
 // Opens the rail on the agent's Brainstorm tab. The caller has checked that a brainstorm is attached.
 export function openRailBrainstorm(agentId: string): void {
     update(agentId, (p) => selectTab(p, "brainstorm", { ...RAIL_HAS_NONE, brainstorm: true }));
