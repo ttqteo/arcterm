@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as AC from "./agent-page-fixtures.mjs";
+import { checks } from "./checks.mjs";
 import { pairRpcCalls, restorePairRpc, seedPair, stubPairRpc } from "./pair-fixtures.mjs";
 
 const NAME = "chat-pair-blocks";
@@ -217,7 +218,16 @@ export default function (kit) {
             },
             async assert(h, ctx) {
                 const steps = [];
-                const rec = (step, ok, detail) => steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+                // ok is a boolean, or a checks() list (checks.mjs): its verdict, and its named conditions for the report
+                const rec = (step, ok, detail) => {
+                    const c = typeof ok === "object" && ok != null ? ok : null;
+                    steps.push({
+                        step,
+                        ok: c ? c.ok : ok === true,
+                        detail: typeof detail === "string" ? detail : JSON.stringify(detail),
+                        ...(c ? { checks: c.list } : {}),
+                    });
+                };
                 if (ctx.arrangeError != null) {
                     rec(`${NAME}: arrange`, false, ctx.arrangeError);
                     return steps;
@@ -235,7 +245,6 @@ export default function (kit) {
                     h.ev(`(() => { const el = ${layerOf(id)}?.querySelector(${JSON.stringify(sel)}); el?.scrollIntoView({ block: "center" }); return !!el; })()`);
                 const click = (sel) =>
                     h.ev(`(() => { const el = ${layerOf(id)}?.querySelector(${JSON.stringify(sel)}); el?.click(); return !!el; })()`);
-                const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
                 await run("1. newest list", async (name) => {
                     await until(`s.latest?.current === "true" && s.judge != null && s.kept != null`);
@@ -244,13 +253,23 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await shot(h, "1-newest");
                     const l = s.latest;
+                    const c = checks();
+                    c.eq("one newest card", s.latestCount, 1);
+                    c.has("head counts", l?.head, "2 agreed · 3 open");
+                    c.has("head waits", l?.head, "1 waits on you");
+                    c.eq("Waits on you", l?.asks, ["A6"]);
+                    c.eq("chips", l?.chips, ["50%, go on", "Keep 70%"]);
+                    c.is("other… chip", l?.other === true, l?.other);
+                    c.eq("Still open", l?.open, ["D2", "O5", "new"]);
+                    c.has("D2 reopened", l?.openText, "reopened by judge 4c6ba858");
+                    c.eq("Agreed folded", l?.agreedOpen, false);
+                    c.eq("Agreed rows while folded", l?.agreed, []);
+                    c.has("Agreed toggle count", l?.agreedToggle, "Agreed2");
+                    c.has("Agreed toggle names D3", l?.agreedToggle, "D3 agreed in this reply");
+                    c.eq("fences left as code", s.code, 0);
                     rec(
                         `${name}: the newest arc-pair list draws as the Pair list card, the pair's current list: head "2 agreed · 3 open" and "1 waits on you"; Waits on you holds A6 with its two chips and other…; Still open holds D2 (reopened by judge 4c6ba858), O5 and the judge's unnumbered new point; Agreed is folded to one row naming D3 as agreed in this reply; no arc-pair or arc-judge block is left as code`,
-                        l != null && s.latestCount === 1 && l.head.includes("2 agreed · 3 open") && l.head.includes("1 waits on you") &&
-                            eq(l.asks, ["A6"]) && eq(l.chips, ["50%, go on", "Keep 70%"]) && l.other &&
-                            eq(l.open, ["D2", "O5", "new"]) && l.openText.includes("reopened by judge 4c6ba858") &&
-                            l.agreedOpen === false && eq(l.agreed, []) && l.agreedToggle.includes("Agreed2") &&
-                            l.agreedToggle.includes("D3 agreed in this reply") && s.code === 0,
+                        c,
                         s
                     );
                 });
@@ -261,7 +280,10 @@ export default function (kit) {
                     await polishNap(700);
                     const s = await h.ev(seen(id));
                     await shot(h, "2-agreed-open");
-                    rec(`${name}: pressing Agreed opens its list in the card: D1 and D3`, ok && eq(s.latest?.agreed, ["D1", "D3"]), s);
+                    const c = checks();
+                    c.is("opens on a press", ok, s.latest?.agreedOpen);
+                    c.eq("Agreed rows", s.latest?.agreed, ["D1", "D3"]);
+                    rec(`${name}: pressing Agreed opens its list in the card: D1 and D3`, c, s);
                 });
 
                 await run("3. older list", async (name) => {
@@ -274,12 +296,16 @@ export default function (kit) {
                     await polishNap(700);
                     const s = await h.ev(seen(id));
                     await shot(h, "3-older-open");
+                    const c = checks();
+                    c.eq("one older card", s.olderCount, 1);
+                    c.eq("folded at first", before.older?.open, false);
+                    c.has("folded row counts", before.older?.text, "1 agreed · 2 open · 1 waits on you");
+                    c.has("folded row says replaced", before.older?.text, "a newer list replaced it");
+                    c.is("opens on a press", ok, s.older?.open);
+                    c.hasAll("opened lines", s.older?.text, ["Agreed #1", "Open #2", "Open #3", "Ask #4"]);
                     rec(
                         `${name}: the earlier list draws as one folded row ("Pair list", "1 agreed · 2 open · 1 waits on you", "a newer list replaced it"), and a press opens its lines (badged Agreed #1, Open #2, Open #3, Ask #4)`,
-                        s.olderCount === 1 && before.older?.open === false &&
-                            before.older.text.includes("1 agreed · 2 open · 1 waits on you") &&
-                            before.older.text.includes("a newer list replaced it") && ok &&
-                            ["Agreed #1", "Open #2", "Open #3", "Ask #4"].every((l) => s.older.text.includes(l)),
+                        c,
                         { before: before.older, after: s.older }
                     );
                 });
@@ -291,16 +317,33 @@ export default function (kit) {
                     await shot(h, "4-judge");
                     const j = s.judge;
                     const [change, drop, add] = j?.edits ?? [];
+                    const c = checks();
+                    c.has("head", j?.head, "Judge's edits");
+                    c.eq("stat", j?.stat?.replace(/\s/g, ""), "+1−1~1");
+                    c.eq("edits", j?.edits?.length, 3);
+                    c.eq("Kept row", j?.kept, "Kept · D1");
+                    c.eq("Kept folded", j?.keptOpen, "folded");
+                    c.eq("Change row", [change?.kind, change?.action], ["change", "Change"]);
+                    c.has("Change new words", change?.text, "draw the pilot cases from the dev split only");
+                    c.hasAll("Change list says", change?.all, [
+                        "The list says: Pilot cases outside the 305 test split",
+                        "overlaps the test split on 9 cases",
+                    ]);
+                    c.is("Change open at first", change?.open === true, change?.open);
+                    c.eq("Change claims", change?.claims, ["wrong", "held"]);
+                    c.has("Change toggle", change?.all, "1 wrong · 1 held");
+                    c.eq("Drop row", [drop?.kind, drop?.action], ["drop", "Drop"]);
+                    c.has("Drop item", drop?.text, "O5");
+                    c.is("Drop folded", drop != null && !drop.open, drop?.open);
+                    c.eq("Drop claims while folded", drop?.claims, []);
+                    c.has("Drop toggle", drop?.all, "1 held");
+                    c.eq("Add row", [add?.kind, add?.action], ["add", "Add"]);
+                    c.has("Add step", add?.text, "log the two dropped cases before McNemar");
+                    c.eq("whole-reply claims", j?.whole?.length, 1);
+                    c.hasAll("whole-reply claim", j?.whole?.[0], ["Unverified", "the 11 Docker hours hold"]);
                     rec(
                         `${name}: the arc-judge fence draws as the Judge's edits card: head stat "+1 −1 ~1"; the edits in the list's order: Change D2 with its new words, "The list says: Pilot cases…" and its why, opened at first on its wrong claim (Wrong before Held, the toggle "1 wrong · 1 held"), Drop O5 folded on its one held claim, Add with its step; Keep D1 folded under them as "Kept · D1"; the claim before the first edit sits under "Under the whole reply"`,
-                        j != null && j.head.includes("Judge's edits") && j.stat.replace(/\s/g, "") === "+1−1~1" && j.edits.length === 3 &&
-                            j.kept === "Kept · D1" && j.keptOpen === "folded" &&
-                            change.kind === "change" && change.action === "Change" && change.text.includes("draw the pilot cases from the dev split only") &&
-                            change.all.includes("The list says: Pilot cases outside the 305 test split") && change.all.includes("overlaps the test split on 9 cases") &&
-                            change.open && eq(change.claims, ["wrong", "held"]) && change.all.includes("1 wrong · 1 held") &&
-                            drop.kind === "drop" && drop.action === "Drop" && drop.text.includes("O5") && !drop.open && eq(drop.claims, []) && drop.all.includes("1 held") &&
-                            add.kind === "add" && add.action === "Add" && add.text.includes("log the two dropped cases before McNemar") &&
-                            j.whole.length === 1 && j.whole[0].includes("Unverified") && j.whole[0].includes("the 11 Docker hours hold"),
+                        c,
                         s.judge
                     );
                 });
@@ -311,9 +354,12 @@ export default function (kit) {
                     await polishNap(700);
                     const s = await h.ev(seen(id));
                     await shot(h, "4a-judge-claims");
+                    const c = checks();
+                    c.is("opens on a press", ok, s.judge?.edits?.[1]?.open);
+                    c.hasAll("its claim", s.judge?.edits?.[1]?.all, ["Held", "PREREG.md:41 §16.8 names §16.5"]);
                     rec(
                         `${name}: pressing "1 held" under Drop O5 opens its claim: Held, with its evidence (PREREG.md:41 …)`,
-                        ok && s.judge.edits[1].all.includes("Held") && s.judge.edits[1].all.includes("PREREG.md:41 §16.8 names §16.5"),
+                        c,
                         s.judge?.edits[1]
                     );
                 });
@@ -325,10 +371,14 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await shot(h, "4d-judge-kept-open");
                     const keep = s.judge?.edits[3];
+                    const c = checks();
+                    c.is("opens on a press", ok, s.judge?.keptOpen);
+                    c.eq("Keep row", [keep?.kind, keep?.action], ["keep", "Keep"]);
+                    c.hasAll("Keep text", keep?.text, ["D1", "Lock the §16 threshold before the pilot"]);
+                    c.has("Keep why", keep?.all, "you sign §16 before the pilot");
                     rec(
                         `${name}: pressing "Kept · D1" opens its keep row under the edits: Keep D1 with the item's own text and its why`,
-                        ok && keep?.kind === "keep" && keep.action === "Keep" && keep.text.includes("D1") &&
-                            keep.text.includes("Lock the §16 threshold before the pilot") && keep.all.includes("you sign §16 before the pilot"),
+                        c,
                         s.judge
                     );
                 });
@@ -339,10 +389,19 @@ export default function (kit) {
                     const s = await h.ev(seen(id));
                     await shot(h, "4c-judge-kept");
                     const k = s.kept;
+                    const c = checks();
+                    c.eq("stat", k?.stat, "No edits");
+                    c.eq("rows", k?.edits?.length, 2);
+                    c.is(
+                        "rows without action words",
+                        k?.edits?.every((e) => e.kind === "keep" && e.action === "") === true,
+                        k?.edits?.map((e) => [e.kind, e.action])
+                    );
+                    c.has("D3 why", k?.edits?.[1]?.all, "the hours are measured");
+                    c.is("No edits line", k?.noEdits?.startsWith("No edits") === true, k?.noEdits);
                     rec(
                         `${name}: a fence that keeps every item draws the card with "No edits" as its stat, its keep rows without action words (D1, D3 with its why), and the line "No edits: the judge keeps every item as it is."`,
-                        k != null && k.stat === "No edits" && k.edits.length === 2 && k.edits.every((e) => e.kind === "keep" && e.action === "") &&
-                            k.edits[1].all.includes("the hours are measured") && k.noEdits.startsWith("No edits"),
+                        c,
                         k
                     );
                 });
@@ -380,10 +439,18 @@ export default function (kit) {
                     await polishNap(300);
                     // each row's text (its action and item set in its first line) takes the box's width bar the sign column
                     const fills = (b) => b.texts.length >= 3 && b.texts.every((t) => t.w >= b.box.w - 50);
+                    const c = checks();
+                    c.is("wide card ≥ 354px", wide != null && wide.card.w >= 354, wide?.card.w);
+                    c.is("narrow card < 354px", narrow != null && narrow.card.w < 354, narrow?.card.w);
+                    c.is("wide rows fill the box", wide != null && fills(wide), wide && { box: wide.box.w, texts: wide.texts.map((t) => t.w) });
+                    c.is("narrow rows fill the box", narrow != null && fills(narrow), narrow && { box: narrow.box.w, texts: narrow.texts.map((t) => t.w) });
+                    c.eq("wide box cut", wide?.boxCut, false);
+                    c.eq("narrow box cut", narrow?.boxCut, false);
+                    c.eq("narrow head cut", narrow?.headCut, false);
+                    c.is("narrow stat on one line", narrow != null && narrow.tag.h <= 20, narrow?.tag.h);
                     rec(
                         `${name}: on a wide and on a narrow card (Chat held to 240px, as with a board open) each edit's text takes the box's width bar its sign column, nothing in the box runs past its edge, and the head ("Judge's edits") stays whole with its stat on one line`,
-                        wide != null && narrow != null && wide.card.w >= 354 && narrow.card.w < 354 && fills(wide) && fills(narrow) &&
-                            !wide.boxCut && !narrow.boxCut && !narrow.headCut && narrow.tag.h <= 20,
+                        c,
                         { wide, narrow }
                     );
                 });
@@ -396,9 +463,17 @@ export default function (kit) {
                         calls = await pairRpcCalls(h, "PairSayCommand");
                         if (calls.length === 0) await polishNap(250);
                     }
+                    const call = calls[0];
+                    const c = checks();
+                    c.eq("calls", calls.length, 1);
+                    c.eq(
+                        "PairSayCommand",
+                        call == null ? null : { pairid: call.pairid, text: call.text, to: call.to, item: call.item },
+                        { pairid: PAIR_ID, text: "50%, go on", to: "both", item: 6 }
+                    );
                     rec(
                         `${name}: a chip on the newest card answers both sides, tagged with its A item (PairSayCommand {pairid, text "50%, go on", to both, item 6})`,
-                        calls.length === 1 && calls[0].pairid === PAIR_ID && calls[0].text === "50%, go on" && calls[0].to === "both" && calls[0].item === 6,
+                        c,
                         calls
                     );
                 });

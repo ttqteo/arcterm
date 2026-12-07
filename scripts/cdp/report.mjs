@@ -1,5 +1,6 @@
 // Pure result formatting for the verification runner. No CDP/DOM/browser deps, so it is unit-testable
-// without a live app. A scenario result is { name, steps: [{ step, ok, skip?, detail? }], error? }.
+// without a live app. A scenario result is { name, steps: [{ step, ok, skip?, detail?, checks? }], error? }; checks are
+// the step's named conditions (checks.mjs), { name, ok, want?, got? }.
 //
 // A step carrying `skip` is one whose precondition this dev profile does not meet — no scan report to cite,
 // no pi session focused. It is a third state on purpose: scoring it a pass counts an assertion that never
@@ -45,6 +46,16 @@ export function exitCode(scenarioResults) {
     return allPass ? 0 : 1;
 }
 
+function failedChecks(st) {
+    return Array.isArray(st.checks) ? st.checks.filter((c) => !c.ok) : [];
+}
+
+// "head: want contains "2 agreed", got "1 agreed""; a check with no want or got says only what it is about
+export function checkLine(c) {
+    const parts = [c.want != null ? `want ${c.want}` : "", c.got != null ? `got ${c.got}` : ""].filter(Boolean);
+    return parts.length ? `${c.name}: ${parts.join(", ")}` : c.name;
+}
+
 export function formatResults(scenarioResults) {
     const lines = [];
     let pass = 0;
@@ -61,6 +72,8 @@ export function formatResults(scenarioResults) {
                 if (st.ok) pass++;
             }
             lines.push(`  ${st.skip ? "SKIP" : st.ok ? "PASS" : "FAIL"}  ${st.step}`);
+            // a failed step leads with the conditions that broke, so its first line under it is the cause
+            if (!st.ok && !st.skip) lines.push(...failedChecks(st).map((c) => `        ✗ ${checkLine(c)}`));
             // every line, so a multi-line detail stays one block under its step (testoutput.ts reads it that way)
             if (st.detail) lines.push(...String(st.detail).split("\n").map((l) => `        ${l}`));
         }
@@ -89,6 +102,7 @@ export function shotsManifest(results, shotsByScenario) {
             step: st.step,
             state: st.skip ? "skip" : st.ok ? "pass" : "fail",
             ...(st.detail ? { detail: st.detail } : {}),
+            ...(Array.isArray(st.checks) && st.checks.length > 0 ? { checks: st.checks } : {}),
         }));
         if (s.error) steps.push({ step: "the scenario threw", state: "fail", detail: s.error });
         return { name: s.name, files: shotsByScenario[s.name] ?? [], steps };
