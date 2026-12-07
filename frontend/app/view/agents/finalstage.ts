@@ -59,6 +59,9 @@ export interface FinalStageView {
     // final.output while a command runs, else ""
     output: string;
     detail: string;
+    // what the verifier said, whole, once the stage ended and passed; "" otherwise. A failed stage's own text is
+    // `detail`, and the stage's reasons for being unverified are `unverified`
+    verdict: string;
     unverified: string[];
     // a human ended the stage
     endedByYou: boolean;
@@ -434,6 +437,7 @@ const HIDDEN: FinalStageView = {
     waitsOn: [],
     output: "",
     detail: "",
+    verdict: "",
     unverified: [],
     endedByYou: false,
     past: [],
@@ -555,6 +559,7 @@ export function finalStageView(
         waitsOn,
         output: command ? (stage.output ?? "") : "",
         detail: stage?.detail ?? "",
+        verdict: state === "passed" ? (stage?.verdicttext ?? "") : "",
         unverified: reasons,
         endedByYou: ended && endedByHuman(stage),
         past,
@@ -635,11 +640,22 @@ export function stepHasOutput(step: FinalStep): boolean {
     return step.kept != null || (step.state === "running" && KEPT_STEPS.has(step.key));
 }
 
-/** Pure: what an earlier round's line opens beyond its text: the round's failure detail ("" when none) and whether
- *  it kept screenshots. Read off the dag by round, so the lines in `past` keep the shape they always had. */
+// What a past round opens to. A round that failed reads its Detail whole: it holds the verifier's defects and, after
+// them, an end review's block, which the verdict text does not, and a verifier that passed beside a failed end review
+// leaves a pass's text in the verdict beside a Detail that is only the failure. Its verdict text stands in when the
+// Detail is gone. Any other round has no Detail, so what the verifier said is all it can open to.
+function pastRoundText(stage: FinalStage): string {
+    const detail = stage.detail ?? "";
+    const verdict = stage.verdicttext ?? "";
+    return stage.state === "failed" ? detail || verdict : verdict || detail;
+}
+
+/** Pure: what an earlier round's line opens beyond its text: the round's own words ("" when it kept none: its failure
+ *  detail, or what the verifier said) and whether it kept screenshots. Read off the dag by round, so the lines in
+ *  `past` keep the shape they always had. */
 export function pastRoundExtras(group: TaskGroup, round: number): { detail: string; hasShots: boolean } {
     const stage = (group.pastfinals ?? []).find((p) => p.round === round);
-    return stage ? { detail: stage.detail ?? "", hasShots: stageHasShots(stage) } : { detail: "", hasShots: false };
+    return stage ? { detail: pastRoundText(stage), hasShots: stageHasShots(stage) } : { detail: "", hasShots: false };
 }
 
 const RERUN_HINT = "Rerun it if the failure was outside the code.";

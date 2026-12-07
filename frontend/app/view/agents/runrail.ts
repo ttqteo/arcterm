@@ -7,7 +7,7 @@
 import { formatAgeShort } from "./agentsviewmodel";
 import { ASK_OWNER_USER } from "./childaskmodel";
 import { laneLabel, mergeGateLine, workerAsk, type RunInfo } from "./runlineage";
-import { eventText } from "./runtimeline";
+import { detailOf, eventText } from "./runtimeline";
 
 // LaneState is where a lane's task in play stands; it picks the lane row's dot and the colour of its state text.
 export type LaneState = "done" | "working" | "asking" | "lead" | "pending" | "failed" | "muted";
@@ -82,11 +82,43 @@ export function runSegments(dag: TaskGroup | undefined, digest: DagStatusDigest 
     return (dag?.tasks ?? []).map((t) => segmentState(t, digest));
 }
 
+const FAILURE_EVENTS = new Set(["task-failed", "task-verify-failed", "task-review-failed", "task-merge-failed"]);
+
+// lastFailureTs is when the task's newest failure event happened, undefined for a task with none.
+function lastFailureTs(events: RunEvent[], taskId: string): number | undefined {
+    let newest: number | undefined;
+    for (const e of events) {
+        if (!FAILURE_EVENTS.has(e.kind) || (newest != null && e.ts <= newest)) {
+            continue;
+        }
+        if (detailOf<{ taskid?: string }>(e)?.taskid === taskId) {
+            newest = e.ts;
+        }
+    }
+    return newest;
+}
+
+// LaneClock is what a lane row reads its time from: the run's events and the surface's clock. A row with no clock
+// or no source for its time keeps the bare word.
+interface LaneClock {
+    events: RunEvent[];
+    now?: number;
+}
+
+// timed adds the time since `from` to a row's word: "working · 12m", or "verify-failed · 2m ago" with ago set.
+function timed(word: string, from: number | undefined, now: number | undefined, ago = false): string {
+    if (!from || now == null) {
+        return word;
+    }
+    return `${word} · ${formatAgeShort(Math.max(0, now - from))}${ago ? " ago" : ""}`;
+}
+
 function laneRow(
     key: string,
     tasks: TaskNode[],
     byId: Map<string, TaskNode>,
-    run: Pick<RunInfo, "dag" | "digest">
+    run: Pick<RunInfo, "dag" | "digest">,
+    { events, now }: LaneClock
 ): LaneRow {
     const { digest } = run;
     const i = tasks.findIndex((t) => !FINISHED.has(t.state));
@@ -119,24 +151,37 @@ function laneRow(
         return { ...row, hist, state: "pending", text: "queued" };
     }
     if (FAILING.has(current.state)) {
-        return { ...row, hist: prior, state: "failed", text: current.state };
+        // the state word stays, so a reader matching it keeps matching; the time is since the latest failure event
+        const text = timed(current.state, lastFailureTs(events, current.id), now, true);
+        return { ...row, hist: prior, state: "failed", text };
     }
     const ask = workerAsk(digest, current.id);
     if (ask?.owner === "lead") {
         return { ...row, hist: prior, state: "lead", text: "lead" };
     }
     if (ask?.owner === "you") {
-        return { ...row, hist: prior, state: "asking", text: "asks you" };
+        const askts = digest?.tasks?.find((t) => t.taskid === current.id)?.askts;
+        return { ...row, hist: prior, state: "asking", text: timed("asks you", askts, now) };
     }
-    return { ...row, hist: prior, state: "working", text: "working" };
+    // spawnedts is restamped on each attempt, so this is the current attempt's time
+    return { ...row, hist: prior, state: "working", text: timed("working", current.spawnedts, now) };
 }
 
 // laneRows is the Run section's lane list: one row per lane naming its task in play and where that task stands.
-export function laneRows(dag: TaskGroup | undefined, digest: DagStatusDigest | undefined): LaneRow[] {
+// A working row says how long its attempt has run, an asking row how long its question has waited and a failed
+// row how long ago it failed, from `events` and `now`; without them every row reads its bare word.
+export function laneRows(
+    dag: TaskGroup | undefined,
+    digest: DagStatusDigest | undefined,
+    events: RunEvent[] = [],
+    now?: number
+): LaneRow[] {
     const byId = new Map((dag?.tasks ?? []).map((t) => [t.id, t] as const));
     return (digest?.lanes ?? []).flatMap((ids) => {
         const tasks = ids.map((id) => byId.get(id)).filter((t): t is TaskNode => t != null);
-        return tasks.length === 0 ? [] : [laneRow(laneLabel(digest, ids[0])!, tasks, byId, { dag, digest })];
+        return tasks.length === 0
+            ? []
+            : [laneRow(laneLabel(digest, ids[0])!, tasks, byId, { dag, digest }, { events, now })];
     });
 }
 

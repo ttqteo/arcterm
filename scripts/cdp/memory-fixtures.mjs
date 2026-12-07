@@ -4,8 +4,8 @@
 // State, wshrpctypes_memhygiene.go) with real sha256s, so the backend lists and applies them exactly like a
 // checked project's.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const MEMORY_PROJECTS = {
@@ -16,6 +16,7 @@ export const MEMORY_PROJECTS = {
     failed: "verify-mem-failed",
     checking: "verify-mem-checking",
     done: "verify-mem-done",
+    auto: "verify-mem-auto",
 };
 
 export const MEMORY_FAILED_ERROR = "judge returned malformed JSON";
@@ -177,6 +178,7 @@ function project(name, path, fields) {
         switchedat: 0,
         index: { exists: false, lines: 0, bytes: 0 },
         changes: [],
+        batches: [],
         askwaiting: [],
         judgedby: "",
         ...fields,
@@ -578,6 +580,78 @@ export function buildMemoryFixture(root, now = Date.now()) {
         decidedat: checkedAt + 10 * 60 * 1000,
     });
 
+    // ---- a project where Arc applied two routine deletes after the check, as one batch: the memories and
+    // their index lines are gone from disk, and each delete has the backup pkg/memhygiene/apply.go writes
+    // (manifest.json and files/<n>), so Undo all restores them for real ----
+    const autoRepo = repo("auto-repo");
+    const autoFolder = claudeFolder(autoRepo);
+    const autoIndex = join(autoFolder, INDEX);
+    const aline = {
+        keep: "- [Test command](test-command.md) — npx vitest run <file> for one file",
+        stale: "- [Old port](old-port.md) — the dev server listened on 5173",
+        dup: "- [Test command again](test-command-2.md) — vitest runs one file with npx vitest run",
+    };
+    const autoIndexText = (lines) => ["# Memory index", "", ...lines, ""].join("\n");
+    write(join(autoFolder, "test-command.md"), memoryFile("Test command", "vitest one file", "npx vitest run <file>"));
+    const autoMemories = {
+        stale: { name: "old-port.md", text: memoryFile("Old port", "dev port", "The dev server listened on 5173.") },
+        dup: { name: "test-command-2.md", text: memoryFile("Test command again", "vitest", "npx vitest run <file>") },
+    };
+    const autoBackups = [];
+    const autoChanges = [];
+    let indexLines = [aline.keep, aline.stale, aline.dup];
+    write(autoIndex, autoIndexText(indexLines));
+    const autoIndexBefore = indexStats(autoIndex);
+    for (const key of ["stale", "dup"]) {
+        const { name, text } = autoMemories[key];
+        const memPath = write(join(autoFolder, name), text);
+        const indexBefore = autoIndexText(indexLines);
+        write(autoIndex, indexBefore);
+        const c = change("delete", {
+            paths: [[memPath], [autoIndex]],
+            title: key === "stale" ? "Old port" : "Test command again",
+            applylabel: "Delete memory",
+            effect: `Index ${signedBytes(-(Buffer.byteLength(aline[key]) + 1))}`,
+            indexdelta: lineDelta(aline[key], -1),
+            op: { folder: autoFolder, memories: [name], indexremove: [aline[key]] },
+        });
+        // apply it: the memory goes, its line leaves the index
+        indexLines = indexLines.filter((l) => l !== aline[key]);
+        const indexAfter = autoIndexText(indexLines);
+        rmSync(memPath);
+        writeFileSync(autoIndex, indexAfter);
+        const applyId = `fixture-${randomBytes(4).toString("hex")}`;
+        autoBackups.push({
+            applyId,
+            files: { "files/0": text, "files/1": indexBefore },
+            manifest: {
+                applyid: applyId,
+                kind: "delete",
+                title: c.title,
+                createdat: checkedAt,
+                files: [
+                    { path: memPath, pre: sha256(text), post: "", backup: "files/0" },
+                    { path: autoIndex, pre: sha256(indexBefore), post: sha256(indexAfter), backup: "files/1" },
+                ],
+            },
+        });
+        autoChanges.push({
+            ...c,
+            status: "applied",
+            applyid: applyId,
+            decidedat: checkedAt,
+            backupuntil: checkedAt + 30 * DAY_MS,
+        });
+    }
+    const autoBatch = {
+        id: `fixture-batch-${randomBytes(4).toString("hex")}`,
+        at: checkedAt,
+        changeids: autoChanges.map((c) => c.id),
+        skipped: [],
+        indexbefore: autoIndexBefore,
+        indexafter: indexStats(autoIndex),
+    };
+
     // ---- the split: two subprojects of one repo loading its shared folder ----
     const mono = repo(MEMORY_SHARED_REPO);
     const splitAPath = join(mono, "split-a");
@@ -726,6 +800,15 @@ export function buildMemoryFixture(root, now = Date.now()) {
             index: indexStats(doneIndex),
             changes: [doneReview],
         }),
+        [MEMORY_PROJECTS.auto]: project(MEMORY_PROJECTS.auto, autoRepo, {
+            ...checked,
+            memories: 1,
+            sessions: 5,
+            folder: autoFolder,
+            index: indexStats(autoIndex),
+            changes: autoChanges,
+            batches: [autoBatch],
+        }),
         [MEMORY_PROJECTS.splitA]: project(MEMORY_PROJECTS.splitA, splitAPath, {
             ...checked,
             memories: 4,
@@ -773,6 +856,7 @@ export function buildMemoryFixture(root, now = Date.now()) {
             { name: MEMORY_PROJECTS.failed, path: failedRepo },
             { name: MEMORY_PROJECTS.checking, path: checkingRepo },
             { name: MEMORY_PROJECTS.done, path: doneRepo },
+            { name: MEMORY_PROJECTS.auto, path: autoRepo },
         ],
         states,
         ownChanges,
@@ -782,6 +866,17 @@ export function buildMemoryFixture(root, now = Date.now()) {
         proposal,
         conflict,
         doneReview,
+        // the batch Arc applied in the auto project, its changes, their backups, and the files Undo all brings back
+        auto: {
+            batch: autoBatch,
+            changes: autoChanges,
+            backups: autoBackups,
+            restored: {
+                [join(autoFolder, autoMemories.stale.name)]: autoMemories.stale.text,
+                [join(autoFolder, autoMemories.dup.name)]: autoMemories.dup.text,
+                [autoIndex]: autoIndexText([aline.keep, aline.stale, aline.dup]),
+            },
+        },
         paths: {
             own,
             ownIndex,
@@ -810,6 +905,20 @@ export function writeMemoryStates(dataDir, states) {
         out.push(path);
     }
     return out;
+}
+
+// writeMemoryBackups writes each fixture backup where pkg/memhygiene keeps an apply's (backups/<applyid>)
+// and returns their apply ids, for the teardown to remove.
+export function writeMemoryBackups(dataDir, backups) {
+    for (const { applyId, files, manifest } of backups) {
+        const dir = memoryBackupDir(dataDir, applyId);
+        for (const [rel, text] of Object.entries(files)) {
+            mkdirSync(dirname(join(dir, rel)), { recursive: true });
+            writeFileSync(join(dir, rel), text);
+        }
+        writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
+    }
+    return backups.map((b) => b.applyId);
 }
 
 // settleMemoryStates returns the states with every undecided change kept, so no project has one to review.

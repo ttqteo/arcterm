@@ -34,6 +34,10 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A Final round keeps the verdict its verifier gave: a past round in the Final stage opens to that text (a failed
+  round still opens to why it failed first), and a Final stage that passed shows it. The Final stage pane also draws
+  `go test`, vitest and final-verify output as a Tests card above the output: passed, failed and skipped counts, and
+  a row per failure with its name, where and message, five of them before "N more".
 - A live Claude agent's session breakdown in the Agent rail lists its MCP servers and skills, each with a switch: an MCP server turns on or off through Claude's own `/mcp`, a skill for this project (or, with the globe, every project) as `/skills` does, and each row shows what the session reports, with the reason when a change did not take. <!-- big --> <!-- shot: none -->
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
@@ -56,9 +60,18 @@ and a picture given to a line that is not big.
 - The board drawer can answer a flow, a lifecycle or an architecture as a graph that the board lays out itself, each box
   sized to its words and each arrow label given its own place, so no label lands on another; asking it to change such a
   drawing draws it again in the same place.
+- Memory checks now apply the routine fixes themselves (trimming a memory, deleting a stale one, merging two, linking an
+  unlinked one) and say so in one line on the project in Setup → Memory, with Undo all; a change you undo is kept as
+  is, so the next check leaves it. Moves into a repo doc, the split and Reviews still wait for you.
 
 ### Changed
 
+- A finished task's Changes on the rail show the diff of the commit its lane landed as: the task's own files first,
+  with diffs that open and Open on Diff, then the commit's other files under "Also in this commit"; a finished
+  verifier's row lists the run's changes up to the commit Final verified. A task with no commit to read keeps the files
+  it sealed, with a line saying why.
+- The run's lane rows say how long a task has been working ("working · 12m"), asking ("asks you · 3m") or failed
+  ("verify-failed · 2m ago"); a row without that time keeps the bare word.
 - A pair's judge now answers with edits to the agent's list (keep, change, drop, add), each with the claims it checked in the code marked held, wrong or unverified, and Chat draws them as a Judge's edits card with a +/−/~ count; a row whose claim is wrong or unverified opens on its own.
 - Jarvis's All initiatives list runs under project headings when no project is picked, with the initiatives that have
   no project last.
@@ -111,9 +124,30 @@ and a picture given to a line that is not big.
   answered there with a tap when it has options. An agent on the phone that waits for approval shows Approve and Deny in
   its row too.
 - A subagent's step in Chat shows what it is doing now and opens it.
+- A run's wait reaches the pet, the taskbar and the system notification only once the session that started the run
+  can't take it: while that session works, the wait is held and shows only in the lists (Needs you, the Brief, the
+  palette); it comes to you when the session ends its turn, or 5 minutes after it first showed if that session only
+  watches background work. A run started from the Cockpit, or from a session that is gone, reaches you at once.
+- A run card says whose turn each of its waits is: "Review task · your turn" lights the card up, and "Review task ·
+  api-agent has it" says the session that started the run (here api-agent) still holds it, and its tooltip says when
+  it comes to you.
+- A run card stays on the Cockpit while its land is under way or held (queued, resolving or held), not only until its
+  tasks finish.
+- A live worker row on a run card shows that worker's diff (`+added −removed`); pressing it opens the worker's Diff.
+- A run card keeps showing its lead's live transcript while the card stays, even once the lead has sat idle for over 5
+  minutes, instead of an older saved copy of it.
 
 ### Fixed
 
+- In New agent, "+N more" and / open the project search with every project listed to pick from; before, the box said
+  "15 of 15" but still showed only the last used few until you typed.
+- Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
+  Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
+  pressing it failed with "already handed off".
+- An agent that exits before it starts a session keeps its tab instead of closing it 2 seconds later: Chat says
+  "Claude exited before it started a session" (with the harness's own name) and gives its exit code and how long it
+  ran, or "failed to start", the last lines it printed, and a Restart button. The exited state stays after a reload or
+  a restart of arcterm.
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".
@@ -168,6 +202,8 @@ and a picture given to a line that is not big.
   tree; the newest one of this conversation is still offered first, as Wake.
 - The Agent badge on the left rail no longer counts a pair's judges, whose answers go to the agent they judge: it said
   9+ while the tree showed only 2 unread, because judges resting out of sight in the tree still counted.
+- Under a one-project filter, the Cockpit's Needs you strip shows that project's initiative cards (a conductor's
+  check-in, paused and done cards, a review, a due chunk, a plan to review), which named no project and so vanished.
 
 ## 1.15.0 — 2026-12-03
 

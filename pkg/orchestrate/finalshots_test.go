@@ -168,6 +168,7 @@ func TestAppendRoundKeepsThePastFinal(t *testing.T) {
 	f, _ := failedFinalFixture(t, 1)
 	if err := wstore.UpdateDag(f.ctx, f.dagID, func(cur *waveobj.TaskGroup) error {
 		cur.Final.Shots, cur.Final.ShotsManifest = sampleShots, true
+		cur.Final.VerdictText = "board-layout: the Diff surface lists files before the summary"
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -185,7 +186,10 @@ func TestAppendRoundKeepsThePastFinal(t *testing.T) {
 	if past.Round != 1 || past.State != FinalState_Failed || past.Detail != "FAIL board-layout" || !past.ShotsManifest || !reflect.DeepEqual(past.Shots, sampleShots) {
 		t.Fatalf("past final is round 1 as it finished, with its shots, got %+v", past)
 	}
-	if g.Final.Round != 2 || len(g.Final.Shots) != 0 {
+	if past.VerdictText != "board-layout: the Diff surface lists files before the summary" {
+		t.Fatalf("the past round keeps its verdict's text, got %q", past.VerdictText)
+	}
+	if g.Final.Round != 2 || len(g.Final.Shots) != 0 || g.Final.VerdictText != "" {
 		t.Fatalf("the new round starts clean, got %+v", g.Final)
 	}
 }

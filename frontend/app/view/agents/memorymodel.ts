@@ -102,14 +102,69 @@ function hasPending(p: MemHygieneProject): boolean {
 
 // the note beside Check now once a check the user started has ended. a check with nothing new to judge
 // ends in well under a second, so without it the click reads as dead. a failure's reason is on the check line.
+// the routine changes Arc applied in the same write are named, so they don't read as having vanished.
 export function checkResult(p: MemHygieneProject): StatusText {
     if (p.lasterror) {
         return { text: "Check failed", tone: "warn" };
     }
+    const applied = autoBatch(p)?.changeids.length ?? 0;
+    const head = applied > 0 ? `Checked · Arc applied ${applied}` : "Checked";
     const n = p.changes.filter(isPending).length;
     return n > 0
-        ? { text: `Checked · ${n} to review`, tone: "warn" }
-        : { text: "Checked · nothing to review", tone: "ok" };
+        ? { text: `${head} · ${n} to review`, tone: "warn" }
+        : { text: `${head} · nothing to review`, tone: "ok" };
+}
+
+// the batch of routine changes Arc applied after the last check (the backend records it at the check's own
+// time), while any of its changes is still applied; an older batch's changes have left the queue with it
+export function autoBatch(p: MemHygieneProject): MemBatch | null {
+    return (p.batches ?? []).find((b) => b.at >= (p.checkedat ?? 0)) ?? null;
+}
+
+function inBatch(p: MemHygieneProject, c: MemChange): boolean {
+    return (p.batches ?? []).some((b) => b.changeids.includes(c.id));
+}
+
+const SKIP_REASON: Record<string, string> = {
+    changed: "changed on disk",
+    overlap: "overlapping an applied change",
+    failed: "failed to apply",
+};
+
+export interface BatchLine {
+    id: string;
+    // "Arc applied 4 routine changes after the check · 1 undone since"
+    text: string;
+    // "MEMORY.md 92 → 88 lines", "" when the line count did not move
+    index: string;
+    // "Left for you: 1 changed on disk, 1 failed to apply", "" when it left none
+    left: string;
+    // "Undo all 3", or "Undo" for the last one still applied
+    undo: string;
+}
+
+// the line over the project's queue or table that says what Arc did on its own, with Undo all
+export function batchLine(p: MemHygieneProject, b: MemBatch): BatchLine {
+    const applied = b.changeids.filter((id) => p.changes.some((c) => c.id === id && c.status === "applied")).length;
+    const undone = b.changeids.length - applied;
+    let text = `Arc applied ${count(b.changeids.length, "routine change")} after the check`;
+    if (undone > 0) {
+        text += ` · ${undone} undone since`;
+    }
+    const { lines: before } = b.indexbefore;
+    const { lines: after } = b.indexafter;
+    const reasons = new Map<string, number>();
+    for (const sk of b.skipped ?? []) {
+        reasons.set(sk.reason, (reasons.get(sk.reason) ?? 0) + 1);
+    }
+    const left = [...reasons].map(([reason, n]) => `${n} ${SKIP_REASON[reason] ?? reason}`).join(", ");
+    return {
+        id: b.id,
+        text,
+        index: before !== after ? `MEMORY.md ${before} → ${after} lines` : "",
+        left: left ? `Left for you: ${left}` : "",
+        undo: applied > 1 ? `Undo all ${applied}` : "Undo",
+    };
 }
 
 export function projectsToReview(projects: MemHygieneProject[]): number {
@@ -444,7 +499,7 @@ export function closedText(p: MemHygieneProject, change: MemChange, now: number)
         return `Marked still true${when}. It comes back for review if it goes untouched another 30 days.`;
     }
     const settings = change.kind === "settings";
-    let text = `Applied${when}.`;
+    let text = inBatch(p, change) ? `Applied by Arc after the check${when}.` : `Applied${when}.`;
     if (settings) {
         text += ` New ${p.project} sessions load its own memory.`;
     }

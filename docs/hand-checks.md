@@ -33,8 +33,72 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   cross-fades into the line; when the child ends the spinner is gone and the line reads `↳ done · …`. Open shows its
   interior, Esc comes back, and the same Open is on the child's finish notice. A long call (a long path or pattern)
   truncates with the full line as its tooltip and Open stays in view.
+- [ ] (arcterm) **Held agent's bar stays on one row on Windows** (`heldpane.tsx`, Add button capped at
+  240px). Hold an agent whose suggested initiative has a long title, with the Agent surface wide (bar at its
+  760px): the machine line, Remove, "Add to …" (cut with …, full title in its tooltip) and Start now `Enter` sit on
+  one row; in the narrow float beside the tree the bar still wraps, Start now last.
+- [ ] (arcterm) **New agent: project search lists every project** (`shownProjects` in
+  `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
+  every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
+  the box and the row folds back to the last used.
 
 ## 2026-12-06
+- [ ] (arcterm) **Hand off to the conductor: the card goes once handed off** (`handOffKickoff` in
+  `frontend/app/view/agents/brainstormsend.ts`, `readHandedOff` in `brainstormpoller.ts`, commit a7df81890). In a
+  conductor's Chat whose initiative is already handed off, after a reload: no "Hand off to the conductor" card, no
+  Hand off bar in its Brainstorm tab, and the agent card does not read as waiting on you. On a fresh kickoff, press
+  Hand off: the card leaves at once and the conductor gets `brainstorm: approved` once.
+- [ ] (arcterm) **Chat's exited state opens under the title without stepping it, and nothing moves under reduced
+  motion.** The `agent-start-failed` scenario reads the state, the peek and Restart on a stand-in process; the motion
+  was not watched. Open an agent whose process ended before it reported a session (a harness that exits at launch, an
+  empty conversation). The title ("Claude exited before it started a session", with the harness's name) stays where it
+  is while the peek (the last lines it printed) and the Restart button open under it on the spring; the peek may open a
+  moment after the button. With the system's reduced motion on, they appear with no movement. Commit: eaf37d2da.
+- [ ] (arcterm) **Restart in Chat's exited state folds the peek away and the flow bar runs.** Same agent: press Restart.
+  The peek and the button fold away on the spring, the mark pulses and the flow bar runs as `starting`; if the process
+  ends again before a session, the exited state returns the same way, with the new exit and time. A second press while
+  it starts does nothing. Commit: eaf37d2da.
+- [ ] (arcterm) **A past Final round opens to its verdict text.** The `kael1113-final-stage` scenario seeds the rounds;
+  a real run's second round was not watched. On a run whose Final verifier gave a verdict and then went another round,
+  open the Final stage pane and a past round: it opens to the verifier's whole text with no jump (a failed round to why
+  it failed first), and an ended stage that passed shows its text under the outcome. Commit: 78660611c.
+- [ ] (arcterm) **The Tests card sits above a running step's output, and its "N more" opens the rest.** Needs a Final
+  step running `go test`, vitest or final-verify output: once the output parses, the card (Tests, the runner, passed /
+  failed counts, a row per failure) appears above the tail, and the scrolled tail keeps its place under it. With more
+  than 5 failures, "N more" opens them all with their whole messages (the body scrolls past 260px) and "show less"
+  folds them again. Output that does not parse draws as before, with no card. Commit: 78660611c.
+
+- [ ] (arcterm) **Memory: what Arc applied after a check, and Undo all** (`AutoBatchLine` in
+  `frontend/app/view/agents/setupmemory.tsx`, `pkg/memhygiene/auto.go`, branch of run f4d78e2d). The new
+  `setup-memory` step 1i2 (`node scripts/cdp/final-verify.mjs setup-memory`: the verify-mem-auto project's line reads
+  "Arc applied 2 routine changes after the check", "MEMORY.md 5 → 3 lines", "Undo all 2"; Undo all brings both
+  memories and their index lines back and the rows read Kept) has not run: the run's agent runs no CDP. Live: Check now
+  on a project whose memory has a stale date or an unlinked memory; when the check ends the note reads "Checked · Arc
+  applied N · …" and a line under the project header says what it did. Watch Undo all: the line folds up and the index
+  cards below move up with it, no jump at the end; with reduced motion it goes at once. A second click while the undo
+  runs does nothing (the button is disabled). Undo one change from its card: the line reads "· 1 undone since" and its
+  button "Undo" or "Undo all N-1". Make an undo fail (write a file by hand where Arc deleted a memory, then Undo all):
+  the red alert names the project and says how many it undid before stopping.
+- [ ] (arcterm) **A run card's turn chip appears in its header and changes tone.** The `cockpit-run-picks` scenario
+  reads the chip's text, tone and tooltip, never the chip arriving. Start a run from an agent's session (`wsh runs
+  start` in it) whose plan has a gated task, and watch the run's card on the Cockpit while that session still works
+  and the gate is reached: the header row gains a muted `Review task · <session> has it` chip (its tooltip says it
+  comes to you when the session ends its turn), and the card does not light up. End the session's turn (or let it idle
+  at its prompt): the chip becomes `Review task · your turn` in the warning tone. Look for the chip to appear and
+  swap without the header's status line or buttons jumping, and `+N` to join it when a second wait stacks. Commit:
+  feat(cockpit): Kael sync cockpit picks, task 6: the run card says whose turn.
+- [ ] (arcterm) **A run card whose wait turns yours re-deals on the grid's layout spring.** Same run, same moment: when
+  the chip turns `your turn` the card gets the warning border, shows under the Asking tab and takes its needs-you share
+  and column slot, which the grid moves on its layout spring, as it already does for an ask. Look for the card to slide
+  to its new place and size rather than jump, and for no card beside it to be squashed or flicker while it does. Nothing
+  watched a wait, rather than an ask, trigger it. Commit: feat(cockpit): Kael sync cockpit picks, task 6: the run card
+  says whose turn.
+- [ ] (arcterm) **A live worker row's diff chip appears at its end.** The `cockpit-run-picks` scenario sets the stat in
+  the store and reads the chip's text and its press; nothing watched git feed it. On a run whose worker is editing
+  files, watch that worker's row on the run card: once the worker's first edit has been read (a few seconds, then at
+  most every 30 s while it works) `+a −d` appears at the row's end beside its tag, in the lead chip's shape, without
+  the label or the tag jumping. Press it: that worker is focused and the Diff opens scoped to it. A done or waiting row
+  shows none. Commit: feat(cockpit): Kael sync cockpit picks, task 8: a live worker row shows its diff stat.
 - [ ] (arcterm) **The rail's MCP servers and Skills switches against a real Claude session.** Only the
   `rail-session-toggles` scenario has driven them, with the page standing in for the arc mod; no real mod has
   answered a measure, run `/mcp`, or seen a skill override land. On a live Claude agent with an MCP server or two,

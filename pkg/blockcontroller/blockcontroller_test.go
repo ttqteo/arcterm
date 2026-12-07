@@ -8,18 +8,21 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"maps"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/shellexec"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wps"
+	"github.com/wavetermdev/waveterm/pkg/wstore"
 )
 
 func TestAgentStatusEvent(t *testing.T) {
@@ -92,6 +95,54 @@ func TestOutputPublishDue(t *testing.T) {
 	}
 }
 
+// a block's meta once its agent reported a session: the transcript path every harness stamps on its first hook
+func sessionBlock(extra waveobj.MetaMapType) waveobj.MetaMapType {
+	m := waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude", waveobj.MetaKey_AgentTranscriptPath: `C:\Users\me\.claude\projects\p\5eeb3482-d3db.jsonl`}
+	maps.Copy(m, extra)
+	return m
+}
+
+// an agent tab whose process exits before the agent reported a session is kept, so Chat can say why it died: no
+// transcript path, no session in its cmd:args (what main's crash-sleep resumes), and not cmd:closeonexitforce
+func TestKeptBeforeSession(t *testing.T) {
+	agentTab := waveobj.MetaMapType{"session:agent": "claude"}
+	plainTab := waveobj.MetaMapType{}
+	// a woken or restored agent names its session in cmd:args before any hook reports a transcript
+	resumeArgs := func(cmd, flag string) waveobj.MetaMapType {
+		return waveobj.MetaMapType{waveobj.MetaKey_Cmd: cmd, waveobj.MetaKey_CmdArgs: []any{flag, "abc", "--model", "opus"}}
+	}
+	// codex, agy and opencode stamp their transcript path on a first hook but crashSession reads it for claude and pi only:
+	// with a fresh launch's cmd:args that held no session, only the transcript path tells them apart from a session never started
+	harnessSession := func(cmd string) waveobj.MetaMapType {
+		return waveobj.MetaMapType{waveobj.MetaKey_Cmd: cmd, waveobj.MetaKey_CmdArgs: []any{"fix the bug"}, waveobj.MetaKey_AgentTranscriptPath: "/s/" + cmd + "/rollout.jsonl"}
+	}
+	tests := []struct {
+		name  string
+		block waveobj.MetaMapType
+		tab   waveobj.MetaMapType
+		want  bool
+	}{
+		{"an agent with no session yet", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude", waveobj.MetaKey_CmdArgs: []any{"fix the bug"}}, agentTab, true},
+		{"an agent block with no cmd meta at all", waveobj.MetaMapType{}, agentTab, true},
+		{"a claude session with a transcript path", sessionBlock(nil), agentTab, false},
+		{"a pi session with a transcript path", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "pi", waveobj.MetaKey_AgentTranscriptPath: "/s/pi.jsonl"}, agentTab, false},
+		{"a codex session with a transcript path and no resume args", harnessSession("codex"), agentTab, false},
+		{"an agy session with a transcript path and no resume args", harnessSession("agy"), agentTab, false},
+		{"an opencode session with a transcript path and no resume args", harnessSession("opencode"), agentTab, false},
+		{"claude's resume args alone", resumeArgs("claude", "--resume"), agentTab, false},
+		{"codex's resume args alone", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "codex", waveobj.MetaKey_CmdArgs: []any{"resume", "abc"}}, agentTab, false},
+		{"a bare --resume names no session", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude", waveobj.MetaKey_CmdArgs: []any{"--resume"}}, agentTab, true},
+		{"cmd:closeonexitforce closes it", waveobj.MetaMapType{"cmd:closeonexitforce": true}, agentTab, false},
+		{"a plain terminal", waveobj.MetaMapType{}, plainTab, false},
+		{"a plain terminal with no session", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude"}, plainTab, false},
+	}
+	for _, tc := range tests {
+		if got := keptBeforeSession(tc.block, tc.tab); got != tc.want {
+			t.Errorf("%s: keptBeforeSession(%v, %v) = %v, want %v", tc.name, tc.block, tc.tab, got, tc.want)
+		}
+	}
+}
+
 func TestAgentShouldCloseOnExit(t *testing.T) {
 	agentTab := waveobj.MetaMapType{"session:agent": "claude"}
 	plainTab := waveobj.MetaMapType{}
@@ -102,11 +153,20 @@ func TestAgentShouldCloseOnExit(t *testing.T) {
 		exitCode int
 		want     bool
 	}{
-		{"agent clean exit closes", waveobj.MetaMapType{}, agentTab, 0, true},
-		{"agent nonzero exit closes", waveobj.MetaMapType{}, agentTab, 1, true},
-		{"agent keeponexit keeps", waveobj.MetaMapType{"cmd:keeponexit": true}, agentTab, 0, false},
-		{"agent keeponexit keeps on nonzero too", waveobj.MetaMapType{"cmd:keeponexit": true}, agentTab, 1, false},
-		{"agent force closes over keeponexit", waveobj.MetaMapType{"cmd:keeponexit": true, "cmd:closeonexitforce": true}, agentTab, 1, true},
+		{"agent clean exit closes", sessionBlock(nil), agentTab, 0, true},
+		{"agent nonzero exit closes", sessionBlock(nil), agentTab, 1, true},
+		{"agent keeponexit keeps", sessionBlock(waveobj.MetaMapType{"cmd:keeponexit": true}), agentTab, 0, false},
+		{"agent keeponexit keeps on nonzero too", sessionBlock(waveobj.MetaMapType{"cmd:keeponexit": true}), agentTab, 1, false},
+		{"agent force closes over keeponexit", sessionBlock(waveobj.MetaMapType{"cmd:keeponexit": true, "cmd:closeonexitforce": true}), agentTab, 1, true},
+		// only resume args name its session: closes (or crash-sleeps) as before
+		{"agent with only resume args closes", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude", waveobj.MetaKey_CmdArgs: []any{"--resume", "abc"}}, agentTab, 1, true},
+		{"codex with a transcript path and no resume args closes on /exit", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "codex", waveobj.MetaKey_AgentTranscriptPath: "/s/codex/rollout.jsonl"}, agentTab, 0, true},
+		{"agy with a transcript path and no resume args closes on /exit", waveobj.MetaMapType{waveobj.MetaKey_Cmd: "agy", waveobj.MetaKey_AgentTranscriptPath: "/s/agy/conv.json"}, agentTab, 0, true},
+		// no session was ever reported: the tab stays, whatever the exit code
+		{"agent exit before a session keeps", waveobj.MetaMapType{}, agentTab, 0, false},
+		{"agent nonzero exit before a session keeps", waveobj.MetaMapType{}, agentTab, 1, false},
+		{"agent failed start keeps", waveobj.MetaMapType{}, agentTab, startFailedExitCode, false},
+		{"agent force closes before a session", waveobj.MetaMapType{"cmd:closeonexitforce": true}, agentTab, 1, true},
 		{"plain terminal no flags keeps", waveobj.MetaMapType{}, plainTab, 0, false},
 		{"plain closeonexit clean exit closes", waveobj.MetaMapType{"cmd:closeonexit": true}, plainTab, 0, true},
 		{"plain closeonexit nonzero keeps", waveobj.MetaMapType{"cmd:closeonexit": true}, plainTab, 1, false},
@@ -161,7 +221,8 @@ func TestFailedStartEndsLikeAnExit(t *testing.T) {
 	sc := MakeShellController("tab-1", "block-1", BlockController_Cmd, "").(*ShellController)
 	sc.failStart(errors.New("The filename or extension is too long."))
 
-	if st := sc.GetRuntimeStatus(); st.ShellProcStatus != Status_Done || st.ShellProcExitCode == 0 {
+	st := sc.GetRuntimeStatus()
+	if st.ShellProcStatus != Status_Done || st.ShellProcExitCode == 0 {
 		t.Fatalf("status = %q exit %d, want done with a nonzero exit", st.ShellProcStatus, st.ShellProcExitCode)
 	}
 	select {
@@ -172,6 +233,303 @@ func TestFailedStartEndsLikeAnExit(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the outcome hook never heard the failed start")
 	}
+}
+
+// the cockpit shows how long a start has run and when it ended, across a reload, from these stamps
+func TestProcStamps(t *testing.T) {
+	cc := &captureClient{}
+	prevClient := wps.Broker.GetClient()
+	wps.Broker.SetClient(cc)
+	t.Cleanup(func() { wps.Broker.SetClient(prevClient) })
+	const subscriber = "proc-stamps"
+	wps.Broker.Subscribe(subscriber, wps.SubscriptionRequest{Event: wps.Event_ControllerStatus, AllScopes: true})
+	t.Cleanup(func() { wps.Broker.Unsubscribe(subscriber, wps.Event_ControllerStatus) })
+	lastEvent := func() BlockControllerRuntimeStatus {
+		cc.mu.Lock()
+		defer cc.mu.Unlock()
+		if len(cc.events) == 0 {
+			t.Fatal("no controllerstatus event was published")
+		}
+		switch data := cc.events[len(cc.events)-1].Data.(type) {
+		case BlockControllerRuntimeStatus:
+			return data
+		case *BlockControllerRuntimeStatus:
+			return *data
+		default:
+			t.Fatalf("event data = %T, want the runtime status", data)
+			return BlockControllerRuntimeStatus{}
+		}
+	}
+
+	sc := MakeShellController("tab-1", "stamps-block", BlockController_Cmd, "").(*ShellController)
+	before := time.Now().UnixMilli()
+	sc.markRunning(nil)
+	running := sc.GetRuntimeStatus()
+	if running.ShellProcStartTs < before || running.ShellProcStartTs > time.Now().UnixMilli() || running.ShellProcExitTs != 0 {
+		t.Fatalf("running stamps start %d exit %d, want a start stamp from now and no exit", running.ShellProcStartTs, running.ShellProcExitTs)
+	}
+	if ev := lastEvent(); ev.ShellProcStartTs != running.ShellProcStartTs || ev.ShellProcExitTs != 0 {
+		t.Fatalf("running event stamps %d/%d, want %d/0", ev.ShellProcStartTs, ev.ShellProcExitTs, running.ShellProcStartTs)
+	}
+
+	sc.markExited(3)
+	done := sc.GetRuntimeStatus()
+	if done.ShellProcStatus != Status_Done || done.ShellProcExitCode != 3 || done.ShellProcStartTs != running.ShellProcStartTs || done.ShellProcExitTs < done.ShellProcStartTs {
+		t.Fatalf("done status %q exit %d stamps start %d exit %d, want done keeping the start and an exit after it", done.ShellProcStatus, done.ShellProcExitCode, done.ShellProcStartTs, done.ShellProcExitTs)
+	}
+	if ev := lastEvent(); ev.ShellProcStartTs != done.ShellProcStartTs || ev.ShellProcExitTs != done.ShellProcExitTs {
+		t.Fatalf("done event stamps %d/%d, want %d/%d", ev.ShellProcStartTs, ev.ShellProcExitTs, done.ShellProcStartTs, done.ShellProcExitTs)
+	}
+
+	// a restart runs a new process: its own start, and no exit yet
+	sc.markRunning(nil)
+	if again := sc.GetRuntimeStatus(); again.ShellProcStartTs < done.ShellProcExitTs || again.ShellProcExitTs != 0 {
+		t.Fatalf("restarted stamps start %d exit %d, want a fresh start and no exit", again.ShellProcStartTs, again.ShellProcExitTs)
+	}
+
+	// no process ran in a failed start, so it has an end but no start, also after an earlier run's start
+	failed := MakeShellController("tab-1", "stamps-failed-block", BlockController_Cmd, "").(*ShellController)
+	failed.failStart(errors.New("The filename or extension is too long."))
+	st := failed.GetRuntimeStatus()
+	if st.ShellProcStartTs != 0 || st.ShellProcExitTs == 0 {
+		t.Fatalf("failed start stamps start %d exit %d, want an exit stamp only", st.ShellProcStartTs, st.ShellProcExitTs)
+	}
+	sc.failStart(errors.New("the restart could not start"))
+	if st := sc.GetRuntimeStatus(); st.ShellProcStartTs != 0 || st.ShellProcExitTs == 0 {
+		t.Fatalf("a failed restart's stamps start %d exit %d, want the old start dropped and an exit stamp", st.ShellProcStartTs, st.ShellProcExitTs)
+	}
+}
+
+// insertKeptBlock stores an agent tab (session:agent) and its block, the shape a pre-session exit leaves, and
+// registers a controller that has run and exited with code 1. quit makes that exit a quit's kill.
+func insertKeptBlock(t *testing.T, tabMeta, blockMeta waveobj.MetaMapType, quit bool) (blockId, tabId string, sc *ShellController) {
+	t.Helper()
+	ctx := context.Background()
+	meta := waveobj.MetaMapType{waveobj.MetaKey_Controller: BlockController_Cmd, waveobj.MetaKey_Connection: remoteConnName}
+	maps.Copy(meta, blockMeta)
+	tab := &waveobj.Tab{OID: uuid.NewString(), Meta: tabMeta}
+	block := &waveobj.Block{OID: uuid.NewString(), ParentORef: waveobj.MakeORef(waveobj.OType_Tab, tab.OID).String(), Meta: meta}
+	tab.BlockIds = []string{block.OID}
+	if err := wstore.DBInsert(ctx, tab); err != nil {
+		t.Fatal(err)
+	}
+	if err := wstore.DBInsert(ctx, block); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		DestroyBlockController(block.OID)
+		wstore.DBDelete(ctx, waveobj.OType_Block, block.OID)
+		wstore.DBDelete(ctx, waveobj.OType_Tab, tab.OID)
+	})
+	sc = MakeShellController(tab.OID, block.OID, BlockController_Cmd, remoteConnName).(*ShellController)
+	registerController(block.OID, sc)
+	sc.markRunning(nil)
+	shuttingDown.Store(quit)
+	sc.markExited(1)
+	shuttingDown.Store(false)
+	t.Cleanup(func() { shuttingDown.Store(false) })
+	return block.OID, tab.OID, sc
+}
+
+// a remote connection refuses a restart's start, so a restart swaps the controller without running a process
+const remoteConnName = "remote-host"
+
+func sameExit(a, b BlockControllerRuntimeStatus) bool {
+	return a.ShellProcStatus == Status_Done && a.ShellProcExitCode == b.ShellProcExitCode &&
+		a.ShellProcStartTs == b.ShellProcStartTs && a.ShellProcExitTs == b.ShellProcExitTs
+}
+
+// an agent tab that exited before it reported a session stays exited when its terminal mounts again (a terminal's
+// first layout resyncs without force), also after a wavesrv restart left no controller in memory: only Restart, a
+// forced resync, runs it again
+func TestResyncKeepsPreSessionExit(t *testing.T) {
+	agentTab := waveobj.MetaMapType{"session:agent": "claude"}
+	afterSession := waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude", waveobj.MetaKey_AgentTranscriptPath: "/t/s.jsonl"}
+	resumeArgsOnly := waveobj.MetaMapType{waveobj.MetaKey_Cmd: "claude", waveobj.MetaKey_CmdArgs: []any{"--resume", "abc"}}
+	tests := []struct {
+		name          string
+		blockMeta     waveobj.MetaMapType
+		tabMeta       waveobj.MetaMapType
+		quit          bool // the exit is a quit's kill
+		serverRestart bool
+		force         bool
+		wantExited    bool
+	}{
+		{"agent tab exited before a session stays exited", nil, agentTab, false, false, false, true},
+		{"restart runs a pre-session exit again", nil, agentTab, false, false, true, false},
+		{"agent tab exited after a session restarts", afterSession, agentTab, false, false, false, false},
+		{"agent tab with only resume args restarts", resumeArgsOnly, agentTab, false, false, false, false},
+		{"plain terminal restarts", nil, waveobj.MetaMapType{}, false, false, false, false},
+		{"a pre-session exit stays exited after a wavesrv restart", nil, agentTab, false, true, false, true},
+		{"restart runs a pre-session exit again after a wavesrv restart", nil, agentTab, false, true, true, false},
+		{"agent tab exited after a session starts after a wavesrv restart", afterSession, agentTab, false, true, false, false},
+		{"an agent a quit killed before its session starts after a wavesrv restart", nil, agentTab, true, true, false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			blockId, tabId, sc := insertKeptBlock(t, tc.tabMeta, tc.blockMeta, tc.quit)
+			before := *sc.GetRuntimeStatus()
+			if tc.serverRestart {
+				DestroyBlockController(blockId)
+			}
+
+			// the replacement's refused start is the error a restart returns here; the controller says what happened
+			_ = ResyncController(ctx, tabId, blockId, nil, tc.force)
+
+			after := *getController(blockId).GetRuntimeStatus()
+			if exited := sameExit(after, before); exited != tc.wantExited {
+				t.Fatalf("status = %+v, want exited as it was (%v): %+v", after, tc.wantExited, before)
+			}
+			if !tc.force {
+				return
+			}
+			if after.ShellProcExitTs != 0 {
+				t.Fatalf("a restarted controller keeps the exit stamp: %+v", after)
+			}
+			stored, err := wstore.DBMustGet[*waveobj.Block](ctx, blockId)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.Meta.HasKey(waveobj.MetaKey_CmdExitTs) {
+				t.Fatalf("a restarted block keeps its exit record: %v", stored.Meta)
+			}
+		})
+	}
+}
+
+// a non-forced resync of a kept done controller leaves it and its stamps alone, a kept controller in memory is not
+// replaced by one built from the record
+func TestResyncOfAKeptControllerIsTheSameController(t *testing.T) {
+	blockId, tabId, sc := insertKeptBlock(t, waveobj.MetaMapType{"session:agent": "claude"}, nil, false)
+	before := *sc.GetRuntimeStatus()
+	_ = ResyncController(context.Background(), tabId, blockId, nil, false)
+	if getController(blockId) != Controller(sc) {
+		t.Fatal("a non-forced resync replaced the kept done controller")
+	}
+	// Version is the clock at each read, not part of the exit
+	after := *sc.GetRuntimeStatus()
+	after.Version = before.Version
+	if after != before {
+		t.Fatalf("status = %+v, want it as it was: %+v", after, before)
+	}
+}
+
+// the exit of an agent that never reported a session is written to its block, so a wavesrv restart brings it back
+// exited instead of relaunching it
+func TestPreSessionExitRecord(t *testing.T) {
+	ctx := context.Background()
+	agentTab := waveobj.MetaMapType{"session:agent": "claude"}
+	storedMeta := func(t *testing.T, blockId string) waveobj.MetaMapType {
+		t.Helper()
+		block, err := wstore.DBMustGet[*waveobj.Block](ctx, blockId)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return block.Meta
+	}
+
+	t.Run("a process exit writes its stamps and code", func(t *testing.T) {
+		blockId, _, sc := insertKeptBlock(t, agentTab, nil, false)
+		st := sc.GetRuntimeStatus()
+		meta := storedMeta(t, blockId)
+		if !meta.HasKey(waveobj.MetaKey_CmdExitTs) || int64(meta.GetFloat(waveobj.MetaKey_CmdExitTs, 0)) != st.ShellProcExitTs ||
+			int64(meta.GetFloat(waveobj.MetaKey_CmdStartTs, 0)) != st.ShellProcStartTs || meta.GetInt(waveobj.MetaKey_CmdExitCode, 0) != 1 {
+			t.Fatalf("record = %v, want exitts %d startts %d exitcode 1", meta, st.ShellProcExitTs, st.ShellProcStartTs)
+		}
+	})
+
+	t.Run("a clean exit is a record too, marked by its exit stamp", func(t *testing.T) {
+		blockId, _, sc := insertKeptBlock(t, agentTab, nil, false)
+		sc.markRunning(nil)
+		sc.markExited(0)
+		meta := storedMeta(t, blockId)
+		if !meta.HasKey(waveobj.MetaKey_CmdExitTs) || meta.GetInt(waveobj.MetaKey_CmdExitCode, 0) != 0 {
+			t.Fatalf("record = %v, want an exit stamp and exit code 0", meta)
+		}
+	})
+
+	t.Run("a failed start writes its exit stamp and no start stamp", func(t *testing.T) {
+		blockId, _, sc := insertKeptBlock(t, agentTab, nil, false)
+		sc.failStart(errors.New("The filename or extension is too long."))
+		meta := storedMeta(t, blockId)
+		st := sc.GetRuntimeStatus()
+		if int64(meta.GetFloat(waveobj.MetaKey_CmdExitTs, 0)) != st.ShellProcExitTs || st.ShellProcExitTs == 0 ||
+			meta.GetFloat(waveobj.MetaKey_CmdStartTs, 0) != 0 || meta.GetInt(waveobj.MetaKey_CmdExitCode, 0) != startFailedExitCode {
+			t.Fatalf("record = %v, want exitts %d, no startts, exitcode %d", meta, st.ShellProcExitTs, startFailedExitCode)
+		}
+	})
+
+	t.Run("a quit's kill writes no record", func(t *testing.T) {
+		blockId, _, _ := insertKeptBlock(t, agentTab, nil, true)
+		if meta := storedMeta(t, blockId); meta.HasKey(waveobj.MetaKey_CmdExitTs) {
+			t.Fatalf("a quit's kill left a record: %v", meta)
+		}
+	})
+
+	t.Run("an exit Stop asked for writes no record", func(t *testing.T) {
+		// a Restart on a running agent that has no session yet: the old process's exit must not leave a record the
+		// restarted agent then runs beside
+		blockId, _, sc := insertKeptBlock(t, agentTab, nil, false)
+		wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId), waveobj.MetaMapType{waveobj.MetaKey_CmdExitTs: nil, waveobj.MetaKey_CmdExitCode: nil, waveobj.MetaKey_CmdStartTs: nil}, false)
+		sc.markRunning(nil)
+		sc.WithLock(func() { sc.stopRequested = true })
+		sc.markExited(1)
+		if meta := storedMeta(t, blockId); meta.HasKey(waveobj.MetaKey_CmdExitTs) {
+			t.Fatalf("an exit Stop asked for left a record: %v", meta)
+		}
+	})
+
+	t.Run("a destroyed controller's exit writes no record", func(t *testing.T) {
+		blockId, _, sc := insertKeptBlock(t, agentTab, nil, false)
+		wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId), waveobj.MetaMapType{waveobj.MetaKey_CmdExitTs: nil, waveobj.MetaKey_CmdExitCode: nil, waveobj.MetaKey_CmdStartTs: nil}, false)
+		sc.WithLock(func() { sc.destroyed = true })
+		sc.failStart(errors.New("a start the restart replaced failed late"))
+		if meta := storedMeta(t, blockId); meta.HasKey(waveobj.MetaKey_CmdExitTs) {
+			t.Fatalf("a replaced controller's failed start left a record: %v", meta)
+		}
+	})
+
+	t.Run("an agent that reported a session writes no record", func(t *testing.T) {
+		blockId, _, _ := insertKeptBlock(t, agentTab, sessionBlock(nil), false)
+		if meta := storedMeta(t, blockId); meta.HasKey(waveobj.MetaKey_CmdExitTs) {
+			t.Fatalf("an agent with a session left a record: %v", meta)
+		}
+	})
+
+	t.Run("a plain terminal writes no record", func(t *testing.T) {
+		blockId, _, _ := insertKeptBlock(t, waveobj.MetaMapType{}, nil, false)
+		if meta := storedMeta(t, blockId); meta.HasKey(waveobj.MetaKey_CmdExitTs) {
+			t.Fatalf("a plain terminal left a record: %v", meta)
+		}
+	})
+
+	t.Run("a record registers a done controller with its stamps, once the controller is gone", func(t *testing.T) {
+		blockId, tabId, sc := insertKeptBlock(t, agentTab, nil, false)
+		before := *sc.GetRuntimeStatus()
+		DestroyBlockController(blockId)
+		if err := ResyncController(ctx, tabId, blockId, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		restored, ok := getController(blockId).(*ShellController)
+		if !ok || restored == sc {
+			t.Fatalf("controller = %T, want a done controller built from the record", getController(blockId))
+		}
+		if after := *restored.GetRuntimeStatus(); !sameExit(after, before) {
+			t.Fatalf("status = %+v, want the record's: %+v", after, before)
+		}
+	})
+
+	t.Run("a record is not read once the keep rule no longer keeps the block", func(t *testing.T) {
+		blockId, tabId, sc := insertKeptBlock(t, agentTab, nil, false)
+		DestroyBlockController(blockId)
+		// the agent reported a session meanwhile
+		wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId), waveobj.MetaMapType{waveobj.MetaKey_AgentTranscriptPath: "/t/s.jsonl"}, false)
+		_ = ResyncController(ctx, tabId, blockId, nil, false)
+		if got, ok := getController(blockId).(*ShellController); !ok || got == sc || got.GetRuntimeStatus().ShellProcStatus == Status_Done {
+			t.Fatalf("controller = %+v, want a restart, not the exited record", got)
+		}
+	})
 }
 
 func TestStartTermSizeFallsBackToTheTerminalsLastSize(t *testing.T) {

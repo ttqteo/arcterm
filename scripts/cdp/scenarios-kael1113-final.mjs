@@ -18,9 +18,14 @@
 //   4. a done task's peek carries its whole review note clamped with a toggle, the time it worked, and a Verify tail with no escape
 //      codes; the Escalate picker of a failed task asks for a model (1c535bc98)
 //   5. the recovery line of a failed task counts the engine's retries only, not the human's (932d4fa34)
+//   6. an earlier round that passed opens to the verdict text its verifier gave, beside a failed round's detail
+//      (docs/superpowers/plans/2026-12-06-kael-sync-run-tab-picks.md, Task 4; Kael 9d981e3d3)
+//   7. an ended stage that passed shows that verdict text in its pane's outcome
+//   8. a step whose kept output is test output (Verify's go test run) draws the Tests card above it with its counts and
+//      the failure's row, and a step whose output is not (Check's) draws as it did (Kael 3d72473fd)
 // Every click is the DOM's own, so the page's listeners are what run.
 
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,6 +53,20 @@ const ENDED_BANNER = "Session ended · read-only transcript";
 // what a review note carries past the three lines the peek shows
 const REVIEW_NOTE = ["the lane reads clean", "line two of the note", "line three of the note", "line four of the note", "line five of the note", "line six of the note"].join("\n");
 const ANSI_OUTPUT = "\x1b[2m > \x1b[22mok pkg/orchestrate\x1b[32m ✓\x1b[39m";
+// what a verifier says when it passes a result: kept whole on the round (FinalStage.verdicttext), two lines so a clamp or
+// a join would show
+const VERDICT_TEXT = "Verified: the merged tree builds, Verify is green and the pane draws every step.\nNo defects found.";
+// Verify's kept output as `go test -v` printed it, one test failing, and Check's, which is not test output at all
+const GO_VERIFY_OUTPUT = [
+    "=== RUN   TestMergeLane",
+    "    merge_test.go:88: lane t-2 did not merge",
+    "--- FAIL: TestMergeLane (0.01s)",
+    "=== RUN   TestPlanParse",
+    "--- PASS: TestPlanParse (0.00s)",
+    "FAIL",
+    "FAIL\tgithub.com/wavetermdev/waveterm/pkg/orchestrate\t0.214s",
+].join("\n");
+const PLAIN_CHECK_OUTPUT = "go build ./cmd/wsh/...\ncompiled 3 packages in 4.1s";
 
 const MODAL = `document.querySelector("[data-dag-modal-kind]")`;
 const OPEN_DAG = `document.querySelector("[data-run-sheet] [data-run-sheet-open-dag]")`;
@@ -83,9 +102,12 @@ const READ_FINAL = `(() => {
             round: p.getAttribute("data-final-past-round"),
             text: flat(p.querySelector("span.tabular-nums")),
             expanded: p.getAttribute("aria-expanded"),
+            role: p.getAttribute("role"),
             shots: p.parentElement?.querySelector("[data-final-past-round-shots]") != null,
         })),
         detail: flat(peek?.querySelector("[data-final-past-round-detail]")) || null,
+        // every opened round's words, in the order the rounds are listed
+        details: [...(peek?.querySelectorAll("[data-final-past-round-detail]") ?? [])].map(flat),
         shotsLink: peek?.querySelector("[data-final-shots-link]") != null,
     };
 })()`;
@@ -113,6 +135,41 @@ const READ_PANE = `(() => {
         steps: steps(pane),
         verifierRole: pane.querySelector('[data-final-step="verifier"]')?.getAttribute("role") ?? null,
         note: flat(pane.querySelector("[data-final-note]")) || null,
+    };
+})()`;
+
+// the stage's pane as an ended stage draws it: each step's state and what the outcome says (the verifier's verdict text)
+const READ_OUTCOME = `(() => {
+    ${LIB}
+    const pane = ${FINAL_PANE};
+    if (!pane) return null;
+    return {
+        states: steps(pane).map((st) => st.state),
+        verdict: flat(pane.querySelector("[data-final-verdict]")) || null,
+    };
+})()`;
+
+// the stage's pane with a step's kept output open: the Tests card (counts, failure rows) and the coloured output under it
+const READ_TESTS = `(() => {
+    ${LIB}
+    const pane = ${FINAL_PANE};
+    if (!pane) return null;
+    const card = pane.querySelector("[data-test-card]");
+    const out = pane.querySelector("[data-final-output]");
+    return {
+        verifyRole: pane.querySelector('[data-final-step="verify"]')?.getAttribute("role") ?? null,
+        pressed: [...pane.querySelectorAll('[data-final-step][aria-pressed="true"]')].map((c) => c.getAttribute("data-final-step")),
+        card: card != null,
+        runner: card?.getAttribute("data-test-card") ?? null,
+        counts: flat(card?.querySelector("[data-test-counts]")) || null,
+        failures: [...(card?.querySelectorAll("[data-test-failure]") ?? [])].map((f) => ({
+            name: flat(f.querySelector("[data-test-name]")),
+            where: flat(f.querySelector("[data-test-where]")) || null,
+            message: f.querySelector("[data-test-message]")?.textContent ?? null,
+        })),
+        output: out != null ? flat(out) : null,
+        // the card draws above the output
+        above: card != null && out != null ? (card.compareDocumentPosition(out) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 : null,
     };
 })()`;
 
@@ -211,7 +268,8 @@ export default function (kits) {
     const { arrangeFixtureRun, waitForDispatch, teardownFixtureRun, polishWaitFor, polishNap, waveService } = kits.jarvis;
     const { seedDag, fstWriteRun } = kits.run;
 
-    const stageSig = (f) => (f ? [f.state, f.round, f.verifierrunid ?? "", (f.shots ?? []).length, (f.detail ?? "").length] : null);
+    const stageSig = (f) =>
+        f ? [f.state, f.round, f.verifierrunid ?? "", (f.shots ?? []).length, (f.detail ?? "").length, (f.verdicttext ?? "").length] : null;
     // what a seed must hold: the final stage and the earlier rounds, the tasks but t-1 (the engine's), the status when asked
     const dagPrint = (withStatus) => (dag) =>
         JSON.stringify([
@@ -280,6 +338,23 @@ export default function (kits) {
         outdir: `${ctx.cwd.replace(/\\/g, "/")}/final-shots/2`,
         shots: [{ name: "surface-smoke", files: ["surface-smoke.png"] }],
     });
+    // round 2 as an earlier round that passed, with the verdict its verifier gave
+    const PAST_PASSED = { state: "passed", round: 2, verdicttext: VERDICT_TEXT };
+    // the passed stage again, now carrying its verifier's verdict text
+    const passedWithVerdict = (ctx) => ({ ...passedRound2(ctx), verdicttext: VERDICT_TEXT });
+    // round 1 failed at Verify; outdir is where the engine keeps the steps' output beside it (`<outdir>-steps/<step>.txt`)
+    const failedAtVerify = (ctx) => ({
+        state: "failed",
+        round: 1,
+        detail: VERIFY_DETAIL,
+        outdir: `${ctx.cwd.replace(/\\/g, "/")}/final-shots/1`,
+    });
+    // round 1's step events: Tree and Check ran and passed, Verify did not
+    const round1Steps = [
+        ["final-step", { round: 1, step: "tree", ms: 2_000, ok: true }, 0],
+        ["final-step", { round: 1, step: "check", ms: 41_000, ok: true }, 0],
+        ["final-step", { round: 1, step: "verify", ms: 431_000, ok: false }, 0],
+    ];
     // round 2's step events: Tree ran 211 ms
     const round2Steps = [
         ["final-step", { round: 2, step: "tree", ms: SUB_SECOND_MS, ok: true }, 0],
@@ -636,6 +711,82 @@ export default function (kits) {
                 "5. a failed task's recovery line counts the engine's two retries and not the human's",
                 sheet5 && recovery?.meta === "Retried 2 times · verify · now failed",
                 { sheet5, recovery }
+            );
+
+            // 6. a cancelled run's earlier rounds: round 1 failed at Verify, round 2 passed and kept its verifier's verdict
+            const verdictFlat = VERDICT_TEXT.replace(/\s+/g, " ");
+            await seed(h, ctx, stages({ status: "cancelled", past: [ROUND_1, PAST_PASSED] }), { status: true });
+            const opened6 = await openDag(h, ctx);
+            const selected6 = opened6 && (await selectNode(h, FINAL_NODE, FINAL_PEEK));
+            const listed6 = selected6 ? await until(h, READ_FINAL, (s) => s.past.length === 2) : null;
+            let round2Open = null;
+            let bothOpen = null;
+            if (listed6?.past?.length === 2) {
+                await h.ev(`${FINAL_PEEK}?.querySelector('[data-final-past-round="2"]')?.click()`);
+                round2Open = await until(h, READ_FINAL, (s) => s.details.length === 1, null, 4000);
+                await h.ev(`${FINAL_PEEK}?.querySelector('[data-final-past-round="1"]')?.click()`);
+                bothOpen = await until(h, READ_FINAL, (s) => s.details.length === 2, null, 4000);
+            }
+            await h.shot("cdp-shots/kael1113-final-stage-6-past-verdict.png");
+            rec(
+                "6. an earlier round that passed opens to the verdict text its verifier gave, whole, and an earlier round that failed still opens to its failure detail",
+                selected6 &&
+                    listed6?.past?.map((p) => p.text).join("|") === "round 1 · failed at Verify|round 2 · passed" &&
+                    listed6.past.every((p) => p.role === "button") &&
+                    round2Open?.past?.[1]?.expanded === "true" &&
+                    round2Open.details[0] === verdictFlat &&
+                    bothOpen?.details?.[0]?.includes("FAIL pkg/orchestrate TestMergeLane") &&
+                    bothOpen.details[1] === verdictFlat,
+                { opened6, selected6, listed6, round2Open, bothOpen }
+            );
+            await closeDag(h);
+
+            // 7. the stage that passed in its pane: what the verifier said is part of the outcome
+            await seed(h, ctx, stages({ status: "running", final: passedWithVerdict(ctx) }), { status: true });
+            const paneOpen7 = await openPane(h);
+            const outcome7 = paneOpen7 ? await until(h, READ_OUTCOME, (p) => p.verdict != null) : null;
+            await h.shot("cdp-shots/kael1113-final-stage-7-passed-verdict.png");
+            rec(
+                "7. an ended stage that passed shows the verdict text its verifier gave in its pane's outcome, whole",
+                paneOpen7 &&
+                    outcome7?.states?.length === 5 &&
+                    outcome7.states.every((s) => s === "passed") &&
+                    outcome7.verdict === verdictFlat,
+                { paneOpen7, outcome7 }
+            );
+
+            // 8. Verify failed and kept the go test run it printed, Check kept output that is no test run: the engine keeps each at
+            // `<outdir>-steps/<step>.txt`, and a step's event is what tells the pane it ended
+            const keptDir = join(ctx.cwd, "final-shots", "1-steps");
+            mkdirSync(keptDir, { recursive: true });
+            writeFileSync(join(keptDir, "verify.txt"), `${GO_VERIFY_OUTPUT}\n`);
+            writeFileSync(join(keptDir, "check.txt"), `${PLAIN_CHECK_OUTPUT}\n`);
+            await seed(h, ctx, stages({ status: "running", final: failedAtVerify(ctx), past: [] }), { status: true });
+            const round1 = () => publish(h, ctx, "r1", round1Steps);
+            await round1();
+            const paneOpen8 = await openPane(h);
+            const pickable = paneOpen8 ? await until(h, READ_TESTS, (r) => r.verifyRole === "button", round1) : null;
+            if (pickable) await h.ev(`${FINAL_PANE}?.querySelector('[data-final-step="verify"]')?.click()`);
+            const withCard = pickable ? await until(h, READ_TESTS, (r) => r.card && r.pressed.join() === "verify", round1) : null;
+            await h.shot("cdp-shots/kael1113-final-stage-8-tests-card.png");
+            if (withCard) await h.ev(`${FINAL_PANE}?.querySelector('[data-final-step="check"]')?.click()`);
+            const plain = withCard
+                ? await until(h, READ_TESTS, (r) => r.pressed.join() === "check" && (r.output ?? "").includes("compiled 3 packages"), round1)
+                : null;
+            rec(
+                "8. a step whose kept output is test output draws the Tests card above it, with its counts and the failure's row, and the output stays under the card; a step whose output is not test output draws no card",
+                paneOpen8 &&
+                    withCard?.card === true &&
+                    withCard.runner === "go" &&
+                    /^1 passed\s*1 failed$/.test(withCard.counts ?? "") &&
+                    withCard.failures.length === 1 &&
+                    withCard.failures[0].name === "TestMergeLane" &&
+                    withCard.failures[0].where === "orchestrate/merge_test.go:88" &&
+                    withCard.failures[0].message === "lane t-2 did not merge" &&
+                    withCard.output?.includes("TestMergeLane") &&
+                    withCard.above === true &&
+                    plain?.card === false,
+                { paneOpen8, pickable, withCard, plain }
             );
             return steps;
         },

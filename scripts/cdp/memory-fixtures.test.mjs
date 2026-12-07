@@ -8,11 +8,13 @@ import {
     MEMORY_ASK_ERROR,
     MEMORY_JUDGED_BY,
     MEMORY_PROJECTS,
+    memoryBackupDir,
     memoryChangeId,
     memoryFileName,
     memoryStatePath,
     settleMemoryStates,
     sha256File,
+    writeMemoryBackups,
     writeMemoryStates,
 } from "./memory-fixtures.mjs";
 
@@ -87,8 +89,13 @@ describe("buildMemoryFixture", () => {
 
     it("hashes every file a change names as it is on disk, and ids the change the way the backend does", () => {
         const changes = Object.values(fx.states).flatMap((s) => s.changes);
-        expect(changes.length).toBe(20);
+        expect(changes.length).toBe(22);
         for (const c of changes) {
+            // an applied delete's files were rewritten by the apply; the batch test below checks those
+            if (c.status === "applied" && c.kind === "delete") {
+                expect(c.id).toBe(memoryChangeId(c.kind, c.files));
+                continue;
+            }
             for (const f of c.files) {
                 // a conflict's file was edited after the check, so it no longer matches its hash
                 if (c.status === "conflict") {
@@ -203,6 +210,28 @@ describe("buildMemoryFixture", () => {
         }
     });
 
+    it("gives the auto project a batch of two applied deletes whose backups undo to the files as checked", () => {
+        const auto = fx.states[MEMORY_PROJECTS.auto];
+        expect(auto.batches).toEqual([fx.auto.batch]);
+        expect(fx.auto.batch.at).toBeGreaterThanOrEqual(auto.checkedat);
+        expect(fx.auto.batch.changeids).toEqual(auto.changes.map((c) => c.id));
+        expect(fx.auto.batch.indexbefore.lines - fx.auto.batch.indexafter.lines).toBe(2);
+        expect(auto.index).toEqual(fx.auto.batch.indexafter);
+        for (const c of auto.changes) {
+            expect(c.status).toBe("applied");
+            expect(c.decidedat).toBeGreaterThanOrEqual(auto.checkedat);
+            const backup = fx.auto.backups.find((b) => b.applyId === c.applyid);
+            // a deleted memory is gone, and its manifest's post hashes are the disk's after the last apply
+            expect(existsSync(backup.manifest.files[0].path)).toBe(false);
+            expect(backup.manifest.files[0].pre).toBe(c.files[0].sha256);
+        }
+        const last = fx.auto.backups.at(-1).manifest.files[1];
+        expect(sha256File(last.path)).toBe(last.post);
+        // each backup's index is the one the next apply started from
+        expect(fx.auto.backups[0].manifest.files[1].post).toBe(fx.auto.backups[1].manifest.files[1].pre);
+        expect(Object.values(fx.auto.restored).some((t) => t.includes("Old port"))).toBe(true);
+    });
+
     it("has a trim whose passage occurs once in a crlf file", () => {
         const text = readFileSync(fx.paths.trim, "utf8");
         expect(text).toContain("\r\n");
@@ -221,6 +250,21 @@ describe("writeMemoryStates", () => {
         expect(JSON.parse(readFileSync(memoryStatePath(dataDir, MEMORY_PROJECTS.own), "utf8"))).toEqual(
             fx.states[MEMORY_PROJECTS.own]
         );
+    });
+});
+
+describe("writeMemoryBackups", () => {
+    it("writes each backup's manifest and files under backups/<applyid> and returns the ids", () => {
+        const dataDir = tempRoot("memory-fixtures-data-");
+        const ids = writeMemoryBackups(dataDir, fx.auto.backups);
+        expect(ids).toEqual(fx.auto.backups.map((b) => b.applyId));
+        for (const b of fx.auto.backups) {
+            const dir = memoryBackupDir(dataDir, b.applyId);
+            expect(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))).toEqual(b.manifest);
+            for (const f of b.manifest.files) {
+                expect(sha256File(join(dir, f.backup))).toBe(f.pre);
+            }
+        }
     });
 });
 

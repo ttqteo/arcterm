@@ -150,7 +150,9 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
             </div>
 
             {/* the bar wraps where it is narrow (a float, about 250px beside the tree): the machine line keeps a row of its
-                own and the buttons go under it, Start now last, so none is cut off past the window's edge */}
+                own and the buttons go under it, Start now last, so none is cut off past the window's edge. flex-wrap breaks
+                the row before it shrinks anything, so the Add pill's cap (240px) keeps the full-width bar on one row with
+                Windows' wider "Enter" label beside Start now */}
             <div className="flex-none px-[22px] pb-[22px]">
                 <div className="mx-auto flex w-full max-w-[760px] flex-wrap items-center gap-2 rounded-[22px] border border-edge-mid bg-surface-raised py-[10px] pl-[16px] pr-[10px] shadow-popover-soft">
                     <span
@@ -189,7 +191,7 @@ function HeldBody({ model, p }: { model: AgentsViewModel; p: ParkedLaunch }) {
                             }
                             onClick={() => (suggestion != null ? addTo(suggestion) : setPicking(true))}
                             className={cn(
-                                "flex min-w-0 max-w-[300px] cursor-pointer items-center gap-1.5 border-0 bg-transparent py-[6px] pl-[12px] pr-[10px] text-[12.5px] text-secondary hover:bg-surface-hover disabled:cursor-default disabled:opacity-50",
+                                "flex min-w-0 max-w-[240px] cursor-pointer items-center gap-1.5 border-0 bg-transparent py-[6px] pl-[12px] pr-[10px] text-[12.5px] text-secondary hover:bg-surface-hover disabled:cursor-default disabled:opacity-50",
                                 FOCUS_RING
                             )}
                         >
