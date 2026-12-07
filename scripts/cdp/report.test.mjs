@@ -81,6 +81,25 @@ describe("formatResults", () => {
         expect(formatResults([pass, fail])).toContain("1/2 steps passed");
         expect(formatResults([pass, fail])).not.toContain("skipped");
     });
+    it("leads a failed step with the checks that broke, before its detail; a passing step prints none", () => {
+        const checks = [
+            { name: "head", ok: false, want: 'contains "2 agreed"', got: '"1 agreed"' },
+            { name: "asks", ok: true, want: '["A6"]', got: '["A6"]' },
+            { name: "no code block", ok: false },
+        ];
+        const s = { name: "c", steps: [{ step: "a", ok: false, detail: "{}", checks }, { step: "b", ok: true, checks }] };
+        expect(formatResults([s]).split("\n")).toEqual([
+            "",
+            "# c",
+            "  FAIL  a",
+            '        ✗ head: want contains "2 agreed", got "1 agreed"',
+            "        ✗ no code block",
+            "        {}",
+            "  PASS  b",
+            "",
+            "1/2 steps passed",
+        ]);
+    });
 });
 
 describe("contactSheetHtml", () => {
@@ -139,6 +158,18 @@ describe("shotsManifest", () => {
                 ],
             },
             { name: "s3", files: [], steps: [{ step: "the scenario threw", state: "fail", detail: "attach failed" }] },
+        ]);
+    });
+
+    it("carries a step's checks, and leaves an empty list out", () => {
+        const checks = [
+            { name: "head", ok: false, want: 'contains "2 agreed"', got: '"1 agreed"' },
+            { name: "asks", ok: true, want: '["A6"]', got: '["A6"]' },
+        ];
+        const s = { name: "c", steps: [{ step: "a", ok: false, checks }, { step: "b", ok: true, checks: [] }] };
+        expect(shotsManifest([s], {})[0].steps).toEqual([
+            { step: "a", state: "fail", checks },
+            { step: "b", state: "pass" },
         ]);
     });
 

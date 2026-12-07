@@ -47,9 +47,18 @@ const (
 const sweepAfter = 30 * 24 * time.Hour
 
 type Step struct {
-	Step   string `json:"step"`
-	State  string `json:"state"` // pass | fail | skip
-	Detail string `json:"detail,omitempty"`
+	Step   string  `json:"step"`
+	State  string  `json:"state"` // pass | fail | skip
+	Detail string  `json:"detail,omitempty"`
+	Checks []Check `json:"checks,omitempty"`
+}
+
+// Check is one condition a step checked: its name, whether it held, and what was wanted and seen, as text.
+type Check struct {
+	Name string `json:"name"`
+	Ok   bool   `json:"ok"`
+	Want string `json:"want,omitempty"`
+	Got  string `json:"got,omitempty"`
 }
 
 type Scenario struct {

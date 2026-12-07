@@ -55,7 +55,10 @@ var pngsListing = []waveobj.FinalShot{
 var sampleShots = []waveobj.FinalShot{
 	{Name: "board", Files: []string{"cdp-shots/board-1.png", "cdp-shots/board-2.png"}, Steps: []waveobj.FinalShotStep{
 		{Step: "open the board", State: "pass"},
-		{Step: "filter by failed", State: "fail", Detail: "the count is missing"},
+		{Step: "filter by failed", State: "fail", Detail: "the count is missing", Checks: []waveobj.FinalShotCheck{
+			{Name: "count", Ok: false, Want: "3", Got: "null"},
+			{Name: "filter", Ok: true, Want: `"failed"`, Got: `"failed"`},
+		}},
 		{Step: "close", State: "skip"},
 	}},
 	{Name: "threw", Files: []string{}, Steps: []waveobj.FinalShotStep{{Step: "scenario", State: "fail", Detail: "TypeError: x is undefined"}}},
