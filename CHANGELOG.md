@@ -138,6 +138,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Opening a board with no agent on it from the sidebar no longer leaves the agent you were on marked too, and clicking
+  that agent's row brings it back; before, the board stayed in front until you picked another agent and came back.
 - In New agent, "+N more" and / open the project search with every project listed to pick from; before, the box said
   "15 of 15" but still showed only the last used few until you typed.
 - A heavy job whose RAM estimate is more than the machine has free now starts on its own once no other heavy job is
