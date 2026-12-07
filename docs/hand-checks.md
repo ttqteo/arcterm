@@ -23,6 +23,10 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **Held agent's bar stays on one row on Windows** (`heldpane.tsx`, Add button capped at
+  240px). Hold an agent whose suggested initiative has a long title, with the Agent surface wide (bar at its
+  760px): the machine line, Remove, "Add to …" (cut with …, full title in its tooltip) and Start now `Enter` sit on
+  one row; in the narrow float beside the tree the bar still wraps, Start now last.
 - [ ] (arcterm) **New agent: project search lists every project** (`shownProjects` in
   `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
   every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
