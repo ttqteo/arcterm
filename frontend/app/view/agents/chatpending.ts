@@ -501,14 +501,44 @@ export function sendFailure(e: unknown): SendFailure {
 
 /** Pure: whether a failed send found no process in the terminal (its agent exited on its own: /exit, a crash), so
  *  nothing was typed and the agent can be started again on its session with the message (wakeAgent). wavesrv words it
- *  "no controller found for block …" once the controller is gone, "no shell input chan" while it is still there.
- *  An Enter that finds no controller counts too: a paste through the mounted terminal reports no error when wavesrv
- *  refuses it, so the Enter is the first write that fails, and with no controller no process holds the text. */
+ *  "no controller found for block …" once the controller is gone, "no shell input chan" while it is still there (a block
+ *  kept exited before its session keeps its controller, with no input chan).
+ *  The two stages of a send that writes read alike. A one-line message of PASTE_OVER characters or fewer is typed, and
+ *  the typing fails at stage `type`. A longer or multi-line one goes in as a paste through the mounted terminal, which
+ *  reports no error when wavesrv refuses it, so the Enter is the first write that fails, at stage `enter`. Either reason
+ *  there means no process holds the text: with no controller none runs, and a controller with no input chan has none
+ *  attached (ShellController.SendInput), whether it never started or its process ended, which took anything it had been
+ *  given with it. So starting the agent again types the message once. */
 export function processGone(f: SendFailure): boolean {
-    if (f.stage === "enter") {
-        return /no controller found for block/.test(f.reason);
-    }
-    return f.stage === "type" && /no controller found for block|no shell input chan/.test(f.reason);
+    return (
+        (f.stage === "type" || f.stage === "enter") &&
+        /no controller found for block|no shell input chan/.test(f.reason)
+    );
+}
+
+/** The failure of a send whose process was gone (processGone) when starting the agent again failed too (wakeAgent threw
+ *  `reason`): the stage and reason stay the first write's (the log line names them), but the text goes back into the
+ *  chat box whichever stage it was. Not even an Enter-stage failure leaves it in a terminal here: no process took it. */
+export function wakeFailure(f: SendFailure, reason: string): SendFailure {
+    return {
+        ...f,
+        restore: true,
+        message: `Its process had exited and it could not be started again (${reason}). It is back in the chat box.`,
+    };
+}
+
+/** The failure of a send whose process was gone (processGone) for an agent that ended before it started a session
+ *  (chatempty.ts exitedBeforeSession): the send does not start it again (it most often died at launch, so a restart with a
+ *  queued message would fail again out of sight), so the stage and reason stay the first write's (the log line names them)
+ *  and the text goes back into the chat box, whichever stage it was, with a note in the person's terms that Chat's Restart
+ *  is the way on. `harness` is the harness's own label (chatempty.ts harnessLabel): "Claude Code", or "the agent". */
+export function exitedFailure(f: SendFailure, harness: string): SendFailure {
+    const name = harness.charAt(0).toUpperCase() + harness.slice(1);
+    return {
+        ...f,
+        restore: true,
+        message: `${name} exited before it started a session, so nothing was sent. It is back in the chat box: press Restart, then send it again.`,
+    };
 }
 
 /** The waveapp.log line of a failed send: the block's short id, the stage, the text's length (never the text) and the

@@ -156,6 +156,9 @@ and a picture given to a line that is not big.
   "Claude exited before it started a session" (with the harness's own name) and gives its exit code and how long it
   ran, or "failed to start", the last lines it printed, and a Restart button. The exited state stays after a reload or
   a restart of arcterm.
+- A message you send from Chat to an agent that exited before it started a session comes back to the box with a note
+  to press Restart, instead of hanging as a pending message that hid the Restart button; before, a long or multi-line
+  message was sent to the dead terminal and the text was not given back.
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".
