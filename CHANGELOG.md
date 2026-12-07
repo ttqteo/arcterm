@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Select a passage in Chat and press `a` (or pick Ask privately in the selection's menu) to open the Ask tab on the
+  right rail and ask about it on Sonnet without sending the agent anything. The answer flows in as it is written, and
+  one button puts it into the agent's chat box as a draft you edit and send. <!-- big --> <!-- shot: none -->
 - Boards can be renamed: the pencil in Library → Boards, a double-click on the board's title, or
   `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 - When Claude's safeguards move an agent's session to Opus 4.8, its header and Chat's model chip say so: a shield
