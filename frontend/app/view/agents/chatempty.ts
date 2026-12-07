@@ -6,7 +6,8 @@
 // starts in, not as "No messages yet" over a separate "Working…" line. Once it waits at its prompt it reads as a new
 // conversation with its facts and how to begin; a controller that refused to start reads as that, with its reason; a
 // process that ended before it reported a session (the block is kept for this, pkg/blockcontroller keptBeforeSession)
-// reads as exited, with its exit, the last lines the terminal printed and a Restart.
+// reads as exited, with its exit, the last lines the terminal printed and a Restart; while that Restart boots it reads as
+// starting again (relaunching), not as a new conversation.
 
 import type { AgentVM } from "./agentsviewmodel";
 import { fmtDuration } from "./runcompletion";
@@ -42,7 +43,10 @@ export interface ChatEmptyProc {
 
 export const PEEK_MAX_LINES = 6;
 
-// pkg/blockcontroller's Status_Done, and startFailedExitCode: the exit code a launch that made no process ends with
+// pkg/blockcontroller's Status_Init, Status_Running and Status_Done, and startFailedExitCode: the exit code a launch that
+// made no process ends with
+const PROC_INIT = "init";
+const PROC_RUNNING = "running";
 const PROC_DONE = "done";
 const START_FAILED_EXIT_CODE = -1;
 
@@ -102,20 +106,76 @@ export const EXITED_BEFORE_SESSION_ACTIVITY = "Exited before it started a sessio
  * has no line of its own. The same object back when the agent holds no such reading (a transcript path, a start error,
  * asleep, running or starting, or no status read), and when it already reads idle with no stamp and its line, so
  * shareRoster keeps reusing it. It reads the status like exitedBeforeSession does, so the agent it returns still reads
- * exited. This file takes AgentVM as a type only, so the roster's overlays (agents.tsx) can import it. */
+ * exited. The row it makes carries `exitedBeforeSession: true`: the overlay is where this reading is decided, so what
+ * must not call such a row a finished turn (notifyevents.ts diffEvents, unreadagents.ts nextUnread) reads the mark and
+ * does not decide it again from the controller status. This file takes AgentVM as a type only, so the roster's overlays
+ * (agents.tsx) can import it. */
 export function withExitedBeforeSession<
-    T extends Pick<AgentVM, "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince">,
+    T extends Pick<
+        AgentVM,
+        "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince" | "exitedBeforeSession"
+    >,
 >(agent: T, status: ChatEmptyProc["status"] | null | undefined): T {
     if (!exitedBeforeSession(agent, status)) {
         return agent;
     }
     const activity = agent.activity?.trim() ? agent.activity : EXITED_BEFORE_SESSION_ACTIVITY;
-    if (agent.state === "idle" && agent.idleSince == null && activity === agent.activity) {
+    if (agent.state === "idle" && agent.idleSince == null && activity === agent.activity && agent.exitedBeforeSession) {
         return agent;
     }
     // the stamp goes: a row with none is no recently idle row (isRecentlyIdle), so it skips the grace
     const { idleSince: _stamp, ...rest } = agent;
-    return { ...rest, state: "idle", activity } as T;
+    return { ...rest, state: "idle", activity, exitedBeforeSession: true } as T;
+}
+
+/** Pure: whether this window must read the agent's block controller status for the roster to read it right. A row
+ * wavesrv's exit event made (pkg/blockcontroller emitAgentIdleOnExit) is idle and has no transcript path, and is the
+ * one a reload leaves for an agent that exited before its session: only the controller's `done` status turns it into
+ * that reading (withExitedBeforeSession), and status events before a reload are lost, so nothing fills the store but a
+ * read (agentcontrollerstore.ts seedControllerStatusOnce). True for an idle agent with a block, no transcript path, no
+ * start error, awake, and no status in the store. A row that has any of those left has a reading of its own: a working
+ * one reads working until its harness reports, and a status already in the store stays current through the events. */
+export function needsControllerStatus(
+    agent: Pick<AgentVM, "state" | "blockId" | "transcriptPath" | "startError" | "sleeping">,
+    status: ChatEmptyProc["status"] | null | undefined
+): boolean {
+    return (
+        agent.state === "idle" &&
+        !!agent.blockId &&
+        !agent.transcriptPath &&
+        !agent.startError &&
+        agent.sleeping == null &&
+        status == null
+    );
+}
+
+/** Pure: whether the agent's process is coming up again after the row went idle: a Restart of an agent that exited before
+ * its session. The row still holds the exit event's idle (wavesrv publishes it once, stamped with the exit time), so
+ * Chat's empty area, which decides from the roster's state, would read it as a new conversation while the relaunch boots.
+ * True for an idle row with an idle stamp, no transcript path, no start error and awake, when the controller status says
+ * a process is on its way after that stamp: `init`, or `running` with a start stamp newer than `idleSince` (both
+ * UnixMilli). A running process that started before the stamp reported that idle itself, as a harness waiting at its
+ * prompt that has not stamped a transcript path yet does, so it reads ready; a row with no stamp has nothing to compare a
+ * start with. It is a reading for Chat's empty area, not an overlay on the roster's row: a row that read working here
+ * would turn the new session's first idle report into a finished turn (notifyevents.ts diffEvents). */
+export function relaunching(
+    agent: Pick<AgentVM, "state" | "startError" | "sleeping" | "transcriptPath" | "idleSince">,
+    status: ChatEmptyProc["status"] | null | undefined
+): boolean {
+    if (
+        status == null ||
+        agent.state !== "idle" ||
+        agent.idleSince == null ||
+        agent.transcriptPath ||
+        agent.startError ||
+        agent.sleeping != null
+    ) {
+        return false;
+    }
+    if (status.shellprocstatus === PROC_INIT) {
+        return true;
+    }
+    return status.shellprocstatus === PROC_RUNNING && (status.shellprocstartts ?? 0) > agent.idleSince;
 }
 
 /** Pure: how Chat names the agent's harness ("Claude Code"), or "the agent" when its runtime is none it knows. */
@@ -126,9 +186,13 @@ export function harnessLabel(agent: string | undefined): string {
 
 /** Pure: the empty conversation's state, title and lines for an agent with no message in its transcript. `proc` is what
  * its block says about its process: a process that ended reads as exited (over a roster that still says the agent
- * works: it never reported a session), a running one as the roster's state says. */
+ * works: it never reported a session), one coming up again after the row went idle reads as starting (relaunching: a
+ * Restart's boot, over the exit event's idle the roster still holds), a running one as the roster's state says. */
 export function chatEmptyView(
-    agent: Pick<AgentVM, "agent" | "state" | "project" | "model" | "startError" | "sleeping">,
+    agent: Pick<
+        AgentVM,
+        "agent" | "state" | "project" | "model" | "startError" | "sleeping" | "transcriptPath" | "idleSince"
+    >,
     proc?: ChatEmptyProc
 ): ChatEmptyView {
     const harness = harnessLabel(agent.agent);
@@ -159,7 +223,7 @@ export function chatEmptyView(
             restart: `Restart ${harness}`,
         };
     }
-    if (agent.state === "working") {
+    if (agent.state === "working" || relaunching(agent, proc?.status)) {
         return {
             phase: "starting",
             title: `Starting ${harness}…`,
