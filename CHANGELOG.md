@@ -50,6 +50,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Toasts that arrive together, or arrive as another one leaves, no longer draw over each other: each toast's place
+  opens on the spring and the older ones move up with it.
 - A table in Chat no longer squeezes one long column down to a word or two a line beside a longer one: a short column
   (a rank, a name) stays on one line and the long ones share the rest so the table is as short as it can be.
 - A `/btw` asked while the agent is still working answers only your side question: before, it also answered (or

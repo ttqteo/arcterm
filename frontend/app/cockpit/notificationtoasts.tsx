@@ -1,12 +1,12 @@
 // Toast stack for transient cockpit notifications. Thin render over toastsAtom; colors come
 // from @theme tokens only.
-import { cardVariants, MOTION } from "@/app/element/motiontokens";
+import { MOTION, springReveal } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import { RuntimeMark } from "@/app/view/agents/runtimemark";
 import { toastStackBottom } from "@/app/view/jarvis/hologrammodel";
 import { hologramCornerPxAtom } from "@/app/view/jarvis/petstore";
 import { cn } from "@/util/util";
 import { useAtomValue } from "jotai";
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import {
     Bell,
     Check,
@@ -18,6 +18,14 @@ import {
     type LucideIcon,
 } from "lucide-react";
 import {
+    AnimatePresence,
+    MotionConfig,
+    motion,
+    useReducedMotion,
+    type TargetAndTransition,
+    type Variants,
+} from "motion/react";
+import {
     dismissToast,
     holdToast,
     releaseToast,
@@ -27,6 +35,16 @@ import {
     type ToastIcon,
     type ToastNotification,
 } from "./notificationstore";
+
+// A toast's slot: springReveal's height (0 to auto) and opacity, clipped only while the height moves, so the card's shadow
+// is not cut off once it has opened (springFoldHeight's rule). The reduced-motion path mounts in `animate`'s end state,
+// transitionEnd included, so a slot there is open and `overflow: visible` from its first frame.
+const toastSlot: Variants = {
+    ...springReveal,
+    initial: { ...(springReveal.initial as TargetAndTransition), overflow: "hidden" },
+    animate: { ...(springReveal.animate as TargetAndTransition), transitionEnd: { overflow: "visible" } },
+    exit: { ...(springReveal.exit as TargetAndTransition), overflow: "hidden" },
+};
 
 const ICON: Record<ToastIcon, LucideIcon> = {
     ask: MessageCircleQuestion,
@@ -119,8 +137,12 @@ export function NotificationToasts(): React.JSX.Element {
     // the hologram stays in its corner, so the stack stands above it while it draws there and back in the corner after
     const bottom = toastStackBottom(useAtomValue(hologramCornerPxAtom));
     const reduce = useReducedMotion();
-    // the stack stays mounted while empty so the last toast can play its exit; popLayout takes a leaving toast
-    // out of flow at once, so the rest slide into its place instead of waiting for it
+    const slotMotion = usePartMotion(toastSlot);
+    // the stack stays mounted while empty so the last toast can play its exit. Each toast sits in a slot that opens and
+    // closes on springReveal while staying in flow, so the older toasts are moved by a real box growing or shrinking,
+    // frame by frame, and no two toasts are ever drawn in the same place. The two things that drew one over another are
+    // not here: a `layout` slide (an older toast drawn at its old place while a new one fades in at its final one) and
+    // `popLayout` (a leaving toast pinned by its top in a box anchored at the bottom, which drops it onto its neighbour)
     return (
         // above the pet (z-60), its bubble (z-61), its open peek (z-64/65) and ModalShell's dialogs (z-70): an error
         // raised while a dialog is open shows instead of hiding behind its scrim. Below the popovers (z-80). A click on a
@@ -134,84 +156,82 @@ export function NotificationToasts(): React.JSX.Element {
                 initial={false}
                 animate={{ bottom }}
                 transition={reduce ? { duration: 0 } : MOTION.spring}
-                className="pointer-events-none fixed right-4 z-[72] flex w-80 flex-col gap-2"
+                className="pointer-events-none fixed right-4 z-[72] flex w-80 flex-col"
             >
-                <AnimatePresence mode="popLayout">
+                <AnimatePresence>
                     {toasts.map((t) => (
-                        <motion.div
-                            key={t.id}
-                            // the toast's root: it holds the body (data-notification-toast), its actions and the close
-                            // button, which are siblings of the body, so a CDP scenario finds the toast by this and reads
-                            // the text from the body and the buttons from here
-                            data-notification-item
-                            layout
-                            variants={cardVariants}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                            // reading a toast keeps it: the clock stops while the pointer is on it
-                            onPointerEnter={() => holdToast(t.id)}
-                            onPointerLeave={() => releaseToast(t.id)}
-                            className={cn(
-                                "pointer-events-auto flex rounded-lg border frost text-primary shadow-popover-md",
-                                t.level === "error"
-                                    ? "border-error/40"
-                                    : t.level === "warn" || t.eyebrow?.tone === "asking"
-                                      ? "border-warning/40"
-                                      : "border-border",
-                                t.onOpen && "hover:border-accent-700"
-                            )}
-                        >
-                            {/* a toast with two actions draws them in a row under the message, in a column with the
-                                body; with one, the button stays at the body's right */}
-                            {t.action != null && t.alt != null ? (
-                                <div className="flex min-w-0 flex-1 flex-col">
-                                    <ToastBody t={t} tight />
-                                    <div className="flex gap-1 pb-2 pl-1.5 pr-2">
-                                        <button
-                                            type="button"
-                                            data-notification-action
-                                            onClick={(e) => runToastAction(t.id, "action", pressPoint(e))}
-                                            className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-accent-soft hover:bg-surface-hover hover:text-primary"
-                                        >
-                                            {t.action.label}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            data-notification-action-alt
-                                            onClick={(e) => runToastAction(t.id, "alt", pressPoint(e))}
-                                            className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-primary"
-                                        >
-                                            {t.alt.label}
-                                        </button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <>
-                                    <ToastBody t={t} />
-                                    {t.action ? (
-                                        <button
-                                            type="button"
-                                            data-notification-action
-                                            onClick={(e) => runToastAction(t.id, "action", pressPoint(e))}
-                                            className="my-1.5 mr-0.5 shrink-0 cursor-pointer self-center rounded px-2 py-1 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-primary"
-                                        >
-                                            {t.action.label}
-                                        </button>
-                                    ) : null}
-                                </>
-                            )}
-                            {/* a sibling, not inside the body: closing must not open what the toast is about */}
-                            <button
-                                type="button"
-                                data-notification-close
-                                aria-label="Dismiss notification"
-                                title="Dismiss"
-                                onClick={() => dismissToast(t.id)}
-                                className="m-1.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center self-start rounded text-muted hover:bg-surface-hover hover:text-primary"
+                        // the toast's place in the stack; the 8px between toasts is the card's mt-2, inside the slot, so
+                        // it opens and closes with the slot instead of showing beside a slot that is still 0 high
+                        <motion.div key={t.id} data-notification-slot {...slotMotion}>
+                            <div
+                                // the toast's root: it holds the body (data-notification-toast), its actions and the close
+                                // button, which are siblings of the body, so a CDP scenario finds the toast by this and reads
+                                // the text from the body and the buttons from here
+                                data-notification-item
+                                // reading a toast keeps it: the clock stops while the pointer is on it
+                                onPointerEnter={() => holdToast(t.id)}
+                                onPointerLeave={() => releaseToast(t.id)}
+                                className={cn(
+                                    "pointer-events-auto mt-2 flex rounded-lg border frost text-primary shadow-popover-md",
+                                    t.level === "error"
+                                        ? "border-error/40"
+                                        : t.level === "warn" || t.eyebrow?.tone === "asking"
+                                          ? "border-warning/40"
+                                          : "border-border",
+                                    t.onOpen && "hover:border-accent-700"
+                                )}
                             >
-                                <X size={14} strokeWidth={1.8} aria-hidden />
-                            </button>
+                                {/* a toast with two actions draws them in a row under the message, in a column with the
+                                body; with one, the button stays at the body's right */}
+                                {t.action != null && t.alt != null ? (
+                                    <div className="flex min-w-0 flex-1 flex-col">
+                                        <ToastBody t={t} tight />
+                                        <div className="flex gap-1 pb-2 pl-1.5 pr-2">
+                                            <button
+                                                type="button"
+                                                data-notification-action
+                                                onClick={(e) => runToastAction(t.id, "action", pressPoint(e))}
+                                                className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-accent-soft hover:bg-surface-hover hover:text-primary"
+                                            >
+                                                {t.action.label}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                data-notification-action-alt
+                                                onClick={(e) => runToastAction(t.id, "alt", pressPoint(e))}
+                                                className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-primary"
+                                            >
+                                                {t.alt.label}
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <ToastBody t={t} />
+                                        {t.action ? (
+                                            <button
+                                                type="button"
+                                                data-notification-action
+                                                onClick={(e) => runToastAction(t.id, "action", pressPoint(e))}
+                                                className="my-1.5 mr-0.5 shrink-0 cursor-pointer self-center rounded px-2 py-1 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-primary"
+                                            >
+                                                {t.action.label}
+                                            </button>
+                                        ) : null}
+                                    </>
+                                )}
+                                {/* a sibling, not inside the body: closing must not open what the toast is about */}
+                                <button
+                                    type="button"
+                                    data-notification-close
+                                    aria-label="Dismiss notification"
+                                    title="Dismiss"
+                                    onClick={() => dismissToast(t.id)}
+                                    className="m-1.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center self-start rounded text-muted hover:bg-surface-hover hover:text-primary"
+                                >
+                                    <X size={14} strokeWidth={1.8} aria-hidden />
+                                </button>
+                            </div>
                         </motion.div>
                     ))}
                 </AnimatePresence>
