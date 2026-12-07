@@ -355,6 +355,31 @@ describe("pickFromTree", () => {
         store.pickFromTree(model, "a");
         expect(globalStore.get(store.bubbleAloneAtom)).toBeNull();
     });
+
+    it("shows again the focused agent a board with no bubble stood in for", async () => {
+        const { globalStore, store, model, boardEntriesAtom } = await setup();
+        const B2 = { project: "arcterm", boardId: "b2" };
+        globalStore.set(boardEntriesAtom, [B1, B2]);
+        // the board opened with the focus on "a", no bubble of it: the board shows in a's place
+        globalStore.set(store.boardStageAtom, { board: "arcterm/b2", holder: "a" });
+        expect(globalStore.get(store.stageShownAtom(model))).toBe("arcterm/b2");
+        expect(globalStore.get(store.standInForAtom(model))).toBe("a");
+        // a's row picked: the focus is a already, the board leaves the front
+        store.pickFromTree(model, "a");
+        expect(globalStore.get(store.boardStageAtom)).toBeNull();
+        expect(globalStore.get(store.stageShownAtom(model))).toBeNull();
+        expect(globalStore.get(store.standInForAtom(model))).toBeNull();
+    });
+
+    it("keeps the stage a live bubble holds: it shows over its board", async () => {
+        const { globalStore, store, model, focusIdAtom } = await setup();
+        globalStore.set(focusIdAtom, "b");
+        globalStore.set(store.boardStageAtom, { board: "arcterm/b1", holder: "b" });
+        expect(globalStore.get(store.standInForAtom(model))).toBeNull();
+        store.pickFromTree(model, "b");
+        expect(globalStore.get(store.boardStageAtom)).toEqual({ board: "arcterm/b1", holder: "b" });
+        expect(globalStore.get(store.stageShownAtom(model))).toBe("arcterm/b1");
+    });
 });
 
 describe("stageShownAtom", () => {

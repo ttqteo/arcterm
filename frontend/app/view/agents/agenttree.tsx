@@ -80,7 +80,13 @@ import {
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { boardOfBubble, toggledAlone } from "../boards/boardbubbles";
-import { boardBubblesAtom, bubbleAloneAtom, pickFromTree, stageShownAtom } from "../boards/boardbubblesstore";
+import {
+    boardBubblesAtom,
+    bubbleAloneAtom,
+    pickFromTree,
+    stageShownAtom,
+    standInForAtom,
+} from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
@@ -413,12 +419,15 @@ function usePrefetchOnPause(agent: AgentVM): { onMouseEnter: () => void; onMouse
 }
 
 // the row that reads as selected: the agent a switch is drawing toward, else the focused one, unless the centre is showing
-// a council, an Overview or a held agent instead
+// a council, an Overview or a held agent instead, or a board with no bubble stands in its place (the board's row is the
+// selected one then; boardbubblesstore.ts standInForAtom)
 function useSelectedRowId(model: AgentsViewModel): string | undefined {
     const focusId = useAtomValue(model.focusIdAtom);
     const intent = useAtomValue(focusIntentAtom);
     const mode = useAtomValue(centerModeAtom);
-    return selectedRowId(intent, focusId, mode);
+    const standIn = useAtomValue(standInForAtom(model));
+    const id = selectedRowId(intent, focusId, mode);
+    return id != null && id === standIn ? undefined : id;
 }
 
 // A live agent's row is the drag source for the grid: dropped on a cell of the Agent surface it splits the view.

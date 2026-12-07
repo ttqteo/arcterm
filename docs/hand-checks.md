@@ -426,3 +426,10 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   builder check, judge or engine worker on Opus 5.5 gets flagged (security-adjacent thesis work trips it), its terminal
   shows no "Model switch" question: the transcript gets a `model_refusal_fallback` line and the next request is on
   `claude-opus-4-8` within seconds, not minutes. An agent you started yourself from New agent still asks.
+
+- [ ] (arcterm) **A board with no bubble no longer keeps the agent it opened over marked and stuck**
+  (`standsInFor` in `frontend/app/view/boards/boardbubbles.ts`, `pickFromTree` / `standInForAtom` in
+  `boardbubblesstore.ts`). Unit tests only. Focus an agent, then click a board's row in the sidebar whose chat is not a
+  live agent (no bubble in its corner): only the board's row reads selected, not the agent's. Click the agent's row: the
+  agent's terminal and Chat come back and the board's row goes unlit. Click the board again: it opens again. A board
+  with live bubbles behaves as before: clicking a bubble's row keeps it over its board.
