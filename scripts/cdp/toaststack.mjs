@@ -2,18 +2,26 @@
 // every animation frame, and these decide in Node whether two toasts ever shared a pixel. Pure: no CDP, no DOM.
 //
 // A toast as the page reports it, and a frame of them:
-//     toast = { title, item, slot, overflow, opacity }
+//     toast = { title, item, slot, overflow, opacity, content, clip, inline, running }
 //         item     the rect of its [data-notification-item] card, { left, top, right, bottom } in px
 //         slot     the rect of its [data-notification-slot], or null with no slot
 //         overflow the slot's computed `overflow` that frame, or null with no slot
 //         opacity  its effective opacity: the product of computed opacity from the card up to the stack
+//         content  what the slot has to open to: the card's height plus its margin-top, in px
+//         clip     whether the slot carries data-notification-clip, or null with no slot
+//         inline   the slot's inline { height, overflow, opacity } as written, or null with no slot
+//         running  how many animations the slot still has, or null with no slot
 //     frame = { t, toasts }     t is ms since the change was made
-// Titles are what tell one toast from another across frames, so a swap's toasts carry distinct ones.
+// Titles are what tell one toast from another across frames, so a swap's toasts carry distinct ones. The verdicts below
+// read item, slot, overflow, opacity and content; clip, inline and running are only for the failure text, to say why a
+// slot clips.
 
 // a toast with less opacity than this is not drawn as far as the eye can tell
 const FADED = 0.01;
 // two rects overlap when they share at least this many px in both axes: touching edges (0px) do not
 const SHARED_PX = 1;
+// a slot counts as at a height (its tallest, or its content) when it is within this many px of it: sub-pixel layout
+const SETTLED_PX = 0.5;
 
 const round = (n) => Math.round(n * 100) / 100;
 
@@ -56,8 +64,9 @@ export function frameOverlaps(frame) {
  * The verdict on one swap's sampled frames: { ok, frames, overlaps, first, moving }.
  *   overlaps  the overlapping pairs summed over every frame
  *   first     the first of them, { frame (its index), t, a, b, w, h }, or null
- *   moving    the frames with a slot mid-way: taller than 0 and shorter than the tallest that toast's slot got in the
- *             sample (a leaving toast has no final height, so its own largest is the measure)
+ *   moving    the frames with a slot mid-way: taller than 0 and more than SETTLED_PX shorter than the tallest that
+ *             toast's slot got in the sample (a leaving toast has no final height, so its own largest is the measure; a
+ *             settled slot whose height wobbles by a hundredth of a px is not moving)
  * It fails with no frames, with any overlap, and, unless the page reduces motion, with no moving frame: a sample in
  * which nothing moved proves nothing about toasts that move.
  */
@@ -78,11 +87,26 @@ export function swapVerdict(frames, { reduce } = {}) {
         const midway = (f.toasts ?? []).some((t) => {
             if (t.slot == null) return false;
             const h = t.slot.bottom - t.slot.top;
-            return h > 0 && h < tallest.get(t.title);
+            return h > 0 && tallest.get(t.title) - h > SETTLED_PX;
         });
         if (midway) moving++;
     });
     return { ok: frames.length > 0 && overlaps === 0 && (Boolean(reduce) || moving > 0), frames: frames.length, overlaps, first, moving };
+}
+
+/**
+ * The settled toasts whose slot has not opened to what it holds: [{ title, slot, content }], slot being the slot's
+ * height in px. A slot more than SETTLED_PX under `content` is listed. A toast with no slot is not: the overflow check
+ * already names that, and it has no height to be short of.
+ */
+export function openShort(rest) {
+    const out = [];
+    for (const t of rest ?? []) {
+        if (t.slot == null || typeof t.content !== "number") continue;
+        const height = t.slot.bottom - t.slot.top;
+        if (t.content - height > SETTLED_PX) out.push({ title: t.title, slot: round(height), content: t.content });
+    }
+    return out;
 }
 
 /** The titles of a settled stack read top to bottom, by each toast's visible rect. */
