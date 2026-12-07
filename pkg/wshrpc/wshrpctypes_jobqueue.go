@@ -99,9 +99,11 @@ type JobQueueJob struct {
 	TaskIds []string `json:"taskids,omitempty"`
 	// Measured is whether Bytes comes from peaks wavesrv measured for this command, not the memgate table's
 	// estimate; Elsewhere, that they were measured only in another project; Peaks are the recent ones that figure
-	// rests on, newest first (the non-zero ones)
+	// rests on, newest first (the non-zero ones); Capped, that their max × 1.2 was past the cap (a quarter of the RAM,
+	// jobpeaks.RAMShare), so Bytes is the cap
 	Measured  bool     `json:"measured,omitempty"`
 	Elsewhere bool     `json:"elsewhere,omitempty"`
+	Capped    bool     `json:"capped,omitempty"`
 	Peaks     []uint64 `json:"peaks,omitempty"`
 	// Durs are how long the command's last agent runs here held their slot, in seconds, newest first (the non-zero
 	// ones): the popover's "usually ~1m" and "longer than usual"

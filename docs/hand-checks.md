@@ -31,6 +31,10 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
   `frontend/app/view/agents/launchermodal.tsx`). With more than nine projects, press / or click "+N more":
   every project shows as a chip, the row scrolls inside its three-line height, ↓ then ← → walk them all; Esc closes
   the box and the row folds back to the last used.
+- [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
+  `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
+  RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits
+  where "measured" did without widening the row, and the tooltip names the cap and the uncapped figure.
 
 ## 2026-12-06
 - [ ] (arcterm) **Hand off to the conductor: the card goes once handed off** (`handOffKickoff` in

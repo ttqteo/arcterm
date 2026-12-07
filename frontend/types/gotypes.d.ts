@@ -5159,6 +5159,7 @@ declare global {
         taskids?: string[];
         measured?: boolean;
         elsewhere?: boolean;
+        capped?: boolean;
         peaks?: number[];
         durs?: number[];
         waitsonjob?: boolean;

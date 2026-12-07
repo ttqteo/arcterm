@@ -140,6 +140,10 @@ and a picture given to a line that is not big.
 
 - In New agent, "+N more" and / open the project search with every project listed to pick from; before, the box said
   "15 of 15" but still showed only the last used few until you typed.
+- A heavy job whose RAM estimate is more than the machine has free now starts on its own once no other heavy job is
+  running, instead of waiting in the Jobs queue for hours and holding every job behind it.
+- A heavy job's measured RAM figure stops at a quarter of the machine's RAM (the Jobs popover says "capped"), so one
+  run measured wrong no longer makes the command wait for RAM it never uses.
 - Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
   Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
   pressing it failed with "already handed off".
