@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import type { AgentVM } from "./agentsviewmodel";
 import {
     chatEmptyError,
     chatEmptyPeek,
     chatEmptyView,
+    EXITED_BEFORE_SESSION_ACTIVITY,
     exitedBeforeSession,
     harnessLabel,
     PEEK_MAX_LINES,
     processEnded,
+    withExitedBeforeSession,
 } from "./chatempty";
 
 describe("chatEmptyError", () => {
@@ -209,6 +212,62 @@ describe("exitedBeforeSession and processEnded", () => {
     it("leaves a controller that refused to start, and a sleeping agent, to their own states", () => {
         expect(exitedBeforeSession({ startError: "boom" }, done)).toBe(false);
         expect(exitedBeforeSession({ sleeping: { since: 1, freedBytes: 0 } }, done)).toBe(false);
+    });
+});
+
+describe("withExitedBeforeSession", () => {
+    const done = { shellprocstatus: "done", shellprocexitcode: 3, shellprocstartts: 1_000, shellprocexitts: 2_000 };
+    const running = { shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: 1_000 };
+    // a launch the roster still reads as working: the pending launch of an agent whose process already ended
+    type Launch = Pick<AgentVM, "state" | "activity" | "startError" | "sleeping" | "transcriptPath">;
+    const launch: Launch = { state: "working", startError: undefined, sleeping: undefined, transcriptPath: undefined };
+
+    it("reads an agent whose process ended before it reported a session as idle, with the reason on its row", () => {
+        const out = withExitedBeforeSession(launch, done);
+        expect(out).not.toBe(launch);
+        expect(out.state).toBe("idle");
+        expect(out.activity).toBe(EXITED_BEFORE_SESSION_ACTIVITY);
+        // the input is left as it was
+        expect(launch.state).toBe("working");
+    });
+
+    it("keeps a line the row already has", () => {
+        expect(withExitedBeforeSession({ ...launch, activity: "own line" }, done).activity).toBe("own line");
+        expect(withExitedBeforeSession({ ...launch, activity: "  " }, done).activity).toBe(
+            EXITED_BEFORE_SESSION_ACTIVITY
+        );
+    });
+
+    it("reads an asking agent as idle too: nothing that ended before its session can wait on an answer", () => {
+        expect(withExitedBeforeSession({ ...launch, state: "asking" as const }, done).state).toBe("idle");
+    });
+
+    it("hands back the same object when the agent reported a session (a transcript path)", () => {
+        const agent = { ...launch, transcriptPath: "C:\\x\\s.jsonl" };
+        expect(withExitedBeforeSession(agent, done)).toBe(agent);
+    });
+
+    it("hands back the same object for a controller that refused to start, a sleeping agent and one already idle", () => {
+        const refused = { ...launch, state: "idle" as const, startError: "boom" };
+        expect(withExitedBeforeSession(refused, done)).toBe(refused);
+        const asleep = { ...launch, sleeping: { since: 1, freedBytes: 0 } };
+        expect(withExitedBeforeSession(asleep, done)).toBe(asleep);
+        const idle = { ...launch, state: "idle" as const };
+        expect(withExitedBeforeSession(idle, done)).toBe(idle);
+    });
+
+    it("hands back the same object while the process runs or starts, or when no status is read", () => {
+        expect(withExitedBeforeSession(launch, running)).toBe(launch);
+        const init = { shellprocstatus: "init", shellprocexitcode: 0 };
+        expect(withExitedBeforeSession(launch, init)).toBe(launch);
+        expect(withExitedBeforeSession(launch, undefined)).toBe(launch);
+        expect(withExitedBeforeSession(launch, null)).toBe(launch);
+    });
+
+    it("agrees with exitedBeforeSession on the agent it returns: it still reads exited, so a send takes that branch", () => {
+        const out = withExitedBeforeSession(launch, done);
+        expect(exitedBeforeSession(out, done)).toBe(true);
+        expect(chatEmptyView({ agent: "claude", ...out }, { status: done, screen: [] }).phase).toBe("exited");
     });
 });
 

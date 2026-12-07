@@ -10,7 +10,7 @@ import { atomWithStorage } from "jotai/utils";
 import { activeNavOrder } from "./activenav";
 import { sentAskIdsAtom } from "./agentaskstore";
 import { showTerminal } from "./agentcenter";
-import { getStartErrorAtom } from "./agentcontrollerstore";
+import { getControllerStatusAtom, getStartErrorAtom } from "./agentcontrollerstore";
 import { AGENT_DIGITS } from "./agentsidebarmodel";
 import {
     groupAgents,
@@ -24,6 +24,7 @@ import {
 import { answerAgentAsk } from "./askanswer";
 import { withBrainstorm } from "./brainstormmodel";
 import { brainstormsAtom, shownBrainstormFile } from "./brainstormstore";
+import { withExitedBeforeSession } from "./chatempty";
 import { CockpitSurface } from "./cockpitsurface";
 import { devRosterAtom, loadDevMockRoster } from "./devmock";
 import { diffScopeAtom } from "./diffscopeatom";
@@ -183,10 +184,17 @@ export class AgentsViewModel implements ViewModel {
         const rosterAtom = atom((get) => {
             const now = Date.now();
             const brainstorms = get(brainstormsAtom);
-            // a controller that refused to start reads idle with the reason, before any overlay can fold it to working
+            // a controller that refused to start reads idle with the reason, before any overlay can fold it to working;
+            // so does a process that ended before it reported a session, which lands it in the Idle list with its
+            // composer instead of on no list at all (chatempty.ts withExitedBeforeSession)
             return mergePendingLaunches(get(base), get(pendingAtom), now).map((agent) =>
                 withBrainstorm(
-                    agent.blockId ? withStartError(agent, get(getStartErrorAtom(agent.blockId))) : agent,
+                    agent.blockId
+                        ? withExitedBeforeSession(
+                              withStartError(agent, get(getStartErrorAtom(agent.blockId))),
+                              get(getControllerStatusAtom(agent.blockId))
+                          )
+                        : agent,
                     shownBrainstormFile(brainstorms[agent.id]),
                     now
                 )
