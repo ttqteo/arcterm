@@ -46,7 +46,7 @@ import {
     writeMemoryStates,
 } from "./memory-fixtures.mjs";
 import { notesWsh, vaultRemote, vaultRoot } from "./notes-wsh.mjs";
-import { readOrder, swapVerdict, verdictLine } from "./toaststack.mjs";
+import { openShort, readOrder, swapVerdict, verdictLine } from "./toaststack.mjs";
 import {
     clipShot as officeClipShot,
     dev as officeDev,
@@ -74853,8 +74853,8 @@ const TOAST_LIB = `
 const toastsCleared = (h) => lookEval(h, `${TOAST_LIB} return clearToasts();`);
 
 // one swap, run in the page: { reduce, frames, settled, atom, rest }. frames is one entry per animation frame, { t, toasts },
-// each toast { title, item, slot, overflow, opacity } (toaststack.mjs); rest is the same toasts once the stack came to rest,
-// atom the titles in toastsAtom (oldest first, main's order)
+// each toast { title, item, slot, overflow, opacity, content, clip, inline, running } (toaststack.mjs); rest is the same
+// toasts once the stack came to rest, atom the titles in toastsAtom (oldest first, main's order)
 const toastSwap = (h, swap) =>
     lookEval(h, `
         ${TOAST_LIB}
@@ -74892,6 +74892,9 @@ const toastSwap = (h, swap) =>
             }
             return Math.round(o * 1000) / 1000;
         };
+        // content, clip, inline and running say why a slot is not open or still clips: what it has to open to (the card plus
+        // its mt-2, which sits inside the slot), whether the slot's own measure holds it clipped, what its inline style
+        // says, and how many animations it still has
         const read = () =>
             items().map((item) => {
                 const slot = item.closest("[data-notification-slot]");
@@ -74901,6 +74904,10 @@ const toastSwap = (h, swap) =>
                     slot: slot == null ? null : rectOf(slot),
                     overflow: slot == null ? null : getComputedStyle(slot).overflow,
                     opacity: opacityOf(item),
+                    content: px(item.getBoundingClientRect().height + (parseFloat(getComputedStyle(item).marginTop) || 0)),
+                    clip: slot == null ? null : slot.hasAttribute("data-notification-clip"),
+                    inline: slot == null ? null : { height: slot.style.height, overflow: slot.style.overflow, opacity: slot.style.opacity },
+                    running: slot == null ? null : slot.getAnimations().length,
                 };
             });
         const sample = (ms) =>
@@ -74975,7 +74982,8 @@ const notificationToasts = {
             together.is(label, v.ok, verdictLine(v));
             togetherLines.push(`${swap.key}: ${verdictLine(v)}${ran.reduce ? " (reduced motion)" : ""}`);
         });
-        // main's order once the stack is at rest, after B (three arrive onto one) and D (two arrive and two are evicted)
+        // main's order once the stack is at rest, after B (three arrive onto one) and D (two arrive and two are evicted), and
+        // every slot open to its card's full height and no longer clipping
         const order = checks();
         const orderLines = [];
         for (const swap of TOAST_SWAPS.filter((s) => s.key === "B" || s.key === "D")) {
@@ -74995,6 +75003,18 @@ const notificationToasts = {
                 { newest: last?.item.bottom ?? null, bottoms: ran.rest.map((t) => t.item.bottom) }
             );
             order.eq(`${swap.key}: every slot's overflow`, ran.rest.map((t) => t.overflow), ran.rest.map(() => "visible"));
+            const short = openShort(ran.rest);
+            order.eq(`${swap.key}: every slot is open to its card's full height`, short, []);
+            // a slot that still clips, or stopped short of its card, says why in the step's own text: one line per toast
+            // with what its slot held at rest (a check's got is cut at 160 characters, the detail is not)
+            if (short.length > 0 || ran.rest.some((t) => t.overflow !== "visible")) {
+                for (const t of ran.rest) {
+                    const slot = t.slot == null ? null : Math.round((t.slot.bottom - t.slot.top) * 100) / 100;
+                    orderLines.push(
+                        `${swap.key} slot ${JSON.stringify({ title: t.title, overflow: t.overflow, clip: t.clip, inline: t.inline, running: t.running, slot, content: t.content })}`
+                    );
+                }
+            }
         }
         await intoForm("sprout");
         const sprout = await toastsShown(h);

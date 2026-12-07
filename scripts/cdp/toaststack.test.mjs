@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameOverlaps, readOrder, swapVerdict, verdictLine, visibleRect } from "./toaststack.mjs";
+import { frameOverlaps, openShort, readOrder, swapVerdict, verdictLine, visibleRect } from "./toaststack.mjs";
 
 const rect = (top, bottom, left = 0, right = 320) => ({ left, top, right, bottom });
 // a toast as the page reports it: its card's rect, its slot's rect and computed overflow (null with no slot) and its
@@ -137,6 +137,59 @@ describe("swapVerdict", () => {
     it("does not count a toast with no slot as moving", () => {
         const frames = [0, 16].map((t) => frame(t, toast("a", rect(0, 40))));
         expect(swapVerdict(frames, { reduce: false })).toMatchObject({ ok: false, moving: 0 });
+    });
+
+    it("does not count a settled slot that rounds 0.01px under its tallest as moving", () => {
+        const frames = [40, 39.99, 40, 39.99].map((h, i) => frame(i * 16, slotted("a", 0, h)));
+        expect(swapVerdict(frames, { reduce: false })).toMatchObject({ ok: false, overlaps: 0, moving: 0 });
+    });
+
+    it("counts a slot only once it is more than 0.5px under its tallest", () => {
+        const under = (h) => swapVerdict([40, h].map((x, i) => frame(i * 16, slotted("a", 0, x))), { reduce: false }).moving;
+        expect(under(39.5)).toBe(0);
+        expect(under(39.4)).toBe(1);
+    });
+});
+
+// a settled toast as the page reads it: its slot `slotHeight` tall (null: no slot) and holding `content`, the card plus its margin
+const settledToast = (title, slotHeight, content = 48) => ({
+    ...toast(title, rect(0, content), slotHeight == null ? null : rect(0, slotHeight), slotHeight == null ? null : "visible"),
+    content,
+});
+
+describe("openShort", () => {
+    it("lists nothing for slots at their full height, or taller", () => {
+        expect(openShort([settledToast("a", 48), settledToast("b", 60)])).toEqual([]);
+    });
+
+    it("does not list a slot 0.4px short, nor one exactly 0.5px short: sub-pixel layout", () => {
+        expect(openShort([settledToast("a", 47.6)])).toEqual([]);
+        expect(openShort([settledToast("a", 47.5)])).toEqual([]);
+    });
+
+    it("lists a slot 2px short, with its height and what it holds", () => {
+        expect(openShort([settledToast("a", 46)])).toEqual([{ title: "a", slot: 46, content: 48 }]);
+    });
+
+    it("lists a slot that has not opened at all", () => {
+        expect(openShort([settledToast("a", 0)])).toEqual([{ title: "a", slot: 0, content: 48 }]);
+    });
+
+    it("does not list a toast with no slot: the overflow check names it", () => {
+        expect(openShort([settledToast("a", null)])).toEqual([]);
+    });
+
+    it("lists only the short ones, in the order given, each against its own content", () => {
+        const rest = [settledToast("a", 48), settledToast("b", 20, 72), settledToast("c", 56, 56), settledToast("d", 10)];
+        expect(openShort(rest)).toEqual([
+            { title: "b", slot: 20, content: 72 },
+            { title: "d", slot: 10, content: 48 },
+        ]);
+    });
+
+    it("reads nothing as nothing", () => {
+        expect(openShort([])).toEqual([]);
+        expect(openShort(undefined)).toEqual([]);
     });
 });
 
