@@ -8,6 +8,7 @@ import { PopoverReveal } from "@/app/element/popoverreveal";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isNearBottom } from "./agentsviewmodel";
 import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
+import { scrollTopOnShow } from "./scrollshow";
 import { transcriptPlace } from "./transcriptplace";
 
 // Dispatched (bubbling) from inside a stuck region by something the reader opened in place, such as a compaction's
@@ -60,12 +61,26 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
             }
         };
         pin();
+        // a region hidden (display:none) and shown again has lost its scrollTop with its layout box (the parent's Chat
+        // while the subagent interior is open): one the reader had left above its end goes back where it was
+        let shownHeight = el.clientHeight;
+        const restore = () => {
+            const height = el.clientHeight;
+            const top = scrollTopOnShow(shownHeight, height, stickRef.current, lastTopRef.current);
+            shownHeight = height;
+            if (top != null) {
+                el.scrollTop = top;
+            }
+        };
         // content that grows without a new entry (an opened composer, a reply that wraps) must not push
         // the tail of a stuck region out of view; nor must the region itself getting shorter (Chat's floating
         // box sits outside the scroller and takes its height as it grows)
         // a child's border box: Chat's content box takes the dock's height as its bottom padding (chatpane.tsx
         // useDockPadding), which leaves its content box as it was
-        const ro = new ResizeObserver(pin);
+        const ro = new ResizeObserver(() => {
+            restore();
+            pin();
+        });
         ro.observe(el);
         for (const child of el.children) {
             ro.observe(child, { box: "border-box" });

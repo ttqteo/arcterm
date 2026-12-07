@@ -119,7 +119,9 @@ function RunningLine({ model, agent }: { model: AgentsViewModel; agent: AgentVM 
                 >
                     {line.lead.name}
                 </span>
-                <span className="flex-none tabular-nums">· {line.lead.sub}</span>
+                <span data-chat-bg-sub="" className="min-w-0 truncate tabular-nums">
+                    · {line.lead.sub}
+                </span>
                 {more != null ? (
                     <span data-chat-bg-more="" className="flex-none text-ink-faint">
                         · {more}
@@ -185,7 +187,9 @@ function RunningLine({ model, agent }: { model: AgentsViewModel; agent: AgentVM 
                             >
                                 {item.name}
                             </span>
-                            <span className="min-w-0 flex-none truncate tabular-nums text-muted">{item.sub}</span>
+                            <span data-chat-bg-sub="" className="min-w-0 truncate tabular-nums text-muted">
+                                {item.sub}
+                            </span>
                         </button>
                         {stoppable ? (
                             <button

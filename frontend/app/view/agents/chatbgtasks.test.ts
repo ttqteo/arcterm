@@ -46,6 +46,37 @@ describe("chatBgItems", () => {
         expect(agent.sub).toBe("subagent · haiku");
     });
 
+    it("words a subagent that waits on a call by the call and how long it has run", () => {
+        const [agent] = items(
+            [],
+            [
+                sub({
+                    startedAtMs: NOW - 64_000,
+                    currentCall: { kind: "action", verb: "webfetch", target: "apple.com" },
+                }),
+            ]
+        );
+        expect(agent.sub).toBe("Fetching apple.com · 1m 04s");
+    });
+
+    it("words a subagent with a call but no known start by the call alone", () => {
+        const [agent] = items(
+            [],
+            [
+                sub({
+                    startedAtMs: undefined,
+                    currentCall: { kind: "action", verb: "webfetch", target: "apple.com" },
+                }),
+            ]
+        );
+        expect(agent.sub).toBe("Fetching apple.com");
+    });
+
+    it("falls back to its kind and model family with no call", () => {
+        const [agent] = items([], [sub({ currentCall: undefined })]);
+        expect(agent.sub).toBe("subagent · haiku");
+    });
+
     it("leaves out what has ended", () => {
         const out = items(
             [
