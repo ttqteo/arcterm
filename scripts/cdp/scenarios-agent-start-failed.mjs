@@ -165,41 +165,90 @@ async function waitProcStatus(h, blockId, ok, ms) {
 const chatBox = (tabId) => `document.querySelector('[data-agent-chat="${tabId}"] [data-agent-chat-composer] [data-chat-input]')`;
 const flatText = (s) => s.replace(/\s+/g, " ").trim();
 const boxText = (tabId) => `((e) => (e ? e.innerText.replace(/\\s+/g, " ").trim() : null))(${chatBox(tabId)})`;
-const sendState = (tabId) => `(() => {
+// the Agent surface stays mounted off-screen, so the box exists while another surface shows: it takes typing only drawn
+const chatBoxShown = (tabId) => `((e) => !!e && e.getClientRects().length > 0)(${chatBox(tabId)})`;
+
+// A toast is its root (notificationtoasts.tsx data-notification-item). The root holds the body (data-notification-toast: the
+// text, and what pressing it opens) and, as siblings of the body, the action buttons and the close button, so the text is
+// read from the body and the action and the close from the root. The toast of a failed send is the one whose body says
+// "not sent" (its title: "Message to <name> not sent").
+const NOT_SENT = "not sent";
+const notSentRoot = `(() => {
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    return [...document.querySelectorAll("[data-notification-item]")].find((root) =>
+        flat(root.querySelector("[data-notification-toast]")).includes(${JSON.stringify(NOT_SENT)})) ?? null;
+})()`;
+const notSentToast = `((root) => {
+    if (!root) return null;
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const action = root.querySelector("[data-notification-action]");
+    return {
+        text: flat(root.querySelector("[data-notification-toast]")),
+        action: action ? flat(action) : null,
+        close: root.querySelector("[data-notification-close]") != null,
+    };
+})(${notSentRoot})`;
+// every failed-send toast closed by its close button (a click on a root's own button), how many were there
+const dismissNotSent = `(() => {
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    let n = 0;
+    for (const root of document.querySelectorAll("[data-notification-item]")) {
+        if (!flat(root.querySelector("[data-notification-toast]")).includes(${JSON.stringify(NOT_SENT)})) continue;
+        root.querySelector("[data-notification-close]")?.click();
+        n++;
+    }
+    return n;
+})()`;
+// presses the failed-send toast's action button, false when it has none
+const pressNotSentAction = `((root) => {
+    const b = root?.querySelector("[data-notification-action]");
+    if (!b) return false;
+    b.click();
+    return true;
+})(${notSentRoot})`;
+
+const sendState = (tabId) => `(() => {
     const chat = document.querySelector('[data-agent-chat="${tabId}"]');
     return {
         pending: chat ? chat.querySelectorAll("[data-chat-pending]").length : -1,
         box: ${boxText(tabId)},
-        toasts: [...document.querySelectorAll("[data-notification-toast]")].map(flat),
+        toast: ${notSentToast},
         phase: chat?.querySelector("[data-chat-empty]")?.getAttribute("data-chat-empty") ?? null,
         restart: !!chat?.querySelector("[data-chat-empty-restart]"),
     };
 })()`;
-const NOT_SENT = "not sent";
-// the toast of a send to an agent that ended before its session names Restart, and shows nothing of wavesrv's wake error
-// (its tab id, its CLI hint)
-const RESTART_HINT = "Restart";
+// What the toast of a send to an agent that ended before its session says: the agent's process exited before it started a
+// session, and to restart it, with a Restart action beside the body (the body's own words carry no capital "Restart"). It
+// shows nothing of wavesrv's wake error (its tab id, its CLI hint).
+const EXITED_WORDS = "exited before it started a session";
+const RESTART_WORDS = "restart it";
+const RESTART_ACTION = "Restart";
 const WAKE_ERROR = "not a live agent session";
 // a multi-line message can wait out the 8 s echo stage before it fails; no wake runs, so nothing waits longer
 const SEND_WAIT_MS = 20_000;
 
-// the compact composer on the agent's Cockpit card (agentrow.tsx AgentComposer), found by its placeholder, and the toast a
-// send from it leaves: its text and its action button
-const COCKPIT_CARD = (tabId) => `document.querySelector('[data-cockpit-surface] [data-agent-id="${tabId}"]')`;
-const cardComposer = (name) =>
-    `[...document.querySelectorAll("[data-agent-composer] textarea")].find((t) => t.placeholder === ${JSON.stringify(`message ${name}…`)})`;
-const notSentToast = `(() => {
+// The Cockpit's Idle list (idlesection.tsx, folded until its header is pressed): its root says whether it is open, and each
+// row (a <b> with the agent's name) carries a compact composer (agentcomposer.tsx AgentComposer), found by its placeholder.
+// Idle rows carry no data-agent-id. A card on the grid is found by that id.
+const IDLE_SECTION = `document.querySelector("[data-cockpit-surface] [data-idle-section]")`;
+const idleState = `(() => {
+    const s = ${IDLE_SECTION};
+    if (!s) return null;
     const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
-    const t = [...document.querySelectorAll("[data-notification-toast]")].find((el) => flat(el).includes(${JSON.stringify(NOT_SENT)}));
-    return t ? { text: flat(t), action: t.querySelector("[data-notification-action]") ? flat(t.querySelector("[data-notification-action]")) : null } : null;
+    return { open: s.hasAttribute("data-open"), names: [...s.querySelectorAll("b")].map(flat), text: flat(s) };
 })()`;
-const dismissNotSent = `(() => {
-    for (const t of document.querySelectorAll("[data-notification-toast]")) {
-        if ((t.textContent ?? "").includes(${JSON.stringify(NOT_SENT)})) t.querySelector("[data-notification-close]")?.click();
-    }
-    return true;
-})()`;
+const idleComposer = (name) =>
+    `[...document.querySelectorAll("[data-idle-section] [data-agent-composer] textarea")].find((t) => t.placeholder === ${JSON.stringify(`message ${name}…`)})`;
+const gridCard = (tabId) => `document.querySelector('[data-cockpit-surface] [data-agent-id="${tabId}"]')`;
+// the agent's row in the roster the Cockpit reads (the model's agentsAtom, after the overlays): its state, and whether it still
+// carries an idle stamp (the exit event's, which the Idle list's grace would hide it behind), so a failure of step 7 shows
+// which side was wrong: the roster's row or the list that drew it
+const rosterRow = (h, tabId) =>
+    pageEval(
+        h,
+        `const row = globalStore.get(agentsModel().agentsAtom).find((a) => a.id === ${JSON.stringify(tabId)});
+        return row ? { state: row.state, hasIdleSince: row.idleSince != null, activity: row.activity ?? null } : null;`
+    );
 
 // what wavesrv answers a wake for an agent whose controller has not ended (AgentsWakeCommand): a send that found no input
 // chan on a controller still starting gets it. A layer over RpcApi answers the exited tab's wake with it, and passes every
@@ -368,6 +417,19 @@ export default function (kit) {
             async assert(h, ctx) {
                 const steps = [];
                 const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+                // a step of named checks: it passes when every check holds, and its detail names the ones that did not, then
+                // everything the step saw
+                const recChecks = (step, checks, seen) =>
+                    rec(
+                        step,
+                        Object.values(checks).every(Boolean),
+                        JSON.stringify({
+                            failed: Object.entries(checks)
+                                .filter(([, ok]) => !ok)
+                                .map(([name]) => name),
+                            ...seen,
+                        })
+                    );
                 if (ctx.arrangeError != null) {
                     rec("arrange the agent tabs", false, ctx.arrangeError);
                     return steps;
@@ -540,7 +602,8 @@ export default function (kit) {
                 // reported a session (no transcript path), so the send starts nothing (chatempty.ts exitedBeforeSession): the
                 // send must not stay a pending bubble (which hid Restart and waited out the pending limit) but end with the
                 // text back in the box, an error toast that names the agent and points at Restart (with none of wavesrv's
-                // wake error: its tab id, its CLI hint), and the exited state with its Restart drawn again.
+                // wake error: its tab id, its CLI hint), and the exited state with its Restart drawn again. The toast lives
+                // 6 s: it is read the moment the send has ended (before the shot and the exited-state wait), by its root.
                 const exitedAgain = await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
                 const oneLine = "ping the exited agent";
                 const manyLines = Array.from({ length: 6 }, (_, i) => `line ${i + 1} of a message sent to an exited agent`).join("\n");
@@ -558,19 +621,19 @@ export default function (kit) {
                 ];
                 for (const [i, send] of sends.entries()) {
                     if (i > 0) {
-                        // the first send's text and toast are cleared and the agent is exited again before the next goes
+                        // the first send's text and toast are cleared (its close button) and the agent is exited again before
+                        // the next goes, so the toast read below is this send's
                         await clearChatBox(h, ctx.exitedId);
-                        await polishWaitFor(
-                            h,
-                            `![...document.querySelectorAll("[data-notification-toast]")].some((t) => t.textContent.includes(${JSON.stringify(NOT_SENT)}))`,
-                            10_000
-                        );
+                        await h.ev(dismissNotSent);
+                        await polishWaitFor(h, `${notSentRoot} === null`, 5000);
                         await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
                     }
                     const typed = await sendFromChatBox(h, ctx.exitedId, send.text);
+                    // the send has ended once its bubble is gone and the toast that says "not sent" is up: its action is checked
+                    // below, so a toast without one fails with what it showed instead of timing out
                     const ended = await polishWaitFor(
                         h,
-                        `(() => { const s = ${sendState(ctx.exitedId)}; return s.pending === 0 && s.toasts.some((t) => t.includes(${JSON.stringify(NOT_SENT)}) && t.includes(${JSON.stringify(RESTART_HINT)})); })()`,
+                        `(() => { const s = ${sendState(ctx.exitedId)}; return s.pending === 0 && s.toast != null; })()`,
                         SEND_WAIT_MS
                     );
                     const outcome = await h.ev(sendState(ctx.exitedId));
@@ -581,84 +644,111 @@ export default function (kit) {
                         EXITED_WAIT_MS
                     );
                     await h.shot(`cdp-shots/agent-start-failed-${send.shot}-sent-to-exited.png`);
-                    const toast = outcome.toasts.find((t) => t.includes(NOT_SENT)) ?? "";
-                    rec(
+                    const toast = outcome.toast;
+                    recChecks(
                         send.step,
-                        exitedAgain &&
-                            typed === flatText(send.text) &&
-                            ended &&
-                            outcome.pending === 0 &&
-                            outcome.box === flatText(send.text) &&
-                            toast.includes("start-exited-") &&
-                            toast.includes(RESTART_HINT) &&
-                            !toast.includes(WAKE_ERROR) &&
-                            !toast.includes(ctx.exitedId) &&
+                        {
+                            exitedAgain,
+                            typedInBox: typed === flatText(send.text),
+                            ended,
+                            noBubble: outcome.pending === 0,
+                            textBackInBox: outcome.box === flatText(send.text),
+                            toastNamesAgent: (toast?.text ?? "").includes("start-exited-"),
+                            toastSaysExited: (toast?.text ?? "").includes(EXITED_WORDS),
+                            toastSaysRestartIt: (toast?.text ?? "").includes(RESTART_WORDS),
+                            toastActionRestart: toast?.action === RESTART_ACTION,
+                            noWakeError: toast != null && !toast.text.includes(WAKE_ERROR),
+                            noTabId: toast != null && !toast.text.includes(ctx.exitedId),
                             backExited,
-                        JSON.stringify({ exitedAgain, typed: typed === flatText(send.text), ended, outcome, toast, backExited })
+                        },
+                        { typed, outcome, backExited }
                     );
                 }
 
-                // The compact composers (the agent's Cockpit card, the Idle list) share Chat's one send path but have no
-                // Restart of their own, and only Chat seeds the controller status as it mounts. As after a reload: Chat's
-                // layer is gone (Terminal mode, another agent in focus) and the store forgot the status. A send from the
-                // card's composer reads the status itself, so it ends as Chat's does: the text back in the box and a toast
-                // that offers Restart on itself, with none of wavesrv's roster error.
+                // The compact composers share Chat's one send path but have no Restart of their own. An agent whose process
+                // ended before it reported a session reads idle in the roster at once (chatempty.ts withExitedBeforeSession,
+                // as a launch refused to start does), so the Cockpit lists it in its Idle list, whose row carries a composer.
+                // By now it is no pending launch: wavesrv's exit event made it an ordinary idle row stamped with the exit time,
+                // which the Cockpit would count recently idle and hide, its card empty, for the idle grace; the overlay
+                // drops that stamp, so the row parks in the list instead of on no list. The roster needs the controller
+                // status to list it, and the status stays in the store, so nothing here forgets it. A send from the Idle
+                // row's composer reaches no process, takes Chat's exited-before-session branch and ends as Chat's does: the
+                // text back in the box and a toast that offers Restart on itself, with none of wavesrv's roster error. Live
+                // only hides the Idle list: off for this step, put back in teardown.
                 await h.ev(dismissNotSent);
                 await clearChatBox(h, ctx.exitedId);
-                await focusAgent(h, ctx.bootingId);
-                await setMode(h, ctx.exitedId, "terminal");
-                const chatGone = await polishWaitFor(h, `!document.querySelector('[data-agent-chat="${ctx.exitedId}"]')`, ROSTER_WAIT_MS);
-                await forgetProcStatus(h, exitedBlock);
+                const statusBeforeIdle = await procStatus(h, exitedBlock);
+                ctx.liveOnlyWas = await pageEval(
+                    h,
+                    `const model = agentsModel();
+                    const was = globalStore.get(model.liveOnlyAtom);
+                    globalStore.set(model.liveOnlyAtom, false);
+                    return was;`
+                );
                 await h.goto("cockpit");
-                const card = await polishWaitFor(h, `!!${COCKPIT_CARD(ctx.exitedId)}`, ROSTER_WAIT_MS);
-                let composer = await polishWaitFor(h, `!!(${cardComposer(ctx.exitedName)})`, 1500);
-                if (!composer) {
-                    await h.ev(`${COCKPIT_CARD(ctx.exitedId)}?.querySelector(".cursor-text")?.click()`);
-                    composer = await polishWaitFor(h, `!!(${cardComposer(ctx.exitedName)})`, 3000);
+                const idleUp = await polishWaitFor(h, `!!${IDLE_SECTION}`, ROSTER_WAIT_MS);
+                // the list is folded until its header is pressed (the click on its h2 reaches the header)
+                if (idleUp && !(await h.ev(`${IDLE_SECTION}.hasAttribute("data-open")`))) {
+                    await h.ev(`${IDLE_SECTION}.querySelector("h2")?.click()`);
                 }
-                const cardLine = "ping it from its card";
-                const sendFromCard = async (text) => {
-                    await h.ev(`(${cardComposer(ctx.exitedName)})?.focus()`);
-                    await h.cdp("Input.insertText", { text });
-                    const typedCard = await h.ev(`(${cardComposer(ctx.exitedName)})?.value ?? null`);
-                    await pressKey(h, "Enter", 13);
-                    return typedCard;
-                };
-                const unseeded = (await procStatus(h, exitedBlock)) == null;
-                const typedCard = composer ? await sendFromCard(cardLine) : null;
-                const cardEnded = await polishWaitFor(h, `${notSentToast}?.action === "Restart"`, SEND_WAIT_MS);
+                const idleOpen = await polishWaitFor(h, `${IDLE_SECTION}?.hasAttribute("data-open") === true`, 3000);
+                const composer = await polishWaitFor(h, `!!(${idleComposer(ctx.exitedName)})`, 3000);
+                const idleSeen = await h.ev(idleState);
+                const onGrid = await h.ev(`!!${gridCard(ctx.exitedId)}`);
+                const roster = await rosterRow(h, ctx.exitedId);
+                const cardLine = "ping it from the idle list";
+                const typedCard = composer
+                    ? await (async () => {
+                          await h.ev(`(${idleComposer(ctx.exitedName)})?.focus()`);
+                          await h.cdp("Input.insertText", { text: cardLine });
+                          const typedIn = await h.ev(`(${idleComposer(ctx.exitedName)})?.value ?? null`);
+                          await pressKey(h, "Enter", 13);
+                          return typedIn;
+                      })()
+                    : null;
+                const cardEnded = await polishWaitFor(h, `${notSentToast}?.action === ${JSON.stringify(RESTART_ACTION)}`, SEND_WAIT_MS);
+                // read the moment the send has ended: the toast lives 6 s
                 const cardToast = await h.ev(notSentToast);
-                const cardBox = await h.ev(`(${cardComposer(ctx.exitedName)})?.value ?? null`);
+                const cardBox = await h.ev(`(${idleComposer(ctx.exitedName)})?.value ?? null`);
                 await h.shot("cdp-shots/agent-start-failed-7-card-sent-to-exited.png");
-                rec(
-                    "7. after a reload, a message from the agent's Cockpit card comes back to its box with a toast that offers Restart, and no roster error",
-                    chatGone &&
-                        card &&
-                        composer &&
-                        unseeded &&
-                        typedCard === cardLine &&
-                        cardEnded &&
-                        cardToast != null &&
-                        cardToast.text.includes(ctx.exitedName) &&
-                        cardToast.text.includes("exited before it started a session") &&
-                        !cardToast.text.includes("press Restart") &&
-                        !cardToast.text.includes(WAKE_ERROR) &&
-                        !cardToast.text.includes(ctx.exitedId) &&
-                        cardToast.action === "Restart" &&
-                        cardBox === cardLine,
-                    JSON.stringify({ chatGone, card, composer, unseeded, typedCard, cardEnded, cardToast, cardBox })
+                recChecks(
+                    "7. a message from the Cockpit's Idle list to the exited agent comes back to its box with a toast that offers Restart, and no roster error",
+                    {
+                        statusSeeded: statusBeforeIdle?.status === "done",
+                        idleListShown: idleUp,
+                        idleListOpen: idleOpen,
+                        listsExitedAgent: (idleSeen?.names ?? []).includes(ctx.exitedName),
+                        rowSaysWhy: (idleSeen?.text ?? "").includes("Exited before it started a session"),
+                        notOnGrid: onGrid === false,
+                        composer,
+                        typedInBox: typedCard === cardLine,
+                        cardEnded,
+                        toastNamesAgent: (cardToast?.text ?? "").includes(ctx.exitedName),
+                        toastSaysExited: (cardToast?.text ?? "").includes(EXITED_WORDS),
+                        toastSaysRestartIt: (cardToast?.text ?? "").includes(RESTART_WORDS),
+                        noPressRestart: cardToast != null && !cardToast.text.includes("press Restart"),
+                        noWakeError: cardToast != null && !cardToast.text.includes(WAKE_ERROR),
+                        noTabId: cardToast != null && !cardToast.text.includes(ctx.exitedId),
+                        toastActionRestart: cardToast?.action === RESTART_ACTION,
+                        textBackInBox: cardBox === cardLine,
+                    },
+                    {
+                        statusBeforeIdle,
+                        liveOnlyWas: ctx.liveOnlyWas,
+                        idleSeen,
+                        onGrid,
+                        roster,
+                        typedCard,
+                        cardToast,
+                        cardBox,
+                    }
                 );
 
                 // the toast's Restart runs the block's launch again, as Chat's does (agentcontrollerstore.ts
                 // restartAgentProcess): a newer start stamp, then running or exited again
                 const beforeToastRestart = await procStatus(h, exitedBlock);
-                const pressed = await h.ev(`(() => {
-                    const t = [...document.querySelectorAll("[data-notification-toast]")].find((el) => (el.textContent ?? "").includes(${JSON.stringify(NOT_SENT)}));
-                    const b = t?.querySelector("[data-notification-action]");
-                    if (!b) return false;
-                    b.click();
-                    return true;
-                })()`);
+                // the action button is a sibling of the toast's body: pressed from the toast's root
+                const pressed = await h.ev(pressNotSentAction);
                 const ranAgain = await waitProcStatus(
                     h,
                     exitedBlock,
@@ -668,50 +758,75 @@ export default function (kit) {
                         (s.status === "running" || (s.status === "done" && s.exitts >= s.startts)),
                     EXITED_WAIT_MS
                 );
-                const toastClosed = await polishWaitFor(h, `${notSentToast} === null`, 3000);
-                rec(
+                const toastClosed = await polishWaitFor(h, `${notSentRoot} === null`, 3000);
+                recChecks(
                     "7b. the toast's Restart runs the agent again: a newer start stamp, and the toast closes",
-                    pressed === true &&
-                        beforeToastRestart != null &&
-                        ranAgain != null &&
-                        ranAgain.startts > beforeToastRestart.startts &&
+                    {
+                        pressed: pressed === true,
+                        hadStatus: beforeToastRestart != null,
+                        newerStart: ranAgain != null && ranAgain.startts > (beforeToastRestart?.startts ?? Infinity),
                         toastClosed,
-                    JSON.stringify({ pressed, beforeToastRestart, ranAgain, toastClosed })
+                    },
+                    { pressed, beforeToastRestart, ranAgain, toastClosed }
                 );
 
                 // A send that finds no input chan on a controller that is still starting: the wake answers "not asleep",
                 // and the toast says it is still starting and to send again once it is up, not that its process exited,
                 // and offers no Restart. The store reads the controller as starting, and the wake's answer is wavesrv's own
-                // words for that case.
+                // words for that case. The roster's row still reads idle from the exit event (wavesrv's retained idle
+                // status), and marking the controller starting changes only the store's status, so Chat's empty state
+                // (idle, no process ended) is not what decides the send: the controller status is, which the send path
+                // reads (agentcomposer.tsx, chatempty.ts exitedBeforeSession). So the step checks that status, init right
+                // after the mark, and that the toast offers no Restart. Reading starting takes the exited reading from the
+                // agent, and with it the Idle row's composer, so the send is Chat's: the agent in focus in Chat mode, and
+                // the status marked starting after the box is ready. Chat's box shares the agent's draft with the Idle
+                // row's, which still holds step 7's text: it is emptied first.
                 await waitProcStatus(h, exitedBlock, (s) => s?.status === "done", EXITED_WAIT_MS);
-                await h.ev(`((t) => { if (!t) return; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set; set.call(t, ""); t.dispatchEvent(new Event("input", { bubbles: true })); })(${cardComposer(ctx.exitedName)})`);
+                await focusAgent(h, ctx.exitedId);
+                await setMode(h, ctx.exitedId, "chat");
+                const chatUp = await polishWaitFor(h, chatBoxShown(ctx.exitedId), ROSTER_WAIT_MS);
+                await clearChatBox(h, ctx.exitedId);
+                const boxEmptied = await polishWaitFor(h, `${boxText(ctx.exitedId)} === ""`, 3000);
                 const starting = await markStarting(h, exitedBlock);
+                // what the send path will read: the store's controller status for this block
+                const startingStatus = await procStatus(h, exitedBlock);
                 const mocked = await installWakeNotAsleep(h, ctx.exitedId, ctx.exitedName);
                 const startLine = "ping it while it starts";
-                const typedStart = (await polishWaitFor(h, `!!(${cardComposer(ctx.exitedName)})`, 1500))
-                    ? await sendFromCard(startLine)
-                    : null;
+                const typedStart = chatUp && boxEmptied ? await sendFromChatBox(h, ctx.exitedId, startLine) : null;
                 const startEnded = await polishWaitFor(h, `(${notSentToast}?.text ?? "").includes("still starting")`, SEND_WAIT_MS);
-                const startToast = await h.ev(notSentToast);
+                // read the moment the send has ended: the toast lives 6 s
+                const startOutcome = await h.ev(sendState(ctx.exitedId));
                 const wakes = await wakeMockCalls(h);
-                const startBox = await h.ev(`(${cardComposer(ctx.exitedName)})?.value ?? null`);
                 await h.shot("cdp-shots/agent-start-failed-8-still-starting.png");
                 await removeWakeNotAsleep(h);
                 await forgetProcStatus(h, exitedBlock);
-                rec(
-                    "8. a send to an agent still starting comes back with a toast that says it is still starting and to send it again once it is up",
-                    starting === true &&
-                        mocked === "installed" &&
-                        typedStart === startLine &&
-                        startEnded &&
-                        wakes === 1 &&
-                        startToast != null &&
-                        startToast.text.includes("send it again once it is up") &&
-                        !startToast.text.includes("exited") &&
-                        !startToast.text.includes("not asleep") &&
-                        startToast.action == null &&
-                        startBox === startLine,
-                    JSON.stringify({ starting, mocked, typedStart, startEnded, wakes, startToast, startBox })
+                const startToast = startOutcome.toast;
+                recChecks(
+                    "8. a send from Chat's box to an agent still starting comes back with a toast that says it is still starting and to send it again once it is up, with no Restart",
+                    {
+                        chatUp,
+                        boxEmptied,
+                        starting: starting === true,
+                        controllerInit: startingStatus?.status === "init",
+                        mocked: mocked === "installed",
+                        typedInBox: typedStart === flatText(startLine),
+                        startEnded,
+                        oneWake: wakes === 1,
+                        noBubble: startOutcome.pending === 0,
+                        toastSaysStillStarting: (startToast?.text ?? "").includes("It is still starting"),
+                        toastSaysSendAgain: (startToast?.text ?? "").includes("send it again once it is up"),
+                        // not "exited" alone: the agent's own name (start-exited-<tag>) is in the toast's title
+                        noExited:
+                            startToast != null &&
+                            !startToast.text.includes("exited before") &&
+                            !startToast.text.includes("had exited"),
+                        noNotAsleep: startToast != null && !startToast.text.includes("not asleep"),
+                        noAction: startToast != null && startToast.action == null,
+                        textBackInBox: startOutcome.box === flatText(startLine),
+                    },
+                    // startOutcome holds Chat's empty phase and its Restart too (ready, with the roster row idle): seen, not
+                    // checked, since the controller status above is what the send reads
+                    { typedStart, startingStatus, wakes, startOutcome }
                 );
                 return steps;
             },
@@ -725,6 +840,17 @@ export default function (kit) {
                     }
                 };
                 await step("remove the wake mock", () => removeWakeNotAsleep(h));
+                // step 7 turned the Cockpit's Live only off to show its Idle list: put back what it was
+                if (typeof ctx.liveOnlyWas === "boolean") {
+                    await step("put Live only back", () =>
+                        pageEval(
+                            h,
+                            `const model = agentsModel();
+                            globalStore.set(model.liveOnlyAtom, ${JSON.stringify(ctx.liveOnlyWas)});
+                            return true;`
+                        )
+                    );
+                }
                 const ids = JSON.stringify(ctx.tabIds ?? []);
                 await step("drop the pending launches", () =>
                     pageEval(

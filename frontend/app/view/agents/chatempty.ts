@@ -88,6 +88,36 @@ export function exitedBeforeSession(
     return processEnded(agent, status) && !agent.transcriptPath;
 }
 
+// the Idle row's line for an agent that ended before its session, when the row has none of its own
+export const EXITED_BEFORE_SESSION_ACTIVITY = "Exited before it started a session";
+
+/** Pure: an agent whose process ended before it reported a session reads idle in the roster at once, with no idle stamp,
+ * as a controller that refused to start does (agentsviewmodel.ts withStartError), never as the working launch it was. It
+ * has no session and nothing to show on the Cockpit's grid (cardHasContent). Two rows reach here, and both would vanish
+ * from the Cockpit: the pending launch that still reads working (on no list at all), and the row wavesrv's exit event
+ * makes once the process ends (pkg/blockcontroller emitAgentIdleOnExit: idle, stamped with the exit time), which the
+ * Cockpit counts recently idle (splitRecentlyIdle, the idle grace) and so hides for the grace, its card empty. Idle with
+ * no stamp, it lands in the Idle list whose row carries a composer: a message sent from there takes the
+ * exited-before-session branch (exitedBeforeSession, useAgentSend) and its toast offers Restart. The row says why when it
+ * has no line of its own. The same object back when the agent holds no such reading (a transcript path, a start error,
+ * asleep, running or starting, or no status read), and when it already reads idle with no stamp and its line, so
+ * shareRoster keeps reusing it. It reads the status like exitedBeforeSession does, so the agent it returns still reads
+ * exited. This file takes AgentVM as a type only, so the roster's overlays (agents.tsx) can import it. */
+export function withExitedBeforeSession<
+    T extends Pick<AgentVM, "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince">,
+>(agent: T, status: ChatEmptyProc["status"] | null | undefined): T {
+    if (!exitedBeforeSession(agent, status)) {
+        return agent;
+    }
+    const activity = agent.activity?.trim() ? agent.activity : EXITED_BEFORE_SESSION_ACTIVITY;
+    if (agent.state === "idle" && agent.idleSince == null && activity === agent.activity) {
+        return agent;
+    }
+    // the stamp goes: a row with none is no recently idle row (isRecentlyIdle), so it skips the grace
+    const { idleSince: _stamp, ...rest } = agent;
+    return { ...rest, state: "idle", activity } as T;
+}
+
 /** Pure: how Chat names the agent's harness ("Claude Code"), or "the agent" when its runtime is none it knows. */
 export function harnessLabel(agent: string | undefined): string {
     const rt = runtimeMeta(agent);
