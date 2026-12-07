@@ -32,10 +32,29 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Added
+
+- Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
+  `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
+
 ### Fixed
 
 - The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches
   the Chunks list below it; the ◇ chip in the agent header and a split cell's bar read the same.
+- A message sent to an agent that exited before it started a session comes back with a toast that has a Restart
+  button, from Chat, an agent's Cockpit card or the Idle list alike: before, the card and the list told you to press a
+  Restart that only Chat has, and after a reload showed a raw "not a live agent session" error with the tab's id. A
+  message to an agent that is still starting says so and asks you to send it again once it is up, instead of saying
+  its process had exited.
+- A click on an agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then
+  scrolls up by itself: it draws once, already there.
+- A click on an agent in Chat answers sooner: its terminal under the conversation loads its renderer a moment later
+  instead of on the click, and the pictures in a conversation you come back to show at once instead of loading again.
+- A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back:
+  Chat no longer reads "Working" for hours while the agent waits on you.
+- The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn
+  you answered in the morning reads the minutes it worked, not the night.
+- An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
 
 ## 1.16.0 — 2026-12-07
 
@@ -49,8 +68,6 @@ and a picture given to a line that is not big.
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
 - You can Pause an autonomous initiative (live runs finish, nothing new starts), and its conductor checks in with you when the initiative grows to twice the chunks it started with; Keep going, Stop, Resume and the done report are cards in Waiting on you, with the conductor's state and a control band on the initiative in Jarvis.
-- Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
-  `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
 - The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it
@@ -165,25 +182,12 @@ and a picture given to a line that is not big.
   "Claude exited before it started a session" (with the harness's own name) and gives its exit code and how long it
   ran, or "failed to start", the last lines it printed, and a Restart button. The exited state stays after a reload or
   a restart of arcterm.
-- A message you send from Chat to an agent that exited before it started a session comes back to the box with a toast
-  that has a Restart button, instead of hanging as a pending message that hid the Restart button; before, a long or
-  multi-line message was sent to the dead terminal and the text was not given back.
-- The same message sent from an agent's Cockpit card or the Idle list gets that toast too, Restart button included:
-  before, it told you to press a Restart that only Chat has, and after a reload it showed a raw "not a live agent
-  session" error with the tab's id. A message to an agent that is still starting now says so and asks you to send it
-  again once it is up, instead of saying its process had exited.
+- A message you send from Chat to an agent that exited before it started a session comes back to the box with a note
+  to press Restart, instead of hanging as a pending message that hid the Restart button; before, a long or multi-line
+  message was sent to the dead terminal and the text was not given back.
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".
-- A click on an agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then
-  scrolls up by itself: it draws once, already there.
-- A click on an agent in Chat answers sooner: its terminal under the conversation loads its renderer a moment later
-  instead of on the click, and the pictures in a conversation you come back to show at once instead of loading again.
-- A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back:
-  Chat no longer reads "Working" for hours while the agent waits on you.
-- The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn
-  you answered in the morning reads the minutes it worked, not the night.
-- An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
 - A `! command` that restarts arcterm (`! task install`) no longer shows twice in Chat, once with "its output was not
   kept" and once with its output, when the transcript did keep it.
 - A judge pair no longer pauses on "no new points" when the judge's last reply was written before it read the working
