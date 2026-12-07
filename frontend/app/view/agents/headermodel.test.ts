@@ -82,6 +82,11 @@ describe("the narrow levels' strings", () => {
         expect(modelShown("sonnet", "tiny")).toBe("sonnet");
     });
 
+    it("keeps the version of a model the safeguards moved the session to at every width", () => {
+        expect(modelShown("opus 4.8", "narrow", true)).toBe("opus 4.8");
+        expect(modelShown("opus 4.8", "tiny", true)).toBe("opus 4.8");
+    });
+
     it("drops the unlinked word below wide and the initiative title at very narrow", () => {
         expect(unlinkedText("wide")).toBe("initiative");
         expect(unlinkedText("narrow")).toBe("");

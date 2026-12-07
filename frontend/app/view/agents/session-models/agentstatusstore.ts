@@ -57,6 +57,11 @@ export function mergeAgentStatusData(prev: AgentStatusData | null, next: AgentSt
             merged[field] = prev[field];
         }
     }
+    // the hook reads the safeguards' switch again each time it names the model, and leaves it out once a /model pick
+    // took the session off the model they moved it to: only a report that names no model keeps the last one
+    if (!next.model && merged.safeguard == null && prev.safeguard != null) {
+        merged.safeguard = prev.safeguard;
+    }
     if (
         merged.transcriptpath &&
         prev.transcriptpath &&

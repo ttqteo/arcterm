@@ -19,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/claudequota"
+	"github.com/wavetermdev/waveterm/pkg/council"
 	"github.com/wavetermdev/waveterm/pkg/jarvis"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -532,6 +533,56 @@ func readLastModel(path string) string {
 	return model
 }
 
+// readSafeguardSwitch is the switch Claude's safeguards made to this session, nil when they made none or the session
+// has left the model they moved it to (a /model pick). Claude Code writes a model_refusal_fallback record scoped
+// "session" when a flag moves the whole session; a first flag it answers once on the fallback writes none. The record
+// stays where the flag came, so a session on Claude Code's fallback model that misses it in the tail reads the whole
+// file, and any other session reads only the tail.
+func readSafeguardSwitch(path, model string) *baseds.AgentSafeguardSwitch {
+	if model == "" {
+		return nil
+	}
+	lines, whole := tailLinesN(path, transcriptTailBytes)
+	sw := lastSafeguardSwitch(lines)
+	if sw == nil && !whole && strings.EqualFold(model, council.SafeguardFallback) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		sw = lastSafeguardSwitch(strings.Split(string(data), "\n"))
+	}
+	if sw == nil || !strings.EqualFold(sw.To, model) {
+		return nil
+	}
+	return sw
+}
+
+// lastSafeguardSwitch is the last session-wide model_refusal_fallback record among lines, nil when there is none.
+func lastSafeguardSwitch(lines []string) *baseds.AgentSafeguardSwitch {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if !strings.Contains(lines[i], `"model_refusal_fallback"`) {
+			continue
+		}
+		var rec struct {
+			Subtype       string `json:"subtype"`
+			Scope         string `json:"scope"`
+			OriginalModel string `json:"originalModel"`
+			FallbackModel string `json:"fallbackModel"`
+			Timestamp     string `json:"timestamp"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(lines[i])), &rec) != nil || rec.Subtype != "model_refusal_fallback" ||
+			rec.Scope != "session" || rec.FallbackModel == "" {
+			continue
+		}
+		sw := &baseds.AgentSafeguardSwitch{From: rec.OriginalModel, To: rec.FallbackModel}
+		if t, err := time.Parse(time.RFC3339Nano, rec.Timestamp); err == nil {
+			sw.Ts = t.UnixMilli()
+		}
+		return sw
+	}
+	return nil
+}
+
 // readLastTitle returns the last ai-title in the transcript. Claude Code rewrites it every few turns, but one
 // big turn (a skill body, an image) can push it past the tail, so a miss there reads the whole file.
 func readLastTitle(path string) string {
@@ -937,6 +988,7 @@ func agentHookRun(cmd *cobra.Command, args []string) error {
 			}
 		} else {
 			data.Model = readLastModel(transcriptPath)
+			data.Safeguard = readSafeguardSwitch(transcriptPath, data.Model)
 			data.Title = readLastTitle(transcriptPath)
 			// no ai-title (a session opened with a slash command) -> the session's first prompt, so
 			// the row still gets a head-text summary instead of the bare agent name
