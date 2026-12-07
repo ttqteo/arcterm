@@ -62,17 +62,19 @@ export function proposedCount(effort: { chunks?: PopoverChunk[] }): number {
     return (effort.chunks ?? []).filter((c) => c.status === "proposed").length;
 }
 
-// The bar and the count, over the plan as the Brief's row counts it: a proposed chunk is not work until accepted, a
-// skipped one leaves the total, and a chunk saved for later is not the plan's.
+// The bar and the count over the plan, as many chunks as the Chunks list holds: a proposed chunk is not work until
+// accepted and a chunk saved for later is not the plan's, but a skipped one stays, in its own colour in the bar, and
+// counts as settled beside the done ones, so a plan finished partly by skipping reads full (unlike the Brief's row,
+// which takes skipped chunks out of its total).
 export function popoverProgress(effort: { chunks?: PopoverChunk[] }): {
     segments: ChunkTone[];
     done: number;
     total: number;
 } {
-    const chunks = planChunks(effort.chunks ?? []).filter((c) => c.status !== "proposed" && c.status !== "skipped");
+    const chunks = planChunks(effort.chunks ?? []).filter((c) => c.status !== "proposed");
     return {
         segments: chunks.map((c) => chunkTone(c.status)),
-        done: chunks.filter((c) => c.status === "done").length,
+        done: chunks.filter((c) => settled(c.status)).length,
         total: chunks.length,
     };
 }

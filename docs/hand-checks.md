@@ -31,6 +31,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   the toast says it exited before it started a session and has a Restart button that starts it again, with no "not a
   live agent session" text. Send to an agent the moment it launches: a send that fails says it is still starting, not
   that its process exited.
+- [ ] (arcterm) **Skipped chunks stay in the Initiative tab's bar, in a lighter grey** (`initiativepopovermodel.ts`
+  popoverProgress, `briefrowviews.tsx` SEGMENT_BG). Unit tests only. Open the rail's Initiative tab on an agent of an
+  initiative with skipped chunks (Kael sync 12-04): the count beside the bar has the Chunks list's total (`36/51`,
+  done and skipped together), the skipped chunks' segments are a lighter grey than the pending track, and the header
+  ◇ chip and a split cell's bar read the same count.
 - [ ] (arcterm) **A judge stays out of Claude Desktop's import** (`pairlaunch.ts` JUDGE_ENV, `cockpit-actions.ts`
   env, 5a7afc151). Unit tests only. Open a new judge for an agent and let it answer once: the first record of its
   transcript under `~/.claude/projects/<slug>/` has `"entrypoint":"bench"`, its row still reports in (status, verdict

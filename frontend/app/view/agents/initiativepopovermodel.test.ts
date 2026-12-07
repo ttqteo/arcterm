@@ -192,26 +192,31 @@ describe("proposedCount", () => {
 });
 
 describe("popoverProgress", () => {
-    it("counts the plan without the proposed and skipped chunks", () => {
+    it("counts the plan without the proposed chunks, a skipped one as settled in its own tone", () => {
         const p = popoverProgress({ chunks: [...effort.chunks, chunk("S", "skipped")] });
-        expect(p.done).toBe(1);
-        expect(p.total).toBe(5);
-        expect(p.segments).toEqual(["done", "active", "pending", "pending", "pending"]);
+        expect(p.done).toBe(2);
+        expect(p.total).toBe(6);
+        expect(p.segments).toEqual(["done", "active", "pending", "pending", "pending", "skipped"]);
+    });
+
+    it("reads full once every chunk is done or skipped", () => {
+        const p = popoverProgress({ chunks: [chunk("A", "done"), chunk("S", "skipped")] });
+        expect(p).toEqual({ segments: ["done", "skipped"], done: 2, total: 2 });
     });
 });
 
 describe("chipCount", () => {
     it("is done/total over the plan the chip counts", () => {
         expect(chipCount({ chunks: [chunk("A", "done"), chunk("B", "active"), chunk("C", "pending")] })).toBe("1/3");
-        // a proposed chunk is not work yet and a skipped one leaves the total, as popoverProgress counts
-        expect(chipCount({ chunks: [...effort.chunks, chunk("S", "skipped")] })).toBe("1/5");
+        // a proposed chunk is not work yet; a skipped one stays in the total and counts as settled, as popoverProgress counts
+        expect(chipCount({ chunks: [...effort.chunks, chunk("S", "skipped")] })).toBe("2/6");
     });
 
     it("is null with no initiative read yet, or with no chunk to count", () => {
         expect(chipCount(undefined)).toBeNull();
         expect(chipCount({ chunks: [] })).toBeNull();
         expect(chipCount({})).toBeNull();
-        expect(chipCount({ chunks: [chunk("P", "proposed"), chunk("S", "skipped")] })).toBeNull();
+        expect(chipCount({ chunks: [chunk("P", "proposed")] })).toBeNull();
     });
 });
 
