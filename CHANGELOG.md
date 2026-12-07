@@ -32,6 +32,13 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Fixed
+
+- The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches
+  the Chunks list below it; the ◇ chip in the agent header and a split cell's bar read the same.
+
+## 1.16.0 — 2026-12-07
+
 ### Added
 
 - A Final round keeps the verdict its verifier gave: a past round in the Final stage opens to that text (a failed
