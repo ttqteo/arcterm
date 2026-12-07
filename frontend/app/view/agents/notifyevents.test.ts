@@ -83,6 +83,40 @@ describe("diffEvents", () => {
             diffEvents(snap([agent("w", "working", { runId: "r1" })]), snap([agent("w", "idle", { runId: "r1" })]))
         ).toEqual([]);
     });
+    // a launch that died goes from booting to idle without a turn ever ending: "Finished" is the wrong word for it
+    it("emits no reply for a launch the controller refused to start", () => {
+        const before = agent("a", "working");
+        expect(
+            diffEvents(snap([before]), snap([{ ...before, state: "idle", startError: "codex not on PATH" }]))
+        ).toEqual([]);
+    });
+    it("emits no reply for a launch that exited before it started a session", () => {
+        const before = agent("a", "working");
+        expect(diffEvents(snap([before]), snap([{ ...before, state: "idle", exitedBeforeSession: true }]))).toEqual([]);
+    });
+    it("still emits a reply for a plain working -> idle move beside a dead launch", () => {
+        const dead = agent("a", "working");
+        const plain = agent("b", "working");
+        const events = diffEvents(
+            snap([dead, plain]),
+            snap([
+                { ...dead, state: "idle", exitedBeforeSession: true },
+                { ...plain, state: "idle" },
+            ])
+        );
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ kind: "reply", label: "Finished", target: { kind: "agent", agentId: "b" } });
+    });
+    it("carries whether the launch died in the snapshot, for a start error and for an exit alike", () => {
+        const snapshot = snap([
+            agent("a", "idle", { startError: "boom" }),
+            agent("b", "idle", { exitedBeforeSession: true }),
+            agent("c", "idle"),
+        ]);
+        expect(snapshot.agents.get("a")?.launchDied).toBe(true);
+        expect(snapshot.agents.get("b")?.launchDied).toBe(true);
+        expect(snapshot.agents.get("c")?.launchDied).toBeFalsy();
+    });
     it("emits a loud attention event for a new decision item, once", () => {
         const before = snap([], [item("g1")]);
         const after = snap([], [item("g1"), item("g2", "run-land-held")]);

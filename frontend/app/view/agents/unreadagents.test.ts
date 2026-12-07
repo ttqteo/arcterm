@@ -59,6 +59,20 @@ describe("nextUnread", () => {
         expect(nextUnread(none, states({ a: "working" }), failed, noIds).size).toBe(0);
     });
 
+    it("does not count a launch that exited before it started a session (the roster overlay marks it)", () => {
+        const exited = [{ id: "a", state: "idle" as const, exitedBeforeSession: true as const }];
+        expect(nextUnread(none, states({ a: "working" }), exited, noIds).size).toBe(0);
+        // and in place of a plain agent beside it, which still counts
+        const both = [...exited, { id: "b", state: "idle" as const }];
+        expect(nextUnread(none, states({ a: "working", b: "working" }), both, noIds)).toEqual(counts({ b: 1 }));
+    });
+
+    it("drops a count an agent got before the exited-before-session reading landed", () => {
+        // the exit's idle row reached the roster one snapshot before the overlay marked it, and counted
+        const exited = [{ id: "a", state: "idle" as const, exitedBeforeSession: true as const }];
+        expect(nextUnread(counts({ a: 1 }), states({ a: "idle" }), exited, noIds).size).toBe(0);
+    });
+
     it("does not count one that finished in view", () => {
         expect(nextUnread(none, states({ a: "working" }), roster({ a: "idle" }), new Set(["a"])).size).toBe(0);
     });

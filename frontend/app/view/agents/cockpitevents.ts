@@ -52,7 +52,12 @@ export function agentTransitions(
             push("asked", a.ask?.questions?.[0]?.question ?? "", a.stateSince ?? now - (a.blockedMs ?? 0));
         } else if (was === "asking") {
             push("answered", "", now);
-        } else if (a.state === "idle") {
+        } else if (a.state === "idle" && !a.startError && !a.exitedBeforeSession) {
+            // a launch that died (the controller refused to start, or its process ended before it reported a session)
+            // folds from working to idle without a turn ever ending, so it is no finished row: the rail reads the same
+            // two fields as notifyevents.ts diffEvents, the row's own mark (chatempty.ts withExitedBeforeSession), and
+            // does not decide it again from the controller status. Its snapshot above still records idle, so a later
+            // move is diffed from there; moves to and from asking are as they were.
             push("finished", a.activity || a.task, a.idleSince ?? now);
         }
     }

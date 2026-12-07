@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure: what is worth telling you, and where. diffEvents turns two snapshots of the roster and the attention list into
-// edge events (an agent starts asking, finishes a turn, a decision item appears); routeNotify sends each to an OS toast
+// edge events (an agent starts asking, finishes a turn, a decision item appears; a launch that died, refused or ended
+// before its session, finished no turn and gives none); routeNotify sends each to an OS toast
 // while arcterm is in the background, an in-app toast or Sprout's bubble while it is focused, Sprout's bubble while
 // folded, or nowhere for the agent you are looking at; coalesce folds a burst into one summary. NotifySync (notifysync.tsx) wires it up. No React, no store.
 
@@ -47,6 +48,9 @@ interface AgentSnap {
     runId?: string;
     question?: string;
     atPrompt?: boolean;
+    // its launch died: the controller refused to start (startError) or its process ended before it reported a session
+    // (exitedBeforeSession, the roster overlay's mark). It folds from working to idle without a turn ever ending.
+    launchDied?: boolean;
 }
 
 export interface NotifySnapshot {
@@ -101,6 +105,7 @@ export function snapshotOf(
                     runId: a.runId,
                     question: a.ask?.questions?.[0]?.question?.split("\n")[0],
                     atPrompt: a.atPrompt,
+                    launchDied: !!a.startError || a.exitedBeforeSession === true,
                 },
             ])
         ),
@@ -134,7 +139,7 @@ export function diffEvents(prev: NotifySnapshot | null, next: NotifySnapshot): N
                 loud: true,
                 atPrompt: a.atPrompt,
             });
-        } else if (a.state === "idle" && before.state === "working" && a.runId == null) {
+        } else if (a.state === "idle" && before.state === "working" && a.runId == null && !a.launchDied) {
             out.push({
                 kind: "reply",
                 target: { kind: "agent", agentId: id },

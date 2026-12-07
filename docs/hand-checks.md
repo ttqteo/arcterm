@@ -24,6 +24,14 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A dead launch reads quietly, a Restart boots into "Starting…", and a lead that ended keeps its Idle line
+  after a reload** (`notifyevents.ts` launchDied, `chatempty.ts` relaunching, wavesrv's exit idle event; run ca29b0aa).
+  `agent-start-failed` (steps 1c, 5d, 9) stages the starts, the relaunch's controller status and the reload, so three
+  things stay unwatched. (1) Press Restart on an agent that exited before its session, with a real harness: Chat reads
+  "Starting Claude Code…" while it boots, then its session opens with no "Finished" toast and no unread count. (2) Put
+  arcterm in the background (another app in front), then let an agent exit before its session or fail to start: the OS
+  raises no "Finished" notification. (3) End an orchestrator lead's process after its session (its tab stays), then
+  reload arcterm: the lead keeps its own Idle line and stamp, and does not read "Exited before it started a session".
 - [ ] (arcterm) **A board you drew on by hand keeps your shapes loose when the drawer answers on it**
   (`boardearlier.ts`, wavesrv's board read now carries `drawnts`). Final's scenarios run on stubbed board commands, so
   the real wavesrv read is unwatched. Make a board, draw two shapes on it in Edit, close it, then ask the drawer to draw
