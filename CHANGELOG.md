@@ -110,6 +110,7 @@ and a picture given to a line that is not big.
 - The phone page lists agents by project, handed over or not, and a question an agent asks shows in that agent's own row,
   answered there with a tap when it has options. An agent on the phone that waits for approval shows Approve and Deny in
   its row too.
+- A subagent's step in Chat shows what it is doing now and opens it.
 
 ### Fixed
 

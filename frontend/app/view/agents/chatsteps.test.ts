@@ -278,6 +278,70 @@ describe("stepOf", () => {
         ]);
     });
 
+    describe("with a link to its subagent", () => {
+        const spawn = (subagent: AgentActionEntry["subagent"], extra: Partial<AgentActionEntry> = {}) =>
+            action("spawned", { target: "Audit the plan", subagent, ...extra });
+
+        it("supplies the head from its agent type when the call's input has no subagent_type", () => {
+            const s = stepOf(spawn({ description: "Audit the plan" }), false, {
+                state: "working",
+                agentType: "general-purpose",
+            });
+            expect(s).toMatchObject({
+                verb: "Spawning",
+                chips: [{ kind: "text", text: "general-purpose" }],
+                meta: "Audit the plan",
+            });
+        });
+
+        it("keeps the subagent_type the call named over the link's", () => {
+            const s = stepOf(spawn({ description: "d", subagentType: "Explore" }), false, {
+                state: "done",
+                agentType: "general-purpose",
+            });
+            expect(s.chips).toEqual([{ kind: "text", text: "Explore" }]);
+        });
+
+        it("heads the step by its target when neither the input nor the link has a type", () => {
+            const s = stepOf(spawn(undefined, { target: "reviewer" }), false, { state: "done" });
+            expect(s.chips).toEqual([{ kind: "text", text: "reviewer" }]);
+        });
+
+        it("spins while the link is working, whatever the call's result and the session", () => {
+            // a background spawn's result is only its launch acknowledgement, and the parent may be idle by now
+            const acked = spawn({ description: "d", subagentType: "Explore" }, { outcome: "ok" });
+            expect(stepOf(acked, false).running).toBe(false);
+            expect(stepOf(acked, false, { state: "working" }).running).toBe(true);
+            expect(stepOf(acked, true, { state: "working" }).running).toBe(true);
+        });
+
+        it("stops the spinner of a call still waiting on its result once the link is not working", () => {
+            const waiting = spawn({ description: "d", subagentType: "Explore" });
+            expect(stepOf(waiting, true).running).toBe(true);
+            for (const state of ["success", "done", "failure", "stopped"] as const) {
+                const s = stepOf(waiting, true, { state });
+                expect(s.running).toBe(false);
+                expect(s.verb).toBe("Spawned");
+            }
+        });
+
+        it("keeps a failed call red whatever the link says", () => {
+            const failed = spawn({ description: "d" }, { outcome: "fail", note: "no such agent" });
+            expect(stepOf(failed, true, { state: "working" })).toMatchObject({ verb: "Spawn failed", failed: true });
+        });
+
+        it("is the same as with no link when there is none", () => {
+            const calls = [
+                spawn({ description: "d", subagentType: "Explore" }),
+                spawn({ description: "d" }, { outcome: "ok" }),
+                action("read", { target: "a.ts" }),
+            ];
+            for (const call of calls) {
+                expect(stepOf(call, true, undefined)).toEqual(stepOf(call, true));
+            }
+        });
+    });
+
     it("words the other tools the transcripts name in the past tense", () => {
         expect(stepOf(action("webfetch", { target: "example.com" }), false).verb).toBe("Fetched");
         expect(stepOf(action("websearch", { target: "vitest" }), false).verb).toBe("Searched the web");
