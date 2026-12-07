@@ -63,9 +63,10 @@ export function proposedCount(effort: { chunks?: PopoverChunk[] }): number {
 }
 
 // The bar and the count over the plan, as many chunks as the Chunks list holds: a proposed chunk is not work until
-// accepted and a chunk saved for later is not the plan's, but a skipped one stays, in its own colour in the bar, and
-// counts as settled beside the done ones, so a plan finished partly by skipping reads full (unlike the Brief's row,
-// which takes skipped chunks out of its total).
+// accepted and a chunk saved for later is not the plan's, but a skipped or deferred one stays, in its own colour in
+// the bar, and counts beside the done ones, so a plan finished by skipping or by deferring the rest reads full (unlike
+// the Brief's row, which takes skipped chunks out of its total). Only this count takes deferred in: a deferred chunk
+// is still not settled for the agent's chunk or the done status.
 export function popoverProgress(effort: { chunks?: PopoverChunk[] }): {
     segments: ChunkTone[];
     done: number;
@@ -74,7 +75,7 @@ export function popoverProgress(effort: { chunks?: PopoverChunk[] }): {
     const chunks = planChunks(effort.chunks ?? []).filter((c) => c.status !== "proposed");
     return {
         segments: chunks.map((c) => chunkTone(c.status)),
-        done: chunks.filter((c) => settled(c.status)).length,
+        done: chunks.filter((c) => settled(c.status) || c.status === "deferred").length,
         total: chunks.length,
     };
 }

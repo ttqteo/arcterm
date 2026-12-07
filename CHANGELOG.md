@@ -34,66 +34,66 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- Boards can be renamed: the pencil in Library → Boards, a double-click on the board's title, or
+  `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 - When Claude's safeguards move an agent's session to Opus 4.8, its header and Chat's model chip say so: a shield
   beside the model, its version at every width, and "safeguards" on a wide header. Hover it for the model the session
-  left and the time it moved; it goes away once you pick another model.
-- Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
-  `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
+  left and the time it moved; the shield goes away once you pick another model.
 
 ### Changed
 
+- Chat draws earlier messages by itself as you scroll up towards the top of a conversation, so Show earlier no longer
+  needs a press and the list of your prompts fills in as you go. Opening an agent still reads no more than before.
+- New agent's Model menu is now the chat box's menu: Default, then Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5
+  (1–4 pick one while it is open), with Effort and More models beside it. The agent starts on the exact model and
+  effort you picked, for that launch only.
 - In the chat box's `/` menu, Enter on a command you typed in full fills it in as Tab does (`/btw ` waits for your
   question) instead of sending it bare; the next Enter sends.
-- New agent's Model menu is now the same menu as the chat box's: Default, then Fable 5.2, Opus 5.5, Sonnet 5.5 and
-  Haiku 5.5 (1–4 pick one while it is open), with Effort and More models beside it. The agent starts on the exact
-  model and effort you picked, for that launch only.
-- The Steps panel beside a scenario's screenshots (Final check and the rail's Verify) lists each step on one line, its
+- The Steps panel beside a scenario's screenshots (Final check and the rail's Verify) gives each step one line, its
   result and its name, instead of a long claim and a line of raw JSON under every step. A failed step opens on what
-  broke, each check with what it wanted and what it got, and counts the checks that held; the state the scenario read
-  is a short table of its fields, with the raw JSON one click further. A passing step opens on a click.
+  broke — each check with what it wanted and what it got, and a count of the checks that held — and the state the
+  scenario read is a short table of its fields, the raw JSON one click further. A passing step opens on a click.
 - A judge's edits card puts what the judge changes first: the items it keeps fold into one "Kept · D1, D3" row at the
   bottom (a keep with a wrong or unverified claim stays in place), a Change row is marked in amber like Add and Drop,
   each edit's colored edge runs down past its reason, and a wrong or unverified count on a claims toggle shows in its
-  color.
-- Chat draws earlier messages by itself as you scroll up to the top of a conversation, so Show earlier no longer needs
-  a press, and the list of your prompts fills in as you go. Opening an agent reads no more than before.
+  own color.
+- An initiative's count on the Initiative tab and the header chip takes deferred chunks in beside the done and
+  skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
 
-- An agent whose launch died, one that exited before it started a session or whose start was refused, no longer
-  notifies "Finished", counts as unread or shows as finished in the Cockpit's Events rail: no turn of it ever ended.
-- After a reload, an agent that exited before it started a session is listed in the Cockpit's Idle list at once,
-  instead of staying out of sight until you opened its Chat or its idle grace ended.
-- Chat reads "Starting…" while a Restart boots an agent that exited before its session, instead of "New conversation".
+- A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back: Chat
+  no longer reads "Working" for hours while the agent waits on you.
+- The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn you
+  answered in the morning reads the minutes it worked, not the night.
+- An agent that never got a session started — a launch that died, one that exited first, a start that was refused —
+  is listed in the Cockpit's Idle list at once, on a fresh launch and after a reload alike, instead of vanishing from
+  the Cockpit for its first five minutes or staying out of sight until you opened its Chat.
+- A message to such an agent comes back with a toast that has a Restart button, from Chat, the agent's Cockpit card
+  and the Idle list alike; before, the card and the list told you to press a Restart that only Chat has, and after a
+  reload showed a raw "not a live agent session" error with the tab's id. Chat now reads "Starting…" while that
+  Restart boots it, instead of "New conversation", and a message to an agent that is merely still starting says so
+  and asks you to send it again once it is up.
+- An agent that never got a session started no longer notifies "Finished", counts as unread or shows as finished in
+  the Cockpit's Events rail: no turn of it ever ended.
 - An orchestrator lead whose process ended after its session no longer reads "exited before it started a session"
   after a reload.
-- A board you drew on by hand keeps your shapes as you left them when the drawer first answers on it: they are no
-  longer boxed as "Earlier drawings", and the answer lands beside them as drawing 1. A board the drawer drew on before
-  drawings were frames still opens as one Earlier drawings.
-- Toasts that arrive together, or arrive as another one leaves, no longer draw over each other: each toast's place
-  opens on the spring and the older ones move up with it.
-- A table in Chat no longer squeezes one long column down to a word or two a line beside a longer one: a short column
-  (a rank, a name) stays on one line and the long ones share the rest so the table is as short as it can be.
+- An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
 - A `/btw` asked while the agent is still working answers only your side question: before, it also answered (or
   drafted) the request the agent was busy with.
-- The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches
-  the Chunks list below it; the ◇ chip in the agent header and a split cell's bar read the same.
-- A message sent to an agent that exited before it started a session comes back with a toast that has a Restart
-  button, from Chat, an agent's Cockpit card or the Idle list alike: before, the card and the list told you to press a
-  Restart that only Chat has, and after a reload showed a raw "not a live agent session" error with the tab's id. A
-  message to an agent that is still starting says so and asks you to send it again once it is up, instead of saying
-  its process had exited.
-- An agent whose launch ended before it started a session now shows in the Cockpit's Idle list at once, where a
-  message to it offers Restart, instead of vanishing from the Cockpit for its first five minutes.
-- A click on an agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then
-  scrolls up by itself: it draws once, already there.
 - A click on an agent in Chat answers sooner: its terminal under the conversation loads its renderer a moment later
   instead of on the click, and the pictures in a conversation you come back to show at once instead of loading again.
-- A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back:
-  Chat no longer reads "Working" for hours while the agent waits on you.
-- The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn
-  you answered in the morning reads the minutes it worked, not the night.
-- An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
+- An agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then scrolls
+  up by itself: it draws once, already there.
+- A table in Chat no longer squeezes one long column down to a word or two a line beside a longer one: a short column
+  (a rank, a name) stays on one line and the long ones share the rest, so the table is as short as it can be.
+- Toasts that arrive together, or arrive as another one leaves, no longer draw over each other: each toast's place
+  opens on the spring and the older ones move up with it.
+- A board you drew on by hand keeps your shapes as you left them when the drawer first answers on it: they are no
+  longer boxed as "Earlier drawings", and the answer lands beside them as drawing 1. A board the drawer drew on
+  before drawings were frames still opens as one Earlier drawings.
+- The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches
+  the Chunks list below it; the ◇ chip in the agent header and a split cell's bar read the same.
 
 ## 1.16.0 — 2026-12-07
 
