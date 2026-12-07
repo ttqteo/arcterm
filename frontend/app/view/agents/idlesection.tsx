@@ -21,7 +21,9 @@ export function IdleSection({ agents, onOpen }: { agents: AgentVM[]; onOpen: (id
     }
     const instant = batch === "instant";
     return (
-        <div className="shrink-0">
+        // data-idle-section marks the list for a CDP scenario, which presses its header (the h2) to open it; data-open
+        // is set while the list is unfolded
+        <div className="shrink-0" data-idle-section data-open={open ? "" : undefined}>
             <SectionHeader
                 className="mb-2 py-1.5"
                 label="Idle"

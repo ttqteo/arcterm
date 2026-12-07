@@ -140,6 +140,10 @@ export function NotificationToasts(): React.JSX.Element {
                     {toasts.map((t) => (
                         <motion.div
                             key={t.id}
+                            // the toast's root: it holds the body (data-notification-toast), its actions and the close
+                            // button, which are siblings of the body, so a CDP scenario finds the toast by this and reads
+                            // the text from the body and the buttons from here
+                            data-notification-item
                             layout
                             variants={cardVariants}
                             initial="initial"
