@@ -75,12 +75,13 @@ export interface AgentComposerHandle {
 }
 
 /** What a send needs to know of the agent: its tab id (the wake draft's key), its name (the wake error's), and whether
- *  it sleeps. Its harness, start error and transcript path tell a send that found no process whether the agent exited
- *  before it started a session (chatempty.ts exitedBeforeSession). */
+ *  it sleeps. Its harness, kind, start error and transcript path tell a send that found no process whether the agent
+ *  exited before it started a session (chatempty.ts exitedBeforeSession; a plain terminal never did). */
 export interface AgentSendTarget {
     id: string;
     name?: string;
     agent?: AgentVM["agent"];
+    kind?: AgentVM["kind"];
     sleeping?: AgentVM["sleeping"];
     ask?: AgentVM["ask"];
     startError?: AgentVM["startError"];

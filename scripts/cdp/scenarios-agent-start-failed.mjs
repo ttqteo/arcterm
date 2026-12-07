@@ -9,12 +9,14 @@
 // once, the controller keeps the block, and Chat's empty state reads it as exited with Restart (chatempty.ts). A real
 // harness exiting before a session is not staged: none does that on demand at no cost, and this real process exit takes
 // the same controller path. Still nothing is written to disk.
-// Three steps watch what a dead launch does around the roster (frontend/app/view/agents): 1c, a refused start and a
-// pre-session exit raise no "Finished" notification and leave no unread (arrange watches the two launches die, on the
-// Cockpit with the window's focus emulated, through a log of the toasts and of the roster's rows); 5d, a relaunch that
-// boots reads "Starting…" in Chat (a staged controller status, since the real boot of this node block lasts a few
-// milliseconds); 9, after a real page reload the Cockpit's Idle list holds the exited agent without Chat opening it. The
-// OS notification route and a real harness's relaunch are docs/hand-checks.md's.
+// Four steps watch what a dead launch does around the roster (frontend/app/view/agents): 1c, a refused start and a
+// pre-session exit raise no "Finished" notification, leave no unread and no "finished" row on the Cockpit's Events rail
+// (arrange watches the two launches die, on the Cockpit with the window's focus emulated, through a log of the toasts and
+// of the roster's rows); 5d, a relaunch that boots reads "Starting…" in Chat (a staged controller status, since the real
+// boot of this node block lasts a few milliseconds); 9, after a real page reload the Cockpit's Idle list holds the exited
+// agent without Chat opening it; 9b, a plain terminal whose shell ended (a staged done status) never reads exited before
+// its session, which it has none to start. The OS notification route and a real harness's relaunch are
+// docs/hand-checks.md's.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor).
 
 import { randomUUID } from "node:crypto";
@@ -325,6 +327,45 @@ const finishedToastsOnScreen = `(() => {
         .filter((t) => t.includes(${JSON.stringify(FINISHED_LABEL)}));
 })()`;
 
+// The Cockpit's Events rail (cockpitrail.tsx, a CollapsibleRail): its aside, whether the open panel is in it (the list sits in
+// [data-rail-scroll]; a collapsed rail is only a strip with an Events button) and its rows. cockpiteventsrail.tsx marks a row
+// with data-rail-event (its kind) and data-rail-focus (the agent's id; absent on an engine event of a run with no lead).
+const RAIL = `document.querySelector('aside[aria-label="Events"]')`;
+const RAIL_PANEL = `${RAIL}?.querySelector("[data-rail-scroll]") != null`;
+// the rail's width slide (collapsiblerail.tsx), which a shot taken at once would catch halfway
+const RAIL_SLIDE_MS = 700;
+const railState = `(() => {
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const aside = ${RAIL};
+    return {
+        aside: aside != null,
+        panel: aside?.querySelector("[data-rail-scroll]") != null,
+        strip: aside?.querySelector('button[aria-label="Events"]') != null,
+        empty: flat(aside).includes("Nothing has changed state yet"),
+        rows: [...(aside?.querySelectorAll("[data-rail-event]") ?? [])].map((el) => ({
+            event: el.getAttribute("data-rail-event"),
+            focus: el.getAttribute("data-rail-focus"),
+            text: flat(el),
+        })),
+    };
+})()`;
+
+// What the rail's rule (cockpitevents.ts agentTransitions) makes of these agents' rows as the roster holds them now, each moving
+// from working to idle: the rows as they are, and the same rows with the two marks of a dead launch (startError,
+// exitedBeforeSession) taken off, which a plain agent's move is. The rail lists the second as finished and the first not, so
+// an empty list on screen is the rule's and not a rail that never watched or a row that never carried its attribute.
+const railRuleProbe = (h, ids) =>
+    pageEval(
+        h,
+        `const { agentTransitions } = await mod("app/view/agents/cockpitevents.ts");
+        const ids = ${JSON.stringify(ids)};
+        const rows = globalStore.get(agentsModel().agentsAtom).filter((a) => ids.includes(a.id));
+        const prev = Object.fromEntries(rows.map((a) => [a.id, { state: "working" }]));
+        const events = (agents) => agentTransitions(prev, agents, Date.now()).events.map((e) => e.focusId + ":" + e.kind);
+        const plain = rows.map(({ startError, exitedBeforeSession, ...rest }) => rest);
+        return { rows: rows.length, dead: events(rows), plain: events(plain) };`
+    );
+
 // the agents' unread counts (unreadagentsstore.ts), as [id, count] pairs
 const unreadOf = (h) =>
     pageEval(
@@ -581,6 +622,108 @@ async function makeAgentTab(kit, h, ctx, label, blockMeta) {
     return tabId;
 }
 
+// A plain terminal tab, as launchAgent makes one for runtime "terminal" (launch.ts buildLaunchMeta: a shell controller, and a
+// cmd:cwd so the session sidebar finds its terminal block; the tab gets no session:agent). session:label is the rename a person
+// gives a terminal: it makes the row's name this label, so the row is found by name in a list. The page's own terminal pane
+// mounts at once and starts the shell, as it does for any tab.
+async function makeTerminalTab(kit, h, ctx, label) {
+    const tabId = await kit.waveService(h, "workspace", "CreateTab", [ctx.workspaceId, label, false]);
+    ctx.tabIds.push(tabId);
+    const tab = await kit.waveService(h, "object", "GetObject", [`tab:${tabId}`]);
+    const blockId = tab?.blockids?.[0];
+    if (!blockId) throw new Error(`the new tab ${label} has no block`);
+    ctx.blockIds = { ...ctx.blockIds, [tabId]: blockId };
+    await h.rpc("setmeta", { oref: `block:${blockId}`, meta: { view: "term", controller: "shell", "cmd:cwd": "~" } });
+    await h.rpc("setmeta", { oref: `tab:${tabId}`, meta: { "session:project": label, "session:label": label } });
+    await pageEval(
+        h,
+        `await WOS.reloadWaveObject(WOS.makeORef("block", ${JSON.stringify(blockId)}));
+        await WOS.reloadWaveObject(WOS.makeORef("tab", ${JSON.stringify(tabId)}));
+        return true;`
+    );
+    return tabId;
+}
+
+// the tab's row in the roster the app reads for a tab id: its agents (model.agentsAtom, the only list the roster overlay and the
+// Cockpit's Idle list read) and its plain terminals (model.terminalsAtom), joined as uiclient.ts and gridstore.ts join them
+const anyRosterRow = (h, tabId) =>
+    pageEval(
+        h,
+        `const model = agentsModel();
+        const inAgents = globalStore.get(model.agentsAtom).find((a) => a.id === ${JSON.stringify(tabId)});
+        const inTerminals = globalStore.get(model.terminalsAtom).find((a) => a.id === ${JSON.stringify(tabId)});
+        const row = inAgents ?? inTerminals;
+        return row
+            ? {
+                  kind: row.kind ?? "agent",
+                  state: row.state,
+                  name: row.name,
+                  activity: row.activity ?? null,
+                  exitedBeforeSession: row.exitedBeforeSession === true,
+                  startError: row.startError ?? null,
+                  hasTranscriptPath: !!row.transcriptPath,
+                  inAgentsAtom: inAgents != null,
+                  inTerminalsAtom: inTerminals != null,
+              }
+            : null;`
+    );
+
+// The store reads the block's shell as ended: done, with a version newer than the status the store holds, so
+// setControllerStatus's newest-wins keeps it over what the shell reported before. A block whose shell has reported nothing yet
+// gets a status of its own. Unlike stageRelaunch's one (cur.version + 1, which holds because that node process has ended and
+// reports nothing more), a running shell is still live: its first prompt republishes its status, with a fresh millisecond
+// version (blockcontroller.go recordAndMaybePublishOutput, utilds.VersionTs), about a second after it starts, and that would
+// replace a status one version ahead. So the staged version leads the clock by a minute, and nothing the shell reports during
+// the step replaces it; the step's put-back forgets it and reads the real one again.
+const STAGED_VERSION_LEAD_MS = 60_000;
+const stageShellDone = (h, blockId) =>
+    pageEval(
+        h,
+        `const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+        const a = getControllerStatusAtom(${JSON.stringify(blockId)});
+        const cur = globalStore.get(a);
+        const exitts = Date.now();
+        const next = { ...(cur ?? { blockid: ${JSON.stringify(blockId)}, shellprocstartts: exitts - 1000 }),
+            shellprocstatus: "done", shellprocexitcode: 0, shellprocexitts: exitts,
+            version: Math.max(cur?.version ?? 0, exitts) + ${STAGED_VERSION_LEAD_MS} };
+        globalStore.set(a, next);
+        return { hadStatus: cur != null, was: cur?.shellprocstatus ?? null, version: next.version, prevVersion: cur?.version ?? null };`
+    );
+
+// What the roster overlay and the send path decide for this row and the status the store holds for its block, by the app's own
+// rules (chatempty.ts), and the same two decisions for the row with its kind taken away, as an agent's: the control that shows
+// the staged status is one that would read exited, so a terminal's "no" is the rule's and not a status that did nothing.
+const terminalRules = (h, tabId, blockId) =>
+    pageEval(
+        h,
+        `const { exitedBeforeSession, withExitedBeforeSession, needsControllerStatus } = await mod("app/view/agents/chatempty.ts");
+        const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+        const model = agentsModel();
+        const row = [...globalStore.get(model.agentsAtom), ...globalStore.get(model.terminalsAtom)].find((a) => a.id === ${JSON.stringify(tabId)});
+        if (!row) return null;
+        const status = globalStore.get(getControllerStatusAtom(${JSON.stringify(blockId)}));
+        const asAgent = { ...row, kind: undefined };
+        return {
+            kind: row.kind ?? null,
+            status: status?.shellprocstatus ?? null,
+            exitedBeforeSession: exitedBeforeSession(row, status),
+            overlayHandsRowBack: withExitedBeforeSession(row, status) === row,
+            needsStatusRead: needsControllerStatus(row, undefined),
+            asAgentExitedBeforeSession: exitedBeforeSession(asAgent, status),
+            asAgentNeedsStatusRead: needsControllerStatus(asAgent, undefined),
+        };`
+    );
+
+// the Idle list's rows: each row's name, and its first line (the name, the project, the activity line, the age)
+const idleRows = `(() => {
+    const s = ${IDLE_SECTION};
+    if (!s) return null;
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    return [...s.querySelectorAll("b")].map((b) => ({ name: flat(b), line: flat(b.parentElement) }));
+})()`;
+// the line the Idle list gives an agent that ended before its session (chatempty.ts EXITED_BEFORE_SESSION_ACTIVITY)
+const EXITED_ACTIVITY = "Exited before it started a session";
+
 export default function (kit) {
     const { polishWaitFor, waveService } = kit;
     return [
@@ -714,6 +857,22 @@ export default function (kit) {
                 const finishedToasts = (toastLog ?? []).filter((t) => t.label === FINISHED_LABEL && mine(t.title));
                 const finishedOnScreen = (await h.ev(finishedToastsOnScreen)).filter(mine);
                 const unread = await unreadOf(h);
+                // The Events rail (cockpiteventsrail.tsx useRailTracking, which watched both launches move while the Cockpit
+                // showed) lists a plain agent's move to idle as finished, so a dead launch must leave no such row. Its list
+                // is on the page only while the rail is open: a collapsed one is opened as a person does, by the strip's
+                // Events button (the rail starts open, so this is for a window that left it closed), and the detail says so.
+                let rail = await h.ev(railState);
+                let railOpenedBy = null;
+                if (!rail.panel && rail.strip) {
+                    await h.ev(`${RAIL}?.querySelector('button[aria-label="Events"]')?.click()`);
+                    railOpenedBy = "the collapsed strip's Events button";
+                    await polishWaitFor(h, RAIL_PANEL, 3000);
+                    await sleep(RAIL_SLIDE_MS);
+                    rail = await h.ev(railState);
+                }
+                const deadIds = [ctx.failingId, ctx.exitedId];
+                const railForThem = rail.rows.filter((r) => deadIds.includes(r.focus));
+                const railRule = await railRuleProbe(h, deadIds);
                 await h.shot("cdp-shots/agent-start-failed-1c-no-finished.png");
                 await stopToastLog(h);
                 ctx.toastLogOn = false;
@@ -738,6 +897,17 @@ export default function (kit) {
                         noFinishedToast: finishedToasts.length === 0,
                         noFinishedToastOnScreen: finishedOnScreen.length === 0,
                         noUnread: !unread.some(([id]) => id === ctx.failingId || id === ctx.exitedId),
+                        // the Events rail: its list is on the page, and holds no finished row of either launch
+                        railShown: rail.panel,
+                        noFinishedRailRow: rail.panel && !railForThem.some((r) => r.event === "finished"),
+                        // the rule behind it, on the rows as the roster holds them: none for the dead launches, finished for the
+                        // same two rows without their marks (so the list above is empty by the rule, not by a rail that
+                        // never watched or rows that carry no attribute)
+                        railRuleSkipsDeadLaunches: railRule.rows === 2 && railRule.dead.length === 0,
+                        railRuleListsAPlainMove:
+                            railRule.rows === 2 &&
+                            railRule.plain.length === 2 &&
+                            railRule.plain.every((e) => e.endsWith(":finished")),
                     },
                     {
                         rosterLog,
@@ -748,6 +918,16 @@ export default function (kit) {
                         toasts: toastLog,
                         finishedOnScreen,
                         unread,
+                        // the rail's rows for the failing and the exited agent (their ids are the rows' data-rail-focus), what
+                        // else the list held, and how the rail was shown
+                        rail: {
+                            railOpenedBy: railOpenedBy ?? "it was open",
+                            panel: rail.panel,
+                            empty: rail.empty,
+                            rowsForThem: railForThem,
+                            allRows: rail.rows.map((r) => `${r.event}:${r.focus ?? "-"}`),
+                            rule: railRule,
+                        },
                         staging: "the app's own panes started both controllers on the Cockpit; a roster and toast log was installed before the tabs existed",
                     }
                 );
@@ -1272,6 +1452,108 @@ export default function (kit) {
                         otherReported,
                         gridSaved,
                         gridBefore,
+                    }
+                );
+
+                // 9b. A plain terminal has a block, reads idle and has no transcript path, as an agent that ended before its
+                // session does, but it has no session to start and its tab outlives its shell (shellcontroller.go
+                // agentShouldCloseOnExit closes a non-agent block only with cmd:closeonexit; Enter starts the shell again), so a
+                // controller status of done is only its shell ending: it never reads "Exited before it started a session"
+                // (chatempty.ts exitedBeforeSession, which withExitedBeforeSession and the send path share, and
+                // needsControllerStatus, which the reload's seed reads). A terminal sits in model.terminalsAtom, which neither
+                // the roster overlay nor the Cockpit's Idle list reads, so the rows and the list alone would stay as they are
+                // with or without that rule: the step also asks the app's own rules about the terminal's real row and the
+                // staged status, and about the same row as an agent's (which does read exited), so its "no" is the rule's.
+                // The terminal is a real tab, and its shell starts by itself; the status the store holds is staged as done
+                // once the shell reports running, at a version that leads the clock (stageShellDone: the shell's first prompt
+                // republishes its status a second later, which would replace one just ahead), and put back the way 5b does,
+                // forgotten and read again. It runs after 9's reload, which this tab must not change.
+                await h.goto("cockpit");
+                ctx.terminalName = `start-term-${ctx.tag}`;
+                try {
+                    ctx.terminalId = await makeTerminalTab(kit, h, ctx, ctx.terminalName);
+                } catch (e) {
+                    rec(
+                        "9b. a plain terminal whose shell ended does not read exited before its session",
+                        false,
+                        JSON.stringify({ terminalTab: `could not make a plain terminal tab: ${e?.message ?? e}` })
+                    );
+                    return steps;
+                }
+                const termBlock = ctx.blockIds[ctx.terminalId];
+                let termRow = null;
+                for (const deadline = Date.now() + ROSTER_WAIT_MS; Date.now() < deadline; await sleep(150)) {
+                    termRow = await anyRosterRow(h, ctx.terminalId);
+                    if (termRow?.kind === "terminal") {
+                        break;
+                    }
+                }
+                const shellBefore = await waitProcStatus(h, termBlock, (s) => s?.status === "running", EXITED_WAIT_MS);
+                let termStaged = null;
+                let termRules = null;
+                let termStillStaged = null;
+                let termRowAfter = null;
+                let termIdle = null;
+                let termIdleOpen = false;
+                let termRestored = null;
+                try {
+                    termStaged = await stageShellDone(h, termBlock);
+                    const termIdleUp = await polishWaitFor(h, `!!${IDLE_SECTION}`, ROSTER_WAIT_MS);
+                    if (termIdleUp && !(await h.ev(`${IDLE_SECTION}.hasAttribute("data-open")`))) {
+                        await h.ev(`${IDLE_SECTION}.querySelector("h2")?.click()`);
+                    }
+                    termIdleOpen = await polishWaitFor(h, `${IDLE_SECTION}?.hasAttribute("data-open") === true`, 3000);
+                    // a reading that must not appear has no state to wait for: a second lets the roster recompute and the list draw
+                    await sleep(1_000);
+                    termRowAfter = await anyRosterRow(h, ctx.terminalId);
+                    termRules = await terminalRules(h, ctx.terminalId, termBlock);
+                    termIdle = await h.ev(idleRows);
+                    termStillStaged = await procStatus(h, termBlock);
+                    await h.shot("cdp-shots/agent-start-failed-9b-terminal-shell-ended.png");
+                } finally {
+                    termRestored = await reseedProcStatus(h, termBlock);
+                }
+                const termIdleNames = (termIdle ?? []).map((r) => r.name);
+                recChecks(
+                    "9b. a plain terminal whose shell ended does not read exited before its session",
+                    {
+                        rowIsTerminal: termRow?.kind === "terminal",
+                        // the staged status is the store's, and still was after the reads
+                        stagedDone: termStaged != null && termStillStaged?.status === "done",
+                        rowNotMarked: termRowAfter?.kind === "terminal" && termRowAfter.exitedBeforeSession === false,
+                        activityNotExited: termRowAfter != null && !(termRowAfter.activity ?? "").includes(EXITED_ACTIVITY),
+                        rowStillIdle: termRowAfter?.state === "idle" && !termRowAfter.hasTranscriptPath,
+                        // the rules, on the real row and the staged status
+                        ruleSaysNotExited: termRules?.exitedBeforeSession === false,
+                        overlayHandsRowBack: termRules?.overlayHandsRowBack === true,
+                        seedReadsNothing: termRules?.needsStatusRead === false,
+                        // the controls: as an agent's, the same row and status read exited and want their status read
+                        controlAgentReadsExited: termRules?.asAgentExitedBeforeSession === true,
+                        controlAgentWantsRead: termRules?.asAgentNeedsStatusRead === true,
+                        // the Idle list: shown and open, still saying the line on the agent that earned it (so the line would
+                        // show), and with no row for the terminal at all
+                        idleListShown: termIdle != null,
+                        idleListOpen: termIdleOpen,
+                        listStillSaysItForTheExitedAgent: (termIdle ?? []).some(
+                            (r) => r.name === ctx.exitedName && r.line.includes(EXITED_ACTIVITY)
+                        ),
+                        terminalNotInIdleList: termRowAfter != null && !termIdleNames.includes(termRowAfter.name),
+                        noIdleRowSaysItForTerminal: !(termIdle ?? []).some(
+                            (r) => r.name === ctx.terminalName && r.line.includes(EXITED_ACTIVITY)
+                        ),
+                        // the real status back: not the staged done
+                        realStatusBack: termRestored == null || termRestored.status !== "done",
+                    },
+                    {
+                        terminalTab: { tabId: ctx.terminalId, blockId: termBlock, name: ctx.terminalName },
+                        shellBefore,
+                        staged: termStaged,
+                        termRow,
+                        termRowAfter,
+                        rules: termRules,
+                        stillStaged: termStillStaged,
+                        idleRows: termIdle,
+                        restored: termRestored,
                     }
                 );
                 return steps;
