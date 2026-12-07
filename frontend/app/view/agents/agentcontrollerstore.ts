@@ -95,6 +95,21 @@ export async function seedControllerStatus(blockId: string): Promise<void> {
     }
 }
 
+// the blocks seedControllerStatusOnce has read in this window
+const seededControllerStatus = new Set<string>();
+
+/** seedControllerStatus, once per block per window: for a caller that runs on every roster change (cockpitshell.tsx
+ * ShellSync). A block with no controller answers with no status, and a read that fails leaves none, so without this set
+ * such a block would be read again on every change. A status it did seed stays current through the controllerstatus
+ * subscription, and a later start of that controller arrives as an event, so one read is enough. */
+export async function seedControllerStatusOnce(blockId: string): Promise<void> {
+    if (seededControllerStatus.has(blockId)) {
+        return;
+    }
+    seededControllerStatus.add(blockId);
+    await seedControllerStatus(blockId);
+}
+
 // set by devmock.ts while a dev fixture roster stands in for the live one (a CDP scenario's): its agents name blocks
 // that do not exist. This module never imports devmock.ts, which a production build leaves out.
 let fixtureRoster = false;

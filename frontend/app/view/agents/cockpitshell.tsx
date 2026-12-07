@@ -12,6 +12,7 @@ import { LibrarySurface } from "@/app/view/library/librarysurface";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue, type PrimitiveAtom } from "jotai";
 import { useEffect, useMemo, useRef } from "react";
+import { getControllerStatusAtom, seedControllerStatusOnce } from "./agentcontrollerstore";
 import { retainAgentMemories } from "./agentmemory";
 import type { AgentsViewModel } from "./agents";
 import { useViewingSync } from "./agentsleep";
@@ -21,6 +22,7 @@ import { AppFrames } from "./apppane";
 import { AppSurface } from "./appsurface";
 import { keptLeadIds } from "./cardgridlayout";
 import { primeChannels } from "./channelsstore";
+import { needsControllerStatus } from "./chatempty";
 import { CockpitSurface } from "./cockpitsurface";
 import { CouncilNotifySync } from "./councilnotifysync";
 import { useDockBadge } from "./dockbadgesync";
@@ -84,6 +86,23 @@ function usePrunePendingLaunches(model: AgentsViewModel) {
             globalStore.set(model.pendingLaunchesAtom, next);
         }
     }, [ws?.tabids, base, pending, model]);
+}
+
+// Reads the controller status of every agent the roster could read as exited before its session, once per block. The
+// roster overlay (chatempty.ts withExitedBeforeSession) needs a block's `done` status for that reading, and a reload loses
+// the events that carried it: wavesrv's retained exit event leaves an idle row with no transcript path, which the
+// Cockpit would hide for the idle grace until Chat mounted (ChatEmpty seeds it) or a send did. Here, in the always-mounted
+// shell, the roster reads right on every surface. The read lands in the store, which recomputes the roster.
+function useSeedControllerStatuses(model: AgentsViewModel) {
+    const agents = useAtomValue(model.agentsAtom);
+    useEffect(() => {
+        for (const agent of agents) {
+            const blockId = agent.blockId;
+            if (blockId != null && needsControllerStatus(agent, globalStore.get(getControllerStatusAtom(blockId)))) {
+                fireAndForget(() => seedControllerStatusOnce(blockId));
+            }
+        }
+    }, [agents]);
 }
 
 // Delete one agent's entry from a per-agent record atom (no-op if absent).
@@ -169,6 +188,8 @@ function AgentStreams({ model }: { model: AgentsViewModel }) {
 // is the shell's last child, so its effects still run after every surface's, as the shell's own did.
 function ShellSync({ model }: { model: AgentsViewModel }) {
     usePrunePendingLaunches(model);
+    // an agent that exited before its session reads so from its controller status, which a reload loses
+    useSeedControllerStatuses(model);
     useResetAnswerDraftsOnAskChange(model);
     // a Doc review's state follows its ask from here, so one answered or cleared on any surface clears it
     useDocReviewSync(model);

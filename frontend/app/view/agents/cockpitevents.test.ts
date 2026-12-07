@@ -42,6 +42,56 @@ describe("agentTransitions", () => {
     it("forgets agents that left the roster", () => {
         expect(agentTransitions({ gone: { state: "working" } }, [], 1).next).toEqual({});
     });
+
+    // a launch that died never finished a turn (notifyevents.ts diffEvents skips it too): the rail reads the same two
+    // fields the notifier does
+    describe("a launch that died", () => {
+        const working = { x: { state: "working" as const } };
+
+        it("gives no finished event for a process that ended before its session, and records idle", () => {
+            const dead = a({
+                state: "idle",
+                idleSince: 95,
+                activity: "Exited before it started a session",
+                exitedBeforeSession: true,
+            });
+            const { events, next } = agentTransitions(working, [dead], 100);
+            expect(events).toEqual([]);
+            expect(next).toEqual({ x: { state: "idle" } });
+        });
+
+        it("gives no finished event for a controller that refused to start", () => {
+            const refused = a({ state: "idle", idleSince: 95, startError: "boom" });
+            const { events, next } = agentTransitions(working, [refused], 100);
+            expect(events).toEqual([]);
+            expect(next).toEqual({ x: { state: "idle" } });
+        });
+
+        it("still gives finished for a plain move to idle", () => {
+            const plain = a({ state: "idle", idleSince: 95, activity: "done" });
+            expect(agentTransitions(working, [plain], 100).events[0]).toMatchObject({ kind: "finished", ts: 95 });
+        });
+
+        it("diffs a later move from the recorded idle", () => {
+            const dead = a({ state: "idle", exitedBeforeSession: true });
+            const { next } = agentTransitions(working, [dead], 100);
+            expect(agentTransitions(next, [a({ state: "working" })], 101).events).toEqual([]);
+            const asking = a({ state: "asking", blockedMs: 0, ask: { questions: [{ question: "q?" }] } });
+            expect(agentTransitions(next, [asking], 102).events[0]).toMatchObject({ kind: "asked" });
+        });
+
+        it("leaves moves to and from asking alone: an answered ask that ends dead still reads answered", () => {
+            const dead = a({ state: "idle", exitedBeforeSession: true });
+            expect(agentTransitions({ x: { state: "asking" } }, [dead], 100).events[0]).toMatchObject({
+                kind: "answered",
+                ts: 100,
+            });
+            const refused = a({ state: "idle", startError: "boom" });
+            expect(agentTransitions({ x: { state: "asking" } }, [refused], 100).events[0]).toMatchObject({
+                kind: "answered",
+            });
+        });
+    });
 });
 
 describe("runRailEvents", () => {
