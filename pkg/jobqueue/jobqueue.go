@@ -181,6 +181,9 @@ func (s Source) For() string {
 type Basis struct {
 	Measured  bool
 	Elsewhere bool // measured only in another project
+	// Capped: the peaks × 1.2 came to more than jobpeaks' cap (a quarter of the RAM, never under the table's figure),
+	// so Bytes is the cap
+	Capped bool
 	// Peaks are the kept peaks, newest first; 0 is none. The array's length is how many runs are kept, defined here
 	// once: nothing else spells out the 5.
 	Peaks [5]uint64

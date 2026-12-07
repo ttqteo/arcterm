@@ -22,6 +22,12 @@ Older parts: [part 13](hand-checks-13.md) · [part 12](hand-checks-12.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-07
+- [ ] (arcterm) **Jobs popover: a capped RAM figure says "capped"** (`sizeLabel` in `frontend/app/cockpit/jobqueue.ts`,
+  `jobpeaks.RAMShare`, branch `fix/jobqueue-idle-head`). With a command whose kept peaks × 1.2 pass a quarter of the
+  RAM queued (record one with a big peak, or wait for one), its row reads "<quarter of RAM> capped", the tag sits
+  where "measured" did without widening the row, and the tooltip names the cap and the uncapped figure.
+
 ## 2026-12-06
 - [ ] (arcterm) **Hand off to the conductor: the card goes once handed off** (`handOffKickoff` in
   `frontend/app/view/agents/brainstormsend.ts`, `readHandedOff` in `brainstormpoller.ts`, commit a7df81890). In a

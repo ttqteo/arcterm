@@ -76,6 +76,54 @@ func TestEstimateMaxOfLastFiveTimesTwelveTenths(t *testing.T) {
 	}
 }
 
+// One mis-measured peak (verify.mjs, 10.3 GB against runs of 1.1-4.5 GB) made a 12.3 GB figure that held the queue
+// 11 h on a 31.8 GB machine with 8-10 GB free (2026-12-06): a measured figure stops at a quarter of the RAM.
+func TestEstimateCappedAtAQuarterOfTheRAM(t *testing.T) {
+	e := newEnv(t)
+	s := e.open()
+	s.SetRAM(32 * gb)
+	for _, p := range []uint64{1 * gb, 10 * gb, 4 * gb} {
+		s.Record("scripts/verify.mjs", "/p", true, p)
+	}
+	got, basis := s.Estimate("scripts/verify.mjs", "/p", 3*gb)
+	if got != 8*gb || !basis.Capped || !basis.Measured {
+		t.Fatalf("estimate = %d %+v, want 8 GB capped (10 GB × 1.2 is past a quarter of 32 GB)", got, basis)
+	}
+	if want := [5]uint64{4 * gb, 10 * gb, gb}; basis.Peaks != want {
+		t.Fatalf("peaks = %v, want %v: the card's tooltip still lists them", basis.Peaks, want)
+	}
+}
+
+func TestEstimateUnderTheCapIsNotCapped(t *testing.T) {
+	e := newEnv(t)
+	s := e.open()
+	s.SetRAM(32 * gb)
+	s.Record("scripts/verify.mjs", "/p", true, 5*gb)
+	if got, basis := s.Estimate("scripts/verify.mjs", "/p", 3*gb); got != 6*gb || basis.Capped {
+		t.Fatalf("estimate = %d %+v, want 6 GB, not capped", got, basis)
+	}
+}
+
+// on a small machine the table's own figure is the floor: a quarter of 8 GB would cut check:ts under what it needs
+func TestEstimateCapNeverUnderTheTable(t *testing.T) {
+	e := newEnv(t)
+	s := e.open()
+	s.SetRAM(8 * gb)
+	s.Record("task check:ts", "/p", true, 4*gb)
+	if got, basis := s.Estimate("task check:ts", "/p", 3*gb); got != 3*gb || !basis.Capped {
+		t.Fatalf("estimate = %d %+v, want the 3 GB table figure, capped", got, basis)
+	}
+}
+
+func TestEstimateWithNoRAMReadingIsNotCapped(t *testing.T) {
+	e := newEnv(t)
+	s := e.open()
+	s.Record("scripts/verify.mjs", "/p", true, 10*gb)
+	if got, basis := s.Estimate("scripts/verify.mjs", "/p", 3*gb); got != 12*gb || basis.Capped {
+		t.Fatalf("estimate = %d %+v, want 12 GB uncapped", got, basis)
+	}
+}
+
 // a peak under a tenth of the table's figure is a command that never ran: a skipped task check:ts measured 14 MB
 func TestRanIsATenthOfTheTableFigure(t *testing.T) {
 	for _, c := range []struct {
