@@ -599,19 +599,25 @@ describe("applyAnswer drawings", () => {
         expect(byId(next, "n")).toMatchObject({ x: 300, y: 50, frameId: "d1" });
     });
 
-    it("wraps a frameless board's shapes before landing a new drawing", () => {
+    it("never wraps a frameless board's shapes: they stay loose and the answer lands right of them as drawing 1", () => {
+        // whether they are the drawer's earlier drawings is decided as the board is read (boardearlier.ts), not here
         const { scene: next, drawingId } = applyAnswer(
             drawnOnce(),
             answer({ add: "[]", title: "Next" }),
             [rect("n", 0, 0, 100, 40)],
             NOW
         );
-        const [earlier, fresh] = framesOf(next);
-        expect(earlier).toMatchObject({ name: "Earlier drawings", customData: { arcDrawing: 1 } });
-        expect(byId(next, "user-rect").frameId).toBe(earlier.id);
-        expect(fresh).toMatchObject({ id: drawingId, customData: { arcDrawing: 2 } });
-        // the new drawing sits right of the wrapped one
-        expect(fresh.x).toBeGreaterThan(earlier.x + earlier.width);
+        const [fresh, ...more] = framesOf(next);
+        expect(more).toEqual([]);
+        expect(fresh).toMatchObject({ id: drawingId, name: "Next", customData: { arcDrawing: 1 } });
+        expect(["user-note", "user-rect", "box", "box-label"].map((id) => byId(next, id).frameId)).toEqual([
+            null,
+            null,
+            null,
+            null,
+        ]);
+        // the new drawing sits right of everything on the board
+        expect(fresh.x).toBeGreaterThan(400);
     });
 });
 

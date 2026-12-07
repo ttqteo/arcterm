@@ -79,7 +79,8 @@ export const installBoardStubs = (h) =>
             const talk = talkOf(b);
             const turns = talk.turns;
             const last = turns.at(-1);
-            const drawn = turns.filter((t) => t.state === "answered" && (t.added ?? 0) + (t.changed ?? 0) + (t.removed ?? 0) > 0);
+            // boardstore drawnTs: answered turns that changed shapes and were not undone
+            const drawn = turns.filter((t) => t.state === "answered" && !t.undonets && (t.added ?? 0) + (t.changed ?? 0) + (t.removed ?? 0) > 0);
             const drawnts = Math.max(0, ...drawn.map((t) => t.answeredts ?? 0));
             const shapes = shapeCount(fx.files[b.id].data);
             return {

@@ -232,19 +232,31 @@ func infoFromFile(dir, project, id string, data []byte, modTs int64, state func(
 	return info
 }
 
+// drawnTs is when the last drawing still on the board landed, 0 when the drawer's drawings never stood on it. A drawing
+// turn is an answered one (the drawer marks a turn answered on the frontend's ack, after its drawing landed, so an
+// answer landing now is not counted yet) that changed shapes and was not taken back: an answer that changed nothing is
+// not drawn, and an undone turn's drawing is gone.
+func drawnTs(turns []wshrpc.BoardTurn) int64 {
+	var ts int64
+	for _, t := range turns {
+		if t.State == stateAnswered && t.UndoneTs == 0 && t.Added+t.Changed+t.Removed > 0 {
+			ts = max(ts, t.AnsweredTs)
+		}
+	}
+	return ts
+}
+
 // applyTalkFacts fills a row's facts from the board's talk. A state the caller already set (the drawer is busy on
 // it) wins; otherwise the last turn says: a failed one failed, and one left answering or waiting, which nothing
-// runs, failed too. A drawing turn is one that changed shapes: an answer that changed nothing is not drawn.
+// runs, failed too. DrawnTs is drawnTs's.
 func applyTalkFacts(info *wshrpc.BoardInfo, talk wshrpc.BoardTalk) {
 	if talk.Agent != nil {
 		info.AgentTabId = talk.Agent.TabId
 		info.AgentTitle = talk.Agent.Title
 	}
 	info.Turns = len(talk.Turns)
+	info.DrawnTs = drawnTs(talk.Turns)
 	for _, t := range talk.Turns {
-		if t.State == stateAnswered && t.Added+t.Changed+t.Removed > 0 {
-			info.DrawnTs = max(info.DrawnTs, t.AnsweredTs)
-		}
 		info.ActiveTs = max(info.ActiveTs, t.Ts, t.AnsweredTs)
 	}
 	if info.State != "" || len(talk.Turns) == 0 {
@@ -382,9 +394,10 @@ func Create(dir, project, name string, agent wshrpc.BoardAgent, now int64) (wshr
 	return info, nil
 }
 
-// Read returns a board: its row (name, path, created time, shapes; the talk's facts are List's) and the file's text
+// Read returns a board: its row (name, path, created time, shapes, and DrawnTs from its talk, which decides whether a
+// frameless board's shapes are the drawer's earlier drawings; the talk's other facts are List's) and the file's text
 // with its rev. A file that will not parse comes back as its error text, with Info (name, path and LoadError)
-// filled so a caller can still show the board.
+// filled so a caller can still show the board. A talk that will not read leaves DrawnTs 0, as List does.
 func Read(dir, project, id string) (wshrpc.BoardReadRtnData, error) {
 	if err := checkID(id); err != nil {
 		return wshrpc.BoardReadRtnData{}, err
@@ -403,6 +416,11 @@ func Read(dir, project, id string) (wshrpc.BoardReadRtnData, error) {
 	info := infoFromFile(dir, project, id, data, modTs, nil)
 	if info.LoadError != "" {
 		return wshrpc.BoardReadRtnData{Info: info}, errors.New(info.LoadError)
+	}
+	if talk, err := ReadTalk(dir, id); err != nil {
+		log.Printf("boardstore: reading board %s without its talk: %v\n", id, err)
+	} else {
+		info.DrawnTs = drawnTs(talk.Turns)
 	}
 	return wshrpc.BoardReadRtnData{Info: info, Data: string(data), Rev: revOf(data)}, nil
 }

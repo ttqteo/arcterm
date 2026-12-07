@@ -52,6 +52,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A board you drew on by hand keeps your shapes as you left them when the drawer first answers on it: they are no
+  longer boxed as "Earlier drawings", and the answer lands beside them as drawing 1. A board the drawer drew on before
+  drawings were frames still opens as one Earlier drawings.
 - Toasts that arrive together, or arrive as another one leaves, no longer draw over each other: each toast's place
   opens on the spring and the older ones move up with it.
 - A table in Chat no longer squeezes one long column down to a word or two a line beside a longer one: a short column
