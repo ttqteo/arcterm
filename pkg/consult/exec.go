@@ -70,21 +70,34 @@ func RunWithUsage(ctx context.Context, spec RuntimeSpec, cwd, prompt string, emi
 // be nil. Run and RunWithUsage are unchanged: this is the path for a caller that picks the model and
 // tools per call and shows the work.
 func RunClaude(ctx context.Context, cwd, prompt string, o CallOpts, onTool func(string)) (string, Usage, error) {
-	spec, ok := SpecFor("claude")
-	if !ok {
-		return "", Usage{}, fmt.Errorf("claude has no headless spec")
+	spec, err := claudeCallSpec(o)
+	if err != nil {
+		return "", Usage{}, err
 	}
-	spec.BaseArgs = ClaudeArgs(o)
-	return runClaudeSpec(ctx, spec, cwd, prompt, o.Model, onTool)
+	return runClaudeSpec(ctx, spec, cwd, prompt, o.Model, onTool, o.OnText)
 }
 
-// runClaudeSpec is RunClaude on a given spec: it wraps the spec's parser to watch the tool and result
+// claudeCallSpec is the claude spec for one call: the shared spec's own env, then the call's (o.Env), and the call's
+// argument list. It copies the env, so a call's entries never reach the shared spec; startCmd puts the ambient account
+// env ahead of spec.Env, so the call's entries win over it.
+func claudeCallSpec(o CallOpts) (RuntimeSpec, error) {
+	spec, ok := SpecFor("claude")
+	if !ok {
+		return RuntimeSpec{}, fmt.Errorf("claude has no headless spec")
+	}
+	spec.BaseArgs = ClaudeArgs(o)
+	spec.Env = append(append([]string{}, spec.Env...), o.Env...)
+	return spec, nil
+}
+
+// runClaudeSpec is RunClaude on a given spec: it wraps the spec's parser to watch the tool, text-delta and result
 // events and runs it through the pipe path. The wrapper runs on the read loop's goroutine, one line at
-// a time, so the token total needs no lock. The reply is the result event's text, the final turn
+// a time, so the token total needs no lock. onText, when set, gets each text delta as it arrives; the deltas are
+// never part of the reply, which is the result event's text, the final turn
 // alone, when it has one: the assistant events joined also hold a turn the model's safeguards stopped
 // part-way before claude went on on a fallback model, and that half-written reply ahead of the real
 // one broke a council's JSON ("invalid character '\n' in string").
-func runClaudeSpec(ctx context.Context, spec RuntimeSpec, cwd, prompt, model string, onTool func(string)) (string, Usage, error) {
+func runClaudeSpec(ctx context.Context, spec RuntimeSpec, cwd, prompt, model string, onTool func(string), onText func(string)) (string, Usage, error) {
 	parse := spec.ParseLine
 	var tokens int64
 	var result string
@@ -92,6 +105,9 @@ func runClaudeSpec(ctx context.Context, spec RuntimeSpec, cwd, prompt, model str
 		ev := parse(line)
 		if ev.Tool != "" && onTool != nil {
 			onTool(ev.Tool)
+		}
+		if ev.Delta != "" && onText != nil {
+			onText(ev.Delta)
 		}
 		if ev.Tokens > 0 {
 			tokens = ev.Tokens
@@ -401,7 +417,8 @@ func mineModelError(full string) string {
 }
 
 // ExtraEnvFor, when set, gives KEY=value entries one launch of bin in cwd adds to its environment. wavesrv sets it so a
-// claude run in a project tied to a Claude account runs on that account; nil in tests and tools.
+// claude run in a project tied to a Claude account runs on that account; nil in tests and tools. It is the ambient
+// env: the spec's own Env (and so a call's CallOpts.Env) comes after it and wins for a key both set.
 var ExtraEnvFor func(bin, cwd string) []string
 
 func startCmd(ctx context.Context, spec RuntimeSpec, cwd, prompt string) (*exec.Cmd, *os.File, error) {
@@ -412,7 +429,7 @@ func startCmd(ctx context.Context, spec RuntimeSpec, cwd, prompt string) (*exec.
 	cmd := exec.CommandContext(ctx, spec.Bin, args...)
 	env := spec.Env
 	if ExtraEnvFor != nil {
-		env = append(append([]string{}, spec.Env...), ExtraEnvFor(spec.Bin, cwd)...)
+		env = append(append([]string{}, ExtraEnvFor(spec.Bin, cwd)...), spec.Env...)
 	}
 	if len(env) > 0 {
 		// a later entry wins over an inherited one of the same key

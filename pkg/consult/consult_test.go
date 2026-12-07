@@ -273,6 +273,58 @@ func TestClaudeParseLineResultUsage(t *testing.T) {
 	}
 }
 
+// With --include-partial-messages claude writes the reply as text_delta stream events ahead of the assistant event
+// that repeats it. A delta rides as Delta and never as Text: runPipe writes Text into the reply, and the assistant
+// event already carries those words, so reading both as Text would double the answer. Shapes captured 2026-12-08 on
+// claude 2.1.337.
+func TestClaudeParseLineTextDelta(t *testing.T) {
+	delta := `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"found "}},"session_id":"b16"}`
+	if got, want := claudeParseLine([]byte(delta)), (ParsedEvent{Delta: "found "}); got != want {
+		t.Errorf("text_delta: got %+v, want %+v", got, want)
+	}
+	for name, line := range map[string]string{
+		"thinking delta":   `{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}}`,
+		"tool input delta": `{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\""}}}`,
+		"message start":    `{"type":"stream_event","event":{"type":"message_start","message":{"role":"assistant","content":[]}}}`,
+		"block start":      `{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}`,
+		"message stop":     `{"type":"stream_event","event":{"type":"message_stop"}}`,
+	} {
+		if got := claudeParseLine([]byte(line)); got != (ParsedEvent{}) {
+			t.Errorf("%s: got %+v, want nothing", name, got)
+		}
+	}
+	// the events a delta is wrapped by still read as they did
+	if got := claudeParseLine([]byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"found it"}]}}`)); got != (ParsedEvent{Text: "found it"}) {
+		t.Errorf("assistant: got %+v", got)
+	}
+	if got, want := claudeParseLine([]byte(`{"type":"result","subtype":"success","result":"found it"}`)), (ParsedEvent{Complete: true, Result: "found it"}); got != want {
+		t.Errorf("result: got %+v, want %+v", got, want)
+	}
+}
+
+// OnText asks claude for the partial-message stream, and only OnText does: a call that does not set it gets the
+// argument list it always had. The flag comes after ExtraArgs and before --tools.
+func TestClaudeArgsIncludePartialMessagesForOnText(t *testing.T) {
+	base, _ := SpecFor("claude")
+	got := ClaudeArgs(CallOpts{Model: "sonnet", Tools: []string{"Read"}, ExtraArgs: []string{"--setting-sources="}, OnText: func(string) {}})
+	want := append(append([]string{}, base.BaseArgs...), "--model", "sonnet", "--setting-sources=",
+		"--include-partial-messages", "--tools", "Read", "--strict-mcp-config")
+	if !slices.Equal(got, want) {
+		t.Errorf("with OnText: got %v, want %v", got, want)
+	}
+	got = ClaudeArgs(CallOpts{Model: "sonnet", Tools: []string{"Read"}, ExtraArgs: []string{"--setting-sources="}})
+	want = append(append([]string{}, base.BaseArgs...), "--model", "sonnet", "--setting-sources=", "--tools", "Read", "--strict-mcp-config")
+	if !slices.Equal(got, want) {
+		t.Errorf("without OnText: got %v, want %v", got, want)
+	}
+	// an Env alone changes no argument
+	got = ClaudeArgs(CallOpts{Model: "sonnet", Env: []string{"A=b"}})
+	want = append(append([]string{}, base.BaseArgs...), "--model", "sonnet", "--tools", "", "--strict-mcp-config")
+	if !slices.Equal(got, want) {
+		t.Errorf("with Env only: got %v, want %v", got, want)
+	}
+}
+
 func TestClaudeArgsWithModelAndTools(t *testing.T) {
 	base, _ := SpecFor("claude")
 	got := ClaudeArgs(CallOpts{Model: "sonnet", Tools: []string{"Read", "Grep", "Glob"}})
