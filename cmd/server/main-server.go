@@ -435,6 +435,12 @@ func startJobPeaks() {
 		learnedPath = memgate.LearnedPath(wavebase.GetHomeDir())
 	}
 	jobpeaks.Default = jobpeaks.Open(filepath.Join(wavebase.GetWaveDataDir(), "jobpeaks.json"), learnedPath, time.Now)
+	// the RAM caps a measured figure (jobpeaks.RAMShare); with no reading nothing is capped
+	if vm, err := mem.VirtualMemory(); err == nil {
+		jobpeaks.Default.SetRAM(vm.Total)
+	} else {
+		log.Printf("jobpeaks: reading the RAM: %v", err)
+	}
 	go func() {
 		defer func() {
 			panichandler.PanicHandler("jobmeter.Run", recover())
