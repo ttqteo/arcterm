@@ -23,8 +23,14 @@ import {
     getControllerStatusAtom,
     getProcExitAtom,
     getStartErrorAtom,
+    resetSeedRecords,
     resyncController,
+    SEED_MAX_FAILURES,
+    SEED_RETRY_MS,
     seedControllerStatus,
+    seedControllerStatusOnce,
+    seedReadDue,
+    seedReadEnded,
     setFixtureRoster,
     setupControllerStatusSubscription,
 } from "./agentcontrollerstore";
@@ -33,6 +39,8 @@ import { mergePendingLaunches, withStartError, workingCount } from "./agentsview
 const data = { tabid: "tab-1", blockid: "blk-1" };
 
 afterEach(() => {
+    vi.useRealTimers();
+    resetSeedRecords();
     resync.mockReset();
     getStatus.mockReset();
     setFixtureRoster(false);
@@ -229,9 +237,116 @@ describe("a block's controller status, for Chat's exited state", () => {
         expect(globalStore.get(getControllerStatusAtom("blk-2"))).toBeUndefined();
     });
 
-    it("a read that fails leaves the block with no status and does not throw", async () => {
+    it("a read that fails leaves the block with no status, does not throw, and says it was not answered", async () => {
         getStatus.mockRejectedValue(new Error("no such block"));
-        await expect(seedControllerStatus("blk-1")).resolves.toBeUndefined();
+        await expect(seedControllerStatus("blk-1")).resolves.toBe(false);
         expect(globalStore.get(getControllerStatusAtom("blk-1"))).toBeUndefined();
+    });
+
+    it("a block with no controller is an answered read", async () => {
+        getStatus.mockResolvedValue(null);
+        await expect(seedControllerStatus("blk-1")).resolves.toBe(true);
+    });
+});
+
+describe("seedReadDue", () => {
+    const failed = (failures: number, lastFailAt: number) => ({
+        inFlight: false,
+        answered: false,
+        failures,
+        lastFailAt,
+    });
+
+    it("reads a block it has no record of", () => {
+        expect(seedReadDue(undefined, 0)).toBe(true);
+    });
+
+    it("does not read a block whose read is in flight or answered", () => {
+        expect(seedReadDue({ inFlight: true, answered: false, failures: 0, lastFailAt: 0 }, 1e9)).toBe(false);
+        expect(seedReadDue({ inFlight: false, answered: true, failures: 0, lastFailAt: 0 }, 1e9)).toBe(false);
+    });
+
+    it("tries a failed read again once a gap that doubles with each failure has passed", () => {
+        expect(seedReadDue(failed(1, 10_000), 10_000 + SEED_RETRY_MS - 1)).toBe(false);
+        expect(seedReadDue(failed(1, 10_000), 10_000 + SEED_RETRY_MS)).toBe(true);
+        expect(seedReadDue(failed(2, 10_000), 10_000 + SEED_RETRY_MS)).toBe(false);
+        expect(seedReadDue(failed(2, 10_000), 10_000 + 2 * SEED_RETRY_MS)).toBe(true);
+        expect(seedReadDue(failed(3, 10_000), 10_000 + 4 * SEED_RETRY_MS)).toBe(true);
+    });
+
+    it("gives a block up after SEED_MAX_FAILURES failed reads", () => {
+        expect(seedReadDue(failed(SEED_MAX_FAILURES, 0), 1e12)).toBe(false);
+    });
+});
+
+describe("seedReadEnded", () => {
+    it("counts a failure and stamps it", () => {
+        const one = seedReadEnded(undefined, false, 500);
+        expect(one).toEqual({ inFlight: false, answered: false, failures: 1, lastFailAt: 500 });
+        expect(seedReadEnded(one, false, 900)).toEqual({
+            inFlight: false,
+            answered: false,
+            failures: 2,
+            lastFailAt: 900,
+        });
+    });
+
+    it("marks an answered read done with", () => {
+        expect(seedReadEnded(undefined, true, 500)).toMatchObject({ inFlight: false, answered: true });
+    });
+});
+
+describe("seedControllerStatusOnce", () => {
+    const done = {
+        blockid: "blk-1",
+        version: 5,
+        shellprocstatus: "done",
+        shellprocexitcode: 1,
+    } as BlockControllerRuntimeStatus;
+
+    it("reads a block whose read answered only once", async () => {
+        getStatus.mockResolvedValue(null);
+        await seedControllerStatusOnce("blk-1");
+        await seedControllerStatusOnce("blk-1");
+        expect(getStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries a failed read again on a later call once its gap passed, and seeds the status then", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(100_000);
+        getStatus.mockRejectedValueOnce(new Error("rpc not ready")).mockResolvedValue(done);
+        await seedControllerStatusOnce("blk-1");
+        expect(globalStore.get(getControllerStatusAtom("blk-1"))).toBeUndefined();
+
+        await seedControllerStatusOnce("blk-1"); // a roster change right after: inside the gap
+        expect(getStatus).toHaveBeenCalledTimes(1);
+
+        vi.setSystemTime(100_000 + SEED_RETRY_MS);
+        await seedControllerStatusOnce("blk-1");
+        expect(getStatus).toHaveBeenCalledTimes(2);
+        expect(globalStore.get(getControllerStatusAtom("blk-1"))?.shellprocstatus).toBe("done");
+    });
+
+    it("does not read a block that keeps failing more than SEED_MAX_FAILURES times", async () => {
+        vi.useFakeTimers();
+        let now = 100_000;
+        vi.setSystemTime(now);
+        getStatus.mockRejectedValue(new Error("no such block"));
+        for (let i = 0; i < SEED_MAX_FAILURES + 3; i++) {
+            await seedControllerStatusOnce("blk-1");
+            now += 2 ** SEED_MAX_FAILURES * SEED_RETRY_MS;
+            vi.setSystemTime(now);
+        }
+        expect(getStatus).toHaveBeenCalledTimes(SEED_MAX_FAILURES);
+    });
+
+    it("does not start a second read while one is in flight", async () => {
+        let answer: (s: BlockControllerRuntimeStatus) => void = () => {};
+        getStatus.mockReturnValue(new Promise<BlockControllerRuntimeStatus>((r) => (answer = r)));
+        const first = seedControllerStatusOnce("blk-1");
+        await seedControllerStatusOnce("blk-1");
+        answer(done);
+        await first;
+        expect(getStatus).toHaveBeenCalledTimes(1);
     });
 });
