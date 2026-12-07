@@ -527,6 +527,20 @@ export function wakeFailure(f: SendFailure, reason: string): SendFailure {
     };
 }
 
+/** The failure of a send whose process was gone (processGone) for an agent that ended before it started a session
+ *  (chatempty.ts exitedBeforeSession): the send does not start it again (it most often died at launch, so a restart with a
+ *  queued message would fail again out of sight), so the stage and reason stay the first write's (the log line names them)
+ *  and the text goes back into the chat box, whichever stage it was, with a note in the person's terms that Chat's Restart
+ *  is the way on. `harness` is the harness's own label (chatempty.ts harnessLabel): "Claude Code", or "the agent". */
+export function exitedFailure(f: SendFailure, harness: string): SendFailure {
+    const name = harness.charAt(0).toUpperCase() + harness.slice(1);
+    return {
+        ...f,
+        restore: true,
+        message: `${name} exited before it started a session, so nothing was sent. It is back in the chat box: press Restart, then send it again.`,
+    };
+}
+
 /** The waveapp.log line of a failed send: the block's short id, the stage, the text's length (never the text) and the
  *  reason on one line. */
 export function sendFailLogLine(blockId: string, text: string, f: SendFailure): string {
