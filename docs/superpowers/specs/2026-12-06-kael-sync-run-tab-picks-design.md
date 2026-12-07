@@ -64,15 +64,23 @@ An agent tab whose process exits **before it ever reported a session** now keeps
 `chatEmptyView` gains phase `exited`: title "<Harness> exited before it started a session", a detail "exit N · after
 Xs" (or "failed to start" for main's start-failed exit code), the last few lines the terminal printed (trailing blanks
 and the controller's own exit banner dropped), and a **Restart <Harness>** button that runs a forced resync through
-`agentcontrollerstore.resyncController`. The proc stamps come from the controller status: the store keeps them from the
-`controllerstatus` event and reads the status once on mount, so a reload still shows the exited state with the same
-times. Main's existing `failed` phase (a controller that refused to start, `startError`) stays as it is.
+`agentcontrollerstore.restartAgentProcess` (over `resyncController`). The proc stamps come from the controller status:
+the store keeps them from the `controllerstatus` event and reads the status once on mount, so a reload still shows the
+exited state with the same times. Main's existing `failed` phase (a controller that refused to start, `startError`) stays as it is.
 
 A message sent from Chat's box in this state does not restart the agent (follow-up run 6904fb40): the send finds no
 process (`processGone`, at stage `type` or `enter`), `exitedBeforeSession` (`chatempty.ts`: process done, awake, no start
 error, no transcript path) skips `wakeAgent`, and `exitedFailure` puts the text back in the box with a toast pointing at
 Restart. The roster does not list such a tab, so a wake could not reach it, and a pre-session exit is usually a launch
 failure the person should see before restarting. An agent that exited after its session started keeps the wake path.
+
+Every composer sends through `useAgentSend`, the compact ones too (a Cockpit card, the Idle list), and those have no
+Restart of their own (follow-up run cdcbc119). So the toast carries the Restart itself (`SendFailure.restart`, a toast
+action running `agentcontrollerstore.restartAgentProcess`, the one forced resync Chat's button runs too), and the send
+seeds the controller status before it decides, since only Chat seeds it as it mounts and a reload loses the events. A
+wake that fails is worded in the person's terms (`wakeFailure`): "not asleep" is a controller still starting (send
+again once it is up), and the roster's "not a live agent session" refusal offers Restart instead of showing wavesrv's
+words.
 
 Not taken: Kael's Rendered-view component and its "starting with terminal peek" state. Main's Chat already has a
 starting state, and the Rendered view is a non-goal.
