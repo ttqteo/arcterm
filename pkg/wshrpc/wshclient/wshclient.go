@@ -2370,6 +2370,18 @@ func ShellRunCommand(w *wshutil.WshRpc, data wshrpc.CommandShellRunData, opts *w
 	return resp, err
 }
 
+// command "sidechatask", wshserver.SideChatAskCommand
+func SideChatAskCommand(w *wshutil.WshRpc, data wshrpc.CommandSideChatAskData, opts *wshrpc.RpcOpts) (*wshrpc.SideChatThread, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.SideChatThread](w, "sidechatask", data, opts)
+	return resp, err
+}
+
+// command "sidechatget", wshserver.SideChatGetCommand
+func SideChatGetCommand(w *wshutil.WshRpc, data wshrpc.CommandSideChatGetData, opts *wshrpc.RpcOpts) (*wshrpc.SideChatThread, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.SideChatThread](w, "sidechatget", data, opts)
+	return resp, err
+}
+
 // command "sizebuildoutput", wshserver.SizeBuildOutputCommand
 func SizeBuildOutputCommand(w *wshutil.WshRpc, data wshrpc.CommandSizeBuildOutputData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "sizebuildoutput", data, opts)

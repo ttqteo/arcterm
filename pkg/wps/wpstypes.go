@@ -72,6 +72,9 @@ const (
 
 	// session ideas (pkg/sessionideas): the store was written; it carries no data, the reader re-reads with SessionIdeasGet
 	Event_SessionIdeasChanged = "sessionideas:changed" // type: none
+
+	// the side chat on Chat's right rail (pkg/sidechat): one question's state change or stream step, with the whole answer so far
+	Event_SideChatUpdate = "sidechat:update" // type: wshrpc.SideChatUpdateData
 )
 
 var AllEvents []string = []string{
@@ -112,6 +115,7 @@ var AllEvents []string = []string{
 	Event_PairUpdate,
 	Event_PairJudgeRequest,
 	Event_SessionIdeasChanged,
+	Event_SideChatUpdate,
 }
 
 type WaveEvent struct {
