@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 - An initiative can run on its own: Run autonomously starts its conductor, which settles a short kickoff with you, then splits the work, drives each chunk through workers and autonomous runs, and asks you only when it is stuck. <!-- big --> <!-- shot: none -->
 - An autonomous initiative can land on its own branch and be merged once at the end, with Check and Verify on the merged result.
 - You can Pause an autonomous initiative (live runs finish, nothing new starts), and its conductor checks in with you when the initiative grows to twice the chunks it started with; Keep going, Stop, Resume and the done report are cards in Waiting on you, with the conductor's state and a control band on the initiative in Jarvis.
+- Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
+  `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 - An agent can start a worker, a real agent in its own tab nested under it, which it hands turns to and hears back from; each start asks the Token burn gate.
 - The Agent sidebar is a flat list you order by dragging; Settings → Appearance → Agent list brings the folders back. A board's row now folds its agents. <!-- big --> <!-- shot: none -->
 - The Jobs popover says how long a heavy command usually takes here ("usually ~1m", from its last runs), turns it
@@ -173,6 +175,15 @@ and a picture given to a line that is not big.
 - After an update, a conductor or an agent that arcterm starts itself (`wsh agents start`, a restored agent) gets the
   new build's skills at once; a conductor started before you opened any agent failed with "Unknown skill:
   arc:conductor".
+- A click on an agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then
+  scrolls up by itself: it draws once, already there.
+- A click on an agent in Chat answers sooner: its terminal under the conversation loads its renderer a moment later
+  instead of on the click, and the pictures in a conversation you come back to show at once instead of loading again.
+- A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back:
+  Chat no longer reads "Working" for hours while the agent waits on you.
+- The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn
+  you answered in the morning reads the minutes it worked, not the night.
+- An agent New held while the machine was busy now starts on the Claude account you picked for it, not the active one.
 - A `! command` that restarts arcterm (`! task install`) no longer shows twice in Chat, once with "its output was not
   kept" and once with its output, when the transcript did keep it.
 - A judge pair no longer pauses on "no new points" when the judge's last reply was written before it read the working

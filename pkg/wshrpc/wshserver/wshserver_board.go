@@ -269,6 +269,24 @@ func (ws *WshServer) BoardDeleteCommand(ctx context.Context, data wshrpc.Command
 	return nil
 }
 
+// BoardRenameCommand gives a board a new name in its file (boardstore.Rename). A turn drawing on it is no bar: the
+// name is Rename's alone, so the answer's save keeps it.
+func (ws *WshServer) BoardRenameCommand(ctx context.Context, data wshrpc.CommandBoardRenameData) (*wshrpc.BoardInfo, error) {
+	if !boardstore.ValidID(data.BoardId) {
+		return nil, fmt.Errorf("invalid board id %q", data.BoardId)
+	}
+	dir, err := boardDir(data.Project)
+	if err != nil {
+		return nil, err
+	}
+	info, err := boardstore.Rename(dir, data.Project, data.BoardId, data.Name)
+	if err != nil {
+		return nil, err
+	}
+	publishBoardList(data.Project, data.BoardId)
+	return &info, nil
+}
+
 func (ws *WshServer) BoardTalkCommand(ctx context.Context, data wshrpc.CommandBoardRefData) (*wshrpc.BoardTalk, error) {
 	b, _, err := boardOf(data.Project, data.BoardId)
 	if err != nil {

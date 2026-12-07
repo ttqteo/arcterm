@@ -5,6 +5,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { makeStormBatcher } from "@/app/store/stormbatch";
 import * as WOS from "@/app/store/wos";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
+import { onWSReconnect } from "@/app/store/ws";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { fireAndForget } from "@/util/util";
@@ -91,6 +92,23 @@ export function seedAgentStatus(
     return retained;
 }
 
+/** Pure: what a block's status atom holds once the socket is back and its retained events were read. An event sent
+ *  while the socket was down never arrives, so the newest retained one with a state stands, folded onto the atom as a
+ *  live event is; a live event newer than it, already landed, stays. */
+export function statusAfterReconnect(
+    current: AgentStatusData | null,
+    retained: readonly (AgentStatusData | null | undefined)[]
+): AgentStatusData | null {
+    let newest: AgentStatusData | null = null;
+    for (let i = retained.length - 1; i >= 0 && newest == null; i--) {
+        newest = retained[i]?.state ? retained[i] : null;
+    }
+    if (newest == null || (current != null && current.ts > newest.ts)) {
+        return current;
+    }
+    return mergeAgentStatusData(current, newest);
+}
+
 // Set once the subscription is up: reads a block's retained agent:status the first time its atom is created, so
 // a reload does not empty the roster until every agent's next hook event. Unset in tests and before boot, so
 // creating an atom stays pure there.
@@ -127,6 +145,24 @@ function readRetainedStatus(oref: string, statusAtom: PrimitiveAtom<AgentStatusD
             console.warn(`reading the retained agent:status of ${oref} failed`, err);
         } finally {
             settledReads.land(oref);
+        }
+    });
+}
+
+// reads a block's retained statuses again after the socket came back: the ones sent while it was down never arrive,
+// and the atom would keep its last state until the next hook (an AskUserQuestion read "Working" for eight hours)
+function rereadStatus(oref: string, statusAtom: PrimitiveAtom<AgentStatusData>) {
+    fireAndForget(async () => {
+        try {
+            const events = await RpcApi.EventReadHistoryCommand(TabRpcClient, {
+                event: "agent:status",
+                scope: oref,
+                maxitems: 20,
+            });
+            const retained = (events ?? []).map((ev) => ev?.data as AgentStatusData | undefined);
+            globalStore.set(statusAtom, (prev) => statusAfterReconnect(prev, retained));
+        } catch (err) {
+            console.warn(`reading the agent:status of ${oref} again after a reconnect failed`, err);
         }
     });
 }
@@ -182,6 +218,11 @@ export function setupAgentStatusSubscription() {
     }
     subscribed = true;
     seedStatus = readRetainedStatus;
+    onWSReconnect(() => {
+        for (const [oref, statusAtom] of agentStatusAtoms) {
+            rereadStatus(oref, statusAtom);
+        }
+    });
     // atoms made before the subscription existed are seeded now
     for (const [oref, statusAtom] of agentStatusAtoms) {
         seedStatus(oref, statusAtom);

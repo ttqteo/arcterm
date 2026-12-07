@@ -1158,6 +1158,13 @@ declare global {
         boardid: string;
     };
 
+    // wshrpc.CommandBoardRenameData
+    type CommandBoardRenameData = {
+        project: string;
+        boardid: string;
+        name: string;
+    };
+
     // wshrpc.CommandBoardSaveData
     type CommandBoardSaveData = {
         project: string;
@@ -5692,6 +5699,7 @@ declare global {
         resumeof?: string;
         resumepath?: string;
         resumetitle?: string;
+        account?: string;
         task: string;
         images?: string[];
         files?: string[];

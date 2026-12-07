@@ -24,6 +24,7 @@ type BoardCommands interface {
 	BoardTakeOverCommand(ctx context.Context, data CommandBoardTakeOverData) (*BoardInfo, error)
 	BoardUntieCommand(ctx context.Context, data CommandBoardTakeOverData) error
 	BoardDeleteCommand(ctx context.Context, data CommandBoardRefData) error
+	BoardRenameCommand(ctx context.Context, data CommandBoardRenameData) (*BoardInfo, error)
 }
 
 type CommandBoardListData struct {
@@ -53,6 +54,13 @@ type BoardInfo struct {
 type CommandBoardRefData struct {
 	Project string `json:"project"`
 	BoardId string `json:"boardid"`
+}
+
+// CommandBoardRenameData gives a board a new name (BoardRenameCommand): Library's rename, `wsh board rename`.
+type CommandBoardRenameData struct {
+	Project string `json:"project"`
+	BoardId string `json:"boardid"`
+	Name    string `json:"name"`
 }
 
 type CommandBoardTurnData struct {

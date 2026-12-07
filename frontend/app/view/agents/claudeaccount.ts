@@ -222,6 +222,12 @@ export function accountLaunchMeta(accountId: string, fallbackId: string): Record
     return { [CLAUDE_ACCOUNT_META]: accountId === "" ? DEFAULT_ACCOUNT_PICK : accountId };
 }
 
+// The meta a held agent starts with: the pick it was held with (ParkedLaunch.account, accountLaunchMeta's value), so
+// Start now runs it on the account the dialog showed; none leaves it on its usual account.
+export function heldAccountMeta(pick: string | undefined): Record<string, string> {
+    return pick ? { [CLAUDE_ACCOUNT_META]: pick } : {};
+}
+
 // The account a launch into a project runs on: the project's own account (ProjectKeywords.claudeaccount) while it is
 // still on this machine with its token, else the active one. wavesrv makes the same choice at spawn time
 // (blockcontroller projectClaudeEnv).

@@ -630,6 +630,13 @@ describe("turnStatsLabel", () => {
         expect(turnStatsLabel({ startedAt: NaN, outputTokens: 42 }, at)).toBe("↓ 42 tokens");
         expect(turnStatsLabel({ startedAt: at, outputTokens: 1 }, at + 2_000)).toBe("2s · ↓ 1 token");
     });
+
+    it("leaves out the time questions waited on you", () => {
+        const waitedMs = 8 * 3_600_000 + 30 * 60_000;
+        expect(turnStatsLabel({ startedAt: at, outputTokens: 22_000, waitedMs }, at + waitedMs + 540_000)).toBe(
+            "9m 0s · ↓ 22k tokens"
+        );
+    });
 });
 
 describe("bashMode", () => {

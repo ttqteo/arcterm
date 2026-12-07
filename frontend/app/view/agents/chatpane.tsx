@@ -26,6 +26,7 @@ import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { loadEffortDetail } from "@/app/view/jarvis/effortstore";
+import { setTermCovered } from "@/app/view/term/termcover";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
@@ -777,6 +778,15 @@ function ChatEmpty({ agent, error }: { agent: AgentVM; error: string | null }) {
 // stacking context, which would otherwise drop it to z-auto).
 export function ChatLayer({ model, agent, barred }: { model: AgentsViewModel; agent: AgentVM; barred: boolean }) {
     const shown = useChatShown(agent);
+    // the terminal under a shown Chat is not seen: showing its pane waits until the switch has drawn (termcover.ts)
+    const blockId = agent.blockId;
+    useLayoutEffect(() => {
+        if (blockId == null || !shown) {
+            return;
+        }
+        setTermCovered(blockId, true);
+        return () => setTermCovered(blockId, false);
+    }, [blockId, shown]);
     return (
         <MotionConfig reducedMotion="user">
             <AnimatePresence initial={false}>

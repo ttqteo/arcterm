@@ -349,6 +349,8 @@ function mergeCompaction(entries: AgentEntry[], patch: Partial<Extract<AgentEntr
 export interface TurnStats {
     startedAt: number;
     outputTokens: number;
+    // the time AskUserQuestion calls waited on the person, ask to answer; absent when none was answered
+    waitedMs?: number;
 }
 
 // a prompt you sent: a user record of your text, not a tool's result, a meta record or a compaction's summary (a
@@ -364,6 +366,33 @@ function isPrompt(rec: any): boolean {
     return Array.isArray(content) && content.some((b: any) => b?.type === "text" && typeof b.text === "string");
 }
 
+// a question's wait: an AskUserQuestion call's time to its answer's, which the person spent and the agent did not. A
+// user record notes its tool results' times for the calls before it; a permission's wait is not told apart from the
+// command's run, so only questions count
+function questionWait(rec: any, answeredAt: Map<string, number>): number {
+    const content = rec?.message?.content;
+    if (!Array.isArray(content) || typeof rec.timestamp !== "string") {
+        return 0;
+    }
+    const at = Date.parse(rec.timestamp);
+    if (!Number.isFinite(at)) {
+        return 0;
+    }
+    let waited = 0;
+    for (const b of content) {
+        if (rec.type === "user" && b?.type === "tool_result" && typeof b.tool_use_id === "string") {
+            answeredAt.set(b.tool_use_id, at);
+        } else if (rec.type === "assistant" && b?.type === "tool_use" && b.name === "AskUserQuestion") {
+            const answered = answeredAt.get(b.id);
+            if (answered != null && answered > at) {
+                waited += answered - at;
+                answeredAt.delete(b.id);
+            }
+        }
+    }
+    return waited;
+}
+
 /** Pure: the turn at the end of a Claude transcript, read back from its last line to its prompt: each reply's output
  *  tokens once (Claude Code writes every block of a reply as its own record, repeating the reply's usage; a request's
  *  copy is skipped). Null when the lines hold no prompt, and when a turn's end (the system turn_duration Claude Code
@@ -371,6 +400,9 @@ function isPrompt(rec: any): boolean {
  *  and an agent that reads working then (one resumed or woken, before it reports in) would count last night's turn. */
 export function turnStats(lines: string[]): TurnStats | null {
     const byReply = new Map<string, number>();
+    // tool results by tool_use_id: read before their call, since the walk goes back from the end
+    const answeredAt = new Map<string, number>();
+    let waitedMs = 0;
     for (let i = lines.length - 1; i >= 0; i--) {
         let rec: any;
         try {
@@ -384,11 +416,12 @@ export function turnStats(lines: string[]): TurnStats | null {
             for (const n of byReply.values()) {
                 outputTokens += n;
             }
-            return { startedAt, outputTokens };
+            return waitedMs > 0 ? { startedAt, outputTokens, waitedMs } : { startedAt, outputTokens };
         }
         if (rec?.type === "system" && rec.subtype === "turn_duration") {
             return null;
         }
+        waitedMs += questionWait(rec, answeredAt);
         const out = rec?.message?.usage?.output_tokens;
         if (rec?.type === "assistant" && !isRequestCopy(rec) && typeof out === "number") {
             const id = typeof rec.message.id === "string" ? rec.message.id : `line:${i}`;

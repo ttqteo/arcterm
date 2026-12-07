@@ -85,12 +85,82 @@ export function useBlobSrc(url: string | null): { src: string | null; failed: bo
     return blob?.from === url ? { src: blob.src, failed: blob.failed } : { src: null, failed: false };
 }
 
+// A picture read once, while something draws it and for a while after: a Chat drawn again (a switch back to its agent)
+// shows its pictures at once instead of fetching and decoding each again, which held the main thread about 0.1 s on a
+// switch to an agent with one (createImageBitmap, createObjectURL; 2026-12-06), and drew each a frame late, moving
+// what was under it. The last `idle` no longer drawn stay, their blob URLs revoked as they go.
+export type KeptImage = { url: string; width: number; height: number; refs: number };
+
+export class ImageKeep {
+    private readonly kept = new Map<string, KeptImage>();
+    constructor(
+        private readonly idle: number,
+        private readonly revoke: (url: string) => void
+    ) {}
+
+    /** The picture kept for `path`, now held by one more reader; undefined when none is kept. */
+    take(path: string): KeptImage | undefined {
+        const k = this.kept.get(path);
+        if (k != null) {
+            k.refs++;
+        }
+        return k;
+    }
+
+    /** Keeps a picture just read, held by its reader; one another reader put meanwhile is taken instead (and `url`
+     *  revoked). */
+    put(path: string, image: Omit<KeptImage, "refs">): KeptImage {
+        const had = this.take(path);
+        if (had != null) {
+            this.revoke(image.url);
+            return had;
+        }
+        const k = { ...image, refs: 1 };
+        this.kept.set(path, k);
+        return k;
+    }
+
+    /** One reader of `path` let go of `k`; with none left it is the newest idle one, and the oldest past `idle` go. */
+    release(path: string, k: KeptImage): void {
+        k.refs = Math.max(0, k.refs - 1);
+        if (k.refs > 0 || this.kept.get(path) !== k) {
+            return;
+        }
+        this.kept.delete(path);
+        this.kept.set(path, k);
+        const idle = [...this.kept].filter(([, v]) => v.refs === 0);
+        for (const [p, v] of idle.slice(0, Math.max(0, idle.length - this.idle))) {
+            this.kept.delete(p);
+            this.revoke(v.url);
+        }
+    }
+
+    /** The picture kept for `path`, not held: what a first render shows before its effect takes it. */
+    peek(path: string): KeptImage | undefined {
+        return this.kept.get(path);
+    }
+}
+
+const IDLE_IMAGES = 16;
+const images = new ImageKeep(IDLE_IMAGES, (url) => URL.revokeObjectURL(url));
+const LOADING: LocalImage = { url: null, status: "loading" };
+const shown = (k: KeptImage): LocalImage => ({ url: k.url, status: "ok", width: k.width, height: k.height });
+
 export function useLocalImage(path: string): LocalImage {
-    const [image, setImage] = useState<LocalImage>({ url: null, status: "loading" });
+    // peeked, not taken: the effect below takes it, and a render React throws away holds nothing
+    const [image, setImage] = useState<LocalImage>(() => {
+        const k = images.peek(path);
+        return k == null ? LOADING : shown(k);
+    });
     useEffect(() => {
         let cancelled = false;
-        let url: string | null = null;
-        setImage({ url: null, status: "loading" });
+        let held: KeptImage | undefined = images.take(path);
+        if (held != null) {
+            const k = held;
+            setImage((prev) => (prev.url === k.url ? prev : shown(k)));
+            return () => images.release(path, k);
+        }
+        setImage(LOADING);
         (async () => {
             try {
                 let resp = await fetch(localFileUrl(getWebServerEndpoint(), path));
@@ -112,8 +182,8 @@ export function useLocalImage(path: string): LocalImage {
                 if (cancelled) {
                     return;
                 }
-                url = URL.createObjectURL(blob);
-                setImage({ url, status: "ok", width, height });
+                held = images.put(path, { url: URL.createObjectURL(blob), width, height });
+                setImage(shown(held));
             } catch (e) {
                 console.error("final-shots: cannot load", path, e);
                 if (!cancelled) {
@@ -123,8 +193,8 @@ export function useLocalImage(path: string): LocalImage {
         })();
         return () => {
             cancelled = true;
-            if (url != null) {
-                URL.revokeObjectURL(url);
+            if (held != null) {
+                images.release(path, held);
             }
         };
     }, [path]);

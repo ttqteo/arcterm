@@ -13,6 +13,7 @@ import {
     defaultAccountName,
     groupCheckState,
     groupRestartCandidates,
+    heldAccountMeta,
     knownClaudeEmails,
     launchAccountChoices,
     launchAccountName,
@@ -363,6 +364,12 @@ describe("launch account pick", () => {
         expect(accountLaunchMeta("", "")).toEqual({});
         expect(accountLaunchMeta("a1", "")).toEqual({ [CLAUDE_ACCOUNT_META]: "a1" });
         expect(accountLaunchMeta("", "a1")).toEqual({ [CLAUDE_ACCOUNT_META]: DEFAULT_ACCOUNT_PICK });
+    });
+    it("a held agent starts on the pick it was held with, and on its usual account with none", () => {
+        expect(heldAccountMeta(DEFAULT_ACCOUNT_PICK)).toEqual({ [CLAUDE_ACCOUNT_META]: DEFAULT_ACCOUNT_PICK });
+        expect(heldAccountMeta("a1")).toEqual({ [CLAUDE_ACCOUNT_META]: "a1" });
+        expect(heldAccountMeta(undefined)).toEqual({});
+        expect(heldAccountMeta("")).toEqual({});
     });
 });
 
