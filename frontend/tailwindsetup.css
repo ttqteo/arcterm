@@ -1202,7 +1202,8 @@ html[data-md-selection]::selection {
     font-style: italic;
 }
 /* cells wrap, so a table fits its panel; one still too wide (a long path or code) scrolls inside it instead of
-   forcing the panel wider; a short one keeps its own width, its box no wider than it (see markdownmessage.tsx) */
+   forcing the panel wider; a short one keeps its own width, its box no wider than it (see chattable.tsx, which also
+   plans the column widths) */
 .agent-table-wrap {
     overflow-x: auto;
     border: 1px solid rgba(255, 255, 255, 0.08);

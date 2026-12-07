@@ -49,6 +49,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A table in Chat no longer squeezes one long column down to a word or two a line beside a longer one: a short column
+  (a rank, a name) stays on one line and the long ones share the rest so the table is as short as it can be.
 - A `/btw` asked while the agent is still working answers only your side question: before, it also answered (or
   drafted) the request the agent was busy with.
 - The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches

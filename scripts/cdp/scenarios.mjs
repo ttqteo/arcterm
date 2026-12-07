@@ -88,6 +88,7 @@ import chatJudgeReplyScenarios from "./scenarios-chat-judge-reply.mjs";
 import chatJudgeCardScenarios from "./scenarios-chat-judge-card.mjs";
 import chatReadPictureScenarios from "./scenarios-chat-read-picture.mjs";
 import chatWebResultsScenarios from "./scenarios-chat-web-results.mjs";
+import chatTableScenarios from "./scenarios-chat-table.mjs";
 import agentSubagentsScenarios from "./scenarios-agent-subagents.mjs";
 import agentSubagentsTranscriptScenarios from "./scenarios-agent-subagents-transcript.mjs";
 import brainstormBoardPickScenarios from "./scenarios-brainstorm-board-pick.mjs";
@@ -78921,6 +78922,7 @@ export const SCENARIOS = [
     ...chatJudgeReplyScenarios(RT_KIT),
     ...chatReadPictureScenarios(RT_KIT),
     ...chatWebResultsScenarios(RT_KIT),
+    ...chatTableScenarios(RT_KIT),
     ...agentSubagentsScenarios(RT_KIT),
     ...agentSubagentsTranscriptScenarios(RT_KIT),
     ...modalFocusHomeScenarios(RT_KIT),

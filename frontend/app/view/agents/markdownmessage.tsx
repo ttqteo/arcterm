@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { CopyButton } from "@/app/element/copybutton";
-import { tableClipboard } from "@/app/element/markdown-table";
 import { Mermaid } from "@/app/element/mermaid";
 import remarkMark from "@/app/element/remark-mark";
 import { openLink } from "@/app/store/global";
@@ -37,6 +36,7 @@ import { JudgeBlock, PairBlock } from "./chatpairblock";
 import { CodeRefBadge, RefBadge } from "./chatrefbadge";
 import { STEPS_LANG } from "./chatsteplist";
 import { StepsBlock } from "./chatsteplistview";
+import { MdTable } from "./chattable";
 import { VISUAL_LANG } from "./chatvisual";
 import { VisualBlock } from "./chatvisualview";
 import { CodeBlock } from "./codeblock";
@@ -166,18 +166,7 @@ const MD_COMPONENTS: Components = {
     a: ({ href, children }) => <MdLink href={href}>{children}</MdLink>,
     img: ({ src, alt }) => <MdImage src={typeof src === "string" ? src : undefined} alt={alt} />,
     li: MdListItem,
-    // the copy button sits outside the scroller, so it stays on the corner while a wide table scrolls; the box
-    // shrinks to a short table instead of running the panel's width
-    table: ({ node, children }) => (
-        <div data-md-block="table" className="group relative w-fit max-w-full">
-            <div className="agent-table-wrap">
-                <table>{children}</table>
-            </div>
-            <div className="invisible absolute right-1 top-1 rounded bg-surface-raised p-0.5 group-hover:visible group-focus-within:visible">
-                <CopyButton content={() => (node != null ? tableClipboard(node) : "")} title="Copy table" />
-            </div>
-        </div>
-    ),
+    table: ({ node, children }) => <MdTable node={node}>{children}</MdTable>,
     pre: ({ children }) => {
         const { lang, raw } = fencedOf(children);
         return <Fenced>{lang === "math" ? <DisplayMath tex={raw} /> : <CodeBlock code={raw} lang={lang} />}</Fenced>;
