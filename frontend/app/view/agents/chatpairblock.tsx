@@ -22,7 +22,7 @@ import {
     JUDGE_LANG,
     PAIR_LANG,
     allKept,
-    claimCounts,
+    claimCountParts,
     editStat,
     itemBadge,
     itemLabel,
@@ -36,6 +36,7 @@ import {
     parseJudgeMarks,
     parsePairChange,
     sortClaims,
+    splitKept,
     waitingCount,
     waitingLabel,
     type ClaimStatus,
@@ -111,8 +112,8 @@ export function JudgeBlock({ raw }: { raw: string }) {
             </div>
         );
     }
-    const rows = judgeEditRowsOf(marks, host.view?.decided);
     const kept = allKept(marks);
+    const rows = splitKept(judgeEditRowsOf(marks, host.view?.decided), kept);
     const stat = editStat(marks);
     return (
         <div className="my-3">
@@ -123,7 +124,7 @@ export function JudgeBlock({ raw }: { raw: string }) {
                 icon={<Scale size={14} strokeWidth={1.8} className="flex-none" aria-hidden />}
                 extra={{ "data-chat-judge": "marks" }}
                 tag={
-                    <span data-chat-judge-stat className="flex gap-[6px] font-mono tabular-nums">
+                    <span data-chat-judge-stat className="flex gap-[6px] tabular-nums">
                         {stat.length > 0 ? (
                             stat.map((p) => (
                                 <span key={p.kind} className={STAT_TONE[p.kind]}>
@@ -137,14 +138,17 @@ export function JudgeBlock({ raw }: { raw: string }) {
                 }
             >
                 <div className="flex flex-col gap-[12px]">
-                    {rows.length > 0 ? (
+                    {rows.shown.length + rows.kept.length > 0 ? (
                         <div
                             data-chat-judge-edits
                             className="overflow-hidden rounded-[8px] border border-edge-mid bg-surface-code"
                         >
-                            {rows.map((row, i) => (
+                            {rows.shown.map((row, i) => (
                                 <EditRow key={row.key} row={row} divided={i > 0} labelled={!kept} />
                             ))}
+                            {rows.kept.length > 0 ? (
+                                <KeptRows rows={rows.kept} divided={rows.shown.length > 0} />
+                            ) : null}
                         </div>
                     ) : null}
                     {kept ? (
@@ -179,25 +183,43 @@ const STAT_TONE: Record<"add" | "drop" | "change", string> = {
 // a drop's text is muted, never struck through: it stays readable
 const EDIT_LOOK: Record<
     EditKind,
-    { sign: string; action: string; actionClass: string; rowClass: string; textClass: string }
+    { sign: string; action: string; actionClass: string; edgeClass: string; rowClass: string; textClass: string }
 > = {
     add: {
         sign: "+",
         action: "Add",
         actionClass: "text-diff-added",
-        rowClass: "diff-line-added",
+        edgeClass: "[box-shadow:var(--diff-added-edge)]",
+        rowClass: "[background-color:var(--diff-added-tint)]",
         textClass: "text-ink-hi",
     },
     drop: {
         sign: "−",
         action: "Drop",
         actionClass: "text-diff-removed",
-        rowClass: "diff-line-removed",
+        edgeClass: "[box-shadow:var(--diff-removed-edge)]",
+        rowClass: "[background-color:var(--diff-removed-tint)]",
         textClass: "text-ink-mid",
     },
-    change: { sign: "~", action: "Change", actionClass: "text-secondary", rowClass: "", textClass: "text-ink-hi" },
-    keep: { sign: "", action: "Keep", actionClass: "text-muted", rowClass: "", textClass: "text-primary" },
+    change: {
+        sign: "~",
+        action: "Change",
+        actionClass: "text-warning",
+        edgeClass: "[box-shadow:var(--diff-changed-edge)]",
+        rowClass: "[background-color:var(--diff-changed-tint)]",
+        textClass: "text-ink-hi",
+    },
+    keep: {
+        sign: "",
+        action: "Keep",
+        actionClass: "text-muted",
+        edgeClass: "",
+        rowClass: "",
+        textClass: "text-primary",
+    },
 };
+
+const COUNT_TONE: Record<ClaimStatus, string> = { wrong: "text-error", unverified: "text-warning", held: "" };
 
 const CLAIM_LOOK: Record<ClaimStatus, { label: string; className: string; icon: LucideIcon }> = {
     wrong: { label: "Wrong", className: "text-error", icon: CircleX },
@@ -244,7 +266,7 @@ function EditRow({ row, divided, labelled }: { row: JudgeEditRow; divided: boole
         <div
             data-chat-judge-edit={row.kind}
             data-chat-judge-open={hasClaims && open ? "" : undefined}
-            className={cn(divided && "border-t border-edge-faint")}
+            className={cn(divided && "border-t border-edge-faint", look.edgeClass)}
         >
             <div className={cn("flex items-start py-[6px] pl-[3px] pr-[12px]", look.rowClass)}>
                 <span
@@ -268,14 +290,12 @@ function EditRow({ row, divided, labelled }: { row: JudgeEditRow; divided: boole
                             {look.action}
                         </span>
                     ) : null}
-                    {row.label !== "" ? (
-                        <span className="mr-[6px] font-mono text-[12px] text-muted">{row.label}</span>
-                    ) : null}
+                    {row.label !== "" ? <span className="mr-[6px] text-[12px] text-muted">{row.label}</span> : null}
                     {row.text}
                 </span>
             </div>
             {row.was !== "" || row.note !== "" || hasClaims ? (
-                <div className="flex min-w-0 flex-col gap-[3px] pb-[9px] pl-[25px] pr-[12px]">
+                <div className="mt-[6px] flex min-w-0 flex-col gap-[3px] pb-[9px] pl-[25px] pr-[12px]">
                     {row.was !== "" ? (
                         <span
                             data-chat-judge-edit-was
@@ -299,7 +319,14 @@ function EditRow({ row, divided, labelled }: { row: JudgeEditRow; divided: boole
                                 className="mt-[3px] flex cursor-pointer items-center gap-[5px] self-start rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-accent"
                             >
                                 <Chevron open={open} size={11} />
-                                <span className="tabular-nums">{claimCounts(row.claims)}</span>
+                                <span className="tabular-nums">
+                                    {claimCountParts(row.claims).map((p, i) => (
+                                        <span key={p.status} className={COUNT_TONE[p.status]}>
+                                            {i > 0 ? " · " : ""}
+                                            {p.text}
+                                        </span>
+                                    ))}
+                                </span>
                             </button>
                             <AnimatePresence initial={false}>
                                 {open ? (
@@ -316,6 +343,35 @@ function EditRow({ row, divided, labelled }: { row: JudgeEditRow; divided: boole
                     ) : null}
                 </div>
             ) : null}
+        </div>
+    );
+}
+
+// the keeps folded under the edits: one row naming them, a press opens them as keep rows
+function KeptRows({ rows, divided }: { rows: JudgeEditRow[]; divided: boolean }) {
+    const [open, setOpen] = useState(false);
+    const reveal = usePartMotion(springReveal);
+    return (
+        <div data-chat-judge-kept={open ? "open" : "folded"} className={cn(divided && "border-t border-edge-faint")}>
+            <button
+                type="button"
+                aria-expanded={open}
+                data-chat-judge-kept-toggle
+                onClick={() => setOpen((o) => !o)}
+                className="flex w-full cursor-pointer items-center gap-[6px] border-0 bg-transparent py-[8px] pl-[25px] pr-[12px] text-left text-[12px] text-muted outline-none hover:text-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            >
+                <Chevron open={open} size={11} />
+                <span className="min-w-0 [overflow-wrap:anywhere]">Kept · {rows.map((r) => r.label).join(", ")}</span>
+            </button>
+            <AnimatePresence initial={false}>
+                {open ? (
+                    <motion.div key="kept" {...reveal} className="overflow-hidden">
+                        {rows.map((row) => (
+                            <EditRow key={row.key} row={row} divided labelled />
+                        ))}
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
         </div>
     );
 }

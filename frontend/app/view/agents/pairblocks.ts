@@ -503,13 +503,32 @@ export function sortClaims(claims: readonly JudgeClaim[]): JudgeClaim[] {
     return [...claims].sort((a, b) => CLAIM_ORDER[a.status] - CLAIM_ORDER[b.status]);
 }
 
-/** Pure: a claims toggle's words, `1 wrong · 2 held`, a kind left out at 0. */
-export function claimCounts(claims: readonly JudgeClaim[]): string {
+/** Pure: a claims toggle's counts by kind (`1 wrong`, `2 held`), wrong first, a kind left out at 0. */
+export function claimCountParts(claims: readonly JudgeClaim[]): { status: ClaimStatus; text: string }[] {
     return (["wrong", "unverified", "held"] as const)
-        .map((status) => [status, claims.filter((c) => c.status === status).length] as const)
-        .filter(([, n]) => n > 0)
-        .map(([status, n]) => `${n} ${status}`)
+        .map((status) => ({ status, n: claims.filter((c) => c.status === status).length }))
+        .filter((p) => p.n > 0)
+        .map((p) => ({ status: p.status, text: `${p.n} ${p.status}` }));
+}
+
+/** Pure: a claims toggle's words, `1 wrong · 2 held`. */
+export function claimCounts(claims: readonly JudgeClaim[]): string {
+    return claimCountParts(claims)
+        .map((p) => p.text)
         .join(" · ");
+}
+
+/** Pure: the rows a judge card shows, and the keeps it folds into one Kept row under them. A keep a doubt sits under
+ *  (`openAtFirst`) stays in place; when every edit keeps there is nothing to fold them under, so all show. */
+export function splitKept(
+    rows: readonly JudgeEditRow[],
+    everyKept: boolean
+): { shown: JudgeEditRow[]; kept: JudgeEditRow[] } {
+    if (everyKept) {
+        return { shown: [...rows], kept: [] };
+    }
+    const folds = (r: JudgeEditRow) => r.kind === "keep" && !r.openAtFirst;
+    return { shown: rows.filter((r) => !folds(r)), kept: rows.filter(folds) };
 }
 
 /** Pure: a judge's card rows, one per edit in the order written. An item the server's list holds is named as that list
