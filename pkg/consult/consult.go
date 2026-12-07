@@ -39,7 +39,9 @@ type apiBackend interface {
 // Err surfaces a runtime-reported assistant error. At most one of Text/Complete/Err is meaningful.
 // Tool and Tokens are claude-only additions: Tool describes a tool call the assistant made (it can
 // ride on the same event as Text), and Tokens is the call's total token count, set on the Complete
-// event that closes it.
+// event that closes it. Delta is claude's streamed reply text (a text_delta stream event, which claude writes only
+// under --include-partial-messages): it is a field of its own and never Text, because runPipe writes Text into the
+// reply and the assistant event that follows the deltas already carries the same words.
 type ParsedEvent struct {
 	Text     string
 	Complete bool
@@ -47,6 +49,7 @@ type ParsedEvent struct {
 	Tool     string
 	Tokens   int64
 	Result   string // claude's result event: the final turn's reply alone
+	Delta    string // claude's text_delta: a few words of the reply as they arrive
 }
 
 // RuntimeSpec is how to invoke a runtime in one-shot/print mode.
@@ -118,13 +121,21 @@ func codexParseLine(line []byte) ParsedEvent {
 // The reply arrives as assistant events carrying text content blocks (accumulating them is the reply),
 // and a tool_use block in the same event is reported as Tool. The final result event repeats the reply,
 // so it carries no Text: it only settles the call (Complete) and reports its token usage.
-// System/hook/init and rate-limit events are skipped.
+// A stream_event holding a text_delta gives that text as Delta (and no Text); any other stream_event, thinking
+// deltas included, is skipped. System/hook/init and rate-limit events are skipped.
 func claudeParseLine(line []byte) ParsedEvent {
 	var ev struct {
 		Type    string `json:"type"`
 		Subtype string `json:"subtype"`
 		IsError bool   `json:"is_error"`
 		Result  string `json:"result"`
+		Event   struct {
+			Type  string `json:"type"`
+			Delta struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"delta"`
+		} `json:"event"`
 		Message struct {
 			StopReason string `json:"stop_reason"`
 			Content    []struct {
@@ -185,6 +196,10 @@ func claudeParseLine(line []byte) ParsedEvent {
 			return ParsedEvent{Err: errors.New(msg), Tool: tool}
 		}
 		return ParsedEvent{Text: text.String(), Tool: tool}
+	case "stream_event":
+		if ev.Event.Type == "content_block_delta" && ev.Event.Delta.Type == "text_delta" {
+			return ParsedEvent{Delta: ev.Event.Delta.Text}
+		}
 	}
 	return ParsedEvent{}
 }
@@ -376,16 +391,24 @@ func SpecForTier(runtime string, tier Tier) (RuntimeSpec, bool) {
 // model alias (empty keeps the operator's default), the tools it may use (empty gives it none), the folders
 // outside its working directory those tools may read (AddDirs; empty adds none), and any further flags of its own
 // (ExtraArgs, each one argument: write a flag with an empty value as "--flag=", since an empty argument is lost
-// through cmd on Windows and the next flag would become its value).
+// through cmd on Windows and the next flag would become its value), the KEY=value entries it adds to the command's
+// environment (Env, the shape RuntimeSpec.Env takes; they win over the account env of the project holding the call's
+// working directory, so a call that names its account gets it), and a reader for the reply as it arrives (OnText:
+// called with each few words of the reply text, on the read loop's goroutine; setting it adds
+// --include-partial-messages, which is what makes claude write the text as it goes). A call that sets neither Env
+// nor OnText runs exactly as it did before they existed.
 type CallOpts struct {
 	Model     string
 	Tools     []string
 	AddDirs   []string
 	ExtraArgs []string
+	Env       []string
+	OnText    func(string)
 }
 
 // ClaudeArgs is claude's argument list for one call (prompt excluded): the one-shot base, then
-// --model when set, then one --add-dir per folder in AddDirs, then ExtraArgs, then --tools and --strict-mcp-config.
+// --model when set, then one --add-dir per folder in AddDirs, then ExtraArgs, then --include-partial-messages when
+// OnText is set, then --tools and --strict-mcp-config.
 // --tools "" is the empty list, which gives the run no tools; --strict-mcp-config stops the account's connector tools
 // loading despite --tools (the memory judge passes the same pair).
 func ClaudeArgs(o CallOpts) []string {
@@ -397,6 +420,10 @@ func ClaudeArgs(o CallOpts) []string {
 		args = append(args, "--add-dir", dir)
 	}
 	args = append(args, o.ExtraArgs...)
+	if o.OnText != nil {
+		// without it a toolless answer arrives as one assistant event at the end (measured 2026-12-08, claude 2.1.337)
+		args = append(args, "--include-partial-messages")
+	}
 	return append(args, "--tools", strings.Join(o.Tools, ","), "--strict-mcp-config")
 }
 
