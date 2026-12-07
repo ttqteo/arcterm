@@ -9,6 +9,7 @@ import {
     extractSubagentSpawns,
     extractTasks,
     projectTranscript,
+    subagentCallEntry,
     turnStats,
 } from "./transcriptprojection";
 
@@ -1204,11 +1205,36 @@ describe("extractSubagentSpawns", () => {
             expect(extractSubagentSpawns(lines)[0]).toMatchObject({ done: true, failed: false, async: true });
         });
 
-        it("ends the spawn as a failure at a failed or stopped notification", () => {
-            for (const status of ["failed", "killed", "stopped"]) {
+        it("ends the spawn as a failure at a failed notification", () => {
+            const lines = [spawnBg("b1"), ack("b1", { status: "async_launched" }), noticeRec("b1", "failed")];
+            const spawn = extractSubagentSpawns(lines)[0];
+            expect(spawn).toMatchObject({ done: true, failed: true, async: true });
+            expect(spawn.stopped).toBeUndefined();
+        });
+
+        // the person or a session end stopped it: not a failure to chase
+        it("ends the spawn as stopped, not failed, at a killed or stopped notification", () => {
+            for (const status of ["killed", "stopped"]) {
                 const lines = [spawnBg("b1"), ack("b1", { status: "async_launched" }), noticeRec("b1", status)];
-                expect(extractSubagentSpawns(lines)[0]).toMatchObject({ done: true, failed: true, async: true });
+                expect(extractSubagentSpawns(lines)[0]).toMatchObject({
+                    done: true,
+                    failed: false,
+                    stopped: true,
+                    async: true,
+                });
             }
+        });
+
+        it("takes a later completed notification over an earlier stopped one", () => {
+            const lines = [
+                spawnBg("b1"),
+                ack("b1", { isAsync: true }),
+                noticeRec("b1", "stopped"),
+                noticeRec("b1", "completed"),
+            ];
+            const spawn = extractSubagentSpawns(lines)[0];
+            expect(spawn).toMatchObject({ done: true, failed: false });
+            expect(spawn.stopped).toBeUndefined();
         });
 
         it("ends the spawn at a notification that is a text block, a queue-operation or a queued command", () => {
@@ -1329,6 +1355,49 @@ describe("extractSubagentSpawns", () => {
         expect(extractSubagentSpawns(lines)).toStrictEqual([
             { toolUseId: "k1", subagentType: "", prompt: "real", done: false, failed: false },
         ]);
+    });
+});
+
+describe("subagentCallEntry", () => {
+    it("names a child's running call as the step its own transcript would draw", () => {
+        const entry = subagentCallEntry({
+            name: "Grep",
+            input: { pattern: "parsePlan" },
+            startedatms: 1_700_000_000_000,
+        });
+        expect(entry).toMatchObject({
+            kind: "action",
+            verb: "grep",
+            target: "parsePlan",
+            startedAt: 1_700_000_000_000,
+        });
+        // still waiting on its result
+        expect(entry?.outcome).toBeUndefined();
+    });
+
+    it("reads a call with no input and no start time", () => {
+        const entry = subagentCallEntry({ name: "Read" });
+        expect(entry).toMatchObject({ kind: "action", verb: "read", target: "" });
+        expect(entry?.startedAt).toBeUndefined();
+    });
+
+    it("keeps a fetch's page and a read's file as the target", () => {
+        expect(subagentCallEntry({ name: "WebFetch", input: { url: "https://apple.com" } })?.target).toBe(
+            "https://apple.com"
+        );
+        expect(subagentCallEntry({ name: "Read", input: { file_path: "/a/b/plan.go" } })).toMatchObject({
+            target: "plan.go",
+            path: "/a/b/plan.go",
+        });
+    });
+
+    it("gives nothing for a call with no name", () => {
+        expect(subagentCallEntry({})).toBeUndefined();
+        expect(subagentCallEntry({ name: "" })).toBeUndefined();
+    });
+
+    it("gives nothing for the handback call, which the projection never draws", () => {
+        expect(subagentCallEntry({ name: "SubagentHandback", input: {} })).toBeUndefined();
     });
 });
 

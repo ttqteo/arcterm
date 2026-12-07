@@ -123,6 +123,7 @@ and a picture given to a line that is not big.
 - The phone page lists agents by project, handed over or not, and a question an agent asks shows in that agent's own row,
   answered there with a tap when it has options. An agent on the phone that waits for approval shows Approve and Deny in
   its row too.
+- A subagent's step in Chat shows what it is doing now and opens it.
 - A run's wait reaches the pet, the taskbar and the system notification only once the session that started the run
   can't take it: while that session works, the wait is held and shows only in the lists (Needs you, the Brief, the
   palette); it comes to you when the session ends its turn, or 5 minutes after it first showed if that session only
