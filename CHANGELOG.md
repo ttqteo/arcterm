@@ -42,6 +42,10 @@ and a picture given to a line that is not big.
 - The Steps panel beside a scenario's screenshots (Final check and the rail's Verify) lists each step on one line, its
   result and its name. A failed step opens on what it checked, a passing one opens on a click, and the state the
   scenario read shows indented in a box that scrolls, instead of one long line of JSON under every step.
+- A judge's edits card puts what the judge changes first: the items it keeps fold into one "Kept · D1, D3" row at the
+  bottom (a keep with a wrong or unverified claim stays in place), a Change row is marked in amber like Add and Drop,
+  each edit's colored edge runs down past its reason, and a wrong or unverified count on a claims toggle shows in its
+  color.
 
 ### Fixed
 

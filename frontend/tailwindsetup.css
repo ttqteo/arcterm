@@ -481,6 +481,9 @@
     --diff-removed-tint: color-mix(in oklab, var(--color-diff-removed) 10%, transparent);
     --diff-added-edge: inset 3px 0 0 var(--color-diff-added);
     --diff-removed-edge: inset 3px 0 0 var(--color-diff-removed);
+    /* a judge's change edit (chatpairblock.tsx): the same tenth and edge, in warning */
+    --diff-changed-tint: color-mix(in oklab, var(--color-warning) 10%, transparent);
+    --diff-changed-edge: inset 3px 0 0 var(--color-warning);
 }
 
 .diff-line-added {
