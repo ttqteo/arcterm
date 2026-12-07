@@ -6,20 +6,21 @@
 // fresh sonnet call and keeps the thread (pkg/sidechat); the store (sidechatstore.ts) folds its events in, and this
 // pane only draws the thread and sends the next question. Each question is shown under its own quote, the answer
 // streams in as plain text with its one button (Into the chat box), a turn that failed is one red line with no Retry
-// (asking again is typing again), and the box at the bottom is locked while a turn runs. Not a wide tab: the rail keeps
-// its own 300px.
+// (asking again is typing again), and the box at the bottom is locked while a turn runs. A passage staged above the box
+// leaves by being sent, or by Esc in the empty box (escTakesQuoteBack). Not a wide tab: the rail keeps its own 300px.
 
 import { KeyCap } from "@/app/element/keycap";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
+import { CircleAlert, CornerDownRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentVM } from "./agentsviewmodel";
 import { appendToChatBox, hasChatBox } from "./chatinsert";
 import { entriesAtomFor } from "./livetranscriptatoms";
-import { canInsert, quotePill, stateLine, threadBusy, turnLines } from "./sidechatmodel";
-import { askSideChat, usePendingQuote, useSideChatThread } from "./sidechatstore";
+import { canInsert, escTakesQuoteBack, quotePill, stateLine, threadBusy, turnLines } from "./sidechatmodel";
+import { askSideChat, clearPendingQuote, usePendingQuote, useSideChatThread } from "./sidechatstore";
 
 // how close to the end the list counts as read to the end, so new text scrolls it on (RailCouncilPane's)
 const NEAR_END_PX = 48;
@@ -111,6 +112,14 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             void send();
+        } else if (e.key === "Escape" && !e.nativeEvent.isComposing && escTakesQuoteBack(quote, draft, locked)) {
+            // the staged passage has no other way out: Esc in the empty box takes it back. The key stops here (the surface's
+            // own Esc must not also act on it); with no thread the tab goes with the passage, and the rail's own fallback
+            // takes the panel to Overview, so nothing else is touched. With words typed this branch is not taken at all and
+            // the key travels as it always did.
+            e.preventDefault();
+            e.stopPropagation();
+            clearPendingQuote(blockId);
         }
     };
     const hasBox = hasChatBox(agent.id);
@@ -209,7 +218,7 @@ function Turn({ msg, now, hasBox, agentId }: { msg: SideChatMessage; now: number
                 <div
                     data-rail-ask-turn-quote
                     title={msg.quote}
-                    className="line-clamp-3 max-w-[88%] self-end border-l-2 border-edge-strong pl-[8px] text-[11.5px] leading-[16px] text-muted"
+                    className="line-clamp-3 border-l-2 border-edge-strong pl-[8px] text-[11.5px] leading-[16px] text-muted"
                 >
                     {quotePill(msg.quote)}
                 </div>
@@ -225,9 +234,10 @@ function Turn({ msg, now, hasBox, agentId }: { msg: SideChatMessage; now: number
                     data-rail-ask-error
                     role="alert"
                     title={msg.error}
-                    className="rounded-[10px] border border-error/40 bg-error/10 px-[10px] py-[8px] text-[12px] leading-[17px] text-error-soft"
+                    className="flex items-start gap-[7px] rounded-[10px] border border-error/40 bg-error/10 px-[10px] py-[8px] text-[12px] leading-[17px] text-error-soft"
                 >
-                    {FAILED_LINE}
+                    <CircleAlert size={14} aria-hidden className="mt-[2px] flex-none text-error" />
+                    <span className="min-w-0">{FAILED_LINE}</span>
                 </div>
             ) : (
                 <div data-rail-ask-answer className="flex min-w-0 flex-col gap-[5px]">
@@ -284,12 +294,13 @@ function InsertButton({ msg, hasBox, agentId }: { msg: SideChatMessage; hasBox: 
                 }
             }}
             className={cn(
-                "h-[24px] self-start rounded-[6px] border border-edge-mid bg-transparent px-[9px] text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                "flex h-[24px] items-center gap-[5px] self-start rounded-[6px] border border-edge-mid bg-transparent px-[9px] text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 on
                     ? "cursor-pointer text-secondary hover:bg-surface-hover hover:text-primary"
                     : "cursor-default text-ink-faint"
             )}
         >
+            <CornerDownRight size={13} aria-hidden className="flex-none" />
             Into the chat box
         </button>
     );

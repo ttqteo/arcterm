@@ -3,7 +3,15 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentEntry } from "./agentsviewmodel";
-import { applyUpdate, canInsert, quotePill, stateLine, threadBusy, turnLines } from "./sidechatmodel";
+import {
+    applyUpdate,
+    canInsert,
+    escTakesQuoteBack,
+    quotePill,
+    stateLine,
+    threadBusy,
+    turnLines,
+} from "./sidechatmodel";
 
 const msg = (over: Partial<SideChatMessage>): SideChatMessage => ({
     id: "m1",
@@ -181,6 +189,30 @@ describe("applyUpdate", () => {
         expect(applyUpdate(msg({ state: "done", answer: "a" }), upd({ state: "done", answer: "ab" })).answer).toBe(
             "ab"
         );
+    });
+});
+
+describe("escTakesQuoteBack", () => {
+    it("is true only with a passage staged, an empty box and no turn running", () => {
+        expect(escTakesQuoteBack("a passage", "", false)).toBe(true);
+    });
+
+    it("counts a box of only whitespace as empty", () => {
+        expect(escTakesQuoteBack("a passage", "  \n\t ", false)).toBe(true);
+    });
+
+    it("is false with no passage staged: the box keeps its own Esc", () => {
+        expect(escTakesQuoteBack(undefined, "", false)).toBe(false);
+        expect(escTakesQuoteBack("", "", false)).toBe(false);
+    });
+
+    it("is false once words are typed, even with spaces around them", () => {
+        expect(escTakesQuoteBack("a passage", "why", false)).toBe(false);
+        expect(escTakesQuoteBack("a passage", "  why  ", false)).toBe(false);
+    });
+
+    it("is false while a turn runs and the box is locked", () => {
+        expect(escTakesQuoteBack("a passage", "", true)).toBe(false);
     });
 });
 
