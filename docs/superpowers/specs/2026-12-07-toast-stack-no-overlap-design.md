@@ -35,9 +35,14 @@ scale) inside `<AnimatePresence mode="popLayout">`. Two ways it draws one toast 
    heights animating in flow there is nothing for a layout animation to do.
 4. **The slot is a wrapper around the toast's card** (`motion.div` with `data-notification-slot`, holding the
    existing card that keeps `data-notification-item` and its children unchanged). The slot clips (`overflow: hidden`)
-   only while its height moves, and is `overflow: visible` once open, so the card's `shadow-popover-md` is not cut off:
-   a module-level variants const spreads `springReveal` with `overflow: "hidden"` in `initial` and `exit` and
-   `transitionEnd: { overflow: "visible" }` in `animate` (also the end state the reduced-motion path mounts in).
+   exactly while it is shorter than what it holds (its card plus the card's `mt-2`, with 0.5px of tolerance for
+   sub-pixel layout), and is `overflow: visible` once it is as tall, so the card's `shadow-popover-md` is not cut off.
+   The slot decides this from its own measurement: a `ResizeObserver` on the slot and its card sets or clears a
+   `data-notification-clip` attribute (the class turns it into `overflow: hidden`) after layout and before paint, and
+   the slot renders with it set, so it clips at height 0 before any callback runs. The reduced-motion path mounts the
+   slot open and its first callback clears the attribute. It is not `transitionEnd: { overflow: "visible" }`: motion
+   applies `transitionEnd` only once every animation of the call has resolved, and an animation that is stopped (a
+   toast pushed in the middle of the spring) never resolves, so a slot cut short kept clipping for good.
    Why: other scenarios (`agent-start-failed`, `overlays-frost/toast`, `notification-toasts`) find the toast by
    `data-notification-item` / `data-notification-toast` and read the panel as the body's parent; those stay true.
 5. **Spacing lives inside the slot**, not as the stack's `gap`: the stack drops `gap-2` and the card carries `mt-2`
@@ -71,7 +76,7 @@ rects may share 1px or more in both axes at any frame. The frame math is a pure 
 vitest test, so the browser returns raw rects and Node judges them. Each swap must have sampled frames, and unless
 the page reports `prefers-reduced-motion: reduce`, at least one frame with a slot mid-way (above 0 and below the
 largest height that slot reached in the sample), so a vacuous pass (nothing moved) fails. After it settles, the toasts' titles read top to bottom are main's order: oldest first, the newest
-nearest the corner, and every settled slot's computed `overflow` is `visible`.
+nearest the corner, every settled slot's computed `overflow` is `visible`, and every settled slot is as tall as its card plus its margin.
 
 Final runs `notification-toasts` (and `agent-start-failed`, which reads toast roots). The feel of the spring and the
 shadow once a slot opens go to `docs/hand-checks.md`. CHANGELOG gets one `Fixed` line.
