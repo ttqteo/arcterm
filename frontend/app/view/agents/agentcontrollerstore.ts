@@ -80,34 +80,79 @@ function setControllerStatus(status: BlockControllerRuntimeStatus): void {
 }
 
 /** Reads the block's controller status once, when this window holds none: the status events before a reload are lost. A
- * block with no controller, or a read that fails, leaves it empty (Chat then reads what the roster says). */
-export async function seedControllerStatus(blockId: string): Promise<void> {
+ * block with no controller, or a read that fails, leaves it empty (Chat then reads what the roster says). Resolves true
+ * when the store holds the block's status or the backend answered (a block with no controller answers with none), false
+ * when the read failed. */
+export async function seedControllerStatus(blockId: string): Promise<boolean> {
     if (globalStore.get(getControllerStatusAtom(blockId)) != null) {
-        return;
+        return true;
     }
     try {
         const status = await BlockService.GetControllerStatus(blockId);
         if (status?.blockid) {
             setControllerStatus(status);
         }
+        return true;
     } catch (e) {
         console.log("controller status of block", blockId, "not read:", e);
+        return false;
     }
 }
 
-// the blocks seedControllerStatusOnce has read in this window
-const seededControllerStatus = new Set<string>();
+// a read that failed is tried again on a later roster change, after a gap that doubles with each failure, and not after
+// SEED_MAX_FAILURES of them: a block that keeps failing is not read on every change for the rest of the window
+export const SEED_MAX_FAILURES = 4;
+export const SEED_RETRY_MS = 2000;
+
+/** seedControllerStatusOnce's record of one block in this window: a read in flight, an answer (the block is done with),
+ * or the failed reads so far and when the last one failed. */
+export type SeedRecord = { inFlight: boolean; answered: boolean; failures: number; lastFailAt: number };
+
+/** Pure: whether seedControllerStatusOnce reads the block now (UnixMilli). Never while a read is in flight or once one
+ * answered; after a failure, once SEED_RETRY_MS × 2^(failures−1) passed since it, until SEED_MAX_FAILURES failed. */
+export function seedReadDue(rec: SeedRecord | undefined, now: number): boolean {
+    if (rec == null) {
+        return true;
+    }
+    if (rec.inFlight || rec.answered || rec.failures >= SEED_MAX_FAILURES) {
+        return false;
+    }
+    return now - rec.lastFailAt >= SEED_RETRY_MS * 2 ** (rec.failures - 1);
+}
+
+/** Pure: the block's record once a read ends: answered, or one more failure stamped at now. */
+export function seedReadEnded(rec: SeedRecord | undefined, answered: boolean, now: number): SeedRecord {
+    if (answered) {
+        return { inFlight: false, answered: true, failures: rec?.failures ?? 0, lastFailAt: rec?.lastFailAt ?? 0 };
+    }
+    return { inFlight: false, answered: false, failures: (rec?.failures ?? 0) + 1, lastFailAt: now };
+}
+
+const seedRecords = new Map<string, SeedRecord>();
 
 /** seedControllerStatus, once per block per window: for a caller that runs on every roster change (cockpitshell.tsx
- * ShellSync). A block with no controller answers with no status, and a read that fails leaves none, so without this set
- * such a block would be read again on every change. A status it did seed stays current through the controllerstatus
- * subscription, and a later start of that controller arrives as an event, so one read is enough. */
+ * ShellSync). A block with no controller answers with no status, so without this record such a block would be read
+ * again on every change. A status it did seed stays current through the controllerstatus subscription, and a later
+ * start of that controller arrives as an event, so one answered read is enough. A read that failed (a reload's RPC not
+ * ready yet) is tried again on a later call, with the backoff seedReadDue holds. */
 export async function seedControllerStatusOnce(blockId: string): Promise<void> {
-    if (seededControllerStatus.has(blockId)) {
+    const rec = seedRecords.get(blockId);
+    if (!seedReadDue(rec, Date.now())) {
         return;
     }
-    seededControllerStatus.add(blockId);
-    await seedControllerStatus(blockId);
+    seedRecords.set(blockId, {
+        inFlight: true,
+        answered: false,
+        failures: rec?.failures ?? 0,
+        lastFailAt: rec?.lastFailAt ?? 0,
+    });
+    const answered = await seedControllerStatus(blockId);
+    seedRecords.set(blockId, seedReadEnded(rec, answered, Date.now()));
+}
+
+// for tests: forget every block seedControllerStatusOnce has read
+export function resetSeedRecords() {
+    seedRecords.clear();
 }
 
 // set by devmock.ts while a dev fixture roster stands in for the live one (a CDP scenario's): its agents name blocks

@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -893,6 +894,88 @@ func TestDestroyDuringStartEndsProcess(t *testing.T) {
 			t.Fatalf("a destroyed controller started a process (returned %v, %d starts)", proc, starts)
 		}
 	})
+}
+
+// holdDoneClient records the events it delivers, in delivery order, and holds the delivery of a done controller status
+// until an agent:status arrives or the hold ends. A done held that way lets an idle published at the same time pass it,
+// so an idle the exit published before or beside the done status lands first in events.
+type holdDoneClient struct {
+	mu     sync.Mutex
+	events []wps.WaveEvent
+	idle   chan struct{}
+	once   sync.Once
+}
+
+// controllerStatusOf returns an event's controller status, published as a value or a pointer, or nil for another event.
+func controllerStatusOf(event wps.WaveEvent) *BlockControllerRuntimeStatus {
+	switch data := event.Data.(type) {
+	case BlockControllerRuntimeStatus:
+		return &data
+	case *BlockControllerRuntimeStatus:
+		return data
+	}
+	return nil
+}
+
+func (c *holdDoneClient) SendEvent(_ string, event wps.WaveEvent) {
+	if _, ok := event.Data.(baseds.AgentStatusData); ok {
+		c.once.Do(func() { close(c.idle) })
+	} else if st := controllerStatusOf(event); st != nil && st.ShellProcStatus == Status_Done {
+		select {
+		case <-c.idle:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.events = append(c.events, event)
+}
+
+// An agent whose launch dies before its session must read done before idle: a window that reads the exit's idle row
+// first fires "Finished" for a dead launch. The idle goroutine starts after markExited published the done status, so
+// it cannot pass that status even while its delivery is held.
+func TestExitPublishesDoneBeforeIdle(t *testing.T) {
+	initTestFilestore(t)
+	proc := newFakeProc()
+	stubProcessStart(t, func() (*shellexec.ShellProc, error) { return proc.shellProc(), nil })
+	blockId, tabId := insertAgentBlock(t, fakeProgramMeta())
+	t.Cleanup(func() { DestroyBlockController(blockId) })
+	ctx := context.Background()
+	if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Tab, tabId), waveobj.MetaMapType{"session:agent": "claude"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResyncController(ctx, tabId, blockId, nil, true); err != nil {
+		t.Fatal(err)
+	}
+
+	cc := &holdDoneClient{idle: make(chan struct{})}
+	prevClient := wps.Broker.GetClient()
+	wps.Broker.SetClient(cc)
+	t.Cleanup(func() { wps.Broker.SetClient(prevClient) })
+	const subscriber = "done-before-idle"
+	wps.Broker.Subscribe(subscriber, wps.SubscriptionRequest{Event: wps.Event_ControllerStatus, AllScopes: true})
+	wps.Broker.Subscribe(subscriber, wps.SubscriptionRequest{Event: wps.Event_AgentStatus, AllScopes: true})
+	t.Cleanup(func() {
+		wps.Broker.Unsubscribe(subscriber, wps.Event_ControllerStatus)
+		wps.Broker.Unsubscribe(subscriber, wps.Event_AgentStatus)
+	})
+
+	proc.KillGraceful(0) // the launch dies on its own, before any session
+	waitFor(t, "the exit's idle agent:status", cc.idle)
+
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	var order []string
+	for _, ev := range cc.events {
+		if st := controllerStatusOf(ev); st != nil && st.BlockId == blockId && st.ShellProcStatus == Status_Done {
+			order = append(order, "done")
+		} else if data, ok := ev.Data.(baseds.AgentStatusData); ok && data.ORef == waveobj.MakeORef(waveobj.OType_Block, blockId).String() && data.State == baseds.AgentState_Idle {
+			order = append(order, "idle")
+		}
+	}
+	if len(order) == 0 || order[0] != "done" || !slices.Contains(order, "idle") {
+		t.Fatalf("exit events = %v, want the done controller status before the idle agent:status", order)
+	}
 }
 
 type captureClient struct {
