@@ -24,6 +24,9 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A `/btw` asked mid-turn answers only the side question** (`btw-core.ts` btwPrompt). In Chat, give
+  an agent a request that takes a while, and while it works send `/btw <an unrelated question>`: the btw card answers
+  that question alone, with no draft of the running request and no "two questions" opening. Commit 24ece2d5b.
 - [ ] (arcterm) **A send to an exited agent from its Cockpit card after a real reload, and to one still starting**
   (`agentcomposer.tsx` useAgentSend, `chatpending.ts` wakeFailure; run cdcbc119). The `agent-start-failed` scenario
   stands in for the reload by clearing the store and stages the wake's "not asleep" answer. Reload arcterm with an
