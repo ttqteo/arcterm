@@ -11,6 +11,7 @@
 import type { AgentActionEntry } from "./agentsviewmodel";
 import type { AgentPart } from "./chatmodel";
 import { inFlight } from "./compacttimeline";
+import type { SubagentState } from "./session-models/sessionviewmodel";
 
 /** A line shows at most this many chips; the rest of what the call touched is its `more`. */
 export const MAX_STEP_CHIPS = 3;
@@ -244,11 +245,21 @@ function rowVerb(verb: Verb, a: AgentActionEntry, running: boolean): string {
     return running ? verb.doing : verb.done;
 }
 
-/** Pure: one tool call as a row. `live`: the session is working, so a call with no result is running. */
-export function stepOf(action: AgentActionEntry, live: boolean): Step {
+/** What an Agent call's row learns from the subagent it started (SubagentVM): whether it still works, and the type its
+ *  meta names. Declared here, with a type-only import, so the phone bundle that holds this file takes no runtime import. */
+export interface SubagentLink {
+    state: SubagentState;
+    agentType?: string;
+}
+
+/** Pure: one tool call as a row. `live`: the session is working, so a call with no result is running. `link`: the
+ *  subagent an Agent call started. A linked row heads with the link's type when the call's input named none, and is
+ *  running exactly while the subagent works: a background spawn's result is only its launch acknowledgement, and a
+ *  foreground one's can land after its child ended, so the call's own result says nothing about the child. */
+export function stepOf(action: AgentActionEntry, live: boolean, link?: SubagentLink): Step {
     const known = verbOf(action);
     // a subagent is named by its type ("Explore"), its task after it; a tool we have no word for by its own name
-    const type = action.verb === "spawned" ? action.subagent?.subagentType : undefined;
+    const type = action.verb === "spawned" ? (action.subagent?.subagentType ?? link?.agentType) : undefined;
     let all: StepChip[];
     if (type != null) {
         all = [{ kind: "text", text: type }];
@@ -267,7 +278,7 @@ export function stepOf(action: AgentActionEntry, live: boolean): Step {
         meta = firstLine(action.target);
     }
     const command = all[0]?.kind === "command" || all[0]?.kind === "description";
-    const running = inFlight(action, live);
+    const running = link != null ? link.state === "working" : inFlight(action, live);
     return {
         verb: command ? "" : rowVerb(known ?? USED, action, running),
         chips: all.slice(0, MAX_STEP_CHIPS),

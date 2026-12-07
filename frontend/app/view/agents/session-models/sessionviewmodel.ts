@@ -1,6 +1,6 @@
 // Pure view-model logic for the session sidebar. No React, no Wave runtime imports.
 
-import type { PendingLaunch } from "../agentsviewmodel";
+import type { AgentActionEntry, PendingLaunch } from "../agentsviewmodel";
 import type { BuilderCheckRecord } from "../brainstormmodel";
 import { versionAfter } from "../modellabel";
 
@@ -44,7 +44,17 @@ export function isNeedsYou(status: SessionStatus): boolean {
     return status === "asking" || status === "waiting";
 }
 
-export type SubagentState = "working" | "success" | "failure" | "done";
+// stopped: the person (or its parent's session ending) stopped it; not a failure to chase
+export type SubagentState = "working" | "success" | "failure" | "done" | "stopped";
+
+/** The state dot and state word color of a subagent, one edit per state for the rail, the tree and the row. */
+export const SUBAGENT_STATE_COLOR: Record<SubagentState, string> = {
+    working: "var(--color-working)",
+    success: "var(--color-success)",
+    failure: "var(--color-error)",
+    done: "var(--color-muted)",
+    stopped: "var(--color-muted)",
+};
 
 export interface SubagentVM {
     id: string;
@@ -56,6 +66,11 @@ export interface SubagentVM {
     async?: true; // spawned to run in the background, so it keeps running after its parent's turn
     startedAtMs?: number; // when it started: its spawn's timestamp, else its file's first record, else its last write
     lastWriteMs?: number; // its file's last write: for one that ended, about when it ended
+    agentType?: string; // the spawn's subagent_type, else its meta agentType: what Chat heads the step with
+    description?: string; // its meta description
+    endedAtMs?: number; // the time of its last record, once it is done
+    toolCount?: number; // distinct tool calls, leaving out the handback; only when the listing asked for counts
+    currentCall?: AgentActionEntry; // the call it waits on a result for, while it works
 }
 
 /** Pure: whether the subagent `agentId` is working in `subs` (its parent's list). A missing list, a missing entry and
@@ -413,8 +428,8 @@ export function withDismissed(list: unknown, id: string): string[] {
 
 /** Pure: the subagents the tree still shows — those still working, and those that failed while the failure still
  *  needs the person: not once the agent moved past it (failureSuperseded) or the person dismissed it (`dismissed`,
- *  subagent ids). Children that finished cleanly (success) or terminated with unknown outcome (done) are dropped so
- *  a completed fan-out doesn't linger. Never mutates input. */
+ *  subagent ids). Children that finished cleanly (success), terminated with unknown outcome (done) or were stopped
+ *  are dropped so a completed fan-out doesn't linger. Never mutates input. */
 export function visibleSubagents(
     subagents: SubagentVM[],
     dismissed: ReadonlySet<string> = new Set<string>()

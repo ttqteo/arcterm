@@ -885,7 +885,7 @@ func TestListSubagents(t *testing.T) {
 	write("aaa", "Explore the repo")
 	write("bbb", "Plan the work")
 
-	infos, err := listSubagents(parent)
+	infos, err := listSubagents(parent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -910,7 +910,7 @@ func TestListSubagentsMissingDir(t *testing.T) {
 	if err := os.WriteFile(parent, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	infos, err := listSubagents(parent)
+	infos, err := listSubagents(parent, false)
 	if err != nil {
 		t.Fatalf("missing subagents dir must not error: %v", err)
 	}
@@ -944,7 +944,7 @@ func TestListSubagentsStartAndLastWrite(t *testing.T) {
 	write("stamped", `{"type":"user","timestamp":"2026-11-24T18:34:36.123Z","message":{"content":"Implement"}}`)
 	write("bare", `{"type":"user","message":{"content":"Plan"}}`)
 
-	infos, err := listSubagents(parent)
+	infos, err := listSubagents(parent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -985,7 +985,7 @@ func TestSubagentDoneSignal(t *testing.T) {
 		`{"agentId":"live1","type":"user","message":{"content":"Plan"}}`,
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read"}]}}`)
 
-	infos, err := listSubagents(parent)
+	infos, err := listSubagents(parent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1041,7 +1041,7 @@ func TestSubagentDoneSignalReadsTodaysEndings(t *testing.T) {
 		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"e1","content":"ok"}]}}`,
 		hook)
 
-	infos, err := listSubagents(parent)
+	infos, err := listSubagents(parent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1121,7 +1121,7 @@ func TestSubagentEndedByParentNotification(t *testing.T) {
 	midTool("live", at("2026-11-24T18:59:00Z"))
 
 	read := func() map[string]wshrpc.SubagentFileInfo {
-		infos, err := listSubagents(parent)
+		infos, err := listSubagents(parent, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1194,7 +1194,7 @@ func TestSubagentModel(t *testing.T) {
 	writeRecs("fresh",
 		`{"agentId":"fresh","type":"user","message":{"content":"Fix it"}}`)
 
-	infos, err := listSubagents(parent)
+	infos, err := listSubagents(parent, false)
 	if err != nil {
 		t.Fatal(err)
 	}

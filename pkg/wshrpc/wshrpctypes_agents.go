@@ -268,6 +268,9 @@ type CommandGetAgentTranscriptRtnData struct {
 
 type CommandGetSubagentsData struct {
 	Path string `json:"path"` // the PARENT agent transcript path; its subagents/ dir is derived from it
+	// Counts asks for ToolCount on every child: the whole of each file is read once, then only what was appended.
+	// Without it a listing reads each child's tail and ToolCount stays nil.
+	Counts bool `json:"counts,omitempty"`
 }
 
 type CommandGetSubagentsRtnData struct {

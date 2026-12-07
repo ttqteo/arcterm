@@ -137,7 +137,7 @@ func (ws *WshServer) ForkAgentSessionCommand(ctx context.Context, data wshrpc.Co
 }
 
 func (ws *WshServer) GetSubagentsCommand(ctx context.Context, data wshrpc.CommandGetSubagentsData) (*wshrpc.CommandGetSubagentsRtnData, error) {
-	infos, err := listSubagents(data.Path)
+	infos, err := listSubagents(data.Path, data.Counts)
 	if err != nil {
 		return nil, fmt.Errorf("listing subagents: %w", err)
 	}

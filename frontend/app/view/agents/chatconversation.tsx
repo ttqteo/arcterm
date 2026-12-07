@@ -168,7 +168,7 @@ import { useSkimFold } from "./chatskimstore";
 import { placeStepLists, stepsPartKey, type AgentNow } from "./chatsteplist";
 import { ChatStepsHost, StepsPart } from "./chatsteplistview";
 import { foreignPathGuesses, turnFileAbs, turnFileDiff, turnFiles } from "./chatsteps";
-import { ChatSteps } from "./chatstepsview";
+import { ChatSteps, useAgentSubagents } from "./chatstepsview";
 import { recentPrompts, writesVietnamese } from "./chatsuggest";
 import { chatJudgeAtom } from "./chatsuggeststore";
 import { TaggedPromptText } from "./chattagblock";
@@ -200,7 +200,7 @@ import { agentProject } from "./runlineage";
 import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
-import { compactionsByIdAtom } from "./subagentsstore";
+import { compactionsByIdAtom, openSubagent } from "./subagentsstore";
 import { firstItemBelow, keepTranscriptPlace, layoutPerScreenPx, transcriptPlace } from "./transcriptplace";
 import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
@@ -1169,6 +1169,28 @@ function ChatCompactionDivider({
     );
 }
 
+// Chat's finish notice of a background subagent: Open when the notice's tool-use id names a child of this agent that has
+// a transcript on disk to show
+function ChatTaskNotification({
+    item,
+    agentId,
+}: {
+    item: Extract<ChatMarker, { kind: "notification" }>;
+    agentId?: string;
+}) {
+    const subs = useAgentSubagents(agentId, item.toolUseId != null);
+    const sub = item.toolUseId != null ? subs?.find((s) => s.toolUseId === item.toolUseId) : undefined;
+    const canOpen = sub?.transcriptPath != null && agentId != null;
+    return (
+        <TaskNotificationRow
+            summary={item.summary}
+            status={item.status}
+            result={item.result}
+            subagent={canOpen ? { id: sub.id, onOpen: () => openSubagent(agentId, sub) } : undefined}
+        />
+    );
+}
+
 // whether a memory lint card can act (memlintcard.ts cardState): Chat was given a live agent (`agent` and `model`) that has
 // neither exited nor gone to sleep, and the notice is the newest of the conversation. Any other card is a read-only row
 function memlintActionable(item: ChatItem, live: boolean): boolean {
@@ -1194,7 +1216,7 @@ function Marker({
         case "interrupted":
             return <InterruptedDivider dropped={item.dropped} />;
         case "notification":
-            return <TaskNotificationRow summary={item.summary} status={item.status} result={item.result} />;
+            return <ChatTaskNotification item={item} agentId={agentId} />;
         case "memlint":
             return (
                 <MemlintCard
@@ -2115,6 +2137,10 @@ export function ChatConversation({
         if (item.kind === "marker" && item.item.kind === "memlint") {
             return ["memlint", memlintActionable(item, canAct), agent?.id, agent?.blockId].join("\n");
         }
+        // a background subagent's finish notice opens the child of this agent its tool-use id names
+        if (item.kind === "marker" && item.item.kind === "notification") {
+            return ["notification", agent?.id].join("\n");
+        }
         if (item.kind !== "agent") {
             return "";
         }
@@ -2236,6 +2262,7 @@ export function ChatConversation({
                         live={toolsLive}
                         growing={growing}
                         onToggle={() => toggle(key, shown)}
+                        agentId={agent?.id}
                     />
                 );
             }

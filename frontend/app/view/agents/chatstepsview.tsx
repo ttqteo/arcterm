@@ -11,22 +11,27 @@
 // .superpowers/design/chat-compact-work/project (Main, States, Calm).
 // Named chatstepsview, not chatsteps: chatsteps.ts holds the pure model, and `./chatsteps` resolves to the .ts first.
 
+import { CrossFade } from "@/app/element/crossfade";
 import { ImageZoom } from "@/app/element/imagezoom";
 import { springReveal } from "@/app/element/motiontokens";
 import { modalsModel } from "@/app/store/modalmodel";
 import { useLocalImage } from "@/app/view/jarvis/localimage";
 import { cn } from "@/util/util";
+import { atom, useAtomValue } from "jotai";
 import { ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, ImageOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { detailExceedsInline, type AgentActionEntry } from "./agentsviewmodel";
 import { editCounts, foldOf, pictureOf, stepOf, stepRows, stretchPictures, type StepChip } from "./chatsteps";
 import { stepSummary, stretchTime } from "./chatstepsummary";
 import { CommandOutput, outputAsCode, ShellCommand } from "./commandtext";
 import { stretchMs, type WorkItem } from "./compacttimeline";
-import { PromptImages, ToolDetailBody, useNow } from "./narrationtimeline";
+import { OpenSubagentButton, PromptImages, ToolDetailBody, useNow } from "./narrationtimeline";
 import { PathLink } from "./pathlinkcontext";
 import { PINNED_PROMPT_HEIGHT_VAR } from "./pinnedpromptbar";
+import type { SubagentVM } from "./session-models/sessionviewmodel";
+import { subagentLineText, subagentOutcomeWord } from "./subagentline";
+import { openSubagent, subagentsByIdAtom } from "./subagentsstore";
 
 function baseName(path: string): string {
     return path.split(/[\\/]/).pop() || path;
@@ -305,6 +310,52 @@ function PictureDetail({ path }: { path: string }) {
     );
 }
 
+const NO_SUBAGENTS = atom<Record<string, SubagentVM[]>>({});
+
+/** The subagents of Chat's agent `agentId` (subagentsstore.ts), or undefined with no agent. Subscribed only when `wanted`
+ *  (the stretch or the notice holds an Agent call to link): every other one stays out of the 2 s listing's redraws. */
+export function useAgentSubagents(agentId: string | undefined, wanted: boolean): SubagentVM[] | undefined {
+    const all = useAtomValue(wanted ? subagentsByIdAtom : NO_SUBAGENTS);
+    return agentId != null ? all[agentId] : undefined;
+}
+
+const NO_LINKS: ReadonlyMap<string, SubagentVM> = new Map();
+
+// the subagents by the tool-use id of the Agent call that started each: the key an Agent step finds its child by
+function byToolUseId(subs: SubagentVM[] | undefined): ReadonlyMap<string, SubagentVM> {
+    const links = new Map<string, SubagentVM>();
+    for (const s of subs ?? []) {
+        if (s.toolUseId != null) {
+            links.set(s.toolUseId, s);
+        }
+    }
+    return links;
+}
+
+// the second line of a linked Agent step: "↳ Searching parseplan · 1m 04s · 9 tools" while its subagent works, "↳ done ·
+// 1m 00s · 14 tools" after. A change of call fades in over the one before (the elapsed time and the count tick inside
+// the same copy); a child that stopped working fades from its call to its outcome.
+function SubagentLine({ sub }: { sub: SubagentVM }) {
+    const working = sub.state === "working";
+    const now = useNow(working);
+    const swapKey = (working ? sub.currentCall?.startedAt?.toString() : undefined) ?? subagentOutcomeWord(sub.state);
+    const text = subagentLineText(sub, now);
+    return (
+        <div
+            data-subagent-line
+            title={text}
+            className="relative flex min-w-0 gap-1.5 px-3 pb-[9px] text-[12px] text-muted"
+        >
+            <span aria-hidden className="shrink-0">
+                ↳{" "}
+            </span>
+            <CrossFade swapKey={swapKey} className="block min-w-0 truncate">
+                {text}
+            </CrossFade>
+        </div>
+    );
+}
+
 const ROW = "flex min-w-0 items-center gap-2 px-3 py-[9px] text-[13px]";
 
 // a click on a row opens it, a drag that selected its text does not (it ends in a click too: it copies); Enter and Space
@@ -334,6 +385,8 @@ function StepRow({
     open,
     onToggle,
     bare,
+    sub,
+    onOpenSub,
 }: {
     action: AgentActionEntry;
     live: boolean;
@@ -341,8 +394,13 @@ function StepRow({
     onToggle: () => void;
     // a call under a folded row, which already names its file: indented, no target
     bare?: boolean;
+    // the subagent an Agent call started (its tool-use id joins them): its type heads the row, the row spins while it
+    // works, a second line says what it is doing, and Open shows it (`onOpenSub`, left out for a child with no
+    // transcript on disk, which has nothing to show)
+    sub?: SubagentVM;
+    onOpenSub?: () => void;
 }) {
-    const step = stepOf(action, live);
+    const step = stepOf(action, live, sub != null ? { state: sub.state, agentType: sub.agentType } : undefined);
     const detail = action.detail;
     const neutral = !step.running && !live && action.outcome == null;
     const blocked = action.outcome === "blocked";
@@ -371,6 +429,7 @@ function StepRow({
             <div
                 ref={rowRef}
                 data-chat-step
+                data-chat-step-subagent={sub?.id}
                 data-chat-step-running={step.running ? "" : undefined}
                 data-tool-running={step.running ? "" : undefined}
                 data-tool-settled={neutral ? "" : undefined}
@@ -382,6 +441,8 @@ function StepRow({
                 className={cn(
                     ROW,
                     bare && "pl-9",
+                    // its ↳ line is the rest of the row's height
+                    sub != null && "pb-1",
                     opens && "cursor-pointer hover:bg-surface",
                     // opened, the row sticks to the top of Chat while its output scrolls past, so a click folds it from
                     // anywhere in it; below the pinned prompt as a code block's head does (codeblock.tsx), which is why
@@ -407,6 +468,9 @@ function StepRow({
                 <Meta text={step.meta} />
                 {step.failed ? null : <Counts edits={editCounts(action)} data-chat-step-diff="" />}
                 {step.command && (blocked || exit !== 0) ? <ExitMark exit={exit} /> : null}
+                {sub != null && onOpenSub != null ? (
+                    <OpenSubagentButton subagentId={sub.id} onOpen={onOpenSub} />
+                ) : null}
                 {step.running ? (
                     <span className="flex text-muted">
                         <Spinner size={12} />
@@ -422,6 +486,21 @@ function StepRow({
                     </span>
                 ) : null}
             </div>
+            {/* the line grows in when the link arrives after the row (its first listing), as a row in Chat does */}
+            <AnimatePresence initial={false}>
+                {sub != null ? (
+                    <motion.div
+                        key="subagent-line"
+                        variants={springReveal}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                        className="overflow-clip"
+                    >
+                        <SubagentLine sub={sub} />
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
             <AnimatePresence initial={false}>
                 {picture != null && open ? (
                     <PictureDetail key="picture" path={picture} />
@@ -535,7 +614,17 @@ function toggled(prev: Set<number>, index: number): Set<number> {
 // folds, and the rows the agent adds while it works open on the spring as they land (the ones there when it opens are drawn
 // at once). A run of calls on one file is one FoldRow, keyed by its first call, so a call joining the run grows its count
 // in place.
-function StepList({ work, live }: { work: WorkItem; live: boolean }) {
+function StepList({
+    work,
+    live,
+    agentId,
+    links,
+}: {
+    work: WorkItem;
+    live: boolean;
+    agentId: string | undefined;
+    links: ReadonlyMap<string, SubagentVM>;
+}) {
     const [opened, setOpened] = useState<Set<number>>(new Set());
     const [folds, setFolds] = useState<Set<number>>(new Set());
     const toggle = (index: number) => setOpened((prev) => toggled(prev, index));
@@ -543,6 +632,9 @@ function StepList({ work, live }: { work: WorkItem; live: boolean }) {
         <AnimatePresence initial={false}>
             {stepRows(work.actions).map((row, i) => {
                 const index = work.startIndex + row.start;
+                // an Agent call never folds (stepRows folds file tools), so a linked one is a row of its own
+                const toolUseId = row.actions[0].subagent?.toolUseId;
+                const sub = toolUseId != null ? links.get(toolUseId) : undefined;
                 return (
                     <motion.div
                         key={index}
@@ -557,6 +649,12 @@ function StepList({ work, live }: { work: WorkItem; live: boolean }) {
                                 live={live}
                                 open={opened.has(index)}
                                 onToggle={() => toggle(index)}
+                                sub={sub}
+                                onOpenSub={
+                                    sub?.transcriptPath != null && agentId != null
+                                        ? () => openSubagent(agentId, sub)
+                                        : undefined
+                                }
                             />
                         ) : (
                             <FoldRow
@@ -589,6 +687,7 @@ export function ChatSteps({
     live,
     growing,
     onToggle,
+    agentId,
 }: {
     work: WorkItem;
     // drawn open: the person's press, or open by default while it grows
@@ -598,16 +697,24 @@ export function ChatSteps({
     // the last part of the turn being written: another call may still join it
     growing: boolean;
     onToggle: () => void;
+    // the agent this Chat is of: its subagents (subagentsstore.ts) are what an Agent call in the stretch links to. Left
+    // out where there is no agent, and then no step links
+    agentId?: string;
 }) {
     const shown = open;
     const summary = stepSummary(work.actions, live);
     const running = summary.running;
     const now = useNow(running);
+    const subs = useAgentSubagents(
+        agentId,
+        work.actions.some((a) => a.subagent?.toolUseId != null)
+    );
+    const links = useMemo(() => (subs != null ? byToolUseId(subs) : NO_LINKS), [subs]);
     if (work.actions.length === 1 && !growing) {
         return (
             <div data-chat-work data-chat-work-single className="flex flex-col">
                 <div data-chat-tools className="overflow-clip rounded-[10px] border border-edge-mid">
-                    <StepList work={work} live={live} />
+                    <StepList work={work} live={live} agentId={agentId} links={links} />
                 </div>
             </div>
         );
@@ -672,7 +779,7 @@ export function ChatSteps({
                         className="overflow-clip"
                     >
                         <div className="mt-2 overflow-clip rounded-[10px] border border-edge-mid">
-                            <StepList work={work} live={live} />
+                            <StepList work={work} live={live} agentId={agentId} links={links} />
                         </div>
                     </motion.div>
                 ) : null}

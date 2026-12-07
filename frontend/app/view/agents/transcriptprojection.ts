@@ -6,7 +6,7 @@
 
 import { parseBtwNotice } from "../../../../claude/arc-mod/hooks/btw-core";
 import { parseMemlintNotice } from "../../../../claude/arc-mod/hooks/memlint-core";
-import type { AgentEntry, CardTask, ReportedFinding, SubagentCall } from "./agentsviewmodel";
+import type { AgentActionEntry, AgentEntry, CardTask, ReportedFinding, SubagentCall } from "./agentsviewmodel";
 import { plainText } from "./ansitext";
 import { lastStepsOf } from "./chatsteplist";
 import { answerAsk, askQuestions, buildEditDiff, parseGrep, sliceRead, toolResultText } from "./tooldetail";
@@ -898,6 +898,9 @@ export interface SubagentSpawn {
     // a background agent: its tool_result was only the launch ack, so it is done (and failed or not) when a
     // <task-notification> names it; until then its own transcript is all that says whether it ended
     async?: true;
+    // a background agent whose notification says killed or stopped: the person or a session end stopped it, which is not
+    // the failure a failed one is (done is true and failed false)
+    stopped?: true;
     startMs?: number; // when the parent called it: its tool_use record's timestamp
 }
 
@@ -915,9 +918,9 @@ function isAsyncLaunchAck(block: any, rec: any): boolean {
     );
 }
 
-// Ends the background spawns the <task-notification>s in a record name. A completed one is a success, any other end
-// (failed, killed, stopped) a failure; a "running" one ends nothing. A foreground spawn is ended by its tool_result
-// alone, so a notification that names one changes nothing.
+// Ends the background spawns the <task-notification>s in a record name. A completed one is a success, a failed one a
+// failure, and a killed or stopped one is stopped; a "running" one ends nothing. A foreground spawn is ended by its
+// tool_result alone, so a notification that names one changes nothing.
 function endBackgroundSpawns(spawns: Map<string, SubagentSpawn>, rec: any): void {
     for (const text of notificationTexts(rec)) {
         for (const note of text.matchAll(/<task-notification>[^]*?<\/task-notification>/g)) {
@@ -926,7 +929,12 @@ function endBackgroundSpawns(spawns: Map<string, SubagentSpawn>, rec: any): void
             const s = toolUseId ? spawns.get(toolUseId) : undefined;
             if (s?.async && status != null && status !== "running") {
                 s.done = true;
-                s.failed = status !== "completed";
+                s.failed = status === "failed";
+                if (status === "stopped") {
+                    s.stopped = true;
+                } else {
+                    delete s.stopped;
+                }
             }
         }
     }
@@ -935,7 +943,7 @@ function endBackgroundSpawns(spawns: Map<string, SubagentSpawn>, rec: any): void
 /** Pure: Task/Agent tool_use blocks in a Claude transcript -> subagent spawns, each joined to its
  *  tool_result by tool_use_id (done + failed via is_error). A spawn with no matching result is still
  *  running (done=false), and so is a background one whose result was only its launch ack (async) until a
- *  <task-notification> naming its tool-use id ends it: completed is done, any other status failed.
+ *  <task-notification> naming its tool-use id ends it: completed is done, failed is failed, killed and stopped are stopped.
  *  Spawns keep first-seen order; non-Task tools are ignored. */
 export function extractSubagentSpawns(lines: string[]): SubagentSpawn[] {
     const spawns = new Map<string, SubagentSpawn>();
@@ -983,6 +991,22 @@ export function extractSubagentSpawns(lines: string[]): SubagentSpawn[] {
         }
     }
     return order.map((id) => spawns.get(id)!);
+}
+
+/** Pure: a subagent's running call (from its listing) as the pending action its own transcript would draw, run through
+ *  projectTranscript as one assistant tool_use record so it is named by the same verb, target and title code as a step
+ *  row. Undefined for a call with no name, and for the handback, which the projection never draws. */
+export function subagentCallEntry(call: SubagentLiveCall): AgentActionEntry | undefined {
+    if (call.name == null || call.name === "") {
+        return undefined;
+    }
+    const rec = {
+        type: "assistant",
+        ...(call.startedatms ? { timestamp: new Date(call.startedatms).toISOString() } : {}),
+        message: { content: [{ type: "tool_use", id: "live", name: call.name, input: call.input ?? {} }] },
+    };
+    const entry = projectTranscript([JSON.stringify(rec)])[0];
+    return entry?.kind === "action" ? entry : undefined;
 }
 
 export type BackgroundTaskStatus = "running" | "completed" | "failed" | "stopped";

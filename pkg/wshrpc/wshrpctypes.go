@@ -247,6 +247,30 @@ type SubagentFileInfo struct {
 	// how the parent's <task-notification> for this child (task id = AgentId) says it ended: completed, failed, killed
 	// or stopped; "" when the child ended on its own record first, or no notification ends it
 	EndStatus string `json:"endstatus,omitempty"`
+	// Stopped: the person's interrupt marker ended it, or its meta says stoppedByUser. Done stays true too, so every
+	// reader of Done is unchanged.
+	Stopped bool `json:"stopped,omitempty"`
+	// EndedAtMs is the time of its last user or assistant record, once Done; 0 before.
+	EndedAtMs int64 `json:"endedatms,omitempty"`
+	// From the child's agent-<id>.meta.json: the Agent / Task call that spawned it, its subagent type and description,
+	// and whether it was spawned to run in the background.
+	ToolUseId   string `json:"tooluseid,omitempty"`
+	AgentType   string `json:"agenttype,omitempty"`
+	Description string `json:"description,omitempty"`
+	Background  bool   `json:"background,omitempty"`
+	// ToolCount is the distinct tool calls the child made, leaving out the handback; nil unless the listing asked for
+	// Counts.
+	ToolCount *int `json:"toolcount,omitempty"`
+	// CurrentCall is the latest call still waiting on its result, only while the child is not Done; never the handback.
+	CurrentCall *SubagentLiveCall `json:"currentcall,omitempty"`
+}
+
+// SubagentLiveCall is the call a running subagent waits on a result for. Input keeps only the keys that step naming
+// reads, each cut short, so a running Write does not ship its file body on every poll.
+type SubagentLiveCall struct {
+	Name        string            `json:"name,omitempty"`
+	Input       map[string]string `json:"input,omitempty"`
+	StartedAtMs int64             `json:"startedatms,omitempty"`
 }
 
 type UsageBucket struct {
