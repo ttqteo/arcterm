@@ -203,6 +203,12 @@ describe("popoverProgress", () => {
         const p = popoverProgress({ chunks: [chunk("A", "done"), chunk("S", "skipped")] });
         expect(p).toEqual({ segments: ["done", "skipped"], done: 2, total: 2 });
     });
+
+    it("counts a deferred chunk beside the done ones, in its own tone", () => {
+        const p = popoverProgress({ chunks: [chunk("A", "done"), chunk("S", "skipped"), chunk("D", "deferred")] });
+        expect(p).toEqual({ segments: ["done", "skipped", "deferred"], done: 3, total: 3 });
+        expect(chipCount({ chunks: [chunk("A", "done"), chunk("D", "deferred"), chunk("B", "pending")] })).toBe("2/3");
+    });
 });
 
 describe("chipCount", () => {
