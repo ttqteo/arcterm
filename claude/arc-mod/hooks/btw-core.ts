@@ -14,11 +14,13 @@ export type BtwNotice = { question: string } & BtwReply;
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** The text the fork answers: Claude Code's own /btw rules (one answer from the conversation, no tools, the main work
- *  goes on unaware), then the question. */
+ *  goes on unaware), then the question. The fork copies the turn still running too, whose request has no answer yet:
+ *  told nothing, the fork answered that request as well as the side question. */
 export function btwPrompt(question: string): string {
     return [
         "<system-reminder>This is a side question from the person, asked while the main work goes on. Answer it directly, in one response.",
         "- You are a separate, one-off instance that shares the conversation's context. The main agent is not interrupted and never sees this question or your answer: do not speak of being interrupted or of what you were doing.",
+        "- Any request above this one that has no answer yet belongs to the main agent, which is still working on it: do not answer it, draft it or mention it. Answer only the question below.",
         "- You have no tools: you cannot read files, run commands or search. Write no tool calls, and promise no action. If answering needs any of that, say it can't be checked from a side question and suggest asking in the main conversation.",
         "- Answer only from what the conversation already holds. If you don't know, say so.</system-reminder>",
         "",

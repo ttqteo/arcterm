@@ -39,6 +39,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A `/btw` asked while the agent is still working answers only your side question: before, it also answered (or
+  drafted) the request the agent was busy with.
 - The progress bar in an agent's Initiative tab counts skipped chunks again, in a lighter grey, so its total matches
   the Chunks list below it; the ◇ chip in the agent header and a split cell's bar read the same.
 - A message sent to an agent that exited before it started a session comes back with a toast that has a Restart
