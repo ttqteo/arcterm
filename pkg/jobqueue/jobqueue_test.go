@@ -39,8 +39,12 @@ func TestPlan(t *testing.T) {
 		{"head starts on a free slot", []Job{wait("a", gb)}, 1, 8 * gb, []string{"a"}, ""},
 		{"slot busy", []Job{run("r", gb, old), wait("a", gb)}, 1, 8 * gb, nil, "slot busy"},
 		{"two slots start two", []Job{wait("a", gb), wait("b", gb)}, 2, 8 * gb, []string{"a", "b"}, ""},
-		{"RAM short", []Job{wait("a", 3*gb)}, 1, 2 * gb, nil, "needs 3 GB, 2 GB free"},
-		{"no overtaking", []Job{wait("big", 6*gb), wait("small", gb)}, 2, 4 * gb, nil, "needs 6 GB, 4 GB free"},
+		{"RAM short", []Job{run("r", gb, old), wait("a", 3*gb)}, 2, 2 * gb, nil, "needs 3 GB, 2 GB free"},
+		{"no overtaking", []Job{run("r", gb, old), wait("big", 6*gb), wait("small", gb)}, 3, 4 * gb, nil, "needs 6 GB, 4 GB free"},
+		// the RAM the head waits for is held outside the queue, so with nothing running waiting would not free it: j415
+		// (verify.mjs, 12.3 GB) waited 11 h with 8-10 GB free and no heavy job running, and every job behind it with it
+		// (2026-12-06)
+		{"RAM short with nothing running starts the head alone", []Job{wait("big", 12*gb), wait("small", 3*gb)}, 2, 9 * gb, []string{"big"}, "needs 3 GB, 0 GB free"},
 		{"a ramping job counts its peak", []Job{run("r", 3*gb, t0), wait("a", 3*gb)}, 2, 6 * gb, nil, "needs 3 GB, 3 GB free"},
 		{"a ramped job does not", []Job{run("r", 3*gb, old), wait("a", 3*gb)}, 2, 6 * gb, []string{"a"}, ""},
 		{"forced starts past both gates", []Job{run("r", gb, old), {Id: "f", Request: Request{Name: "f", Bytes: 9 * gb}, Forced: true}}, 1, gb, []string{"f"}, ""},
@@ -80,6 +84,7 @@ func TestPlanModes(t *testing.T) {
 	}{
 		{"auto starts past a full slot count", []Job{run("r", gb, old), wait("a", gb), wait("b", gb)}, ModeAuto, 8 * gb, []string{"a", "b"}, ""},
 		{"auto still waits on RAM", []Job{run("r", gb, old), wait("a", 3*gb)}, ModeAuto, 2 * gb, nil, "needs 3 GB, 2 GB free"},
+		{"auto starts the head alone on short RAM once nothing runs", []Job{wait("a", 12*gb), wait("b", 3*gb)}, ModeAuto, 9 * gb, []string{"a"}, "needs 3 GB, 0 GB free"},
 		{"auto counts a ramping job's peak", []Job{run("r", 3*gb, t0), wait("a", 3*gb)}, ModeAuto, 6 * gb, nil, "needs 3 GB, 3 GB free"},
 		{"off starts every job, whatever runs and whatever RAM is free", []Job{run("r", gb, old), wait("a", 9*gb), wait("b", gb)}, ModeOff, gb, []string{"a", "b"}, ""},
 		{"auto runs one e2e at a time though the RAM fits two", []Job{run("e2e script", 4*gb, old), wait("smoke script", gb)}, ModeAuto, 24 * gb, nil, ReasonBrowserRunBusy},

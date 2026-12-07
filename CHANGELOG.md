@@ -138,6 +138,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A heavy job whose RAM estimate is more than the machine has free now starts on its own once no other heavy job is
+  running, instead of waiting in the Jobs queue for hours and holding every job behind it.
 - Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
   Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
   pressing it failed with "already handed off".
