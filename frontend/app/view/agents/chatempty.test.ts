@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { chatEmptyError, chatEmptyPeek, chatEmptyView, PEEK_MAX_LINES } from "./chatempty";
+import {
+    chatEmptyError,
+    chatEmptyPeek,
+    chatEmptyView,
+    exitedBeforeSession,
+    harnessLabel,
+    PEEK_MAX_LINES,
+    processEnded,
+} from "./chatempty";
 
 describe("chatEmptyError", () => {
     // the words wavesrv's getagenttranscript answers for a file not there (transcript.go's noTranscriptFile)
@@ -166,6 +174,50 @@ describe("chatEmptyView, a process that ended before it started a session", () =
         expect(chatEmptyError("reading agent transcript: Access is denied.", "exited")).toBe(
             "reading agent transcript: Access is denied."
         );
+    });
+});
+
+describe("exitedBeforeSession and processEnded", () => {
+    const done = { shellprocstatus: "done", shellprocexitcode: 3, shellprocstartts: 1_000, shellprocexitts: 2_000 };
+    const running = { shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: 1_000 };
+
+    it("holds for an awake agent whose process ended and that reported no session", () => {
+        expect(exitedBeforeSession({}, done)).toBe(true);
+        expect(processEnded({}, done)).toBe(true);
+    });
+
+    it("is the exited phase's reading: whatever draws exited here, with no session, holds", () => {
+        const agent = { agent: "claude", state: "working" as const, startError: undefined, sleeping: undefined };
+        expect(chatEmptyView(agent, { status: done, screen: [] }).phase).toBe("exited");
+        expect(exitedBeforeSession(agent, done)).toBe(true);
+        expect(chatEmptyView(agent, { status: running, screen: [] }).phase).toBe("starting");
+        expect(exitedBeforeSession(agent, running)).toBe(false);
+    });
+
+    it("does not hold for an agent that ended after its session started: it has a transcript path, and keeps the wake", () => {
+        expect(exitedBeforeSession({ transcriptPath: "C:\\x\\s.jsonl" }, done)).toBe(false);
+        expect(exitedBeforeSession({ transcriptPath: "" }, done)).toBe(true);
+    });
+
+    it("does not hold while the process runs, or with no status read", () => {
+        expect(exitedBeforeSession({}, running)).toBe(false);
+        expect(exitedBeforeSession({}, { shellprocstatus: "init", shellprocexitcode: 0 })).toBe(false);
+        expect(exitedBeforeSession({}, undefined)).toBe(false);
+        expect(exitedBeforeSession({}, null)).toBe(false);
+    });
+
+    it("leaves a controller that refused to start, and a sleeping agent, to their own states", () => {
+        expect(exitedBeforeSession({ startError: "boom" }, done)).toBe(false);
+        expect(exitedBeforeSession({ sleeping: { since: 1, freedBytes: 0 } }, done)).toBe(false);
+    });
+});
+
+describe("harnessLabel", () => {
+    it("names the harness as Chat's empty area does, and the agent when it knows none", () => {
+        expect(harnessLabel("claude")).toBe("Claude Code");
+        expect(harnessLabel("pi")).toBe("Pi");
+        expect(harnessLabel(undefined)).toBe("the agent");
+        expect(harnessLabel("nonesuch")).toBe("the agent");
     });
 });
 

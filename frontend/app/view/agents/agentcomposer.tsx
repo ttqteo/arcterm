@@ -5,15 +5,26 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn, fireAndForget } from "@/util/util";
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { getControllerStatusAtom } from "./agentcontrollerstore";
 import { wakeAgent, wakeErrorToast } from "./agentsleep";
 import { askBtw, logLine, submitToAgent } from "./agentsubmit";
 import type { AgentState, AgentVM } from "./agentsviewmodel";
 import { answerAgentAsk, type AskModel } from "./askanswer";
 import { withBoardRef } from "./chatboardref";
+import { exitedBeforeSession, harnessLabel } from "./chatempty";
 import { answersKeptAsk } from "./chathandoff";
 import { withResultLines } from "./chatinitiative";
 import { expandPastes, joinPastes, splitPastes } from "./chatpastes";
-import { btwQuestion, processGone, repeatsSend, sendFailure, type LastSend, type SendFailure } from "./chatpending";
+import {
+    btwQuestion,
+    exitedFailure,
+    processGone,
+    repeatsSend,
+    sendFailure,
+    wakeFailure,
+    type LastSend,
+    type SendFailure,
+} from "./chatpending";
 import { mergeTaken } from "./chattakeback";
 import { messageWithAttachments, type Attachment } from "./composerattachments";
 import { useFallingAsleep, type FallAsleepPhase } from "./fallasleepstore";
@@ -64,12 +75,16 @@ export interface AgentComposerHandle {
 }
 
 /** What a send needs to know of the agent: its tab id (the wake draft's key), its name (the wake error's), and whether
- *  it sleeps. */
+ *  it sleeps. Its harness, start error and transcript path tell a send that found no process whether the agent exited
+ *  before it started a session (chatempty.ts exitedBeforeSession). */
 export interface AgentSendTarget {
     id: string;
     name?: string;
+    agent?: AgentVM["agent"];
     sleeping?: AgentVM["sleeping"];
     ask?: AgentVM["ask"];
+    startError?: AgentVM["startError"];
+    transcriptPath?: AgentVM["transcriptPath"];
 }
 
 export interface AgentSend {
@@ -246,20 +261,26 @@ export function useAgentSend(
                     onDelivered?.();
                 } catch (e) {
                     let f = sendFailure(e);
-                    // the agent's process is gone (it exited: /exit, a crash), so nothing was typed: start it again
-                    // on its session, as a wake does, and the message goes in once it is back
                     if (agent != null && processGone(f)) {
-                        logLine(`[chat-send] restart block=${target.slice(0, 8)} after="${f.reason}"`);
-                        try {
-                            await wakeAgent(agent.id, { message: wire });
-                            onDelivered?.();
-                            return;
-                        } catch (we) {
-                            const reason = we instanceof Error ? we.message : String(we);
-                            f = {
-                                ...f,
-                                message: `Its process had exited and it could not be started again (${reason}). It is back in the chat box.`,
-                            };
+                        if (exitedBeforeSession(agent, globalStore.get(getControllerStatusAtom(target)))) {
+                            // it ended before it ever reported a session: wavesrv's roster does not list it, so a wake
+                            // cannot bring it back, and it most often died at launch. The text goes back to the box
+                            // and the toast points at Chat's Restart, which the pending bubble's going brings back
+                            logLine(
+                                `[chat-send] exited-before-session block=${target.slice(0, 8)} after="${f.reason}"`
+                            );
+                            f = exitedFailure(f, harnessLabel(agent.agent));
+                        } else {
+                            // the agent's process is gone (it exited: /exit, a crash), so nothing was typed: start it
+                            // again on its session, as a wake does, and the message goes in once it is back
+                            logLine(`[chat-send] restart block=${target.slice(0, 8)} after="${f.reason}"`);
+                            try {
+                                await wakeAgent(agent.id, { message: wire });
+                                onDelivered?.();
+                                return;
+                            } catch (we) {
+                                f = wakeFailure(f, we instanceof Error ? we.message : String(we));
+                            }
                         }
                     }
                     if (f.restore) {
