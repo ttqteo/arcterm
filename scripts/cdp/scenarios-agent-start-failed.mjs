@@ -9,6 +9,12 @@
 // once, the controller keeps the block, and Chat's empty state reads it as exited with Restart (chatempty.ts). A real
 // harness exiting before a session is not staged: none does that on demand at no cost, and this real process exit takes
 // the same controller path. Still nothing is written to disk.
+// Three steps watch what a dead launch does around the roster (frontend/app/view/agents): 1c, a refused start and a
+// pre-session exit raise no "Finished" notification and leave no unread (arrange watches the two launches die, on the
+// Cockpit with the window's focus emulated, through a log of the toasts and of the roster's rows); 5d, a relaunch that
+// boots reads "Starting…" in Chat (a staged controller status, since the real boot of this node block lasts a few
+// milliseconds); 9, after a real page reload the Cockpit's Idle list holds the exited agent without Chat opening it. The
+// OS notification route and a real harness's relaunch are docs/hand-checks.md's.
 // kit is scenarios.mjs's RT_KIT (waveService, polishWaitFor).
 
 import { randomUUID } from "node:crypto";
@@ -24,6 +30,14 @@ const EXIT_LINE = "arc-exit-line";
 const EXIT_CODE = 3;
 const EXIT_PROGRAM = `console.log(/${EXIT_LINE}/.source);process.exit(${EXIT_CODE})`;
 const EXITED_WAIT_MS = 15_000;
+// notifyevents.ts COALESCE_MS: a burst of events is held this long before it is delivered, so a toast that was coming has
+// come once it has passed (plus a margin); the toast lives 6 s (notificationstore.ts TOAST_TTL_MS), so the read is inside it
+const COALESCE_MS = 2_000;
+const COALESCE_MARGIN_MS = 1_500;
+// the label of the toast a finished turn raises (notifyevents.ts diffEvents)
+const FINISHED_LABEL = "Finished";
+// the page's boot, a reload included, to its Idle list listing the exited agent
+const RELOAD_LIST_WAIT_MS = 10_000;
 
 // the app's own module instances, and the app's one AgentsViewModel
 const LIB = `
@@ -247,8 +261,206 @@ const rosterRow = (h, tabId) =>
     pageEval(
         h,
         `const row = globalStore.get(agentsModel().agentsAtom).find((a) => a.id === ${JSON.stringify(tabId)});
-        return row ? { state: row.state, hasIdleSince: row.idleSince != null, activity: row.activity ?? null } : null;`
+        return row
+            ? {
+                  state: row.state,
+                  hasIdleSince: row.idleSince != null,
+                  activity: row.activity ?? null,
+                  exitedBeforeSession: row.exitedBeforeSession === true,
+                  startError: row.startError ?? null,
+              }
+            : null;`
     );
+
+// the roster row before the app's overlays (the model's baseRosterAtom: wavesrv's idle event as it came, with the exit's
+// idle stamp the overlay drops while the controller reads done), and how long ago that stamp is against the idle grace
+const baseRow = (h, tabId) =>
+    pageEval(
+        h,
+        `const { IDLE_GRACE_MS } = await mod("app/view/agents/agentsviewmodel.ts");
+        const row = globalStore.get(agentsModel().baseRosterAtom).find((a) => a.id === ${JSON.stringify(tabId)});
+        return row
+            ? {
+                  state: row.state,
+                  idleSince: row.idleSince ?? null,
+                  transcriptPath: row.transcriptPath ?? null,
+                  ageMs: row.idleSince != null ? Date.now() - row.idleSince : null,
+                  graceMs: IDLE_GRACE_MS,
+              }
+            : null;`
+    );
+
+// Every toast the stack ever held from here on, by id (title, its eyebrow's label, its message): a toast that came and went
+// between two reads is still in it. The stack's own atom is read through a subscription, the app's module instance.
+const TOAST_LOG = "__arcStartFailedToastLog";
+const startToastLog = (h) =>
+    pageEval(
+        h,
+        `const { toastsAtom } = await mod("app/cockpit/notificationstore.ts");
+        if (window.${TOAST_LOG}) return "already-started";
+        const seen = new Map();
+        const note = () => {
+            for (const t of globalStore.get(toastsAtom)) {
+                if (!seen.has(t.id)) seen.set(t.id, { title: t.title, label: t.eyebrow?.label ?? null, message: t.message });
+            }
+        };
+        note();
+        window.${TOAST_LOG} = { seen, unsub: globalStore.sub(toastsAtom, note) };
+        return "started";`
+    );
+const readToastLog = (h) => h.ev(`(() => { const l = window.${TOAST_LOG}; return l ? [...l.seen.values()] : null; })()`);
+const stopToastLog = (h) =>
+    h.ev(`(() => {
+        const l = window.${TOAST_LOG};
+        if (!l) return false;
+        l.unsub();
+        delete window.${TOAST_LOG};
+        return true;
+    })()`);
+// the toasts on screen that say Finished, by their text: the label sits in the toast's eyebrow, beside the title
+const finishedToastsOnScreen = `(() => {
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    return [...document.querySelectorAll("[data-notification-item]")]
+        .map((root) => flat(root))
+        .filter((t) => t.includes(${JSON.stringify(FINISHED_LABEL)}));
+})()`;
+
+// the agents' unread counts (unreadagentsstore.ts), as [id, count] pairs
+const unreadOf = (h) =>
+    pageEval(
+        h,
+        `const { unreadAgentsAtom } = await mod("app/view/agents/unreadagentsstore.ts");
+        return [...globalStore.get(unreadAgentsAtom).entries()];`
+    );
+
+// Where notifysync.tsx would send a finished turn of this agent right now, rebuilt from the same atoms its routing context
+// reads (its focus, the window's size, the agents in view, the Settings toggles): "toast" is a toast in the app. It makes
+// a step's "no toast" mean something: the move it watches would have raised one here, were the roster to call it a finish.
+const routeProbe = (h, tabId) =>
+    pageEval(
+        h,
+        `const G = await mod("app/store/global.ts");
+        const { routeNotify } = await mod("app/view/agents/notifyevents.ts");
+        const { windowSize } = await mod("app/view/agents/windowsize.ts");
+        const { floatModeAtom, floatMiniAtom } = await mod("app/view/agents/floatstore.ts");
+        const { viewingIds } = await mod("app/view/agents/unreadagents.ts");
+        const { centerModeAtom } = await mod("app/view/agents/agentcenter.ts");
+        const { agentGridAtom } = await mod("app/view/agents/gridstore.ts");
+        const model = agentsModel();
+        const focused = globalStore.get(G.atoms.documentHasFocus);
+        const surface = globalStore.get(model.surfaceAtom);
+        const size = windowSize(globalStore.get(floatModeAtom), globalStore.get(floatMiniAtom));
+        const viewing = viewingIds(
+            focused,
+            surface === "agent",
+            globalStore.get(centerModeAtom),
+            globalStore.get(model.focusIdAtom),
+            globalStore.get(agentGridAtom)
+        );
+        const setting = (key) => globalStore.get(G.getSettingsKeyAtom(key)) ?? true;
+        const settings = { os: setting("notify:os"), toast: setting("notify:toast"), reply: setting("notify:reply") };
+        const event = { kind: "reply", target: { kind: "agent", agentId: ${JSON.stringify(tabId)} }, label: ${JSON.stringify(FINISHED_LABEL)},
+            tone: "done", title: "probe", body: "", loud: false };
+        return {
+            focused,
+            documentFocus: document.hasFocus(),
+            surface,
+            size,
+            viewing: [...viewing],
+            settings,
+            route: routeNotify(event, { focused, size, viewing, settings }),
+        };`
+    );
+
+// Focus emulation makes document.hasFocus() true while the window sits behind another one; the focus event is what sets
+// atoms.documentHasFocus (global-atoms.ts), so a toast routes in the app and not to the OS. Off again, the atom follows the
+// document's own focus.
+async function emulateFocus(h, on) {
+    await h.cdp("Emulation.setFocusEmulationEnabled", { enabled: on });
+    await h.ev(`window.dispatchEvent(new Event(${on ? '"focus"' : 'document.hasFocus() ? "focus" : "blur"'}))`);
+}
+
+// Every state the roster gave a row of this run's agents, in order (a row is one of ours when its name or project holds the
+// run's tag): id, name, state, whether the overlay marked it exited before its session, its start error, and when. It is read
+// for the move from working to idle of a launch that died: the Agent surface mounts a new tab's pane at once (panemounts.ts)
+// and the pane's terminal starts the block's controller, so there is no window to start a launch by hand and watch it; the
+// log is installed before the tabs exist and sees the real move, snapshot by snapshot.
+const ROSTER_LOG = "__arcStartFailedRosterLog";
+const startRosterLog = (h, tag) =>
+    pageEval(
+        h,
+        `if (window.${ROSTER_LOG}) return "already-started";
+        const model = agentsModel();
+        const log = [];
+        const last = new Map();
+        const note = () => {
+            for (const a of globalStore.get(model.agentsAtom)) {
+                if (!(a.name + " " + (a.project ?? "")).includes(${JSON.stringify(tag)})) continue;
+                const key = [a.state, a.exitedBeforeSession === true, a.startError ?? ""].join("|");
+                if (last.get(a.id) === key) continue;
+                last.set(a.id, key);
+                log.push({ id: a.id, name: a.name, state: a.state, exitedBeforeSession: a.exitedBeforeSession === true,
+                    startError: a.startError ?? null, at: Date.now() });
+            }
+        };
+        note();
+        window.${ROSTER_LOG} = { log, unsub: globalStore.sub(model.agentsAtom, note) };
+        return "started";`
+    );
+const readRosterLog = (h) => h.ev(`(() => { const l = window.${ROSTER_LOG}; return l ? [...l.log] : null; })()`);
+const stopRosterLog = (h) =>
+    h.ev(`(() => {
+        const l = window.${ROSTER_LOG};
+        if (!l) return false;
+        l.unsub();
+        delete window.${ROSTER_LOG};
+        return true;
+    })()`);
+// whether the log shows this agent working and, after that, idle (and idle the way `idle` says: the start error, or the mark)
+const wentIdle = (log, id, idle) => {
+    const own = (log ?? []).filter((e) => e.id === id);
+    const w = own.findIndex((e) => e.state === "working");
+    return w >= 0 && own.slice(w + 1).some((e) => e.state === "idle" && idle(e));
+};
+
+// The store reads the block's controller as a relaunch that is booting: running, started after the exit that the roster's
+// idle row still carries (that row is wavesrv's one idle event, and the roster overlay drops its stamp only while the
+// controller reads done). A newer version than the store holds, which setControllerStatus keeps over the older.
+const stageRelaunch = (h, tabId, blockId) =>
+    pageEval(
+        h,
+        `const { getControllerStatusAtom } = await mod("app/view/agents/agentcontrollerstore.ts");
+        const row = globalStore.get(agentsModel().baseRosterAtom).find((a) => a.id === ${JSON.stringify(tabId)});
+        const a = getControllerStatusAtom(${JSON.stringify(blockId)});
+        const cur = globalStore.get(a);
+        const idleSince = row?.idleSince ?? null;
+        if (!cur || idleSince == null) return { staged: false, hasStatus: !!cur, idleSince };
+        const startts = Math.max(Date.now(), idleSince + 1);
+        globalStore.set(a, { ...cur, shellprocstatus: "running", shellprocstartts: startts, shellprocexitts: 0,
+            shellprocexitcode: 0, version: cur.version + 1 });
+        return { staged: true, idleSince, startts };`
+    );
+
+// the real status put back as a reload leaves it, the store forgetting it and the app reading it again (agentcontrollerstore.ts
+// seedControllerStatus, which Chat's mount and the shell's seed call): what the backend holds, not what was staged
+const reseedProcStatus = (h, blockId) =>
+    pageEval(
+        h,
+        `const { getControllerStatusAtom, seedControllerStatus } = await mod("app/view/agents/agentcontrollerstore.ts");
+        globalStore.set(getControllerStatusAtom(${JSON.stringify(blockId)}), undefined);
+        await seedControllerStatus(${JSON.stringify(blockId)});
+        const s = globalStore.get(getControllerStatusAtom(${JSON.stringify(blockId)}));
+        return s ? { status: s.shellprocstatus, code: s.shellprocexitcode, startts: s.shellprocstartts ?? 0, exitts: s.shellprocexitts ?? 0 } : null;`
+    );
+
+// Whether this agent's Chat was ever in the page's DOM since it loaded, installed in every new document (a reload's): a
+// Chat that mounted and went again would have read the controller status itself (chatpane.tsx seedControllerStatus), and
+// the step would then show Chat's read and not the shell's.
+const chatWatchSource = (tabId) => `(() => {
+    window.__arcChatSeen = false;
+    const look = () => { if (document.querySelector('[data-agent-chat="${tabId}"]')) window.__arcChatSeen = true; };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+})()`;
 
 // what wavesrv answers a wake for an agent whose controller has not ended (AgentsWakeCommand): a send that found no input
 // chan on a controller still starting gets it. A layer over RpcApi answers the exited tab's wake with it, and passes every
@@ -377,7 +589,7 @@ export default function (kit) {
             surface: "agent",
             async arrange(h) {
                 const tag = randomUUID().slice(0, 8);
-                const ctx = { tabIds: [] };
+                const ctx = { tabIds: [], tag };
                 await h.goto("agent");
                 const bootTab = String(await h.ev("window.TabRpcClient.routeId")).replace(/^tab:/, "");
                 const wslist = await h.rpc("workspacelist", null);
@@ -385,9 +597,20 @@ export default function (kit) {
                 ctx.workspaceId = ws.workspacedata.oid;
                 // a throw past this point still returns ctx, so teardown closes whatever was already made
                 try {
+                    // Step 1c watches two launches die, so what watches is up before they exist: the Cockpit showing, so
+                    // neither agent is in view; the window's focus emulated, so a notification would be an in-app toast; and
+                    // a log of every toast and of every state the roster gives these agents' rows (see startRosterLog).
+                    await h.goto("cockpit");
+                    await emulateFocus(h, true);
+                    ctx.focusEmulated = true;
+                    await startToastLog(h);
+                    ctx.toastLogOn = true;
+                    await startRosterLog(h, tag);
+                    ctx.rosterLogOn = true;
                     // no controller: ResyncController returns without starting anything, so it stays booting
                     ctx.bootingId = await makeAgentTab(kit, h, ctx, `start-booting-${tag}`, { view: "term" });
-                    ctx.failingId = await makeAgentTab(kit, h, ctx, `start-failed-${tag}`, {
+                    ctx.failingName = `start-failed-${tag}`;
+                    ctx.failingId = await makeAgentTab(kit, h, ctx, ctx.failingName, {
                         view: "term",
                         controller: "cmd",
                         cmd: "claude",
@@ -409,6 +632,20 @@ export default function (kit) {
                         "cmd:shell": false,
                         "cmd:cwd": "~",
                     });
+                    // Both launches start by themselves (their panes mount at once) and die: the failing one is refused, the
+                    // exiting one's process ends. The wait is for the roster to have shown both moving from working to idle,
+                    // and then for the notification hold (COALESCE_MS) and a margin, so a toast that was coming has come by
+                    // the time step 1c reads the log; the toast lives 6 s, and the log keeps it past that.
+                    for (const deadline = Date.now() + REFUSAL_WAIT_MS + EXITED_WAIT_MS; Date.now() < deadline; await sleep(150)) {
+                        const log = await readRosterLog(h);
+                        if (
+                            wentIdle(log, ctx.failingId, (e) => (e.startError ?? "").includes(REFUSAL)) &&
+                            wentIdle(log, ctx.exitedId, (e) => e.exitedBeforeSession)
+                        ) {
+                            break;
+                        }
+                    }
+                    await sleep(COALESCE_MS + COALESCE_MARGIN_MS);
                 } catch (e) {
                     ctx.arrangeError = String(e?.message ?? e);
                 }
@@ -455,6 +692,64 @@ export default function (kit) {
                     "1b. its tree row is not marked failed",
                     bootingRow.row && !bootingRow.mark && !bootingRow.text.includes("failed to start"),
                     JSON.stringify(bootingRow)
+                );
+
+                // A launch that dies before its session folds from working to idle without a turn ever ending, so it is no
+                // finished turn: no "Finished" notification (notifyevents.ts diffEvents) and no unread (unreadagents.ts
+                // nextUnread). arrange watched both launches die: the Cockpit showing, so neither agent was in view, the
+                // window's focus emulated, so a notification would have been an in-app toast, and a log of every roster
+                // state of the two rows and of every toast the stack held (not only the ones still on screen now). They
+                // start by themselves (the Agent surface mounts a new tab's pane at once, and its terminal starts the
+                // controller), so there was no pending-launch window to start them by hand in: the log saw the real move.
+                // Here the Cockpit shows again (for the shot), the route a finished turn of the exited agent would take
+                // is probed with the same atoms notifysync.tsx reads, and the logs are read.
+                await h.goto("cockpit");
+                const route = await routeProbe(h, ctx.exitedId);
+                const rosterLog = await readRosterLog(h);
+                const failingRow = await rosterRow(h, ctx.failingId);
+                const exitedMarked = await rosterRow(h, ctx.exitedId);
+                const exitedDone = await procStatus(h, ctx.blockIds[ctx.exitedId]);
+                const toastLog = await readToastLog(h);
+                const mine = (text) => text.includes(`start-exited-${ctx.tag}`) || text.includes(`start-failed-${ctx.tag}`);
+                const finishedToasts = (toastLog ?? []).filter((t) => t.label === FINISHED_LABEL && mine(t.title));
+                const finishedOnScreen = (await h.ev(finishedToastsOnScreen)).filter(mine);
+                const unread = await unreadOf(h);
+                await h.shot("cdp-shots/agent-start-failed-1c-no-finished.png");
+                await stopToastLog(h);
+                ctx.toastLogOn = false;
+                await stopRosterLog(h);
+                ctx.rosterLogOn = false;
+                await emulateFocus(h, false);
+                ctx.focusEmulated = false;
+                recChecks(
+                    "1c. a refused start and a pre-session exit raise no Finished notification and leave no unread",
+                    {
+                        // both rows read working (their pending launches), then idle: the move this step is about
+                        failingWentWorkingToIdle: wentIdle(rosterLog, ctx.failingId, (e) => (e.startError ?? "").includes(REFUSAL)),
+                        exitedWentWorkingToIdle: wentIdle(rosterLog, ctx.exitedId, (e) => e.exitedBeforeSession),
+                        focusedInApp: route.focused === true,
+                        cockpitShowing: route.surface === "cockpit" && route.viewing.length === 0,
+                        // a Finished here would have been a toast: the absence below means something
+                        finishedWouldBeToast: route.route === "toast",
+                        failingReadsIdleWithError: failingRow?.state === "idle" && (failingRow.startError ?? "").includes(REFUSAL),
+                        exitedControllerDone: exitedDone?.status === "done",
+                        exitedRowMarked: exitedMarked?.exitedBeforeSession === true && exitedMarked.state === "idle",
+                        toastLogRead: toastLog != null,
+                        noFinishedToast: finishedToasts.length === 0,
+                        noFinishedToastOnScreen: finishedOnScreen.length === 0,
+                        noUnread: !unread.some(([id]) => id === ctx.failingId || id === ctx.exitedId),
+                    },
+                    {
+                        rosterLog,
+                        route,
+                        failingRow,
+                        exitedDone,
+                        exitedMarked,
+                        toasts: toastLog,
+                        finishedOnScreen,
+                        unread,
+                        staging: "the app's own panes started both controllers on the Cockpit; a roster and toast log was installed before the tabs existed",
+                    }
                 );
 
                 await focusAgent(h, ctx.failingId);
@@ -594,6 +889,50 @@ export default function (kit) {
                         (afterRestart?.phase === "starting" ||
                             (afterRestart?.phase === "exited" && /^exit 3 · after /.test(afterRestart.detail))),
                     JSON.stringify({ clicked, first, ran, afterRestart })
+                );
+
+                // While a Restart boots, the roster's row still holds the exit event's idle (wavesrv publishes it once), so
+                // Chat's empty area, which decides from the roster, read "New conversation" until the harness reported
+                // (chatempty.ts relaunching). This block's real boot lasts a few milliseconds (node prints a line and exits),
+                // so the step stages what the store holds during one: the controller running, started after the row's idle
+                // stamp, the settled exit it held replaced by it. It waits for the exit of 5c's run to settle first (its
+                // idle event and its done status), since a later real event would take the staged one's place. The real
+                // status is put back the way a reload leaves it, forgotten and read again, as 5b does.
+                const settled = await waitProcStatus(
+                    h,
+                    exitedBlock,
+                    (s) => s?.status === "done" && s.exitts >= s.startts,
+                    EXITED_WAIT_MS
+                );
+                await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
+                const idleRow = await baseRow(h, ctx.exitedId);
+                const staged = await stageRelaunch(h, ctx.exitedId, exitedBlock);
+                const stagedStatus = await procStatus(h, exitedBlock);
+                const startingUp = await polishWaitFor(
+                    h,
+                    `!!document.querySelector('[data-agent-chat="${ctx.exitedId}"] [data-chat-empty="starting"]')`,
+                    ROSTER_WAIT_MS
+                );
+                const relaunch = await h.ev(emptyChat(ctx.exitedId));
+                await h.shot("cdp-shots/agent-start-failed-5d-relaunch-starting.png");
+                const restored = await reseedProcStatus(h, exitedBlock);
+                const exitedBack = await polishWaitFor(h, exitedWithPeek(ctx.exitedId), EXITED_WAIT_MS);
+                recChecks(
+                    "5d. a relaunch that boots reads Starting Claude Code in Chat, not New conversation",
+                    {
+                        priorExitSettled: settled?.status === "done",
+                        rowHoldsExitIdle: idleRow?.state === "idle" && idleRow.idleSince != null && idleRow.transcriptPath == null,
+                        staged: staged.staged === true,
+                        startAfterIdleStamp: staged.staged === true && staged.startts > staged.idleSince,
+                        storeReadsRunning: stagedStatus?.status === "running",
+                        startingUp,
+                        phaseStarting: relaunch?.phase === "starting",
+                        titleStarting: relaunch?.title === "Starting Claude Code…",
+                        notNewConversation: relaunch != null && !relaunch.title.includes("New conversation"),
+                        realStatusBack: restored?.status === "done" && restored.code === EXIT_CODE,
+                        exitedAgain: exitedBack,
+                    },
+                    { idleRow, staged, stagedStatus, relaunch, restored }
                 );
 
                 // A message typed into Chat's box while the agent is exited goes to a dead terminal: a one-line message of
@@ -828,6 +1167,113 @@ export default function (kit) {
                     // checked, since the controller status above is what the send reads
                     { typedStart, startingStatus, wakes, startOutcome }
                 );
+
+                // 9. A reload loses the controller status events, and the roster seeds each block from its one retained
+                // agent:status, which for an agent that exited before its session is an idle row with the exit's stamp and no
+                // transcript path: inside the idle grace, so the Cockpit hid it (an empty card) until Chat mounted and read the
+                // status. The always-mounted shell reads it now (cockpitshell.tsx ShellSync, seedControllerStatusOnce), so the
+                // list holds the agent at once. It runs last: a real reload, with the Cockpit showing and Live only off, as
+                // step 7 left it (the model's atoms are not kept across a reload, and Live only starts off). Chat's own read is
+                // ruled out twice, as the row's Chat not being in the page now, and never having been in it since it loaded
+                // (a watcher installed in every new document): a Chat that came and went would have seeded the status itself.
+                // The Agent surface resumes on the saved grid's focused cell after a reload (cockpitsurfacemodel.ts
+                // resolveShownAgent) and mounts that agent's pane, Chat included: step 8 left it on the exited agent, whose own
+                // Chat would then read the status and hide what the shell does. A person's reload resumes on the agent they
+                // had in focus, and the Cockpit's other agents have no pane then, so the step does the same: a second
+                // agent that exits before its session, made as the first is (so the roster lists it after the reload, which a
+                // launch with no process never gets), is put in focus, and the saved grid resumes on it.
+                ctx.otherName = `start-other-${ctx.tag}`;
+                ctx.otherId = await makeAgentTab(kit, h, ctx, ctx.otherName, {
+                    view: "term",
+                    controller: "cmd",
+                    cmd: "node",
+                    "cmd:args": ["-e", EXIT_PROGRAM],
+                    "cmd:shell": false,
+                    "cmd:cwd": "~",
+                });
+                let otherReported = null;
+                for (const deadline = Date.now() + EXITED_WAIT_MS; Date.now() < deadline; await sleep(150)) {
+                    const base = await baseRow(h, ctx.otherId);
+                    const row = await rosterRow(h, ctx.otherId);
+                    if (base?.idleSince != null && row?.exitedBeforeSession) {
+                        otherReported = { base, row };
+                        break;
+                    }
+                }
+                await focusAgent(h, ctx.otherId);
+                const gridSaved = await polishWaitFor(
+                    h,
+                    `(localStorage.getItem("agent.grids") ?? "").includes(${JSON.stringify(ctx.otherId)})`,
+                    3000
+                );
+                const gridBefore = await h.ev(`localStorage.getItem("agent.grids")`);
+                await h.goto("cockpit");
+                const watch = await h.cdp("Page.addScriptToEvaluateOnNewDocument", { source: chatWatchSource(ctx.exitedId) });
+                ctx.chatWatchId = watch?.identifier;
+                await h.ev("window.__arcBeforeReload = true");
+                await h.reload();
+                const bootedAt = Date.now();
+                const freshPage = (await h.ev("window.__arcBeforeReload !== true")) === true;
+                await h.goto("cockpit");
+                const listUp = await polishWaitFor(h, `!!${IDLE_SECTION}`, RELOAD_LIST_WAIT_MS);
+                if (listUp && !(await h.ev(`${IDLE_SECTION}.hasAttribute("data-open")`))) {
+                    await h.ev(`${IDLE_SECTION}.querySelector("h2")?.click()`);
+                }
+                const listOpen = await polishWaitFor(h, `${IDLE_SECTION}?.hasAttribute("data-open") === true`, 3000);
+                const listed = await polishWaitFor(
+                    h,
+                    `((${idleState})?.names ?? []).includes(${JSON.stringify(ctx.exitedName)})`,
+                    RELOAD_LIST_WAIT_MS
+                );
+                const listedAfterMs = Date.now() - bootedAt;
+                const afterReload = await h.ev(idleState);
+                // a moment for the Agent surface to finish mounting the panes it will mount, then which Chats are in the page
+                await sleep(1500);
+                const chatNow = await h.ev(`!!document.querySelector('[data-agent-chat="${ctx.exitedId}"]')`);
+                const chatEver = await h.ev("window.__arcChatSeen === true");
+                const mountedChats = await h.ev(
+                    `[...document.querySelectorAll("[data-agent-chat]")].map((e) => e.getAttribute("data-agent-chat"))`
+                );
+                const statusAfter = await procStatus(h, exitedBlock);
+                const rowAfter = await rosterRow(h, ctx.exitedId);
+                const stampAfter = await baseRow(h, ctx.exitedId);
+                const cardAfter = await h.ev(`!!${gridCard(ctx.exitedId)}`);
+                await h.shot("cdp-shots/agent-start-failed-9-after-reload.png");
+                recChecks(
+                    "9. after a page reload the Cockpit's Idle list holds the exited agent without Chat opening it",
+                    {
+                        freshPage,
+                        idleListShown: listUp,
+                        idleListOpen: listOpen,
+                        listsExitedAgent: listed,
+                        rowSaysWhy: (afterReload?.text ?? "").includes("Exited before it started a session"),
+                        notOnGrid: cardAfter === false,
+                        // the exit's idle stamp is inside the idle grace: without the overlay the Cockpit would hide the row,
+                        // so its place in the list is the overlay's (the status read) and not the grace running out
+                        stampInsideGrace: stampAfter?.ageMs != null && stampAfter.ageMs < stampAfter.graceMs,
+                        noTranscriptPath: stampAfter?.transcriptPath == null,
+                        rosterMarksIt: rowAfter?.exitedBeforeSession === true && rowAfter.state === "idle",
+                        chatNotMounted: chatNow === false,
+                        chatNeverMounted: chatEver === false,
+                        statusDone: statusAfter?.status === "done",
+                    },
+                    {
+                        listedAfterMs,
+                        afterReload,
+                        rowAfter,
+                        stampAfter,
+                        statusAfter,
+                        chatNow,
+                        chatEver,
+                        mountedChats,
+                        cardAfter,
+                        // what the reload resumed on instead: the second agent, exited and in focus before it
+                        otherId: ctx.otherId,
+                        otherReported,
+                        gridSaved,
+                        gridBefore,
+                    }
+                );
                 return steps;
             },
             // best-effort, so one failed step does not strand the rest
@@ -840,6 +1286,22 @@ export default function (kit) {
                     }
                 };
                 await step("remove the wake mock", () => removeWakeNotAsleep(h));
+                // step 1c's focus emulation and toast log (it puts them back itself once its checks are read; a throw before
+                // that leaves them), and step 9's watcher, installed in every new document
+                if (ctx.toastLogOn) {
+                    await step("stop the toast log", () => stopToastLog(h));
+                }
+                if (ctx.rosterLogOn) {
+                    await step("stop the roster log", () => stopRosterLog(h));
+                }
+                if (ctx.focusEmulated) {
+                    await step("turn focus emulation off", () => emulateFocus(h, false));
+                }
+                if (ctx.chatWatchId != null) {
+                    await step("remove the chat watcher", () =>
+                        h.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: ctx.chatWatchId })
+                    );
+                }
                 // step 7 turned the Cockpit's Live only off to show its Idle list: put back what it was
                 if (typeof ctx.liveOnlyWas === "boolean") {
                     await step("put Live only back", () =>

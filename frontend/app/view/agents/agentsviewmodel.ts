@@ -181,6 +181,7 @@ export interface AgentVM {
     brainstormJudge?: BuilderCheckRecord; // brainstorm:judge* on the tab: Arc's record of the brainstorm's judge
     atPrompt?: boolean; // the raw status was waiting or idle, whatever state it folds to: a lead between wakes
     startError?: string; // its controller refused to start: it reads idle, not booting, with this reason
+    exitedBeforeSession?: true; // its process ended before it reported a session (chatempty.ts withExitedBeforeSession sets it): a dead launch, never a finished turn
     resuming?: boolean; // a resume with no message, still loading: it reads idle (nothing works yet), worded "resuming"
     step?: string; // idle or asking: the "n/m" part its last message or question stopped on ("1/3"), until you reply
     committed?: boolean; // idle: its last turn ended on a git commit, so the cockpit offers to close it (donesuggest.ts)

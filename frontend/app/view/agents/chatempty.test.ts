@@ -10,8 +10,10 @@ import {
     EXITED_BEFORE_SESSION_ACTIVITY,
     exitedBeforeSession,
     harnessLabel,
+    needsControllerStatus,
     PEEK_MAX_LINES,
     processEnded,
+    relaunching,
     withExitedBeforeSession,
 } from "./chatempty";
 
@@ -219,7 +221,10 @@ describe("withExitedBeforeSession", () => {
     const done = { shellprocstatus: "done", shellprocexitcode: 3, shellprocstartts: 1_000, shellprocexitts: 2_000 };
     const running = { shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: 1_000 };
     // a launch the roster still reads as working: the pending launch of an agent whose process already ended
-    type Launch = Pick<AgentVM, "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince">;
+    type Launch = Pick<
+        AgentVM,
+        "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince" | "exitedBeforeSession"
+    >;
     const launch: Launch = { state: "working", startError: undefined, sleeping: undefined, transcriptPath: undefined };
     // the row wavesrv's exit event makes once the process ends (pkg/blockcontroller emitAgentIdleOnExit): idle, stamped with
     // the exit time, so the Cockpit would count it recently idle and hide its empty card for the idle grace
@@ -232,6 +237,38 @@ describe("withExitedBeforeSession", () => {
         expect(out.activity).toBe(EXITED_BEFORE_SESSION_ACTIVITY);
         // the input is left as it was
         expect(launch.state).toBe("working");
+        expect("exitedBeforeSession" in launch).toBe(false);
+    });
+
+    // the mark is what notifyevents.ts and unreadagents.ts read: the overlay decides the reading, they do not decide it again
+    it("marks the row it makes, whether it was a working launch or the exit event's idle row", () => {
+        expect(withExitedBeforeSession(launch, done).exitedBeforeSession).toBe(true);
+        expect(withExitedBeforeSession(exitIdle, done).exitedBeforeSession).toBe(true);
+        expect(withExitedBeforeSession({ ...launch, state: "idle" as const }, done).exitedBeforeSession).toBe(true);
+    });
+
+    it("gives the same object back when the row already holds the mark (idle, no stamp, its line)", () => {
+        const marked = withExitedBeforeSession(exitIdle, done);
+        expect(marked.exitedBeforeSession).toBe(true);
+        expect(withExitedBeforeSession(marked, done)).toBe(marked);
+    });
+
+    it("marks an idle row that has no stamp and its line already but no mark: that row is not yet the overlay's", () => {
+        const parked = { ...launch, state: "idle" as const, activity: EXITED_BEFORE_SESSION_ACTIVITY };
+        const out = withExitedBeforeSession(parked, done);
+        expect(out).not.toBe(parked);
+        expect(out.exitedBeforeSession).toBe(true);
+        expect(out.activity).toBe(EXITED_BEFORE_SESSION_ACTIVITY);
+        expect("idleSince" in out).toBe(false);
+    });
+
+    it("leaves a row with no such reading unmarked", () => {
+        expect(withExitedBeforeSession(launch, running).exitedBeforeSession).toBeUndefined();
+        expect(withExitedBeforeSession({ ...launch, transcriptPath: "C:\\x\\s.jsonl" }, done).exitedBeforeSession).toBe(
+            undefined
+        );
+        expect(withExitedBeforeSession({ ...launch, startError: "boom" }, done).exitedBeforeSession).toBeUndefined();
+        expect(withExitedBeforeSession(launch, undefined).exitedBeforeSession).toBeUndefined();
     });
 
     it("keeps a line the row already has", () => {
@@ -269,10 +306,15 @@ describe("withExitedBeforeSession", () => {
         expect(out.idleSince).toBeUndefined();
     });
 
-    it("hands back the same object for an idle row that has no stamp and its line already (shareRoster reuses it)", () => {
-        const parked = { ...launch, state: "idle" as const, activity: EXITED_BEFORE_SESSION_ACTIVITY };
+    it("hands back the same object for an idle row that has no stamp, its line and the mark already (shareRoster reuses it)", () => {
+        const parked = {
+            ...launch,
+            state: "idle" as const,
+            activity: EXITED_BEFORE_SESSION_ACTIVITY,
+            exitedBeforeSession: true as const,
+        };
         expect(withExitedBeforeSession(parked, done)).toBe(parked);
-        const own = { ...launch, state: "idle" as const, activity: "own line" };
+        const own = { ...parked, activity: "own line" };
         expect(withExitedBeforeSession(own, done)).toBe(own);
         // what it returns is itself such a row: a second pass changes nothing
         const once = withExitedBeforeSession(exitIdle, done);
@@ -317,6 +359,158 @@ describe("withExitedBeforeSession", () => {
         const out = withExitedBeforeSession(launch, done);
         expect(exitedBeforeSession(out, done)).toBe(true);
         expect(chatEmptyView({ agent: "claude", ...out }, { status: done, screen: [] }).phase).toBe("exited");
+    });
+});
+
+describe("needsControllerStatus", () => {
+    // the roster row a reload leaves for an agent that exited before its session: wavesrv's retained exit event, idle and
+    // stamped, with no transcript path
+    const row: Pick<AgentVM, "state" | "blockId" | "transcriptPath" | "startError" | "sleeping"> = {
+        state: "idle",
+        blockId: "b1",
+    };
+    const status = { shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: 1_000 };
+
+    it("holds for an idle agent with a block, no transcript path, no start error, awake, and no status read", () => {
+        expect(needsControllerStatus(row, undefined)).toBe(true);
+        expect(needsControllerStatus(row, null)).toBe(true);
+    });
+
+    it("does not hold once the store has a status, whatever it says", () => {
+        expect(needsControllerStatus(row, status)).toBe(false);
+        expect(needsControllerStatus(row, { shellprocstatus: "done", shellprocexitcode: 1 })).toBe(false);
+        expect(needsControllerStatus(row, { shellprocstatus: "init", shellprocexitcode: 0 })).toBe(false);
+    });
+
+    it("does not hold for an agent that is not idle", () => {
+        expect(needsControllerStatus({ ...row, state: "working" }, undefined)).toBe(false);
+        expect(needsControllerStatus({ ...row, state: "asking" }, undefined)).toBe(false);
+    });
+
+    it("does not hold for an agent with no block", () => {
+        expect(needsControllerStatus({ ...row, blockId: undefined }, undefined)).toBe(false);
+        expect(needsControllerStatus({ ...row, blockId: "" }, undefined)).toBe(false);
+    });
+
+    it("does not hold for an agent that reported a session (a transcript path)", () => {
+        expect(needsControllerStatus({ ...row, transcriptPath: "C:\\x\\s.jsonl" }, undefined)).toBe(false);
+    });
+
+    it("does not hold for a controller that refused to start", () => {
+        expect(needsControllerStatus({ ...row, startError: "boom" }, undefined)).toBe(false);
+    });
+
+    it("does not hold for a sleeping agent", () => {
+        expect(needsControllerStatus({ ...row, sleeping: { since: 1, freedBytes: 0 } }, undefined)).toBe(false);
+    });
+});
+
+describe("relaunching", () => {
+    // the row Restart leaves while the relaunch boots: the exit event's idle, stamped with the exit time
+    type Row = Pick<AgentVM, "state" | "startError" | "sleeping" | "transcriptPath" | "idleSince">;
+    const idle: Row = { state: "idle", idleSince: 10_000 };
+    const init = { shellprocstatus: "init", shellprocexitcode: 0 };
+    const runningAt = (ts: number) => ({ shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: ts });
+    const done = { shellprocstatus: "done", shellprocexitcode: 1, shellprocstartts: 1_000, shellprocexitts: 2_000 };
+
+    it("holds for an idle row with no session while the controller is initializing", () => {
+        expect(relaunching(idle, init)).toBe(true);
+    });
+
+    it("holds when the process started after the row went idle", () => {
+        expect(relaunching(idle, runningAt(10_001))).toBe(true);
+        expect(relaunching(idle, runningAt(60_000))).toBe(true);
+    });
+
+    it("does not hold when the process started before, or at the moment, the row went idle: that idle is the harness's own", () => {
+        expect(relaunching(idle, runningAt(9_999))).toBe(false);
+        expect(relaunching(idle, runningAt(10_000))).toBe(false);
+    });
+
+    it("does not hold for a running status with no start stamp", () => {
+        expect(relaunching(idle, { shellprocstatus: "running", shellprocexitcode: 0 })).toBe(false);
+    });
+
+    it("does not hold for an idle row with no stamp: there is nothing to compare a start with", () => {
+        expect(relaunching({ state: "idle" }, runningAt(60_000))).toBe(false);
+        expect(relaunching({ state: "idle" }, init)).toBe(false);
+    });
+
+    it("does not hold for a row that reported a session (a transcript path)", () => {
+        expect(relaunching({ ...idle, transcriptPath: "C:\\x\\s.jsonl" }, init)).toBe(false);
+        expect(relaunching({ ...idle, transcriptPath: "C:\\x\\s.jsonl" }, runningAt(60_000))).toBe(false);
+    });
+
+    it("does not hold for a row that is not idle", () => {
+        expect(relaunching({ ...idle, state: "working" }, init)).toBe(false);
+        expect(relaunching({ ...idle, state: "asking" }, runningAt(60_000))).toBe(false);
+    });
+
+    it("does not hold for a controller that refused to start, or a sleeping agent", () => {
+        expect(relaunching({ ...idle, startError: "boom" }, init)).toBe(false);
+        expect(relaunching({ ...idle, sleeping: { since: 1, freedBytes: 0 } }, init)).toBe(false);
+    });
+
+    it("does not hold for a process that ended, or with no status read", () => {
+        expect(relaunching(idle, done)).toBe(false);
+        expect(relaunching(idle, undefined)).toBe(false);
+        expect(relaunching(idle, null)).toBe(false);
+    });
+});
+
+describe("chatEmptyView, a Restart that boots", () => {
+    const harness = { agent: "claude", project: "arcterm" };
+    const idle = { ...harness, state: "idle" as const, idleSince: 10_000 };
+    const init = { shellprocstatus: "init", shellprocexitcode: 0 };
+    const runningAt = (ts: number) => ({ shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: ts });
+    const done = { shellprocstatus: "done", shellprocexitcode: 1, shellprocstartts: 1_000, shellprocexitts: 2_000 };
+
+    it("reads an idle row with no session as starting while the controller initializes", () => {
+        expect(chatEmptyView(idle, { status: init, screen: [] })).toEqual({
+            phase: "starting",
+            title: "Starting Claude Code…",
+            detail: "Setting up a new conversation in arcterm",
+        });
+    });
+
+    it("reads a running process started after the row's idle as starting", () => {
+        expect(chatEmptyView(idle, { status: runningAt(10_500), screen: [] }).phase).toBe("starting");
+    });
+
+    it("reads a running process started before the row's idle as ready: the harness idle at its prompt", () => {
+        const v = chatEmptyView({ ...idle, model: "opus 5.5" }, { status: runningAt(9_000), screen: [] });
+        expect(v.phase).toBe("ready");
+        expect(v.title).toBe("New conversation");
+        expect(v.facts).toBe("opus 5.5 · arcterm");
+    });
+
+    it("reads ready with a transcript path, whatever the status says", () => {
+        const withPath = { ...idle, transcriptPath: "C:\\x\\s.jsonl" };
+        expect(chatEmptyView(withPath, { status: init, screen: [] }).phase).toBe("ready");
+        expect(chatEmptyView(withPath, { status: runningAt(60_000), screen: [] }).phase).toBe("ready");
+    });
+
+    it("reads ready with no idle stamp and a running status", () => {
+        const { idleSince: _stamp, ...unstamped } = idle;
+        expect(chatEmptyView(unstamped, { status: runningAt(60_000), screen: [] }).phase).toBe("ready");
+    });
+
+    it("still reads exited for a status of done", () => {
+        const v = chatEmptyView(idle, { status: done, screen: ["boom"] });
+        expect(v.phase).toBe("exited");
+        expect(v.title).toBe("Claude Code exited before it started a session");
+    });
+
+    it("keeps a refused start as failed and a sleeping agent as asleep over a boot", () => {
+        expect(chatEmptyView({ ...idle, startError: "boom" }, { status: init, screen: [] }).phase).toBe("failed");
+        expect(
+            chatEmptyView({ ...idle, sleeping: { since: 1, freedBytes: 0 } }, { status: init, screen: [] }).phase
+        ).toBe("asleep");
+    });
+
+    it("reads ready with no status read, as it did", () => {
+        expect(chatEmptyView(idle, { status: undefined, screen: null }).phase).toBe("ready");
+        expect(chatEmptyView(idle).phase).toBe("ready");
     });
 });
 
