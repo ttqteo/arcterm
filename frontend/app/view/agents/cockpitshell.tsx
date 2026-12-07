@@ -88,7 +88,8 @@ function usePrunePendingLaunches(model: AgentsViewModel) {
     }, [ws?.tabids, base, pending, model]);
 }
 
-// Reads the controller status of every agent the roster could read as exited before its session, once per block. The
+// Reads the controller status of every agent the roster could read as exited before its session, once per block (a read
+// that failed is tried again on a later roster change, with seedControllerStatusOnce's backoff). The
 // roster overlay (chatempty.ts withExitedBeforeSession) needs a block's `done` status for that reading, and a reload loses
 // the events that carried it: wavesrv's retained exit event leaves an idle row with no transcript path, which the
 // Cockpit would hide for the idle grace until Chat mounted (ChatEmpty seeds it) or a send did. Here, in the always-mounted
