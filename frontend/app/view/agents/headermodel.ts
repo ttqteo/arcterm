@@ -43,9 +43,10 @@ export function headerLayout(width: HeaderWidth): { nameMax: string | undefined;
     return { nameMax: undefined, clusterGap: 18 };
 }
 
-// The model's family, its first word: "opus 5.5" → "opus". A narrow header shows only that.
-export function modelShown(model: string, width: HeaderWidth): string {
-    if (width === "wide") {
+// The model's family, its first word: "opus 5.5" → "opus". A narrow header shows only that, save for a session
+// Claude's safeguards moved to another model (`moved`): "opus" alone reads the same as the model it left.
+export function modelShown(model: string, width: HeaderWidth, moved = false): string {
+    if (width === "wide" || moved) {
         return model;
     }
     return model.trim().split(/\s+/)[0] ?? model;

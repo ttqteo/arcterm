@@ -54,6 +54,7 @@ import {
     PictureInPicture2,
     Plus,
     RotateCw,
+    ShieldAlert,
     Smartphone,
     SquareTerminal,
     Workflow,
@@ -137,6 +138,7 @@ import { VerifyChip } from "./railverify";
 import { remoteStatusAtom, toggleHandToPhone } from "./remotestore";
 import { agentProject, isEndedWorkerId, leadAgentOf } from "./runlineage";
 import { closeFinishedRunsLabel, finishedRun, finishedRunsToClose, startedRunsShown } from "./runorigin";
+import { safeguardNote } from "./safeguardmark";
 import { hiddenRunIdsAtom, hideStartedRuns, openRunOrigin, useRunOrigin, useRunsStartedBy } from "./runoriginstore";
 import { runQueueAtom } from "./runqueuestore";
 import { RuntimeMark } from "./runtimemark";
@@ -1061,7 +1063,20 @@ export function AgentHeader({
             >
                 {stage || (!agent.model && agent.usage?.contextpct == null) ? null : (
                     <span data-header-model className="inline-flex flex-none items-baseline gap-[6px]">
-                        {agent.model ? <span title={agent.model}>{modelShown(agent.model, width)}</span> : null}
+                        {agent.model && agent.safeguard ? (
+                            // the safeguards moved the session: a shield, the version, and on a wide header the word
+                            <span
+                                data-header-safeguard
+                                title={safeguardNote(agent.safeguard)}
+                                className="inline-flex items-center gap-[4px] self-center text-secondary"
+                            >
+                                <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
+                                <span>{modelShown(agent.model, width, true)}</span>
+                                {width === "wide" ? <span className="text-muted">· safeguards</span> : null}
+                            </span>
+                        ) : agent.model ? (
+                            <span title={agent.model}>{modelShown(agent.model, width)}</span>
+                        ) : null}
                         {agent.usage?.contextpct != null ? (
                             <span
                                 title={`context: ${Math.round(agent.usage.contextpct)}% of the window`}

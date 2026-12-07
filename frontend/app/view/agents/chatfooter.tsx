@@ -22,7 +22,7 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { readTermLines } from "@/app/view/term/termpaste";
 import { formatChordString } from "@/util/keysym";
 import { cn, fireAndForget, stringToBase64 } from "@/util/util";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, ShieldAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useAccountBadge } from "./agentaccountstore";
@@ -45,6 +45,7 @@ import {
     reportedEffort,
     ringDash,
 } from "./chatfootermodel";
+import { safeguardNote } from "./safeguardmark";
 import { tuiEffort, tuiMode, type ClaudeMode, type EffortLevel } from "./tuiscreen";
 
 // the bottom rows of the screen hold the footer, even under a notice or the effort line
@@ -412,10 +413,18 @@ function ModelChip({
                     data-chat-effort={effort ?? ""}
                     aria-haspopup="menu"
                     aria-expanded={m.open}
-                    title="Model and effort (sends /model, /effort)"
+                    data-chat-safeguard={agent.safeguard != null ? "" : undefined}
+                    title={
+                        agent.safeguard != null
+                            ? `${safeguardNote(agent.safeguard)}\nModel and effort (sends /model, /effort)`
+                            : "Model and effort (sends /model, /effort)"
+                    }
                     onClick={() => m.setOpen(!m.open)}
                     className={cn(CHIP, "max-w-[240px]", chipTone(m.open))}
                 >
+                    {agent.safeguard != null ? (
+                        <ShieldAlert size={12} strokeWidth={2} aria-hidden className="flex-none" />
+                    ) : null}
                     <span className="min-w-0 truncate">{modelChipLabel(agent.model)}</span>
                     {effort != null ? (
                         <span className="flex-none whitespace-nowrap text-muted">{effortChoice(effort).label}</span>

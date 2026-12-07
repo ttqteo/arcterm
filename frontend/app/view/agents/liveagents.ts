@@ -78,6 +78,7 @@ export const liveAgentBaseAtom: Atom<AgentVM[]> = atom((get) => {
                 agent: resolveAgentIdentity(status.agent, row.agent, status.transcriptpath),
                 model: row.model,
                 effort: status.effort,
+                safeguard: status.safeguard,
                 ts: status.ts,
                 transcriptPath: status.transcriptpath,
                 blockId: row.termBlockOref?.split(":")[1],

@@ -413,6 +413,35 @@ export default function (kit) {
                     { tiny, iniTitle }
                 );
 
+                // 7b. a session Claude's safeguards moved to Opus 4.8 (AgentStatusData.safeguard): wide, the model reads
+                // "opus 4.8 · safeguards" behind a shield, its tooltip naming both models and the time; narrow, the
+                // version stays; with the switch gone the plain model is back
+                const sw = { from: "claude-opus-5-5", to: "claude-opus-4-8", ts: Date.now() - 10 * 60_000 };
+                await setRoster(h, ctx.roster.map((a) => (a.id === IDS.chat ? { ...a, model: "opus 4.8", safeguard: sw } : a)));
+                await polishWaitFor(h, `!!${HEADER}?.querySelector("[data-header-safeguard] svg")`, WAIT_MS);
+                await polishNap(200);
+                const moved = await h.ev(readHeader);
+                const movedTitle = await h.ev(`${HEADER}?.querySelector("[data-header-safeguard]")?.title ?? ""`);
+                await shot(h, "7b-safeguard-wide");
+                await narrowTo(h, 560);
+                await polishWaitFor(h, `${HEADER}?.getAttribute("data-header-width") === "narrow"`, WAIT_MS);
+                await polishNap(300);
+                const movedNarrow = await h.ev(readHeader);
+                await shot(h, "7b-safeguard-narrow");
+                await narrowTo(h, null);
+                await setRoster(h, ctx.roster);
+                const unmoved = await polishWaitFor(h, `!${HEADER}?.querySelector("[data-header-safeguard]")`, WAIT_MS);
+                rec(
+                    "7b. a session the safeguards moved: wide reads opus 4.8 · safeguards behind a shield, the tooltip says from Opus 5.5 to Opus 4.8 at the time; narrow keeps opus 4.8; without the switch the mark is gone",
+                    // the flex gap stands between the parts, so the flattened text has no space before the dot
+                    /^opus 4\.8\s*· safeguards/.test(moved?.model ?? "") &&
+                        /from Opus 5\.5 to Opus 4\.8 at \d\d:\d\d\./.test(movedTitle) &&
+                        movedNarrow?.width === "narrow" &&
+                        /^opus 4\.8(?! ·)/.test(movedNarrow.model ?? "") &&
+                        unmoved,
+                    { moved, movedTitle, movedNarrow, unmoved }
+                );
+
                 // 8. Close the finished runs (docs/superpowers/specs/2026-11-29-bulk-close-runs-design.md): a third run the
                 // plain session started, cancelled (finished, so the chip neither counts nor lists it), with a working
                 // session still open in it. The plain session's run menu offers "Close the finished run"; with that

@@ -105,6 +105,17 @@ type AgentStatusData struct {
 	Ended bool `json:"ended,omitempty"`
 	// NotificationType is the notification_type of Claude Code's Notification hook; only that hook sets it
 	NotificationType string `json:"notificationtype,omitempty"`
+	// Safeguard is set while the session runs on the model Claude's safeguards moved it to. Only a report that names
+	// the model carries it, so one with a Model and no Safeguard says the session is off that model again.
+	Safeguard *AgentSafeguardSwitch `json:"safeguard,omitempty"`
+}
+
+// AgentSafeguardSwitch is a switch Claude's safeguards made to a whole Claude session: after flagging it, Claude Code
+// moved it from the model From to To at Ts (UnixMilli), and every turn since runs on To.
+type AgentSafeguardSwitch struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Ts   int64  `json:"ts"`
 }
 
 // AgentPermissionRequest is one permission prompt Claude Code is showing in an agent's terminal.

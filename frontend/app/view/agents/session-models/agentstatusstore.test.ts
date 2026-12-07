@@ -158,3 +158,14 @@ describe("mergeAgentStatusData effort", () => {
         expect(moved.effort).toBe("low");
     });
 });
+
+describe("mergeAgentStatusData safeguard", () => {
+    const sw = { from: "claude-opus-5-5", to: "claude-opus-4-8", ts: 5 };
+    it("keeps the switch through a report that names no model, and drops it on one that names a model without it", () => {
+        const moved = { oref: "block:1", state: "working", ts: 1, model: "claude-opus-4-8", safeguard: sw };
+        const kept = mergeAgentStatusData(moved, { oref: "block:1", state: "asking", ts: 2 });
+        expect(kept.safeguard).toEqual(sw);
+        const back = mergeAgentStatusData(kept, { oref: "block:1", state: "working", ts: 3, model: "claude-opus-5-5" });
+        expect(back.safeguard).toBeUndefined();
+    });
+});
