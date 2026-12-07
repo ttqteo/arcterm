@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **Toasts arriving together open their places on the spring and never draw over each other**
+  (`notificationtoasts.tsx` slots). Raise three toasts at once (three agents finishing in one moment, or a few quick
+  errors), then dismiss one while another arrives: each toast's place opens on the spring with no jump, the older ones
+  glide up with it, and once a toast is open its shadow is not cut at the slot's edge. With Windows animations off they
+  appear and leave at once. The `notification-toasts` scenario samples every frame for overlap; the feel is yours.
 - [ ] (arcterm) **A table in Chat keeps its planned columns while the reply streams and while the panel is resized**
   (`chattable.tsx`, `tablecolumns.ts`). Ask an agent for a 4-column comparison with two long prose columns: as rows
   arrive, a short column (a rank) stays on one line and no long column drops to a word a line; drag the Chat panel
