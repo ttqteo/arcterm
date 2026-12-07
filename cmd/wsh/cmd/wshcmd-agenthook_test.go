@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/agentperm"
 	"github.com/wavetermdev/waveterm/pkg/baseds"
@@ -423,6 +424,59 @@ func TestReadLastModelSkipsSynthetic(t *testing.T) {
 	}
 	if got := readLastModel(path); got != "claude-opus-5-5" {
 		t.Fatalf("model = %q, want claude-opus-5-5", got)
+	}
+}
+
+const safeguardSwitchRecord = `{"type":"system","subtype":"model_refusal_fallback","content":"Opus 5.5's safeguards flagged this session.","scope":"session","originalModel":"claude-opus-5-5","fallbackModel":"claude-opus-4-8","timestamp":"2026-12-07T05:43:42.000Z"}`
+
+// the safeguards' session switch reads while the session runs on the model it moved to, and not once a /model pick
+// left it; a session nothing flagged, or one the record names no fallback for, reads none
+func TestReadSafeguardSwitch(t *testing.T) {
+	write := func(lines ...string) string {
+		path := filepath.Join(t.TempDir(), "t.jsonl")
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	on55 := `{"type":"assistant","message":{"model":"claude-opus-5-5","content":[]}}`
+	on48 := `{"type":"assistant","message":{"model":"claude-opus-4-8","content":[]}}`
+
+	moved := write(on55, safeguardSwitchRecord, on48)
+	got := readSafeguardSwitch(moved, readLastModel(moved))
+	want := &baseds.AgentSafeguardSwitch{From: "claude-opus-5-5", To: "claude-opus-4-8", Ts: time.Date(2026, 12, 7, 5, 43, 42, 0, time.UTC).UnixMilli()}
+	if got == nil || *got != *want {
+		t.Fatalf("moved session = %+v, want %+v", got, want)
+	}
+	if back := write(on55, safeguardSwitchRecord, on48, on55); readSafeguardSwitch(back, readLastModel(back)) != nil {
+		t.Fatal("a session picked back onto Opus 5.5 still reads the switch")
+	}
+	if plain := write(on55, on48); readSafeguardSwitch(plain, readLastModel(plain)) != nil {
+		t.Fatal("a session nothing flagged reads a switch")
+	}
+	once := strings.Replace(safeguardSwitchRecord, `"scope":"session"`, `"scope":"message"`, 1)
+	if p := write(on55, once, on48); readSafeguardSwitch(p, readLastModel(p)) != nil {
+		t.Fatal("a flag answered once on the fallback reads as a session switch")
+	}
+	if readSafeguardSwitch("/no/such/file", "claude-opus-4-8") != nil {
+		t.Fatal("a missing transcript reads a switch")
+	}
+}
+
+// the record stays where the flag came: a long session on the fallback model past the tail still finds it
+func TestReadSafeguardSwitchPastTheTail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	filler := `{"type":"assistant","message":{"model":"claude-opus-4-8","content":[{"type":"text","text":"` +
+		strings.Repeat("x", 1000) + `"}]}}`
+	lines := []string{safeguardSwitchRecord}
+	for range 2 * transcriptTailBytes / len(filler) {
+		lines = append(lines, filler)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSafeguardSwitch(path, "claude-opus-4-8"); got == nil || got.To != "claude-opus-4-8" {
+		t.Fatalf("switch past the tail = %+v, want one to claude-opus-4-8", got)
 	}
 }
 

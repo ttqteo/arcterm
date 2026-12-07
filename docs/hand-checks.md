@@ -24,6 +24,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A session Claude's safeguards moved to Opus 4.8 says so** (`readSafeguardSwitch` in
+  `wshcmd-agenthook.go`, `safeguardmark.ts`). A real flag can't be staged: the next time Claude Code writes "Opus 4.8
+  is answering instead" for the whole session (a second flag), the agent's header should read a shield, then
+  `opus 4.8 · safeguards` (`opus 4.8` in a narrow cell), and Chat's model chip a shield before Opus 4.8. Both
+  tooltips should say "moved it from Opus 5.5 to Opus 4.8 at HH:MM". After `/model claude-opus-5-5`, both marks
+  should be gone by the next tool call. A first flag that Claude Code answers once on 4.8 should show no mark.
 - [ ] (arcterm) **A dead launch reads quietly, a Restart boots into "Starting…", and a lead that ended keeps its Idle line
   after a reload** (`notifyevents.ts` launchDied, `chatempty.ts` relaunching, wavesrv's exit idle event; run ca29b0aa).
   `agent-start-failed` (steps 1c, 5d, 9) stages the starts, the relaunch's controller status and the reload, so three

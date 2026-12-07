@@ -122,6 +122,13 @@ declare global {
         ts: number;
     };
 
+    // baseds.AgentSafeguardSwitch
+    type AgentSafeguardSwitch = {
+        from: string;
+        to: string;
+        ts: number;
+    };
+
     // baseds.AgentStatusData
     type AgentStatusData = {
         oref: string;
@@ -144,6 +151,7 @@ declare global {
         effort?: string;
         ended?: boolean;
         notificationtype?: string;
+        safeguard?: AgentSafeguardSwitch;
     };
 
     // wshrpc.AgentSyncAction

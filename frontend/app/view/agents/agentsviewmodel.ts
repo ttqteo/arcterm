@@ -153,6 +153,7 @@ export interface AgentVM {
     agent?: string; // coding-agent identity (claude | codex | …) — selects the transcript projector
     model?: string; // family and version label (e.g. "opus 5.5"; modelLabel)
     effort?: string; // the reasoning effort its Claude hooks last reported (low … max), which Chat's model chip names
+    safeguard?: AgentSafeguardSwitch; // Claude's safeguards moved the session to the model it runs on (safeguardmark.ts)
     project?: string; // explicit project name; preferred over the lossy transcript-path derivation
     activity?: string; // working: live activity line; idle: reason
     blockedMs?: number; // asking: how long blocked (sort + age)
@@ -646,6 +647,7 @@ export interface LiveAgentInput {
     agent?: string; // coding-agent identity (claude | codex | …)
     model?: string; // raw model id
     effort?: string; // the status event's effort, retained across events that carry none
+    safeguard?: AgentSafeguardSwitch; // the status event's safeguard switch, kept while it runs on the model it moved to
     ts?: number; // last status change (UnixMilli)
     transcriptPath?: string;
     blockId?: string;
@@ -705,6 +707,9 @@ export function agentVMFromInput(input: LiveAgentInput, now: number): AgentVM {
     }
     if (input.effort) {
         vm.effort = input.effort;
+    }
+    if (input.safeguard) {
+        vm.safeguard = input.safeguard;
     }
     if (input.runORef?.startsWith("run:")) {
         vm.runId = input.runORef.slice("run:".length);

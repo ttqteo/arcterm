@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- When Claude's safeguards move an agent's session to Opus 4.8, its header and Chat's model chip say so: a shield
+  beside the model, its version at every width, and "safeguards" on a wide header. Hover it for the model the session
+  left and the time it moved; it goes away once you pick another model.
 - Boards can be renamed: the pencil in Library → Boards (or a double-click on the board's title), or
   `wsh board rename <board> "<new name>"`. An open board keeps the new name when it saves.
 
