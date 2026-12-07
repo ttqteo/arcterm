@@ -80,6 +80,7 @@ export function RailChangesHunks({
     reloadKey,
     onViewDiff,
     commit,
+    viewDiffLabel = "View diff",
 }: {
     model: AgentsViewModel;
     agentId: string;
@@ -92,6 +93,8 @@ export function RailChangesHunks({
     onViewDiff: () => void;
     // the rail's Commit… button, while there is something to commit
     commit?: ReactNode;
+    // the button's name: a finished row's list opens the Diff surface on its range
+    viewDiffLabel?: string;
 }) {
     const ignoreWs = useAtomValue(ignoreWsAtom);
     const patch = useAtomValue(changesPatchAtom);
@@ -212,7 +215,7 @@ export function RailChangesHunks({
                     onClick={onViewDiff}
                     className="inline-flex cursor-pointer items-center gap-[3px] rounded-[7px] px-[6px] py-[3px] font-semibold text-accent-soft hover:bg-surface-hover"
                 >
-                    View diff
+                    {viewDiffLabel}
                     <ArrowUpRight size={11} aria-hidden />
                 </button>
             </div>

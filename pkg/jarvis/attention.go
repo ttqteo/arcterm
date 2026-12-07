@@ -515,7 +515,28 @@ func BuildAttention(in AttentionInput) []wshrpc.AttentionItem {
 	out = append(out, bugReports...)
 	// a reminder of ideas nobody asked about: nothing is stopped or late if they wait
 	out = append(out, ideas...)
+	fillOriginTabs(out, in.Channels)
 	return out
+}
+
+// fillOriginTabs sets OriginTabId on every item that names a run, from the run with that id among the channels' runs:
+// the list names a run only by id, and the run, which this builder holds, knows the tab that started it. One pass
+// here covers every kind that carries a RunId; a run the cockpit started has no origin, and a run no channel holds
+// leaves the item with none.
+func fillOriginTabs(items []wshrpc.AttentionItem, channels []AttentionChannel) {
+	origins := map[string]string{}
+	for _, ch := range channels {
+		for _, r := range ch.Runs {
+			if _, seen := origins[r.ID]; !seen {
+				origins[r.ID] = r.OriginTabId
+			}
+		}
+	}
+	for i := range items {
+		if items[i].RunId != "" {
+			items[i].OriginTabId = origins[items[i].RunId]
+		}
+	}
 }
 
 // workerOrphanItems is one row per orphaned worker: its name, that its parent ended and the first line of its answer,
@@ -789,6 +810,7 @@ func chunkDueItems(efforts []*waveobj.Effort, today string) []wshrpc.AttentionIt
 				Action:       "Open",
 				ORef:         waveobj.MakeORef(waveobj.OType_Effort, e.OID).String(),
 				EffortOID:    e.OID,
+				Project:      e.Project,
 				ChunkLabel:   c.Label,
 				WaitingSince: since,
 				Why:          "Due " + c.Due + ".",
@@ -840,6 +862,7 @@ func planReviewItems(efforts []*waveobj.Effort) []wshrpc.AttentionItem {
 			Action:       "Review",
 			ORef:         waveobj.MakeORef(waveobj.OType_Effort, e.OID).String(),
 			EffortOID:    e.OID,
+			Project:      e.Project,
 			ProposerORef: proposer,
 			WaitingSince: since,
 			Why:          "An agent proposed these chunks. They count once you accept them.",

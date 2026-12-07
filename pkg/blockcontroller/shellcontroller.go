@@ -58,6 +58,8 @@ type ShellController struct {
 	RunLock        *atomic.Bool
 	ProcStatus     string
 	ProcExitCode   int
+	ProcStartTs    int64 // UnixMilli the current process started running; 0 for a start that failed
+	ProcExitTs     int64 // UnixMilli it ended
 	VersionTs      utilds.VersionTs
 
 	// for shell/cmd
@@ -140,6 +142,8 @@ func (sc *ShellController) getRuntimeStatus_nolock() BlockControllerRuntimeStatu
 	rtn.ShellProcStatus = sc.ProcStatus
 	rtn.ShellProcConnName = sc.ConnName
 	rtn.ShellProcExitCode = sc.ProcExitCode
+	rtn.ShellProcStartTs = sc.ProcStartTs
+	rtn.ShellProcExitTs = sc.ProcExitTs
 	rtn.LastOutputTs = blockLastOutputTs.Get(sc.BlockId)
 	return rtn
 }
@@ -365,8 +369,12 @@ func (sc *ShellController) failStart(err error) {
 	sc.UpdateControllerAndSendUpdate(func() bool {
 		sc.ProcStatus = Status_Done
 		sc.ProcExitCode = startFailedExitCode
+		// no process ran: an end, and no start
+		sc.ProcStartTs = 0
+		sc.ProcExitTs = time.Now().UnixMilli()
 		return true
 	})
+	sc.recordExit()
 	if hook := exitHook(); hook != nil {
 		go hook(sc.BlockId, startFailedExitCode)
 	}
@@ -513,10 +521,42 @@ func (bc *ShellController) markRunning(shellProc *shellexec.ShellProc) bool {
 		}
 		bc.ShellProc = shellProc
 		bc.ProcStatus = Status_Running
+		// a restart's fresh start clears the previous run's exit stamp
+		bc.ProcStartTs = time.Now().UnixMilli()
+		bc.ProcExitTs = 0
 		marked = true
 		return true
 	})
 	return marked
+}
+
+// markExited records the end of a process: its exit code and stamp, and, when it ended the block's pre-session agent,
+// the exit record a wavesrv restart brings it back from (recordExit leaves out the exits a stop caused).
+func (bc *ShellController) markExited(exitCode int) {
+	bc.UpdateControllerAndSendUpdate(func() bool {
+		if bc.ProcStatus == Status_Running {
+			bc.ProcStatus = Status_Done
+		}
+		bc.ProcExitCode = exitCode
+		bc.ProcExitTs = time.Now().UnixMilli()
+		return true
+	})
+	bc.recordExit()
+}
+
+// recordExit writes the controller's exit into its block's meta (recordKeptExit), unless the exit is no agent ending on
+// its own: a stop (a restart, a sleep, a close) or a controller a restart already replaced, whose late exit would leave a
+// record beside the agent that runs now.
+func (bc *ShellController) recordExit() {
+	var status BlockControllerRuntimeStatus
+	var own bool
+	bc.WithLock(func() {
+		own = !bc.stopRequested && !bc.destroyed
+		status = bc.getRuntimeStatus_nolock()
+	})
+	if own {
+		recordKeptExit(bc.BlockId, status)
+	}
 }
 
 func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellProc, rc *RunShellOpts, blockMeta waveobj.MetaMapType) error {
@@ -629,13 +669,7 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 		// wait for the shell to finish
 		var exitCode int
 		defer func() {
-			bc.UpdateControllerAndSendUpdate(func() bool {
-				if bc.ProcStatus == Status_Running {
-					bc.ProcStatus = Status_Done
-				}
-				bc.ProcExitCode = exitCode
-				return true
-			})
+			bc.markExited(exitCode)
 			log.Printf("[shellproc] shell process wait loop done\n")
 		}()
 		waitErr := shellProc.Cmd.Wait()
@@ -728,10 +762,82 @@ func emitAgentIdleOnExit(blockId string) {
 	}
 }
 
+// keptBeforeSession reports whether an exited agent-session block (tab meta session:agent) is kept because its agent
+// exited before it ever had a session: the tab stays so Chat can say why it died and offer a restart, and only that
+// restart (a forced resync) runs it again. No session is the test main's crash-sleep makes, plus the transcript path
+// itself: crashSession reads that path for claude and pi only, and codex, agy and opencode stamp it on their first hook
+// while their launch's cmd:args name no session, so a whole session would read as none. cmd:closeonexitforce overrides.
+// A block with a session is never kept here: it goes on to crash-sleep and close. Pure: no I/O.
+func keptBeforeSession(blockMeta waveobj.MetaMapType, tabMeta waveobj.MetaMapType) bool {
+	return !blockMeta.GetBool(waveobj.MetaKey_CmdCloseOnExitForce, false) &&
+		tabMeta.GetString(waveobj.MetaKey_SessionAgent, "") != "" &&
+		blockMeta.GetString(waveobj.MetaKey_AgentTranscriptPath, "") == "" &&
+		crashSession(blockMeta) == ""
+}
+
+// recordKeptExit writes an exit the keep rule keeps into its block's meta, so restoreKeptExit can bring it back
+// exited after a wavesrv restart. Synchronous, so a Restart right after the exit cannot clear the record before it is
+// written.
+func recordKeptExit(blockId string, status BlockControllerRuntimeStatus) {
+	// a quit kills an agent still starting: the next launch should start it again, not show it exited
+	if shuttingDown.Load() {
+		return
+	}
+	ctx, cancelFn := context.WithTimeout(context.Background(), DefaultTimeout)
+	defer cancelFn()
+	block, err := wstore.DBGet[*waveobj.Block](ctx, blockId)
+	if err != nil || block == nil || !keptBeforeSession(block.Meta, blockTabMeta(ctx, blockId)) {
+		return
+	}
+	record := waveobj.MetaMapType{
+		waveobj.MetaKey_CmdExitTs:   status.ShellProcExitTs,
+		waveobj.MetaKey_CmdExitCode: status.ShellProcExitCode,
+		waveobj.MetaKey_CmdStartTs:  status.ShellProcStartTs,
+	}
+	if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId), record, false); err != nil {
+		log.Printf("block %s: recording the kept exit: %v\n", blockId, err)
+	}
+}
+
+// restoreKeptExit registers a done controller from the exit recordKeptExit wrote, for a block a wavesrv restart left
+// without one. False when the block holds no record or the keep rule no longer keeps it.
+func restoreKeptExit(ctx context.Context, tabId string, blockId string, controllerName string, connName string, blockMeta waveobj.MetaMapType) bool {
+	if !blockMeta.HasKey(waveobj.MetaKey_CmdExitTs) || !keptBeforeSession(blockMeta, blockTabMeta(ctx, blockId)) {
+		return false
+	}
+	sc := MakeShellController(tabId, blockId, controllerName, connName).(*ShellController)
+	registerController(blockId, sc)
+	sc.UpdateControllerAndSendUpdate(func() bool {
+		sc.ProcStatus = Status_Done
+		// cmd:exitts marks the record: a clean exit's code 0 may be absent
+		sc.ProcExitCode = blockMeta.GetInt(waveobj.MetaKey_CmdExitCode, 0)
+		sc.ProcStartTs = int64(blockMeta.GetFloat(waveobj.MetaKey_CmdStartTs, 0))
+		sc.ProcExitTs = int64(blockMeta.GetFloat(waveobj.MetaKey_CmdExitTs, 0))
+		return true
+	})
+	return true
+}
+
+// clearKeptExit drops an exit record before its block runs again, so a later wavesrv restart relaunches it.
+func clearKeptExit(ctx context.Context, blockId string, blockMeta waveobj.MetaMapType) error {
+	if !blockMeta.HasKey(waveobj.MetaKey_CmdExitTs) {
+		return nil
+	}
+	drop := waveobj.MetaMapType{waveobj.MetaKey_CmdExitTs: nil, waveobj.MetaKey_CmdExitCode: nil, waveobj.MetaKey_CmdStartTs: nil}
+	if _, err := wstore.UpdateObjectMeta(ctx, waveobj.MakeORef(waveobj.OType_Block, blockId), drop, false); err != nil {
+		return fmt.Errorf("clearing the kept exit: %w", err)
+	}
+	return nil
+}
+
 // agentShouldCloseOnExit reports whether an exited block should be deleted. Agent-session
 // blocks (tab meta session:agent) close on any exit code unless the block opts out with
-// cmd:keeponexit. Non-agent blocks keep the historical opt-in semantics. Pure: no I/O.
+// cmd:keeponexit, or keptBeforeSession keeps them. Non-agent blocks keep the historical
+// opt-in semantics. Pure: no I/O.
 func agentShouldCloseOnExit(blockMeta waveobj.MetaMapType, tabMeta waveobj.MetaMapType, exitCode int) bool {
+	if keptBeforeSession(blockMeta, tabMeta) {
+		return false
+	}
 	if blockMeta.GetBool(waveobj.MetaKey_CmdCloseOnExitForce, false) {
 		return true
 	}
@@ -740,6 +846,19 @@ func agentShouldCloseOnExit(blockMeta waveobj.MetaMapType, tabMeta waveobj.MetaM
 	}
 	closeOnExit := blockMeta.GetBool(waveobj.MetaKey_CmdCloseOnExit, false)
 	return closeOnExit && exitCode == 0
+}
+
+// blockTabMeta is the meta of the tab holding a block, or empty meta when the tab cannot be read.
+func blockTabMeta(ctx context.Context, blockId string) waveobj.MetaMapType {
+	tabId, err := wstore.DBFindTabForBlockId(ctx, blockId)
+	if err != nil {
+		return waveobj.MetaMapType{}
+	}
+	tab, err := wstore.DBMustGet[*waveobj.Tab](ctx, tabId)
+	if err != nil {
+		return waveobj.MetaMapType{}
+	}
+	return tab.Meta
 }
 
 // stoppedOnPurpose reports whether the controller whose process exited is no longer the block's: a restart replaced
@@ -760,14 +879,7 @@ func checkCloseOnExit(blockId string, exitCode int, exited Controller, stopped, 
 		log.Printf("error getting block data: %v\n", err)
 		return
 	}
-	tabMeta := waveobj.MetaMapType{}
-	tabId, tabErr := wstore.DBFindTabForBlockId(ctx, blockId)
-	if tabErr == nil {
-		if tab, err := wstore.DBMustGet[*waveobj.Tab](ctx, tabId); err == nil {
-			tabMeta = tab.Meta
-		}
-	}
-	if !agentShouldCloseOnExit(blockData.Meta, tabMeta, exitCode) {
+	if !agentShouldCloseOnExit(blockData.Meta, blockTabMeta(ctx, blockId), exitCode) {
 		return
 	}
 	delayMs := blockData.Meta.GetFloat(waveobj.MetaKey_CmdCloseOnExitDelay, 2000)

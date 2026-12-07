@@ -140,7 +140,7 @@ func checkTestLoad(t *testing.T, project string) *State {
 
 func checkTestRun(t *testing.T, env *checkTestEnv, project string) {
 	t.Helper()
-	if err := runCheck(context.Background(), project, env.claudeHome); err != nil {
+	if err := runCheck(context.Background(), project, env.claudeHome, false); err != nil {
 		t.Fatalf("check of %s: %v", project, err)
 	}
 }
@@ -261,7 +261,7 @@ func TestCheckFailureKeepsLastResult(t *testing.T) {
 				t.Fatal(err)
 			}
 			// a failed judge still stores what code found, with the reason
-			if err := runCheck(context.Background(), "p", env.claudeHome); err != nil {
+			if err := runCheck(context.Background(), "p", env.claudeHome, false); err != nil {
 				t.Fatal(err)
 			}
 			st := checkTestLoad(t, "p")
@@ -421,7 +421,7 @@ func TestCheckSortMissingMemoryFails(t *testing.T) {
 		return checkTestNoChanges, nil
 	})
 
-	if err := runCheck(context.Background(), "ca", env.claudeHome); err == nil {
+	if err := runCheck(context.Background(), "ca", env.claudeHome, false); err == nil {
 		t.Fatal("a sort that leaves out a memory must fail the check")
 	}
 	st := checkTestLoad(t, "ca")
@@ -564,7 +564,8 @@ func TestDecideUndoRemeasuresIndex(t *testing.T) {
 		t.Fatalf("after apply: index %+v, status %q", p.Index, p.Changes[0].Status)
 	}
 	p = checkTestDecide(t, "p", c.Id, "undo")
-	if p.Index.Lines != 2 || p.Changes[0].Status != "open" || p.Changes[0].ApplyId != "" {
+	// kept, not open: the next check would apply an open routine change again
+	if p.Index.Lines != 2 || p.Changes[0].Status != "kept" || p.Changes[0].ApplyId != "" {
 		t.Fatalf("after undo: index %+v, change %+v", p.Index, p.Changes[0])
 	}
 	if _, err := os.Stat(filepath.Join(folder, "a.md")); err != nil {
@@ -614,8 +615,13 @@ func TestDecideRefusesKeepAndReopenOutOfStatus(t *testing.T) {
 		t.Fatalf("a refused verdict touched the applied files: %v", err)
 	}
 
-	checkTestDecide(t, "p", id, "undo")
-	checkTestDecide(t, "p", id, "keep")
+	// an undone routine change reads as kept, so the next check doesn't apply it again
+	if p := checkTestDecide(t, "p", id, "undo"); p.Changes[0].Status != "kept" {
+		t.Fatalf("undo of a routine change left it %q, want kept", p.Changes[0].Status)
+	}
+	if _, err := Decide("p", id, "keep"); err == nil || !strings.Contains(err.Error(), "kept") {
+		t.Fatalf("keep of a kept change: %v, want an error naming its status", err)
+	}
 	if p := checkTestDecide(t, "p", id, "reopen"); p.Changes[0].Status != "open" {
 		t.Fatalf("reopen of a kept change left it %q", p.Changes[0].Status)
 	}

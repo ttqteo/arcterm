@@ -21,6 +21,7 @@ import {
 import {
     dismissBrainstorm,
     getBrainstorm,
+    setKickoffHandedOff,
     setStartingRun,
     shownBrainstormFile,
     updateBrainstorm,
@@ -189,7 +190,8 @@ const tauriHandoff: Handoff = (data) => RpcApi.EffortHandoffCommand(TabRpcClient
 // Hand off on a kickoff: the initiative takes the record first, so a refused hand off leaves the conductor still in its
 // kickoff with nothing sent; only once Arc holds it does the conductor hear `brainstorm: approved`. The file is read as
 // the pane shows it, so a line already sent and not yet taken (the agent writing) holds it back as it holds the button.
-// A line that cannot be sent leaves the record handed off: the press can be made again
+// A line that cannot be sent leaves the record handed off: the press can be made again, and wavesrv's "already handed
+// off" then only means the line is what is left to send. Once the line is sent, Hand off is spent (setKickoffHandedOff)
 export async function handOffKickoff(
     agent: AgentVM,
     s: BrainstormState,
@@ -204,8 +206,21 @@ export async function handOffKickoff(
     if (blocked != null) {
         throw new Error(blocked);
     }
-    await handoff(handoffData(f.kickoff));
+    try {
+        await handoff(handoffData(f.kickoff));
+    } catch (e) {
+        if (!alreadyHandedOff(e)) {
+            throw e;
+        }
+    }
     await sendBrainstorm(agent, { kind: "approved" }, io);
+    setKickoffHandedOff(agent.id, s.path);
+}
+
+// wavesrv's refusal of a second hand off (checkHandoff, pkg/wshrpc/wshserver/wshserver_conductor.go)
+function alreadyHandedOff(e: unknown): boolean {
+    const msg = e instanceof Error ? e.message : String(e);
+    return msg.includes("EC-CONDUCTOR-KICKOFF") && msg.includes("already handed off");
 }
 
 // the agent hears it is approved first, so a line that cannot be sent leaves the launcher closed

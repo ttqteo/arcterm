@@ -51,6 +51,11 @@ type MetaTSType struct {
 	CmdInitScriptPwsh string            `json:"cmd:initscript.pwsh,omitempty"`
 	CmdInitScriptFish string            `json:"cmd:initscript.fish,omitempty"`
 
+	// block: the record of a kept pre-session exit, so a wavesrv restart shows it exited instead of relaunching it
+	CmdExitTs   int64 `json:"cmd:exitts,omitempty"`   // UnixMilli it ended; its presence marks the record
+	CmdExitCode int   `json:"cmd:exitcode,omitempty"` // its exit code
+	CmdStartTs  int64 `json:"cmd:startts,omitempty"`  // UnixMilli it started; none for a failed start
+
 	ToolId      string `json:"tool:id,omitempty"`      // the library id (pkg/arctools) of a terminal opened as a tool
 	ToolService bool   `json:"tool:service,omitempty"` // the block is a held service's (pkg/services): wavesrv starts and restarts it
 

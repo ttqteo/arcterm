@@ -179,6 +179,48 @@ describe("pollBrainstormOnce", () => {
         expect(calls.serves).toEqual([]);
         expect(patch.base).toBeUndefined();
     });
+
+    describe("a kickoff", () => {
+        const kickoff = { effort: "e1", done: "D", notdoing: "N", failedif: "F", landing: "main" };
+        const text = fileText({ question: null, done: true, kickoff });
+        const withRecord = (handedOff: boolean | Error) => {
+            const asked: string[] = [];
+            const { io } = fakeIO({ modifiedMs: 10, text });
+            io.handedOff = async (oid) => {
+                asked.push(oid);
+                if (handedOff instanceof Error) {
+                    throw handedOff;
+                }
+                return handedOff;
+            };
+            return { io, asked };
+        };
+
+        it("reads the initiative's record and takes the kickoff handed off when it is", async () => {
+            const { io, asked } = withRecord(true);
+            expect(await pollBrainstormOnce(state(), io)).toMatchObject({ handedOff: true });
+            expect(asked).toEqual(["e1"]);
+        });
+
+        it("leaves a kickoff not handed off, or whose record cannot be read, with Hand off to press", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => {});
+            expect(await pollBrainstormOnce(state(), withRecord(false).io)).not.toHaveProperty("handedOff");
+            expect(await pollBrainstormOnce(state(), withRecord(new Error("EC-TIME")).io)).not.toHaveProperty(
+                "handedOff"
+            );
+        });
+
+        it("asks no more once handed off, and never for a file with no kickoff", async () => {
+            const once = withRecord(true);
+            await pollBrainstormOnce(state({ handedOff: true }), once.io);
+            expect(once.asked).toEqual([]);
+            const plain = fakeIO({ modifiedMs: 10, text: fileText() }).io;
+            const asked: string[] = [];
+            plain.handedOff = async (oid) => (asked.push(oid), true);
+            expect(await pollBrainstormOnce(state(), plain)).not.toHaveProperty("handedOff");
+            expect(asked).toEqual([]);
+        });
+    });
 });
 
 describe("reconcileBrainstorms", () => {

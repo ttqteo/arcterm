@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/store/wshclientapi", () => ({ RpcApi: {} }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
@@ -412,5 +412,200 @@ describe("loadRailForAgent: a switch back to an agent read before", () => {
         retainAgentMemories(new Set(["b"]));
         void rail.loadRailForAgent({ id: "a", transcriptPath: "/a", agent: "pi" });
         expect(globalStore.get(rail.railStateAtom)).toBeNull();
+    });
+});
+
+// a run whose lane t-1 -> t-4 landed as one squash M (the engine records it on the lane's tip only), t-2 landed apart
+// as M2 and t-3 has not merged. A finished row reads its commit at the checkout root, parent..commit.
+describe("loadRailForAgent: a finished row", () => {
+    const ROOT = "C:/src/demo";
+    // the object store a finished row's read loads its run and dag from, by oref
+    const objects = new Map<string, unknown>();
+    const task = (id: string, label: string, o: Record<string, unknown> = {}) => ({
+        id,
+        label,
+        state: "done",
+        merged: true,
+        ...o,
+    });
+    const seed = (o: { commits?: { taskid: string; commit: string }[]; finalCommit?: string } = {}) => {
+        objects.clear();
+        objects.set("run:r1", {
+            id: "r1",
+            projectpath: `${ROOT}/app`,
+            landpath: "C:/wt/r1",
+            basecommit: "BASE",
+            dagoref: "d1",
+        });
+        objects.set("dag:d1", {
+            id: "d1",
+            tasks: [
+                task("t-1", "stats counters"),
+                task("t-2", "importer"),
+                task("t-3", "docs", { state: "running", merged: false }),
+                task("t-4", "stats command", { deps: ["t-1"] }),
+            ],
+            final: {
+                state: "passed",
+                round: 2,
+                verifierrunid: "v1",
+                ...(o.finalCommit ? { commit: o.finalCommit } : {}),
+            },
+        });
+        return {
+            r1: {
+                lanes: [["t-1", "t-4"], ["t-2"], ["t-3"]],
+                report: {
+                    commits: o.commits ?? [
+                        { taskid: "t-4", commit: "M" },
+                        { taskid: "t-2", commit: "M2" },
+                    ],
+                },
+            },
+        };
+    };
+    const changed = {
+        branch: "main",
+        statusz: " M cmd/stats.go\0 M internal/stats/counters.go\0",
+        numstat: "3\t1\tcmd/stats.go\n2\t0\tinternal/stats/counters.go\n",
+        isrepo: true,
+        ref: "P",
+    };
+
+    async function setup(o: Parameters<typeof seed>[0] = {}, git: { parents?: string[] | null; read?: unknown } = {}) {
+        const digests = seed(o);
+        vi.resetModules();
+        vi.doMock("@/app/store/wos", async () => {
+            const { atom } = await import("jotai");
+            return {
+                makeORef: (otype: string, oid: string) => `${otype}:${oid}`,
+                getWaveObjectAtom: (oref: string) => atom(() => objects.get(oref) ?? null),
+                getWaveObjectLoadingAtom: () => atom(false),
+                loadAndPinWaveObject: async (oref: string) => objects.get(oref) ?? null,
+            };
+        });
+        const { resolveCwd } = await import("./agentcwdresolve");
+        vi.mocked(resolveCwd).mockResolvedValue("C:/gone/worktree");
+        const { ensureSessionStart } = await import("./agentsessionstore");
+        vi.mocked(ensureSessionStart).mockResolvedValue(null);
+        const { RpcApi } = await import("@/app/store/wshclientapi");
+        const history = vi.fn(async () =>
+            git.parents === null
+                ? { commits: [], failure: { command: "git log", exitcode: 128, stderr: "bad revision" } }
+                : { commits: [{ hash: "M", parents: git.parents ?? ["P"] }] }
+        );
+        const changes = vi.fn(async () => {
+            if (git.read instanceof Error) {
+                throw git.read;
+            }
+            return git.read ?? changed;
+        });
+        Object.assign(RpcApi, {
+            GitHistoryCommand: history,
+            GitChangesCommand: changes,
+            GitListWorktreesCommand: async () => ({ worktrees: [{ path: ROOT, ismain: true }] }),
+        });
+        const { globalStore } = await import("@/app/store/jotaiStore");
+        const { runDigestsAtom } = await import("./runlineagestore");
+        globalStore.set(runDigestsAtom, digests as any);
+        const rail = await import("./railstore");
+        const lineage = await import("./runlineage");
+        const read = async (id: string) => {
+            await rail.loadRailForAgent({ id, transcriptPath: "/t.jsonl" });
+            return globalStore.get(rail.railStateAtom);
+        };
+        return { read, history, changes, ...lineage };
+    }
+
+    afterEach(() => vi.doUnmock("@/app/store/wos"));
+
+    it("lists a done worker's squash commit at the checkout root, from its parent", async () => {
+        const { read, history, changes, endedWorkerId } = await setup();
+        const state = await read(endedWorkerId("r1", "t-4"));
+        expect(history).toHaveBeenCalledWith({}, { cwd: ROOT, ref: "M", limit: 1 }, expect.anything());
+        expect(changes).toHaveBeenLastCalledWith({}, { cwd: ROOT, ref: "P", end: "M" });
+        expect(state).toMatchObject({
+            cwd: ROOT,
+            isRepo: true,
+            ref: "P",
+            end: "M",
+            finished: {
+                rowId: endedWorkerId("r1", "t-4"),
+                range: {
+                    kind: "commit",
+                    commit: "M",
+                    taskId: "t-4",
+                    landed: [
+                        { id: "t-1", label: "stats counters" },
+                        { id: "t-4", label: "stats command" },
+                    ],
+                },
+            },
+        });
+        expect(state?.changes?.files.map((f) => f.path)).toEqual(["cmd/stats.go", "internal/stats/counters.go"]);
+    });
+
+    it("reads a task earlier in its lane from the squash its lane's tip recorded", async () => {
+        const { read, changes, endedWorkerId } = await setup();
+        const state = await read(endedWorkerId("r1", "t-1"));
+        expect(changes).toHaveBeenLastCalledWith({}, { cwd: ROOT, ref: "P", end: "M" });
+        expect(state?.finished?.range).toMatchObject({ kind: "commit", taskId: "t-1", commit: "M" });
+    });
+
+    it("lists the sealed files, saying the commit is gone, when it does not resolve", async () => {
+        const { read, changes, endedWorkerId } = await setup({}, { parents: null });
+        const state = await read(endedWorkerId("r1", "t-4"));
+        expect(changes).not.toHaveBeenCalled();
+        expect(state).toMatchObject({
+            isRepo: true,
+            changes: null,
+            finished: { range: { kind: "sealed", why: "gone", commit: "M", taskId: "t-4" } },
+        });
+    });
+
+    it("lists the sealed files, saying the commit cannot be read, when the change list fails", async () => {
+        const { read, endedWorkerId } = await setup({}, { read: new Error("git timed out") });
+        const state = await read(endedWorkerId("r1", "t-4"));
+        expect(state?.failure).toBeUndefined();
+        expect(state?.finished?.range).toMatchObject({ kind: "sealed", why: "gone", commit: "M" });
+    });
+
+    it.each([
+        ["no commit was recorded on the lane's tip", "t-4", { commits: [] }, "unrecorded"],
+        ["the lane's tip has not merged", "t-3", {}, "unmerged"],
+    ])("lists the sealed files without a git read when %s", async (_, taskId, o, why) => {
+        const { read, history, changes, endedWorkerId } = await setup(o);
+        const state = await read(endedWorkerId("r1", taskId));
+        expect(history).not.toHaveBeenCalled();
+        expect(changes).not.toHaveBeenCalled();
+        expect(state?.finished?.range).toMatchObject({ kind: "sealed", why, taskId });
+    });
+
+    it("lists the ended verifier's row as the run's changes from its base to the commit Final verified", async () => {
+        const { read, history, changes, endedVerifierId } = await setup({ finalCommit: "FINAL" });
+        const state = await read(endedVerifierId("r1", "v1"));
+        expect(history).not.toHaveBeenCalled();
+        expect(changes).toHaveBeenLastCalledWith({}, { cwd: ROOT, ref: "BASE", end: "FINAL" });
+        expect(state).toMatchObject({
+            cwd: ROOT,
+            ref: "BASE",
+            end: "FINAL",
+            finished: { range: { kind: "verified", commit: "FINAL", round: 2, base: "BASE" } },
+        });
+    });
+
+    it("keeps the verifier row's empty list while Final has no commit", async () => {
+        const { read, changes, endedVerifierId } = await setup();
+        const state = await read(endedVerifierId("r1", "v1"));
+        expect(changes).not.toHaveBeenCalled();
+        expect(state?.finished?.range).toEqual({ kind: "none" });
+    });
+
+    it("reads an ended plan reviewer's row as it read any agent", async () => {
+        const { read, changes, endedReviewerId } = await setup();
+        const state = await read(endedReviewerId("r1", "p1"));
+        expect(state?.finished).toBeUndefined();
+        expect(state?.cwd).toBe("C:/gone/worktree");
+        expect(changes).toHaveBeenCalled();
     });
 });

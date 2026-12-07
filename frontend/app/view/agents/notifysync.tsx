@@ -26,6 +26,7 @@ import type { AgentsViewModel } from "./agents";
 import { attentionAtom, attentionLoadedAtom } from "./attentionstore";
 import { floatMiniAtom, floatModeAtom } from "./floatstore";
 import { agentGridAtom } from "./gridstore";
+import { rosterSeededAtom } from "./liveagents";
 import {
     answerLine,
     coalesce,
@@ -38,7 +39,6 @@ import {
     petEventOf,
     routeNotify,
     saysOnSprout,
-    snapshotOf,
     stillWaiting,
     toastOf,
     type NotifyEvent,
@@ -47,6 +47,7 @@ import {
     type NotifyTarget,
     type RouteCtx,
 } from "./notifyevents";
+import { outwardSnapshot, runWaitAtomsFor } from "./runwaits";
 import { viewingIds } from "./unreadagents";
 import { windowSize } from "./windowsize";
 
@@ -95,8 +96,11 @@ async function osAnswer(e: NotifyEvent): Promise<string> {
 
 export function NotifySync({ model }: { model: AgentsViewModel }): null {
     const agents = useAtomValue(model.agentsAtom);
-    const attention = useAtomValue(attentionAtom);
+    // what is told is the outward list: a run's wait the session that started the run still has is not news until it is
+    // yours (runwaits.ts). openNotifyTarget and stillWaiting read the whole list, since a wait that is open is open.
+    const attention = useAtomValue(runWaitAtomsFor(model).outward);
     const attentionLoaded = useAtomValue(attentionLoadedAtom);
+    const rosterSeeded = useAtomValue(rosterSeededAtom);
     const focused = useAtomValue(atoms.documentHasFocus);
     const floating = useAtomValue(floatModeAtom);
     const folded = useAtomValue(floatMiniAtom);
@@ -191,10 +195,12 @@ export function NotifySync({ model }: { model: AgentsViewModel }): null {
 
     const prev = useRef<NotifySnapshot | null>(null);
     useEffect(() => {
-        const next = snapshotOf(agents, attention, attentionLoaded);
+        // the outward list is a baseline until the roster is seeded too: before it, a run wait naming an origin is held
+        // without an owner, and the ones that are yours would all read as news at every launch
+        const next = outwardSnapshot(agents, attention, attentionLoaded, rosterSeeded);
         enqueue(diffEvents(prev.current, next));
         prev.current = next;
-    }, [agents, attention, attentionLoaded]);
+    }, [agents, attention, attentionLoaded, rosterSeeded]);
 
     useEffect(
         () =>

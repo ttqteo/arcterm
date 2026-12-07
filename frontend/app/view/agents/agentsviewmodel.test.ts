@@ -714,6 +714,33 @@ describe("streamableTranscriptAgents", () => {
         ];
         expect(ids(agents, { focusId: "a" })).toEqual(["a"]);
     });
+    it("streams an idle agent past the grace that is in keptIds, and not one that is not", () => {
+        const agents = [
+            mk("kept", "idle", { transcriptPath: "/k.jsonl", idleSince: PAST_GRACE }),
+            mk("plain", "idle", { transcriptPath: "/p.jsonl", idleSince: PAST_GRACE }),
+        ];
+        expect(ids(agents, { keptIds: new Set(["kept"]) })).toEqual(["kept"]);
+        expect(ids(agents, { keptIds: ["kept"] })).toEqual(["kept"]);
+        expect(ids(agents, { keptIds: new Set() })).toEqual([]);
+        expect(ids(agents)).toEqual([]);
+    });
+    it("lists a kept agent once, whichever rules want it, and keeps roster order", () => {
+        const agents = [
+            mk("plain", "working", { transcriptPath: "/p.jsonl" }),
+            mk("kept", "working", { transcriptPath: "/k.jsonl" }),
+            mk("kept", "idle", { transcriptPath: "/k.jsonl", idleSince: PAST_GRACE }),
+            mk("other", "idle", { transcriptPath: "/o.jsonl", idleSince: PAST_GRACE }),
+        ];
+        expect(ids(agents, { focusId: "kept", keptIds: new Set(["kept", "other"]) })).toEqual([
+            "plain",
+            "kept",
+            "other",
+        ]);
+    });
+    it("still needs a transcript for a kept agent, and a kept id that is not in the roster streams nothing", () => {
+        const agents = [mk("kept", "idle", { idleSince: PAST_GRACE })];
+        expect(ids(agents, { keptIds: new Set(["kept", "gone"]) })).toEqual([]);
+    });
 });
 
 describe("liveAsk", () => {

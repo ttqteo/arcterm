@@ -2482,6 +2482,12 @@ func UiStateCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.UiState, e
 	return resp, err
 }
 
+// command "undomemorybatch", wshserver.UndoMemoryBatchCommand
+func UndoMemoryBatchCommand(w *wshutil.WshRpc, data wshrpc.CommandUndoMemoryBatchData, opts *wshrpc.RpcOpts) (*wshrpc.MemHygieneProject, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.MemHygieneProject](w, "undomemorybatch", data, opts)
+	return resp, err
+}
+
 // command "updateharness", wshserver.UpdateHarnessCommand
 func UpdateHarnessCommand(w *wshutil.WshRpc, data wshrpc.CommandUpdateHarnessData, opts *wshrpc.RpcOpts) (*wshrpc.CommandUpdateHarnessRtnData, error) {
 	resp, err := sendRpcRequestCallHelper[*wshrpc.CommandUpdateHarnessRtnData](w, "updateharness", data, opts)

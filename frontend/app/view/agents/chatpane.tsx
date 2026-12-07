@@ -20,6 +20,7 @@
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { KeyCap } from "@/app/element/keycap";
 import { layerFade, MOTION, sentRise, springPop } from "@/app/element/motiontokens";
+import { PaneReveal } from "@/app/element/panereveal";
 import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -43,9 +44,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { goalFromLines } from "../../../../claude/arc-mod/hooks/goal-core";
 import { BoardPointerContext } from "../boards/boardphrase";
 import { boardPointerShapesAtom } from "../boards/boardpointerstore";
+import { readTermLines, readTermShapes } from "../term/termpaste";
 import { confirmCloseSession } from "./agentactions";
 import { canStop } from "./agentcomposer";
-import { getProcExitAtom } from "./agentcontrollerstore";
+import {
+    getControllerStatusAtom,
+    getProcExitAtom,
+    resyncController,
+    seedControllerStatus,
+} from "./agentcontrollerstore";
 import { agentCwd } from "./agentcwd";
 import { agentDiffScope, openDiff } from "./agentdiffnav";
 import type { AgentsViewModel } from "./agents";
@@ -565,11 +572,110 @@ function PendingLine({
     );
 }
 
+// The exited state's peek and Restart opening and folding (springFoldHeight, with the margin that takes back the column's
+// 12px gap while the height is 0, so what is above them does not step as they arrive or leave).
+const EXITED_GAP = 12;
+const exitedReveal: Variants = {
+    initial: { opacity: 0, height: 0, marginTop: -EXITED_GAP, overflow: "hidden" },
+    animate: {
+        opacity: 1,
+        height: "auto",
+        marginTop: 0,
+        overflow: "hidden",
+        transition: {
+            height: MOTION.spring,
+            marginTop: MOTION.spring,
+            opacity: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
+        },
+        transitionEnd: { overflow: "visible" },
+    },
+    exit: {
+        opacity: 0,
+        height: 0,
+        marginTop: -EXITED_GAP,
+        overflow: "hidden",
+        // a Restart on its way out takes no second click
+        pointerEvents: "none",
+        transition: {
+            height: MOTION.spring,
+            marginTop: MOTION.spring,
+            opacity: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
+        },
+    },
+};
+
+// the rows read off the bottom of the terminal's buffer for the exited state's peek: the whole screen, however tall (a
+// harness may draw from the top of a tall screen, so a short read of the bottom would miss it: screendialogcard.tsx)
+const PEEK_SCREEN_ROWS = 200;
+const PEEK_POLL_MS = 1000;
+
+// The terminal's rows while `active`, for the peek at what an ended process printed: read now and each second until two
+// reads of a ready terminal agree. The process is over, so it writes no more; what the terminal still takes is the end
+// of its output, which can land after the controller reports it done, or after a reload's replay of the saved screen.
+function useEndedScreen(blockId: string | undefined, active: boolean): string[] | null {
+    const [rows, setRows] = useState<string[] | null>(null);
+    useEffect(() => {
+        if (!active || blockId == null) {
+            setRows(null);
+            return;
+        }
+        let last: string[] | null = null;
+        const read = () => {
+            const now = readTermLines(blockId, PEEK_SCREEN_ROWS);
+            setRows((prev) => (prev != null && now != null && prev.join("\n") === now.join("\n") ? prev : now));
+            if (now != null && last != null && last.join("\n") === now.join("\n")) {
+                clearInterval(timer);
+            }
+            last = now;
+        };
+        const timer = setInterval(read, PEEK_POLL_MS);
+        read();
+        return () => clearInterval(timer);
+    }, [blockId, active]);
+    return rows;
+}
+
 // The conversation before its first message (chatempty.ts): the harness's mark over its state. Starting, the mark
 // breathes and a flow bar runs under the line saying where it starts; at its prompt, the session's facts and how to
-// begin; failed, the controller's reason in the error tone.
+// begin; failed, the controller's reason in the error tone; exited (its process ended before it reported a session, and
+// its block was kept for this), how it ended, the last lines its terminal printed and a Restart, which runs the block's
+// own launch again. The controller's status is read from the store, and from the backend when the store holds none (a
+// reload loses the events).
 function ChatEmpty({ agent, error }: { agent: AgentVM; error: string | null }) {
-    const v = chatEmptyView(agent);
+    const blockId = agent.blockId;
+    const status = useAtomValue(getControllerStatusAtom(blockId ?? ""));
+    const hasStatus = status != null;
+    useEffect(() => {
+        if (blockId != null && !hasStatus) {
+            fireAndForget(() => seedControllerStatus(blockId));
+        }
+    }, [blockId, hasStatus]);
+    const ended = status?.shellprocstatus === "done" && agent.sleeping == null && !agent.startError;
+    const screen = useEndedScreen(blockId, ended);
+    const v = chatEmptyView(agent, { status, screen });
+    const [restarting, setRestarting] = useState(false);
+    // a forced resync stops the old controller and runs the block's launch again; the status turns running (the view
+    // returns to starting) or the process ends again with a newer start stamp. A refused one reaches the roster as the
+    // agent's start error (resyncController), which reads as failed.
+    const restart = () => {
+        if (blockId == null || restarting) {
+            return;
+        }
+        setRestarting(true);
+        const shape = readTermShapes(blockId).at(-1);
+        fireAndForget(async () => {
+            try {
+                await resyncController({
+                    tabid: agent.id,
+                    blockid: blockId,
+                    forcerestart: true,
+                    rtopts: shape != null ? { termsize: { rows: shape.rows, cols: shape.cols } } : undefined,
+                });
+            } finally {
+                setRestarting(false);
+            }
+        });
+    };
     const logo = runtimeLogo(agent.agent);
     const starting = v.phase === "starting";
     const shownError = chatEmptyError(error, v.phase);
@@ -594,16 +700,51 @@ function ChatEmpty({ agent, error }: { agent: AgentVM; error: string | null }) {
                 )}
             </div>
             <div className="flex max-w-[440px] flex-col items-center gap-1">
-                <span className="text-[14px] font-medium text-primary">{v.title}</span>
+                <span data-chat-empty-title className="text-[14px] font-medium text-primary">
+                    {v.title}
+                </span>
                 {v.detail ? (
                     <span
-                        className={cn("text-[12px] leading-[1.5]", v.phase === "failed" ? "text-error" : "text-muted")}
+                        data-chat-empty-detail
+                        className={cn(
+                            "text-[12px] leading-[1.5]",
+                            v.phase === "failed" || v.phase === "exited" ? "text-error" : "text-muted"
+                        )}
                     >
                         {v.detail}
                     </span>
                 ) : null}
                 {v.facts ? <span className="text-[11px] text-muted">{v.facts}</span> : null}
             </div>
+            {/* the peek can land a second after the exit (the terminal takes the last output late), and the column is
+                centred, so both open on the spring instead of stepping the title; `open` is driven, never a conditional
+                render, so they fold away again when Restart runs the harness (PaneReveal) */}
+            <PaneReveal
+                open={(v.peek?.length ?? 0) > 0}
+                variants={exitedReveal}
+                className="w-full max-w-[520px] text-left"
+            >
+                <div className="flex flex-col items-stretch gap-1">
+                    <span className="text-[10.5px] uppercase tracking-wide text-muted">{v.peekLabel}</span>
+                    <div
+                        data-chat-empty-peek
+                        className="max-h-[160px] overflow-auto whitespace-pre-wrap break-words rounded-[7px] bg-surface-code px-3 py-2 font-mono text-[12px] leading-[1.5] text-primary"
+                    >
+                        {(v.peek ?? []).join("\n")}
+                    </div>
+                </div>
+            </PaneReveal>
+            <PaneReveal open={v.restart != null && blockId != null} variants={exitedReveal}>
+                <button
+                    type="button"
+                    data-chat-empty-restart
+                    disabled={restarting}
+                    onClick={restart}
+                    className="flex cursor-pointer items-center gap-2 rounded-[7px] border border-transparent bg-accent px-[12px] py-[6px] text-[12.5px] font-semibold text-background hover:bg-accenthover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default disabled:opacity-50"
+                >
+                    {v.restart ?? ""}
+                </button>
+            </PaneReveal>
             {starting ? (
                 <div className="h-[2px] w-[120px] overflow-hidden rounded-full bg-lane" aria-hidden>
                     <div className="h-full w-[40%] animate-[flowBar_1.9s_linear_infinite] bg-gradient-to-r from-transparent via-accent to-transparent motion-reduce:animate-none" />

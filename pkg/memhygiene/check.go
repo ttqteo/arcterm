@@ -48,9 +48,9 @@ type checkOutcome struct {
 
 // runCheck checks one project and stores the result. A failure records its reason and keeps the last
 // good result; either way the project stops reading as checking.
-func runCheck(ctx context.Context, project, claudeHome string) error {
+func runCheck(ctx context.Context, project, claudeHome string, auto bool) error {
 	startedAt := time.Now()
-	err := checkRun(ctx, project, claudeHome, startedAt)
+	err := checkRun(ctx, project, claudeHome, startedAt, auto)
 	if err == nil {
 		return nil
 	}
@@ -65,7 +65,7 @@ func runCheck(ctx context.Context, project, claudeHome string) error {
 	return err
 }
 
-func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Time) error {
+func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Time, auto bool) error {
 	registry := registryFn()
 	if _, ok := registry[project]; !ok {
 		return fmt.Errorf("%s is not a registered project", project)
@@ -75,7 +75,7 @@ func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Ti
 	r := resolved[idx]
 	if r.Skip != "" {
 		log.Printf("memhygiene: nothing to check in %s: %s\n", project, r.Skip)
-		return checkStore(project, startedAt, checkOutcome{r: r})
+		return checkStore(project, startedAt, auto, checkOutcome{r: r})
 	}
 	prev, err := Load(project)
 	if err != nil {
@@ -102,7 +102,7 @@ func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Ti
 			log.Printf("memhygiene: judge of %s failed, storing what code found: %v\n", project, jerr)
 			out.err, out.seen = jerr, prev.Seen
 			out.changes = ReviewChanges(inv, prev.Changes, false, startedAt, docs, nil)
-			return checkStore(project, startedAt, out)
+			return checkStore(project, startedAt, auto, out)
 		}
 		out.changes = append(judged, ReviewChanges(inv, append(judged, prev.Changes...), true, startedAt, docs, out.seen)...)
 		if prev.FormerShared != "" {
@@ -112,7 +112,7 @@ func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Ti
 			}
 			out.changes = append(out.changes, removals...)
 		}
-		return checkStore(project, startedAt, out)
+		return checkStore(project, startedAt, auto, out)
 	}
 
 	if out.own, err = checkInventory(r.OwnFolder, r, branch); err != nil {
@@ -142,7 +142,7 @@ func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Ti
 		ownChanges[i].OwnIndexDelta, ownChanges[i].IndexDelta = ownChanges[i].IndexDelta, wshrpc.MemIndexDelta{}
 	}
 	out.changes = append(split, ownChanges...)
-	return checkStore(project, startedAt, out)
+	return checkStore(project, startedAt, auto, out)
 }
 
 // checkInventory reads a folder with its evidence. A folder that doesn't exist yet (a split's own
@@ -339,12 +339,15 @@ func checkSwitchedFrom(registry map[string]string, folder string) (map[string]in
 	return out, nil
 }
 
-// checkStore writes a successful check, merging it with every decision already in the state.
-func checkStore(project string, startedAt time.Time, out checkOutcome) error {
+// checkStore writes a successful check, merging it with every decision already in the state. With auto
+// (every check but a test's) it then applies the routine changes in the same write, so the check never
+// reads as ended with them still waiting.
+func checkStore(project string, startedAt time.Time, auto bool, out checkOutcome) error {
 	now := time.Now()
 	_, err := Update(project, func(st *State) error {
 		r := out.r
 		st.Changes = checkMerge(st.Changes, out.changes, startedAt.UnixMilli(), now)
+		pruneBatches(st)
 		st.Checking = false
 		st.LastError = ""
 		if out.err != nil {
@@ -367,6 +370,11 @@ func checkStore(project string, startedAt time.Time, out checkOutcome) error {
 			st.Memories, st.Sessions = len(out.inv.Memories), out.inv.Sessions
 			st.Seen, st.Sort = out.seen, out.sort
 			st.JudgedBy = out.judgedBy
+		}
+		if auto {
+			if err := autoApplyState(st, now); err != nil {
+				return fmt.Errorf("memory hygiene: applying the routine changes of %s: %w", project, err)
+			}
 		}
 		// measured now, not from the inventory: an apply during the check moved the index
 		return checkRemeasure(st)

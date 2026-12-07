@@ -34,9 +34,16 @@ import {
     ScrollText,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { driveAgent, NUDGE_INPUT } from "./agentactions";
-import { agentDiffScope, openBranchDiff, openDiff } from "./agentdiffnav";
+import {
+    agentDiffScope,
+    finishedRowKey,
+    openBranchDiff,
+    openDiff,
+    openFinishedRange,
+    type FinishedRange,
+} from "./agentdiffnav";
 import {
     cacheRewriteTitle,
     contextLevel,
@@ -117,6 +124,7 @@ import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
 import { artifactsView } from "./railartifacts";
 import { RailBrainstormPane } from "./railbrainstormpane";
+import { endedChangesBody, finishedNote, otherLanded, splitFinished } from "./railchangesmodel";
 import { RailChangesHunks } from "./railchangespane";
 import { RailCommitBox, RailCommitFiles } from "./railcommitbox";
 import {
@@ -161,7 +169,8 @@ import { RailTranscript } from "./railtranscript";
 import { RailTreePane } from "./railtreepane";
 import { UploadsSection } from "./railuploads";
 import { openVerifyTile, useAgentVerify, VerifyTile } from "./railverify";
-import { agentProject, roleRunId } from "./runlineage";
+import { agentProject, endedRowRunId, isFinishedRowId, roleRunId } from "./runlineage";
+import { useRunInfo } from "./runlineagestore";
 import { NeedsYouSection, RunSection, TaskSection, useRunAsks } from "./runrailsections";
 import { SubLabel } from "./sectionlabel";
 import { SUBAGENT_STATE_COLOR } from "./session-models/sessionviewmodel";
@@ -649,15 +658,34 @@ function BackgroundTaskGroups({
     );
 }
 
-// SealedFiles lists what a done task's run recorded it changed. The worktree is gone, so there is no diff to open.
-function SealedFiles({ files }: { files: EvidenceFile[] }) {
+// FinishedNote is the line over a finished row's list: the commit it was read from, or why it is only the sealed files
+function FinishedNote({ note }: { note: NonNullable<ReturnType<typeof finishedNote>> }) {
+    return (
+        <p data-rail-finished-note className="m-0 mb-[8px] text-[11.5px] leading-[1.5] text-muted">
+            {note.before}
+            {note.commit ? <span className="font-mono text-[11px] text-ink-mid">{note.commit}</span> : null}
+            {note.after}
+        </p>
+    );
+}
+
+// SealedFiles lists what a done task's run recorded it changed. The worktree is gone, so there is no diff to open;
+// `note` says why the commit's own list is not drawn instead.
+function SealedFiles({ files, note }: { files: EvidenceFile[]; note?: ReturnType<typeof finishedNote> }) {
+    const noteLine = note != null ? <FinishedNote note={note} /> : null;
     if (files.length === 0) {
-        return <div className="text-[11.5px] text-muted">No changes</div>;
+        return (
+            <>
+                {noteLine}
+                <div className="text-[11.5px] text-muted">No changes</div>
+            </>
+        );
     }
     const changes = files.map((f) => ({ path: f.path, status: f.stat, adds: f.add, dels: f.del }));
     const { shown } = capFiles(changes, RailFilesCap);
     return (
         <>
+            {noteLine}
             <div className="flex flex-col gap-[7px]">
                 {shown.map((f) => (
                     <FileRow key={f.path} status={f.status} path={f.path} adds={f.adds} dels={f.dels} />
@@ -733,12 +761,45 @@ function RailCommitOpenButton({ onClick }: { onClick: () => void }) {
     );
 }
 
+// the commit's files that are not the done task's own, under the other tasks it landed; they open like any rail change
+function AlsoInCommit({
+    range,
+    files,
+    onOpen,
+}: {
+    range: FinishedRange;
+    files: { path: string; status: string; adds: number; dels: number }[];
+    onOpen: (path: string) => void;
+}) {
+    const tasks = otherLanded(range);
+    return (
+        <div data-rail-also className="mt-[4px] flex flex-col gap-[7px]">
+            <div className="text-[11.5px] text-muted">
+                {tasks.length > 0
+                    ? tasks.map((t) => <div key={t.id}>{`Also in this commit · ${t.id} ${t.label}`.trim()}</div>)
+                    : "Also in this commit"}
+            </div>
+            {files.map((f) => (
+                <FileRow
+                    key={f.path}
+                    status={f.status}
+                    path={f.path}
+                    adds={f.adds}
+                    dels={f.dels}
+                    onClick={() => onOpen(f.path)}
+                />
+            ))}
+        </div>
+    );
+}
+
 function FilesChangedList({
     files,
     summary,
     onOpen,
     onViewDiff,
     onCommit,
+    viewDiffLabel = "View diff",
 }: {
     files: { path: string; status: string; adds: number; dels: number }[];
     summary: string;
@@ -746,6 +807,8 @@ function FilesChangedList({
     onViewDiff: () => void;
     // opens commit mode; offered while there is something to commit
     onCommit?: () => void;
+    // the button's name: a finished row's list opens the Diff surface on its range
+    viewDiffLabel?: string;
 }) {
     return (
         <>
@@ -770,7 +833,7 @@ function FilesChangedList({
                     onClick={onViewDiff}
                     className="inline-flex cursor-pointer items-center gap-[3px] rounded-[7px] px-[6px] py-[3px] font-semibold text-accent-soft hover:bg-surface-hover"
                 >
-                    View diff
+                    {viewDiffLabel}
                     <ArrowUpRight size={11} aria-hidden />
                 </button>
             </div>
@@ -806,6 +869,16 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     );
     const endedWorker = useAtomValue(model.endedWorkerAtom);
     const ended = endedWorker?.agent.id === agent.id ? endedWorker : undefined;
+    // a finished row (a done task's worker, the ended verifier) lists the commit its work landed as (finishedRowRange).
+    // The run records that commit after the row exists, so the key changes when it does and the list is read again
+    const finishedRunId = isFinishedRowId(agent.id) ? endedRowRunId(agent.id) : undefined;
+    const finishedKey = finishedRowKey(agent.id, useRunInfo(finishedRunId ?? null).run);
+    const finishedRange = railState?.finished?.rowId === agent.id ? railState.finished.range : undefined;
+    // the task's own files, which its run sealed, first; the commit's others after them
+    const finishedFiles = useMemo(
+        () => splitFinished(railState?.changes?.files ?? [], ended?.files.map((f) => f.path) ?? []),
+        [railState?.changes, ended?.files]
+    );
     // the agent's initiative, read again as the agent works: a plan it proposes lands there. The Initiative tab's dot
     // and its Plan to review section (railinitiativepane.tsx) read that; the read also ends the decided rows the section
     // holds for Undo
@@ -915,6 +988,15 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             reread();
         }
     }, [agent.id, agent.state]);
+    const finishedSeen = useRef({ id: agent.id, key: finishedKey });
+    useEffect(() => {
+        const seen = finishedSeen.current;
+        finishedSeen.current = { id: agent.id, key: finishedKey };
+        // the same row's commit arrived (its lane's tip merged, a new Final round): the list stays while it is read again
+        if (seen.id === agent.id && seen.key !== finishedKey) {
+            reread();
+        }
+    }, [agent.id, finishedKey]);
     const onChanges = shown === "changes";
     // the Changes tab's scroll box, which its hunks scroll a step's target into; and whether the Agent surface is on
     // screen, since it stays mounted under the others and an off-screen tab reads no patch
@@ -1080,7 +1162,17 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
             ? `now rewrites ~${fmtTok(rewriteNow(liveTokens, contextGroups(ctxBreakdown, liveTokens)[0].tokens))}, later ${fmtTok(liveTokens)}`
             : null;
 
-    const fileCount = ended ? ended.files.length : railState?.isRepo ? changes.length : null;
+    // the verifier row's own files are none: its list is the commit Final verified. A task's are not known while its run
+    // loads, so the count does not say 0
+    const fileCount = ended
+        ? finishedRange?.kind === "verified"
+            ? changes.length
+            : ended.filesLoading
+              ? null
+              : ended.files.length
+        : railState?.isRepo
+          ? changes.length
+          : null;
     const railInput = {
         inSubagent: sub != null,
         needsYou: !sub && roleRun && role?.kind === "lead" ? yours.length : 0,
@@ -1180,15 +1272,103 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     };
     // Files changed: Overview's section lists the first few (RailFilesCap), the Changes tab every one
     // `full` is the Changes tab: it names where the diff is measured, draws the commits of the same range and heads the files
+    const filesSkeleton = (
+        <div aria-hidden="true" className="flex flex-col gap-2">
+            {["w-[80%]", "w-[60%]", "w-[70%]"].map((w, i) => (
+                <SkeletonLine key={i} className={cn("h-[10px]", w)} />
+            ))}
+        </div>
+    );
+    // an ended row's list. A finished row's is its commit's (finishedRowRange): the task's own files with their diffs,
+    // then the commit's others, and Open on Diff for the same range. With no commit to read it is the files its run
+    // sealed, counts and no diffs, with the reason. Overview keeps the short list. While the task's run is still loading
+    // its sealed files are not known: the skeleton (under the reason, when there is one), never "No changes".
+    const endedContent = (listed: typeof changes, full: boolean): ReactNode => {
+        if (ended == null) {
+            return null;
+        }
+        const drawn = endedChangesBody({
+            filesLoading: ended.filesLoading,
+            finished: isFinishedRowId(agent.id),
+            unread: railState == null,
+            range: finishedRange?.kind,
+        });
+        // the commit's own list is drawn for a commit or verified range only; any other is the skeleton or the sealed files
+        const commitRange =
+            finishedRange?.kind === "commit" || finishedRange?.kind === "verified" ? finishedRange : undefined;
+        if (drawn !== "commit" || commitRange == null) {
+            const sealedNote = finishedRange?.kind === "sealed" ? finishedNote(finishedRange) : undefined;
+            if (drawn === "skeleton") {
+                return (
+                    <>
+                        {sealedNote != null ? <FinishedNote note={sealedNote} /> : null}
+                        {filesSkeleton}
+                    </>
+                );
+            }
+            return <SealedFiles files={ended.files} note={sealedNote} />;
+        }
+        // the range this list was read at (finishedRailState): the button opens it at once
+        const openOnRange = () => {
+            if (railState?.cwd) {
+                globalStore.set(model.focusIdAtom, agent.id);
+                openFinishedRange(model, commitRange.runId, {
+                    cwd: railState.cwd,
+                    base: railState.ref ?? "",
+                    end: railState.end ?? "",
+                });
+            }
+        };
+        if (!full) {
+            // the commit's own files are sealed too, so Overview's short list waits for them as the Changes tab does
+            if (commitRange.kind === "commit" && ended.filesLoading) {
+                return filesSkeleton;
+            }
+            return commitRange.kind === "commit" || listed.length === 0 ? (
+                <SealedFiles files={ended.files} />
+            ) : (
+                <FilesChangedList
+                    files={listed}
+                    summary={filesSummary(changes)}
+                    onOpen={openChangedFile}
+                    onViewDiff={openOnRange}
+                    viewDiffLabel="Open on Diff"
+                />
+            );
+        }
+        const note = finishedNote(commitRange);
+        const cwd = railState?.cwd;
+        return (
+            <>
+                {note != null ? <FinishedNote note={note} /> : null}
+                {railState == null || listed.length === 0 || !cwd ? (
+                    <div className="text-[11.5px] text-muted">No changes</div>
+                ) : (
+                    <>
+                        <RailChangesHunks
+                            model={model}
+                            agentId={agent.id}
+                            files={finishedFiles.own}
+                            source={{ cwd, ref: railState.ref ?? "", end: railState.end ?? "" }}
+                            reading={surface === "agent"}
+                            scroller={changesScrollRef}
+                            reloadKey={railState}
+                            onViewDiff={openOnRange}
+                            viewDiffLabel="Open on Diff"
+                        />
+                        {finishedFiles.also.length > 0 ? (
+                            <AlsoInCommit range={commitRange} files={finishedFiles.also} onOpen={openChangedFile} />
+                        ) : null}
+                    </>
+                )}
+            </>
+        );
+    };
     const filesContent = (listed: typeof changes, full = false): ReactNode =>
         ended ? (
-            <SealedFiles files={ended.files} />
+            endedContent(listed, full)
         ) : railState == null ? (
-            <div aria-hidden="true" className="flex flex-col gap-2">
-                {["w-[80%]", "w-[60%]", "w-[70%]"].map((w, i) => (
-                    <SkeletonLine key={i} className={cn("h-[10px]", w)} />
-                ))}
-            </div>
+            filesSkeleton
         ) : railState.failure != null ? (
             // a read that threw says so, with its message, rather than calling the folder not a repository
             <div className="text-[11.5px] text-muted" title={railState.failure}>

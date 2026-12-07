@@ -19,6 +19,7 @@ import { AgentSurface } from "./agentsurface";
 import { streamableTranscriptAgents } from "./agentsviewmodel";
 import { AppFrames } from "./apppane";
 import { AppSurface } from "./appsurface";
+import { keptLeadIds } from "./cardgridlayout";
 import { primeChannels } from "./channelsstore";
 import { CockpitSurface } from "./cockpitsurface";
 import { CouncilNotifySync } from "./councilnotifysync";
@@ -144,8 +145,12 @@ function AgentStreams({ model }: { model: AgentsViewModel }) {
     const agents = useAtomValue(model.agentsAtom);
     const now = useAtomValue(model.structuralNowAtom);
     const focusId = useAtomValue(model.focusIdAtom);
+    // the leads of the runs whose cards the grid keeps stream past the idle grace: their card's transcript is live
+    // while the run goes and until its land settles (cardgridlayout.ts keptLeadIds)
+    const lineage = useAtomValue(model.lineageAtom);
+    const keptIds = keptLeadIds(lineage, agents);
     useCardStreams(
-        streamableTranscriptAgents(agents, now, { focusId }).map((a) => ({
+        streamableTranscriptAgents(agents, now, { focusId, keptIds }).map((a) => ({
             id: a.id,
             path: a.transcriptPath!,
             agent: a.agent,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { chatEmptyError, chatEmptyView } from "./chatempty";
+import { chatEmptyError, chatEmptyPeek, chatEmptyView, PEEK_MAX_LINES } from "./chatempty";
 
 describe("chatEmptyError", () => {
     // the words wavesrv's getagenttranscript answers for a file not there (transcript.go's noTranscriptFile)
@@ -66,5 +66,166 @@ describe("chatEmptyView", () => {
         expect(v.phase).toBe("asleep");
         expect(v.title).toBe("No messages yet");
         expect(v.hint).toMatch(/wake/);
+    });
+});
+
+describe("chatEmptyView, a process that ended before it started a session", () => {
+    const done = (code: number, startts?: number, exitts?: number) => ({
+        shellprocstatus: "done",
+        shellprocexitcode: code,
+        shellprocstartts: startts,
+        shellprocexitts: exitts,
+    });
+
+    it("reads a non-zero exit with how long it ran, even while the roster still calls the agent working", () => {
+        const v = chatEmptyView(
+            { agent: "claude", state: "working", project: "arcterm" },
+            { status: done(3, 10_000, 12_000), screen: ["boom"] }
+        );
+        expect(v).toEqual({
+            phase: "exited",
+            title: "Claude Code exited before it started a session",
+            detail: "exit 3 · after 2s",
+            peek: ["boom"],
+            peekLabel: "last line",
+            restart: "Restart Claude Code",
+        });
+    });
+
+    it("reads exit 0 as an exit, with its time", () => {
+        const v = chatEmptyView({ agent: "pi", state: "idle" }, { status: done(0, 1_000, 66_000), screen: [] });
+        expect(v.phase).toBe("exited");
+        expect(v.title).toBe("Pi exited before it started a session");
+        expect(v.detail).toBe("exit 0 · after 1m 05s");
+        expect(v.restart).toBe("Restart Pi");
+    });
+
+    it("leaves the time out when a stamp is missing", () => {
+        expect(chatEmptyView({ agent: "claude", state: "idle" }, { status: done(2), screen: null }).detail).toBe(
+            "exit 2"
+        );
+        expect(
+            chatEmptyView({ agent: "claude", state: "idle" }, { status: done(2, 5_000, undefined), screen: null })
+                .detail
+        ).toBe("exit 2");
+    });
+
+    it("reads a start that made no process as failed to start, with no time", () => {
+        // the controller's stand-in exit code, no start stamp, an exit stamp (pkg/blockcontroller failStart)
+        const v = chatEmptyView(
+            { agent: "claude", state: "working" },
+            { status: done(-1, undefined, 9_000), screen: [] }
+        );
+        expect(v.phase).toBe("exited");
+        expect(v.detail).toBe("failed to start");
+    });
+
+    it("reads a real exit of -1 (a signal) as an exit, since it has a start stamp", () => {
+        const v = chatEmptyView({ agent: "claude", state: "idle" }, { status: done(-1, 1_000, 5_000), screen: [] });
+        expect(v.detail).toBe("exit -1 · after 4s");
+    });
+
+    it("names no harness it does not know", () => {
+        const v = chatEmptyView({ state: "idle" }, { status: done(1, 1_000, 2_000), screen: [] });
+        expect(v.title).toBe("The agent exited before it started a session");
+        expect(v.restart).toBe("Restart the agent");
+    });
+
+    it("reads a running status as starting while the roster calls the agent working", () => {
+        const v = chatEmptyView(
+            { agent: "claude", state: "working", project: "arcterm" },
+            { status: { shellprocstatus: "running", shellprocexitcode: 0, shellprocstartts: 1_000 }, screen: [] }
+        );
+        expect(v.phase).toBe("starting");
+        expect(v.peek).toBeUndefined();
+        expect(v.restart).toBeUndefined();
+    });
+
+    it("keeps the view of an agent with no status as it was", () => {
+        expect(chatEmptyView({ agent: "claude", state: "working" }, {}).phase).toBe("starting");
+        expect(chatEmptyView({ agent: "claude", state: "idle" }, { status: undefined, screen: null }).phase).toBe(
+            "ready"
+        );
+    });
+
+    it("keeps a controller that refused to start as failed, and a sleeping agent as asleep, over an exit", () => {
+        const status = done(1, 1_000, 2_000);
+        expect(
+            chatEmptyView({ agent: "claude", state: "idle", startError: "boom" }, { status, screen: [] }).phase
+        ).toBe("failed");
+        expect(
+            chatEmptyView(
+                { agent: "claude", state: "idle", sleeping: { since: 1, freedBytes: 0 } },
+                { status, screen: [] }
+            ).phase
+        ).toBe("asleep");
+    });
+
+    it("reads a transcript that is not written as no error here too, and any other failure as one", () => {
+        expect(chatEmptyError("no transcript file yet at C:\\x.jsonl: file does not exist", "exited")).toBeNull();
+        expect(chatEmptyError("reading agent transcript: Access is denied.", "exited")).toBe(
+            "reading agent transcript: Access is denied."
+        );
+    });
+});
+
+describe("chatEmptyPeek", () => {
+    it("drops trailing blank rows and the controller's own exit lines", () => {
+        expect(
+            chatEmptyPeek([
+                "hello from the harness",
+                "[command exited (exit code 3)]",
+                "",
+                "process finished with exit code = 3",
+                "   ",
+                "",
+            ])
+        ).toEqual(["hello from the harness"]);
+        expect(chatEmptyPeek(["a", "[shell terminated]", ""])).toEqual(["a"]);
+    });
+
+    it("keeps the reason a start failed with, which the controller writes as its own line", () => {
+        expect(chatEmptyPeek(["[failed to start: file not found]", "", ""])).toEqual([
+            "[failed to start: file not found]",
+        ]);
+    });
+
+    it("keeps the last 6 rows", () => {
+        const rows = ["1", "2", "3", "4", "5", "6", "7", "8", "", ""];
+        expect(PEEK_MAX_LINES).toBe(6);
+        expect(chatEmptyPeek(rows)).toEqual(["3", "4", "5", "6", "7", "8"]);
+    });
+
+    it("keeps blank rows between the lines and a banner among them is dropped only at the end", () => {
+        expect(chatEmptyPeek(["a", "", "b", "process finished with exit code = 1"])).toEqual(["a", "", "b"]);
+        expect(chatEmptyPeek(["process finished with exit code = 1", "b"])).toEqual([
+            "process finished with exit code = 1",
+            "b",
+        ]);
+    });
+
+    it("is empty for no screen or an all-blank one", () => {
+        expect(chatEmptyPeek(null)).toEqual([]);
+        expect(chatEmptyPeek(undefined)).toEqual([]);
+        expect(chatEmptyPeek(["", "  ", ""])).toEqual([]);
+    });
+
+    it("labels one line or a count of them", () => {
+        const one = chatEmptyView(
+            { agent: "claude", state: "idle" },
+            { status: { shellprocstatus: "done", shellprocexitcode: 1 }, screen: ["x", ""] }
+        );
+        expect(one.peekLabel).toBe("last line");
+        const three = chatEmptyView(
+            { agent: "claude", state: "idle" },
+            { status: { shellprocstatus: "done", shellprocexitcode: 1 }, screen: ["x", "y", "z", ""] }
+        );
+        expect(three.peekLabel).toBe("last 3 lines");
+        const none = chatEmptyView(
+            { agent: "claude", state: "idle" },
+            { status: { shellprocstatus: "done", shellprocexitcode: 1 }, screen: [] }
+        );
+        expect(none.peek).toEqual([]);
+        expect(none.peekLabel).toBeUndefined();
     });
 });

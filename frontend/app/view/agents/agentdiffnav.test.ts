@@ -16,11 +16,36 @@ vi.mock("@/app/store/wshclientapi", () => ({
     },
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
+// the object store a finished row's read loads its run and dag from, by oref
+const objects = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@/app/store/wos", async () => {
+    const { atom } = await import("jotai");
+    return {
+        makeORef: (otype: string, oid: string) => `${otype}:${oid}`,
+        getWaveObjectAtom: (oref: string) => atom(() => objects.get(oref) ?? null),
+        getWaveObjectLoadingAtom: () => atom(false),
+        loadAndPinWaveObject: async (oref: string) => objects.get(oref) ?? null,
+    };
+});
 
-import { agentDiffScope, diffScopeOfRun, landedRunTip, openDiff, openRunDiff, runDiffScope } from "./agentdiffnav";
+import {
+    agentDiffScope,
+    diffScopeOfRun,
+    finishedRowKey,
+    finishedRowRange,
+    landedRunTip,
+    openDiff,
+    openFinishedRange,
+    openRunDiff,
+    readFinishedRow,
+    runDiffScope,
+} from "./agentdiffnav";
 import { rangeChoiceAtom, setRangeChoice } from "./diffrangechoice";
 import { scopeKey } from "./diffscope";
 import { diffScopeAtom } from "./diffscopeatom";
+import { finalStageId } from "./finalstage";
+import { endedReviewerId, endedVerifierId, endedWorkerId, type RunInfo } from "./runlineage";
+import { runDigestsAtom } from "./runlineagestore";
 
 const surfaceAtom = atom("cockpit");
 const model = { diffScopeAtom, surfaceAtom } as any;
@@ -198,5 +223,242 @@ describe("openRunDiff", () => {
         expect(listWorktrees).not.toHaveBeenCalled();
         expect(gitHistory).not.toHaveBeenCalled();
         expect(globalStore.get(diffScopeAtom)).toEqual(runDiffScope("r4", "C:/arc-wt/r4", "9f2c1de"));
+    });
+});
+
+// A finished row's Changes read the commit its lane landed as. The engine records one squash commit per lane, on the
+// lane's tip only (digest.report.commits), so a task earlier in its lane reads its tip's.
+describe("finishedRowRange", () => {
+    const run = { id: "r1", projectpath: "C:/src/demo/app", basecommit: "BASE" } as Run;
+    const task = (id: string, label: string, o: Partial<TaskNode> = {}): TaskNode =>
+        ({ id, label, state: "done", merged: true, ...o }) as TaskNode;
+    // lane t-1 -> t-4 squashed as M (recorded on t-4, its tip), t-2 landed apart as M2, t-3 has not merged
+    const facts = (
+        o: {
+            tasks?: TaskNode[];
+            lanes?: string[][] | null;
+            commits?: { taskid: string; commit: string }[];
+            final?: Partial<FinalStage>;
+        } = {}
+    ) => ({
+        run,
+        info: {
+            runId: "r1",
+            dag: {
+                id: "d1",
+                tasks: o.tasks ?? [
+                    task("t-1", "stats counters"),
+                    task("t-2", "importer"),
+                    task("t-3", "docs", { state: "running", merged: false }),
+                    task("t-4", "stats command", { deps: ["t-1"] }),
+                ],
+                final: { state: "passed", round: 2, ...o.final },
+            },
+            digest: {
+                ...(o.lanes === null ? {} : { lanes: o.lanes ?? [["t-1", "t-4"], ["t-2"], ["t-3"]] }),
+                report: {
+                    commits: o.commits ?? [
+                        { taskid: "t-4", commit: "M" },
+                        { taskid: "t-2", commit: "M2" },
+                    ],
+                },
+            },
+        } as unknown as RunInfo,
+    });
+
+    it("reads a lane's tip from the commit recorded on it, and lists the tasks the commit landed", () => {
+        expect(finishedRowRange(endedWorkerId("r1", "t-4"), facts())).toEqual({
+            kind: "commit",
+            runId: "r1",
+            taskId: "t-4",
+            commit: "M",
+            landed: [
+                { id: "t-1", label: "stats counters" },
+                { id: "t-4", label: "stats command" },
+            ],
+        });
+    });
+
+    it("reads a task earlier in its lane from the squash its lane's tip recorded", () => {
+        expect(finishedRowRange(endedWorkerId("r1", "t-1"), facts())).toMatchObject({
+            kind: "commit",
+            taskId: "t-1",
+            commit: "M",
+            landed: [
+                { id: "t-1", label: "stats counters" },
+                { id: "t-4", label: "stats command" },
+            ],
+        });
+    });
+
+    it("reads a one-task lane from its own commit, and a dag with no lanes as one-task lanes", () => {
+        expect(finishedRowRange(endedWorkerId("r1", "t-2"), facts())).toMatchObject({
+            commit: "M2",
+            landed: [{ id: "t-2" }],
+        });
+        expect(finishedRowRange(endedWorkerId("r1", "t-2"), facts({ lanes: null }))).toMatchObject({ commit: "M2" });
+    });
+
+    it("takes the last task not skipped as the tip, and leaves a skipped one out of what landed", () => {
+        const tasks = [
+            task("t-1", "a"),
+            task("t-2", "b", { deps: ["t-1"] }),
+            task("t-3", "c", { deps: ["t-2"], state: "skipped", merged: false }),
+        ];
+        expect(
+            finishedRowRange(
+                endedWorkerId("r1", "t-1"),
+                facts({ tasks, lanes: [["t-1", "t-2", "t-3"]], commits: [{ taskid: "t-2", commit: "MS" }] })
+            )
+        ).toMatchObject({ kind: "commit", commit: "MS", landed: [{ id: "t-1" }, { id: "t-2" }] });
+    });
+
+    it("falls back to the sealed files when the lane's tip has not merged yet", () => {
+        const tasks = [task("t-1", "a"), task("t-4", "b", { deps: ["t-1"], state: "running", merged: false })];
+        expect(
+            finishedRowRange(endedWorkerId("r1", "t-1"), facts({ tasks, lanes: [["t-1", "t-4"]], commits: [] }))
+        ).toEqual({ kind: "sealed", runId: "r1", taskId: "t-1", why: "unmerged" });
+    });
+
+    it("falls back to the sealed files when no commit was recorded on the tip", () => {
+        expect(finishedRowRange(endedWorkerId("r1", "t-4"), facts({ commits: [] }))).toEqual({
+            kind: "sealed",
+            runId: "r1",
+            taskId: "t-4",
+            why: "unrecorded",
+        });
+        // a commit recorded on an earlier task of the lane is not the squash
+        expect(
+            finishedRowRange(endedWorkerId("r1", "t-1"), facts({ commits: [{ taskid: "t-1", commit: "W1" }] }))
+        ).toMatchObject({ kind: "sealed", why: "unrecorded" });
+    });
+
+    it("reads the ended verifier's row from the run's base to the commit the round verified, with its round", () => {
+        const info = facts({ final: { verifierrunid: "v1", commit: "FINAL" } });
+        expect(finishedRowRange(endedVerifierId("r1", "v1"), info)).toEqual({
+            kind: "verified",
+            runId: "r1",
+            base: "BASE",
+            commit: "FINAL",
+            round: 2,
+        });
+    });
+
+    it("keeps the verifier row's empty list while Final has no commit, or the run no base", () => {
+        expect(finishedRowRange(endedVerifierId("r1", "v1"), facts({ final: { verifierrunid: "v1" } }))).toEqual({
+            kind: "none",
+        });
+        const noBase = facts({ final: { verifierrunid: "v1", commit: "FINAL" } });
+        expect(
+            finishedRowRange(endedVerifierId("r1", "v1"), { ...noBase, run: { ...run, basecommit: "" } as Run })
+        ).toEqual({
+            kind: "none",
+        });
+    });
+
+    it("reads nothing for any other row: the Final stage's, a plan reviewer's, a task the dag lacks", () => {
+        const f = facts({ final: { verifierrunid: "v1", commit: "FINAL" } });
+        expect(finishedRowRange(finalStageId("r1"), f)).toBeUndefined();
+        expect(finishedRowRange(endedReviewerId("r1", "p1"), f)).toBeUndefined();
+        expect(finishedRowRange(endedWorkerId("r1", "t-9"), f)).toBeUndefined();
+        expect(finishedRowRange("5c1e9a4e-tab", f)).toBeUndefined();
+        // a verifier of an earlier round is not the current one
+        expect(finishedRowRange(endedVerifierId("r1", "v0"), f)).toBeUndefined();
+    });
+
+    it("keys a row by what changes its read: a lane's recorded commit, a verifier's round and commit", () => {
+        const w = endedWorkerId("r1", "t-4");
+        const before = finishedRowKey(w, facts({ commits: [] }).info);
+        expect(finishedRowKey(w, facts().info)).not.toBe(before);
+        const v = endedVerifierId("r1", "v1");
+        const round2 = finishedRowKey(v, facts({ final: { verifierrunid: "v1", commit: "F2", round: 2 } }).info);
+        expect(finishedRowKey(v, facts({ final: { verifierrunid: "v1", commit: "F3", round: 3 } }).info)).not.toBe(
+            round2
+        );
+        expect(finishedRowKey(v, facts({ final: { verifierrunid: "v1", commit: "F2", round: 2 } }).info)).toBe(round2);
+        expect(finishedRowKey("5c1e9a4e-tab", undefined)).toBe("");
+    });
+});
+
+// the read resolves the commit's parent at the checkout root; Open on Diff opens the very range the list was read at
+describe("readFinishedRow, openFinishedRange", () => {
+    const root = { worktrees: [{ path: "C:/SIEM", branch: "main", ismain: true }] };
+    const seed = (o: { commits?: { taskid: string; commit: string }[]; finalCommit?: string } = {}) => {
+        objects.clear();
+        objects.set("run:r7", { id: "r7", projectpath: "C:/SIEM/webapp", basecommit: "base000", dagoref: "d7" });
+        objects.set("dag:d7", {
+            id: "d7",
+            tasks: [
+                { id: "t-1", label: "a", state: "done", merged: true },
+                { id: "t-4", label: "b", deps: ["t-1"], state: "done", merged: true },
+            ],
+            final: {
+                state: "passed",
+                round: 3,
+                verifierrunid: "v7",
+                ...(o.finalCommit ? { commit: o.finalCommit } : {}),
+            },
+        });
+        globalStore.set(runDigestsAtom, {
+            r7: { lanes: [["t-1", "t-4"]], report: { commits: o.commits ?? [{ taskid: "t-4", commit: "merge04" }] } },
+        } as any);
+        listWorktrees.mockResolvedValue(root);
+    };
+
+    it("reads a done worker's commit from its first parent at the checkout root", async () => {
+        seed();
+        gitHistory.mockResolvedValueOnce({ commits: [{ hash: "merge04", parents: ["main003"] }] });
+        const read = await readFinishedRow(endedWorkerId("r7", "t-1"));
+        expect(gitHistory).toHaveBeenLastCalledWith(
+            {},
+            { cwd: "C:/SIEM", ref: "merge04", limit: 1 },
+            { timeout: 15_000 }
+        );
+        expect(read).toMatchObject({
+            list: { cwd: "C:/SIEM", base: "main003", end: "merge04" },
+            range: { kind: "commit" },
+        });
+    });
+
+    it("falls back to the sealed files, saying the commit is gone, when it does not resolve", async () => {
+        seed();
+        gitHistory.mockResolvedValueOnce({ commits: [], failure: { command: "git log", exitcode: 128, stderr: "" } });
+        expect(await readFinishedRow(endedWorkerId("r7", "t-4"))).toEqual({
+            range: { kind: "sealed", runId: "r7", taskId: "t-4", why: "gone", commit: "merge04" },
+        });
+    });
+
+    it("asks git nothing when the lane has no recorded commit, and reads the verifier row's range directly", async () => {
+        seed({ commits: [], finalCommit: "final07" });
+        gitHistory.mockClear();
+        expect(await readFinishedRow(endedWorkerId("r7", "t-4"))).toEqual({
+            range: { kind: "sealed", runId: "r7", taskId: "t-4", why: "unrecorded" },
+        });
+        expect(await readFinishedRow(endedVerifierId("r7", "v7"))).toEqual({
+            range: { kind: "verified", runId: "r7", base: "base000", commit: "final07", round: 3 },
+            list: { cwd: "C:/SIEM", base: "base000", end: "final07" },
+        });
+        expect(gitHistory).not.toHaveBeenCalled();
+    });
+
+    it("opens Open on Diff on the range the list was read at, at once", async () => {
+        seed();
+        gitHistory.mockResolvedValueOnce({ commits: [{ hash: "merge04", parents: ["main003"] }] });
+        const read = await readFinishedRow(endedWorkerId("r7", "t-4"));
+        globalStore.set(surfaceAtom, "agent");
+        openFinishedRange(model, "r7", read!.list!);
+        expect(globalStore.get(surfaceAtom)).toBe("files");
+        expect(globalStore.get(diffScopeAtom)).toEqual(runDiffScope("r7", "C:/SIEM", "main003", "merge04"));
+    });
+
+    it("opens the verifier row on base..final, and names a file when one was clicked", async () => {
+        seed({ finalCommit: "final07" });
+        const read = await readFinishedRow(endedVerifierId("r7", "v7"));
+        globalStore.set(surfaceAtom, "agent");
+        requestFileLink.mockClear();
+        openFinishedRange(model, "r7", read!.list!, "cmd/stats.go");
+        const scope = runDiffScope("r7", "C:/SIEM", "base000", "final07");
+        expect(globalStore.get(diffScopeAtom)).toEqual(scope);
+        expect(requestFileLink).toHaveBeenCalledWith(scopeKey(scope), "cmd/stats.go");
     });
 });

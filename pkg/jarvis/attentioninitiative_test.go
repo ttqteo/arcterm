@@ -312,6 +312,33 @@ func TestInitiativeItemsPaused(t *testing.T) {
 	}
 }
 
+// every card an initiative raises names the initiative's project (a registry name), so the strip can scope it without a
+// channel; an initiative with no project names none
+func TestInitiativeItemsProject(t *testing.T) {
+	cases := []struct {
+		kind string
+		c    *waveobj.EffortConductor
+	}{
+		{AttentionInitiativeCheckIn, &waveobj.EffortConductor{Tab: "t1", HandoffTs: 100, Baseline: 1, CheckIn: true}},
+		{AttentionInitiativeDone, &waveobj.EffortConductor{Tab: "t1", HandoffTs: 100, Landing: "main", Finished: true, Report: "done"}},
+		{AttentionInitiativeReview, reviewConductor()},
+		{AttentionInitiativePaused, &waveobj.EffortConductor{Tab: "t1", HandoffTs: 100, PausedTs: 555}},
+	}
+	for _, tc := range cases {
+		for _, project := range []string{"arcterm", ""} {
+			e := condEffort("e1", "active", tc.c, chunkAt("A", "done", 1), chunkAt("B", "pending", 2))
+			e.Project = project
+			got := initiativeItems([]*waveobj.Effort{e}, nil, reviewNow)
+			if len(got) != 1 || got[0].Kind != tc.kind {
+				t.Fatalf("%s: items = %+v", tc.kind, got)
+			}
+			if got[0].Project != project {
+				t.Errorf("%s with project %q: item.Project = %q", tc.kind, project, got[0].Project)
+			}
+		}
+	}
+}
+
 func TestInitiativeItemsNoneForKickoffOrDriving(t *testing.T) {
 	records := map[string]*waveobj.EffortConductor{
 		"kickoff":                  {Tab: "t1"},

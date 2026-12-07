@@ -52,6 +52,8 @@ export type BrainstormIO = {
     // asks wavesrv to serve a project's design folder; the base URL it is served under, or null when it refuses
     serve(designDir: string): Promise<string | null>;
     canvasJson(url: string): Promise<unknown>;
+    // whether the initiative `effortOid` is handed off to its conductor; absent, a kickoff is never read as handed off
+    handedOff?(effortOid: string): Promise<boolean>;
 };
 
 export type OpenBrainstormsIO = Pick<BrainstormIO, "stat" | "read"> & { list(dir: string): Promise<string[]> };
@@ -178,7 +180,26 @@ export async function pollBrainstormOnce(s: BrainstormState, io: BrainstormIO): 
         removed: false,
         modifiedMs: st.modifiedMs,
     };
-    return { ...patch, ...(await readBoards(s, read.file, io)) };
+    return { ...patch, ...(await readBoards(s, read.file, io)), ...(await readHandedOff(s, read.file, io)) };
+}
+
+// A kickoff read while Arc does not know it handed off asks the initiative's record, once per change of the file: after
+// a reload, or a hand off made elsewhere, the record is what says Hand off is spent. Once handed off it stays so (wavesrv
+// refuses a second hand off). A record that cannot be read leaves the kickoff as it was, Hand off lit.
+async function readHandedOff(
+    s: BrainstormState,
+    f: BrainstormFile,
+    io: BrainstormIO
+): Promise<Pick<BrainstormState, "handedOff"> | null> {
+    if (f.kickoff == null || s.handedOff === true || io.handedOff == null) {
+        return null;
+    }
+    try {
+        return (await io.handedOff(f.kickoff.effort)) ? { handedOff: true } : null;
+    } catch (e) {
+        console.warn("brainstorm poll: reading the kickoff's initiative failed", f.kickoff.effort, e);
+        return null;
+    }
 }
 
 export function reconcileBrainstorms(
@@ -214,6 +235,10 @@ export const tauriBrainstormIO: BrainstormIO = {
     async canvasJson(url) {
         const res = await tauriCanvasIO.get(url);
         return res.status === HTTP_OK ? res.json : undefined;
+    },
+    async handedOff(effortOid) {
+        const rtn = await RpcApi.EffortGetCommand(TabRpcClient, { effortoid: effortOid });
+        return (rtn?.effort?.conductor?.handoffts ?? 0) > 0;
     },
 };
 
