@@ -84,12 +84,16 @@ export function processEnded(
  * (processEnded), and no transcript path, which the harness's first hook reports (pkg/blockcontroller keptBeforeSession
  * reads the same). A send to it reaches no process, and wavesrv's roster does not list it, so a wake cannot bring it
  * back: Chat gives the text back and points at Restart (chatpending.ts exitedFailure). An agent that ended after its
- * session started has a transcript path and keeps the wake. */
+ * session started has a transcript path and keeps the wake. A plain terminal (`kind: "terminal"`) never reads exited
+ * before its session: it has no session to start, and its tab outlives its shell (shellcontroller.go
+ * agentShouldCloseOnExit closes a non-agent block only with cmd:closeonexit, and Enter restarts it), so a `done`
+ * status is only its shell ending. The check is here so the roster overlay (withExitedBeforeSession) and the send path
+ * share the one rule. */
 export function exitedBeforeSession(
-    agent: Pick<AgentVM, "startError" | "sleeping" | "transcriptPath">,
+    agent: Pick<AgentVM, "startError" | "sleeping" | "transcriptPath" | "kind">,
     status: ChatEmptyProc["status"] | null | undefined
 ): boolean {
-    return processEnded(agent, status) && !agent.transcriptPath;
+    return agent.kind !== "terminal" && processEnded(agent, status) && !agent.transcriptPath;
 }
 
 // the Idle row's line for an agent that ended before its session, when the row has none of its own
@@ -97,7 +101,8 @@ export const EXITED_BEFORE_SESSION_ACTIVITY = "Exited before it started a sessio
 
 /** Pure: an agent whose process ended before it reported a session reads idle in the roster at once, with no idle stamp,
  * as a controller that refused to start does (agentsviewmodel.ts withStartError), never as the working launch it was. It
- * has no session and nothing to show on the Cockpit's grid (cardHasContent). Two rows reach here, and both would vanish
+ * has no session and nothing to show on the Cockpit's grid (cardHasContent). A plain terminal is never this row
+ * (exitedBeforeSession): it hands back the same object. Two rows reach here, and both would vanish
  * from the Cockpit: the pending launch that still reads working (on no list at all), and the row wavesrv's exit event
  * makes once the process ends (pkg/blockcontroller emitAgentIdleOnExit: idle, stamped with the exit time), which the
  * Cockpit counts recently idle (splitRecentlyIdle, the idle grace) and so hides for the grace, its card empty. Idle with
@@ -113,7 +118,14 @@ export const EXITED_BEFORE_SESSION_ACTIVITY = "Exited before it started a sessio
 export function withExitedBeforeSession<
     T extends Pick<
         AgentVM,
-        "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince" | "exitedBeforeSession"
+        | "state"
+        | "activity"
+        | "startError"
+        | "sleeping"
+        | "transcriptPath"
+        | "idleSince"
+        | "exitedBeforeSession"
+        | "kind"
     >,
 >(agent: T, status: ChatEmptyProc["status"] | null | undefined): T {
     if (!exitedBeforeSession(agent, status)) {
@@ -134,12 +146,16 @@ export function withExitedBeforeSession<
  * that reading (withExitedBeforeSession), and status events before a reload are lost, so nothing fills the store but a
  * read (agentcontrollerstore.ts seedControllerStatusOnce). True for an idle agent with a block, no transcript path, no
  * start error, awake, and no status in the store. A row that has any of those left has a reading of its own: a working
- * one reads working until its harness reports, and a status already in the store stays current through the events. */
+ * one reads working until its harness reports, and a status already in the store stays current through the events. Never
+ * for a plain terminal (`kind: "terminal"`): it has a block, reads idle and has no transcript path, but no session to
+ * start, and its tab outlives its shell (exitedBeforeSession), so the read would cost a round trip per terminal for a
+ * reading that is never its own. */
 export function needsControllerStatus(
-    agent: Pick<AgentVM, "state" | "blockId" | "transcriptPath" | "startError" | "sleeping">,
+    agent: Pick<AgentVM, "state" | "blockId" | "transcriptPath" | "startError" | "sleeping" | "kind">,
     status: ChatEmptyProc["status"] | null | undefined
 ): boolean {
     return (
+        agent.kind !== "terminal" &&
         agent.state === "idle" &&
         !!agent.blockId &&
         !agent.transcriptPath &&

@@ -109,6 +109,8 @@ export function CockpitEventsRail({
         return (
             <div
                 key={e.key}
+                data-rail-event={e.kind}
+                data-rail-focus={e.focusId}
                 role="button"
                 tabIndex={-1}
                 onClick={() => e.focusId && onSelect(e.focusId)}

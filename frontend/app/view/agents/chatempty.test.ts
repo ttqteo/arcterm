@@ -215,6 +215,16 @@ describe("exitedBeforeSession and processEnded", () => {
         expect(exitedBeforeSession({ startError: "boom" }, done)).toBe(false);
         expect(exitedBeforeSession({ sleeping: { since: 1, freedBytes: 0 } }, done)).toBe(false);
     });
+
+    // a terminal has no session to start, and its tab outlives its shell: a `done` status is just its shell ending
+    it("never holds for a plain terminal, whatever its status says", () => {
+        expect(exitedBeforeSession({ kind: "terminal" }, done)).toBe(false);
+        expect(exitedBeforeSession({ kind: "terminal", transcriptPath: undefined }, done)).toBe(false);
+        // the agent case is unchanged: an agent row, with its kind unset or named, still reads exited
+        expect(exitedBeforeSession({ kind: undefined }, done)).toBe(true);
+        expect(exitedBeforeSession({ kind: "agent" }, done)).toBe(true);
+        expect(exitedBeforeSession({ kind: "background" }, done)).toBe(true);
+    });
 });
 
 describe("withExitedBeforeSession", () => {
@@ -223,7 +233,14 @@ describe("withExitedBeforeSession", () => {
     // a launch the roster still reads as working: the pending launch of an agent whose process already ended
     type Launch = Pick<
         AgentVM,
-        "state" | "activity" | "startError" | "sleeping" | "transcriptPath" | "idleSince" | "exitedBeforeSession"
+        | "state"
+        | "activity"
+        | "startError"
+        | "sleeping"
+        | "transcriptPath"
+        | "idleSince"
+        | "exitedBeforeSession"
+        | "kind"
     >;
     const launch: Launch = { state: "working", startError: undefined, sleeping: undefined, transcriptPath: undefined };
     // the row wavesrv's exit event makes once the process ends (pkg/blockcontroller emitAgentIdleOnExit): idle, stamped with
@@ -360,12 +377,21 @@ describe("withExitedBeforeSession", () => {
         expect(exitedBeforeSession(out, done)).toBe(true);
         expect(chatEmptyView({ agent: "claude", ...out }, { status: done, screen: [] }).phase).toBe("exited");
     });
+
+    it("hands a plain terminal back unchanged: its shell ending is no launch that died", () => {
+        const terminal = { ...launch, state: "idle" as const, kind: "terminal" as const };
+        expect(withExitedBeforeSession(terminal, done)).toBe(terminal);
+        const stamped = { ...terminal, idleSince: 1_700_000_002_000 };
+        expect(withExitedBeforeSession(stamped, done)).toBe(stamped);
+        const working = { ...launch, kind: "terminal" as const };
+        expect(withExitedBeforeSession(working, done)).toBe(working);
+    });
 });
 
 describe("needsControllerStatus", () => {
     // the roster row a reload leaves for an agent that exited before its session: wavesrv's retained exit event, idle and
     // stamped, with no transcript path
-    const row: Pick<AgentVM, "state" | "blockId" | "transcriptPath" | "startError" | "sleeping"> = {
+    const row: Pick<AgentVM, "state" | "blockId" | "transcriptPath" | "startError" | "sleeping" | "kind"> = {
         state: "idle",
         blockId: "b1",
     };
@@ -402,6 +428,15 @@ describe("needsControllerStatus", () => {
 
     it("does not hold for a sleeping agent", () => {
         expect(needsControllerStatus({ ...row, sleeping: { since: 1, freedBytes: 0 } }, undefined)).toBe(false);
+    });
+
+    // a terminal has a block, reads idle and has no transcript path, yet no session to start: a read of its controller
+    // would only cost a round trip per terminal
+    it("does not hold for a plain terminal, though it holds every other condition", () => {
+        expect(needsControllerStatus({ ...row, kind: "terminal" }, undefined)).toBe(false);
+        expect(needsControllerStatus({ ...row, kind: "terminal" }, null)).toBe(false);
+        expect(needsControllerStatus({ ...row, kind: "agent" }, undefined)).toBe(true);
+        expect(needsControllerStatus({ ...row, kind: "background" }, undefined)).toBe(true);
     });
 });
 
