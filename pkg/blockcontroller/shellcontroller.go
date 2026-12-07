@@ -670,6 +670,10 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 		var exitCode int
 		defer func() {
 			bc.markExited(exitCode)
+			// after markExited, which publishes the done controller status before it returns: the exit's idle row follows
+			// that status on the wire. Started earlier, its goroutine raced markExited, so a window could read the agent
+			// idle before it knew the launch had ended and fire "Finished" for a dead launch.
+			go emitAgentIdleOnExit(bc.BlockId)
 			log.Printf("[shellproc] shell process wait loop done\n")
 		}()
 		waitErr := shellProc.Cmd.Wait()
@@ -701,7 +705,6 @@ func (bc *ShellController) manageRunningShellProcess(shellProc *shellexec.ShellP
 			clearAgentLive(bc.BlockId, liveToken)
 			checkCloseOnExit(bc.BlockId, exitCode, bc, stopped, inTurn)
 		}()
-		go emitAgentIdleOnExit(bc.BlockId)
 		// a process stopped on purpose is no worker ending: a Claude account switch's resume restarted a run's lead
 		// mid-plan, and its exit failed the run ("lead exited before submitting a plan") while the lead ran on
 		if hook := exitHook(); hook != nil && !stopped {
@@ -730,12 +733,23 @@ func (union *ConnUnion) getRemoteInfoAndShellType(blockMeta waveobj.MetaMapType)
 
 // idleOnExitEvent returns the retained idle status to publish when an agent-session block exits,
 // or nil when the block is not an agent session (no session:agent tab meta). Pure: no I/O.
-func idleOnExitEvent(blockId string, tabMeta waveobj.MetaMapType, ts int64) *wps.WaveEvent {
+//
+// The event carries the block meta's agent:transcriptpath when it holds one. This event is the block's one retained
+// agent:status (Persist: 1), and after a reload the roster seeds each row from that single event alone, with no merge
+// of the earlier ones that named the session. Without the path a block that kept its tab after its session (an
+// orchestrator lead, cmd:keeponexit) would read as an agent that exited before it started one, the reading
+// keptBeforeSession makes from the same meta key. A block with no path (a real pre-session exit) sends none.
+func idleOnExitEvent(blockId string, blockMeta, tabMeta waveobj.MetaMapType, ts int64) *wps.WaveEvent {
 	agent := tabMeta.GetString("session:agent", "")
 	if agent == "" {
 		return nil // not an agent session — do not promote a plain terminal to an idle "agent"
 	}
 	ev := AgentStatusEvent(blockId, baseds.AgentState_Idle, agent, ts)
+	if path := blockMeta.GetString(waveobj.MetaKey_AgentTranscriptPath, ""); path != "" {
+		data := ev.Data.(baseds.AgentStatusData)
+		data.TranscriptPath = path
+		ev.Data = data
+	}
 	return &ev
 }
 
@@ -745,7 +759,10 @@ var AgentOutcomeHook func(blockId string, exitCode int)
 
 // emitAgentIdleOnExit publishes idle for a run/agent worker whose process just exited, so the
 // cockpit roster stops showing it as "working" even if the reporter hook never fires. No-op for
-// non-agent blocks. Fire-and-forget: called from the shell-proc wait loop.
+// non-agent blocks. Fire-and-forget: the shell-proc wait loop starts it after markExited, so this event follows the
+// done controller status (a window that reads the row idle already knows the launch ended). It reads the block as well
+// as the tab, for the transcript path the retained event names (idleOnExitEvent); a block it cannot read sends the
+// event without one.
 func emitAgentIdleOnExit(blockId string) {
 	ctx, cancelFn := context.WithTimeout(context.Background(), DefaultTimeout)
 	defer cancelFn()
@@ -757,7 +774,11 @@ func emitAgentIdleOnExit(blockId string) {
 	if err != nil {
 		return
 	}
-	if ev := idleOnExitEvent(blockId, tab.Meta, time.Now().UnixMilli()); ev != nil {
+	var blockMeta waveobj.MetaMapType
+	if block, err := wstore.DBGet[*waveobj.Block](ctx, blockId); err == nil && block != nil {
+		blockMeta = block.Meta
+	}
+	if ev := idleOnExitEvent(blockId, blockMeta, tab.Meta, time.Now().UnixMilli()); ev != nil {
 		wps.Broker.Publish(*ev)
 	}
 }
