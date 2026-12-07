@@ -17,14 +17,8 @@ import {
     X,
     type LucideIcon,
 } from "lucide-react";
-import {
-    AnimatePresence,
-    MotionConfig,
-    motion,
-    useReducedMotion,
-    type TargetAndTransition,
-    type Variants,
-} from "motion/react";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
+import { useLayoutEffect, useRef } from "react";
 import {
     dismissToast,
     holdToast,
@@ -35,16 +29,7 @@ import {
     type ToastIcon,
     type ToastNotification,
 } from "./notificationstore";
-
-// A toast's slot: springReveal's height (0 to auto) and opacity, clipped only while the height moves, so the card's shadow
-// is not cut off once it has opened (springFoldHeight's rule). The reduced-motion path mounts in `animate`'s end state,
-// transitionEnd included, so a slot there is open and `overflow: visible` from its first frame.
-const toastSlot: Variants = {
-    ...springReveal,
-    initial: { ...(springReveal.initial as TargetAndTransition), overflow: "hidden" },
-    animate: { ...(springReveal.animate as TargetAndTransition), transitionEnd: { overflow: "visible" } },
-    exit: { ...(springReveal.exit as TargetAndTransition), overflow: "hidden" },
-};
+import { slotClips } from "./toastslotclip";
 
 const ICON: Record<ToastIcon, LucideIcon> = {
     ask: MessageCircleQuestion,
@@ -132,12 +117,61 @@ function ToastBody({ t, tight = false }: { t: ToastNotification; tight?: boolean
     );
 }
 
+// A toast's slot: springReveal's height (0 to auto) and opacity. It clips (`data-notification-clip` on, which the class
+// turns into `overflow: hidden`) exactly while it is shorter than what it holds, the card plus its mt-2, and stops
+// clipping once it is as tall, so the card's shadow is not cut off after it has opened (springFoldHeight's rule). The
+// slot decides this from its own measurement, not from motion's `transitionEnd`: that waits on every animation of the
+// call, and an animation that was stopped (a push in the middle of the spring) never ends, which left the slot clipping
+// for good. A ResizeObserver on the slot and its card runs after layout and before paint, so the attribute is right in
+// the frame the height changes. It renders set, so a slot clips at height 0 before any callback; the reduced-motion
+// path mounts open, and the first callback clears it. React never rewrites the attribute (its prop never changes).
+function ToastSlot({
+    motionProps,
+    children,
+}: {
+    motionProps: ReturnType<typeof usePartMotion>;
+    children: React.ReactNode;
+}): React.JSX.Element {
+    const slotRef = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const slot = slotRef.current;
+        const card = slot?.querySelector<HTMLElement>("[data-notification-item]");
+        if (slot == null || card == null) {
+            return;
+        }
+        const sync = () => {
+            const content = card.getBoundingClientRect().height + (parseFloat(getComputedStyle(card).marginTop) || 0);
+            if (slotClips(slot.getBoundingClientRect().height, content)) {
+                slot.setAttribute("data-notification-clip", "");
+            } else {
+                slot.removeAttribute("data-notification-clip");
+            }
+        };
+        const observer = new ResizeObserver(sync);
+        observer.observe(slot);
+        observer.observe(card);
+        sync();
+        return () => observer.disconnect();
+    }, []);
+    return (
+        <motion.div
+            ref={slotRef}
+            data-notification-slot
+            data-notification-clip=""
+            className="overflow-visible data-[notification-clip]:overflow-hidden"
+            {...motionProps}
+        >
+            {children}
+        </motion.div>
+    );
+}
+
 export function NotificationToasts(): React.JSX.Element {
     const toasts = useAtomValue(toastsAtom);
     // the hologram stays in its corner, so the stack stands above it while it draws there and back in the corner after
     const bottom = toastStackBottom(useAtomValue(hologramCornerPxAtom));
     const reduce = useReducedMotion();
-    const slotMotion = usePartMotion(toastSlot);
+    const slotMotion = usePartMotion(springReveal);
     // the stack stays mounted while empty so the last toast can play its exit. Each toast sits in a slot that opens and
     // closes on springReveal while staying in flow, so the older toasts are moved by a real box growing or shrinking,
     // frame by frame, and no two toasts are ever drawn in the same place. The two things that drew one over another are
@@ -162,7 +196,7 @@ export function NotificationToasts(): React.JSX.Element {
                     {toasts.map((t) => (
                         // the toast's place in the stack; the 8px between toasts is the card's mt-2, inside the slot, so
                         // it opens and closes with the slot instead of showing beside a slot that is still 0 high
-                        <motion.div key={t.id} data-notification-slot {...slotMotion}>
+                        <ToastSlot key={t.id} motionProps={slotMotion}>
                             <div
                                 // the toast's root: it holds the body (data-notification-toast), its actions and the close
                                 // button, which are siblings of the body, so a CDP scenario finds the toast by this and reads
@@ -232,7 +266,7 @@ export function NotificationToasts(): React.JSX.Element {
                                     <X size={14} strokeWidth={1.8} aria-hidden />
                                 </button>
                             </div>
-                        </motion.div>
+                        </ToastSlot>
                     ))}
                 </AnimatePresence>
             </motion.div>
