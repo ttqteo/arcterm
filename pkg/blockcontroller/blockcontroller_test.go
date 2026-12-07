@@ -48,7 +48,7 @@ func TestAgentStatusEvent(t *testing.T) {
 func TestIdleOnExitEvent(t *testing.T) {
 	// agent session -> idle event carrying the runtime as agent
 	meta := waveobj.MetaMapType{"session:agent": "claude"}
-	ev := idleOnExitEvent("blk1", meta, 42)
+	ev := idleOnExitEvent("blk1", nil, meta, 42)
 	if ev == nil {
 		t.Fatal("agent session should produce an idle event, got nil")
 	}
@@ -58,13 +58,50 @@ func TestIdleOnExitEvent(t *testing.T) {
 	}
 
 	// codex runtime preserved
-	if ev := idleOnExitEvent("blk1", waveobj.MetaMapType{"session:agent": "codex"}, 42); ev == nil || ev.Data.(baseds.AgentStatusData).Agent != "codex" {
+	if ev := idleOnExitEvent("blk1", nil, waveobj.MetaMapType{"session:agent": "codex"}, 42); ev == nil || ev.Data.(baseds.AgentStatusData).Agent != "codex" {
 		t.Errorf("codex runtime not preserved: %#v", ev)
 	}
 
 	// plain terminal (no session:agent) -> no emit
-	if ev := idleOnExitEvent("blk1", waveobj.MetaMapType{}, 42); ev != nil {
+	if ev := idleOnExitEvent("blk1", nil, waveobj.MetaMapType{}, 42); ev != nil {
 		t.Errorf("non-agent block should emit nothing, got %#v", ev)
+	}
+
+	// a block that had a session: the retained exit event names it, so a reload's roster does not read the agent as one
+	// that exited before it started (an orchestrator lead keeps its tab and its done controller after its session)
+	const path = `C:\Users\me\.claude\projects\p\5eeb3482-d3db.jsonl`
+	withPath := waveobj.MetaMapType{waveobj.MetaKey_AgentTranscriptPath: path}
+	ev = idleOnExitEvent("blk1", withPath, meta, 42)
+	if ev == nil {
+		t.Fatal("agent session with a transcript path should produce an idle event, got nil")
+	}
+	data = ev.Data.(baseds.AgentStatusData)
+	if data.TranscriptPath != path {
+		t.Errorf("transcript path = %q, want %q", data.TranscriptPath, path)
+	}
+	if data.State != baseds.AgentState_Idle || data.ORef != "block:blk1" || data.Agent != "claude" || data.Ts != 42 {
+		t.Errorf("data = %#v, want idle/block:blk1/claude/42 beside the path", data)
+	}
+
+	// a real pre-session exit (no transcript path on the block, or no block read at all) sends what it sent before
+	for name, blockMeta := range map[string]waveobj.MetaMapType{
+		"no block meta":         nil,
+		"empty block meta":      {},
+		"empty transcript path": {waveobj.MetaKey_AgentTranscriptPath: ""},
+		"another key only":      {waveobj.MetaKey_Cmd: "claude"},
+	} {
+		ev := idleOnExitEvent("blk1", blockMeta, meta, 42)
+		if ev == nil {
+			t.Fatalf("%s: agent session should produce an idle event, got nil", name)
+		}
+		if p := ev.Data.(baseds.AgentStatusData).TranscriptPath; p != "" {
+			t.Errorf("%s: transcript path = %q, want none", name, p)
+		}
+	}
+
+	// a plain terminal stays silent even when its block holds a transcript path
+	if ev := idleOnExitEvent("blk1", withPath, waveobj.MetaMapType{}, 42); ev != nil {
+		t.Errorf("non-agent block with a transcript path should emit nothing, got %#v", ev)
 	}
 }
 
