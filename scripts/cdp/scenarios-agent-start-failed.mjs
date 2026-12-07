@@ -240,6 +240,15 @@ const idleState = `(() => {
 const idleComposer = (name) =>
     `[...document.querySelectorAll("[data-idle-section] [data-agent-composer] textarea")].find((t) => t.placeholder === ${JSON.stringify(`message ${name}…`)})`;
 const gridCard = (tabId) => `document.querySelector('[data-cockpit-surface] [data-agent-id="${tabId}"]')`;
+// the agent's row in the roster the Cockpit reads (the model's agentsAtom, after the overlays): its state, and whether it still
+// carries an idle stamp (the exit event's, which the Idle list's grace would hide it behind), so a failure of step 7 shows
+// which side was wrong: the roster's row or the list that drew it
+const rosterRow = (h, tabId) =>
+    pageEval(
+        h,
+        `const row = globalStore.get(agentsModel().agentsAtom).find((a) => a.id === ${JSON.stringify(tabId)});
+        return row ? { state: row.state, hasIdleSince: row.idleSince != null, activity: row.activity ?? null } : null;`
+    );
 
 // what wavesrv answers a wake for an agent whose controller has not ended (AgentsWakeCommand): a send that found no input
 // chan on a controller still starting gets it. A layer over RpcApi answers the exited tab's wake with it, and passes every
@@ -657,13 +666,15 @@ export default function (kit) {
                 }
 
                 // The compact composers share Chat's one send path but have no Restart of their own. An agent whose process
-                // ended before it reported a session reads idle in the roster (chatempty.ts withExitedBeforeSession, as a
-                // launch refused to start does), so the Cockpit lists it in its Idle list, whose row carries a composer; as a
-                // pending launch that read working it had no card and no list. The roster needs the controller status to
-                // list it, and the status stays in the store, so nothing here forgets it. A send from the Idle row's composer
-                // reaches no process, takes Chat's exited-before-session branch and ends as Chat's does: the text back in the
-                // box and a toast that offers Restart on itself, with none of wavesrv's roster error. Live only hides the
-                // Idle list: off for this step, put back in teardown.
+                // ended before it reported a session reads idle in the roster at once (chatempty.ts withExitedBeforeSession,
+                // as a launch refused to start does), so the Cockpit lists it in its Idle list, whose row carries a composer.
+                // By now it is no pending launch: wavesrv's exit event made it an ordinary idle row stamped with the exit time,
+                // which the Cockpit would count recently idle and hide, its card empty, for the idle grace; the overlay
+                // drops that stamp, so the row parks in the list instead of on no list. The roster needs the controller
+                // status to list it, and the status stays in the store, so nothing here forgets it. A send from the Idle
+                // row's composer reaches no process, takes Chat's exited-before-session branch and ends as Chat's does: the
+                // text back in the box and a toast that offers Restart on itself, with none of wavesrv's roster error. Live
+                // only hides the Idle list: off for this step, put back in teardown.
                 await h.ev(dismissNotSent);
                 await clearChatBox(h, ctx.exitedId);
                 const statusBeforeIdle = await procStatus(h, exitedBlock);
@@ -684,6 +695,7 @@ export default function (kit) {
                 const composer = await polishWaitFor(h, `!!(${idleComposer(ctx.exitedName)})`, 3000);
                 const idleSeen = await h.ev(idleState);
                 const onGrid = await h.ev(`!!${gridCard(ctx.exitedId)}`);
+                const roster = await rosterRow(h, ctx.exitedId);
                 const cardLine = "ping it from the idle list";
                 const typedCard = composer
                     ? await (async () => {
@@ -720,7 +732,16 @@ export default function (kit) {
                         toastActionRestart: cardToast?.action === RESTART_ACTION,
                         textBackInBox: cardBox === cardLine,
                     },
-                    { statusBeforeIdle, liveOnlyWas: ctx.liveOnlyWas, idleSeen, onGrid, typedCard, cardToast, cardBox }
+                    {
+                        statusBeforeIdle,
+                        liveOnlyWas: ctx.liveOnlyWas,
+                        idleSeen,
+                        onGrid,
+                        roster,
+                        typedCard,
+                        cardToast,
+                        cardBox,
+                    }
                 );
 
                 // the toast's Restart runs the block's launch again, as Chat's does (agentcontrollerstore.ts
@@ -752,10 +773,14 @@ export default function (kit) {
                 // A send that finds no input chan on a controller that is still starting: the wake answers "not asleep",
                 // and the toast says it is still starting and to send again once it is up, not that its process exited,
                 // and offers no Restart. The store reads the controller as starting, and the wake's answer is wavesrv's own
-                // words for that case. Reading starting takes the agent off the Idle list (it reads working again) and its
-                // composer with it, so the send is Chat's: the agent in focus in Chat mode, and the status marked starting
-                // after the box is ready. Chat's box shares the agent's draft with the Idle row's, which still holds step
-                // 7's text: it is emptied first.
+                // words for that case. The roster's row still reads idle from the exit event (wavesrv's retained idle
+                // status), and marking the controller starting changes only the store's status, so Chat's empty state
+                // (idle, no process ended) is not what decides the send: the controller status is, which the send path
+                // reads (agentcomposer.tsx, chatempty.ts exitedBeforeSession). So the step checks that status, init right
+                // after the mark, and that the toast offers no Restart. Reading starting takes the exited reading from the
+                // agent, and with it the Idle row's composer, so the send is Chat's: the agent in focus in Chat mode, and
+                // the status marked starting after the box is ready. Chat's box shares the agent's draft with the Idle
+                // row's, which still holds step 7's text: it is emptied first.
                 await waitProcStatus(h, exitedBlock, (s) => s?.status === "done", EXITED_WAIT_MS);
                 await focusAgent(h, ctx.exitedId);
                 await setMode(h, ctx.exitedId, "chat");
@@ -763,6 +788,8 @@ export default function (kit) {
                 await clearChatBox(h, ctx.exitedId);
                 const boxEmptied = await polishWaitFor(h, `${boxText(ctx.exitedId)} === ""`, 3000);
                 const starting = await markStarting(h, exitedBlock);
+                // what the send path will read: the store's controller status for this block
+                const startingStatus = await procStatus(h, exitedBlock);
                 const mocked = await installWakeNotAsleep(h, ctx.exitedId, ctx.exitedName);
                 const startLine = "ping it while it starts";
                 const typedStart = chatUp && boxEmptied ? await sendFromChatBox(h, ctx.exitedId, startLine) : null;
@@ -780,6 +807,7 @@ export default function (kit) {
                         chatUp,
                         boxEmptied,
                         starting: starting === true,
+                        controllerInit: startingStatus?.status === "init",
                         mocked: mocked === "installed",
                         typedInBox: typedStart === flatText(startLine),
                         startEnded,
@@ -795,9 +823,10 @@ export default function (kit) {
                         noNotAsleep: startToast != null && !startToast.text.includes("not asleep"),
                         noAction: startToast != null && startToast.action == null,
                         textBackInBox: startOutcome.box === flatText(startLine),
-                        readsStarting: startOutcome.phase === "starting" && startOutcome.restart === false,
                     },
-                    { typedStart, wakes, startOutcome }
+                    // startOutcome holds Chat's empty phase and its Restart too (ready, with the roster row idle): seen, not
+                    // checked, since the controller status above is what the send reads
+                    { typedStart, startingStatus, wakes, startOutcome }
                 );
                 return steps;
             },

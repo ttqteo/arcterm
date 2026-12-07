@@ -46,8 +46,8 @@ and a picture given to a line that is not big.
   Restart that only Chat has, and after a reload showed a raw "not a live agent session" error with the tab's id. A
   message to an agent that is still starting says so and asks you to send it again once it is up, instead of saying
   its process had exited.
-- An agent whose launch ended before it started a session now shows in the Cockpit's Idle list, where a message to it
-  offers Restart, instead of vanishing from the Cockpit.
+- An agent whose launch ended before it started a session now shows in the Cockpit's Idle list at once, where a
+  message to it offers Restart, instead of vanishing from the Cockpit for its first five minutes.
 - A click on an agent whose Chat opens at its unread turns, or where you left it, no longer shows the end first and then
   scrolls up by itself: it draws once, already there.
 - A click on an agent in Chat answers sooner: its terminal under the conversation loads its renderer a moment later

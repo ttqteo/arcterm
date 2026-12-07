@@ -185,8 +185,10 @@ export class AgentsViewModel implements ViewModel {
             const now = Date.now();
             const brainstorms = get(brainstormsAtom);
             // a controller that refused to start reads idle with the reason, before any overlay can fold it to working;
-            // so does a process that ended before it reported a session, which lands it in the Idle list with its
-            // composer instead of on no list at all (chatempty.ts withExitedBeforeSession)
+            // so does a process that ended before it reported a session, whether its row still reads working (a pending
+            // launch) or the exit event already made it idle with a fresh stamp, which the Cockpit's idle grace would
+            // hide with its empty card: it parks in the Idle list at once, with its composer, instead of on no list
+            // (chatempty.ts withExitedBeforeSession)
             return mergePendingLaunches(get(base), get(pendingAtom), now).map((agent) =>
                 withBrainstorm(
                     agent.blockId
