@@ -138,6 +138,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In New agent, "+N more" and / open the project search with every project listed to pick from; before, the box said
+  "15 of 15" but still showed only the last used few until you typed.
 - Once you hand an initiative off to its conductor, the "Hand off to the conductor" card leaves Chat and the
   Brainstorm tab, and the conductor no longer reads as waiting on you; before, the card stayed with Hand off lit, and
   pressing it failed with "already handed off".
