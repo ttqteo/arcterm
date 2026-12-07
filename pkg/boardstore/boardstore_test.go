@@ -187,7 +187,9 @@ func TestListFillsTheRowFromTheTalk(t *testing.T) {
 		wshrpc.BoardTurn{ID: "t2", Ts: 200, Kind: "ask", State: "forwarded", Forward: &wshrpc.BoardForward{State: "replied"}},
 		wshrpc.BoardTurn{ID: "t3", Ts: 300, Kind: "request", State: "answered", Changed: 1, Removed: 1, AnsweredTs: 350},
 		// an answer that changed nothing is not a drawing
-		wshrpc.BoardTurn{ID: "t4", Ts: 400, Kind: "request", State: "answered", AnsweredTs: 450})
+		wshrpc.BoardTurn{ID: "t4", Ts: 400, Kind: "request", State: "answered", AnsweredTs: 450},
+		// nor one the person took back: its drawing is gone
+		wshrpc.BoardTurn{ID: "t5", Ts: 420, Kind: "request", State: "answered", Added: 3, AnsweredTs: 440, UndoneTs: 445})
 	putTalk(t, dir, words.ID, nil, wshrpc.BoardTurn{ID: "t1", Ts: 100, Kind: "ask", State: "forwarded"})
 
 	list, err := List(dir, testProject, nil)
@@ -199,7 +201,7 @@ func TestListFillsTheRowFromTheTalk(t *testing.T) {
 		byID[b.ID] = b
 	}
 	got := byID[tied.ID]
-	if got.Turns != 4 || got.DrawnTs != 350 || got.ActiveTs != 450 || got.AgentTabId != "tab-2" ||
+	if got.Turns != 5 || got.DrawnTs != 350 || got.ActiveTs != 450 || got.AgentTabId != "tab-2" ||
 		got.AgentTitle != "claude · other" || got.State != "" || got.Project != testProject || got.Name != "tied" {
 		t.Errorf("tied: %+v", got)
 	}
@@ -208,6 +210,44 @@ func TestListFillsTheRowFromTheTalk(t *testing.T) {
 	}
 	if got := byID[bare.ID]; got.Turns != 0 || got.DrawnTs != 0 || got.ActiveTs != 3 || got.State != "" {
 		t.Errorf("bare: %+v", got)
+	}
+}
+
+// Read's DrawnTs says whether the drawer's drawings stand on the board: what decides that a frameless board's shapes are
+// its earlier drawings (wrapEarlierIfDrawn), not the person's own.
+func TestReadDrawnTs(t *testing.T) {
+	dir := t.TempDir()
+	read := func(id string) int64 {
+		t.Helper()
+		rtn, err := Read(dir, testProject, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rtn.Info.DrawnTs
+	}
+	hand := mustCreate(t, dir, "hand drawn", 1)
+	if got := read(hand.ID); got != 0 {
+		t.Errorf("a board with no turns: DrawnTs %d, want 0", got)
+	}
+	// the answer landing now: its turn is answered only on the ack, after it landed
+	putTalk(t, dir, hand.ID, nil, wshrpc.BoardTurn{ID: "t1", Ts: 100, Kind: "request", State: "answering", Added: 2})
+	if got := read(hand.ID); got != 0 {
+		t.Errorf("an answering turn: DrawnTs %d, want 0", got)
+	}
+	putTalk(t, dir, hand.ID, nil, wshrpc.BoardTurn{ID: "t1", Ts: 100, Kind: "request", State: "answered", Added: 2, AnsweredTs: 150, UndoneTs: 160})
+	if got := read(hand.ID); got != 0 {
+		t.Errorf("an undone turn: DrawnTs %d, want 0", got)
+	}
+	putTalk(t, dir, hand.ID, nil, wshrpc.BoardTurn{ID: "t1", Ts: 100, Kind: "request", State: "answered", Added: 2, AnsweredTs: 150})
+	if got := read(hand.ID); got != 150 {
+		t.Errorf("a landed drawing: DrawnTs %d, want 150", got)
+	}
+	// a talk that will not read still reads the board, as the drawer never having drawn
+	if err := os.WriteFile(talkPath(dir, hand.ID), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(hand.ID); got != 0 {
+		t.Errorf("a damaged talk: DrawnTs %d, want 0", got)
 	}
 }
 

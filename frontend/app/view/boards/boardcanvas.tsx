@@ -68,16 +68,10 @@ import {
     stepDrawing,
     type Drawing,
 } from "./boarddrawings";
+import { wrapEarlierIfDrawn } from "./boardearlier";
 import { BoardBack } from "./boardhistory";
 import { linkAt, linkDrawing, linkHoverAt, linkTarget, sceneAt, type BackSpot } from "./boardlinks";
-import {
-    facesToLoad,
-    parseBoardFile,
-    serializeBoard,
-    withReadableFont,
-    wrapEarlier,
-    type BoardScene,
-} from "./boardmodel";
+import { facesToLoad, parseBoardFile, serializeBoard, withReadableFont, type BoardScene } from "./boardmodel";
 import {
     boardParts,
     lerpViewport,
@@ -261,7 +255,7 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
     // the first frame has placed the view where the board opens; until then a change publishes nothing
     const openedRef = useRef(false);
     // The file was changed on opening, so it is saved once refitted: opened in another face than it was saved in
-    // (withReadableFont), or wrapped in an Earlier drawings frame (wrapEarlier).
+    // (withReadableFont), or wrapped in an Earlier drawings frame (wrapEarlierIfDrawn).
     const changedOnOpenRef = useRef(false);
     // as of the last change that was not mid-ease: the drawing in view, and whether it is the newest
     const inViewRef = useRef<string | null>(null);
@@ -776,8 +770,9 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
                     throw new Error(read.info.loaderror);
                 }
                 const parsed = parseBoardFile(read.data);
-                // a board drawn before drawings is wrapped in one Earlier drawings frame; saved once the canvas has it
-                const wrapped = wrapEarlier(parsed, Date.now());
+                // a board the drawer drew on before drawings is wrapped in one Earlier drawings frame; saved once the
+                // canvas has it. One only you drew on keeps your shapes loose.
+                const wrapped = wrapEarlierIfDrawn(parsed, read.info, Date.now());
                 // a board drawn before its text had a face that shows it (Vietnamese in Excalifont) turns on opening
                 const fonted = withReadableFont(wrapped.elements, Date.now());
                 const scene = { ...wrapped, elements: fonted.elements };

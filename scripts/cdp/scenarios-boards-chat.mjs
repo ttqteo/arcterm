@@ -326,7 +326,7 @@ export default function (kit) {
                 );
 
             // --- 1. the agent's request is drawn, and you are looking at another agent ---
-            await run("1. a drawn request toasts The drawer drew on <board>, with Open", async (name) => {
+            await run("1. a drawn request toasts The drawer drew on <board>, with Open; the board's own box, which only you drew, stays loose", async (name) => {
                 await AC.focusAgent(h, ctx.other.tabId);
                 await putTurns(h, BOARD_ID, [requestTurn("t-req-1")]);
                 await putAnswer(h, BOARD_ID, { id: "ans-1", turnid: "t-req-1", add: SKELETON });
@@ -340,9 +340,11 @@ export default function (kit) {
                 const file = await boardFile(h, BOARD_ID);
                 const texts = (file?.elements ?? []).filter((e) => e.type === "text").map((e) => e.text);
                 // the user's box stays; the two the drawer drew land on it, through the real Excalidraw. A drawing's frame is
-                // not a shape: the board's loose box was wrapped in Earlier drawings (1) and the answer is the next drawing (2)
+                // not a shape. The drawer never drew on this board before (its talk has no drawn turn), so the box is the
+                // user's own: it stays loose, never wrapped as Earlier drawings, and the answer is drawing 1
                 const shapes = (file?.elements ?? []).filter((e) => e.type !== "frame" && !(e.type === "text" && e.containerId != null));
                 const drawings = (file?.elements ?? []).filter((e) => e.type === "frame" && !e.isDeleted).map((e) => e.customData?.arcDrawing);
+                const userBox = (file?.elements ?? []).find((e) => e.id === "user-box");
                 rec(
                     name,
                     shown &&
@@ -354,11 +356,13 @@ export default function (kit) {
                         saves.length === 1 &&
                         saves[0].baserev === "rev-0" &&
                         shapes.length === 3 &&
-                        drawings.sort().join() === "1,2" &&
+                        drawings.join() === "1" &&
+                        userBox != null &&
+                        userBox.frameId == null &&
                         texts.includes("wavesrv") &&
                         texts.includes("SQLite") &&
                         texts.includes("my note"),
-                    { toast, acks, saves: saves.map((s) => s.baserev), shapes: shapes.length, drawings, texts, fileRev: file?.rev }
+                    { toast, acks, saves: saves.map((s) => s.baserev), shapes: shapes.length, drawings, userBoxFrame: userBox?.frameId, texts, fileRev: file?.rev }
                 );
             });
 
@@ -497,8 +501,8 @@ export default function (kit) {
                 );
 
                 // a live answer: handed to this canvas, one updateScene, saved under the canvas's rev, acked with its ids. The
-                // baselines come after the canvas's own save on opening (it wraps a board with no frame in Earlier drawings
-                // and saves once; this one has frames from the answers above, and the wait for the fonts is long past it
+                // baselines come after the canvas's own save on opening (it wraps a frameless board the drawer drew on in
+                // Earlier drawings and saves once; this one has frames from the answers above, and the wait for the fonts is long past it
                 // either way), so the one save counted below is the answer's
                 const acks0 = (await boardCalls(h, "BoardAnswerAckCommand")).length;
                 const reads0 = (await boardCalls(h, "BoardReadCommand")).length;

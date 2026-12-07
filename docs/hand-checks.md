@@ -24,6 +24,13 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-07
+- [ ] (arcterm) **A board you drew on by hand keeps your shapes loose when the drawer answers on it**
+  (`boardearlier.ts`, wavesrv's board read now carries `drawnts`). Final's scenarios run on stubbed board commands, so
+  the real wavesrv read is unwatched. Make a board, draw two shapes on it in Edit, close it, then ask the drawer to draw
+  on it from Chat (`@board`), once with the board closed and once with it open: your shapes stay outside any frame and
+  the answer is drawing 1. Then undo that turn (the card's Undo), close and reopen the board: your shapes are still
+  loose, with no "Earlier drawings" chip. An old board the drawer drew on before drawings were frames still opens as
+  1 Earlier drawings.
 - [ ] (arcterm) **Toasts arriving together open their places on the spring and never draw over each other**
   (`notificationtoasts.tsx` slots). Raise three toasts at once (three agents finishing in one moment, or a few quick
   errors), then dismiss one while another arrives, and push one more while the last is still opening: each toast's
