@@ -821,11 +821,22 @@ type FinalShot struct {
 	Steps []FinalShotStep `json:"steps,omitempty"`
 }
 
-// FinalShotStep is one step of a FinalShot's scenario.
+// FinalShotStep is one step of a FinalShot's scenario. Checks, when the scenario named them, are the conditions the
+// step's verdict is made of: the viewer leads with the ones that failed instead of the whole state in Detail.
 type FinalShotStep struct {
-	Step   string `json:"step"`
-	State  string `json:"state"` // pass | fail | skip
-	Detail string `json:"detail,omitempty"`
+	Step   string           `json:"step"`
+	State  string           `json:"state"` // pass | fail | skip
+	Detail string           `json:"detail,omitempty"`
+	Checks []FinalShotCheck `json:"checks,omitempty"`
+}
+
+// FinalShotCheck is one condition of a step: what it is about, whether it held, and what the scenario wanted and saw,
+// each already written as text (a JSON value, or a phrase such as `contains "2 agreed"`).
+type FinalShotCheck struct {
+	Name string `json:"name"`
+	Ok   bool   `json:"ok"`
+	Want string `json:"want,omitempty"`
+	Got  string `json:"got,omitempty"`
 }
 
 func (*TaskGroup) GetOType() string {

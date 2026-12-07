@@ -93,7 +93,11 @@ func verifyReportFromWire(d wshrpc.CommandVerifyReportData) verifyruns.Report {
 	for _, s := range d.Scenarios {
 		sc := verifyruns.Scenario{Name: s.Name, Files: s.Files, Done: s.Done}
 		for _, step := range s.Steps {
-			sc.Steps = append(sc.Steps, verifyruns.Step{Step: step.Step, State: step.State, Detail: step.Detail})
+			var checks []verifyruns.Check
+			for _, c := range step.Checks {
+				checks = append(checks, verifyruns.Check(c))
+			}
+			sc.Steps = append(sc.Steps, verifyruns.Step{Step: step.Step, State: step.State, Detail: step.Detail, Checks: checks})
 		}
 		r.Scenarios = append(r.Scenarios, sc)
 	}
@@ -114,7 +118,11 @@ func verifyStateToWire(st verifyruns.State) *wshrpc.VerifyStateData {
 	for _, r := range st.Rows {
 		var steps []wshrpc.VerifyStepData
 		for _, step := range r.Steps {
-			steps = append(steps, wshrpc.VerifyStepData{Step: step.Step, State: step.State, Detail: step.Detail})
+			var checks []wshrpc.VerifyCheckData
+			for _, c := range step.Checks {
+				checks = append(checks, wshrpc.VerifyCheckData(c))
+			}
+			steps = append(steps, wshrpc.VerifyStepData{Step: step.Step, State: step.State, Detail: step.Detail, Checks: checks})
 		}
 		out.Rows = append(out.Rows, wshrpc.VerifyRowData{
 			Scenario:    r.Scenario,

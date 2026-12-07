@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
     clampSelection,
+    detailFields,
     emptyRoundText,
     finalCheckEntry,
     roundLabel,
@@ -406,10 +407,11 @@ describe("stepView", () => {
     });
 
     it("keeps a step with no short name before a colon whole", () => {
-        expect(stepView({ step: "the scenario threw", state: "fail" })).toEqual({
+        expect(stepView({ step: "the scenario threw", state: "fail" })).toMatchObject({
             title: "the scenario threw",
             claim: "",
             detail: "",
+            fields: null,
         });
         // a quote before the colon: the colon is in the claim, not after a name
         expect(stepView({ step: 'head "2 agreed: 3 open" shows', state: "pass" }).claim).toBe("");
@@ -417,13 +419,74 @@ describe("stepView", () => {
 
     it("opens a long step with no name onto its whole sentence", () => {
         const step = "4. the narrow panel stays bounded with a pinned header and the list scrolling under it";
-        expect(stepView({ step, state: "fail" })).toEqual({ title: step, claim: step, detail: "" });
+        expect(stepView({ step, state: "fail" })).toMatchObject({ title: step, claim: step, detail: "" });
     });
 
     it("leaves a plain or broken detail as it is", () => {
         expect(stepView({ step: "a", state: "fail", detail: "the step threw: boom" }).detail).toBe(
             "the step threw: boom"
         );
-        expect(stepView({ step: "a", state: "fail", detail: "{not json" }).detail).toBe("{not json");
+        expect(stepView({ step: "a", state: "fail", detail: "{not json" })).toMatchObject({
+            detail: "{not json",
+            fields: null,
+        });
+    });
+
+    it("splits the checks into the ones that broke and a count of the ones that held", () => {
+        const v = stepView({
+            step: "1. newest list: the card draws",
+            state: "fail",
+            checks: [
+                { name: "head", ok: false, want: 'contains "2 agreed"', got: '"1 agreed"' },
+                { name: "asks", ok: true },
+                { name: "chips", ok: true },
+            ],
+        });
+        expect(v.failedChecks).toEqual([{ name: "head", ok: false, want: 'contains "2 agreed"', got: '"1 agreed"' }]);
+        expect(v.heldChecks).toBe(2);
+        expect(stepView({ step: "a", state: "pass" })).toMatchObject({ failedChecks: [], heldChecks: 0 });
+    });
+
+    it("draws a JSON detail as a table of its fields", () => {
+        const v = stepView({
+            step: "a",
+            state: "pass",
+            detail: JSON.stringify({ latest: { head: "2 agreed", asks: ["A6"], agreed: [], open: false }, code: 0 }),
+        });
+        expect(v.fields).toEqual([
+            { key: "latest.head", value: "2 agreed", full: "2 agreed" },
+            { key: "latest.asks", value: "A6", full: "A6" },
+            { key: "latest.open", value: "false", full: "false" },
+            { key: "code", value: "0", full: "0" },
+        ]);
+        expect(v.moreFields).toBe(0);
+    });
+});
+
+describe("detailFields", () => {
+    it("leaves empty values out and joins a list of plain values", () => {
+        expect(detailFields({ a: null, b: "", c: [], d: {}, e: ["D2", "O5", 3] }).rows).toEqual([
+            { key: "e", value: "D2, O5, 3", full: "D2, O5, 3" },
+        ]);
+    });
+
+    it("counts a list of objects and an object nested past three keys", () => {
+        expect(detailFields({ judge: { edits: [{ k: 1 }, { k: 2 }], a: { b: { c: { d: 1, e: 2 } } } } }).rows).toEqual([
+            { key: "judge.edits", value: "2 items", full: "2 items" },
+            { key: "judge.a.b", value: "1 fields", full: "1 fields" },
+        ]);
+    });
+
+    it("cuts a long value, keeps the whole one, and counts the rows past the cap", () => {
+        const long = "x".repeat(300);
+        const r = detailFields({ long, ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, i])) });
+        expect(r.rows).toHaveLength(24);
+        expect(r.rows[0].value).toHaveLength(120);
+        expect(r.rows[0].full).toBe(long);
+        expect(r.more).toBe(7);
+    });
+
+    it("names a plain top-level value", () => {
+        expect(detailFields(["a", "b"]).rows).toEqual([{ key: "value", value: "a, b", full: "a, b" }]);
     });
 });

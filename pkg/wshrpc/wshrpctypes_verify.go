@@ -21,9 +21,18 @@ type VerifyCommands interface {
 
 // VerifyStepData is one step of a scenario as the harness printed it.
 type VerifyStepData struct {
-	Step   string `json:"step"`
-	State  string `json:"state"` // pass | fail | skip
-	Detail string `json:"detail,omitempty"`
+	Step   string            `json:"step"`
+	State  string            `json:"state"` // pass | fail | skip
+	Detail string            `json:"detail,omitempty"`
+	Checks []VerifyCheckData `json:"checks,omitempty"`
+}
+
+// VerifyCheckData is one condition a step checked, as waveobj.FinalShotCheck.
+type VerifyCheckData struct {
+	Name string `json:"name"`
+	Ok   bool   `json:"ok"`
+	Want string `json:"want,omitempty"`
+	Got  string `json:"got,omitempty"`
 }
 
 // VerifyScenarioData is one scenario in a report: its screenshots and, once it ended, its steps.

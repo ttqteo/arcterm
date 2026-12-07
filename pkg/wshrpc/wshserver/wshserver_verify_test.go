@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,7 +138,9 @@ func TestVerifyReportThenState(t *testing.T) {
 		t.Fatalf("running row done/of = %d/%d, want 0/1", st.Rows[0].Done, st.Rows[0].Of)
 	}
 
-	end := endReport(blockId, "run-1", "rail-verify", pass("1. opens"), pass("2. shows the tile"), fail("3. skips"))
+	skips := fail("3. skips")
+	skips.Checks = []wshrpc.VerifyCheckData{{Name: "row", Ok: false, Want: `"skipped"`, Got: `"failed"`}, {Name: "undo", Ok: true}}
+	end := endReport(blockId, "run-1", "rail-verify", pass("1. opens"), pass("2. shows the tile"), skips)
 	if err := ws.VerifyReportCommand(ctx, end); err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +157,9 @@ func TestVerifyReportThenState(t *testing.T) {
 	}
 	if len(row.Failed) != 1 || row.Failed[0] != "3. skips" {
 		t.Fatalf("failed texts: %+v", row.Failed)
+	}
+	if len(row.Steps) != 3 || !slices.Equal(row.Steps[2].Checks, skips.Checks) || row.Steps[0].Checks != nil {
+		t.Fatalf("a step's checks reach the state as reported: %+v", row.Steps)
 	}
 	if row.Command != "task verify:ui -- rail-verify" || row.ShotsDir != "/shots/run-1" || row.Shots != 2 {
 		t.Fatalf("row carries its command, shots dir and shot count: %+v", row)

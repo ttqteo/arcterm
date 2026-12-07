@@ -4905,11 +4905,20 @@ declare global {
         steps?: FinalShotStep[];
     };
 
+    // waveobj.FinalShotCheck
+    type FinalShotCheck = {
+        name: string;
+        ok: boolean;
+        want?: string;
+        got?: string;
+    };
+
     // waveobj.FinalShotStep
     type FinalShotStep = {
         step: string;
         state: string;
         detail?: string;
+        checks?: FinalShotCheck[];
     };
 
     // waveobj.FinalStage
@@ -7136,6 +7145,14 @@ declare global {
         blockid: string;
     };
 
+    // wshrpc.VerifyCheckData
+    type VerifyCheckData = {
+        name: string;
+        ok: boolean;
+        want?: string;
+        got?: string;
+    };
+
     // wshrpc.VerifyGateData
     type VerifyGateData = {
         ask: boolean;
@@ -7185,6 +7202,7 @@ declare global {
         step: string;
         state: string;
         detail?: string;
+        checks?: VerifyCheckData[];
     };
 
     // baseds.VolunteerData

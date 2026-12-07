@@ -25227,8 +25227,24 @@ const FINAL_SHOTS_BOARD = [
             [FS_P, "1. keyboard open renders a labelled dialog of header/queue/composer and focuses its container"],
             [FS_P, "2. Tab starts at Full view and reverse traversal stays inside the dialog"],
             [FS_P, "3. the quiet card states queue absence once, and the composer is live wherever there is a destination"],
-            [FS_F, "4. the narrow panel stays bounded with a pinned header, no horizontal overflow, and an unclipped harness picker"],
-            [FS_F, "5. attention expands the card and keyboard navigation moves the cursor then focuses the composer"],
+            // 4 names its checks (two broke, two held) and folds the state it read under them; 5 names none, so the drawer
+            // opens on its state as a table
+            [
+                FS_F,
+                "4. the narrow panel stays bounded with a pinned header, no horizontal overflow, and an unclipped harness picker",
+                JSON.stringify({ panel: { width: 420, overflowX: true, header: "pinned" }, picker: { clipped: true, bottom: 961 } }),
+                [
+                    { name: "panel width ≤ 440", ok: true, want: "≤ 440", got: "420" },
+                    { name: "header pinned", ok: true, want: '"pinned"', got: '"pinned"' },
+                    { name: "no horizontal overflow", ok: false, want: "false", got: "true" },
+                    { name: "harness picker unclipped", ok: false, want: "false", got: "true" },
+                ],
+            ],
+            [
+                FS_F,
+                "5. attention expands the card and keyboard navigation moves the cursor then focuses the composer",
+                JSON.stringify({ card: { expanded: false, height: 96, rows: ["row-1", "row-2"] }, cursor: "row-2", focus: "queue", empty: [] }),
+            ],
             [FS_P, "6. Escape, close, and backdrop dismiss only the peek and return focus to the creature"],
             [FS_P, "7. dismissing the global peek stays on the current surface"],
         ],
@@ -25250,10 +25266,12 @@ function finalShotsManifest(round, extra = {}) {
     return FINAL_SHOTS_BOARD.map((sc) => ({
         name: sc.name,
         files: [...sc.shots, ...(extra[sc.name] ?? [])].map((f) => `cdp-shots/${f}.png`),
-        steps: sc.steps.map(([state, step, detail]) => ({
+        // round 2 passed what round 1 failed: its checks all held
+        steps: sc.steps.map(([state, step, detail, checks]) => ({
             step,
             state: round === 2 && state === FS_F ? FS_P : state,
             ...(detail ? { detail } : {}),
+            ...(checks ? { checks: round === 2 ? checks.map((c) => ({ ...c, ok: true, got: c.want })) : checks } : {}),
         })),
     }));
 }
@@ -25399,6 +25417,8 @@ const FS_READ = `(() => {
                           badge: flat(r.querySelector("button > span")),
                           expanded: r.querySelector(":scope > button")?.getAttribute("aria-expanded") ?? null,
                           body: flat(r.querySelector(":scope > div")),
+                          checks: [...r.querySelectorAll("[data-final-shots-check]")].map((c) => c.getAttribute("data-final-shots-check")),
+                          fields: [...r.querySelectorAll("[data-final-shots-fields] dt")].map((d) => d.textContent),
                       })),
                   }
                 : null,
@@ -25603,6 +25623,30 @@ const finalShotsScenario = {
             JSON.stringify({ before: rowsBefore, after: rowsAfter[0] })
         );
         await h.shot("cdp-shots/final-shots-4b-step-open.png");
+
+        // a failed step with checks leads with the two that broke and counts the two that held, its state folded under
+        // them until pressed; a failed step with none opens on its state as a table, empty fields left out
+        const stateToggle = `${FS_VIEWER}?.querySelector('aside[aria-label="Steps"] [data-final-shots-step="3"] > div button[aria-expanded]')`;
+        await finalShotsClick(h, stateToggle);
+        s = await finalShotsUntil(h, (x) => (x.viewer?.drawer?.rows?.[3]?.fields?.length ?? 0) > 0, 2000);
+        await polishNap(600);
+        const checked = rowsAfter[3];
+        const plain = rowsAfter[4];
+        const stateOpened = s?.viewer?.drawer?.rows?.[3];
+        rec(
+            "4c. a failed step leads with the checks that broke and counts the rest; its state is a table, folded under checks and open without them",
+            JSON.stringify(checked?.checks) === JSON.stringify(["no horizontal overflow", "harness picker unclipped"]) &&
+                checked.body.includes("want false") &&
+                checked.body.includes("got true") &&
+                checked.body.includes("2 other checks held") &&
+                checked.fields.length === 0 &&
+                JSON.stringify(stateOpened?.fields) ===
+                    JSON.stringify(["panel.width", "panel.overflowX", "panel.header", "picker.clipped", "picker.bottom"]) &&
+                plain?.checks.length === 0 &&
+                JSON.stringify(plain.fields) === JSON.stringify(["card.expanded", "card.height", "card.rows", "cursor", "focus"]),
+            JSON.stringify({ checked, plain, stateOpened })
+        );
+        await h.shot("cdp-shots/final-shots-4c-checks.png");
 
         // ArrowUp/Down are the Jarvis list's keys too, and with the sheet open they would open the next run
         const before = await h.ev(FS_JARVIS);
