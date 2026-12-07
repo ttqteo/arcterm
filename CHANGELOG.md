@@ -39,6 +39,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- New agent's Model menu is now the same menu as the chat box's: Default, then Fable 5.2, Opus 5.5, Sonnet 5.5 and
+  Haiku 5.5 (1–4 pick one while it is open), with Effort and More models beside it. The agent starts on the exact
+  model and effort you picked, for that launch only.
 - The Steps panel beside a scenario's screenshots (Final check and the rail's Verify) lists each step on one line, its
   result and its name, instead of a long claim and a line of raw JSON under every step. A failed step opens on what
   broke, each check with what it wanted and what it got, and counts the checks that held; the state the scenario read

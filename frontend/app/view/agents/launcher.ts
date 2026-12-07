@@ -425,8 +425,10 @@ export interface LauncherKeyCtx {
     branchListOpen: boolean;
     // the footer's Claude account menu; optional, as only a claude launch with accounts to pick has one
     accountMenuOpen?: boolean;
-    // the title row's Claude model menu, open; and whether there is one (a claude launch): Alt+M cycles its pick
+    // the title row's Claude model menu, open (its digits 1 to `modelCount` pick a model); and whether there is one (a
+    // claude launch): Alt+M cycles its pick
     modelMenuOpen?: boolean;
+    modelCount?: number;
     modelOffered?: boolean;
     // a session row of the Resume list is picked, not New session: only a session has a transcript to read
     resumePicked: boolean;
@@ -474,6 +476,7 @@ export type LauncherKeyAction =
     | { kind: "launch" }
     | { kind: "resume-step" }
     | { kind: "cycle-model" }
+    | { kind: "pick-model"; index: number }
     | { kind: "back" }
     | { kind: "dismiss-inner"; what: LauncherInner }
     | { kind: "close" };
@@ -527,6 +530,12 @@ export function launcherKey(ctx: LauncherKeyCtx, k: LauncherKeyIn): LauncherKeyA
     // Alt+M cycles a claude launch's model, in the resume step too; not from a field that types its own Alt letters
     if (k.altM) {
         return ctx.modelOffered && zone !== "textarea" && zone !== "input" ? { kind: "cycle-model" } : NONE;
+    }
+    // the open model menu's digits pick one of its models, as the chat footer's menu does (not the project they pick
+    // with it shut); not from a field that types them
+    if (ctx.modelMenuOpen && !k.mod && /^[1-9]$/.test(k.key) && zone !== "textarea" && zone !== "input") {
+        const index = Number(k.key) - 1;
+        return index < (ctx.modelCount ?? 0) ? { kind: "pick-model", index } : NONE;
     }
     // Alt+1–9 picks a Start row: the agent chips under the Task box, then the footer's Quick run, Orchestrate, Tool and
     // Council. Not from a one-line field or a textarea, where Option+digit types a character on a Mac.

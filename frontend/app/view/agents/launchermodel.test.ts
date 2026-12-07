@@ -4,8 +4,11 @@
 import { describe, expect, it } from "vitest";
 import { buildLaunchMeta, splitCommandLine } from "./launch";
 import {
+    applyLaunchEffort,
     applyLaunchModel,
     LAUNCH_MODELS,
+    launchEffortLabel,
+    launchEffortOf,
     launchModelLabel,
     launchModelOf,
     nextLaunchModel,
@@ -13,33 +16,81 @@ import {
 } from "./launchermodel";
 
 describe("nextLaunchModel", () => {
-    it("cycles Default → Opus → Sonnet → Haiku → Fable and wraps to Default", () => {
+    it("cycles Default and the four current models, and wraps to Default", () => {
         const seen: LaunchModel[] = [];
         let m: LaunchModel = "default";
         for (let i = 0; i < LAUNCH_MODELS.length + 1; i++) {
             seen.push(m);
             m = nextLaunchModel(m);
         }
-        expect(seen).toEqual(["default", "opus", "sonnet", "haiku", "fable", "default"]);
+        expect(seen).toEqual([
+            "default",
+            "claude-fable-5-2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "default",
+        ]);
+    });
+    it("goes from a More models pick back to Default", () => {
+        expect(nextLaunchModel("claude-opus-4-8")).toBe("default");
     });
 });
 
 describe("launchModelLabel", () => {
-    it("names each pick", () => {
-        expect(LAUNCH_MODELS.map(launchModelLabel)).toEqual(["Default", "Opus", "Sonnet", "Haiku", "Fable"]);
+    it("names each pick as the chat footer's menu does", () => {
+        expect(LAUNCH_MODELS.map(launchModelLabel)).toEqual([
+            "Default",
+            "Fable 5.2",
+            "Opus 5.5",
+            "Sonnet 5.5",
+            "Haiku 5.5",
+        ]);
+        expect(launchModelLabel("claude-opus-4-8")).toBe("Opus 4.8");
+    });
+    it("names an effort, and none for Default", () => {
+        expect(launchEffortLabel("xhigh")).toBe("Extra high");
+        expect(launchEffortLabel("default")).toBe("");
     });
 });
 
 describe("launchModelOf", () => {
     it("reads the pick a command's --model names back", () => {
-        expect(launchModelOf("claude --model opus")).toBe("opus");
-        expect(launchModelOf("claude --resume abc --model=haiku")).toBe("haiku");
-        expect(launchModelOf(applyLaunchModel("claude", "fable", "keep"))).toBe("fable");
+        expect(launchModelOf("claude --model claude-opus-5-5")).toBe("claude-opus-5-5");
+        expect(launchModelOf("claude --resume abc --model=claude-opus-4-8")).toBe("claude-opus-4-8");
+        expect(launchModelOf(applyLaunchModel("claude", "claude-fable-5-2", "keep"))).toBe("claude-fable-5-2");
+    });
+    it("reads a family alias, as an earlier dialog held it, as that family's current model", () => {
+        expect(launchModelOf("claude --model opus")).toBe("claude-opus-5-5");
+        expect(launchModelOf("claude --model=haiku")).toBe("claude-haiku-5-5");
     });
     it("is Default with no --model, or one the menu does not offer", () => {
         expect(launchModelOf("claude")).toBe("default");
-        expect(launchModelOf("claude --model claude-opus-5-5")).toBe("default");
+        expect(launchModelOf("claude --model gpt-5")).toBe("default");
         expect(launchModelOf("claude --model")).toBe("default");
+    });
+});
+
+describe("launchEffortOf", () => {
+    it("reads a command's --effort back, Default with none or an unknown level", () => {
+        expect(launchEffortOf("claude --model opus --effort high")).toBe("high");
+        expect(launchEffortOf("claude --effort=xhigh")).toBe("xhigh");
+        expect(launchEffortOf("claude")).toBe("default");
+        expect(launchEffortOf("claude --effort huge")).toBe("default");
+    });
+});
+
+describe("applyLaunchEffort", () => {
+    it("adds --effort <level> after the model, and nothing for Default", () => {
+        const withModel = applyLaunchModel("claude", "claude-opus-5-5", "keep");
+        expect(applyLaunchEffort(withModel, "high", "keep")).toBe("claude --model claude-opus-5-5 --effort high");
+        expect(applyLaunchEffort("claude", "default", "keep")).toBe("claude");
+    });
+    it("keeps a typed --effort on a new launch and replaces a resumed session's own", () => {
+        expect(applyLaunchEffort("claude --effort low", "max", "keep")).toBe("claude --effort low");
+        expect(applyLaunchEffort("claude --resume abc --effort low", "max", "replace")).toBe(
+            "claude --resume abc --effort max"
+        );
     });
 });
 

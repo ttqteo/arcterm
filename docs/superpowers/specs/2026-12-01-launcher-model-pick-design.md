@@ -1,5 +1,10 @@
 # New agent: pick the Claude model per launch
 
+> **Update 2026-12-07:** the menu is now the chat footer's (`launchermodelpicker.tsx`, lists from
+> `chatfootermodel.ts`): Default, the four current models by full id (1–4 while open, Alt+M cycles them), and Effort
+> and More models as submenus. A pick adds `--model <id>` and `--effort <level>`; a held command's `--model <alias>`
+> reads back as that family's current model. The panels are portaled out of the dialog, which clipped them.
+
 ## Intent
 
 The New agent dialog gets a model picker. The model picked there applies to the agent being launched only. It never
