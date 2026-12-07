@@ -20,12 +20,16 @@ import { AGENT_TREE_WIDE_PX } from "./rowfields";
 // judge (raildecidedpane.tsx; docs/superpowers/specs/2026-11-25-agent-pair-judge-design.md).
 // "summary" is the summary the agent's last compaction kept, opened from Overview's Compacted line and there until its x
 // closes it (railcompactionline.tsx)
+// "ask" is the side chat (Ask privately, railaskpane.tsx): questions about a passage of Chat that the agent is never sent,
+// there only while the agent's block has a thread or a passage waiting to be asked about
+// (docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md). Like Council it keeps the rail's own 300px.
 export type RailTab =
     | "overview"
     | "tree"
     | "changes"
     | "decided"
     | "transcript"
+    | "ask"
     | "council"
     | "brainstorm"
     | "initiative"
@@ -33,10 +37,11 @@ export type RailTab =
     | "summary";
 
 /** What the agent has that a conditional tab needs: a worktree to list (and no subagent interior open), its own
- *  transcript, a council it started, an attached brainstorm, a linked initiative, a pair it is in. */
+ *  transcript, a side chat, a council it started, an attached brainstorm, a linked initiative, a pair it is in. */
 export type RailHas = {
     tree: boolean;
     transcript: boolean;
+    ask: boolean;
     council: boolean;
     brainstorm: boolean;
     initiative: boolean;
@@ -46,6 +51,7 @@ export type RailHas = {
 export const RAIL_HAS_NONE: RailHas = {
     tree: false,
     transcript: false,
+    ask: false,
     council: false,
     brainstorm: false,
     initiative: false,
@@ -132,16 +138,17 @@ export const CHAT_MIN_PX = 420;
 export const TREE_STRIP_PX = 20;
 
 export function panelFor(panels: Record<string, PanelState>, agentId: string, defaultTab: RailTab): PanelState {
-    // File, Files, Transcript, Council, Brainstorm, Initiative and Decided are never the stored default: an unseen agent
-    // has no file open, Files needs a cwd it may not have, Transcript a transcript, Council a council, Brainstorm a
-    // brainstorm, Initiative an initiative and Decided a pair. An unseen agent that has a brainstorm, a pair or an
-    // initiative opens on it through contextPanel
+    // File, Files, Transcript, Ask, Council, Brainstorm, Initiative and Decided are never the stored default: an unseen
+    // agent has no file open, Files needs a cwd it may not have, Transcript a transcript, Ask a side chat, Council a
+    // council, Brainstorm a brainstorm, Initiative an initiative and Decided a pair. An unseen agent that has a
+    // brainstorm, a pair or an initiative opens on it through contextPanel
     return (
         panels[agentId] ?? {
             tab:
                 defaultTab === "file" ||
                 defaultTab === "tree" ||
                 defaultTab === "transcript" ||
+                defaultTab === "ask" ||
                 defaultTab === "council" ||
                 defaultTab === "brainstorm" ||
                 defaultTab === "initiative" ||
@@ -191,9 +198,9 @@ export function activeFile(p: PanelState): FileTab | null {
 }
 
 // has.tree: the agent has a cwd to list and is not showing a subagent's interior. has.transcript: the agent itself has a
-// transcript file (its own, so it stays true while a subagent's interior is open). has.council: the agent started a
-// council. has.brainstorm: a brainstorm is attached. has.initiative: the agent is linked to an initiative. has.decided:
-// the agent is in a pair
+// transcript file (its own, so it stays true while a subagent's interior is open). has.ask: the agent's block has a side
+// chat, or a passage waiting to be asked about. has.council: the agent started a council. has.brainstorm: a brainstorm is
+// attached. has.initiative: the agent is linked to an initiative. has.decided: the agent is in a pair
 export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     const tabs: RailTab[] = ["overview"];
     if (has.tree) {
@@ -205,6 +212,9 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
     }
     if (has.transcript) {
         tabs.push("transcript");
+    }
+    if (has.ask) {
+        tabs.push("ask");
     }
     if (has.council) {
         tabs.push("council");
@@ -226,11 +236,12 @@ export function visibleTabs(p: PanelState, has: RailHas): RailTab[] {
 
 // the tab a panel draws: Files with no worktree to list (the cwd is not resolved yet, or a subagent's interior is open)
 // falls back to Overview, while the stored tab stays Files for when the worktree is back; Transcript does the same
-// with no transcript, Council with no council, Brainstorm with no brainstorm, Initiative with no linked initiative and
-// Decided with no pair
+// with no transcript, Ask with no side chat, Council with no council, Brainstorm with no brainstorm, Initiative with no
+// linked initiative and Decided with no pair
 export function shownTab(p: PanelState, has: RailHas): RailTab {
     return (p.tab === "tree" && !has.tree) ||
         (p.tab === "transcript" && !has.transcript) ||
+        (p.tab === "ask" && !has.ask) ||
         (p.tab === "council" && !has.council) ||
         (p.tab === "brainstorm" && !has.brainstorm) ||
         (p.tab === "initiative" && !has.initiative) ||

@@ -29,6 +29,7 @@ import {
     LayoutTemplate,
     Lightbulb,
     ListChecks,
+    MessageCircleQuestion,
     MessagesSquare,
     Monitor,
     ScrollText,
@@ -57,6 +58,7 @@ import {
     worktreeName,
 } from "./agentrailmodel";
 import {
+    ASK_DOT_RUNNING,
     councilDotClass,
     RAIL_DOT,
     RailResizeGrip,
@@ -123,6 +125,7 @@ import { prettyModel } from "./modellabel";
 import { usePairOf, usePairView, useRelayPairs } from "./pairstore";
 import { useInitiativeReread, usePlanReview } from "./planreviewstore";
 import { artifactsView } from "./railartifacts";
+import { RailAskPane, useAskSending } from "./railaskpane";
 import { RailBrainstormPane } from "./railbrainstormpane";
 import { endedChangesBody, finishedNote, otherLanded, splitFinished } from "./railchangesmodel";
 import { RailChangesHunks } from "./railchangespane";
@@ -176,6 +179,8 @@ import { SubLabel } from "./sectionlabel";
 import { SUBAGENT_STATE_COLOR } from "./session-models/sessionviewmodel";
 import { SessionSection } from "./sessionsection";
 import { spendHeadline } from "./sessionusage";
+import { threadBusy } from "./sidechatmodel";
+import { loadSideChat, usePendingQuote, useSideChatThread } from "./sidechatstore";
 import { StatusDot } from "./statusdot";
 import {
     backgroundTasksByIdAtom,
@@ -905,6 +910,22 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const hasTranscript = !!agent.transcriptPath && !agent.sleeping && !chatShown;
     // the council this agent started, whose chat the Council tab shows; a subagent's interior shows its parent's
     const council = useAgentCouncil(agent);
+    // The agent's side chat (the Ask tab): there once its block has a thread, or while a passage waits to be asked about
+    // (Chat's `a`, which stages it without writing a thread, so changing your mind leaves no tab after a restart), or while
+    // the first question is on its way (the passage is gone by then and the thread not there yet). The
+    // thread is read from wavesrv once per block, so one kept over a restart brings its tab back. An agent with no block
+    // (an ended session) has none. The tab wears the working dot while a turn runs, for the person on another tab
+    const askThread = useSideChatThread(agent.blockId);
+    const askQuote = usePendingQuote(agent.blockId);
+    const askSending = useAskSending(agent.blockId);
+    const hasAsk = agent.blockId != null && ((askThread?.messages ?? []).length > 0 || askQuote != null || askSending);
+    const askDotClass = threadBusy(askThread) ? ASK_DOT_RUNNING : null;
+    useEffect(() => {
+        if (agent.blockId) {
+            // never rejects: a read that failed is logged and asked again next time
+            void loadSideChat(agent.blockId);
+        }
+    }, [agent.id, agent.blockId]);
     // what the agent has, which sets the tabs the strip draws: Brainstorm while a brainstorm is attached, Initiative
     // while the agent is linked to one. Both are the agent's own, so they stay while a subagent's interior is open
     const brainstormState = useAtomValue(brainstormAtom(agent.id));
@@ -930,6 +951,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const has: RailHas = {
         tree: hasTree,
         transcript: hasTranscript,
+        ask: hasAsk,
         council: council != null,
         brainstorm: hasBrainstorm,
         initiative: agent.effortId != null,
@@ -949,7 +971,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         // keyed on autoTab, not `has` (a new object each render): it changes exactly when `has` asks for another tab
     }, [agent.id, autoTab]);
     const shown = shownTab(panel, has);
-    // File, Transcript, Council and Summary keep a dragged width (one, shared); Overview, Files, Changes, Decided,
+    // File, Transcript, Council and Summary keep a dragged width (one, shared); Overview, Files, Changes, Decided, Ask,
     // Brainstorm and Initiative share one fixed width, so moving between them never resizes the panel
     const wideTab: ResizableTab = wideTabOf(shown) ?? "file";
     const fixedWidth = wideTabOf(shown) == null;
@@ -1795,6 +1817,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         panel={panel}
                         has={has}
                         council={council}
+                        askDot={askDotClass}
                         brainstormDot={brainstormDotClass}
                         initiativeDot={initiativeDotClass}
                         decidedDot={decidedDotClass}
@@ -1865,6 +1888,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     />
                 ) : shown === "transcript" ? (
                     <RailTranscript agent={agent} surfaceAtom={model.surfaceAtom} />
+                ) : shown === "ask" && agent.blockId != null ? (
+                    // keyed by agent: the pane's box, clock and scroll belong to one agent's thread
+                    <RailAskPane key={agent.id} agent={agent} />
                 ) : shown === "council" && council != null ? (
                     <RailCouncilPane key={council.id} model={model} council={council} />
                 ) : shown === "brainstorm" ? (
@@ -1932,6 +1958,20 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                               ariaLabel: "Transcript",
                               onClick: () => {
                                   selectRailTab(agent.id, "transcript", has);
+                                  showRail();
+                              },
+                          },
+                      ]
+                    : []),
+                ...(has.ask
+                    ? [
+                          {
+                              key: "ask",
+                              icon: <MessageCircleQuestion size={17} strokeWidth={1.8} aria-hidden />,
+                              ariaLabel: "Ask privately",
+                              dot: askDotClass ?? undefined,
+                              onClick: () => {
+                                  selectRailTab(agent.id, "ask", has);
                                   showRail();
                               },
                           },
