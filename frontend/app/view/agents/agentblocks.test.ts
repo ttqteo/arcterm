@@ -1,0 +1,601 @@
+import { describe, expect, it } from "vitest";
+import {
+    applyBlockOrder,
+    blockDropTarget,
+    blockKeyOf,
+    blockLabel,
+    cutBlocks,
+    knownLabels,
+    mergeBlocks,
+    moveBlock,
+    OTHER_BLOCK,
+    placeInBlock,
+    prunePlaces,
+    renameBlock,
+    renameInOrder,
+    ungrouped,
+    type AgentBlock,
+    type BlockItem,
+    type BlockPlace,
+    type BlockPlaces,
+    type BlockRow,
+} from "./agentblocks";
+
+function item(key: string, over: Partial<BlockItem> = {}): BlockItem {
+    return { key, sessionId: `s-${key}`, agentIds: [key], pinned: false, ...over };
+}
+
+function hand(block: string, at = 1): BlockPlace {
+    return { block, by: "hand", at };
+}
+
+function model(block: string, at = 1): BlockPlace {
+    return { block, by: "model", at };
+}
+
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
+
+function cut(
+    items: BlockItem[],
+    places: BlockPlaces = {},
+    order: string[] = [],
+    titles: ReadonlyMap<string, string> = NO_TITLES
+): AgentBlock[] {
+    return cutBlocks(items, { places, effortTitles: titles, order, now: 0 });
+}
+
+function keysOf(blocks: AgentBlock[]): string[] {
+    return blocks.map((b) => b.key);
+}
+
+describe("blockKeyOf", () => {
+    it("is undefined for an item with no initiative and no place", () => {
+        expect(blockKeyOf(item("a"), {})).toBeUndefined();
+    });
+
+    it("is undefined for an item with no session id and no initiative", () => {
+        expect(blockKeyOf(item("a", { sessionId: undefined }), { "s-a": model("label:X") })).toBeUndefined();
+    });
+
+    it("reads a model place when the item has no initiative", () => {
+        expect(blockKeyOf(item("a"), { "s-a": model("label:Docs") })).toBe("label:Docs");
+    });
+
+    it("reads a hand place as well", () => {
+        expect(blockKeyOf(item("a"), { "s-a": hand("label:Docs") })).toBe("label:Docs");
+    });
+
+    it("ignores the place of another session", () => {
+        expect(blockKeyOf(item("a"), { "s-b": hand("label:Docs") })).toBeUndefined();
+    });
+
+    it("lets the initiative beat a model place", () => {
+        expect(blockKeyOf(item("a", { effortId: "e1" }), { "s-a": model("label:Docs") })).toBe("effort:e1");
+    });
+
+    it("lets a hand place beat the initiative, out of it", () => {
+        expect(blockKeyOf(item("a", { effortId: "e1" }), { "s-a": hand("label:Side") })).toBe("label:Side");
+    });
+
+    it("lets a hand place beat the initiative, into it", () => {
+        expect(blockKeyOf(item("a"), { "s-a": hand("effort:e1") })).toBe("effort:e1");
+    });
+});
+
+describe("blockLabel", () => {
+    it("is the title of an initiative", () => {
+        expect(blockLabel("effort:e1", new Map([["e1", "Luận văn"]]))).toBe("Luận văn");
+    });
+
+    it("is the oid when the initiative is not loaded, or has no title", () => {
+        expect(blockLabel("effort:e1", NO_TITLES)).toBe("e1");
+        expect(blockLabel("effort:e1", new Map([["e1", ""]]))).toBe("e1");
+    });
+
+    it("is the text after label:, colons and all", () => {
+        expect(blockLabel("label:Fix: login", NO_TITLES)).toBe("Fix: login");
+    });
+
+    it("is Other for the catch-all", () => {
+        expect(blockLabel(OTHER_BLOCK, NO_TITLES)).toBe("Other");
+    });
+});
+
+describe("cutBlocks", () => {
+    it("puts a lead and its workers carrying an initiative into the initiative's block, as one item", () => {
+        const run = item("run:r1", { effortId: "e1", agentIds: ["lead", "w1", "w2"] });
+        const solo = item("agent:b", { effortId: "e1" });
+        const blocks = cut([run, solo], {}, [], new Map([["e1", "Luận văn"]]));
+        expect(blocks).toHaveLength(1);
+        expect(blocks[0]).toMatchObject({ key: "effort:e1", label: "Luận văn", count: 2, source: "effort" });
+        expect(blocks[0].items).toEqual([run, solo]);
+    });
+
+    it("counts items, not agents: a run of six agents beside one other item is two items, not seven", () => {
+        const run = item("run:r1", { agentIds: ["lead", "w1", "w2", "w3", "w4", "w5"] });
+        const lone = item("agent:x");
+        const blocks = cut([run, lone], { "s-run:r1": model("label:X"), "s-agent:x": model("label:Y") });
+        // label:X and label:Y each hold one item, so both fall into Other
+        expect(keysOf(blocks)).toEqual([OTHER_BLOCK]);
+        expect(blocks[0].count).toBe(2);
+    });
+
+    it("keeps an agent dragged out of its initiative's block out of it", () => {
+        const a = item("a", { effortId: "e1" });
+        const b = item("b", { effortId: "e1" });
+        const c = item("c", { effortId: "e1" });
+        const d = item("d");
+        const places = { "s-c": hand("label:Side"), "s-d": hand("label:Side") };
+        const blocks = cut([a, b, c, d], places);
+        expect(keysOf(blocks)).toEqual(["effort:e1", "label:Side"]);
+        expect(blocks[0].items).toEqual([a, b]);
+        expect(blocks[1].items).toEqual([c, d]);
+    });
+
+    it("keeps an agent dragged into an initiative's block in it", () => {
+        const a = item("a", { effortId: "e1" });
+        const b = item("b", { effortId: "e1" });
+        const x = item("x");
+        const blocks = cut([a, b, x], { "s-x": hand("effort:e1") });
+        expect(keysOf(blocks)).toEqual(["effort:e1"]);
+        expect(blocks[0].items).toEqual([a, b, x]);
+    });
+
+    it("sends a block of one item to Other, with the items that have no block at all, in input order", () => {
+        const a1 = item("a1");
+        const a2 = item("a2");
+        const lone = item("lone");
+        const free = item("free");
+        const blocks = cut([a1, lone, a2, free], {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-lone": model("label:Lone"),
+        });
+        expect(keysOf(blocks)).toEqual(["label:A", OTHER_BLOCK]);
+        expect(blocks[1]).toMatchObject({ label: "Other", count: 2, source: "other" });
+        expect(blocks[1].items).toEqual([lone, free]);
+    });
+
+    it("emits no Other block when every item has a block of two or more", () => {
+        const blocks = cut([item("a1"), item("a2")], { "s-a1": model("label:A"), "s-a2": model("label:A") });
+        expect(keysOf(blocks)).toEqual(["label:A"]);
+    });
+
+    it("keeps Other last even when it holds the asking agent", () => {
+        const a1 = item("a1");
+        const a2 = item("a2");
+        const asking = item("asking", { askingMs: 99_000 });
+        const blocks = cut([asking, a1, a2], { "s-a1": model("label:A"), "s-a2": model("label:A") });
+        expect(keysOf(blocks)).toEqual(["label:A", OTHER_BLOCK]);
+        expect(blocks[1].items).toEqual([asking]);
+    });
+
+    it("lifts a block whose worker, nested inside a run item, is asking", () => {
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-run:r1": model("label:B"),
+        };
+        const order = ["label:A", "label:B"];
+        const quiet = [item("a1"), item("a2"), item("b1"), item("run:r1", { agentIds: ["lead", "w1"] })];
+        expect(keysOf(cut(quiet, places, order))).toEqual(["label:A", "label:B"]);
+        const asking = [
+            item("a1"),
+            item("a2"),
+            item("b1"),
+            item("run:r1", { agentIds: ["lead", "w1"], askingMs: 4000 }),
+        ];
+        expect(keysOf(cut(asking, places, order))).toEqual(["label:B", "label:A"]);
+    });
+
+    it("orders two asking blocks by the longest wait, longest first", () => {
+        const items = [
+            item("a1", { askingMs: 1000 }),
+            item("a2"),
+            item("b1", { askingMs: 9000 }),
+            item("b2", { askingMs: 2000 }),
+            item("c1"),
+            item("c2"),
+        ];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+            "s-c1": model("label:C"),
+            "s-c2": model("label:C"),
+        };
+        expect(keysOf(cut(items, places, ["label:C", "label:A", "label:B"]))).toEqual([
+            "label:B",
+            "label:A",
+            "label:C",
+        ]);
+    });
+
+    it("falls back to the stored order for two blocks that wait equally long", () => {
+        const items = [item("a1", { askingMs: 5000 }), item("a2"), item("b1", { askingMs: 5000 }), item("b2")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        expect(keysOf(cut(items, places, ["label:B", "label:A"]))).toEqual(["label:B", "label:A"]);
+    });
+
+    it("does not lift a block for a pinned asking agent, which still counts but is not drawn", () => {
+        const pinnedAsking = item("a1", { pinned: true, askingMs: 50_000 });
+        const a2 = item("a2");
+        const b1 = item("b1");
+        const b2 = item("b2");
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        const blocks = cut([pinnedAsking, a2, b1, b2], places, ["label:B", "label:A"]);
+        expect(keysOf(blocks)).toEqual(["label:B", "label:A"]);
+        expect(blocks[1].count).toBe(2);
+        expect(blocks[1].items).toEqual([a2]);
+    });
+
+    it("lets a pinned item keep a block of two alive", () => {
+        const pinned = item("a1", { pinned: true });
+        const a2 = item("a2");
+        const blocks = cut([pinned, a2], { "s-a1": model("label:A"), "s-a2": model("label:A") });
+        expect(keysOf(blocks)).toEqual(["label:A"]);
+        expect(blocks[0]).toMatchObject({ count: 2 });
+        expect(blocks[0].items).toEqual([a2]);
+    });
+
+    it("draws no divider for a block whose items are all pinned", () => {
+        const items = [item("a1", { pinned: true }), item("a2", { pinned: true }), item("b1"), item("b2")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        expect(keysOf(cut(items, places))).toEqual(["label:B"]);
+        // and the same for Other, which holds only a pinned item
+        expect(keysOf(cut([item("x", { pinned: true })]))).toEqual([]);
+    });
+
+    it("puts a block the stored order does not hold in front, and keeps stored ones in their stored order", () => {
+        const items = [item("a1"), item("a2"), item("b1"), item("b2"), item("c1"), item("c2")];
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+            "s-c1": model("label:C"),
+            "s-c2": model("label:C"),
+        };
+        expect(keysOf(cut(items, places, ["label:C", "label:A"]))).toEqual(["label:B", "label:C", "label:A"]);
+        expect(keysOf(cut(items, places, []))).toEqual(["label:A", "label:B", "label:C"]);
+    });
+
+    it("reads the source of a block from the places behind it", () => {
+        const items = [item("a1"), item("a2"), item("b1"), item("b2"), item("c1"), item("c2")];
+        const places = {
+            "s-a1": hand("label:A"),
+            "s-a2": hand("label:A"),
+            "s-b1": hand("label:B"),
+            "s-b2": model("label:B"),
+            "s-c1": model("label:C"),
+            "s-c2": model("label:C"),
+        };
+        const blocks = cut(items, places);
+        expect(blocks.map((b) => b.source)).toEqual(["hand", "model", "model"]);
+    });
+
+    it("reads the source of a hand-built initiative block as effort", () => {
+        const blocks = cut([item("a", { effortId: "e1" }), item("x")], { "s-x": hand("effort:e1") });
+        expect(blocks[0].source).toBe("effort");
+    });
+
+    it("keeps each block's items in input order", () => {
+        const a1 = item("a1");
+        const b1 = item("b1");
+        const a2 = item("a2");
+        const b2 = item("b2");
+        const places = {
+            "s-a1": model("label:A"),
+            "s-a2": model("label:A"),
+            "s-b1": model("label:B"),
+            "s-b2": model("label:B"),
+        };
+        const blocks = cut([a2, b1, a1, b2], places);
+        expect(blocks[0].items).toEqual([a2, a1]);
+        expect(blocks[1].items).toEqual([b1, b2]);
+    });
+});
+
+describe("applyBlockOrder", () => {
+    it("puts a key the order does not hold in front, in input order, and keeps stored keys in stored order", () => {
+        expect(applyBlockOrder(["a", "b", "c", "d"], ["d", "x", "b"])).toEqual(["a", "c", "d", "b"]);
+    });
+
+    it("returns the keys as they came when nothing is stored", () => {
+        expect(applyBlockOrder(["a", "b"], [])).toEqual(["a", "b"]);
+    });
+});
+
+describe("moveBlock", () => {
+    it("moves a block right before another", () => {
+        expect(moveBlock(["a", "b", "c", "d"], "d", "b")).toEqual(["a", "d", "b", "c"]);
+    });
+
+    it("moves a block to the end with no target", () => {
+        expect(moveBlock(["a", "b", "c"], "a", null)).toEqual(["b", "c", "a"]);
+    });
+
+    it("leaves the order alone when a block is dropped before itself", () => {
+        expect(moveBlock(["a", "b", "c"], "b", "b")).toEqual(["a", "b", "c"]);
+    });
+
+    it("keeps keys the list does not show where they were", () => {
+        expect(moveBlock(["a", "gone", "b", "c"], "c", "a")).toEqual(["c", "a", "gone", "b"]);
+    });
+
+    it("never changes the list it was given", () => {
+        const stored = ["a", "b", "c"];
+        moveBlock(stored, "c", "a");
+        expect(stored).toEqual(["a", "b", "c"]);
+    });
+
+    it("lets a block be moved on a profile that stored nothing yet, given the keys as drawn", () => {
+        // X, Y, Z are all unknown to the stored order and drawn in that order; moving Z before X must show Z first
+        const stored = moveBlock([], "Z", "X", ["X", "Y", "Z"]);
+        expect(applyBlockOrder(["X", "Y", "Z"], stored)).toEqual(["Z", "X", "Y"]);
+    });
+
+    it("seeds only the drawn keys the list lacks, in front, as applyBlockOrder reads them", () => {
+        // drawn: new, a, b with stored [b, a]: shown order is new, b, a. Moving a before new gives a, new, b
+        const stored = moveBlock(["b", "a"], "a", "new", ["new", "b", "a"]);
+        expect(applyBlockOrder(["new", "b", "a"], stored)).toEqual(["a", "new", "b"]);
+    });
+});
+
+describe("blockDropTarget", () => {
+    const row = (kind: string, block?: string): BlockRow =>
+        block == null ? { kind } : { kind, block: { key: block } };
+    // 0 pinned agent, 1 council, 2 [A], 3-4 agents, 5 [B], 6-7 agents, 8 [Other], 9 agent, 10 asleep, 11 plain divider, 12 terminal
+    const rows: BlockRow[] = [
+        row("parent"),
+        row("council"),
+        row("divider", "label:A"),
+        row("parent"),
+        row("parent"),
+        row("divider", "label:B"),
+        row("parent"),
+        row("parent"),
+        row("divider", OTHER_BLOCK),
+        row("parent"),
+        row("asleep"),
+        row("divider"),
+        row("terminal"),
+    ];
+
+    it("says a gap below a divider falls inside that divider's block", () => {
+        expect(blockDropTarget(rows, 3).inside).toBe("label:A");
+        expect(blockDropTarget(rows, 4).inside).toBe("label:A");
+        expect(blockDropTarget(rows, 7).inside).toBe("label:B");
+        expect(blockDropTarget(rows, 9).inside).toBe(OTHER_BLOCK);
+    });
+
+    it("says a gap right above a divider is the end of the block above it", () => {
+        expect(blockDropTarget(rows, 5).inside).toBe("label:A");
+        expect(blockDropTarget(rows, 8).inside).toBe("label:B");
+    });
+
+    it("says the gap above the asleep row is the end of the last block", () => {
+        expect(blockDropTarget(rows, 10).inside).toBe(OTHER_BLOCK);
+    });
+
+    it("says a gap above the first divider, or below the asleep row, falls inside no block", () => {
+        expect(blockDropTarget(rows, 0).inside).toBeNull();
+        expect(blockDropTarget(rows, 1).inside).toBeNull();
+        expect(blockDropTarget(rows, 2).inside).toBeNull();
+        expect(blockDropTarget(rows, 11).inside).toBeNull();
+        expect(blockDropTarget(rows, 12).inside).toBeNull();
+        expect(blockDropTarget(rows, rows.length).inside).toBeNull();
+    });
+
+    it("says a divider dropped on the gap above a block's divider lands before that block", () => {
+        expect(blockDropTarget(rows, 2).before).toBe("label:A");
+        expect(blockDropTarget(rows, 5).before).toBe("label:B");
+    });
+
+    it("says a divider dropped above Other, or at the end of the last block, lands at the end", () => {
+        expect(blockDropTarget(rows, 8).before).toBeNull();
+        expect(blockDropTarget(rows, 10).before).toBeNull();
+    });
+
+    it("says a divider dropped at the end of the last block of a list with no Other lands at the end", () => {
+        const blocksOnly = [row("divider", "label:A"), row("parent"), row("divider", "label:B"), row("parent")];
+        expect(blockDropTarget(blocksOnly, blocksOnly.length)).toEqual({ inside: "label:B", before: null });
+    });
+
+    it("says a divider may not land inside a block's rows, nor beside the rows that are no block's", () => {
+        for (const index of [0, 1, 3, 4, 6, 7, 9, 11, 12, rows.length]) {
+            expect(blockDropTarget(rows, index).before).toBeUndefined();
+        }
+    });
+
+    it("finds no block in a list with no block dividers", () => {
+        const flat = [row("parent"), row("parent"), row("divider"), row("terminal")];
+        for (let i = 0; i <= flat.length; i++) {
+            expect(blockDropTarget(flat, i)).toEqual({ inside: null, before: undefined });
+        }
+    });
+});
+
+describe("placeInBlock", () => {
+    it("files a session under a block, stamped with who put it there and when", () => {
+        expect(placeInBlock({}, "s1", "label:A", "hand", 100)).toEqual({ s1: hand("label:A", 100) });
+    });
+
+    it("lets a hand place overwrite a model place", () => {
+        const next = placeInBlock({ s1: model("label:A", 1) }, "s1", "label:B", "hand", 100);
+        expect(next.s1).toEqual(hand("label:B", 100));
+    });
+
+    it("lets a hand place overwrite another hand place", () => {
+        const next = placeInBlock({ s1: hand("label:A", 1) }, "s1", "label:B", "hand", 100);
+        expect(next.s1).toEqual(hand("label:B", 100));
+    });
+
+    it("refuses a model place over a hand place, handing back the same map", () => {
+        const places = { s1: hand("label:A", 1) };
+        expect(placeInBlock(places, "s1", "label:B", "model", 100)).toBe(places);
+    });
+
+    it("refuses a model place over a model place: a placed session is frozen", () => {
+        const places = { s1: model("label:A", 1) };
+        expect(placeInBlock(places, "s1", "label:B", "model", 100)).toBe(places);
+    });
+
+    it("places a model place on a session with none, and leaves the others alone", () => {
+        const places = { s2: hand("label:Z", 5) };
+        expect(placeInBlock(places, "s1", "label:A", "model", 100)).toEqual({
+            s2: hand("label:Z", 5),
+            s1: model("label:A", 100),
+        });
+    });
+
+    it("never changes the map it was given", () => {
+        const places = { s1: model("label:A", 1) };
+        placeInBlock(places, "s1", "label:B", "hand", 100);
+        expect(places).toEqual({ s1: model("label:A", 1) });
+    });
+});
+
+describe("renameBlock", () => {
+    it("rewrites the key and restamps every place behind it as a hand place", () => {
+        const places: BlockPlaces = {
+            s1: model("label:Old", 1),
+            s2: hand("label:Old", 2),
+            s3: model("label:Other thing", 3),
+        };
+        expect(renameBlock(places, "label:Old", "label:New", 100)).toEqual({
+            s1: hand("label:New", 100),
+            s2: hand("label:New", 100),
+            s3: model("label:Other thing", 3),
+        });
+    });
+
+    it("hands back the same map when nobody is behind the key, or the name does not change", () => {
+        const places = { s1: model("label:A", 1) };
+        expect(renameBlock(places, "label:Nobody", "label:New", 100)).toBe(places);
+        expect(renameBlock(places, "label:A", "label:A", 100)).toBe(places);
+    });
+});
+
+describe("mergeBlocks", () => {
+    it("folds the places of one label key into another, as hand places", () => {
+        const places: BlockPlaces = {
+            s1: model("label:From", 1),
+            s2: model("label:Into", 2),
+            s3: hand("label:From", 3),
+        };
+        expect(mergeBlocks(places, "label:From", "label:Into", 100)).toEqual({
+            s1: hand("label:Into", 100),
+            s2: model("label:Into", 2),
+            s3: hand("label:Into", 100),
+        });
+    });
+
+    it("can fold into an initiative's block", () => {
+        const next = mergeBlocks({ s1: model("label:From", 1) }, "label:From", "effort:e1", 100);
+        expect(next.s1).toEqual(hand("effort:e1", 100));
+    });
+});
+
+describe("renameInOrder", () => {
+    it("puts the new key where the old one stood", () => {
+        expect(renameInOrder(["a", "label:Old", "c"], "label:Old", "label:New")).toEqual(["a", "label:New", "c"]);
+    });
+
+    it("drops the old key when the new one is already in the order, which keeps its own place", () => {
+        expect(renameInOrder(["label:Old", "b", "label:New"], "label:Old", "label:New")).toEqual(["b", "label:New"]);
+    });
+
+    it("leaves an order that does not hold the old key as it was", () => {
+        expect(renameInOrder(["a", "b"], "label:Old", "label:New")).toEqual(["a", "b"]);
+    });
+});
+
+describe("prunePlaces", () => {
+    it("keeps the newest cap entries and drops the rest", () => {
+        const places: Record<string, BlockPlace> = {};
+        for (let i = 0; i < 250; i++) {
+            places[`s${i}`] = model("label:A", i);
+        }
+        const kept = prunePlaces(places, 200);
+        expect(Object.keys(kept)).toHaveLength(200);
+        expect(kept.s249).toBeDefined();
+        expect(kept.s50).toBeDefined();
+        expect(kept.s49).toBeUndefined();
+        expect(kept.s0).toBeUndefined();
+    });
+
+    it("hands back the same map when it fits", () => {
+        const places = { s1: model("label:A", 1), s2: model("label:A", 2) };
+        expect(prunePlaces(places, 2)).toBe(places);
+    });
+
+    it("keeps nothing for a cap of zero", () => {
+        expect(prunePlaces({ s1: model("label:A", 1) }, 0)).toEqual({});
+    });
+});
+
+describe("ungrouped", () => {
+    it("names the sessions with no initiative and no place, in input order", () => {
+        const items = [item("a"), item("b"), item("c")];
+        expect(ungrouped(items, {})).toEqual(["s-a", "s-b", "s-c"]);
+    });
+
+    it("never names a placed session, whoever placed it and however its title changed", () => {
+        const items = [item("a"), item("b"), item("c")];
+        const places = { "s-a": model("label:X", 1), "s-b": hand("label:Y", 2) };
+        expect(ungrouped(items, places)).toEqual(["s-c"]);
+    });
+
+    it("skips an item with an initiative, one with no session id yet, and a session named twice", () => {
+        const items = [
+            item("a", { effortId: "e1" }),
+            item("b", { sessionId: undefined }),
+            item("c"),
+            item("c-again", { sessionId: "s-c" }),
+        ];
+        expect(ungrouped(items, {})).toEqual(["s-c"]);
+    });
+
+    it("names a pinned item: it still counts for a block", () => {
+        expect(ungrouped([item("a", { pinned: true })], {})).toEqual(["s-a"]);
+    });
+});
+
+describe("knownLabels", () => {
+    it("holds the labels of the label blocks drawn, in drawn order", () => {
+        const blocks = [
+            { key: "label:Luận văn", label: "Luận văn", source: "model" as const },
+            { key: "effort:e1", label: "Release", source: "effort" as const },
+            { key: "label:Docs", label: "Docs", source: "hand" as const },
+            { key: OTHER_BLOCK, label: "Other", source: "other" as const },
+        ];
+        expect(knownLabels(blocks)).toEqual(["Luận văn", "Docs"]);
+    });
+
+    it("takes what cutBlocks gives, unchanged", () => {
+        const blocks = cut([item("a1"), item("a2"), item("x")], { "s-a1": model("label:A"), "s-a2": model("label:A") });
+        expect(knownLabels(blocks)).toEqual(["A"]);
+    });
+
+    it("holds nothing when no block is drawn", () => {
+        expect(knownLabels([])).toEqual([]);
+    });
+});
