@@ -59,7 +59,7 @@ export type AgentTreeRow =
     // `depth`: a quick run's agent nested under the agent that started it, how many levels in (rowDepth); `pair`: it works
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
     // `asleep`: projectTree's, a sleeper drawn inside its folder's open asleep group (gatherSleepers), one level in;
-    // `bubbleOf`: a bubble whose board the folder does not list, which nestBubbles leaves in place (the board it is on);
+    // `bubbleOf`: the board it is a bubble of (agentsidebarmodel.ts markBubbles), drawn ` › <board>` beside its name;
     // `where`: flatlist.ts's, the Flat list's line naming the project and that board
     | {
           kind: "parent";
@@ -75,8 +75,7 @@ export type AgentTreeRow =
           where?: RowWhere;
       }
     // a builder check's reviewer or a judge under the brainstorming agent that started it; `stageRole` is which, and
-    // `state` is that agent's record of it; `depth`: how many levels in (1 when left out), more when its agent nests
-    // under a board (agentsidebarmodel.ts nestBubbles)
+    // `state` is that agent's record of it; `depth`: how many levels in (1 when left out)
     | {
           kind: "check";
           agent: AgentVM;

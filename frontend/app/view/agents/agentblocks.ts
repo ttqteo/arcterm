@@ -3,14 +3,14 @@
 //
 // The Agent list's blocks, as pure functions. In By work the rail is cut into blocks under labelled dividers: the agents
 // of one initiative, and the agents a small model gathered under a label it coined. An "item" is what flatlist/treeorder
-// already move as one (an agent, a run with its workers, a board with its bubbles), and a block holds items, never
+// already move as one (an agent, a run with its workers, a board), and a block holds items, never
 // loose agents. Where a session was put is filed by session id on the workspace (`session:groups`, the way
 // `session:pins` is), so closing an agent and resuming its session keeps its block; the order of the blocks is a list
 // of block keys the person set (`agent.tree.blockorder`). No React, no jotai, and no import from flatlist.ts or
 // agentsidebarmodel.ts: the list and the store both reach this through the minimal shapes below.
 
 /** One item of the rail as the block model reads it: the key flatlist/treeorder gave it, the agents it holds (a
- *  run's lead and its workers, a board and its bubbles), what decides its block, and the longest-blocked agent
+ *  run's lead and its workers), what decides its block, and the longest-blocked agent
  *  among them that is asking — any of them, at any depth, so a worker asking inside a run lifts its block. */
 export interface BlockItem {
     key: string;

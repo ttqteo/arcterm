@@ -126,22 +126,23 @@ describe("flatTree", () => {
         expect(shape(rows)).toContain("a:blue");
     });
 
-    it("order is the hand-set one, and the board's bubble rows follow the board row", () => {
-        const rows = flat({}, { order: ["agent:gold", "board:thesis/vnr"] });
+    it("order is the hand-set one, and a board's bubbles keep their own places, apart from the board row", () => {
+        const rows = flat({}, { order: ["agent:gold", "board:thesis/vnr", "agent:b2", "agent:b1"] });
         const s = shape(rows);
         expect(s.indexOf("a:gold")).toBeLessThan(s.indexOf("board:vnr"));
         const at = s.indexOf("board:vnr");
-        expect(s.slice(at, at + 3)).toEqual(["board:vnr", "a:b1", "a:b2"]);
+        expect(s.slice(at, at + 3)).toEqual(["board:vnr", "a:b2", "a:b1"]);
         // reversed, the board comes first
         const rev = shape(flat({}, { order: ["board:thesis/vnr", "agent:gold"] }));
         expect(rev.indexOf("board:vnr")).toBeLessThan(rev.indexOf("a:gold"));
     });
 
-    it("a cluster's rows carry no where", () => {
+    it("a board's bubble names its project and its board, listed or not", () => {
         const rows = flat();
         const parent = (id: string) => rows.find((r) => r.kind === "parent" && r.agent.id === id);
-        expect(parent("b1")).not.toHaveProperty("where");
-        expect(parent("b2")).not.toHaveProperty("where");
+        const vnr = { project: "thesis", boardId: "vnr", name: "vnr" };
+        expect(parent("b1")).toMatchObject({ where: { project: "thesis", board: vnr } });
+        expect(parent("b2")).toMatchObject({ where: { project: "thesis", board: vnr } });
         expect(parent("gold")).toMatchObject({ where: { project: "portfolio-journal" } });
         expect(parent("blue")).toMatchObject({ where: { project: "arcterm" } });
     });

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Agent list's hand-set order, as pure functions. An "item" is whatever a drop moves as one: an agent, a run with
-// its workers, a board with its bubbles, a split, a council, a queued plan, a starting run, a parked launch. Each has a
-// key (treeItemKey) on the row that heads it; the rows that belong to it (workers, checks, a board's bubbles, a
+// its workers, a board, a split, a council, a queued plan, a starting run, a parked launch (a board's bubbles are agents
+// of their own). Each has a key (treeItemKey) on the row that heads it; the rows that belong to it (workers, checks, a
 // nested agent) have none. The order is a list of those keys (`agent.tree.order`) that only ever grows at the front
 // (reconcileOrder) and is read back with applyOrder, so a key that is hidden for now (a project filter, a sleeper
 // gathered into "N asleep") keeps its place.

@@ -35,8 +35,3 @@ export const treeOrderAtom = atomWithStorage<string[]>("agent.tree.order", [], u
 export const blockOrderAtom = atomWithStorage<string[]>("agent.tree.blockorder", [], undefined, {
     getOnInit: true,
 }) as PrimitiveAtom<string[]>;
-
-/** The boards whose bubbles are folded, as `<project>/<boardId>`. */
-export const foldedBoardsAtom = atomWithStorage<string[]>("agent.tree.boardsFolded", [], undefined, {
-    getOnInit: true,
-}) as PrimitiveAtom<string[]>;

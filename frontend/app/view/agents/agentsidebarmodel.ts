@@ -13,7 +13,7 @@
 // the RPC client and the store; nothing here calls either.
 
 import type { Bubbles } from "../boards/boardbubbles";
-import { boardKey, parseBoardKey } from "../boards/boardentries";
+import { parseBoardKey } from "../boards/boardentries";
 import { placesOf, splitGrids, type CellPlacement, type GridState, type ProjectGrids } from "./agentgrid";
 import { projectOf, type AgentVM } from "./agentsviewmodel";
 import { rowDepth, UNGROUPED_PROJECT, type AgentTreeRow } from "./agenttreemodel";
@@ -385,11 +385,9 @@ export type ProjectTreeRow =
     // in the 2x2 the surface draws. `shown` is the split on screen; another project's saved split is drawn too.
     | { kind: "split"; project: string; shown: boolean; cells: TabSplitCell[] }
     // a board, a peer of the folder's agents after them (TreeBoard): `chat` names the chat it reads. A click opens it on
-    // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). `bubbles`:
-    // how many of its bubbles' rows follow it one level in (nestBubbles), left out at none. `folded`: the person folded
-    // it, so its bubbles' rows are not drawn (an asking one stays); `hidden` holds the agents at the head of the blocks
-    // the fold hides, for the row to add up their unread turns, running count and RAM.
-    | ({ kind: "board"; project: string; bubbles?: number; folded?: true; hidden?: string[] } & TreeBoard)
+    // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). Its bubbles
+    // keep their own rows, each marked with the board (markBubbles), none under it.
+    | ({ kind: "board"; project: string } & TreeBoard)
     // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, `ids` theirs (the
     // folded row adds up their unread turns), and `open` while they show under it. No focus target. Flat's (flatlist.ts):
     // one row for every folder's sleepers, and under it `label` lines, one per project, `nest` one level in.
@@ -485,122 +483,30 @@ function foldSplit(
     return kept.filter((r, i) => r.kind !== "divider" || (i > 0 && i < kept.length - 1));
 }
 
-/** Pure: a folder's body with each agent that is a bubble of one of its boards (`bubbles`, boardbubbles.ts) moved under
- *  that board's row, one level in, with what nests under it (its waiters, the runs it started, its check rows), oldest
- *  bubble first. Only a plain agent at the top level moves, as pinAgentRows moves one: a bubble nested under another
- *  agent stays under it, and one whose board this folder does not list stays where it was. A board that took rows
- *  counts them (`bubbles`). Nested, a sleeping bubble is never gathered into the asleep group: sleeperIds takes top-level
- *  rows only.
- *
- *  A board in `folded` (keyed `<boardProject>/<boardId>`, as `bubbles` is) drops each bubble block whose head agent is
- *  not asking and lists those heads in the row's `hidden`; a block whose head asks stays under the row, so a fold never
- *  hides work waiting on the person. `bubbles` still counts every block. */
-export function nestBubbles(
-    body: readonly ProjectTreeRow[],
-    bubbles: Bubbles,
-    folded?: ReadonlySet<string>,
-    names?: ReadonlyMap<string, string>
-): ProjectTreeRow[] {
-    return markLoneBubbles(nestListedBubbles(body, bubbles, folded), body, bubbles, names);
-}
-
-// A bubble whose board the folder does not list stays where it was: its row says which board it is on (`bubbleOf`), the
-// name read from `names` (`<boardProject>/<boardId>` -> the board's name), the id when the name is not there.
-function markLoneBubbles(
-    rows: ProjectTreeRow[],
+/** Pure: a folder's body with each agent that is a bubble of a board (`bubbles`, boardbubbles.ts) marked with that board
+ *  (`bubbleOf`), its name read from `names` (`<boardProject>/<boardId>` -> the board's name), the id when the name is
+ *  not there. No row moves: a bubble keeps its place in the tree, whether or not the folder lists its board, and its row
+ *  draws ` › <board>`. Only a plain agent at the top level is marked; a bubble nested under another agent stays as it
+ *  is. A marked row is never gathered into the asleep group (sleeperIds). */
+export function markBubbles(
     body: readonly ProjectTreeRow[],
     bubbles: Bubbles,
     names?: ReadonlyMap<string, string>
 ): ProjectTreeRow[] {
-    const shown = new Set<string>();
-    for (const r of body) {
-        if (r.kind === "board") {
-            shown.add(boardKey({ project: r.boardProject, boardId: r.boardId }));
-        }
-    }
     const boardOf = new Map<string, string>();
     for (const [key, ids] of Object.entries(bubbles)) {
-        if (!shown.has(key)) {
-            for (const id of ids) {
-                boardOf.set(id, key);
-            }
+        for (const id of ids) {
+            boardOf.set(id, key);
         }
     }
     if (boardOf.size === 0) {
-        return rows;
+        return [...body];
     }
-    return rows.map((r) => {
+    return body.map((r) => {
         const key = r.kind === "parent" && rowDepth(r) === 0 ? boardOf.get(r.agent.id) : undefined;
         const ref = key != null ? parseBoardKey(key) : undefined;
         return key != null && ref != null ? { ...r, bubbleOf: { ...ref, name: names?.get(key) ?? ref.boardId } } : r;
     });
-}
-
-function nestListedBubbles(
-    body: readonly ProjectTreeRow[],
-    bubbles: Bubbles,
-    folded?: ReadonlySet<string>
-): ProjectTreeRow[] {
-    const listed = new Set<string>();
-    for (const r of body) {
-        if (r.kind === "board") {
-            for (const id of bubbles[boardKey({ project: r.boardProject, boardId: r.boardId })] ?? []) {
-                listed.add(id);
-            }
-        }
-    }
-    if (listed.size === 0) {
-        return [...body];
-    }
-    // one level further in: an agent's row by its depth, a check row (one level under its agent) by its own
-    const deeper = (r: ProjectTreeRow): ProjectTreeRow =>
-        r.kind === "parent"
-            ? { ...r, depth: rowDepth(r) + 1 }
-            : r.kind === "check"
-              ? { ...r, depth: (r.depth ?? 1) + 1 }
-              : r;
-    const blocks = new Map<string, ProjectTreeRow[]>();
-    const rest: ProjectTreeRow[] = [];
-    let into = rest;
-    for (const r of body) {
-        const nestedUnder = (r.kind === "parent" && rowDepth(r) > 0) || r.kind === "check";
-        if (!nestedUnder) {
-            into = rest;
-            if (r.kind === "parent" && listed.has(r.agent.id) && !blocks.has(r.agent.id)) {
-                into = [];
-                blocks.set(r.agent.id, into);
-            }
-        }
-        into.push(into === rest ? r : deeper(r));
-    }
-    const out: ProjectTreeRow[] = [];
-    for (const r of rest) {
-        if (r.kind !== "board") {
-            out.push(r);
-            continue;
-        }
-        const key = boardKey({ project: r.boardProject, boardId: r.boardId });
-        const ids = (bubbles[key] ?? []).filter((id) => blocks.has(id));
-        if (ids.length === 0) {
-            out.push(r);
-            continue;
-        }
-        if (!folded?.has(key)) {
-            out.push({ ...r, bubbles: ids.length }, ...ids.flatMap((id) => blocks.get(id) ?? []));
-            continue;
-        }
-        // folded: a block led by an asking agent stays, the others are hidden
-        const asks = (id: string) => {
-            const head = blocks.get(id)?.[0];
-            return head?.kind === "parent" && head.agent.state === "asking";
-        };
-        const hidden = ids.filter((id) => !asks(id));
-        out.push(
-            { ...r, bubbles: ids.length, folded: true, ...(hidden.length > 0 ? { hidden } : {}) },
-            ...ids.filter(asks).flatMap((id) => blocks.get(id) ?? [])
-        );
-    }
-    return out;
 }
 
 /** The agents a sleeper's runs keep out of the asleep group (`held`) or gather at once (`running`): runoriginasleep.ts
@@ -612,7 +518,8 @@ export const ASLEEP_GATHER_MS = 5 * 60_000;
 
 /** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
  *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
- *  rows, no pair's ⚖ line). One asleep while it asks (`sleeping.asking`), whose last wake failed, that a crash put to
+ *  rows, no pair's ⚖ line). A board's bubble (`bubbleOf`, markBubbles) is never gathered: it keeps its place with its
+ *  ` › <board>` mark. One asleep while it asks (`sleeping.asking`), whose last wake failed, that a crash put to
  *  sleep (`sleeping.crashed`: the work it was doing stopped), or that is waking
  *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
  *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
@@ -636,7 +543,7 @@ export function sleeperIds(
 ): Set<string> {
     const ids = new Set<string>();
     body.forEach((r, i) => {
-        if (r.kind !== "parent" || rowDepth(r) > 0 || r.pair != null || r.checks != null) {
+        if (r.kind !== "parent" || rowDepth(r) > 0 || r.pair != null || r.checks != null || r.bubbleOf != null) {
             return;
         }
         const s = r.agent.sleeping;
@@ -814,12 +721,10 @@ export function projectTree(input: {
     splits?: ProjectGrids; // the grids as the surface reconciles them (gridstore treeSplits)
     // the boards to list (treeBoards), each in the folder of its project after the folder's agents
     boards?: readonly TreeBoard[];
-    // which agent is a bubble of which board (boardBubblesAtom): a listed board's bubbles nest under it (nestBubbles)
+    // which agent is a bubble of which board (boardBubblesAtom): a bubble's row stays where it is, marked (markBubbles)
     bubbles?: Bubbles;
-    // the boards the person folded, keyed `<boardProject>/<boardId>`: their bubbles' rows are hidden (nestBubbles)
-    foldedBoards?: ReadonlySet<string>;
-    // the names of the boards `bubbles` mentions, `<boardProject>/<boardId>` -> name, closed boards included, for a bubble
-    // whose board the folder does not list (nestBubbles' `bubbleOf`)
+    // the names of the boards `bubbles` mentions, `<boardProject>/<boardId>` -> name, closed boards included (markBubbles'
+    // `bubbleOf`)
     boardNames?: ReadonlyMap<string, string>;
     // every folder is open and every folder's asleep group is open: the Flat list (flatlist.ts) re-folds them itself
     allOpen?: true;
@@ -910,7 +815,7 @@ export function projectTree(input: {
         }
     }
     const byId = new Map((input.roster ?? []).map((a) => [a.id, a]));
-    // a folder's boards, after its agents: peers of them, not rows under one (a board's own bubbles nest under it, nestBubbles)
+    // a folder's boards, after its agents: peers of them, not rows under one, with no row under them either (markBubbles)
     const boardRowsOf = (project: string): ProjectTreeRow[] =>
         (input.boards ?? [])
             .filter((b) => treeFolder(b.boardProject, roots) === project)
@@ -931,8 +836,8 @@ export function projectTree(input: {
         return ids.size > 0 ? { later: ids.size } : {};
     };
     // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
-    const fold = (project: string, unnested: ProjectTreeRow[]) => {
-        const body = nestBubbles(unnested, input.bubbles ?? {}, input.foldedBoards, input.boardNames);
+    const fold = (project: string, rows: ProjectTreeRow[]) => {
+        const body = markBubbles(rows, input.bubbles ?? {}, input.boardNames);
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
         const ids = sleeperIds(body, waking, pinnedAgents, input.now, input.runs, input.keptAgents);

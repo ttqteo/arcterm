@@ -5,7 +5,6 @@ import { cardVariants, MOTION } from "@/app/element/motiontokens";
 import { describe, expect, it } from "vitest";
 import {
     asleepFoldKey,
-    boardFoldKey,
     FOLD_IN_DELAY,
     foldedKeys,
     foldHas,
@@ -108,48 +107,6 @@ describe("the Flat list's asleep rows' fold", () => {
         // so a line leaving as the * group folds fades on the fold's exit
         const exit = foldVariants(asleepFoldKey("*:a")).exit;
         expect(resolve(exit, { collapsed: folded, opened: [] })).toMatchObject({ opacity: 0 });
-    });
-});
-
-describe("a board's fold", () => {
-    const board = { kind: "board", project: "thesis", boardProject: "thesis", boardId: "b1" };
-    it("moves the bubbles nested under a board with the board, and the rows after them with their folder", () => {
-        const rows = [
-            { kind: "group", project: "thesis" },
-            board,
-            { kind: "parent", project: "thesis", depth: 1 },
-            { kind: "check", depth: 2 },
-            { kind: "parent", project: "thesis", depth: 2 },
-            { kind: "parent", project: "thesis", depth: 1 },
-            { kind: "parent", project: "thesis" },
-            { kind: "parent", project: "thesis", depth: 1 },
-        ];
-        const key = boardFoldKey("thesis", "thesis", "b1");
-        expect(rowFolds(rows)).toEqual(["thesis", "thesis", key, key, key, key, "thesis", "thesis"]);
-    });
-    it("gives a board in the Flat list, with no folder above it, a key of its own", () => {
-        const rows = [board, { kind: "parent", project: "thesis", depth: 1 }];
-        expect(rowFolds(rows)).toEqual([undefined, boardFoldKey(undefined, "thesis", "b1")]);
-    });
-    it("folds a board whose row reads folded, and opens it when the row no longer does", () => {
-        const key = boardFoldKey("thesis", "thesis", "b1");
-        const rows = [
-            { kind: "group", project: "thesis", open: true },
-            { ...board, folded: true as const },
-        ];
-        expect(foldedKeys(rows, [])).toEqual([key]);
-        expect(newlyOpened(foldedKeys(rows, []), foldedKeys([rows[0], board], []))).toEqual([key]);
-    });
-    it("holds a board's bubbles in their folder's fold, folding or opening", () => {
-        const key = boardFoldKey("thesis", "thesis", "b1");
-        expect(foldHas(["thesis"], key)).toBe(true);
-        expect(foldHas(["other"], key)).toBe(false);
-        expect(foldHas([], boardFoldKey(undefined, "thesis", "b1"))).toBe(false);
-        // the bubbles fade out on the fold's short exit, not the card's shrink
-        expect(resolve(foldVariants(key, cardVariants).exit, { collapsed: [key], opened: [] })).toEqual({
-            opacity: 0,
-            transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid },
-        });
     });
 });
 

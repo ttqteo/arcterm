@@ -61,6 +61,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Opening a board no longer moves agents in the agent list: a board's bubble stays where it was, with › and its board's
+  name beside it (click the name to open the board). A board's row now shows only its name, with no fold or count.
 - A command an agent names inside a sentence (`! task install`) now carries its own Run button, the same one a command
   block has: it goes to that agent as a `! command`, so you no longer have to retype a command that was not in a block.
 - Folding the agent list is now an option in the app bar's Agent list menu, under the three layouts. The thin strip that

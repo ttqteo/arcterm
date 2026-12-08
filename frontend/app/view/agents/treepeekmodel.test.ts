@@ -243,49 +243,41 @@ describe("peekGroups with a board", () => {
             chatId: "chat",
             chat: "",
             activets: 1,
-            bubbles: 2,
         } as ProjectTreeRow;
     }
+    const bubble = (agent: AgentVM) =>
+        ({
+            kind: "parent",
+            agent,
+            project: "p",
+            bubbleOf: { project: "p", boardId: "b1", name: "Arch" },
+        }) as ProjectTreeRow;
     const nestedRow = (agent: AgentVM, depth: number) =>
         ({ kind: "parent", agent, project: "p", depth }) as ProjectTreeRow;
-    const board = { key: "p/b1", name: "Arch", boardProject: "p", boardId: "b1", chatId: "chat" };
 
-    it("lists a board's bubbles under it, leaving out a run nested under one, until a top-level row", () => {
+    it("lists no row for a board, and its bubbles like any other agent, with no frame", () => {
         const a = vm("a");
         const b = vm("b", { state: "working" });
         const c = vm("c");
-        const run = vm("run");
-        const after = vm("after");
-        const rows = [
-            group("p"),
-            parent(a, "p"),
-            boardRow("p", "Arch"),
-            nestedRow(b, 1),
-            nestedRow(run, 2),
-            nestedRow(c, 1),
-            parent(after, "p"),
-        ];
-        expect(peekGroups(rows, byIdOf([a, b, c, run, after]), nameOf)[0].rows).toEqual([
+        const rows = [group("p"), parent(a, "p"), bubble(b), bubble(c), boardRow("p", "Arch")];
+        expect(peekGroups(rows, byIdOf([a, b, c]), nameOf)[0].rows).toEqual([
             { id: "a", name: "name a", dot: "idle", terminal: false, digit: 1 },
-            { id: "b", name: "name b", dot: "working", terminal: false, digit: 2, board },
-            { id: "c", name: "name c", dot: "idle", terminal: false, digit: 4, board },
-            { id: "after", name: "name after", dot: "idle", terminal: false, digit: 5 },
+            { id: "b", name: "name b", dot: "working", terminal: false, digit: 2 },
+            { id: "c", name: "name c", dot: "idle", terminal: false, digit: 3 },
         ]);
     });
 
-    it("still leaves out a run nested under an agent outside any board", () => {
+    it("still leaves out a run nested under an agent", () => {
         const a = vm("a");
         const run = vm("run");
         const rows = [group("p"), parent(a, "p"), nestedRow(run, 1)];
         expect(peekGroups(rows, byIdOf([a, run]), nameOf)[0].rows.map((r) => r.id)).toEqual(["a"]);
     });
 
-    it("runs a board's bubbles' dots together on the strip", () => {
-        const rows = [group("p"), boardRow("p", "Arch"), nestedRow(vm("b"), 1), nestedRow(vm("c"), 1)];
+    it("gives each bubble a dot of its own on the strip", () => {
+        const rows = [group("p"), bubble(vm("b")), bubble(vm("c")), boardRow("p", "Arch")];
         const items = peekStripItems(peekGroups(rows, byIdOf([vm("b"), vm("c")]), nameOf));
-        expect(items).toHaveLength(1);
-        expect(items[0]).toMatchObject({ key: "board:p:p/b1", board: "p/b1" });
-        expect(items[0].dots.map((d) => d.id)).toEqual(["b", "c"]);
+        expect(items.map((i) => i.key)).toEqual(["b", "c"]);
     });
 });
 
