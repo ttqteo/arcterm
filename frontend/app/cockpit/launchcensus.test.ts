@@ -48,4 +48,20 @@ describe("formatWiring", () => {
             "[census] wiring: events 4 (handlers 9), file subjects 2, open rpcs 3, routed rpcs 1, routes 5",
         ]);
     });
+
+    // a count that keeps growing names its command: the stream left open on 2026-12-08 took a day of logs to find
+    it("names the commands of the open calls, most first", () => {
+        const lines = formatWiring(13, {
+            events: 4,
+            handlers: 9,
+            files: 2,
+            openRpcs: 4,
+            routedRpcs: 4,
+            routes: 5,
+            openCommands: ["streamagenttranscript", "consult", "streamagenttranscript", "streamagenttranscript"],
+        });
+        expect(lines[1]).toBe(
+            "[census] wiring: events 4 (handlers 9), file subjects 2, open rpcs 4 (streamagenttranscript 3, consult 1), routed rpcs 4, routes 5"
+        );
+    });
 });
