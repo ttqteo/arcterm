@@ -103,45 +103,13 @@ export function aloneUnlessInFront(b: Bubbles, id: string, front: string | null)
     return board != null && board !== front ? id : null;
 }
 
-// A double-click on a bubble's tree row (bubbleAloneAtom after it): a bubble of the board in front shows alone, its chat
-// the whole stage while the board stays open behind it; one shown alone while its board is open goes back over the board.
-// `front` and `alone` are read before the click's pick moves the focus. undefined: nothing changes (no bubble, or a bubble
-// whose board is closed: closedBoardOf opens that board instead).
-export function toggledAlone(
-    b: Bubbles,
-    id: string,
-    front: string | null,
-    alone: string | null,
-    openBoards: ReadonlySet<string>
-): string | null | undefined {
+// A double-click on a bubble's tree row (bubbleAloneAtom after it): a bubble of the board in front (`front`, read before
+// the click's pick moves the focus) shows alone, its chat the whole stage while the board stays open behind it. undefined:
+// nothing changes. An agent already shown alone stays so: a double-click there only takes its Chat to the end, as on any
+// agent; the board comes back from its own row or the chat's board chip.
+export function aloneOnDoubleClick(b: Bubbles, id: string, front: string | null): string | undefined {
     const board = boardOfBubble(b, id);
-    if (board == null) {
-        return undefined;
-    }
-    if (front === board) {
-        return id;
-    }
-    if (alone === id && openBoards.has(board)) {
-        return null;
-    }
-    return undefined;
-}
-
-// A double-click on the tree row of a live bubble whose board is closed: the board to open again, so the agent goes back
-// over it as a bubble. Its board closed, the agent shows alone, and the tree still nests it under the board (a live
-// chat's latest board stays listed), so the double-click reads as "back to the board". undefined for an open board, an
-// agent that is no bubble, and one that cannot show as a bubble (no terminal: asleep).
-export function closedBoardOf(
-    b: Bubbles,
-    id: string,
-    openBoards: ReadonlySet<string>,
-    roster: readonly BubbleTab[]
-): string | undefined {
-    const board = boardOfBubble(b, id);
-    if (board == null || openBoards.has(board) || !liveBubbles(b, board, roster).includes(id)) {
-        return undefined;
-    }
-    return board;
+    return board != null && front === board ? id : undefined;
 }
 
 // A board's bubbles that can show: attached, in the roster, an agent (no terminal or background agent) with a terminal.
