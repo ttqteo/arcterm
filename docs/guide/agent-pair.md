@@ -273,8 +273,12 @@ Q3: person — đây là chuyện ngân sách, chỉ bạn quyết
 Thẻ trong Chat **chỉ tô sẵn** các lựa chọn đó, và dưới mỗi câu có một dòng `⚖ <judge> chọn: <lý do>` (hoặc
 `⚖ <judge> để bạn quyết`). Không gì được gửi cho agent cho đến khi bạn bấm Submit. Câu nào bạn đã chọn hoặc đã gõ thì
 giữ câu trả lời của bạn. Câu judge bỏ qua hay để cho bạn thì để trống. Phần nhận xét còn lại của judge vẫn đi về
-working agent sau khi lượt của nó kết thúc, như mọi reply khác. Fence này cũng được cắt khỏi nội dung hiển thị trong
-cuộc trò chuyện của pair.
+working agent sau khi lượt của nó kết thúc, như mọi reply khác, nhưng không kèm fence này: các lựa chọn chỉ tới agent qua
+thẻ, khi bạn Submit. Fence cũng được cắt khỏi nội dung hiển thị, cả trong cuộc trò chuyện của pair lẫn trên thẻ reply của
+judge trong Chat của working agent.
+
+`arc-answer` chỉ dành cho thẻ câu hỏi. Muốn góp ý cho một mục `A<n>` trong danh sách của pair, judge viết
+`keep A3 — câu nó sẽ chọn, và vì sao` trong khối `arc-judge`; mục ấy vẫn chờ bạn trả lời bằng chip.
 
 ### Trích dòng được trả lời
 

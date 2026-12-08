@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] **(arcterm) A judge's reply shows no `arc-answer` code block** (`pairrelay.ts` bodyOf, `agentpair.withoutAnswer`).
+  Open the working agent's Chat of a pair whose judge answered a question card: the judge's reply card shows its
+  edits card and prose, no ARC-ANSWER code block (an older relay too); Text as relayed on a new relay holds no
+  `arc-answer` fence either. Start a pair on a reply whose arc-pair list has an A item: the judge advises on it with a
+  `keep A<n> — …` row in its edits, not in an `arc-answer` block.
 - [ ] (arcterm) **A double-click on a bubble whose board is closed opens the board again** (`agenttree.tsx` openRow,
   `boardbubbles.ts` closedBoardOf). Open a board with an agent as its bubble, close the board with its header's ×
   (the agent shows alone, still nested under the board in the tree), then double-click the agent's row: the board

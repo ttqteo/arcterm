@@ -12,6 +12,11 @@
 // same brief; and JudgeBrief pastes the reply between `--- the agent's reply ---` and `--- end of the reply ---` (the
 // latest reply's are `--- the agent's latest reply ---` and the same end), with a paragraph above it that stays in the brief.
 
+import { withoutFences } from "./chatsteplist";
+
+/** the fence a judge answers the working agent's question card in (pkg/agentpair/ask.go) */
+export const ANSWER_LANG = "arc-answer";
+
 export type RelayFrom = "judge" | "worker" | "person" | "arcterm";
 
 /** One relayed message: who sent it (`name` is "" for the person and arcterm), its `15:04` time, the line it answers
@@ -112,9 +117,10 @@ function messageOf(head: string, body: string): RelayMessage {
     return { from, name, time: m?.[5] ?? null, raw: `${head}\n${body}`, ...bodyOf(from, body) };
 }
 
-// a message's leading `> line` (the line it answers) and a person's `Answer to A<n>: `, lifted out of its text
+// a message's leading `> line` (the line it answers) and a person's `Answer to A<n>: `, lifted out of its text; a judge's
+// arc-answer fence is cut too (a relay sent before the pair took it out carries it: its picks went to the question card)
 function bodyOf(from: RelayFrom, body: string): Pick<RelayMessage, "quote" | "answers" | "text"> {
-    let rest = body;
+    let rest = from === "judge" ? withoutFences(body, [ANSWER_LANG]).trim() : body;
     let quote: string | null = null;
     if (rest.startsWith("> ")) {
         const nl = rest.indexOf("\n");
