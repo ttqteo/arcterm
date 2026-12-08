@@ -9,6 +9,9 @@ import { atomWithStorage } from "jotai/utils";
 // the tree's project folders
 export const collapsedProjectsAtom = atomWithStorage<string[]>("agent.tree.collapsed", []);
 
+// By work's blocks the person folded, by block key: every block starts open
+export const collapsedBlocksAtom = atomWithStorage<string[]>("agent.tree.collapsedblocks", []);
+
 // the project folders the tree keeps when nothing is left in them (projectTree's `pinned`), so a project you come back
 // to has a folder to start its next agent from; per machine, set from the folder's menu
 export const pinnedProjectsAtom = atomWithStorage<string[]>("agent.tree.pinned", []);

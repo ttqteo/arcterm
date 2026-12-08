@@ -86,6 +86,48 @@ export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
     );
 }
 
+// the rows that close a block's run of rows: the next divider, and the services and terminals of the list's tail
+const ENDS_BLOCK = new Set(["divider", "service", "terminal"]);
+
+/** Pure: By work's rows with the blocks in `collapsed` folded: such a block's divider stays, marked `folded`, and the rows
+ *  under it, up to the next divider or the tail, are left out. A block not drawn is ignored; with nothing folded the rows
+ *  come back as they are. */
+export function foldBlocks<R extends { kind: string; block?: { key: string } }>(
+    rows: readonly R[],
+    collapsed: readonly string[]
+): R[] {
+    if (collapsed.length === 0) {
+        return [...rows];
+    }
+    const out: R[] = [];
+    let hiding = false;
+    for (const r of rows) {
+        if (ENDS_BLOCK.has(r.kind)) {
+            hiding = false;
+        }
+        if (r.kind === "divider" && r.block != null && collapsed.includes(r.block.key)) {
+            hiding = true;
+            out.push({ ...r, block: { ...r.block, folded: true } });
+        } else if (!hiding) {
+            out.push(r);
+        }
+    }
+    return out;
+}
+
+/** Pure: the block each row is drawn under, as the fold motion reads it (foldmotion.ts's `rowProjects` for By work): the
+ *  key of the last block divider above it; none for the divider itself, for the rows above the first one and for the tail. */
+export function rowBlocks(rows: readonly { kind: string; block?: { key: string } }[]): (string | undefined)[] {
+    let block: string | undefined;
+    return rows.map((r) => {
+        if (ENDS_BLOCK.has(r.kind)) {
+            block = r.kind === "divider" ? r.block?.key : undefined;
+            return undefined;
+        }
+        return block;
+    });
+}
+
 /** A dragged item as the drop gaps read it: its key, whether it is a pinned agent, its folder, and in By work the session
  *  id that files it (`session`: absent for an item with no transcript yet, a run with no lead, a board) and the block it
  *  is drawn under (`block`: absent for a pinned item and for an item that is no agent's, a board). */

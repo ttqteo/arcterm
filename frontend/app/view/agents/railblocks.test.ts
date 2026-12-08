@@ -6,6 +6,7 @@ import { blockDropTarget, OTHER_BLOCK, type BlockItem, type BlockPlace, type Blo
 import {
     blockRenameId,
     effortTitleMap,
+    foldBlocks,
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
@@ -15,6 +16,7 @@ import {
     moveMenuOf,
     newBlockId,
     renamedBlockKey,
+    rowBlocks,
     shownBlockKeys,
     type DraggedItem,
 } from "./railblocks";
@@ -377,5 +379,67 @@ describe("itemDropPlan", () => {
         expect(itemDropPlan(member(), gap(), "flat")).toEqual({ ok: true });
         expect(itemDropPlan(member(), gap({ project: "q" }), "project")).toEqual({ ok: false });
         expect(itemDropPlan(member(), gap({ project: "p" }), "project")).toEqual({ ok: true });
+    });
+});
+
+describe("foldBlocks", () => {
+    const div = (key: string) => ({ kind: "divider", block: { key } });
+    type Row = { kind: string; id?: string; block?: { key: string; folded?: boolean } };
+    const rows: Row[] = [
+        { kind: "parent", id: "pin" },
+        div("label:A"),
+        { kind: "parent", id: "a1" },
+        { kind: "child", id: "a1c" },
+        div(OTHER_BLOCK),
+        { kind: "parent", id: "o1" },
+        { kind: "divider" },
+        { kind: "terminal", id: "t1" },
+    ];
+    const ids = (rs: readonly Row[]) => rs.map((r) => r.id ?? r.block?.key ?? r.kind);
+
+    it("leaves every row when nothing is folded", () => {
+        expect(foldBlocks(rows, [])).toEqual(rows);
+    });
+    it("keeps a folded block's divider, marked, and drops its rows up to the next divider", () => {
+        const out = foldBlocks(rows, ["label:A"]);
+        expect(ids(out)).toEqual(["pin", "label:A", OTHER_BLOCK, "o1", "divider", "t1"]);
+        expect(out[1].block).toEqual({ key: "label:A", folded: true });
+    });
+    it("stops a folded last block at the list's tail", () => {
+        expect(ids(foldBlocks(rows, [OTHER_BLOCK]))).toEqual([
+            "pin",
+            "label:A",
+            "a1",
+            "a1c",
+            OTHER_BLOCK,
+            "divider",
+            "t1",
+        ]);
+    });
+    it("ignores a folded key no block holds", () => {
+        expect(ids(foldBlocks(rows, ["label:Gone"]))).toEqual(ids(rows));
+    });
+});
+
+describe("rowBlocks", () => {
+    it("gives each row the block above it, none to dividers, the rows before the first and the tail", () => {
+        const rows = [
+            { kind: "parent" },
+            { kind: "divider", block: { key: "label:A" } },
+            { kind: "parent" },
+            { kind: "divider", block: { key: OTHER_BLOCK } },
+            { kind: "parent" },
+            { kind: "divider" },
+            { kind: "terminal" },
+        ];
+        expect(rowBlocks(rows)).toEqual([
+            undefined,
+            undefined,
+            "label:A",
+            undefined,
+            OTHER_BLOCK,
+            undefined,
+            undefined,
+        ]);
     });
 });
