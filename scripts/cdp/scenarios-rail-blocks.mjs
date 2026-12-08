@@ -50,7 +50,7 @@ const RUN = { lead: "rb-lead-run", worker: "rb-worker-run", dag: "rb-dag", proje
 const SERVICE_ID = "fx-rb-service";
 // the keys the scenario changes, put back in teardown: the mode, the block order, the hand order of the items, the boards
 // folded, and the unread counts
-const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.tree.boardsFolded", "agent.unread"];
+const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.unread"];
 // the order the blocks start in, so the asking agent's lift (step 5) and the drag (step 7) have a known order to move from
 const START_ORDER = [EFFORT_KEY, "label:Thesis", "label:Docs"];
 // the block Thesis becomes in step 8 (the Docs block is merged into it), and the one New block… makes in steps 13-16
@@ -407,7 +407,7 @@ export default function (kit) {
                 try {
                     for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${q(k)})`);
                     // a profile that never picked a mode: the key is absent, so the page opens on By work (step 1)
-                    await h.ev(`localStorage.removeItem("agent.tree.mode"); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.tree.boardsFolded"); localStorage.removeItem("agent.unread");`);
+                    await h.ev(`localStorage.removeItem("agent.tree.mode"); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.unread");`);
                     await h.ev(`localStorage.setItem("agent.tree.blockorder", ${q(JSON.stringify(START_ORDER))})`);
                     ctx.installed.keys = true;
                     if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");

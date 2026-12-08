@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Agent sidebar's three layouts as pure functions over the rows projectTree builds. Flat drops the folders: every
-// item (treeorder.ts: an agent, a run with its workers, a board with its bubbles, a council …) in the order the person
+// item (treeorder.ts: an agent, a run with its workers, a board, a council …) in the order the person
 // set, the sleepers of every folder gathered into one "N asleep" row, then the terminals. By work (the default) is Flat
 // cut into labelled blocks (agentblocks.ts): the pinned agents, the items that are no agent, then each block under its
 // divider, Other last. By project keeps the folders and orders the items inside each. sidebarRows is the one entry both
@@ -65,7 +65,7 @@ function isPinnedAgentItem(item: Item, pinnedAgents: ReadonlySet<string>): boole
     return head.kind === "parent" && pinnedAgents.has(head.agent.id);
 }
 
-// the agents an item holds, at any depth: a run's lead and workers, an agent and what nests under it, a board's bubbles
+// the agents an item holds, at any depth: a run's lead and workers, an agent and what nests under it
 function itemAgents(item: Item): AgentVM[] {
     const agents = new Map<string, AgentVM>();
     for (const r of item.rows) {
@@ -127,8 +127,8 @@ function cutItems(rows: readonly ProjectTreeRow[]): Item[] {
     return items;
 }
 
-// the head row of an item with `where` set: where it lives, and the board it is a bubble of when the list does not show
-// that board. With a project filter the project is left out ("" stays: the folder is the filter), and the row has no
+// the head row of an item with `where` set: where it lives, and the board it is a bubble of (markBubbles). With a
+// project filter the project is left out ("" stays: the folder is the filter), and the row has no
 // `where` at all unless it names a board.
 function withWhere(row: ProjectTreeRow, filtered: boolean): ProjectTreeRow {
     if (row.kind !== "parent" && row.kind !== "lead") {

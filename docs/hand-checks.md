@@ -24,6 +24,13 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] **(arcterm) Opening a board moves no agent in the tree** (`markBubbles`, `BoardRow`, `bubbleWhere`). In By
+  project, pick a top-level agent whose tied board has a row, click the board's row: the agent's row does not move or
+  indent, and its second line says ` › <board>` (no fold, count or `reads …` line on the board row, which shows only
+  its name; its tooltip still says `· reads <chat>`). Drag another agent onto the board: same. Click ` › <board>` on a
+  row: the board opens. Let a bubble sleep 5+ minutes: it stays a row with its mark, never in "N asleep". A long board
+  name truncates on the line, with the full name in the tooltip. Fold the tree: the peek card lists the bubbles as
+  plain rows, with no board frame.
 - [ ] (arcterm) **The initiative pane keeps its width when a scrollbar appears** (`railinitiativepane.tsx`,
   `[scrollbar-gutter:stable]` on `data-rail-initiative-scroll`). In an agent's rail, open the initiative pane on a
   short initiative, then open a chunk's status menu so the pane overflows: the title, progress bar and chunk cards
