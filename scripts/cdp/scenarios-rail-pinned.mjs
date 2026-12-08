@@ -199,7 +199,8 @@ export default function (kit) {
                         bg: bs.backgroundColor,
                         railBg: ts.backgroundColor,
                         ownBg: !clear(bs.backgroundColor) && bs.backgroundColor !== ts.backgroundColor,
-                        rule: bs.borderBottomStyle !== "none" && parseFloat(bs.borderBottomWidth) >= 1,
+                        ruleStyle: bs.borderBottomStyle,
+                        ruleWidth: parseFloat(bs.borderBottomWidth),
                         listScrolls: list.scrollHeight > list.clientHeight,
                         listTop: list.scrollTop,
                         pinnedScrolls: scroller.scrollHeight > scroller.clientHeight,
@@ -209,6 +210,23 @@ export default function (kit) {
                 })()`;
                 try {
                     // 1. the block stands at the top with its own background and a rule under it, and the list scrolls under it, not it
+                    // the block eases open on a spring, so geometry read straight after the arrange can catch it mid-way: wait until two
+                    // reads of its height, a nap apart, agree (`WAIT_MS` at most), and record whether they did
+                    const settled1 = await (async () => {
+                        const height = () =>
+                            h.ev(
+                                `document.querySelector("[data-agent-pinned-block]")?.getBoundingClientRect().height ?? null`
+                            );
+                        const end = Date.now() + WAIT_MS;
+                        let prev = await height();
+                        while (Date.now() < end) {
+                            await polishNap(120);
+                            const now = await height();
+                            if (now != null && now === prev) return true;
+                            prev = now;
+                        }
+                        return false;
+                    })();
                     const g1 = await h.ev(GEOMETRY);
                     await shot(h, "1-pinned-block");
                     await h.ev(`(() => { const l = document.querySelector("[data-agent-scroll]"); l.scrollTop = l.scrollHeight; return l.scrollTop; })()`);
@@ -232,13 +250,17 @@ export default function (kit) {
                             g1.top >= 0 &&
                             g1.top <= 8 &&
                             g1.ownBg &&
-                            g1.rule &&
+                            // a 1px border snaps to whole device pixels, so at a fractional scale it reads 0.8px: a solid line of 0.5-1px
+                            // (as scenarios-kael1125-label.mjs reads its chip's border)
+                            g1.ruleStyle === "solid" &&
+                            g1.ruleWidth > 0.5 &&
+                            g1.ruleWidth <= 1 &&
                             g1.listScrolls &&
                             g1b.listTop > 0 &&
                             g1b.top === g1.top &&
                             pinnedStill.length === 3 &&
                             pinnedStill.every(Boolean),
-                        { g1, listTopAfter: g1b?.listTop, topAfter: g1b?.top, pinnedStill }
+                        { settled1, g1, listTopAfter: g1b?.listTop, topAfter: g1b?.top, pinnedStill }
                     );
 
                     // 2. its header reads 3 / 5

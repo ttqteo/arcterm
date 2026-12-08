@@ -443,7 +443,8 @@ export default function (kit) {
                     const options1 = await h.ev(`(() => {
                         const row = document.querySelector('[data-setting-row="appearance.treemode"]');
                         row?.scrollIntoView({ block: "center" });
-                        const buttons = [...(row?.querySelectorAll("button") ?? [])];
+                        // the row header's key pill is a button too (it copies the setting's key): it is not a mode
+                        const buttons = [...(row?.querySelectorAll("button:not([data-key-pill])") ?? [])];
                         return { labels: buttons.map((b) => b.textContent.trim()), selected: buttons.filter((b) => b.className.includes("bg-surface-selected")).map((b) => b.textContent.trim()) };
                     })()`);
                     await shot(h, "1b-settings-agent-list");
@@ -469,13 +470,6 @@ export default function (kit) {
                     const blocks2 = blocksOf(rail2);
                     const by2 = Object.fromEntries(blocks2.map((b) => [b.key, b]));
                     await shot(h, "2-blocks");
-                    // the picture What's new shows of the cut rail; a failed picture does not fail the step
-                    let picture;
-                    try {
-                        picture = await h.whatsnewShot("rail-blocks", { selector: "[data-agent-tree]" });
-                    } catch (e) {
-                        picture = { error: String(e?.message ?? e) };
-                    }
                     rec(
                         "2. By work cuts the rail into blocks in the stored order (the initiative, Thesis, Docs, Other last), each under a divider that shows its icon, its label, its count and a rule",
                         cut2 &&
@@ -497,7 +491,7 @@ export default function (kit) {
                             [id("th1"), id("th2"), id("th3")].every((a) => (by2["label:Thesis"]?.agents ?? []).includes(a)) &&
                             [id("dc1"), id("dc2")].every((a) => (by2["label:Docs"]?.agents ?? []).includes(a)) &&
                             [id("ea"), id("eb")].every((a) => (by2[EFFORT_KEY]?.agents ?? []).includes(a)),
-                        { cut2, blocks: blocks2.map(({ key: k, source, icon, label, count, countText, rule, agents }) => ({ k, source, icon, label, count, countText, rule, agents })), picture }
+                        { cut2, blocks: blocks2.map(({ key: k, source, icon, label, count, countText, rule, agents }) => ({ k, source, icon, label, count, countText, rule, agents })) }
                     );
 
                     // 3. the heads that name their project in a flat list still do under By work: the board, the run, the service
