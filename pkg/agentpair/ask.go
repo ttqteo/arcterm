@@ -55,6 +55,25 @@ func AskSection(ask *Ask) string {
 	return b.String()
 }
 
+// withoutAnswer is a judge's reply as the pair relays it: the last top-level arc-answer fence (the one AskAnswers reads)
+// taken out. The answers reach the working agent only through the card, once the person submits them, so the fence is
+// arcterm's alone; a reply without one comes back as it is.
+func withoutAnswer(raw string) string {
+	if !strings.Contains(raw, answerLang) {
+		return raw
+	}
+	lines := splitLines(raw)
+	fs := fencesOf(lines)
+	for i := len(fs) - 1; i >= 0; i-- {
+		if fs[i].lang != answerLang {
+			continue
+		}
+		kept := append(append([]string{}, lines[:fs[i].start]...), lines[fs[i].end+1:]...)
+		return strings.Join(trimBlankLines(kept), "\n")
+	}
+	return raw
+}
+
 var (
 	answerLineRe = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?q?(\d+)\s*[:.)]\s*(.*?)\s*$`)
 	// the why after the answer: an em or en dash, or a spaced hyphen

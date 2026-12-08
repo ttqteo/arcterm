@@ -23,6 +23,7 @@
 
 import type { ChatItem } from "./chatmodel";
 import { JUDGE_LANG, PAIR_LANG } from "./pairblocks";
+import { ANSWER_LANG } from "./pairrelay";
 
 // a fence opening (``` or ~~~, three or more, at most three spaces in) and its info string's first word, and a fence
 // closing: pkg/agentpair/blocks.go fencesOf and chatsteplist.ts topFencesOf read the same way
@@ -74,9 +75,6 @@ function trimBlankLines(lines: string[]): string[] {
     }
     return lines.slice(from, to);
 }
-
-/** the fence a judge answers the working agent's question card in (pkg/agentpair/ask.go) */
-const ANSWER_LANG = "arc-answer";
 
 /** Pure: the text of an agent's reply as the pair keeps it, the text half of Go's `agentpair.Body`: the last top-level
  *  arc-pair fence, the last arc-judge fence and the last arc-answer fence taken out, the blank lines around what is left trimmed, and a leading `> `

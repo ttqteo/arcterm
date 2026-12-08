@@ -124,6 +124,17 @@ describe("parsePairRelay", () => {
         expect(r.messages[0]!.text).toContain('From the judge "b", 10:01:');
     });
 
+    it("cuts a judge's arc-answer fence from its text, keeps it in the part as relayed", () => {
+        const body =
+            "> the line\nPick 2.\n\n```arc-judge\nno new points\n```\n\n```arc-answer\nA18: resample — why\n```";
+        const r = parsePairRelay(`From the judge "j", 10:00:\n${body}`);
+        if (r?.kind !== "relay") throw new Error("not a relay");
+        const msg = r.messages[0]!;
+        expect(msg.quote).toBe("the line");
+        expect(msg.text).toBe("Pick 2.\n\n```arc-judge\nno new points\n```");
+        expect(msg.raw).toContain("```arc-answer");
+    });
+
     it("reads a head with no time, and is null for text it does not know", () => {
         const r = parsePairRelay('From the working agent "w":\nhi');
         expect(r).toMatchObject({ kind: "relay", messages: [{ from: "worker", name: "w", time: null, text: "hi" }] });
