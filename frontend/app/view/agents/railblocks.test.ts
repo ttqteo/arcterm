@@ -7,6 +7,7 @@ import {
     blockRenameId,
     effortTitleMap,
     foldBlocks,
+    foldMarks,
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
@@ -16,7 +17,6 @@ import {
     moveMenuOf,
     newBlockId,
     renamedBlockKey,
-    rowBlocks,
     shownBlockKeys,
     type DraggedItem,
 } from "./railblocks";
@@ -421,25 +421,22 @@ describe("foldBlocks", () => {
     });
 });
 
-describe("rowBlocks", () => {
-    it("gives each row the block above it, none to dividers, the rows before the first and the tail", () => {
+describe("foldMarks", () => {
+    it("keeps every row, marks the folded divider and shuts the rows under it up to the next divider", () => {
         const rows = [
             { kind: "parent" },
             { kind: "divider", block: { key: "label:A" } },
             { kind: "parent" },
+            { kind: "child" },
             { kind: "divider", block: { key: OTHER_BLOCK } },
             { kind: "parent" },
             { kind: "divider" },
             { kind: "terminal" },
         ];
-        expect(rowBlocks(rows)).toEqual([
-            undefined,
-            undefined,
-            "label:A",
-            undefined,
-            OTHER_BLOCK,
-            undefined,
-            undefined,
-        ]);
+        const { rows: out, shut } = foldMarks(rows, ["label:A", OTHER_BLOCK]);
+        expect(out).toHaveLength(rows.length);
+        expect(out[1].block).toEqual({ key: "label:A", folded: true });
+        expect(out[4].block).toEqual({ key: OTHER_BLOCK, folded: true });
+        expect(shut).toEqual([false, false, true, true, false, true, false, false]);
     });
 });

@@ -9,7 +9,7 @@
 // their places under them from the first frame.
 
 import { MOTION } from "@/app/element/motiontokens";
-import type { TargetAndTransition, Variants } from "motion/react";
+import type { TargetAndTransition, Transition, Variants } from "motion/react";
 
 // what the tree hands each row (and AnimatePresence its leaving rows): the folders folded now, and the ones this
 // render opened
@@ -56,5 +56,40 @@ export function foldVariants(project: string | undefined, base?: Variants): Vari
                 ? { ...own("animate"), opacity: 1, transition: { ...enterAt, delay: FOLD_IN_DELAY } }
                 : own("animate"),
         exit: (c?: FoldCustom) => (project != null && (c?.collapsed ?? []).includes(project) ? FOLD_OUT : own("exit")),
+    };
+}
+
+const INSTANT: Transition = { duration: 0 };
+
+/** A By work row's variants: `base`'s, plus "shut", which a row under a folded block animates to (railblocks.ts
+ *  foldMarks). The row stays in flow and closes its height on the layout spring, fading on the short exit, then stays at
+ *  height 0 and hidden (visibility, not display: from display none the height cannot spring open again, it jumps), so
+ *  its block rolls up under the divider and the rows below ride up with it. "animate"
+ *  opens it again the same way: the height back to auto on the spring, the fade on the base's own timing. Under reduced
+ *  motion both are instant. */
+export function shutVariants(base: Variants, reduce: boolean): Variants {
+    const opened = (c?: FoldCustom): TargetAndTransition => {
+        const own = base.animate;
+        const target = ((typeof own === "function" ? own(c, {}, {}) : own) ?? {}) as TargetAndTransition;
+        return {
+            ...target,
+            height: "auto",
+            visibility: "visible",
+            transition: { ...(target.transition as object), height: reduce ? INSTANT : MOTION.spring },
+            transitionEnd: { ...(target.transitionEnd as object), overflow: "visible" },
+        };
+    };
+    return {
+        ...base,
+        animate: opened,
+        shut: {
+            height: 0,
+            opacity: 0,
+            overflow: "hidden",
+            transition: reduce
+                ? INSTANT
+                : { height: MOTION.spring, opacity: { duration: MOTION.durMicro, ease: MOTION.easeFluid } },
+            transitionEnd: { visibility: "hidden" },
+        },
     };
 }

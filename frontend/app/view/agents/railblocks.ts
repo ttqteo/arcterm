@@ -89,17 +89,15 @@ export function shownBlockKeys(rows: readonly DividerRow[]): string[] {
 // the rows that close a block's run of rows: the next divider, and the services and terminals of the list's tail
 const ENDS_BLOCK = new Set(["divider", "service", "terminal"]);
 
-/** Pure: By work's rows with the blocks in `collapsed` folded: such a block's divider stays, marked `folded`, and the rows
- *  under it, up to the next divider or the tail, are left out. A block not drawn is ignored; with nothing folded the rows
- *  come back as they are. */
-export function foldBlocks<R extends { kind: string; block?: { key: string } }>(
+/** Pure: By work's rows with the blocks in `collapsed` folded, as the tree draws them: every row is kept, a folded
+ *  block's divider is marked `folded`, and `shut[i]` is true for each row under it, up to the next divider or the tail:
+ *  the rows the tree closes (foldmotion.ts shutVariants). A block not drawn is ignored. */
+export function foldMarks<R extends { kind: string; block?: { key: string } }>(
     rows: readonly R[],
     collapsed: readonly string[]
-): R[] {
-    if (collapsed.length === 0) {
-        return [...rows];
-    }
+): { rows: R[]; shut: boolean[] } {
     const out: R[] = [];
+    const shut: boolean[] = [];
     let hiding = false;
     for (const r of rows) {
         if (ENDS_BLOCK.has(r.kind)) {
@@ -108,24 +106,22 @@ export function foldBlocks<R extends { kind: string; block?: { key: string } }>(
         if (r.kind === "divider" && r.block != null && collapsed.includes(r.block.key)) {
             hiding = true;
             out.push({ ...r, block: { ...r.block, folded: true } });
-        } else if (!hiding) {
+            shut.push(false);
+        } else {
             out.push(r);
+            shut.push(hiding);
         }
     }
-    return out;
+    return { rows: out, shut };
 }
 
-/** Pure: the block each row is drawn under, as the fold motion reads it (foldmotion.ts's `rowProjects` for By work): the
- *  key of the last block divider above it; none for the divider itself, for the rows above the first one and for the tail. */
-export function rowBlocks(rows: readonly { kind: string; block?: { key: string } }[]): (string | undefined)[] {
-    let block: string | undefined;
-    return rows.map((r) => {
-        if (ENDS_BLOCK.has(r.kind)) {
-            block = r.kind === "divider" ? r.block?.key : undefined;
-            return undefined;
-        }
-        return block;
-    });
+/** Pure: foldMarks's rows without the shut ones: what the keys (j/k, the digits) step through. */
+export function foldBlocks<R extends { kind: string; block?: { key: string } }>(
+    rows: readonly R[],
+    collapsed: readonly string[]
+): R[] {
+    const { rows: marked, shut } = foldMarks(rows, collapsed);
+    return marked.filter((_, i) => !shut[i]);
 }
 
 /** A dragged item as the drop gaps read it: its key, whether it is a pinned agent, its folder, and in By work the session
