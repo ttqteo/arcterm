@@ -50,7 +50,7 @@ const RUN = { lead: "rb-lead-run", worker: "rb-worker-run", dag: "rb-dag", proje
 const SERVICE_ID = "fx-rb-service";
 // the keys the scenario changes, put back in teardown: the mode, the block order, the hand order of the items, the boards
 // folded, and the unread counts
-const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.unread"];
+const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.unread", "agent.tree.collapsedblocks"];
 // the order the blocks start in, so the asking agent's lift (step 5) and the drag (step 7) have a known order to move from
 const START_ORDER = [EFFORT_KEY, "label:Thesis", "label:Docs"];
 // the block Thesis becomes in step 8 (the Docs block is merged into it), and the one New block… makes in steps 13-16
@@ -1178,6 +1178,40 @@ export default function (kit) {
                             hovered20 === true &&
                             submenu20 === false,
                         { rowUp20, heads20, menu20, item20, seen20, hovered20, submenu20 }
+                    );
+
+                    // 21. a press on a block's divider folds it to the divider, which keeps its count and says how many of its
+                    // agents ask; a second press opens it with every row back. dc2 asks, so its block shows "1 asking" folded.
+                    await setRoster(h, roster(ctx, { late: true, late2: true, dc2: "asking" }));
+                    await until(`!!document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const home21 = (await blocksNow()).find((b) => b.agents.includes(id("dc2")));
+                    const toggle21 = home21 != null ? `[data-block-toggle="${home21.key}"]` : null;
+                    const div21 = home21 != null ? `document.querySelector('[data-block-divider="${home21.key}"]')` : "null";
+                    const folded21 = toggle21 != null && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === true && !document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000));
+                    await polishNap(SETTLE_MS);
+                    const shut21 = await h.ev(`(() => { const d = ${div21}; return d == null ? null : {
+                        count: (d.querySelector("[data-block-count-text]")?.textContent ?? "").trim(),
+                        text: (d.textContent ?? "").replace(/\\s+/g, " ").trim(),
+                        expanded: d.querySelector("[data-block-toggle]")?.getAttribute("aria-expanded"),
+                        rows: ${q(home21?.agents ?? [])}.filter((a) => document.querySelector('[data-agent-row="' + a + '"]')).length,
+                    }; })()`);
+                    await shot(h, "21-block-folded");
+                    const opened21 = folded21 && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === false`, 8000));
+                    const back21 = opened21 && (await waitBlocks((b) => b.find((x) => x.key === home21.key)?.agents.length === home21.agents.length, 8000));
+                    await setRoster(h, roster(ctx, { late: true, late2: true }));
+                    rec(
+                        "21. A press on a block's divider folds it: its rows go, the divider keeps its count and says 1 asking for the agent asking inside; a second press opens it with every row back",
+                        home21 != null &&
+                            folded21 === true &&
+                            shut21 != null &&
+                            shut21.rows === 0 &&
+                            shut21.count === String(home21.agents.length) &&
+                            /1 asking/.test(shut21.text) &&
+                            shut21.expanded === "false" &&
+                            opened21 === true &&
+                            back21 === true,
+                        { home21: home21?.key, folded21, shut21, opened21, back21 }
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
