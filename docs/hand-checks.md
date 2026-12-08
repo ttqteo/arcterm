@@ -28,6 +28,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   only). Type `/compact` in an agent, switch to another agent before it ends: when it ends, the first agent's row and
   the Agent badge gain no count, and opening its Chat shows no "1 new turn" rule. Let an agent auto-compact in the
   middle of a turn off screen: the turn's end still adds one.
+- [ ] **(arcterm) A judge's reply shows no `arc-answer` code block** (`pairrelay.ts` bodyOf, `agentpair.withoutAnswer`).
+  Open the working agent's Chat of a pair whose judge answered a question card: the judge's reply card shows its
+  edits card and prose, no ARC-ANSWER code block (an older relay too); Text as relayed on a new relay holds no
+  `arc-answer` fence either. Start a pair on a reply whose arc-pair list has an A item: the judge advises on it with a
+  `keep A<n> — …` row in its edits, not in an `arc-answer` block.
 - [ ] (arcterm) **A double-click on a bubble whose board is closed opens the board again** (`agenttree.tsx` openRow,
   `boardbubbles.ts` closedBoardOf). Open a board with an agent as its bubble, close the board with its header's ×
   (the agent shows alone, still nested under the board in the tree), then double-click the agent's row: the board

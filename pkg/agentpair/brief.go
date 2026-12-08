@@ -68,6 +68,8 @@ func JudgeBrief(in JudgeBriefInput) string {
 		"- `new: another direction: <it, and what it buys over the agent's>` is for a different way to do the work that you judge worth taking, not a flaw in this one. " +
 		"Raise it only when it would change the result, and do not steer the agent onto it: the agent puts it to the person and the person picks. " +
 		"Once the agent's block lists it, do not raise it again.\n" +
+		"- An A item is the person's to answer. To advise them on it, write `keep A3 — what you would answer, and why` in this block. " +
+		"An `arc-answer` block is only for a question card, when a prompt shows you one with its questions numbered Q1, Q2…; never answer an A item in it.\n" +
 		"- `no new points` on a line of its own says you have nothing to add: every edit is a keep, and nothing is raised. The exchange pauses when every judge says it. " +
 		"When you write it, put a `summary: ` line above it in the same block: a few sentences, on one line, that sum the pair up for the person " +
 		"(what is agreed, what is still open, what waits on them), in the person's language.\n\n" +

@@ -133,6 +133,13 @@ func TestJudgeBriefAsksForASummaryAtNoNewPoints(t *testing.T) {
 }
 
 // a different direction the judge sees is raised as a new point for the person to pick, not pushed on the agent, and raised once
+// a judge advises on an A item with a keep in its arc-judge block; arc-answer is the question card's alone (a judge that
+// answered `A18: …` there had its advice read by nothing)
+func TestJudgeBriefAdvisesOnAnAItemInItsMarks(t *testing.T) {
+	got := JudgeBrief(JudgeBriefInput{WorkerName: "w", WorkerTab: "t"})
+	contains(t, "the brief", got, "`keep A3 — what you would answer, and why`", "never answer an A item in it")
+}
+
 func TestJudgeBriefRaisesAnotherDirectionForThePerson(t *testing.T) {
 	got := JudgeBrief(JudgeBriefInput{WorkerName: "w", WorkerTab: "t"})
 	for _, want := range []string{

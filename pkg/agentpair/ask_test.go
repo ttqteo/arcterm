@@ -129,6 +129,33 @@ func TestManagerJudgeAnswersTheWorkersOpenCard(t *testing.T) {
 	if m := lastLine(r.view(v.Id)); strings.Contains(m.Text, "arc-answer") {
 		t.Fatalf("the judge's message shows its arc-answer fence: %q", m.Text)
 	}
+
+	// the person answers the card, the turn ends, and the judge's reply reaches the worker without its picks: they went
+	// through the card
+	r.link.setState("w", "idle")
+	r.m.TurnEnded(ctx, "w")
+	got := r.link.sent("w")
+	if len(got) != 1 {
+		t.Fatalf("the worker was sent %d prompts: want the judge's reply", len(got))
+	}
+	contains(t, "the relay", got[0], "Measure first.", "```arc-judge")
+	if strings.Contains(got[0], "arc-answer") || strings.Contains(got[0], "Q1: 2") {
+		t.Fatalf("the relay carries the judge's arc-answer fence: %q", got[0])
+	}
+}
+
+func TestWithoutAnswerTakesTheLastFenceOut(t *testing.T) {
+	for _, c := range []struct{ name, raw, want string }{
+		{"no fence", "Just text.", "Just text."},
+		{"the fence after the judge's", "Pick 2.\n\n```arc-judge\nno new points\n```\n\n```arc-answer\nQ1: 2 — why\n```\n",
+			"Pick 2.\n\n```arc-judge\nno new points\n```"},
+		{"text after the fence stays", "A\n```arc-answer\nQ1: 1\n```\nB", "A\nB"},
+		{"shown inside a longer fence", "````text\n```arc-answer\nQ1: 1\n```\n````", "````text\n```arc-answer\nQ1: 1\n```\n````"},
+	} {
+		if got := withoutAnswer(c.raw); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 // a worker of a relaying pair that raises a card mid-turn has the reply before it taken at once, and the judge is shown

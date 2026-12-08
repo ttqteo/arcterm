@@ -1248,6 +1248,7 @@ func relayItem(p *Pair, msg Message) RelayItem {
 	case msg.Tab == p.Worker.Tab:
 		it.Name = p.Worker.Name
 	case msg.From == FromJudge:
+		it.Text = withoutAnswer(msg.Raw)
 		for _, j := range p.Judges {
 			if j.Tab == msg.Tab {
 				it.Name = j.Name
