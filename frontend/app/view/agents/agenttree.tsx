@@ -111,6 +111,7 @@ import { placementStyle } from "./agentgrid";
 import {
     blockPlacesAtom,
     groupingUnavailableAtom,
+    madeBlocksAtom,
     mergeBlockLabels,
     moveToBlock,
     renameBlockLabels,
@@ -4975,6 +4976,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // titles and nothing here loads it until Jarvis opens: with an agent that has an initiative on the roster it is
     // loaded once when none is in, as the Cockpit does for a conductor. A title it is not holding shows as the oid.
     const blockPlaces = useAtomValue(blockPlacesAtom);
+    const madeBlocks = useAtomValue(madeBlocksAtom);
     const blockOrder = useAtomValue(blockOrderAtom);
     const effortSummaries = useAtomValue(effortSummariesAtom);
     const effortTitles = useMemo(() => effortTitleMap(effortSummaries), [effortSummaries]);
@@ -4987,9 +4989,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const blocks = useMemo(
         () =>
             mode === "work"
-                ? { places: blockPlaces, effortTitles, order: blockOrder, now: minute * 60_000 }
+                ? { places: blockPlaces, effortTitles, order: blockOrder, now: minute * 60_000, made: madeBlocks }
                 : undefined,
-        [mode, blockPlaces, effortTitles, blockOrder, minute]
+        [mode, blockPlaces, effortTitles, blockOrder, minute, madeBlocks]
     );
     // the line under the Other block while the grouping turn has no key to run on, and the divider being renamed
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
