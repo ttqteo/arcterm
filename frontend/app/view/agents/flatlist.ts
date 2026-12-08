@@ -233,14 +233,14 @@ export function orderFolders(
 }
 
 /** Pure: the rows the Agent sidebar draws and the nav order reads. Flat is `flatTree` over projectTree with every folder
- *  and asleep group open; By project is projectTree with each folder's items in the hand-set order. `view.asleepOpen`
- *  stands in for the input's own when it names none. */
+ *  and asleep group open; By project is projectTree with each folder's items in the hand-set order. By work takes the
+ *  Flat path until its blocks are cut. `view.asleepOpen` stands in for the input's own when it names none. */
 export function sidebarRows(
     input: ProjectTreeInput,
     view: { mode: TreeMode; order: readonly string[]; asleepOpen: readonly string[] }
 ): ProjectTreeRow[] {
     const pinnedAgents = input.pinnedAgents ?? new Set<string>();
-    if (view.mode === "flat") {
+    if (view.mode !== "project") {
         return flatTree(projectTree({ ...input, allOpen: true }), {
             order: view.order,
             asleepOpen: new Set(view.asleepOpen),

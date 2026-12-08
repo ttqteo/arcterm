@@ -253,7 +253,7 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
   app already running instead: quicker while iterating, but the main dev app shares your vault, so a scenario that
   creates initiatives or notes shows them in your installed arcterm while it runs, and leaves them if its teardown
   breaks. Shared attach logic is in `scripts/cdp/attach.mjs`; it attaches only to a local page. Every scenario starts
-  with the Agent list By project (`agent.tree.mode`, Flat by default): `verify.mjs` pins it before each one, reloading
+  with the Agent list By project (`agent.tree.mode`, By work by default): `verify.mjs` pins it before each one, reloading
   when it changed, and puts the value it found back at the end; a scenario about the Flat list sets it itself.
 - **A step that tests several things names each one** with `checks()` (`scripts/cdp/checks.mjs`: `c.eq`, `c.has`,
   `c.hasAll`, `c.is`) and passes the list as its verdict, as `scenarios-chat-pair-blocks.mjs` does. A failed step then
