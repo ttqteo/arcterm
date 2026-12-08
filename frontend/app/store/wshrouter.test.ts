@@ -125,6 +125,17 @@ describe("WshRouter", () => {
         expect(upstream.recv.every((m) => m.command === "routeannounce")).toBe(true);
     });
 
+    // a cancelled stream gets no final answer from the server, so the cancel is the last message its route sees
+    it("forwards a cancel and clears its route info", () => {
+        const src = new FakeClient();
+        router.registerRoute("tab:src", src);
+        router.recvRpcMessage({ command: "stream", reqid: "rc1", source: "tab:src" });
+        upstream.recv = [];
+        router.recvRpcMessage({ reqid: "rc1", cancel: true });
+        expect(upstream.recv).toEqual([{ reqid: "rc1", cancel: true }]);
+        expect(router.rpcMap.has("rc1")).toBe(false);
+    });
+
     it("prunes the oldest unanswered reqid when rpcMap exceeds the cap", () => {
         const src = new FakeClient();
         const dest = new FakeClient();

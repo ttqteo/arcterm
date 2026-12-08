@@ -446,8 +446,9 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
     const goneIds = useAtomValue(goneTerminalIdsAtom);
     useWorktreeGoneChecks([...cells.map((cell) => cell.id), ...(docked != null ? [docked.id] : [])]);
     // Which panes are mounted (panemounts.ts): the app's agents and terminals the first time they show, one opened
-    // later at once, and none ever unmounted while its terminal lives. Stored during render (it returns the same value
-    // when nothing changed), so a pane shown in this render mounts in this commit.
+    // later at once, and none unmounted while its terminal lives, save an agent asleep off screen (mounted again as it
+    // shows or wakes). Stored during render (it returns the same value when nothing changed), so a pane shown in this
+    // render mounts in this commit.
     const [storedMounts, setPaneMounts] = useState(NO_PANES);
     const paneMounts = nextPaneMounts(storedMounts, {
         live: mountable.filter((a) => a.blockId != null).map((a) => a.id),
@@ -456,6 +457,7 @@ export function AgentSurface({ model, tabId }: { model: AgentsViewModel; tabId: 
             ...(dockMax ? [] : [...cells.map((cell) => cell.id), ...bubbles]),
             ...(docked != null ? [docked.id] : []),
         ],
+        asleep: agents.filter((a) => a.sleeping != null).map((a) => a.id),
         seeded,
     });
     if (paneMounts !== storedMounts) {

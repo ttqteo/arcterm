@@ -85,6 +85,28 @@ describe("rpcResponseGenerator (via sendRpcCommand)", () => {
         expect(router.sent.some((m) => m.reqid === "r5" && m.cancel === true)).toBe(true);
     });
 
+    // the server answers a cancel with nothing (cancelRequest closes the handler, Finalize then sends no final
+    // message), so the parked generator must end itself: left parked, its entry, its timer and the consumer's loop
+    // (with the transcript lines it holds) stayed for good, ~950 streams after six hours (census 2026-12-08)
+    it("lets go of a stream stopped while parked: the consumer's loop ends and no open rpc entry stays", async () => {
+        const openRpcs = new Map<string, ClientRpcEntry>();
+        const gen = sendRpcCommand(openRpcs, { command: "x", reqid: "r12" });
+        openRpcs.get("r12")!.msgFn({ resid: "r12", data: "d1", cont: true });
+        let ended = false;
+        const loop = (async () => {
+            for await (const _chunk of gen) {
+                // a live transcript pane draws each chunk
+            }
+            ended = true;
+        })();
+        await new Promise((r) => setTimeout(r, 0)); // the loop takes d1 and parks
+        void gen.return(undefined); // the pane closes
+        const timedOut = new Promise((r) => setTimeout(() => r("still parked"), 50));
+        await Promise.race([loop, timedOut]);
+        expect(ended).toBe(true);
+        expect(openRpcs.size).toBe(0);
+    });
+
     it("does not send a cancel when the stream completes naturally (no return() on normal end)", async () => {
         const openRpcs = new Map<string, ClientRpcEntry>();
         const gen = sendRpcCommand(openRpcs, { command: "x", reqid: "r6" });
