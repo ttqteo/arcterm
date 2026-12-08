@@ -83,6 +83,19 @@ declare global {
         cpu: number;
     };
 
+    // wshrpc.AgentGroupRtnData
+    type AgentGroupRtnData = {
+        labels: {[key: string]: string};
+        unavailable?: string;
+    };
+
+    // wshrpc.AgentGroupSession
+    type AgentGroupSession = {
+        sessionid: string;
+        title: string;
+        activity: string;
+    };
+
     // wshrpc.AgentInfo
     type AgentInfo = {
         tabid: string;
@@ -818,6 +831,12 @@ declare global {
     // wshrpc.CommandAgentControlData
     type CommandAgentControlData = {
         oref: string;
+    };
+
+    // wshrpc.CommandAgentGroupData
+    type CommandAgentGroupData = {
+        sessions: AgentGroupSession[];
+        known?: string[];
     };
 
     // wshrpc.CommandAgentPermissionAnswerData
@@ -5506,6 +5525,7 @@ declare global {
         "session:collapsedgroups"?: string[];
         "session:later"?: {[key: string]: number};
         "session:pins"?: {[key: string]: number};
+        "session:groups"?: {[key: string]: any};
         "session:helper"?: boolean;
         "session:conductor"?: boolean;
         "code:pins"?: {[key: string]: string[]};

@@ -85,6 +85,7 @@ type WshRpcInterface interface {
 	BugReportCommands
 	BoardCommands
 	PairCommands
+	AgentGroupCommands
 	WshRpcRemoteFileInterface
 	WshRpcFileInterface
 }
