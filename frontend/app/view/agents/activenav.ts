@@ -33,7 +33,7 @@ import { runOriginStateAtom } from "./runoriginasleepstore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
-import { blockOrderAtom, foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 import { wakingAtom } from "./wakingstore";
 
@@ -102,10 +102,9 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
                 agents,
                 globalStore.get(hiddenBoardsAtom)
             ),
-            // a board's bubbles step in the order the tree draws them, under their board
+            // which agent is a bubble of which board: a bubble's row says so, and is never gathered asleep (markBubbles)
             bubbles: globalStore.get(boardBubblesAtom),
-            foldedBoards: new Set(globalStore.get(foldedBoardsAtom)),
-            // the names of every board, closed ones too, for a lone bubble's where label
+            // the names of every board, closed ones too, for a bubble's where label
             boardNames: new Map((boardList ?? []).map((b) => [`${b.project}/${b.id}`, b.name])),
             roster: [...agents, ...terminals],
             ...treeServiceInput(globalStore.get(servicesAtom) ?? [], focusId, globalStore.get(hiddenServicesAtom)),

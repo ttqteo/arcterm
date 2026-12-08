@@ -28,6 +28,13 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `boardbubbles.ts` closedBoardOf). Open a board with an agent as its bubble, close the board with its header's ×
   (the agent shows alone, still nested under the board in the tree), then double-click the agent's row: the board
   comes back in front with the agent as its bubble and its window open, and Chat does not jump to the bottom.
+- [ ] **(arcterm) Opening a board moves no agent in the tree** (`markBubbles`, `BoardRow`, `bubbleWhere`). In By
+  project, pick a top-level agent whose tied board has a row, click the board's row: the agent's row does not move or
+  indent, and its second line says ` › <board>` (no fold, count or `reads …` line on the board row, which shows only
+  its name; its tooltip still says `· reads <chat>`). Drag another agent onto the board: same. Click ` › <board>` on a
+  row: the board opens. Let a bubble sleep 5+ minutes: it stays a row with its mark, never in "N asleep". A long board
+  name truncates on the line, with the full name in the tooltip. Fold the tree: the peek card lists the bubbles as
+  plain rows, with no board frame.
 - [ ] (arcterm) **The initiative pane keeps its width when a scrollbar appears** (`railinitiativepane.tsx`,
   `[scrollbar-gutter:stable]` on `data-rail-initiative-scroll`). In an agent's rail, open the initiative pane on a
   short initiative, then open a chunk's status menu so the pane overflows: the title, progress bar and chunk cards

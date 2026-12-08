@@ -571,11 +571,22 @@ export default function (kit) {
             const headerOf = () => text("[data-header-name] > span");
             const headerBefore = await headerOf();
 
+            // the agents' rows in the tree, top to bottom: opening a board or attaching a bubble moves none of them
+            const treeAgentRows = () => h.ev(`[...document.querySelectorAll("[data-agent-tree] [data-agent-row]")].map((r) => r.getAttribute("data-agent-row"))`);
+            // the board a row's ` › <board>` names (WhereLabel), null for none
+            const bubbleMark = (id) => text(`[data-agent-tree] [data-agent-row="${id}"] [data-tree-where-board]`);
+            let rowsBefore = null;
+            let agentBoxBefore = null;
+
             // --- 1. the tree lists the board as a row; a click opens it alone on the stage ---
-            await run("1a. the tree lists the chat's latest board as a row of its own, a peer of the agents, naming its chat", async (name) => {
+            await run("1a. the tree lists the chat's latest board as a row of its own, a peer of the agents, showing only its name (the chat it reads in its tooltip)", async (name) => {
                 const there = await until(async () => (await count(TREE_ROW(B1))) === 1);
                 const label = await text(`${TREE_ROW(B1)} [data-tree-board-name]`);
-                const chat = await text(`${TREE_ROW(B1)} [data-tree-board-chat]`);
+                const tip = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.getAttribute("title") ?? null`);
+                // no second line, no fold, no count: the name is all the row shows
+                const extras = await count(`${TREE_ROW(B1)} [data-tree-board-chat], ${TREE_ROW(B1)} [data-tree-board-fold], ${TREE_ROW(B1)} button`);
+                rowsBefore = await treeAgentRows();
+                agentBoxBefore = await box(`[data-agent-tree] [data-agent-row="${A}"]`);
                 const open = await h.ev(`document.querySelector(${q(TREE_ROW(B1))})?.hasAttribute("data-tree-board-open") ?? null`);
                 // a peer: not indented under the agent's row
                 const rowLeft = (await box(TREE_ROW(B1)))?.l;
@@ -585,8 +596,8 @@ export default function (kit) {
                 await shot("1a-tree-row");
                 rec(
                     name,
-                    there && label === B1_NAME && (chat ?? "").includes(AGENT_TITLE) && open === false && (agentLeft == null || near(rowLeft, agentLeft, 2)) && cells === "1" && boards === 0 && termBefore != null,
-                    { there, label, chat, open, rowLeft, agentLeft, cells, boards }
+                    there && label === B1_NAME && (tip ?? "").includes("reads ") && (tip ?? "").includes(AGENT_TITLE) && extras === 0 && open === false && (agentLeft == null || near(rowLeft, agentLeft, 2)) && cells === "1" && boards === 0 && termBefore != null,
+                    { there, label, tip, extras, open, rowLeft, agentLeft, cells, boards }
                 );
             });
 
@@ -687,6 +698,28 @@ export default function (kit) {
                         termBefore != null &&
                         kept,
                     { grid, wrap, board, win, cells, stages, boardCells, tabCellsOpen, sibling, bubbleIds, newLast, treeOpen, rowOpen, title, facts, fits, windowed, folded, bubbled, tabCellsFolded, chatMounted, term, kept, split: st.split, stage: st.stage, bubbles: st.bubbles }
+                );
+            });
+
+            // --- 1c. the agent the board read stays where it was in the tree, marked with the board ---
+            await run("1c. opening the board moves no agent in the tree: the chat it reads keeps its row, its place and its indent, and says › and the board's name", async (name) => {
+                const rows = await treeAgentRows();
+                const agentBox = await box(`[data-agent-tree] [data-agent-row="${A}"]`);
+                const mark = await bubbleMark(A);
+                const arrow = await h.ev(`document.querySelector(${q(`[data-agent-tree] [data-tree-where="${A}"]`)})?.textContent?.includes("›") ?? false`);
+                const boardExtras = await count(`${TREE_ROW(B1)} [data-tree-board-chat], ${TREE_ROW(B1)} [data-tree-board-fold], ${TREE_ROW(B1)} button`);
+                await shot("1c-tree-unmoved");
+                rec(
+                    name,
+                    rowsBefore != null &&
+                        rows.join() === rowsBefore.join() &&
+                        agentBox != null &&
+                        agentBoxBefore != null &&
+                        near(agentBox.l, agentBoxBefore.l, 2) &&
+                        mark === B1_NAME &&
+                        arrow &&
+                        boardExtras === 0,
+                    { rowsBefore, rows, agentBox, agentBoxBefore, mark, arrow, boardExtras }
                 );
             });
 
@@ -1344,13 +1377,14 @@ export default function (kit) {
             });
 
             // --- 13. the chat picker makes the picked agent a bubble of the board, and the chat it reads ---
-            await run("13. the header's chat picker lists the project's chats; the picked agent becomes a bubble of the board and the chat it reads", async (name) => {
+            await run("13. the header's chat picker lists the project's chats; the picked agent becomes a bubble of the board and the chat it reads, its tree row unmoved and marked › with the board", async (name) => {
                 await openBoardOn(B1);
                 await until(async () => (await shownCells(STAGE(B1))) === 1);
                 const chatAt = () => h.ev(`document.querySelector(${q(`${STAGE(B1)} [data-board-chat]`)})?.getAttribute("data-board-chat") ?? null`);
                 const bubblesNow = () => h.ev(`[...document.querySelectorAll("[data-chat-bubbles] [data-chat-bubble]")].map((b) => b.getAttribute("data-chat-bubble"))`);
                 const callsBefore = (await boardCalls(h, "BoardTakeOverCommand")).length;
                 const bubblesBefore = await bubblesNow();
+                const treeRowsBefore = await treeAgentRows();
                 // a running chat is the picker's icon alone: its name is in the label
                 const chatBefore = await h.ev(`document.querySelector(${q(`${STAGE(B1)} [data-board-chat]`)})?.getAttribute("aria-label") ?? null`);
                 const readBefore = await chatAt();
@@ -1368,6 +1402,9 @@ export default function (kit) {
                 const cells = await gridCount();
                 const bubblesAfter = await bubblesNow();
                 const st = await state();
+                // the picked agent's tree row stays where it was, marked with the board
+                const treeRowsAfter = await treeAgentRows();
+                const markB = await bubbleMark(B);
                 await shot("13-chat-moved");
                 const last = calls.at(-1);
                 rec(
@@ -1388,8 +1425,10 @@ export default function (kit) {
                         cells === "1" &&
                         st.stage === KEY(B1) &&
                         st.focus === A &&
-                        chatAfter !== chatBefore,
-                    { opened, listed, picked, bubbled, moved, call: last, calls: calls.length - callsBefore, chatBefore, chatAfter, cells, bubblesBefore, bubblesAfter, focus: st.focus }
+                        chatAfter !== chatBefore &&
+                        treeRowsAfter.join() === treeRowsBefore.join() &&
+                        markB === B1_NAME,
+                    { opened, listed, picked, bubbled, moved, call: last, calls: calls.length - callsBefore, chatBefore, chatAfter, cells, bubblesBefore, bubblesAfter, focus: st.focus, treeRowsBefore, treeRowsAfter, markB }
                 );
                 // back to the first chat, so the steps after read it as before: attaching it again makes it the last bubble
                 await click(`${STAGE(B1)} [data-board-chat]`);
@@ -1398,13 +1437,10 @@ export default function (kit) {
                 await until(async () => (await chatAt()) === A);
             });
 
-            // --- 13b. folded, the tree's peek card frames the board's bubbles under its name (treepeekmodel.ts board) ---
-            await run("13b. with the tree folded, the peek card lists the board's two bubbles in a frame under the board's name, lit while the board is on the stage, and the strip runs their dots on one pill", async (name) => {
-                await openBoardOn(B1);
-                await until(async () => (await shownCells(STAGE(B1))) === 1);
+            // --- 13b. folded, the tree's peek card lists the board's bubbles as plain rows, with no board frame ---
+            await run("13b. with the tree folded, the peek card lists the board's two bubbles as plain agent rows, with no board frame, and the strip gives each its own dot", async (name) => {
                 // the bubbles step 13 left: A and B, both the board's
                 const bubbles = ((await state()).bubbles[KEY(B1)] ?? []).slice().sort();
-                const boardName = await text(`${TREE_ROW(B1)} [data-tree-board-name]`);
                 const setFolded = (v) =>
                     AC.agentPage(
                         h,
@@ -1423,13 +1459,10 @@ export default function (kit) {
                         return true;`
                     );
                 await setAlt(true);
-                const FRAME = `[data-tree-peek] [data-tree-peek-board="${KEY(B1)}"]`;
-                const opened = await until(async () => (await count(FRAME)) === 1, 3000);
+                const opened = await until(async () => (await count("[data-tree-peek]")) === 1, 3000);
                 await polishNap(300);
-                const frameName = await text(`${FRAME} [data-tree-peek-board-name]`);
-                const rows = await h.ev(`[...document.querySelectorAll(${q(`${FRAME} [data-tree-peek-row]`)})].map((r) => r.getAttribute("data-tree-peek-row"))`);
-                const lit = await h.ev(`document.querySelector(${q(FRAME)})?.hasAttribute("data-tree-peek-board-shown") ?? null`);
-                const pillDots = await count(`[data-tree-peek-dots] [data-tree-peek-board="${KEY(B1)}"] [data-tree-peek-dot]`);
+                const rows = await h.ev(`[...document.querySelectorAll("[data-tree-peek] [data-tree-peek-row]")].map((r) => r.getAttribute("data-tree-peek-row"))`);
+                const frames = await count("[data-tree-peek-board]");
                 await shot("13b-peek-board");
                 await setAlt(false);
                 await setFolded(false);
@@ -1439,12 +1472,9 @@ export default function (kit) {
                     bubbles.join() === [A, B].sort().join() &&
                         stripUp &&
                         opened &&
-                        frameName === boardName &&
-                        boardName != null &&
-                        rows.slice().sort().join() === bubbles.join() &&
-                        lit === true &&
-                        pillDots === 2,
-                    { bubbles, stripUp, opened, boardName, frameName, rows, lit, pillDots }
+                        bubbles.every((id) => rows.includes(id)) &&
+                        frames === 0,
+                    { bubbles, stripUp, opened, rows, frames }
                 );
             });
 
