@@ -5,13 +5,16 @@ import {
     blockKeyOf,
     blockLabel,
     cutBlocks,
+    keepMade,
     knownLabels,
     mergeBlocks,
     moveBlock,
+    moveChoices,
     OTHER_BLOCK,
     placeInBlock,
     prunePlaces,
     renameBlock,
+    renameInMade,
     renameInOrder,
     ungrouped,
     type AgentBlock,
@@ -46,6 +49,17 @@ function cut(
 
 function keysOf(blocks: AgentBlock[]): string[] {
     return blocks.map((b) => b.key);
+}
+
+/** `cut` with a made list: the blocks a person called into being by hand. */
+function cutMade(
+    items: BlockItem[],
+    places: BlockPlaces,
+    made: readonly string[],
+    order: readonly string[] = [],
+    titles: ReadonlyMap<string, string> = NO_TITLES
+): AgentBlock[] {
+    return cutBlocks(items, { places, effortTitles: titles, order, now: 0, made: new Set(made) });
 }
 
 describe("blockKeyOf", () => {
@@ -310,6 +324,217 @@ describe("cutBlocks", () => {
         const blocks = cut([a2, b1, a1, b2], places);
         expect(blocks[0].items).toEqual([a2, a1]);
         expect(blocks[1].items).toEqual([b1, b2]);
+    });
+});
+
+describe("cutBlocks: a block made by hand", () => {
+    const solo = item("a");
+    const filler = [item("b1"), item("b2")];
+    const places = { "s-a": hand("label:Mine"), "s-b1": model("label:B"), "s-b2": model("label:B") };
+
+    it("is a block of its own with one item, where an unmade one falls into Other", () => {
+        expect(keysOf(cut([solo, ...filler], places))).toEqual(["label:B", OTHER_BLOCK]);
+        const made = cutMade([solo, ...filler], places, ["label:Mine"]);
+        expect(keysOf(made)).toEqual(["label:Mine", "label:B"]);
+        expect(made[0]).toMatchObject({ label: "Mine", count: 1, source: "hand", items: [solo] });
+        // and Other is gone: its only item moved into the made block
+        expect(keysOf(made)).not.toContain(OTHER_BLOCK);
+    });
+
+    it("exempts only the keys it lists: an unlisted block of one still falls into Other", () => {
+        const two = item("c");
+        const blocks = cutMade([solo, two, ...filler], { ...places, "s-c": hand("label:Other one") }, ["label:Mine"]);
+        expect(keysOf(blocks)).toEqual(["label:Mine", "label:B", OTHER_BLOCK]);
+        expect(blocks[2].items).toEqual([two]);
+    });
+
+    it("takes a made key that no item holds as no block at all", () => {
+        expect(keysOf(cutMade(filler, places, ["label:Mine", "label:Gone"]))).toEqual(["label:B"]);
+    });
+
+    it("keeps every other rule: an all-pinned made block draws no divider, and counts its pinned item", () => {
+        const pinned = item("a", { pinned: true });
+        expect(keysOf(cutMade([pinned, ...filler], places, ["label:Mine"]))).toEqual(["label:B"]);
+        const withUnpinned = cutMade([pinned, item("a2")], { ...places, "s-a2": hand("label:Mine") }, ["label:Mine"]);
+        expect(withUnpinned[0]).toMatchObject({ key: "label:Mine", count: 2 });
+        expect(withUnpinned[0].items.map((i) => i.key)).toEqual(["a2"]);
+    });
+
+    it("sits in the stored block order like any other block", () => {
+        expect(keysOf(cutMade([solo, ...filler], places, ["label:Mine"], ["label:B", "label:Mine"]))).toEqual([
+            "label:B",
+            "label:Mine",
+        ]);
+    });
+
+    it("leaves the cut alone when no made set is given", () => {
+        const items = [solo, ...filler];
+        expect(cutBlocks(items, { places, effortTitles: NO_TITLES, order: [], now: 0, made: new Set() })).toEqual(
+            cut(items, places)
+        );
+    });
+});
+
+describe("keepMade", () => {
+    it("keeps the keys some place still points at, in their order", () => {
+        const places = { s1: hand("label:B"), s2: model("label:A"), s3: hand("label:A") };
+        expect(keepMade(["label:A", "label:B", "label:C"], places)).toEqual(["label:A", "label:B"]);
+    });
+
+    it("drops a key whose last place moved away", () => {
+        const before = { s1: hand("label:Mine", 1) };
+        expect(keepMade(["label:Mine"], before)).toEqual(["label:Mine"]);
+        const after = placeInBlock(before, "s1", "label:Other", "hand", 2);
+        expect(keepMade(["label:Mine"], after)).toEqual([]);
+    });
+
+    it("keeps the key while one place of several is left behind", () => {
+        const places = { s1: hand("label:Mine", 1), s2: hand("label:Mine", 2) };
+        const after = placeInBlock(places, "s1", "label:Other", "hand", 3);
+        expect(keepMade(["label:Mine"], after)).toEqual(["label:Mine"]);
+    });
+
+    it("drops a key whose places prunePlaces cut", () => {
+        const places: Record<string, BlockPlace> = { old: hand("label:Mine", 1) };
+        for (let i = 2; i <= 4; i++) {
+            places[`s${i}`] = model("label:A", i);
+        }
+        expect(keepMade(["label:Mine"], places)).toEqual(["label:Mine"]);
+        expect(keepMade(["label:Mine"], prunePlaces(places, 3))).toEqual([]);
+    });
+
+    it("lists a key once, and gives an empty list for an empty list or no places", () => {
+        expect(keepMade(["label:A", "label:A"], { s1: hand("label:A") })).toEqual(["label:A"]);
+        expect(keepMade([], { s1: hand("label:A") })).toEqual([]);
+        expect(keepMade(["label:A"], {})).toEqual([]);
+    });
+});
+
+describe("renameInMade", () => {
+    it("carries the mark to the new key, where the old one stood", () => {
+        expect(renameInMade(["label:A", "label:Old", "label:C"], "label:Old", "label:New")).toEqual([
+            "label:A",
+            "label:New",
+            "label:C",
+        ]);
+    });
+
+    it("does not mark a block that was not made: the list stays as it was", () => {
+        expect(renameInMade(["label:A"], "label:Old", "label:New")).toEqual(["label:A"]);
+    });
+
+    it("drops the old key when the new one is made already, which keeps its own mark", () => {
+        expect(renameInMade(["label:Old", "label:New"], "label:Old", "label:New")).toEqual(["label:New"]);
+    });
+
+    it("leaves the list alone for a rename to the same key", () => {
+        expect(renameInMade(["label:A"], "label:A", "label:A")).toEqual(["label:A"]);
+    });
+
+    it("a merge does not carry it: the block folded away is dropped by keepMade, the target keeps its own state", () => {
+        const places = { s1: hand("label:From", 1), s2: hand("label:Into", 2) };
+        const merged = mergeBlocks(places, "label:From", "label:Into", 3);
+        // both were made: only the target is left
+        expect(keepMade(["label:From", "label:Into"], merged)).toEqual(["label:Into"]);
+        // only the folded block was made: the target does not inherit it
+        expect(keepMade(["label:From"], merged)).toEqual([]);
+        // a rename of the same block carries it
+        const renamed = renameBlock(places, "label:From", "label:New", 3);
+        expect(keepMade(renameInMade(["label:From"], "label:From", "label:New"), renamed)).toEqual(["label:New"]);
+    });
+});
+
+describe("moveChoices", () => {
+    const places = {
+        "s-a1": model("label:A"),
+        "s-a2": model("label:A"),
+        "s-b1": model("label:B"),
+        "s-b2": model("label:B"),
+        "s-m": hand("label:Mine"),
+    };
+    const opts = (over: Partial<Parameters<typeof cutBlocks>[1]> = {}) => ({
+        places,
+        effortTitles: NO_TITLES,
+        order: ["label:B", "label:A", "label:Mine"],
+        now: 0,
+        made: new Set(["label:Mine"]),
+        ...over,
+    });
+    const items = [item("a1"), item("a2"), item("b1"), item("b2"), item("m"), item("x")];
+
+    it("lists the blocks in drawn order, Other last, and marks the one that holds the item", () => {
+        expect(moveChoices(items, opts(), "a1")).toEqual([
+            { key: "label:B", label: "B", current: false },
+            { key: "label:A", label: "A", current: true },
+            { key: "label:Mine", label: "Mine", current: false },
+            { key: OTHER_BLOCK, label: "Other", current: false },
+        ]);
+        expect(moveChoices(items, opts(), "x").map((c) => c.key + (c.current ? "*" : ""))).toEqual([
+            "label:B",
+            "label:A",
+            "label:Mine",
+            "*other*",
+        ]);
+    });
+
+    it("is the same list the rail draws when no item is pinned", () => {
+        expect(moveChoices(items, opts(), "a1").map((c) => c.key)).toEqual(
+            keysOf(cutMade(items, places, ["label:Mine"], opts().order))
+        );
+    });
+
+    it("leaves Other out when no item falls into it, and marks nothing for a key no item has", () => {
+        const noOther = items.filter((i) => i.key !== "x");
+        const choices = moveChoices(noOther, opts(), "x");
+        expect(choices.map((c) => c.key)).toEqual(["label:B", "label:A", "label:Mine"]);
+        expect(choices.some((c) => c.current)).toBe(false);
+    });
+
+    it("lists a block whose items are all pinned, though the rail draws no divider for it", () => {
+        const pinned = items.map((i) => (i.key === "m" ? { ...i, pinned: true } : i));
+        expect(keysOf(cutMade(pinned, places, ["label:Mine"], opts().order))).not.toContain("label:Mine");
+        expect(moveChoices(pinned, opts(), "a1").map((c) => c.key)).toEqual([
+            "label:B",
+            "label:A",
+            "label:Mine",
+            OTHER_BLOCK,
+        ]);
+    });
+
+    it("marks the block of a pinned item as its current one", () => {
+        const pinned = items.map((i) => (i.key === "a1" ? { ...i, pinned: true } : i));
+        expect(moveChoices(pinned, opts(), "a1").find((c) => c.current)?.key).toBe("label:A");
+    });
+
+    it("keeps the drawn order: a pinned item that asks lifts no block", () => {
+        const asking = items.map((i) => (i.key === "a1" ? { ...i, pinned: true, askingMs: 90_000 } : i));
+        expect(moveChoices(asking, opts(), "x").map((c) => c.key)).toEqual([
+            "label:B",
+            "label:A",
+            "label:Mine",
+            OTHER_BLOCK,
+        ]);
+        // an unpinned one does, as the rail draws it
+        const lifted = items.map((i) => (i.key === "a1" ? { ...i, askingMs: 90_000 } : i));
+        expect(moveChoices(lifted, opts(), "x").map((c) => c.key)).toEqual([
+            "label:A",
+            "label:B",
+            "label:Mine",
+            OTHER_BLOCK,
+        ]);
+    });
+
+    it("lists an unmade block of one under Other, as the rail does", () => {
+        const choices = moveChoices(items, opts({ made: new Set() }), "x");
+        expect(choices.map((c) => c.key)).toEqual(["label:B", "label:A", OTHER_BLOCK]);
+        expect(choices.find((c) => c.current)?.key).toBe(OTHER_BLOCK);
+    });
+
+    it("gives an initiative's block its title", () => {
+        const eff = [item("e1", { effortId: "f" }), item("e2", { effortId: "f" })];
+        expect(
+            moveChoices(eff, opts({ places: {}, made: new Set(), effortTitles: new Map([["f", "Release"]]) }), "e1")
+        ).toEqual([{ key: "effort:f", label: "Release", current: true }]);
     });
 });
 

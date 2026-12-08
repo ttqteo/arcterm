@@ -25,7 +25,7 @@ import { chipSwatches, SPIDER_THEME } from "../themedecor";
 import { SmallSpider } from "../themedecorview";
 import { ACCENT_SWATCHES, activePalette, colorOf, THEMES, type OverrideRole } from "../themes";
 import { christmasEffectsOffAtom, christmasSnowOnAtom, themeOverridesAtom, themePresetAtom } from "../themestore";
-import type { TreeMode } from "../treeorder";
+import { TREE_MODES } from "../treemodes";
 import { treeModeAtom } from "../treeviewstore";
 
 export function AppearancePage() {
@@ -244,19 +244,13 @@ function HeaderButtonRows() {
     );
 }
 
-const TREE_MODE_OPTS: { id: TreeMode; label: string }[] = [
-    { id: "work", label: "By work" },
-    { id: "flat", label: "Flat" },
-    { id: "project", label: "By project" },
-];
-
 function AgentRowFieldRows() {
     const [fields, setField] = useAtom(rowFieldsAtom);
     const [treeMode, setTreeMode] = useAtom(treeModeAtom);
     return (
         <>
             <SettingRow id="appearance.treemode">
-                <Segmented options={TREE_MODE_OPTS} value={treeMode} onChange={setTreeMode} />
+                <Segmented options={TREE_MODES} value={treeMode} onChange={setTreeMode} />
             </SettingRow>
             {ROW_FIELD_ROWS.map((r) => (
                 <SettingRow key={r.id} id={r.id}>

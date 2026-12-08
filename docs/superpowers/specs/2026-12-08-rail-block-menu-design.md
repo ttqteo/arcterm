@@ -119,3 +119,35 @@ thêm luật thả mới trong `blockDropTarget`.
 nhập tên khối dùng lại `RenameBox` (`rowrename.tsx`) hay một ô riêng; ngoại lệ cho luật hai mục cài vào
 `cutBlocks` thế nào để một khối tay vẫn sống khi mọi mục của nó đã được ghim; nút trong app bar ẩn hiện theo
 surface bằng atom nào; và bề rộng nút khi tên chế độ đổi — để nó co giãn hay chừa sẵn chỗ cho tên dài nhất.
+
+## Chốt khi lập plan (lead của run, tự quyết vì không có người ở cockpit)
+
+- **Chữ trong app là tiếng Anh**, như run 4771e0ec đã dựng (Rename, Merge into…): "Chuyển sang khối →" là
+  **"Move to block"** (một mục có submenu), "Khối mới…" là **"New block…"**, ô nhập có placeholder "Name the new
+  block". Spec viết tiếng Việt để bàn, app không có bản tiếng Việt.
+- **Danh sách khối tay nằm trên workspace, khoá `session:handblocks`** (`string[]` khoá khối), cạnh
+  `session:groups`, ghi cùng một `SetMetaCommand` với places nên hai thứ không bao giờ lệch nhau. Mỗi lần ghi places,
+  danh sách được lọc còn những khoá mà ít nhất một place (sau `prunePlaces`) trỏ vào: đó là luật "rời danh sách"
+  của spec, gói trong một chỗ (`writePlaces`).
+- **Đổi tên một khối tay giữ dấu tay cho tên mới** (danh sách đổi khoá như `renameInOrder`), nếu không một khối một
+  hàng vừa đổi tên sẽ rơi vào Other. **Gộp thì không chuyển dấu**: khối đích giữ tư cách của nó.
+- **Một tên trùng một khối đã có** chỉ là chuyển agent vào khối đó (place tay), và khoá vẫn được ghi vào danh sách
+  tay: người đã gọi tên khối đó ra, nên nó được sống kể cả khi chỉ còn một hàng.
+- **Khối mới đứng ở thứ tự khối ngay trước khối agent vừa rời** (`moveBlock(order, newKey, fromKey, shown)`), từ
+  Other thì đứng cuối (trước Other): nó hiện gần chỗ người vừa bấm, không nhảy lên đầu rail như một khoá chưa có
+  thứ tự.
+- **Submenu "Move to block" liệt kê mọi khối By work cắt ra khi không ẩn mục ghim nào** (một khối tay mà mọi mục đều
+  ghim vẫn có mặt), theo thứ tự rail vẽ, Other ở cuối nếu có (chọn nó là đưa agent ra khỏi khối bằng tay). Khối
+  agent đang ở là một mục radio đã chọn và không bấm được. Sau một vạch là "New block…". Mục chỉ có ở hàng dùng
+  `agentRowMenuItems` (agent thường và lead của run), không ở hàng worker/stage; agent chưa có transcript (không có
+  session id) thấy mục bị tắt với lý do.
+- **Ô nhập tên khối mới là ô tên khối sẵn có (`BlockRenameBox`) gom thành một ô dùng chung**, đặt trong một hàng
+  dáng dải phân cách ngay trên hàng agent, đi qua `renamingRowAtom` (id riêng `newblock:<agent id>`) để Escape và
+  việc mở một ô đổi tên khác đóng nó. Enter hoặc blur có chữ thì tạo, Escape hoặc rỗng thì thôi.
+- **Nút đôi**: nửa phải là một nút mở popover (`PopoverReveal`, như bộ lọc project), không phải context menu, để hai
+  nửa mở cùng một kiểu. Icon là SVG riêng 14 px: khung panel có cột trái, khi có gom thêm hai vạch ngắn trong cột
+  trái; No grouping bỏ hai vạch. **Bề rộng co theo chữ**, không chừa chỗ: nửa trái không nhúc nhích, chỉ mép phải của
+  nút dời, và ô tìm kiếm giữa app bar tự co giãn. Ẩn hiện theo `model.surfaceAtom` (surface `agent`).
+- **Một nguồn cho tên ba chế độ**: một module thuần (`treemodes.ts`) giữ id, nhãn và tooltip; Settings và nút đều
+  đọc nó.
+- Board `Menu.dc.html` còn vẽ "Flat": spec thắng board ở chỗ đó ("No grouping" trong menu, không chữ trên nút).

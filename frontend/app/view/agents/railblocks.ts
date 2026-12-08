@@ -6,7 +6,17 @@
 // land, and what a divider's menu offers. No React and no jotai: agenttree.tsx draws it, activenav.ts reads the same
 // inputs, and agentgroupstore.ts does the writes.
 
-import { LABEL_PREFIX, OTHER_BLOCK, ungrouped, type BlockDrop, type BlockItem, type BlockPlaces } from "./agentblocks";
+import {
+    LABEL_PREFIX,
+    moveChoices,
+    OTHER_BLOCK,
+    ungrouped,
+    type BlockDrop,
+    type BlockItem,
+    type BlockPlaces,
+    type CutOptions,
+    type MoveChoice,
+} from "./agentblocks";
 import type { GroupingSession } from "./agentgroupstore";
 import { laterKey } from "./latermodel";
 import { canDrop, type DropGap, type TreeMode } from "./treeorder";
@@ -131,6 +141,44 @@ export function mergeTargets(rows: readonly DividerRow[], from: string): { key: 
 /** The id a divider's rename box goes by in `renamingRowAtom`, apart from every tab id. */
 export function blockRenameId(key: string): string {
     return `block:${key}`;
+}
+
+/** The id the name box of a new block goes by in `renamingRowAtom`: the agent whose menu opened it, behind a prefix of its
+ *  own, so it is apart from every tab id (a row's rename box goes by the bare id) and from `blockRenameId`. Opening another
+ *  agent's box, or any rename box, replaces it, which closes it. */
+export function newBlockId(agentId: string): string {
+    return `newblock:${agentId}`;
+}
+
+/** What the "Move to block" submenu is built from, for one agent. */
+export interface MoveMenu {
+    /** The key that files the agent (`laterKey` of its transcript); null for an agent with no transcript yet, which
+     *  cannot be filed. */
+    sessionId: string | null;
+    /** The blocks to list, in the order the rail draws them, Other last when anything falls into it. */
+    choices: MoveChoice[];
+    /** The block the agent is drawn in now (the `current` choice; Other when none is marked). */
+    from: string;
+    /** The block keys of `choices` in drawn order: what `moveToNewBlock` places the new block among. */
+    shown: string[];
+}
+
+/** Pure: the "Move to block" menu of the agent `agentId` over the rail's `items` (`blockItems` of the drawn rows), or null
+ *  when the agent heads no item: one nested under another agent, a worker, a sleeper in the asleep group. The item is the
+ *  one whose first agent it is; the choices are `moveChoices` with the same cut options the rail draws with, so the list
+ *  is what the dividers show, plus a hand-made block whose agents are all pinned. */
+export function moveMenuOf(items: readonly BlockItem[], opts: CutOptions, agentId: string): MoveMenu | null {
+    const item = items.find((it) => it.agentIds[0] === agentId);
+    if (item == null) {
+        return null;
+    }
+    const choices = moveChoices(items, opts, item.key);
+    return {
+        sessionId: item.sessionId ?? null,
+        choices,
+        from: choices.find((c) => c.current)?.key ?? OTHER_BLOCK,
+        shown: choices.map((c) => c.key),
+    };
 }
 
 /** Pure: the key a rename to `typed` files the label block under, or null when the text is empty or changes nothing. */

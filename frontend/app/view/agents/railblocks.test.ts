@@ -12,6 +12,8 @@ import {
     keptAgentIds,
     mergeTargets,
     movedByHand,
+    moveMenuOf,
+    newBlockId,
     renamedBlockKey,
     shownBlockKeys,
     type DraggedItem,
@@ -175,6 +177,114 @@ describe("renamedBlockKey", () => {
 describe("blockRenameId", () => {
     it("never equals a tab id", () => {
         expect(blockRenameId("label:Rail")).toBe("block:label:Rail");
+    });
+});
+
+describe("newBlockId", () => {
+    it("is the agent's id behind a prefix of its own, apart from a tab id and from a divider's rename id", () => {
+        const tabId = "7c1f0e52-0a3b-4f7e-9d0b-3f6a2b8e1c44";
+        expect(newBlockId(tabId)).toBe(`newblock:${tabId}`);
+        expect(newBlockId(tabId)).not.toBe(tabId);
+        expect(newBlockId(tabId)).not.toBe(blockRenameId(tabId));
+        // a block whose label spells an agent's id is still told apart: the prefixes differ
+        expect(newBlockId("label:Rail")).not.toBe(blockRenameId("label:Rail"));
+    });
+
+    it("differs per agent, so a box opened for one agent is closed by opening another's", () => {
+        expect(newBlockId("a")).not.toBe(newBlockId("b"));
+    });
+});
+
+// the rail's items as blockItems reads them: Thesis (th1, th2), Docs (dc1, dc2) and an initiative's block (ea, eb), a lone
+// agent that falls into Other, and a pinned agent whose block (Docs) it counts for
+describe("moveMenuOf", () => {
+    const places: BlockPlaces = {
+        "s-th1": model("label:Thesis"),
+        "s-th2": model("label:Thesis"),
+        "s-dc1": hand("label:Docs"),
+        "s-dc2": hand("label:Docs"),
+        "s-solo": model("label:Solo"),
+    };
+    const items: BlockItem[] = [
+        item("th1"),
+        item("th2"),
+        item("dc1"),
+        item("dc2"),
+        item("ea", { effortId: "e1", sessionId: "s-ea" }),
+        item("eb", { effortId: "e1", sessionId: "s-eb" }),
+        item("solo"),
+        item("loose", { sessionId: undefined }),
+    ];
+    const opts = {
+        places,
+        effortTitles: new Map([["e1", "Rail work"]]),
+        order: ["effort:e1", "label:Thesis", "label:Docs"],
+    };
+
+    it("lists the blocks as the rail draws them, Other last, with the block the agent is in marked", () => {
+        const menu = moveMenuOf(items, opts, "th2");
+        expect(menu?.choices).toEqual([
+            { key: "effort:e1", label: "Rail work", current: false },
+            { key: "label:Thesis", label: "Thesis", current: true },
+            { key: "label:Docs", label: "Docs", current: false },
+            { key: OTHER_BLOCK, label: "Other", current: false },
+        ]);
+        expect(menu?.from).toBe("label:Thesis");
+        expect(menu?.shown).toEqual(["effort:e1", "label:Thesis", "label:Docs", OTHER_BLOCK]);
+        expect(menu?.sessionId).toBe("s-th2");
+    });
+
+    it("marks Other for an agent that stands in it, and says the agent has no session when it has no transcript", () => {
+        const solo = moveMenuOf(items, opts, "solo");
+        expect(solo?.from).toBe(OTHER_BLOCK);
+        expect(solo?.choices.find((c) => c.current)?.key).toBe(OTHER_BLOCK);
+        const loose = moveMenuOf(items, opts, "loose");
+        expect(loose?.sessionId).toBeNull();
+        expect(loose?.from).toBe(OTHER_BLOCK);
+    });
+
+    it("is null for an agent that heads no item (nested under another, or in no list at all)", () => {
+        expect(moveMenuOf(items, opts, "nobody")).toBeNull();
+        const nested = [{ ...item("host"), agentIds: ["host", "child"] }];
+        expect(moveMenuOf(nested, opts, "child")).toBeNull();
+        expect(moveMenuOf(nested, opts, "host")).not.toBeNull();
+    });
+
+    it("keeps a hand-made block of one item, and one whose items are all pinned, among the choices", () => {
+        // moveToNewBlock sets a made block in the order, so it holds the row it was given instead of leading the list
+        const madeOpts = {
+            ...opts,
+            order: [...opts.order, "label:Mine", "label:Hidden"],
+            made: new Set(["label:Mine", "label:Hidden"]),
+        };
+        const withMine = [
+            ...items,
+            item("mine", { sessionId: "s-mine" }),
+            item("hid", { sessionId: "s-hid", pinned: true }),
+        ];
+        const mine = moveMenuOf(
+            withMine,
+            { ...madeOpts, places: { ...places, "s-mine": hand("label:Mine"), "s-hid": hand("label:Hidden") } },
+            "mine"
+        );
+        expect(mine?.choices.map((c) => c.key)).toEqual([
+            "effort:e1",
+            "label:Thesis",
+            "label:Docs",
+            "label:Mine",
+            "label:Hidden",
+            OTHER_BLOCK,
+        ]);
+        expect(mine?.from).toBe("label:Mine");
+        // an unmade block of one is not a choice: it falls into Other
+        expect(moveMenuOf(items, opts, "th1")?.choices.some((c) => c.key === "label:Solo")).toBe(false);
+    });
+
+    it("finds a pinned agent's block, which it counts for but is not drawn in", () => {
+        const pinned = [...items, item("pin", { sessionId: "s-pin", pinned: true })];
+        const menu = moveMenuOf(pinned, { ...opts, places: { ...places, "s-pin": hand("label:Docs") } }, "pin");
+        expect(menu?.from).toBe("label:Docs");
+        expect(menu?.choices.find((c) => c.current)?.label).toBe("Docs");
     });
 });
 

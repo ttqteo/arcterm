@@ -17,6 +17,7 @@ import { minimizeRequested, setSproutCorner, sproutSpotAtom } from "@/app/view/a
 import { spotCorner, SPROUT_CORNER_LABEL, SPROUT_CORNERS } from "@/app/view/agents/floatwindow";
 import { reopenLauncher } from "@/app/view/agents/launcherstore";
 import { ProjectSwitcher } from "@/app/view/agents/projectswitcher";
+import { RailModeButton } from "@/app/view/agents/railmodebutton";
 import { writeConfig } from "@/app/view/agents/settingsui";
 import { SpiderMark, useSpiderDecor } from "@/app/view/agents/themedecorview";
 import { HeaderUsage } from "@/app/view/agents/usagemeters";
@@ -109,6 +110,7 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
     // the Christmas theme swags lights in the gaps between the bar's boxes, behind them (christmaslights.tsx)
     const christmas = useChristmasDecor();
     const jarvisHere = useAtomValue(jarvisInAppBarAtom);
+    const onAgent = useAtomValue(model.surfaceAtom) === "agent";
     const jarvisFold = usePartMotion(springFoldWidth);
     const setJarvisSlot = useCallback((el: HTMLDivElement | null) => globalStore.set(appBarJarvisSlotAtom, el), []);
     return (
@@ -148,7 +150,13 @@ export function CockpitAppBar({ model }: { model: AgentsViewModel }) {
                 <span data-tauri-drag-region className="text-[13px] text-muted">
                     /
                 </span>
-                <ProjectSwitcher model={model} variant="bar" />
+                {/* the project filter, and on the Agent surface the Agent list's mode beside it as one split button: the
+                    list is that surface's, so the right half goes with the surface, and the filter (read by Code and
+                    Library too) stays and stands alone */}
+                <div data-bar-split className="flex items-center">
+                    <ProjectSwitcher model={model} variant="bar" joined={onAgent} />
+                    {onAgent ? <RailModeButton /> : null}
+                </div>
             </div>
 
             {/* the padding is drag room: at a narrow window the search otherwise fills the whole middle, and

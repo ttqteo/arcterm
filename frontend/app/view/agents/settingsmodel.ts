@@ -12,6 +12,7 @@ import { HEADER_BUTTON_ROWS } from "./headerbuttons";
 import { RUNTIME_FLAGS, type Runtime } from "./launch";
 import { ROW_FIELD_ROWS } from "./rowfields";
 import { CARD_COPY, CARD_ORDER } from "./storagemodel";
+import { treeModeLabel } from "./treemodes";
 
 // Where a row's value lives. "synced" travels with settings.json; "local" stays on this machine
 // (localStorage prefs, and the OS secret store). Read-only build info leaves it off — a provenance
@@ -366,7 +367,7 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                         {
                             id: "appearance.treemode",
                             title: "Agent list",
-                            desc: "By work cuts the list into blocks, your pinned agents first and then one block per initiative or topic; Flat lists every agent in the order you drag them to; By project groups them in a folder per project.",
+                            desc: `${treeModeLabel("work")} cuts the list into blocks, your pinned agents first and then one block per initiative or topic; ${treeModeLabel("flat")} lists every agent in the order you drag them to; ${treeModeLabel("project")} groups them in a folder per project.`,
                             key: "agent.tree.mode",
                             scope: "local" as const,
                         },
