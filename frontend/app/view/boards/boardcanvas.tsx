@@ -26,6 +26,7 @@
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { MOTION } from "@/app/element/motiontokens";
 import { cubicBezier } from "@/app/element/pulse";
+import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
@@ -119,6 +120,9 @@ const SAVE_TRIES = 3;
 type ExcalidrawModule = typeof import("@excalidraw/excalidraw");
 
 // set when the lazy chunk has loaded; read only once a canvas is ready, which is after it
+// how long refitText waits before each new try when the faces had not loaded: about half a minute in all
+const REFIT_RETRY_MS = [2000, 4000, 8000, 16000];
+
 let excalidraw: ExcalidrawModule | undefined;
 
 const LazyExcalidraw = lazy(async () => {
@@ -226,6 +230,8 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
     const revRef = useRef("");
     const sigRef = useRef("");
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // the next try of a refit whose faces had not loaded (refitText)
+    const refitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const savingRef = useRef<Promise<void>>(Promise.resolve());
     const selectionRef = useRef("");
     // a shape is selected: Excalidraw's style panel is open in the top-left corner, where a part's Read label lands
@@ -324,18 +330,40 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
 
     // the text measured again once its faces have loaded (boardconvert's refitText), not as a step of its own to undo; the
     // version bump makes onChange save it. turnedOnOpen: the file was opened in another face, so save it either way.
-    async function refitText(turnedOnOpen: boolean): Promise<void> {
+    // Faces that have not loaded yet (a launch still busy, past loadFaces' deadline) are tried again while the board is
+    // open, REFIT_RETRY_MS apart: WebKit fires no loadingdone for them, so nothing else would measure the text again, and
+    // it would stay clipped to the fallback font's width until the board is opened again.
+    async function refitText(turnedOnOpen: boolean, attempt = 0): Promise<void> {
         const api = apiRef.current;
         if (api == null || excalidraw == null) {
             return;
         }
+        if (refitTimerRef.current != null) {
+            clearTimeout(refitTimerRef.current);
+            refitTimerRef.current = null;
+        }
         const convert = await loadBoardConvert();
-        const next = await convert.refitText(api.getSceneElementsIncludingDeleted(), Date.now());
+        const refit = await convert.refitText(api.getSceneElementsIncludingDeleted(), Date.now());
         if (apiRef.current !== api) {
             return;
         }
-        if (next != null) {
-            api.updateScene({ elements: next, captureUpdate: excalidraw.CaptureUpdateAction.NEVER });
+        if (!refit.loaded) {
+            getApi().sendLog(`[boards] refit: faces not loaded board=${boardId} try=${attempt + 1}`);
+            if (attempt < REFIT_RETRY_MS.length) {
+                refitTimerRef.current = setTimeout(() => {
+                    refitTimerRef.current = null;
+                    refitText(turnedOnOpen, attempt + 1).catch((e) =>
+                        console.warn("boards: refitting the text failed", boardId, e)
+                    );
+                }, REFIT_RETRY_MS[attempt]);
+            } else if (turnedOnOpen) {
+                await save();
+            }
+            return;
+        }
+        if (refit.elements != null) {
+            getApi().sendLog(`[boards] refit: moved=${refit.moved} board=${boardId} try=${attempt + 1}`);
+            api.updateScene({ elements: refit.elements, captureUpdate: excalidraw.CaptureUpdateAction.NEVER });
         } else if (turnedOnOpen) {
             await save();
         }
@@ -797,6 +825,10 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
         })();
         return () => {
             cancelled = true;
+            if (refitTimerRef.current != null) {
+                clearTimeout(refitTimerRef.current);
+                refitTimerRef.current = null;
+            }
             if (timerRef.current != null) {
                 clearTimeout(timerRef.current);
                 timerRef.current = null;
