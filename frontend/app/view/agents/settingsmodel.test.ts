@@ -464,6 +464,22 @@ describe("Agent list row", () => {
         const found = filterSections(sections(), "flat").flatMap((s) => sectionRows(s).map((r) => r.id));
         expect(found).toContain("appearance.treemode");
     });
+
+    it("is found by searching for By work or for blocks", () => {
+        for (const q of ["by work", "blocks"]) {
+            const found = filterSections(sections(), q).flatMap((s) => sectionRows(s).map((r) => r.id));
+            expect(found).toContain("appearance.treemode");
+        }
+    });
+
+    it("names all three modes, By work first, and says By work cuts the list into blocks", () => {
+        const desc = card().rows[0].desc;
+        const at = (s: string) => desc.indexOf(s);
+        expect(at("By work")).toBeGreaterThanOrEqual(0);
+        expect(at("By work")).toBeLessThan(at("Flat"));
+        expect(at("Flat")).toBeLessThan(at("By project"));
+        expect(desc).toMatch(/By work cuts the list into blocks/);
+    });
 });
 
 describe("rowMatches", () => {

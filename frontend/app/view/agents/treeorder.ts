@@ -11,7 +11,7 @@
 import type { ProjectTreeRow } from "./agentsidebarmodel";
 import { rowDepth } from "./agenttreemodel";
 
-export type TreeMode = "flat" | "project";
+export type TreeMode = "work" | "flat" | "project";
 
 const ORDER_CAP = 500;
 
