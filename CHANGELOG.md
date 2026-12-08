@@ -59,6 +59,9 @@ and a picture given to a line that is not big.
 - The Ask tab widens with the rail's grip, like Council, so a long answer is not read in 300px. Its answers draw as
   markdown, and a quoted passage keeps the line breaks it had: it folds to three lines and opens where it sits when
   pressed, instead of hiding its full text in a tooltip.
+- An Ask answer no longer carries an Into the chat box button. Select any of it instead and the floating bar you know
+  from Chat appears: `q` puts that passage in the agent's chat box as a quote to edit and send, `c` copies it. One
+  sentence of an answer is usually what you want the agent to act on, not the whole of it.
 - Chat draws earlier messages by itself as you scroll up towards the top of a conversation, so Show earlier no longer
   needs a press and the list of your prompts fills in as you go. Opening an agent still reads no more than before.
 - New agent's Model menu is now the chat box's menu: Default, then Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5

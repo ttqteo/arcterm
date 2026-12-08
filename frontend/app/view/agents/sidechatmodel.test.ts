@@ -3,15 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentEntry } from "./agentsviewmodel";
-import {
-    applyUpdate,
-    canInsert,
-    escTakesQuoteBack,
-    quotePill,
-    stateLine,
-    threadBusy,
-    turnLines,
-} from "./sidechatmodel";
+import { applyUpdate, escTakesQuoteBack, quoteText, stateLine, threadBusy, turnLines } from "./sidechatmodel";
 
 const msg = (over: Partial<SideChatMessage>): SideChatMessage => ({
     id: "m1",
@@ -80,13 +72,13 @@ describe("turnLines", () => {
     });
 });
 
-describe("quotePill", () => {
-    it("folds a passage to one line", () => {
-        expect(quotePill("  first line\n\n  second\tline  ")).toBe("first line second line");
+describe("quoteText", () => {
+    it("keeps the passage's own line breaks, dropping the blank space around it and at each line's end", () => {
+        expect(quoteText("  first line  \n\n  second\tline  ")).toBe("first line\n\n  second\tline");
     });
 
     it("is empty for a blank passage", () => {
-        expect(quotePill(" \n ")).toBe("");
+        expect(quoteText(" \n ")).toBe("");
     });
 });
 
@@ -213,22 +205,5 @@ describe("escTakesQuoteBack", () => {
 
     it("is false while a turn runs and the box is locked", () => {
         expect(escTakesQuoteBack("a passage", "", true)).toBe(false);
-    });
-});
-
-describe("canInsert", () => {
-    it("is true for an answered message while the agent has a chat box", () => {
-        expect(canInsert(msg({ state: "done", answer: "because" }), true)).toBe(true);
-    });
-
-    it("is false when the agent has no chat box", () => {
-        expect(canInsert(msg({ state: "done", answer: "because" }), false)).toBe(false);
-    });
-
-    it("is false for a message with no answer: queued, answering, failed or empty", () => {
-        expect(canInsert(msg({ state: "queued" }), true)).toBe(false);
-        expect(canInsert(msg({ state: "answering", answer: "bec" }), true)).toBe(false);
-        expect(canInsert(msg({ state: "failed", error: "boom" }), true)).toBe(false);
-        expect(canInsert(msg({ state: "done", answer: "  " }), true)).toBe(false);
     });
 });

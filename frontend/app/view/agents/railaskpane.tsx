@@ -4,22 +4,37 @@
 // The Agent panel's Ask tab (Ask privately; docs/superpowers/specs/2026-12-08-ask-in-side-chat-design.md, canvas
 // rail-ask-side-chat): questions about a passage of Chat that the agent is never sent. wavesrv runs each one as a
 // fresh sonnet call and keeps the thread (pkg/sidechat); the store (sidechatstore.ts) folds its events in, and this
-// pane only draws the thread and sends the next question. Each question is shown under its own quote, the answer
-// streams in as plain text with its one button (Into the chat box), a turn that failed is one red line with no Retry
-// (asking again is typing again), and the box at the bottom is locked while a turn runs. A passage staged above the box
-// leaves by being sent, or by Esc in the empty box (escTakesQuoteBack). Not a wide tab: the rail keeps its own 300px.
+// pane only draws the thread and sends the next question. Each question is shown under its own quote, a turn that
+// failed is one red line with no Retry (asking again is typing again), and the box at the bottom is locked while a
+// turn runs.
+//
+// An answer carries no button. Selecting any of it raises the same floating bar Chat has (QuoteMenu, as the council's
+// chat mounts it): Reply (q) puts the passage in the agent's own chat box as a draft you edit and send, Copy (c) takes
+// it. Nothing here ever sends to the agent by itself. A passage staged above the box
+// leaves by being sent, or by Esc in the empty box (escTakesQuoteBack). A passage is folded to three lines and opens
+// in place when pressed (Quote), never into a tooltip. A wide tab: it widens with File's grip and
+// shares its remembered width (wideTabOf), because an answer reads long in 300px.
+//
+// A finished answer is drawn as markdown (MarkdownMessage, no mentions, commands or diagrams: a side chat's reply
+// names nothing in the cockpit). A streaming one stays plain text, so a half-written fence or list does not reflow the
+// pane on every delta, and so the caret keeps sitting on the last line.
 
 import { KeyCap } from "@/app/element/keycap";
+import { MOTION } from "@/app/element/motiontokens";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cn } from "@/util/util";
 import { atom, useAtom, useAtomValue, type PrimitiveAtom } from "jotai";
 import { atomFamily } from "jotai/utils";
-import { CircleAlert, CornerDownRight } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronDown, ChevronUp, CircleAlert } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { AgentVM } from "./agentsviewmodel";
-import { appendToChatBox, hasChatBox } from "./chatinsert";
+import { chatBoxText, hasChatBox, replaceChatBox } from "./chatinsert";
+import { withChatQuote } from "./chatquote";
+import { QuoteMenu, type QuoteTarget } from "./chatquotemenu";
 import { entriesAtomFor } from "./livetranscriptatoms";
-import { canInsert, escTakesQuoteBack, quotePill, stateLine, threadBusy, turnLines } from "./sidechatmodel";
+import { MarkdownMessage } from "./markdownmessage";
+import { escTakesQuoteBack, quoteText, stateLine, threadBusy, turnLines } from "./sidechatmodel";
 import { askSideChat, clearPendingQuote, usePendingQuote, useSideChatThread } from "./sidechatstore";
 
 // how close to the end the list counts as read to the end, so new text scrolls it on (RailCouncilPane's)
@@ -41,6 +56,11 @@ const draftFamily = atomFamily((_blockId: string) => atom("") as PrimitiveAtom<s
 // agent has a side chat, and the tab (and this pane) must not blink out.
 const sendingFamily = atomFamily((_blockId: string) => atom(false) as PrimitiveAtom<boolean>);
 
+// Whether one quote is open, per quote (`<block>:staged`, `<block>:<message id>`). An atom for the draft's reason and
+// one more: the pane is remounted under the person by a tab switch and by the rail's own re-renders, and a passage they
+// opened must stay open — in component state it folded itself back within the second.
+const quoteOpenFamily = atomFamily((_key: string) => atom(false) as PrimitiveAtom<boolean>);
+
 /** Whether a question of this block's side chat is on its way to wavesrv (no thread holds it yet). */
 export function useAskSending(blockId: string | null | undefined): boolean {
     return useAtomValue(sendingFamily(blockId ?? ""));
@@ -58,6 +78,7 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
     const [askError, setAskError] = useState<string | null>(null);
     const locked = busy || sending;
     const box = useRef<HTMLTextAreaElement>(null);
+    const root = useRef<HTMLDivElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
     const atEnd = useRef(true);
     const last = messages[messages.length - 1];
@@ -122,9 +143,20 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
             clearPendingQuote(blockId);
         }
     };
-    const hasBox = hasChatBox(agent.id);
+    // Reply and Copy over anything drawn in this pane: a passage of an answer goes into the agent's own chat box as a
+    // draft, exactly as Chat's own bar puts one there. The pane's box is not a target: a follow-up is typed in it.
+    const quoteTarget = useMemo<QuoteTarget>(
+        () => ({
+            ready: () => hasChatBox(agent.id),
+            read: () => chatBoxText(agent.id),
+            write: (text) => replaceChatBox(agent.id, text),
+            quote: withChatQuote,
+        }),
+        [agent.id]
+    );
     return (
-        <div data-rail-ask={blockId} className="flex min-h-0 flex-1 flex-col">
+        <div ref={root} data-rail-ask={blockId} className="flex min-h-0 flex-1 flex-col">
+            <QuoteMenu rootRef={root} target={quoteTarget} />
             <div className="flex flex-none flex-col gap-[3px] border-b border-edge-faint px-[12px] pb-[8px] pt-[10px]">
                 <div className="flex min-w-0 items-center gap-[6px]">
                     <span
@@ -154,19 +186,11 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
                     </div>
                 )}
                 {messages.map((m) => (
-                    <Turn key={m.id} msg={m} now={now} hasBox={hasBox} agentId={agent.id} />
+                    <Turn key={m.id} msg={m} now={now} blockId={blockId} />
                 ))}
             </div>
             <div className="flex flex-none flex-col gap-[6px] border-t border-edge-faint px-[10px] pb-[10px] pt-[8px]">
-                {quote != null && (
-                    <div
-                        data-rail-ask-quote
-                        title={quote}
-                        className="line-clamp-3 min-w-0 border-l-2 border-edge-strong pl-[8px] text-[11.5px] leading-[16px] text-muted"
-                    >
-                        {quotePill(quote)}
-                    </div>
-                )}
+                {quote != null && <Quote text={quote} openKey={`${blockId}:staged`} staged />}
                 {askError != null && (
                     <div
                         data-rail-ask-callerror
@@ -205,24 +229,89 @@ export function RailAskPane({ agent }: { agent: AgentVM }) {
     );
 }
 
+// A passage in the pane, staged above the box or at the head of a turn: its own line breaks kept, folded to three
+// lines, and the whole block is the control that opens it in place. There is no tooltip: a title chip is the wrong
+// container for a passage of several paragraphs, and the rail widens now, so the passage is read where it sits. The
+// chevron carries no text, so the passage stays the block's whole textContent (the scenario reads it). It shows only
+// when the fold really hides something, which a ResizeObserver re-measures as the rail is dragged wider.
+// the fold: three of the quote's own 16px lines. A height, not line-clamp, so opening and folding is one box changing
+// shape, which DESIGN.md puts on the spring
+const QUOTE_LINE_PX = 16;
+const QUOTE_FOLD_PX = QUOTE_LINE_PX * 3;
+
+function Quote({ text, openKey, staged }: { text: string; openKey: string; staged?: boolean }) {
+    const [open, setOpen] = useAtom(quoteOpenFamily(openKey));
+    // true until the measure says otherwise, so the first painted frame of a long passage is already the folded three
+    // lines: starting at false drew it whole and then shrank it, and the pane is remounted often enough (a tab switch,
+    // the rail's own re-renders) that the box visibly pulsed and moved under the pointer.
+    const [over, setOver] = useState(true);
+    // only the person's press springs. A correction after a mount (a short passage that needs no fold) is instant: on a
+    // pane that remounts, an animated correction is a wobble, not a state change made legible.
+    const [touched, setTouched] = useState(false);
+    const body = useRef<HTMLSpanElement>(null);
+    const reduce = useReducedMotion();
+    // the passage's own height, which the fold does not change: measured in both states, and again as the rail is
+    // dragged wider, so the chevron is there exactly while the fold hides something
+    useLayoutEffect(() => {
+        const node = body.current;
+        if (node == null) {
+            return;
+        }
+        const measure = () => setOver(node.scrollHeight > QUOTE_FOLD_PX + 1);
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(node);
+        return () => ro.disconnect();
+    }, [text]);
+    const Chevron = open ? ChevronUp : ChevronDown;
+    const mark = staged ? { "data-rail-ask-quote": "" } : { "data-rail-ask-turn-quote": "" };
+    return (
+        <div {...mark} className="min-w-0 border-l-2 border-edge-strong pl-[8px]">
+            <button
+                type="button"
+                data-rail-ask-quote-toggle
+                aria-expanded={open}
+                title={open ? "Fold the passage" : "Show the whole passage"}
+                onClick={() => {
+                    // a drag that selected words inside the passage is not a press on it
+                    const sel = window.getSelection();
+                    if (sel != null && !sel.isCollapsed && body.current?.contains(sel.anchorNode ?? null) === true) {
+                        return;
+                    }
+                    setTouched(true);
+                    setOpen((o) => !o);
+                }}
+                className="block w-full cursor-pointer rounded-[4px] text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+                <motion.span
+                    data-rail-ask-quote-body
+                    className="block overflow-hidden"
+                    initial={false}
+                    animate={{ height: open || !over ? "auto" : QUOTE_FOLD_PX }}
+                    transition={reduce || !touched ? { duration: 0 } : MOTION.spring}
+                >
+                    <span
+                        ref={body}
+                        className="block whitespace-pre-wrap break-words text-[11.5px] leading-[16px] text-muted"
+                    >
+                        {quoteText(text)}
+                    </span>
+                </motion.span>
+                {over && <Chevron size={12} aria-hidden className="mt-[1px] text-ink-faint" />}
+            </button>
+        </div>
+    );
+}
+
 // one question: its quote, the question in an accent bubble on the right, and what answered it
-function Turn({ msg, now, hasBox, agentId }: { msg: SideChatMessage; now: number; hasBox: boolean; agentId: string }) {
+function Turn({ msg, now, blockId }: { msg: SideChatMessage; now: number; blockId: string }) {
     const failed = msg.state === "failed";
     const answer = msg.answer ?? "";
     const line = stateLine(msg, now);
     const streaming = msg.state === "answering";
-    const insertable = msg.state === "done" && answer.trim() !== "";
     return (
         <div data-rail-ask-turn={msg.id} data-state={msg.state} className="flex min-w-0 flex-col gap-[6px]">
-            {msg.quote != null && msg.quote !== "" && (
-                <div
-                    data-rail-ask-turn-quote
-                    title={msg.quote}
-                    className="line-clamp-3 border-l-2 border-edge-strong pl-[8px] text-[11.5px] leading-[16px] text-muted"
-                >
-                    {quotePill(msg.quote)}
-                </div>
-            )}
+            {msg.quote != null && msg.quote !== "" && <Quote text={msg.quote} openKey={`${blockId}:${msg.id}`} />}
             <div
                 data-rail-ask-question
                 className="max-w-[88%] self-end whitespace-pre-wrap break-words rounded-[12px_4px_12px_12px] border border-accent/30 bg-accent/10 px-[10px] py-[7px] text-[12.5px] leading-[18px] text-primary"
@@ -241,21 +330,27 @@ function Turn({ msg, now, hasBox, agentId }: { msg: SideChatMessage; now: number
                 </div>
             ) : (
                 <div data-rail-ask-answer className="flex min-w-0 flex-col gap-[5px]">
-                    {(answer !== "" || streaming) && (
-                        <div
-                            data-rail-ask-text
-                            className="min-w-0 whitespace-pre-wrap break-words text-[12.5px] leading-[18px] text-primary"
-                        >
-                            {answer}
-                            {streaming && (
+                    {(answer !== "" || streaming) &&
+                        (streaming ? (
+                            <div
+                                data-rail-ask-text
+                                className="min-w-0 whitespace-pre-wrap break-words text-[12.5px] leading-[18px] text-primary"
+                            >
+                                {answer}
                                 <span
                                     aria-hidden
                                     data-rail-ask-caret
                                     className="pulse-dot-slow ml-[2px] inline-block h-[13px] w-[2px] translate-y-[2px] rounded-[1px] bg-working"
                                 />
-                            )}
-                        </div>
-                    )}
+                            </div>
+                        ) : (
+                            <div data-rail-ask-text className="min-w-0">
+                                <MarkdownMessage
+                                    text={answer}
+                                    className="min-w-0 break-words text-[12.5px] leading-[18px] text-primary [&_p]:whitespace-pre-wrap"
+                                />
+                            </div>
+                        ))}
                     {line != null && (
                         // not a live region: the clock in it ticks every second
                         <div
@@ -271,37 +366,8 @@ function Turn({ msg, now, hasBox, agentId }: { msg: SideChatMessage; now: number
                             <span className="min-w-0 truncate">{line.text}</span>
                         </div>
                     )}
-                    {insertable && <InsertButton msg={msg} hasBox={hasBox} agentId={agentId} />}
                 </div>
             )}
         </div>
-    );
-}
-
-// The answer's one button: its text goes into the agent's chat box, after what is there, as a draft the person edits and
-// sends themselves. Inert (not disabled: a disabled button shows no tooltip) while the agent has no chat box.
-function InsertButton({ msg, hasBox, agentId }: { msg: SideChatMessage; hasBox: boolean; agentId: string }) {
-    const on = canInsert(msg, hasBox);
-    return (
-        <button
-            type="button"
-            data-rail-ask-insert={msg.id}
-            aria-disabled={!on}
-            title={on ? "Put this answer in the chat box as a draft" : "This agent has no chat box open"}
-            onClick={() => {
-                if (on) {
-                    appendToChatBox(agentId, msg.answer ?? "");
-                }
-            }}
-            className={cn(
-                "flex h-[24px] items-center gap-[5px] self-start rounded-[6px] border border-edge-mid bg-transparent px-[9px] text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                on
-                    ? "cursor-pointer text-secondary hover:bg-surface-hover hover:text-primary"
-                    : "cursor-default text-ink-faint"
-            )}
-        >
-            <CornerDownRight size={13} aria-hidden className="flex-none" />
-            Into the chat box
-        </button>
     );
 }
