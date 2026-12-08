@@ -8,10 +8,14 @@
 // is replaced by an answer that files nothing (as scenarios-rail-blocks.mjs does), so the one block on the rail is the
 // initiative's.
 //
+// Steps 1-5 drive the button with the pointer; 6 and 7 are the keyboard: Enter from the focused button opens the menu, ↓ and ↑
+// move the focus between the rows, Enter picks one and Escape closes the menu, each with the focus back on the button and nothing
+// else on Agent (the surface, the agent in focus and its pane) reacting to the key. They put the mode back as they found it.
+//
 // verify.mjs pins every scenario to By project and reloads: arrange sets `agent.tree.mode` to By work itself (recording the value
 // it found) and reloads; teardown puts each key back, takes the fixtures out and reloads onto the live roster.
 
-import { agentPage, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
+import { agentPage, focusAgent, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
 import { checks } from "./checks.mjs";
 
 const NAME = "rail-mode";
@@ -158,8 +162,34 @@ async function click(h, selector) {
     return true;
 }
 
+// ---- the keyboard ----
+
+// a key as the keyboard sends it, down and up (Enter carries its character, as a real Enter does)
+const key = async (h, name, code, vk) => {
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: vk, ...(name === "Enter" ? { text: "\r" } : {}) });
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: vk });
+};
+
+// what else on the Agent surface could take a key the menu was meant to keep: the surface (Escape on Agent goes back to the
+// Cockpit), the focused agent, what the centre shows and the terminal's fullscreen
+const surfaceState = (h) =>
+    agentPage(
+        h,
+        `const C = await mod("app/view/agents/agentcenter.ts");
+        const R = await mod("app/view/agents/railstore.ts");
+        const model = agentsModel();
+        return {
+            surface: globalStore.get(model.surfaceAtom),
+            focus: globalStore.get(model.focusIdAtom),
+            center: globalStore.get(C.centerModeAtom),
+            fullscreen: globalStore.get(R.terminalFullscreenAtom),
+        };`
+    );
+
 const BUTTON = "[data-rail-mode-button]";
 const OPTION = (mode) => `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`;
+// the button holds the focus
+const ON_BUTTON = `document.activeElement?.hasAttribute("data-rail-mode-button") === true`;
 
 export default function (kit) {
     const { polishWaitFor, polishNap, ahReload } = kit;
@@ -370,6 +400,88 @@ export default function (kit) {
                     c5.eq("it is the only thing in its group", alone5.splitMates, 1);
                     c5.is("the right half comes back on Agent", back5, back5);
                     rec("5. On another surface (Code) the right half is gone and the project filter stands alone with both corners rounded; it joins again on Agent", c5, { s5, alone5, back5 });
+
+                    // 6. the keyboard: Enter on the focused button opens the menu on the checked row, ↓ moves to the next row, Enter
+                    //    picks it, and the focus is back on the button. An agent is in focus (the idle one, so a stray Escape could
+                    //    only go back to the Cockpit), which is what a key the menu failed to keep would show on.
+                    await focusAgent(h, id("lone"));
+                    await polishNap(SETTLE_MS);
+                    const found6 = await storedMode(h);
+                    const onButton6 = await read(`(() => { document.querySelector(${q(BUTTON)})?.focus(); return ${ON_BUTTON}; })()`);
+                    const before6 = await surfaceState(h);
+                    await key(h, "Enter", "Enter", 13);
+                    const open6 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const menu6 = await read(MENU);
+                    await key(h, "ArrowDown", "ArrowDown", 40);
+                    await polishNap(150);
+                    const down6 = await read(MENU);
+                    await shot(h, "6-keyboard-menu");
+                    await key(h, "Enter", "Enter", 13);
+                    const closed6 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    const flat6 = await railIs("flat", false);
+                    await polishNap(SETTLE_MS);
+                    const stored6 = await storedMode(h);
+                    const atom6 = await treeMode(h);
+                    const s6 = await read(SPLIT);
+                    const focusBack6 = await read(ON_BUTTON);
+                    const after6 = await surfaceState(h);
+                    await shot(h, "6b-keyboard-picked");
+                    const c6 = checks();
+                    c6.eq("it started on By work with the idle agent in focus on Agent", [found6, before6.surface, before6.focus], ["work", "agent", id("lone")]);
+                    c6.is("the button took the focus", onButton6, onButton6);
+                    c6.is("Enter on the focused button opened the menu", open6 && menu6 != null && menu6.expanded === "true", menu6);
+                    c6.eq("with the focus on the checked row", menu6?.focused, "work");
+                    c6.eq("↓ moved the focus to the next row, No grouping", down6?.focused, "flat");
+                    c6.is("Enter on it picked it and closed the menu", closed6 && flat6, { closed6, flat6 });
+                    c6.eq("the mode is stored, and the atom agrees", [stored6, atom6], ["flat", "flat"]);
+                    c6.eq("the button carries it", s6.mode, "flat");
+                    c6.is("the focus is back on the button", focusBack6, focusBack6);
+                    c6.eq("nothing else on the surface moved (surface, agent in focus, centre, fullscreen)", after6, before6);
+                    rec("6. From the keyboard: Enter on the focused right half opens the menu on the checked row, ↓ moves to the next row, Enter picks it (the mode is stored, the menu closes, the focus is back on the button) and nothing else on Agent reacts", c6, { found6, menu6, down6, stored6, atom6, focusBack6, before6, after6 });
+
+                    // 7. Escape in the open menu closes it with the focus on the button, and nothing else on the surface takes it (a
+                    //    stray Escape on Agent goes back to the Cockpit). Then the mode goes back to what step 6 found, by the keys too.
+                    await h.ev(`document.querySelector(${q(BUTTON)})?.focus()`);
+                    const before7 = await surfaceState(h);
+                    await key(h, "Enter", "Enter", 13);
+                    const open7 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const menu7 = await read(MENU);
+                    await key(h, "Escape", "Escape", 27);
+                    const closed7 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const focusBack7 = await read(ON_BUTTON);
+                    const after7 = await surfaceState(h);
+                    const s7 = await read(SPLIT);
+                    const stored7 = await storedMode(h);
+                    await shot(h, "7-escape-closed");
+                    // the way back: a stray Escape that left the surface is walked back first, so the restore can run
+                    if (after7.surface !== "agent") {
+                        await h.goto("agent");
+                    }
+                    await until(`document.querySelector(${q(BUTTON)}) != null`, 8000);
+                    await h.ev(`document.querySelector(${q(BUTTON)})?.focus()`);
+                    await key(h, "Enter", "Enter", 13);
+                    const reopen7 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    await key(h, "ArrowUp", "ArrowUp", 38);
+                    await polishNap(150);
+                    const up7 = await read(MENU);
+                    await key(h, "Enter", "Enter", 13);
+                    const back7 = await railIs("work", true);
+                    await polishNap(SETTLE_MS);
+                    const restored7 = await storedMode(h);
+                    const c7 = checks();
+                    c7.eq("the step started on Agent with the same agent in focus", [before7.surface, before7.focus], ["agent", id("lone")]);
+                    c7.is("Enter opened the menu, with the focus on the checked row, No grouping", open7 && menu7?.focused === "flat" && menu7?.expanded === "true", menu7);
+                    c7.is("Escape closed it", closed7, closed7);
+                    c7.is("the focus is on the button", focusBack7, focusBack7);
+                    c7.eq("nothing else on the surface reacted to the Escape (surface, agent in focus, centre, fullscreen)", after7, before7);
+                    c7.eq("the Escape picked nothing: the mode and the button still read No grouping", [stored7, s7.mode], ["flat", "flat"]);
+                    c7.is("the menu opened again from the keys, and ↑ moved the focus to By work", reopen7 && up7?.focused === "work", up7);
+                    c7.is("Enter on it put the rail back on By work, as the step found it", back7 && restored7 === found6, { back7, restored7, found6 });
+                    rec("7. Escape in the open menu closes it with the focus on the button, and nothing else on Agent reacts to it (the surface, the agent in focus and its pane are unchanged); the mode is then put back by the keys", c7, { menu7, after7, before7, up7, restored7 });
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }

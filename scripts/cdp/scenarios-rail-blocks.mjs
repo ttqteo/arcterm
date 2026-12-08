@@ -23,6 +23,11 @@
 // one agent, which survives a reload and leaves with its last agent; Escape and an empty box change nothing; No grouping has
 // no such item. They drive the real menu and name box with the pointer and the keyboard. Step 14 reloads the page, so it
 // puts the scripted turn and the roster back, which a reload takes out with the rest of the page's fixtures.
+// Steps 18-20 are what the pointer steps above leave: 18 is Move to block from the keyboard (↓ to the item, → into the submenu,
+// ↓ to another block, Enter), 19 is By project, whose agent menu has no Move to block, and 20 is an agent with no transcript
+// (a roster entry of its own, `nosess`), whose Move to block is off with its reason as the title. They run after the reload of
+// step 14, on a rail with no board, run or service rows. Teardown puts `session:groups` (step 18 files an agent by hand),
+// `session:handblocks`, the saved keys (the mode, which 19 changes and puts back) and the roster back as they were found.
 
 import { agentPage, setRoster, restoreRoster } from "./agent-page-fixtures.mjs";
 import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
@@ -102,6 +107,8 @@ function roster(ctx, over = {}) {
         a("sleepu", "sleeper with an unread turn", "idle", { sleeping: slept, effortId: EFFORT }),
         ...(over.late ? [a("late", "docs: the migration page", "working")] : []),
         ...(over.late2 ? [a("late2", "a topic nobody can name", "working")] : []),
+        // an agent that heads its own item and has no transcript yet (step 20): no session id, so nothing to file in a block
+        ...(over.nosess ? [a("nosess", "an agent with no transcript yet", "idle", { transcriptPath: undefined })] : []),
     ];
 }
 
@@ -374,6 +381,18 @@ const SUBMENU = `(() => [...document.querySelectorAll("[data-context-submenu] [d
     disabled: el.getAttribute("aria-disabled") === "true",
     afterRule: el.previousElementSibling != null && !el.previousElementSibling.hasAttribute("data-menu-item"),
 })))()`;
+// where the open menu's highlight stands, which the arrow keys move: the labels of the rows carrying it in the root panel, and
+// (label and block key) in an open submenu. A row is lit by ITEM_ACTIVE (contextmenu.tsx), `bg-accent/12`, or `bg-error/10` for a
+// danger row; there is one per level.
+const HILITE = `(() => {
+    const lit = [...document.querySelectorAll("[data-context-menu] [data-menu-item]")].filter(
+        (el) => el.classList.contains("bg-accent/12") || el.classList.contains("bg-error/10")
+    );
+    return {
+        root: lit.filter((el) => !el.closest("[data-context-submenu]")).map((el) => el.getAttribute("data-menu-item")),
+        sub: lit.filter((el) => el.closest("[data-context-submenu]")).map((el) => ({ label: el.getAttribute("data-menu-item"), block: el.getAttribute("data-move-block") })),
+    };
+})()`;
 
 export default function (kit) {
     const { polishWaitFor, polishNap, ahReload } = kit;
@@ -827,6 +846,12 @@ export default function (kit) {
                         made: JSON.stringify((await readWorkspace(h)).made),
                         keys: JSON.stringify(keysOf(await read())),
                     });
+                    // the Agent list's mode, picked from the app bar's right half with the pointer (steps 17 and 19)
+                    const setMode = async (mode) => {
+                        const opened = (await click(h, "[data-rail-mode-button]")) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
+                        const picked = opened && (await click(h, `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`));
+                        return picked && (await until(`document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === ${q(mode)}`, 8000));
+                    };
 
                     // 11. Move to block on an agent's menu: every drawn block as a radio row in the rail's order, Other last, the
                     //     agent's own ticked and off, then a rule and New block…
@@ -1019,18 +1044,13 @@ export default function (kit) {
                     );
 
                     // 17. In No grouping the agent's menu has no Move to block (read as the menu opens), and By work brings it back
-                    const setMode17 = async (mode) => {
-                        const opened = (await click(h, "[data-rail-mode-button]")) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
-                        const picked = opened && (await click(h, `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`));
-                        return picked && (await until(`document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === ${q(mode)}`, 8000));
-                    };
-                    const flat17 = await setMode17("flat");
+                    const flat17 = await setMode("flat");
                     const right17 = await click(h, `[data-agent-row="${id("th1")}"]`, "right");
                     const menu17 = right17 && (await until(`!!document.querySelector('${menuItem("Rename")}')`, 5000));
                     const labels17 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`);
                     await shot(h, "17-no-grouping-menu");
                     await closeMenu();
-                    const work17 = await setMode17("work");
+                    const work17 = await setMode("work");
                     const rightBack17 = await click(h, `[data-agent-row="${id("th1")}"]`, "right");
                     const labelsBack17 = rightBack17 ? await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`) : [];
                     await closeMenu();
@@ -1044,6 +1064,144 @@ export default function (kit) {
                             work17 === true &&
                             labelsBack17.includes("Move to block"),
                         { flat17, menu17, labels17, work17, labelsBack17 }
+                    );
+
+                    // 18 (h). Move to block from the keyboard: the menu opens on its first row, ↓ reaches Move to block, → opens its
+                    //    submenu on the first block that can be picked, ↓ moves to the next one and Enter files the agent there by
+                    //    hand. `loose` stands in Other with no place of its own, so any block is a way out of it.
+                    const before18 = await placesNow(h);
+                    const right18 = await click(h, `[data-agent-row="${id("loose")}"]`, "right");
+                    const menu18 = right18 && (await until(`!!document.querySelector('${menuItem("Move to block")}')`, 5000));
+                    let lit18 = menu18 ? await h.ev(HILITE) : { root: [], sub: [] };
+                    const opened18 = lit18.root;
+                    let downs18 = 0;
+                    while (menu18 && lit18.root[0] !== "Move to block" && downs18 < 30) {
+                        await key(h, "ArrowDown", "ArrowDown", 40);
+                        downs18 += 1;
+                        await polishNap(60);
+                        lit18 = await h.ev(HILITE);
+                    }
+                    const reached18 = lit18.root;
+                    await key(h, "ArrowRight", "ArrowRight", 39);
+                    const sub18 = await until(`!!document.querySelector('[data-context-submenu] [data-move-block]')`, 5000);
+                    await polishNap(150);
+                    const rows18 = sub18 ? await h.ev(SUBMENU) : [];
+                    const entered18 = await h.ev(HILITE);
+                    const pickable18 = rows18.filter((i) => i.block != null && !i.disabled);
+                    const own18 = rows18.find((i) => i.block != null && i.checked)?.block ?? null;
+                    await key(h, "ArrowDown", "ArrowDown", 40);
+                    await polishNap(150);
+                    const stepped18 = await h.ev(HILITE);
+                    await shot(h, "18-keyboard-move-to-block");
+                    const target18 = pickable18[1]?.block ?? null;
+                    await key(h, "Enter", "Enter", 13);
+                    const moved18 =
+                        target18 != null &&
+                        (await waitBlocks((bs) => inBlock(target18, id("loose"))(bs) && bs.find((b) => b.key === target18).moved.includes(id("loose")), 8000));
+                    const menuGone18 = await until(`!document.querySelector("[data-context-menu]")`, 3000);
+                    await polishNap(SETTLE_MS);
+                    const place18 = (await placesNow(h))[session("loose")];
+                    const after18 = await blocksNow();
+                    await shot(h, "18b-moved-from-the-keyboard");
+                    rec(
+                        "18 (h). Move to block from the keyboard: ↓ from the menu's first row reaches Move to block, → opens its submenu on the first block that can be picked (the agent's own is off and skipped), ↓ moves to the next, and Enter closes the menu and files the agent under that block by hand",
+                        menu18 === true &&
+                            opened18[0] !== "Move to block" &&
+                            downs18 >= 1 &&
+                            reached18.length === 1 &&
+                            reached18[0] === "Move to block" &&
+                            sub18 === true &&
+                            own18 != null &&
+                            pickable18.length >= 2 &&
+                            pickable18.every((i) => i.block !== own18) &&
+                            entered18.root[0] === "Move to block" &&
+                            entered18.sub.length === 1 &&
+                            entered18.sub[0].block === pickable18[0].block &&
+                            stepped18.sub.length === 1 &&
+                            stepped18.sub[0].block === target18 &&
+                            target18 !== own18 &&
+                            before18[session("loose")]?.by !== "hand" &&
+                            moved18 === true &&
+                            menuGone18 === true &&
+                            place18?.block === target18 &&
+                            place18?.by === "hand" &&
+                            !after18.find((b) => b.key === own18)?.agents.includes(id("loose")),
+                        { menu18, opened18, downs18, reached18, sub18, own18, pickable: pickable18.map((i) => i.block), entered18, stepped18, target18, before: before18[session("loose")], moved18, menuGone18, place18, loose: after18.find((b) => b.agents.includes(id("loose")))?.key }
+                    );
+
+                    // 19 (i). By project: the agent row's menu has no Move to block, since that mode draws no blocks to move between
+                    const proj19 = await setMode("project");
+                    const rowUp19 = await until(`!!document.querySelector('[data-agent-row="${id("th1")}"]')`, 8000);
+                    const rail19 = (await read())?.mode ?? null;
+                    const right19 = rowUp19 && (await click(h, `[data-agent-row="${id("th1")}"]`, "right"));
+                    const menu19 = right19 && (await until(`!!document.querySelector('${menuItem("Rename")}')`, 5000));
+                    const labels19 = menu19 ? await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`) : [];
+                    await shot(h, "19-by-project-menu");
+                    await closeMenu();
+                    // the mode back to By work, as the steps after and the teardown find it
+                    const work19 = await setMode("work");
+                    rec(
+                        "19 (i). In By project the agent row's menu has no Move to block and no New block… (it has Rename), and By work brings the mode back",
+                        proj19 === true &&
+                            rail19 === "project" &&
+                            rowUp19 === true &&
+                            menu19 === true &&
+                            labels19.includes("Rename") &&
+                            !labels19.includes("Move to block") &&
+                            !labels19.includes("New block…") &&
+                            work19 === true,
+                        { proj19, rail19, rowUp19, menu19, labels19, work19 }
+                    );
+
+                    // 20 (j). An agent that heads an item and has no transcript yet has no session to file: Move to block is on its menu,
+                    //    off, and its title says why. The arrows skip it and the pointer on it opens no submenu.
+                    await setRoster(h, roster(ctx, { late: true, late2: true, nosess: true }));
+                    const rowUp20 = await until(`!!document.querySelector('[data-agent-row="${id("nosess")}"]')`, 8000);
+                    // the new row and the ones around it move on the spring: the pointer goes where the row has settled, or it lands on a neighbour
+                    await polishNap(SETTLE_MS);
+                    const heads20 = (await blocksNow()).find((b) => b.agents.includes(id("nosess")))?.key ?? null;
+                    const right20 = rowUp20 && (await click(h, `[data-agent-row="${id("nosess")}"]`, "right"));
+                    const menu20 = right20 && (await until(`!!document.querySelector('${menuItem("Rename")}')`, 5000));
+                    // the menu is this agent's: Copy id shows its short id (the first 8 characters)
+                    const item20 = menu20
+                        ? await h.ev(`(() => {
+                            const el = document.querySelector('${menuItem("Move to block")}');
+                            return {
+                                copyId: (document.querySelector('${menuItem("Copy id")}')?.textContent ?? "").trim(),
+                                item: el == null ? null : { disabled: el.getAttribute("aria-disabled") === "true", title: el.getAttribute("title") },
+                            };
+                        })()`)
+                        : null;
+                    // ↓ round the whole menu once: the highlight never stands on the off row
+                    const seen20 = [];
+                    for (let i = 0; menu20 && i < 40; i++) {
+                        await key(h, "ArrowDown", "ArrowDown", 40);
+                        await polishNap(60);
+                        const at = (await h.ev(HILITE)).root[0] ?? null;
+                        if (seen20.length > 1 && at === seen20[0]) break;
+                        seen20.push(at);
+                    }
+                    const hovered20 = menu20 && (await hover(h, menuItem("Move to block")));
+                    await polishNap(300);
+                    const submenu20 = await h.ev(`!!document.querySelector("[data-context-submenu]")`);
+                    await shot(h, "20-no-transcript-menu");
+                    await closeMenu();
+                    await setRoster(h, roster(ctx, { late: true, late2: true }));
+                    rec(
+                        "20 (j). An agent with no transcript yet, heading an item, shows Move to block off with a title saying it has no transcript; the arrow keys skip it and hovering it opens no submenu",
+                        rowUp20 === true &&
+                            heads20 != null &&
+                            menu20 === true &&
+                            item20 != null &&
+                            item20.copyId.endsWith(id("nosess").slice(0, 8)) &&
+                            item20.item != null &&
+                            item20.item.disabled === true &&
+                            /no transcript/.test(item20.item.title ?? "") &&
+                            seen20.length >= 3 &&
+                            !seen20.includes("Move to block") &&
+                            hovered20 === true &&
+                            submenu20 === false,
+                        { rowUp20, heads20, menu20, item20, seen20, hovered20, submenu20 }
                     );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));

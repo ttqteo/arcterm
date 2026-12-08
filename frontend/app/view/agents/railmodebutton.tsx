@@ -81,7 +81,10 @@ export function RailModeButton() {
         rows[(at + step + rows.length) % rows.length]?.focus();
     };
     return (
-        <div className="relative">
+        // data-owns-keys while open: the key dispatcher runs on window in the capture phase, ahead of onMenuKey, so without it
+        // Escape would also take the Agent surface back to the Cockpit, with the menu closing under it (see ChipMenu in
+        // chatfooter.tsx and chatplusmenu.tsx)
+        <div className="relative" data-owns-keys={open ? "" : undefined}>
             <button
                 ref={trigger}
                 type="button"
