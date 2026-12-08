@@ -96,6 +96,69 @@ func TestStepsSkill(t *testing.T) {
 	}
 }
 
+// TestGrillMeSkill pins what grill-me teaches and the one thing that makes it different from every other shipped
+// skill: Claude must never reach for it on its own, so the frontmatter description opens by forbidding that. It also
+// pins the wave rhythm, the ban on the other process skills while the grill runs, the two ungrillable branches with
+// the ignore check that decides between them, and the close (prose, never a `Handoff` ask). The per-runtime deltas
+// carry the same inert description to the harnesses that have no slash command, so they must be embedded: a plain
+// directory pattern would drop the dot-prefixed .arc directory.
+func TestGrillMeSkill(t *testing.T) {
+	doc, err := fs.ReadFile(FS, "grill-me/SKILL.md")
+	if err != nil {
+		t.Fatalf("grill-me/SKILL.md is not embedded: %v", err)
+	}
+	text := string(doc)
+	if got := frontmatterName(t, text); got != "grill-me" {
+		t.Errorf("grill-me frontmatter name = %q, want grill-me", got)
+	}
+	// the description is the whole guard: Claude reads it to decide whether to load the skill, and every other
+	// shipped skill's description invites that. This one has to refuse first and say what the trigger is.
+	desc := ""
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if d, ok := strings.CutPrefix(line, "description:"); ok {
+			desc = strings.TrimSpace(d)
+			break
+		}
+	}
+	if desc == "" {
+		t.Fatalf("grill-me/SKILL.md has no description in its frontmatter")
+	}
+	if !strings.HasPrefix(desc, "Never load this on your own") {
+		t.Errorf("grill-me's description must open by forbidding the agent to load it on its own; it opens %q", desc)
+	}
+	for _, want := range []string{"grill me", "NOT a trigger"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("grill-me's description does not mention %q", want)
+		}
+	}
+	for _, want := range []string{
+		"superpowers:brainstorming", "superpowers:writing-plans", "arc:brainstorm",
+		"frontier", "Count waves, not questions", "ungrillable",
+		"git check-ignore -q .superpowers/design", "arc:visual", "~/.arc/visuals/",
+		"superpowers:writing-plans", `"from": "the grill"`, "wsh runs start", "writes nothing",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("grill-me/SKILL.md does not mention %q", want)
+		}
+	}
+	// the close is prose: an ask headed Handoff would be drawn as the plan-handoff card with four fixed labels
+	// (chathandoff.ts), so the skill must name that trap rather than reach for AskUserQuestion.
+	if !strings.Contains(text, "Not `AskUserQuestion`") {
+		t.Errorf("grill-me/SKILL.md does not say the close is prose rather than an AskUserQuestion")
+	}
+	// the inert description for the harnesses with no slash command, one file per runtime, embedded with the skill
+	for _, runtime := range []string{"pi", "codex", "opencode", "agy"} {
+		delta, err := fs.ReadFile(FS, "grill-me/.arc/"+runtime+".yaml")
+		if err != nil {
+			t.Errorf("grill-me/.arc/%s.yaml is not embedded (the embed pattern needs all:grill-me): %v", runtime, err)
+			continue
+		}
+		if !strings.HasPrefix(strings.TrimSpace(string(delta)), "description:") {
+			t.Errorf("grill-me/.arc/%s.yaml must be a frontmatter fragment opening with description:", runtime)
+		}
+	}
+}
+
 func TestShippedSkills(t *testing.T) {
 	doc, err := fs.ReadFile(FS, "doc-review/SKILL.md")
 	if err != nil {

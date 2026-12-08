@@ -136,9 +136,10 @@ arcterm mang theo vài skill dạy agent dùng `wsh` và quy ước của cockpi
 | `arc:learn` | Ghi lại lời sửa hay lời dặn lặp lại của bạn (`wsh learn note`) để nó thành một luật bạn duyệt |
 | `arc:notes` | Viết một ghi chú khi bạn bảo "note lại" (`wsh note add`); ghi chú nằm trong Search → Notes |
 | `arc:steps` | Với việc từ ba bước trở lên, viết các bước thành một khối `arc-steps` trong câu trả lời và viết lại cả khối mỗi khi một bước đổi, để Chat hiện kế hoạch thành checklist; Chat chỉ vẽ khối này cho agent Claude Code |
+| `arc:grill-me` | Chỉ khi bạn gõ `/arc:grill-me` (hoặc bảo "grill tôi đi"): agent phỏng vấn ngược, hỏi theo đợt về một ý còn lỏng cho tới khi hết giả định chưa nói ra, không ghi lại gì; agent không bao giờ tự với tới skill này |
 | `arc:visual` | Khi một biểu đồ, hình minh họa, widget tương tác, quiz hay bản phác UI nhỏ giải thích tốt hơn chữ, viết một file HTML dưới `~/.arc/visuals` và nêu nó trong khối `arc-visual` để Chat vẽ ngay trong cuộc trò chuyện; Chat chỉ vẽ khối này cho agent Claude Code |
 
-Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `conductor`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `visual`).
+Với Claude Code, các skill này nằm trong arc mod (`~/.arc/claude-mod/skills/`, kèm luật bạn đã duyệt qua `wsh learn`) nên hiện tên `arc:<skill>`; harness khác (codex, pi…) đọc chúng từ vault với tên không có prefix (`runs`, `cockpit`, `initiatives`, `conductor`, `doc-review`, `handoff`, `design`, `brainstorm`, `council`, `detach`, `learn`, `notes`, `steps`, `visual`, `grill-me`).
 
 ## Xem thêm
 

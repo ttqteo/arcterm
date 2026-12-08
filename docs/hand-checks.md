@@ -24,6 +24,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **Delete the hand copy of the grill-me skill** once arcterm has been rebuilt and `task install`
+  has run: `~/.claude/skills/grill-me/SKILL.md` (and its folder). The copy was put there so `/grill-me` works
+  before a build; after the install the arc mod has the real one as `/arc:grill-me`, and two skills declaring
+  `name: grill-me` sit side by side. Check `/arc:grill-me` is listed first, then delete the copy.
 - [ ] (arcterm) **The What's new picture for Ask in side chat is still `shot: none`** (the CHANGELOG line that opens
   Added: select a passage in Chat, press `a`). A run can't take it: with the Ask tab open on an answered question in
   the dev app, run `node scripts/whatsnew-shot.mjs rail-ask --selector 'aside[aria-label="Agent details"]'` and
@@ -310,3 +314,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 - [ ] (arcterm) **Enter in the `/` menu fills a command typed in full.** In a Claude agent's chat box type `/btw` and
   press Enter: the box reads `/btw ` with the caret after the space, the menu closes, nothing is sent. Type a question,
   Enter sends it as a side answer. `/clear` + Enter, Enter clears; `/usage` + Enter still opens its card at once.
+
+- [ ] (arcterm) **The Ask quote opens and folds on the spring.** In a Claude agent, select a long passage of Chat
+  (several paragraphs) and press `a`. The staged quote above the box keeps the passage's own line breaks, shows three
+  lines and a chevron. Press it: the box grows to the whole passage on the spring, no snap and no in-between height
+  left behind; press it again to fold. Press it twice fast: it ends open or shut, never stuck part-way. With reduced
+  motion on, both happen at once. Widen the rail past the passage's length: the chevron goes. The end states ran in
+  `task verify:ui -- rail-ask-side-chat` step 8 (folded 48px, open 112px, folded again 48px); the spring between them
+  was never watched frame by frame, and neither was the twice-fast press.

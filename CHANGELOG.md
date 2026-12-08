@@ -34,6 +34,9 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- `/grill-me` turns the interview around: you bring an idea that is still loose and the agent
+  questions you in waves, a whole numbered list at a time, until there is no unstated assumption left. It writes
+  nothing; when the session turns out to have work in it, it offers a spec, a brainstorm or a run at the end.
 - Select a passage in Chat and press `a` (or pick Ask privately in the selection's menu) to open the Ask tab on the
   right rail and ask about it on Sonnet without sending the agent anything. The answer flows in as it is written, and
   one button puts it into the agent's chat box as a draft you edit and send. <!-- big --> <!-- shot: none -->
@@ -45,6 +48,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- The Ask tab widens with the rail's grip, like Council, so a long answer is not read in 300px. Its answers draw as
+  markdown, and a quoted passage keeps the line breaks it had: it folds to three lines and opens where it sits when
+  pressed, instead of hiding its full text in a tooltip.
 - Chat draws earlier messages by itself as you scroll up towards the top of a conversation, so Show earlier no longer
   needs a press and the list of your prompts fills in as you go. Opening an agent still reads no more than before.
 - New agent's Model menu is now the chat box's menu: Default, then Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5
@@ -65,6 +71,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Typing in the Files tab's filter keeps up with you in a big repo. The first letters of a filter match thousands of
+  files, and the rail drew a row for every one of them before it could draw your next keystroke; it now lists the
+  first 300, says how many there are in all, and tells you to type more to narrow it.
 - A question an agent asks while the window sits unused, the display off, now shows in Chat when you come back: Chat
   no longer reads "Working" for hours while the agent waits on you.
 - The time on Chat's "Working" line leaves out the time the agent's questions waited for your answer, so a turn you
