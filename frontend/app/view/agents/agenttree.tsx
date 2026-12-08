@@ -55,6 +55,7 @@ import {
     FolderOpen,
     Gift,
     GitBranch,
+    Hand,
     Hash,
     Hourglass,
     LayoutDashboard,
@@ -62,7 +63,6 @@ import {
     MessageCircleQuestion,
     MessagesSquare,
     Moon,
-    MoveHorizontal,
     Pencil,
     PenTool,
     Pin,
@@ -246,6 +246,7 @@ import {
     blockRenameId,
     effortTitleMap,
     groupingSessions,
+    handBlockAgents,
     isLabelBlock,
     itemDropPlan,
     keptAgentIds,
@@ -1758,9 +1759,12 @@ function ParentRow({
     pair,
     where,
     moved,
+    inHandBlock,
 }: {
     where?: RowWhere; // where it lives: the Flat list's project and board (flatlist.ts), the tree's board (bubbleWhere)
     moved?: boolean; // By work: the person put it in its block by hand (movedByHand), so no grouping turn moves it
+    // By work: it sits in a block made by hand, whose divider already shows the hand, so a moved row shows no mark of its own
+    inHandBlock?: boolean;
     model: AgentsViewModel;
     agent: AgentVM;
     checks?: ChecksFold; // the builder check and judge sessions it started, which its chip folds
@@ -2115,6 +2119,10 @@ function ParentRow({
         </span>
     ) : null;
 
+    // put in its block by hand: a mark at the head of the line under the name, where no badge of the name line can push it.
+    // None in a block made by hand, whose divider already shows the hand
+    const movedMark = moved && !inHandBlock ? <MovedMark /> : null;
+
     // The animating motion.div wrapper lives in AgentTree (direct AnimatePresence child, required for
     // popLayout to pop an exiting row out of flow). This is just the row body + subagent reveal.
     return (
@@ -2130,6 +2138,7 @@ function ParentRow({
                 {...originHover}
                 data-agent-row={agent.id}
                 data-agent-picked={picks?.picked ? "" : undefined}
+                data-agent-moved={moved ? "" : undefined}
                 {...dragSource(agent, !renaming)}
                 className={cn(
                     "group/agentrow relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[8px] transition-colors duration-[140ms]",
@@ -2174,7 +2183,6 @@ function ParentRow({
                         </span>
                         <PaneTag model={model} id={agent.id} />
                         {pinned && lead == null ? <PinMark /> : null}
-                        {moved ? <MovedMark /> : null}
                         {laterAt != null ? <LaterMark title={laterTitle(laterAt, now, formatAgeShort)} /> : null}
                         {/* a lead's second line already holds its workers chip, progress and badges */}
                         {lead ? subsChip : null}
@@ -2205,6 +2213,7 @@ function ParentRow({
                             live={lead.live}
                             note={
                                 <>
+                                    {movedMark}
                                     {drafted ? <DraftWord id={agent.id} /> : null}
                                     {askNote ?? compactNote}
                                 </>
@@ -2223,6 +2232,7 @@ function ParentRow({
                     // branch. @container: the subagents chip drops its word when this line is narrow. The project comes
                     // before the model: the model shows whole or not at all, and goes first when the line is short
                     <div className={cn(CONVERSATION_META, "@container mt-[3px]", dim && "text-ink-faint")}>
+                        {movedMark}
                         {where != null ? <WhereLabel model={model} agentId={agent.id} where={where} /> : null}
                         {where != null && !shownModel && shownBranch && brainstormFile == null ? (
                             <span aria-hidden className="flex-none text-ink-faint">
@@ -3124,18 +3134,18 @@ function PinMark() {
     );
 }
 
-// The mark after the name of an agent the person put in its block by hand (agentgroupstore.ts moveToBlock): the small arrows
-// the board draws. It stays where it was put: no grouping turn files it again.
+// The mark of an agent the person put in its block by hand (agentgroupstore.ts moveToBlock): the hand a hand-made block's
+// divider draws, at the head of the row's meta line. It stays where it was put: no grouping turn files it again.
 function MovedMark() {
     return (
         <span
             role="img"
             aria-label="Moved by hand"
             title="You put this agent in its block"
-            data-agent-moved
+            data-agent-moved-mark
             className="flex flex-none text-ink-faint"
         >
-            <MoveHorizontal size={10} aria-hidden />
+            <Hand size={10} aria-hidden />
         </span>
     );
 }
@@ -4649,7 +4659,7 @@ function SparkMark() {
     );
 }
 
-// Where a block came from, as a 10px mark: the initiative's diamond, the model's rays, the arrows of a block the person
+// Where a block came from, as a 10px mark: the initiative's diamond, the model's rays, the hand of a block the person
 // made by hand (an agent they moved into it), none for Other. There is no folder mark: By work never cuts by project.
 function BlockMark({ source }: { source: DividerBlock["source"] }) {
     switch (source) {
@@ -4667,7 +4677,7 @@ function BlockMark({ source }: { source: DividerBlock["source"] }) {
             return <SparkMark />;
         case "hand":
             return (
-                <MoveHorizontal
+                <Hand
                     size={10}
                     strokeWidth={2}
                     aria-hidden
@@ -5093,6 +5103,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
+    // the agents of a block made by hand: its divider's hand says they were put there, so their rows carry no mark of it
+    const inHandBlock = useMemo(() => (mode === "work" ? handBlockAgents(rows) : new Set<string>()), [mode, rows]);
     const pinnedBlockMotion = usePartMotion(springFoldHeight);
     // By work names the block of the agents that have none, with one small-model call for the batch (agentgroupstore.ts):
     // every render hands over the drawn items whose session has no place and no initiative, and the store gathers them for
@@ -5550,6 +5562,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         inCouncil={seated.has(r.agent.id)}
                         where={r.where ?? bubbleWhere(r.bubbleOf)}
                         moved={mode === "work" && movedByHand(blockPlaces, r.agent.transcriptPath)}
+                        inHandBlock={inHandBlock.has(r.agent.id)}
                     />
                 );
                 break;
@@ -5581,6 +5594,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         inCouncil={seated.has(r.agent.id)}
                         where={r.where}
                         moved={mode === "work" && movedByHand(blockPlaces, r.agent.transcriptPath)}
+                        inHandBlock={inHandBlock.has(r.agent.id)}
                     />
                 );
                 break;

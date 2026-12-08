@@ -7,6 +7,7 @@ import {
     blockRenameId,
     effortTitleMap,
     groupingSessions,
+    handBlockAgents,
     isLabelBlock,
     itemDropPlan,
     keptAgentIds,
@@ -128,6 +129,26 @@ describe("movedByHand", () => {
         expect(movedByHand(places, "/x/two.jsonl")).toBe(false);
         expect(movedByHand(places, "/x/three.jsonl")).toBe(false);
         expect(movedByHand(places, undefined)).toBe(false);
+    });
+});
+
+describe("handBlockAgents", () => {
+    it("lists the agents under a hand block only, up to the next divider or folder", () => {
+        const rows = [
+            { kind: "divider", block: { source: "hand" } },
+            { kind: "parent", agent: { id: "a" } },
+            { kind: "lead", agent: { id: "b" } },
+            { kind: "divider", block: { source: "model" } },
+            { kind: "parent", agent: { id: "c" } },
+            { kind: "divider", block: { source: "hand" } },
+            { kind: "parent", agent: { id: "d" } },
+            { kind: "divider" },
+            { kind: "parent", agent: { id: "e" } },
+            { kind: "divider", block: { source: "hand" } },
+            { kind: "group" },
+            { kind: "parent", agent: { id: "f" } },
+        ];
+        expect([...handBlockAgents(rows)]).toEqual(["a", "b", "d"]);
     });
 });
 

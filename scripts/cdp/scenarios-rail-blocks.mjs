@@ -171,7 +171,7 @@ const RAIL = `(() => {
                 project: el.hasAttribute("data-project-divider"),
             });
         } else if (el.hasAttribute("data-agent-row")) {
-            seq.push({ kind: "agent", id: el.getAttribute("data-agent-row"), moved: el.querySelector("[data-agent-moved]") != null });
+            seq.push({ kind: "agent", id: el.getAttribute("data-agent-row"), moved: el.hasAttribute("data-agent-moved"), mark: el.querySelector("[data-agent-moved-mark]") != null });
         } else if (el.hasAttribute("data-agent-run-row")) {
             seq.push({ kind: "run", id: el.getAttribute("data-agent-run-row") });
         } else if (el.hasAttribute("data-tree-board")) {
@@ -196,13 +196,14 @@ function blocksOf(rail) {
     let cur = null;
     for (const e of rail?.seq ?? []) {
         if (e.kind === "block") {
-            cur = { ...e, agents: [], moved: [] };
+            cur = { ...e, agents: [], moved: [], marked: [] };
             out.push(cur);
         } else if (e.kind === "asleep") {
             cur = null;
         } else if (e.kind === "agent" && cur != null) {
             cur.agents.push(e.id);
             if (e.moved) cur.moved.push(e.id);
+            if (e.mark) cur.marked.push(e.id);
         }
     }
     return out;
@@ -635,6 +636,7 @@ export default function (kit) {
                             moved6 &&
                             docs6?.agents.includes(id("th3")) &&
                             docs6?.moved.includes(id("th3")) &&
+                            docs6?.marked.includes(id("th3")) &&
                             !thesis6?.agents.includes(id("th3")) &&
                             thesis6?.count === 2 &&
                             docs6?.count === 3 &&
@@ -700,6 +702,8 @@ export default function (kit) {
                             papers8?.label === "Papers" &&
                             papers8?.source === "hand" &&
                             [id("th1"), id("th2")].every((a) => papers8.agents.includes(a) && papers8.moved.includes(a)) &&
+                            // a block made by hand shows the hand on its divider only, none on its rows
+                            papers8.marked.length === 0 &&
                             Array.isArray(stored8) &&
                             stored8.includes("label:Papers") &&
                             !stored8.includes("label:Thesis") &&
