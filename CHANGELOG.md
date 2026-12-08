@@ -72,6 +72,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Coming back to an agent, or opening it from a board, puts Chat where you left it again. It could land far up the
+  conversation instead, on a message you read long ago (the prompt bar on an old one, such as 8/18), whenever arcterm
+  had let go of that conversation's loaded lines meanwhile, which looked random.
 - Removing anything in Settings → Storage answers at once. The server measured the whole category again before it
   replied, so on a loaded machine a run worktree's Remove sat there for up to a minute with no toast; it now drops
   what it removed from the list and reads the folders again in the background.

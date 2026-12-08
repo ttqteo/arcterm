@@ -202,7 +202,14 @@ import { useConversationRuns } from "./runoriginstore";
 import { runQueueAtom, runQueueStartedAtom, useRunQueueFeed } from "./runqueuestore";
 import { RELEASE_TAIL_EVENT } from "./sticktobottom";
 import { compactionsByIdAtom, openSubagent } from "./subagentsstore";
-import { firstItemBelow, keepTranscriptPlace, layoutPerScreenPx, transcriptPlace } from "./transcriptplace";
+import {
+    anchorIndex,
+    anchorOf,
+    firstItemBelow,
+    keepTranscriptPlace,
+    layoutPerScreenPx,
+    transcriptPlace,
+} from "./transcriptplace";
 import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
 
@@ -1861,11 +1868,15 @@ export function ChatConversation({
             placedFor.current = placeId;
             return;
         }
-        // the kept entry's index in these entries (it was kept less the window's offset then)
-        const place = { ...kept, key: kept.key + keyOffset };
+        // the kept entry's index in these entries: by its anchor's record where it has one, -1 while that record is above
+        // the lines read so far; else by its key, kept less the window's offset then. A key counts from the window's first
+        // read, and the window may have been read again from another line since (the cache keeps only the last few), where
+        // the same key names an entry far above the one kept
+        const anchored = kept.anchor != null ? anchorIndex(entries, kept.anchor) : null;
+        const place = { ...kept, key: anchored ?? kept.key + keyOffset };
         // the last item starting at or before the kept entry holds it
         let at = -1;
-        for (let i = 0; i < items.length && keyIndex(items[i].key) <= place.key; i++) {
+        for (let i = 0; anchored !== -1 && i < items.length && keyIndex(items[i].key) <= place.key; i++) {
             at = i;
         }
         if (at < 0) {
@@ -2046,6 +2057,7 @@ export function ChatConversation({
             }
             keepTranscriptPlace(placeId, {
                 key: keyIndex(item.key) - offsetRef.current,
+                anchor: anchorOf(entriesRef.current, keyIndex(item.key)),
                 // in layout px, as the restore adds it: a scroll while the window scales in reads it shorter
                 offset:
                     (viewTop - drawn[at].getBoundingClientRect().top) *
