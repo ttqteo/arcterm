@@ -351,6 +351,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `task verify:ui -- rail-ask-side-chat` step 8 (folded 48px, open 112px, folded again 48px); the spring between them
   was never watched frame by frame, and neither was the twice-fast press.
 
+- [ ] (arcterm) **Reply from an Ask answer.** In the Ask tab, select a sentence of an answer: the floating bar shows
+  Reply and Copy only (no Ask privately). Press it, or `q`: that sentence lands in the agent's chat box as a quote
+  under whatever was typed there, the bar and the selection go, and the agent is sent nothing. With the agent's cell
+  showing Terminal instead of Chat, the bar does not come up at all. Ran in `task verify:ui -- rail-ask-side-chat`
+  step 4; not tried by hand in the real app.
+
 - [ ] **(arcterm) A selection takes the words that point at the board, and a ref badge, with it.** In a Claude agent
   whose Chat sits beside a board, find a reply with a board pointer (words with a solid accent underline, from a
   `[words](#shape-…)` link) or a phrase match (dotted), and a reply with an agent or run badge. Drag over the whole

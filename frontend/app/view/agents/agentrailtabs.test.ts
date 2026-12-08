@@ -595,8 +595,8 @@ describe("the Ask tab", () => {
         expect(selectKey(p, "ask", ask).tab).toBe("ask");
     });
 
-    it("stays at Overview's fixed width, so the rail does not resize when it opens", () => {
-        expect(wideTabOf("ask")).toBeNull();
+    it("widens with File's grip and width, as Council does: an answer reads long", () => {
+        expect(wideTabOf("ask")).toBe("file");
     });
 });
 
