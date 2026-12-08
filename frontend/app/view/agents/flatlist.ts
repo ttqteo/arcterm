@@ -286,8 +286,19 @@ const ENDS_ITEMS = new Set<ProjectTreeRow["kind"]>(["group", "asleep", "divider"
 /** Pure: the items of `rows` (flatTree's output, or projectTree's) as the block model reads them, in row order, with
  *  none for an item that is no agent's (a council, a board, a queued plan …). A row that ends the items (a divider, the
  *  asleep row, a service, a terminal) belongs to none of them, so a list with blocks and its tail reads as it was drawn.
+ *  A sleeper is no item, wherever its row is drawn: every agent an `asleep` row (or an all-asleep folder's `group` row)
+ *  names is left out, the one under an open group and the one open on the surface that flatTree draws as an ordinary
+ *  row right above the folded asleep row alike, so this is exactly what blockRows cut into blocks.
  *  What a grouping turn asks about is `ungrouped` over this. */
 export function blockItems(rows: readonly ProjectTreeRow[], pinnedAgents: ReadonlySet<string>): BlockItem[] {
+    const sleeping = new Set<string>();
+    for (const r of rows) {
+        if (r.kind === "asleep") {
+            r.ids.forEach((id) => sleeping.add(id));
+        } else if (r.kind === "group" && r.sleepers != null) {
+            r.sleepers.ids.forEach((id) => sleeping.add(id));
+        }
+    }
     const out: BlockItem[] = [];
     let run: ProjectTreeRow[] = [];
     const flush = () => {
@@ -302,7 +313,7 @@ export function blockItems(rows: readonly ProjectTreeRow[], pinnedAgents: Readon
     for (const r of rows) {
         if (ENDS_ITEMS.has(r.kind)) {
             flush();
-        } else {
+        } else if (!(r.kind === "parent" && sleeping.has(r.agent.id))) {
             run.push(r);
         }
     }
