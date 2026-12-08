@@ -420,24 +420,34 @@ export default function (kit) {
                 await typeLines(h, A, ["có, thêm cache đi"]);
                 const second = await reply(LONG_PARA);
                 await typeLines(h, A, ["cái này thì sao?"]);
+                // a Reply's quote folds into a quote block in the box (chateditorquotepill.tsx): its "> " lines are the
+                // block's, not characters in the draft, so the draft reads the passages themselves
                 const got = await h.ev(`(() => {
                     const layer = ${layerOf(A)};
+                    const input = ${inputOf(A)};
                     return {
                         overEditor: layer?.querySelectorAll("[data-chat-quotes], [data-chat-quote-chip]").length ?? 0,
+                        pills: [...(input?.querySelectorAll("[data-chat-quote-pill]") ?? [])].map((p) =>
+                            p.textContent.trim().slice(0, 24)
+                        ),
                     };
                 })()`);
                 const draft = await readBox(h, A).then((b) => b.text).catch(() => "");
                 const at = (t) => draft.indexOf(t);
                 const ordered =
-                    at("> Sent it to the endpoint") === 0 &&
-                    at("> Sent it to the endpoint") < at("có, thêm cache đi") &&
-                    at("có, thêm cache đi") < at("> " + LONG_PARA.slice(0, 20)) &&
-                    at("> " + LONG_PARA.slice(0, 20)) < at("cái này thì sao?");
+                    at("Sent it to the endpoint") === 0 &&
+                    at("Sent it to the endpoint") < at("có, thêm cache đi") &&
+                    at("có, thêm cache đi") < at(LONG_PARA.slice(0, 20)) &&
+                    at(LONG_PARA.slice(0, 20)) < at("cái này thì sao?");
+                const pilled =
+                    got.pills.length === 2 &&
+                    got.pills[0].startsWith("Sent it to the endpoint") &&
+                    got.pills[1].startsWith(LONG_PARA.slice(0, 20));
                 await shot(h, "7-quotes-in-place");
                 rec(
-                    `${name}: the draft reads quote, text, quote, text; no quote block over the editor`,
-                    first && second && ordered && got.overEditor === 0,
-                    { first, second, ordered, ...got, draft }
+                    `${name}: the draft reads quote, text, quote, text, each quote a quote block in the box and none over the editor`,
+                    first && second && ordered && pilled && got.overEditor === 0,
+                    { first, second, ordered, pilled, ...got, draft }
                 );
             });
 
