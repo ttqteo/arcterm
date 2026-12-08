@@ -21,8 +21,7 @@ export function useTreeMoveLog(
     agents: AgentVM[],
     order: string[],
     waits: ReadonlyMap<string, string>,
-    pinned: ReadonlySet<string> | readonly string[],
-    focusId: string | undefined
+    pinned: ReadonlySet<string> | readonly string[]
 ): void {
     const prev = useRef<TreeSnapshot | null>(null);
     const anchored = new Set(order);
@@ -36,8 +35,6 @@ export function useTreeMoveLog(
             rosterAt: i,
             waitsOn: waits.get(a.id),
             pinned: pins.has(a.id),
-            focused: a.id === focusId,
-            sleeping: a.sleeping != null,
         });
     });
     const snap = treeSnapshot(rows, inputs, names, order.length);
@@ -45,7 +42,7 @@ export function useTreeMoveLog(
     const key = snap.order
         .map((id) => {
             const s = snap.spots.get(id)!;
-            return `${id}:${s.project}:${s.nested ? 1 : 0}:${s.depth}:${s.asleep ? 1 : 0}:${s.split ? 1 : 0}`;
+            return `${id}:${s.project}:${s.nested ? 1 : 0}:${s.depth}:${s.split ? 1 : 0}`;
         })
         .join(",");
     const snapRef = useRef(snap);

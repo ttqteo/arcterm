@@ -3,7 +3,7 @@
 //
 // Why an agent's row moved in the sidebar tree: a log line per row that changed place between two layouts, with what
 // changed in the inputs that place it. The tree's order is anchored only as far as orderAtom reaches, and rows also
-// nest (waits, quick runs), gather into a folder's asleep group and join splits, so a row that jumps has several
+// nest (waits, quick runs) and join splits, so a row that jumps has several
 // possible causes; these lines name the one that acted. Pure; agenttree.tsx snapshots each layout and sends the lines to
 // waveapp.log.
 
@@ -14,9 +14,6 @@ export interface TreeRowLike {
     agent?: { id: string; name?: string };
     nested?: boolean;
     depth?: number;
-    asleep?: true;
-    ids?: string[];
-    open?: boolean;
     cells?: { id: string }[];
 }
 
@@ -26,20 +23,17 @@ export interface TreeInputs {
     rosterAt: number; // index in the roster (the session sidebar's visual order: pinned tabs, then by cwd folder)
     waitsOn?: string; // the agent it waits on (agentwaits.ts)
     pinned: boolean;
-    focused: boolean;
-    sleeping: boolean;
 }
 
 export interface TreeSpot {
     project: string;
     nested: boolean;
     depth: number;
-    asleep: boolean; // gathered into its folder's asleep group (shown open or folded away)
     split: boolean; // a cell of its folder's split row
 }
 
 export interface TreeSnapshot {
-    order: string[]; // agent ids in the order drawn; a folded asleep group's sleepers at its row
+    order: string[]; // agent ids in the order drawn
     spots: Map<string, TreeSpot>;
     names: Map<string, string>;
     inputs: Map<string, TreeInputs>;
@@ -69,16 +63,11 @@ export function treeSnapshot(
                 project,
                 nested: r.nested === true,
                 depth: r.depth ?? 0,
-                asleep: r.asleep === true,
                 split: false,
             });
         } else if (r.kind === "split") {
             for (const c of r.cells ?? []) {
-                put(c.id, { project, nested: false, depth: 0, asleep: false, split: true });
-            }
-        } else if (r.kind === "asleep" && !r.open) {
-            for (const id of r.ids ?? []) {
-                put(id, { project, nested: false, depth: 0, asleep: true, split: false });
+                put(c.id, { project, nested: false, depth: 0, split: true });
             }
         }
     }
@@ -132,9 +121,6 @@ function flagReasons(a: TreeSpot, b: TreeSpot, nameOf: (id?: string) => string, 
     }
     if (a.depth !== b.depth) {
         out.push(`depth ${a.depth} -> ${b.depth} (quick-run or board nesting)`);
-    }
-    if (a.asleep !== b.asleep) {
-        out.push(b.asleep ? "gathered into the asleep group" : "left the asleep group");
     }
     if (a.split !== b.split) {
         out.push(b.split ? "joined the folder's split" : "left the folder's split");
@@ -191,9 +177,6 @@ export function treeMoves(a: TreeSnapshot, b: TreeSnapshot): TreeMove[] {
             }
             if ((ia?.pinned ?? false) !== (ib?.pinned ?? false)) {
                 reasons.push(ib?.pinned ? "pinned" : "unpinned");
-            }
-            if ((ia?.focused ?? false) !== (ib?.focused ?? false) && (ib?.sleeping || ia?.sleeping)) {
-                reasons.push(ib?.focused ? "focused while asleep: shown above its group" : "unfocused while asleep");
             }
             if (a.anchorSize !== b.anchorSize) {
                 reasons.push(`orderAtom ${a.anchorSize} -> ${b.anchorSize} ids`);

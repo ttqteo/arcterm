@@ -224,7 +224,7 @@ export interface BlockDrop {
 }
 
 // rows that end a run of blocks: nothing after one belongs to a block (the same set treeorder's ENDS_ITEM holds)
-const ENDS_BLOCKS = new Set(["group", "asleep", "divider", "service", "terminal"]);
+const ENDS_BLOCKS = new Set(["group", "divider", "service", "terminal"]);
 
 /** Pure: the gap above row `index` (`rows.length` is the gap after the last row) against the blocks. It says nothing
  *  of whether the gap is a legal drop for an item: a gap inside an item still reports its block, and treeorder's

@@ -12,11 +12,9 @@ const row = (id: string, over: Partial<TreeRowLike> = {}): TreeRowLike => ({
 });
 
 function snap(rows: TreeRowLike[], inputs: Record<string, Partial<TreeInputs>> = {}, anchorSize = 0) {
-    const ids = rows.flatMap((r) => (r.agent ? [r.agent.id] : (r.ids ?? [])));
+    const ids = rows.flatMap((r) => (r.agent ? [r.agent.id] : []));
     const map = new Map<string, TreeInputs>();
-    ids.forEach((id, i) =>
-        map.set(id, { anchored: false, rosterAt: i, pinned: false, focused: false, sleeping: false, ...inputs[id] })
-    );
+    ids.forEach((id, i) => map.set(id, { anchored: false, rosterAt: i, pinned: false, ...inputs[id] }));
     return treeSnapshot(rows, map, new Map(ids.map((id) => [id, id.toUpperCase()])), anchorSize);
 }
 
@@ -40,12 +38,6 @@ describe("treeMoves", () => {
         const b = snap([row("a"), row("c"), row("b", { nested: true })], { b: { waitsOn: "c" } });
         expect(treeMoves(a, b).find((m) => m.id === "b")?.reasons).toEqual(["nested: waits on C"]);
         expect(treeMoves(b, a).find((m) => m.id === "b")?.reasons).toEqual(["unnested: wait ended"]);
-    });
-
-    it("counts a folded asleep group's sleepers at its row", () => {
-        const a = snap([row("a"), row("b")]);
-        const b = snap([row("b"), { kind: "asleep", project: "arcterm", ids: ["a"], open: false }]);
-        expect(treeMoves(a, b)).toMatchObject([{ id: "a", reasons: ["gathered into the asleep group"] }]);
     });
 
     it("names an anchor that came from the Cockpit", () => {

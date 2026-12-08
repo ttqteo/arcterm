@@ -27,10 +27,6 @@ function group(project: string): ProjectTreeRow {
     return { kind: "group", project } as ProjectTreeRow;
 }
 
-function asleepRow(project = "arcterm"): ProjectTreeRow {
-    return { kind: "asleep", project, count: 1, ids: ["z"], open: false };
-}
-
 function divider(project = "arcterm"): ProjectTreeRow {
     return { kind: "divider", project };
 }
@@ -77,7 +73,6 @@ describe("treeItemKey", () => {
     it("gives no key to a row that belongs to an item", () => {
         expect(treeItemKey(parent("a", "p", { depth: 1 }))).toBeUndefined();
         expect(treeItemKey(parent("a", "p", { nested: true }))).toBeUndefined();
-        expect(treeItemKey(parent("a", "p", { asleep: true }))).toBeUndefined();
         expect(
             treeItemKey({
                 kind: "check",
@@ -88,7 +83,6 @@ describe("treeItemKey", () => {
             } as ProjectTreeRow)
         ).toBeUndefined();
         expect(treeItemKey({ kind: "worker", agent: vm("w"), project: "p", run, task: {} } as never)).toBeUndefined();
-        expect(treeItemKey(asleepRow())).toBeUndefined();
         expect(treeItemKey({ kind: "queued", project: "p", run, count: 1, open: false })).toBeUndefined();
         expect(treeItemKey({ kind: "final", project: "p", run } as ProjectTreeRow)).toBeUndefined();
         expect(treeItemKey(group("p"))).toBeUndefined();
@@ -159,14 +153,6 @@ describe("orderAnchors", () => {
             parent("w", "thesis", { depth: 1 }),
         ];
         expect(orderAnchors(rows).get("board:thesis/new")).toEqual(["agent:y", "agent:w"]);
-    });
-    it("an asleep group ends the item before it", () => {
-        const rows = [
-            board("b", ""),
-            { kind: "asleep", project: "*", count: 1, ids: ["s"], open: true } as ProjectTreeRow,
-            parent("s", "thesis", { asleep: true, depth: 1 }),
-        ];
-        expect(orderAnchors(rows).get("board:thesis/b")).toEqual([]);
     });
 });
 
@@ -261,17 +247,16 @@ describe("dropTarget", () => {
             group("arcterm"),
             parent("a1"),
             parent("a2"),
-            asleepRow("arcterm"),
             divider("arcterm"),
             group("thesis"),
             parent("t1", "thesis"),
         ];
         expect(dropTarget(rows, 3, none)).toMatchObject({ before: null, after: "agent:a2", project: "arcterm" });
-        expect(dropTarget(rows, 6, none)).toMatchObject({ before: "agent:t1", after: null, project: "thesis" });
-        expect(dropTarget(rows, 5, none)).toBeNull();
+        expect(dropTarget(rows, 5, none)).toMatchObject({ before: "agent:t1", after: null, project: "thesis" });
+        expect(dropTarget(rows, 4, none)).toBeNull();
     });
     it("is null when the gap touches no item", () => {
-        expect(dropTarget([group("arcterm"), asleepRow()], 1, none)).toBeNull();
+        expect(dropTarget([group("arcterm"), divider()], 1, none)).toBeNull();
     });
     it("marks the pinned side", () => {
         const rows = [parent("p1"), parent("u1")];

@@ -217,7 +217,7 @@ import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
 import { blockItems, pinnedRowCount, sidebarRows } from "./flatlist";
 import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./focusswitch";
-import { foldedKeys, foldHas, foldVariants, newlyOpened, rowFolds, type FoldCustom } from "./foldmotion";
+import { foldVariants, newlyOpened, rowProjects, type FoldCustom } from "./foldmotion";
 import { isDividerDrag, isTreeItemDrag, type TreeItemDrag } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
 import { LandedClose } from "./landedclose";
@@ -240,7 +240,7 @@ import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHe
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
-import { collapsedProjectsAtom, openAsleepAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
+import { collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import {
     blockRenameId,
@@ -249,7 +249,6 @@ import {
     handBlockAgents,
     isLabelBlock,
     itemDropPlan,
-    keptAgentIds,
     mergeTargets,
     movedByHand,
     moveMenuOf,
@@ -299,14 +298,8 @@ import {
 import { dagProgressLabel, finishedRunLabel, runComplete, runStatusView, splitProgressText } from "./runmodel";
 import { openRunFromAgent } from "./runopen";
 import { brainstormRunSuperseded, finishedRun, hideableOriginRuns, originLinks, type OriginLink } from "./runorigin";
-import { originLitTargets } from "./runoriginasleep";
-import {
-    hoveredOriginAtom,
-    originHoverProps,
-    runOriginStateAtom,
-    setOriginTargets,
-    useOriginLit,
-} from "./runoriginasleepstore";
+import { originLitTargets } from "./runoriginlit";
+import { hoveredOriginAtom, originHoverProps, setOriginTargets, useOriginLit } from "./runoriginlitstore";
 import {
     hiddenRunIdsAtom,
     hideStartedRuns,
@@ -382,9 +375,9 @@ import {
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
 import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
-import { unreadLabel, unreadTotal } from "./unreadagents";
+import { unreadLabel } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
-import { isWaking, wakingAtom } from "./wakingstore";
+import { isWaking } from "./wakingstore";
 import { folderName } from "./worktreegone";
 import { goneTerminalIdsAtom } from "./worktreegonestore";
 
@@ -634,8 +627,8 @@ const newBlockAtAtom = atom<NewBlockAt | null>(null) as PrimitiveAtom<NewBlockAt
 // blocks, so a place filed there would show nothing until the mode changed, and the menu never changes the mode for the
 // person. The submenu lists the blocks the rail draws now (activeNavRows), with none hidden as pinned; the agent's own is
 // ticked and cannot be picked; Other is last when it holds anything. An agent that heads no item (one nested under another,
-// a sleeper: blockItems leaves it out, the one open on the surface above the asleep row too) has no block to move out of,
-// so the item is left out; one with no transcript has no session to file, so the item is off and says why.
+// its row belongs to that agent's item) has no block to move out of, so the item is left out; one with no transcript has
+// no session to file, so the item is off and says why.
 function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     if (globalStore.get(treeModeAtom) !== "work") {
         return [];
@@ -1005,7 +998,7 @@ function RunningBadge({ n }: { n: number }) {
     );
 }
 
-// The sessions marked for later that a fold hides (a folded folder, a folded asleep group): the amber ribbon a marked
+// The sessions marked for later that a folded folder hides: the amber ribbon a marked
 // row hangs (LaterMark), standing on the line here, and how many, as RunningBadge draws its dot and number
 function FoldedLater({ n }: { n: number }) {
     const label = `${n} marked for later`;
@@ -1028,35 +1021,6 @@ function FoldedLater({ n }: { n: number }) {
 // What a folded folder holds, the nav rail's agent mark and a terminal's, each with its number, so it fits beside the
 // name and the badges; folderCounts' words are its label. It is the part of the far end that gives way: a mark that
 // finds no room wraps onto a hidden second line, whole.
-// A folder of sleepers only: its moon and how many sleep, where FolderCounts would stand, and while folded their unread
-// turns added up (unreadTotal), as the "N asleep" row it stands for shows them.
-function FolderAsleep({ count, ids, open }: { count: number; ids: readonly string[]; open: boolean }) {
-    const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
-    const label = `${count} asleep`;
-    return (
-        <>
-            <span
-                data-folder-asleep={count}
-                title={label}
-                aria-label={label}
-                className="flex h-[14px] flex-none items-center gap-[3px] text-[11px] tabular-nums text-ink-faint"
-            >
-                <Moon size={11} aria-hidden />
-                {count}
-            </span>
-            {!open && unread > 0 ? (
-                <span
-                    data-asleep-unread={unread}
-                    aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
-                    className="flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background"
-                >
-                    {unreadLabel(unread)}
-                </span>
-            ) : null}
-        </>
-    );
-}
-
 function FolderCounts({ agents, terminals, services }: { agents: number; terminals: number; services: number }) {
     const label = folderCounts(agents, terminals, services);
     if (label === "") {
@@ -2852,84 +2816,6 @@ function FinalRow({ model, run, agent }: { model: AgentsViewModel; run: RunInfo;
 }
 
 // The fold holding a run's done workers or its not-yet-started tasks.
-// A folder's asleep group, at its foot: a moon, "N asleep" and the chevron that folds it, in the muted ink a sleeping row
-// steps back to. Its sleepers show one level in under it while it is open.
-function AsleepGroupRow({
-    project,
-    count,
-    ids,
-    later,
-    open,
-    onToggle,
-    label,
-    nest,
-}: {
-    project: string;
-    count: number;
-    ids: readonly string[];
-    later: number; // its sleepers marked for later
-    open: boolean;
-    onToggle: () => void;
-    label?: string; // Flat's line for one project under the "N asleep" row: the project, in place of "N asleep"
-    nest?: 1; // that line sits one level in
-}) {
-    // folded, the turns its sleepers finished that you have not read, added up, as each of their rows shows its own;
-    // open, the rows show theirs. The marks for later likewise.
-    const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
-    // folded, it lights for a hovered run one of its sleepers started
-    const lit = useOriginLit(`asleep:${project}`);
-    return (
-        <div
-            onClick={onToggle}
-            data-asleep-group={project}
-            data-asleep-open={open ? "" : undefined}
-            aria-expanded={open}
-            title={open ? "Fold the sleeping agents" : "Show the sleeping agents"}
-            className={cn(
-                "relative flex cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[6px] text-[11px] tabular-nums text-muted transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary",
-                nest != null && "ml-[17px]",
-                lit && "isolate"
-            )}
-        >
-            {lit ? <OriginLitWash /> : null}
-            <span className="flex min-w-[12px] flex-none justify-center">
-                <Moon size={11} strokeWidth={2} aria-hidden />
-            </span>
-            {label != null ? (
-                <>
-                    <span data-asleep-label className="min-w-0 truncate">
-                        {label}
-                    </span>
-                    <span className="flex-none text-ink-faint">{count}</span>
-                </>
-            ) : (
-                <span className="min-w-0 truncate">{count} asleep</span>
-            )}
-            {/* the first mark at the far end takes the free room, so the marks and the chevron sit together */}
-            {!open && later > 0 ? (
-                <span className="ml-auto flex">
-                    <FoldedLater n={later} />
-                </span>
-            ) : null}
-            {!open && unread > 0 ? (
-                <span
-                    data-asleep-unread={unread}
-                    aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
-                    className={cn(
-                        "flex h-[15px] min-w-[15px] flex-none items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold tabular-nums text-background",
-                        later === 0 && "ml-auto"
-                    )}
-                >
-                    {unreadLabel(unread)}
-                </span>
-            ) : null}
-            <span className={cn("flex", (open || (unread === 0 && later === 0)) && "ml-auto")}>
-                {open ? <ChevronDown size={10} aria-hidden /> : <ChevronRight size={10} aria-hidden />}
-            </span>
-        </div>
-    );
-}
-
 function FoldRow({
     glyph,
     label,
@@ -3078,8 +2964,7 @@ function idMenuItem(agent: AgentVM): ContextMenuItem {
 }
 
 // A plain agent's Pin item (pinmodel.ts): Pin to top, or Unpin once pinned. A pinned agent stands at the top of the list
-// (of its folder in By project) and is never gathered into the asleep group. Disabled for a session with no transcript yet,
-// which has no id, and at the cap: PIN_CAP live pins, the count read over the agents that have a row, not over the stored
+// (of its folder in By project). Disabled for a session with no transcript yet, which has no id, and at the cap: PIN_CAP live pins, the count read over the agents that have a row, not over the stored
 // pins (a closed agent's pin costs no slot). The disabled item says why (its hint is the count, its tooltip the refusal),
 // and a press that lands after the cap was reached meanwhile raises the same line as a toast. Unpin is never gated.
 function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined, pinned: boolean): ContextMenuItem {
@@ -3111,7 +2996,7 @@ function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined,
     };
 }
 
-// The mark after a pinned agent's name: why it sits at the folder's top, and asleep outside the asleep group.
+// The mark after a pinned agent's name: why it sits at the folder's top.
 function PinMark() {
     return (
         <span role="img" aria-label="Pinned" title="Pinned" data-agent-pinned className="flex flex-none text-ink-faint">
@@ -4892,9 +4777,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     }, [focusId]);
     const collapsedList = useAtomValue(collapsedProjectsAtom);
     const pinnedList = useAtomValue(pinnedProjectsAtom);
-    // the folders whose asleep group is open, and the agents waking, which leave their group (projectTree)
-    const asleepOpen = useAtomValue(openAsleepAtom);
-    const waking = useAtomValue(wakingAtom);
     const center = useAtomValue(centerModeAtom);
     const overviewProject = useAtomValue(overviewProjectAtom);
     // 280px while RAM and tokens are both on; either one off and the tree is back to 248px (rowfields.ts)
@@ -5013,10 +4895,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pinnedAgents = useMemo(() => pinnedAgentIds(pinMarks, agents), [pinMarks, agents]);
     const laterMarks = useAtomValue(laterMarksAtom);
     const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
-    // an agent with an unread turn or a mark for later keeps its row however long it sleeps (sleeperIds); activenav.ts
-    // builds the same set, so the digits follow
-    const unread = useAtomValue(unreadAgentsAtom);
-    const keptAgents = useMemo(() => keptAgentIds(unread, laterAgents), [unread, laterAgents]);
     // By work: where each session was put, the block order the person set, the titles of the initiatives the blocks are
     // named from, and the minute clock again (nothing here is read in Flat or By project). The Brief is what holds the
     // titles and nothing here loads it until Jarvis opens: with an agent that has an initiative on the roster it is
@@ -5044,7 +4922,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const renamingRow = useAtomValue(renamingRowAtom);
     // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
     const newBlockAt = useAtomValue(newBlockAtAtom);
-    const runOrigin = useAtomValue(useMemo(() => runOriginStateAtom(model), [model]));
     const treeInput: ProjectTreeInput = {
         tree,
         terminals,
@@ -5063,29 +4940,18 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         roster: [...agents, ...terminals],
         councils,
         pinned: pinnedList,
-        asleepOpen,
-        focusId,
-        waking,
         pinnedAgents,
         laterAgents,
-        keptAgents,
-        // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
-        now: minute * 60_000,
-        // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
-        runs: runOrigin.marks,
     };
     // An item the list shows for the first time takes its place in the hand-set order (reconcileOrder): by its anchor (a
     // board just drawn, right above the item its chat is in), else at the front. The list is drawn with that order at
     // once, not a frame later, so a new board never shows at the top first; the store follows in the effect.
     // reconcileOrder hands back the stored array itself when nothing is new.
-    const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, asleepOpen, blocks });
+    const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, blocks });
     const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
     const anchors = orderAnchors(storedRows);
     const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
-    const rows =
-        placedOrder === treeOrder
-            ? storedRows
-            : sidebarRows(treeInput, { mode, order: placedOrder, asleepOpen, blocks });
+    const rows = placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
@@ -5124,7 +4990,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
-    useTreeMoveLog(rows, agents, order, waits, pinnedAgents, focusId);
+    useTreeMoveLog(rows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
     const jarvisCounts = useMemo(
@@ -5263,10 +5129,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     useLayoutEffect(() => {
         entranceRef.current = computeEntrances(entranceRef.current, "agents", rowIds).state;
     }, [idsKey]);
-    // a folder or its asleep group folding or opening moves its rows as one (foldmotion.ts): each row knows its fold,
-    // and the folds this render opened are the ones the last commit had folded
-    const foldAt = rowFolds(rows);
-    const folded = foldedKeys(rows, collapsedList);
+    // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders this
+    // render opened are the ones the last commit had folded
+    const foldAt = rowProjects(rows);
+    const folded = collapsedList;
     const foldedKey = folded.join("\n");
     const foldedBefore = useRef(folded);
     const opened = newlyOpened(foldedBefore.current, folded);
@@ -5274,7 +5140,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         foldedBefore.current = folded;
     }, [foldedKey]);
     const fold: FoldCustom = { collapsed: folded, opened };
-    const foldIn = (i: number) => foldHas(opened, foldAt[i]);
+    const foldIn = (i: number) => foldAt[i] != null && opened.includes(foldAt[i] as string);
 
     // the block each gap lies in, and the block keys as drawn, which a dragged divider's drop seeds the order from
     const shownBlocks = shownBlockKeys(rows);
@@ -5400,10 +5266,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             pinned={r.pinned}
                             empty={r.empty}
                             onToggle={() =>
-                                // a folder of sleepers only folds as its asleep group does
-                                r.sleepers != null
-                                    ? globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))
-                                    : globalStore.set(collapsedProjectsAtom, toggleFold(collapsedList, r.project))
+                                globalStore.set(collapsedProjectsAtom, toggleFold(collapsedList, r.project))
                             }
                             trailing={
                                 <>
@@ -5419,9 +5282,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                                     {r.running > 0 ? <RunningBadge n={r.running} /> : null}
                                     {r.attn > 0 ? <AskingBadge n={r.attn} /> : null}
                                     {!r.open && r.later != null ? <FoldedLater n={r.later} /> : null}
-                                    {r.sleepers != null ? (
-                                        <FolderAsleep count={r.sleepers.count} ids={r.sleepers.ids} open={r.open} />
-                                    ) : r.open ? null : (
+                                    {r.open ? null : (
                                         <FolderCounts agents={r.agents} terminals={r.terminals} services={r.services} />
                                     )}
                                 </>
@@ -5511,20 +5372,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     `split-${r.project}`,
                     <SplitRow model={model} row={r} digits={digits} tools={tools} showProject={flatHeads} />
                 );
-            case "asleep":
-                return plain(
-                    `asleep-${r.project}`,
-                    <AsleepGroupRow
-                        project={r.project}
-                        count={r.count}
-                        ids={r.ids}
-                        later={r.ids.filter((id) => laterAgents.has(id)).length}
-                        open={r.open}
-                        label={r.label}
-                        nest={r.nest}
-                        onToggle={() => globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))}
-                    />
-                );
         }
         // an agent's row keeps the agent's key wherever it moves (a worker folding into done, an
         // agent nesting once its run loads), so the move animates instead of remounting
@@ -5540,7 +5387,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         branch={branches.get(r.agent.id)}
                         tokens={tokens.get(r.agent.id)}
                         navDigit={digits.get(r.agent.id)}
-                        depth={r.asleep ? 1 : rowDepth(r)}
+                        depth={rowDepth(r)}
                         waitsFor={r.waitsFor}
                         checks={r.checks}
                         pair={r.pair}

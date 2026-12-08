@@ -316,25 +316,12 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   clipped width the board saved) and 298px after; not yet watched in the app. Open board `mit-thesis/252731ac`: every
   label reads whole, boxes grown to hold them. Then, just after launch and with no board shown, ask a drawer to draw on
   a closed board, and open it: the new labels are not clipped and nothing shifts as it opens.
-- [ ] (arcterm) **Pin to top keeps an agent at its folder's top and out of "N asleep"**
-  (`frontend/app/view/agents/pinmodel.ts`, `pinstore.ts`, `agentsidebarmodel.ts` `sleeperIds`, `agenttree.tsx`
-  `pinMenuItem`). Unit tests only; no dev app was up, and the asleep-group scenario's fixture agents have no
-  transcript, so none can be pinned there. Right-click a plain agent → Pin to top: its row slides to the top of its
-  folder (the rows' `layout="position"` motion, not a jump) under any pinned council, with a small pin after its name.
-  Let it fall asleep (or Sleep it): it stays there, dimmed, not in the folded "N asleep" row. Unpin: it goes back to its
-  place, and into the group if asleep. Close it and resume its session from History: still pinned. Alt+digits follow the
-  new order. A run's lead offers no Pin.
-- [ ] (arcterm) **A folded "N asleep" row adds up its sleepers' unread turns**
-  (`frontend/app/view/agents/agenttree.tsx` `AsleepGroupRow`, `unreadagents.ts` `unreadTotal`). Unit tests only. With a
-  sleeper holding unread turns (its row shows e.g. 3), fold the group: the row shows the same blue count before its
-  chevron; with two such sleepers, their sum. Open the group: the row's count goes and each sleeper shows its own. Read
-  the sleeper's Chat: the count drops to 0 and the badge goes.
-- [ ] (arcterm) **A project of sleepers only is one row**
-  (`frontend/app/view/agents/agentsidebarmodel.ts` `allAsleep`, `agenttree.tsx` `FolderAsleep`, `foldmotion.ts`
-  `rowFolds`). Unit tests only; the `asleep-group` scenario's new step 5 covers it but was not run (no dev app up). A
-  project whose agents all sleep (e.g. SIEM-parser): no "N asleep" row, the project row shows a moon and the count and,
-  folded, the unread total. Click it: the sleepers fade in at the folder's level (not one level in), with the same
-  motion the group had; click again: they fade out together. Wake one: the "N asleep" row comes back under it.
+- [ ] (arcterm) **Pin to top keeps an agent at its folder's top**
+  (`frontend/app/view/agents/pinmodel.ts`, `pinstore.ts`, `agenttree.tsx` `pinMenuItem`). Unit tests only; no dev app
+  was up. Right-click a plain agent → Pin to top: its row slides to the top of its folder (the rows' `layout="position"`
+  motion, not a jump) under any pinned council, with a small pin after its name. Let it fall asleep (or Sleep it): it
+  stays there, dimmed. Unpin: it goes back to its place. Close it and resume its session from History: still pinned.
+  Alt+digits follow the new order. A run's lead offers no Pin.
 
 - [ ] (arcterm) **Pair: the not-sent judge card and the ⚖ count while scrolling.** (The card under its reply, the
   live judge name and the judge card's Mark unread pass on the dev app, scenario chat-pair-worker steps 1, 2 and 4.) In

@@ -10,7 +10,6 @@ import {
     handBlockAgents,
     isLabelBlock,
     itemDropPlan,
-    keptAgentIds,
     mergeTargets,
     movedByHand,
     moveMenuOf,
@@ -43,23 +42,6 @@ describe("effortTitleMap", () => {
         expect(effortTitleMap(undefined).size).toBe(0);
         expect(effortTitleMap(null).size).toBe(0);
         expect(effortTitleMap([]).size).toBe(0);
-    });
-});
-
-describe("keptAgentIds", () => {
-    it("holds the agents with an unread turn and those marked for later", () => {
-        const kept = keptAgentIds(
-            new Map([
-                ["a", 2],
-                ["b", 0],
-            ]),
-            new Set(["c"])
-        );
-        expect([...kept].sort()).toEqual(["a", "c"]);
-    });
-
-    it("is empty with neither", () => {
-        expect(keptAgentIds(new Map(), new Set()).size).toBe(0);
     });
 });
 
@@ -161,7 +143,6 @@ describe("the divider rows", () => {
         { kind: "parent" },
         { kind: "divider", block: { key: OTHER_BLOCK, label: "Other" } },
         { kind: "parent" },
-        { kind: "asleep" },
         { kind: "divider" },
         { kind: "terminal" },
     ];
@@ -310,7 +291,7 @@ describe("moveMenuOf", () => {
 });
 
 // the gap above the row at `index` of a list that reads: 0 pinned agent, 1 board, 2 divider A, 3 a1, 4 a2, 5 divider B,
-// 6 b1, 7 b2, 8 Other divider, 9 o1, 10 asleep row
+// 6 b1, 7 b2, 8 Other divider, 9 o1, 10 the plain divider before the terminals
 describe("itemDropPlan", () => {
     const rows = [
         { kind: "parent" },
@@ -323,7 +304,7 @@ describe("itemDropPlan", () => {
         { kind: "parent" },
         { kind: "divider", block: { key: OTHER_BLOCK } },
         { kind: "parent" },
-        { kind: "asleep" },
+        { kind: "divider" },
     ];
     const gap = (over: Partial<DropGap> = {}): DropGap => ({
         before: "agent:x",
@@ -374,7 +355,7 @@ describe("itemDropPlan", () => {
         const drop = blockDropTarget(rows, 1);
         expect(drop.inside).toBeNull();
         expect(itemDropPlan(member(), gap(), "work", drop)).toEqual({ ok: false });
-        // after the asleep row
+        // after the plain divider
         expect(itemDropPlan(member(), gap(), "work", blockDropTarget(rows, 11))).toEqual({ ok: false });
     });
 

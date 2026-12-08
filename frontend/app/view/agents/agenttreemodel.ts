@@ -58,7 +58,6 @@ export type AgentTreeRow =
     // the builder check and judge sessions it started, which its row folds (their `check` rows follow it while `open`);
     // `depth`: a quick run's agent nested under the agent that started it, how many levels in (rowDepth); `pair`: it works
     // in an active pair (pkg/agentpair), whose judges have no row of their own: its row draws the ⚖ line for them;
-    // `asleep`: projectTree's, a sleeper drawn inside its folder's open asleep group (gatherSleepers), one level in;
     // `bubbleOf`: the board it is a bubble of (agentsidebarmodel.ts markBubbles), drawn ` › <board>` beside its name;
     // `where`: flatlist.ts's, the Flat list's line naming the project and that board
     | {
@@ -70,7 +69,6 @@ export type AgentTreeRow =
           waitsFor?: string;
           checks?: ChecksFold;
           pair?: TreePair;
-          asleep?: true;
           bubbleOf?: { project: string; boardId: string; name: string };
           where?: RowWhere;
       }
