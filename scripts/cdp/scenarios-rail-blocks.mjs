@@ -1180,21 +1180,24 @@ export default function (kit) {
                         { rowUp20, heads20, menu20, item20, seen20, hovered20, submenu20 }
                     );
 
-                    // 21. a press on a block's divider folds it to the divider, which keeps its count and says how many of its
-                    // agents ask; a second press opens it with every row back. dc2 asks, so its block shows "1 asking" folded.
+                    // 21. a press on a block's divider folds it to the divider (its rows close on the spring), which keeps its
+                    // count and says how many of its agents ask; a second press opens it with every row back. dc2 asks, so its block shows "1 asking" folded.
                     await setRoster(h, roster(ctx, { late: true, late2: true, dc2: "asking" }));
                     await until(`!!document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000);
                     await polishNap(SETTLE_MS);
                     const home21 = (await blocksNow()).find((b) => b.agents.includes(id("dc2")));
+                    // a folded block's rows stay in the list, closed to height 0 and hidden (foldmotion.ts shutVariants): a row
+                    // is shown while its wrapper has height and is not hidden
+                    const SHOWN21 = `((a) => { const r = document.querySelector('[data-agent-row="' + a + '"]'); const w = r?.closest("[data-agent-active-rows] > div"); return w != null && w.getBoundingClientRect().height > 0 && getComputedStyle(w).visibility !== "hidden"; })`;
                     const toggle21 = home21 != null ? `[data-block-toggle="${home21.key}"]` : null;
                     const div21 = home21 != null ? `document.querySelector('[data-block-divider="${home21.key}"]')` : "null";
-                    const folded21 = toggle21 != null && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === true && !document.querySelector('[data-agent-row="${id("dc2")}"]')`, 8000));
+                    const folded21 = toggle21 != null && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === true && !(${SHOWN21})(${q(id("dc2"))})`, 8000));
                     await polishNap(SETTLE_MS);
                     const shut21 = await h.ev(`(() => { const d = ${div21}; return d == null ? null : {
                         count: (d.querySelector("[data-block-count-text]")?.textContent ?? "").trim(),
                         text: (d.textContent ?? "").replace(/\\s+/g, " ").trim(),
                         expanded: d.querySelector("[data-block-toggle]")?.getAttribute("aria-expanded"),
-                        rows: ${q(home21?.agents ?? [])}.filter((a) => document.querySelector('[data-agent-row="' + a + '"]')).length,
+                        rows: ${q(home21?.agents ?? [])}.filter(${SHOWN21}).length,
                     }; })()`);
                     await shot(h, "21-block-folded");
                     const opened21 = folded21 && (await click(h, toggle21)) && (await until(`${div21}?.hasAttribute("data-block-folded") === false`, 8000));

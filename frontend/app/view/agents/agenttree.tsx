@@ -16,6 +16,7 @@ import {
     composerReveal,
     computeEntrances,
     initialEntranceState,
+    MOTION,
     springFoldHeight,
 } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
@@ -82,7 +83,7 @@ import {
     Workflow,
     X,
 } from "lucide-react";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { AnimatePresence, motion, MotionConfig, useReducedMotion, type Variants } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { aloneOnDoubleClick, boardOfBubble } from "../boards/boardbubbles";
 import {
@@ -217,7 +218,7 @@ import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
 import { blockItems, pinnedRowCount, sidebarRows } from "./flatlist";
 import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./focusswitch";
-import { foldVariants, newlyOpened, rowProjects, type FoldCustom } from "./foldmotion";
+import { foldVariants, newlyOpened, rowProjects, shutVariants, type FoldCustom } from "./foldmotion";
 import { isDividerDrag, isTreeItemDrag, type TreeItemDrag } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
 import { LandedClose } from "./landedclose";
@@ -245,7 +246,7 @@ import { projectsAtom } from "./projectsstore";
 import {
     blockRenameId,
     effortTitleMap,
-    foldBlocks,
+    foldMarks,
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
@@ -255,7 +256,6 @@ import {
     moveMenuOf,
     newBlockId,
     renamedBlockKey,
-    rowBlocks,
     shownBlockKeys,
 } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
@@ -4741,7 +4741,20 @@ function BlockDivider({
             <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
                 {block.count}
             </span>
-            {!open && asking > 0 ? <AskingBadge n={asking} /> : null}
+            <AnimatePresence initial={false}>
+                {!open && asking > 0 ? (
+                    <motion.span
+                        key="asking"
+                        data-block-asking
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        exit={{ opacity: 0, transition: { duration: MOTION.durMicro, ease: MOTION.easeFluid } }}
+                        className="flex-none"
+                    >
+                        <AskingBadge n={asking} />
+                    </motion.span>
+                ) : null}
+            </AnimatePresence>
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
         </div>
     );
@@ -4804,6 +4817,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     }, [focusId]);
     const collapsedList = useAtomValue(collapsedProjectsAtom);
     const collapsedBlocks = useAtomValue(collapsedBlocksAtom);
+    const reduceMotion = useReducedMotion() === true;
     const pinnedList = useAtomValue(pinnedProjectsAtom);
     const center = useAtomValue(centerModeAtom);
     const overviewProject = useAtomValue(overviewProjectAtom);
@@ -4981,8 +4995,11 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
     const unfoldedRows =
         placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
-    // the blocks the person folded draw their divider alone; the grouping turn and the move log still read every row
-    const rows = mode === "work" ? foldBlocks(unfoldedRows, collapsedBlocks) : unfoldedRows;
+    // the blocks the person folded: their dividers are marked, and their rows stay in the list but shut (`shut[i]`), so
+    // they close on the spring instead of leaving it, and open from where they are (foldmotion.ts shutVariants)
+    const folding = mode === "work" ? foldMarks(unfoldedRows, collapsedBlocks) : null;
+    const rows = folding?.rows ?? unfoldedRows;
+    const shut = folding?.shut;
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
@@ -5029,7 +5046,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         [attention, lineage.runs, agents, queue]
     );
     // numbered as Alt+1..9 reach them: focusAgentAt walks activeNavOrder, which builds this list from the same inputs
-    const digits = agentDigits(treeNavIds(rows));
+    const digits = agentDigits(treeNavIds(shut != null ? rows.filter((_, j) => !shut[j]) : rows));
     // The multi-selection: Ctrl/Cmd+click and Shift+click pick agent rows (agenttreemodel.ts) beside the focused agent.
     // A row that leaves the tree (closed, folded, filtered out) leaves the selection; the right-click menu of a picked
     // row offers Discuss together from two claude or pi agents, and Pair: worker + judge from exactly two that are in no
@@ -5162,9 +5179,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     }, [idsKey]);
     // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders this
     // render opened are the ones the last commit had folded
-    // By work has no folders: there a row moves with its block instead, and the folds are the blocks the person folded
-    const foldAt = mode === "work" ? rowBlocks(rows) : rowProjects(rows);
-    const folded = mode === "work" ? collapsedBlocks : collapsedList;
+    const foldAt = rowProjects(rows);
+    const folded = collapsedList;
     const foldedKey = folded.join("\n");
     const foldedBefore = useRef(folded);
     const opened = newlyOpened(foldedBefore.current, folded);
@@ -5172,6 +5188,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         foldedBefore.current = folded;
     }, [foldedKey]);
     const fold: FoldCustom = { collapsed: folded, opened };
+    // By work's rows can be shut under a folded block: their variants carry "shut" (only there, so Flat and By project
+    // keep the variants they had)
+    const blockShut = (v: Variants): Variants => (mode === "work" ? shutVariants(v, reduceMotion) : v);
     const foldIn = (i: number) => foldAt[i] != null && opened.includes(foldAt[i] as string);
 
     // the block each gap lies in, and the block keys as drawn, which a dragged divider's drop seeds the order from
@@ -5269,10 +5288,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 key={key}
                 layout="position"
                 className={cn("relative", rowIndent(filtered))}
-                variants={foldVariants(foldAt[i])}
+                variants={blockShut(foldVariants(foldAt[i]))}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : false}
-                animate="animate"
+                animate={shut?.[i] ? "shut" : "animate"}
                 exit="exit"
             >
                 {gaps(i)}
@@ -5563,10 +5582,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 key={key}
                 layout="position"
                 className={cn("relative", rowIndent(filtered))}
-                variants={foldVariants(foldAt[i], cardVariants)}
+                variants={blockShut(foldVariants(foldAt[i], cardVariants))}
                 custom={fold}
                 initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
-                animate="animate"
+                animate={shut?.[i] ? "shut" : "animate"}
                 exit="exit"
             >
                 <AnimatePresence initial={false}>
