@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    anchorIndex,
+    anchorOf,
     firstItemBelow,
     keepTranscriptPlace,
     layoutPerScreenPx,
@@ -88,5 +90,29 @@ describe("layoutPerScreenPx", () => {
     it("is 1 for a box with no size (hidden)", () => {
         expect(layoutPerScreenPx(0, 0)).toBe(1);
         expect(layoutPerScreenPx(600, 0)).toBe(1);
+    });
+});
+
+describe("anchorOf / anchorIndex", () => {
+    // a window as first read, and the same transcript read again from 3 entries further up: the key of an entry differs
+    // between the two, its anchor does not
+    const first = [{ uuid: "u1" }, {}, { uuid: "u2" }, { uuid: "u2" }, {}, {}, { uuid: "u3" }];
+    const reread = [{ uuid: "a" }, {}, { uuid: "b" }, ...first];
+
+    it("names an entry by the nearest record at or before it, from that record's first entry", () => {
+        expect(anchorOf(first, 5)).toEqual({ uuid: "u2", back: 3 });
+        expect(anchorOf(first, 3)).toEqual({ uuid: "u2", back: 1 });
+        expect(anchorOf(first, 6)).toEqual({ uuid: "u3", back: 0 });
+        expect(anchorOf([{}, {}], 1)).toBeUndefined();
+    });
+
+    it("finds the same entry in a window read from another line", () => {
+        const anchor = anchorOf(first, 5)!;
+        expect(anchorIndex(first, anchor)).toBe(5);
+        expect(anchorIndex(reread, anchor)).toBe(8);
+    });
+
+    it("is -1 while the record is above the lines read", () => {
+        expect(anchorIndex(first.slice(4), { uuid: "u2", back: 3 })).toBe(-1);
     });
 });
