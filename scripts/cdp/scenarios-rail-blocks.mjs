@@ -15,8 +15,14 @@
 //
 // verify.mjs pins every scenario to By project and reloads. arrange takes `agent.tree.mode` out (a profile that never picked
 // a mode: step 1 proves it opens on By work), seeds the block order, empties the unread counts, reloads, and records what it
-// found. teardown puts each key back, restores the workspace's `session:groups` and `session:pins` as they were, takes the
-// fixtures out, and reloads the page onto the live roster.
+// found. teardown puts each key back, restores the workspace's `session:groups`, `session:handblocks` and `session:pins` as
+// they were, takes the fixtures out, and reloads the page onto the live roster.
+//
+// Steps 11-17 are the agent row's menu (docs/superpowers/specs/2026-12-08-rail-block-menu-design.md §3): Move to block lists
+// the drawn blocks and files the agent by hand, New block… opens a name box above its row and makes a block that stays with
+// one agent, which survives a reload and leaves with its last agent; Escape and an empty box change nothing; No grouping has
+// no such item. They drive the real menu and name box with the pointer and the keyboard. Step 14 reloads the page, so it
+// puts the scripted turn and the roster back, which a reload takes out with the rest of the page's fixtures.
 
 import { agentPage, setRoster, restoreRoster } from "./agent-page-fixtures.mjs";
 import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
@@ -42,6 +48,10 @@ const SERVICE_ID = "fx-rb-service";
 const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.tree.boardsFolded", "agent.unread"];
 // the order the blocks start in, so the asking agent's lift (step 5) and the drag (step 7) have a known order to move from
 const START_ORDER = [EFFORT_KEY, "label:Thesis", "label:Docs"];
+// the block Thesis becomes in step 8 (the Docs block is merged into it), and the one New block… makes in steps 13-16
+const PAPERS_KEY = "label:Papers";
+const HAND_NAME = "Hand made";
+const HAND_KEY = `label:${HAND_NAME}`;
 
 const id = (name) => `fx-rb-${name}`;
 const transcript = (name) => `C:/arc-verify/rail-blocks-${name}.jsonl`;
@@ -273,14 +283,22 @@ const groupingCalls = (h) => agentPage(h, `return window.__railBlocksGroup?.call
 const setUnavailable = (h, value) =>
     agentPage(h, `if (window.__railBlocksGroup) window.__railBlocksGroup.unavailable = ${q(value)}; return true;`);
 
-// the workspace's two maps this scenario's places and pins live in, as the page holds them
+// the workspace's maps this scenario's places, hand-made blocks and pins live in, as the page holds them
 const readWorkspace = (h) =>
     agentPage(
         h,
         `const { atoms } = await mod("app/store/global-atoms.ts");
         const ws = globalStore.get(atoms.workspace);
-        return { oid: ws?.oid ?? null, groups: ws?.meta?.["session:groups"] ?? null, pins: ws?.meta?.["session:pins"] ?? null };`
+        return {
+            oid: ws?.oid ?? null,
+            groups: ws?.meta?.["session:groups"] ?? null,
+            made: ws?.meta?.["session:handblocks"] ?? null,
+            pins: ws?.meta?.["session:pins"] ?? null,
+        };`
     );
+// the row whose rename box is open (renamingRowAtom), null when none is
+const renamingNow = (h) =>
+    agentPage(h, `const R = await mod("app/view/agents/rowrenameatom.ts"); return globalStore.get(R.renamingRowAtom);`);
 const placesNow = (h) =>
     agentPage(h, `const S = await mod("app/view/agents/agentgroupstore.ts"); return globalStore.get(S.blockPlacesAtom);`);
 const blockOrderStored = (h) => h.ev(`JSON.parse(localStorage.getItem("agent.tree.blockorder") ?? "null")`);
@@ -346,6 +364,16 @@ const key = async (h, name, code, vk) => {
 const MENU = '[data-context-menu] [data-menu-item="';
 const menuItem = (label) => `${MENU}${label}"]`;
 const subMenuItem = (label) => `[data-context-submenu] [data-menu-item="${label}"]`;
+// the open submenu as drawn, row by row: its label, the block key an agent menu's row files into (data-move-block), whether
+// the radio's dot shows (the block the agent is in), whether the row is off, and whether a rule stands between it and the
+// row above
+const SUBMENU = `(() => [...document.querySelectorAll("[data-context-submenu] [data-menu-item]")].map((el) => ({
+    label: el.getAttribute("data-menu-item"),
+    block: el.getAttribute("data-move-block"),
+    checked: el.querySelector("span.rounded-full") != null,
+    disabled: el.getAttribute("aria-disabled") === "true",
+    afterRule: el.previousElementSibling != null && !el.previousElementSibling.hasAttribute("data-menu-item"),
+})))()`;
 
 export default function (kit) {
     const { polishWaitFor, polishNap, ahReload } = kit;
@@ -756,6 +784,267 @@ export default function (kit) {
                             /^2 asleep/.test(asleep10c ?? ""),
                         { asleep10a, gathered10a, kept10, effort: effort10b?.agents, count: effort10b?.count, asleep10b, gone10, gathered10, asleep10c }
                     );
+
+                    // ---- the agent row's menu: Move to block and New block… ----
+                    // right-click the agent's row, wait for its menu, and hover Move to block to open the submenu
+                    const openMoveMenu = async (agentId) => {
+                        const right = await click(h, `[data-agent-row="${agentId}"]`, "right");
+                        const menu = right && (await until(`!!document.querySelector('${menuItem("Move to block")}')`, 5000));
+                        const hovered = menu && (await hover(h, menuItem("Move to block")));
+                        const sub = hovered && (await until(`!!document.querySelector('[data-context-submenu] [data-move-block]')`, 5000));
+                        return { right, menu, sub, items: sub ? await h.ev(SUBMENU) : [] };
+                    };
+                    const closeMenu = async () => {
+                        await key(h, "Escape", "Escape", 27);
+                        return until(`!document.querySelector("[data-context-menu]")`, 3000);
+                    };
+                    // New block… from the open submenu, and the name box it opens above the agent's row
+                    const openNameBox = async (agentId) => {
+                        const clicked = await click(h, subMenuItem("New block…"));
+                        const box = clicked && (await until(`!!document.querySelector('[data-new-block-row="${agentId}"] input[data-new-block-name]')`, 5000));
+                        return { clicked, box };
+                    };
+                    const nameBoxState = (agentId) =>
+                        h.ev(`(() => {
+                            const row = document.querySelector('[data-agent-row="${agentId}"]');
+                            const box = document.querySelector('[data-new-block-row="${agentId}"]');
+                            const input = box?.querySelector("input");
+                            const r = row?.getBoundingClientRect();
+                            const b = box?.getBoundingClientRect();
+                            return {
+                                focused: input != null && document.activeElement === input,
+                                placeholder: input?.getAttribute("placeholder") ?? null,
+                                // the box stands right above the agent's row, with nothing drawn between them
+                                above: !!r && !!b && b.bottom <= r.top + 1 && r.top - b.bottom < 16,
+                                icon: box?.querySelector("[data-block-icon]")?.getAttribute("data-block-icon") ?? null,
+                                // it is a row of its own, no divider yet: the rail's divider count does not move
+                                dividers: document.querySelectorAll("[data-block-divider]").length,
+                            };
+                        })()`);
+                    const everything = async () => ({
+                        places: JSON.stringify(await placesNow(h)),
+                        order: JSON.stringify(await blockOrderStored(h)),
+                        made: JSON.stringify((await readWorkspace(h)).made),
+                        keys: JSON.stringify(keysOf(await read())),
+                    });
+
+                    // 11. Move to block on an agent's menu: every drawn block as a radio row in the rail's order, Other last, the
+                    //     agent's own ticked and off, then a rule and New block…
+                    const drawn11 = blocksOf(await read());
+                    const menu11 = await openMoveMenu(id("solo"));
+                    const rows11 = menu11.items.filter((i) => i.block != null);
+                    const own11 = rows11.filter((i) => i.checked);
+                    const last11 = menu11.items.at(-1);
+                    await shot(h, "11-move-to-block-menu");
+                    rec(
+                        "11. Right-clicking an agent's row in By work offers Move to block, whose submenu lists the blocks the rail draws, in its order with Other last, the agent's own ticked and not pickable, then a rule and New block…",
+                        menu11.right === true &&
+                            menu11.menu === true &&
+                            menu11.sub === true &&
+                            sameKeys(rows11.map((i) => i.block), drawn11.map((b) => b.key)) &&
+                            sameKeys(rows11.map((i) => i.label), drawn11.map((b) => b.label)) &&
+                            rows11.at(-1)?.block === "*other" &&
+                            own11.length === 1 &&
+                            own11[0].block === drawn11.find((b) => b.agents.includes(id("solo")))?.key &&
+                            own11[0].disabled &&
+                            rows11.filter((i) => !i.checked).every((i) => !i.disabled) &&
+                            last11?.label === "New block…" &&
+                            last11?.afterRule === true &&
+                            !last11?.disabled,
+                        { drawn: drawn11.map((b) => ({ key: b.key, label: b.label })), items: menu11.items }
+                    );
+
+                    // 12. picking another block moves the agent under it, and its place goes from the model's to the person's
+                    const before12 = await placesNow(h);
+                    const pick12 = await click(h, `[data-context-submenu] [data-move-block="${PAPERS_KEY}"]`);
+                    const moved12 = await waitBlocks((bs) => inBlock(PAPERS_KEY, id("solo"))(bs) && bs.find((b) => b.key === PAPERS_KEY).moved.includes(id("solo")), 8000);
+                    await polishNap(SETTLE_MS);
+                    const menuGone12 = await until(`!document.querySelector("[data-context-menu]")`, 3000);
+                    const place12 = (await placesNow(h))[session("solo")];
+                    const after12 = await blocksNow();
+                    await shot(h, "12-moved-from-the-menu");
+                    rec(
+                        "12. Picking another block in Move to block closes the menu, moves the agent under it and files it there by hand (it was the model's place before)",
+                        pick12 &&
+                            moved12 &&
+                            menuGone12 &&
+                            before12[session("solo")]?.by === "model" &&
+                            place12?.block === PAPERS_KEY &&
+                            place12?.by === "hand" &&
+                            !after12.find((b) => b.key === "*other")?.agents.includes(id("solo")),
+                        { pick12, moved12, menuGone12, before: before12[session("solo")], place12, papers: after12.find((b) => b.key === PAPERS_KEY)?.agents }
+                    );
+
+                    // 13. New block… opens a name box above the agent's row; a name and Enter draws a divider with a count of 1 right
+                    //     before the block the agent left, the agent under it, and the workspace lists its key as made by hand
+                    const papers13 = blocksOf(await read()).find((b) => b.key === PAPERS_KEY);
+                    const menu13 = await openMoveMenu(id("dc2"));
+                    const own13 = menu13.items.filter((i) => i.block != null && i.checked).map((i) => i.block);
+                    const open13 = menu13.sub ? await openNameBox(id("dc2")) : { clicked: false, box: false };
+                    // the box opens on the spring and the rows below make room as it grows: measure and shoot it once it is open
+                    await polishNap(SETTLE_MS);
+                    const geo13 = open13.box ? await nameBoxState(id("dc2")) : null;
+                    await shot(h, "13-new-block-box");
+                    await h.cdp("Input.insertText", { text: HAND_NAME });
+                    const typed13 = await h.ev(`document.querySelector("[data-new-block-name]")?.value ?? null`);
+                    await key(h, "Enter", "Enter", 13);
+                    const made13 = await until(`!!document.querySelector('[data-block-divider="${HAND_KEY}"]')`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail13 = await read();
+                    const hand13 = blocksOf(rail13).find((b) => b.key === HAND_KEY);
+                    const papersAfter13 = blocksOf(rail13).find((b) => b.key === PAPERS_KEY);
+                    const ws13 = await readWorkspace(h);
+                    const place13 = (await placesNow(h))[session("dc2")];
+                    const order13 = await blockOrderStored(h);
+                    const boxGone13 = await h.ev(`document.querySelector("[data-new-block-row]") == null`);
+                    await shot(h, "13b-new-block");
+                    rec(
+                        "13. New block… opens a name box (\"Name the new block\") right above the agent's row, focused; a name and Enter draws a new divider with a count of 1 right before the block the agent left, the agent under it by hand, and `session:handblocks` holds its key",
+                        menu13.sub === true &&
+                            own13.length === 1 &&
+                            own13[0] === PAPERS_KEY &&
+                            open13.box === true &&
+                            geo13?.focused === true &&
+                            geo13?.placeholder === "Name the new block" &&
+                            geo13?.above === true &&
+                            geo13?.icon === "hand" &&
+                            geo13?.dividers === drawn11.length &&
+                            typed13 === HAND_NAME &&
+                            made13 &&
+                            boxGone13 === true &&
+                            sameKeys(keysOf(rail13), [EFFORT_KEY, HAND_KEY, PAPERS_KEY, "*other"]) &&
+                            hand13?.count === 1 &&
+                            hand13?.countText === "1" &&
+                            hand13?.source === "hand" &&
+                            hand13?.label === HAND_NAME &&
+                            sameKeys(hand13?.agents ?? [], [id("dc2")]) &&
+                            hand13?.moved.includes(id("dc2")) &&
+                            papersAfter13?.count === (papers13?.count ?? 0) - 1 &&
+                            !papersAfter13?.agents.includes(id("dc2")) &&
+                            place13?.block === HAND_KEY &&
+                            place13?.by === "hand" &&
+                            Array.isArray(ws13.made) &&
+                            ws13.made.includes(HAND_KEY) &&
+                            Array.isArray(order13) &&
+                            order13.indexOf(HAND_KEY) >= 0 &&
+                            order13.indexOf(HAND_KEY) === order13.indexOf(PAPERS_KEY) - 1,
+                        { own13, open13, geo13, typed13, boxGone13, keys: keysOf(rail13), hand13, papers: [papers13?.count, papersAfter13?.count], place13, made: ws13.made, order13 }
+                    );
+
+                    // 14. the block outlives a reload: the one-row block is still drawn from the workspace's two lists
+                    await h.ev(`window.__railBlocksMarker = 1`);
+                    if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
+                    const fresh14 = (await h.ev(`window.__railBlocksMarker ?? null`)) == null;
+                    await h.goto("agent");
+                    // the reload took the page's fixtures with it: the scripted turn first, then the roster
+                    await installGrouping(h);
+                    await setRoster(h, roster(ctx, { late: true, late2: true }));
+                    const back14 = await until(hasDividers([HAND_KEY]), TURN_MS);
+                    await polishNap(SETTLE_MS);
+                    const rail14 = await read();
+                    const hand14 = blocksOf(rail14).find((b) => b.key === HAND_KEY);
+                    const ws14 = await readWorkspace(h);
+                    await shot(h, "14-after-reload");
+                    rec(
+                        "14. After a reload the one-row block is still drawn, with its agent under it (the key is on the workspace, not in the page)",
+                        fresh14 &&
+                            back14 &&
+                            hand14?.count === 1 &&
+                            sameKeys(hand14?.agents ?? [], [id("dc2")]) &&
+                            hand14?.source === "hand" &&
+                            sameKeys(keysOf(rail14), [EFFORT_KEY, HAND_KEY, PAPERS_KEY, "*other"]) &&
+                            Array.isArray(ws14.made) &&
+                            ws14.made.includes(HAND_KEY),
+                        { fresh14, back14, hand14, keys: keysOf(rail14), made: ws14.made }
+                    );
+
+                    // 15. moving that agent into another block takes the divider and the key away
+                    const menu15 = await openMoveMenu(id("dc2"));
+                    const own15 = menu15.items.filter((i) => i.block != null && i.checked).map((i) => i.block);
+                    const pick15 = menu15.sub && (await click(h, `[data-context-submenu] [data-move-block="${PAPERS_KEY}"]`));
+                    const gone15 = await until(`!document.querySelector('[data-block-divider="${HAND_KEY}"]')`, 8000);
+                    await waitBlocks(inBlock(PAPERS_KEY, id("dc2")), 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail15 = await read();
+                    const ws15 = await readWorkspace(h);
+                    const place15 = (await placesNow(h))[session("dc2")];
+                    await shot(h, "15-block-left-with-its-agent");
+                    rec(
+                        "15. Moving the lone agent into another block removes the block's divider, and its key leaves `session:handblocks`",
+                        menu15.sub === true &&
+                            own15.length === 1 &&
+                            own15[0] === HAND_KEY &&
+                            pick15 &&
+                            gone15 &&
+                            sameKeys(keysOf(rail15), [EFFORT_KEY, PAPERS_KEY, "*other"]) &&
+                            blocksOf(rail15).find((b) => b.key === PAPERS_KEY)?.agents.includes(id("dc2")) &&
+                            place15?.block === PAPERS_KEY &&
+                            place15?.by === "hand" &&
+                            !(ws15.made ?? []).includes(HAND_KEY),
+                        { own15, pick15, gone15, keys: keysOf(rail15), place15, made: ws15.made }
+                    );
+
+                    // 16. Escape in the name box changes nothing, and neither does Enter on an empty one
+                    const before16 = await everything();
+                    const menu16 = await openMoveMenu(id("dc2"));
+                    const open16 = menu16.sub ? await openNameBox(id("dc2")) : { clicked: false, box: false };
+                    await h.cdp("Input.insertText", { text: "Nope" });
+                    const typed16 = await h.ev(`document.querySelector("[data-new-block-name]")?.value ?? null`);
+                    await key(h, "Escape", "Escape", 27);
+                    const closed16 = await until(`document.querySelector("[data-new-block-row]") == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const afterEsc16 = await everything();
+                    const renamingEsc16 = await renamingNow(h);
+                    const menu16b = await openMoveMenu(id("dc2"));
+                    const open16b = menu16b.sub ? await openNameBox(id("dc2")) : { clicked: false, box: false };
+                    await key(h, "Enter", "Enter", 13);
+                    const closed16b = await until(`document.querySelector("[data-new-block-row]") == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const afterEmpty16 = await everything();
+                    const renamingEmpty16 = await renamingNow(h);
+                    await shot(h, "16-nothing-changed");
+                    rec(
+                        "16. Escape in the new block's name box closes it and changes nothing (no block, no place, no order, no key), and so does Enter on an empty box",
+                        open16.box === true &&
+                            typed16 === "Nope" &&
+                            closed16 &&
+                            JSON.stringify(afterEsc16) === JSON.stringify(before16) &&
+                            renamingEsc16 == null &&
+                            open16b.box === true &&
+                            closed16b &&
+                            JSON.stringify(afterEmpty16) === JSON.stringify(before16) &&
+                            renamingEmpty16 == null &&
+                            !afterEmpty16.keys.includes("Nope"),
+                        { open16, typed16, closed16, same: JSON.stringify(afterEsc16) === JSON.stringify(before16), renamingEsc16, open16b, closed16b, sameEmpty: JSON.stringify(afterEmpty16) === JSON.stringify(before16), renamingEmpty16, before16, afterEsc16, afterEmpty16 }
+                    );
+
+                    // 17. In No grouping the agent's menu has no Move to block (read as the menu opens), and By work brings it back
+                    const setMode17 = async (mode) => {
+                        const opened = (await click(h, "[data-rail-mode-button]")) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
+                        const picked = opened && (await click(h, `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`));
+                        return picked && (await until(`document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === ${q(mode)}`, 8000));
+                    };
+                    const flat17 = await setMode17("flat");
+                    const right17 = await click(h, `[data-agent-row="${id("th1")}"]`, "right");
+                    const menu17 = right17 && (await until(`!!document.querySelector('${menuItem("Rename")}')`, 5000));
+                    const labels17 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`);
+                    await shot(h, "17-no-grouping-menu");
+                    await closeMenu();
+                    const work17 = await setMode17("work");
+                    const rightBack17 = await click(h, `[data-agent-row="${id("th1")}"]`, "right");
+                    const labelsBack17 = rightBack17 ? await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`) : [];
+                    await closeMenu();
+                    rec(
+                        "17. In No grouping the agent's menu has no Move to block (the mode is read as the menu opens), and back in By work it is there again",
+                        flat17 === true &&
+                            menu17 === true &&
+                            labels17.includes("Rename") &&
+                            !labels17.includes("Move to block") &&
+                            !labels17.includes("New block…") &&
+                            work17 === true &&
+                            labelsBack17.includes("Move to block"),
+                        { flat17, menu17, labels17, work17, labelsBack17 }
+                    );
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }
@@ -789,7 +1078,7 @@ export default function (kit) {
                     await step("put the workspace's places and pins back", () =>
                         h.rpc("setmeta", {
                             oref: `workspace:${ctx.workspace.oid}`,
-                            meta: { "session:groups": ctx.workspace.groups, "session:pins": ctx.workspace.pins },
+                            meta: { "session:groups": ctx.workspace.groups, "session:handblocks": ctx.workspace.made, "session:pins": ctx.workspace.pins },
                         })
                     );
                 }
