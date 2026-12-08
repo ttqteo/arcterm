@@ -189,6 +189,17 @@ interface SceneElementLike {
     frameId?: string | null;
 }
 
+// How long a click that brings the board up waits for its canvas: the board file still has to load. A click older than
+// this was not answered (the board was closed again before it opened), and the canvas opens where it was left.
+export const POINT_WAIT_MS = 8000;
+
+/** Pure: whether a canvas opening at `now` should show what the last click on a board pointer pointed at. Only a click
+ *  that brought the board up (`opening`): any other was made on a canvas that was already there and took it itself, so
+ *  a board closed and opened again does not jump to it. */
+export function pointAwaits(point: { ts: number; opening?: boolean } | null | undefined, now: number): boolean {
+    return point != null && point.opening === true && now - point.ts <= POINT_WAIT_MS;
+}
+
 export interface PointPlan {
     drawing: string | null; // the drawing (frame) to show, null for shapes in none
     ids: string[]; // the shapes of `ids` in it

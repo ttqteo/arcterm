@@ -11,6 +11,43 @@
 export interface TranscriptPlace {
     key: number; // the key of the item at the top of the view (compactwindow.ts keyFor)
     offset: number; // how far the top of the view is below that item's top, in px
+    // the same entry named by the transcript itself: the record `uuid` of the nearest entry at or before it that has one,
+    // and how many entries further on it is. A key counts from the window's first read, so it names another entry once
+    // the window is read again from another line (the cache dropped it, KEPT_WINDOWS); the uuid does not. Chat keeps it;
+    // absent from a place the Terminal view kept
+    anchor?: PlaceAnchor;
+}
+
+export interface PlaceAnchor {
+    uuid: string;
+    back: number;
+}
+
+// entries as Chat holds them; only the kinds a transcript record names (a message, your text) carry a uuid
+type Uuided = object;
+
+function uuidOf(e: Uuided | undefined): string | undefined {
+    return e != null && "uuid" in e && typeof e.uuid === "string" ? e.uuid : undefined;
+}
+
+/** Pure: the anchor of the entry at `index`: the nearest entry at or before it with a record uuid, counted from the first
+ *  entry of that record (one record can give several entries), or undefined when none before it has one. */
+export function anchorOf(entries: readonly Uuided[], index: number): PlaceAnchor | undefined {
+    for (let j = Math.min(index, entries.length - 1); j >= 0; j--) {
+        const uuid = uuidOf(entries[j]);
+        if (uuid) {
+            const first = entries.findIndex((e) => uuidOf(e) === uuid);
+            return { uuid, back: index - first };
+        }
+    }
+    return undefined;
+}
+
+/** Pure: the entry index an anchor names in these entries, or -1 when its record is not among them (above the lines
+ *  read so far). */
+export function anchorIndex(entries: readonly Uuided[], anchor: PlaceAnchor): number {
+    const first = entries.findIndex((e) => uuidOf(e) === anchor.uuid);
+    return first < 0 ? -1 : first + anchor.back;
 }
 
 export const PLACE_CAP = 100;

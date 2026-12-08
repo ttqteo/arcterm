@@ -332,7 +332,9 @@ function OpenableBadge({
                     open(e);
                 }
             }}
-            className="cursor-pointer rounded-[6px] outline-none transition-[filter] hover:brightness-125 focus-visible:ring-1 focus-visible:ring-accent"
+            // select-text: the badge's words are part of the sentence, and `[role="button"]` is select-none app-wide
+            // (tailwindsetup.css), which left them out of a selection over the line and of the quote taken from it
+            className="cursor-pointer rounded-[6px] outline-none transition-[filter] select-text hover:brightness-125 focus-visible:ring-1 focus-visible:ring-accent"
         >
             <RefBadgeFace resolved={resolved} raw={raw} />
         </span>

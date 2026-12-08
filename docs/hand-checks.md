@@ -44,6 +44,14 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   Rename / Merge into… at it. Remove the Background AI key, open an agent with no initiative, wait for the grouping
   turn (3 s + the call): the "Grouping is off: it needs a Background AI key" line opens under the Other divider on the
   spring, and a press on it opens Settings → Background AI.
+- [ ] (arcterm) **Chat's place survives a dropped window**: in an agent with a long conversation, scroll Chat up a few
+  turns (not to the end) and note the prompt bar's n/N; open 13 or more other agents (or a board with that many), then
+  come back to it and open it from a board's bubble too. Each time Chat opens on the same turn, not one far above it
+  (`transcriptplace.ts` anchor, `chatconversation.tsx` restore). Any `[scroll-jump]` line in waveapp.log names the call
+  that moved a view: copy it into a bug row.
+- [ ] (arcterm) **Skipped chunk colour**: open an agent's Initiative tab on an initiative with a skipped chunk; its
+  segment in the progress bar is a faded violet, set apart from the green done ones and the grey pending ones, in the
+  dark theme and a cool one (`briefrowviews.tsx` `SEGMENT_BG`).
 - [ ] (arcterm) **Delete the hand copy of the grill-me skill** once arcterm has been rebuilt and `task install`
   has run: `~/.claude/skills/grill-me/SKILL.md` (and its folder). The copy was put there so `/grill-me` works
   before a build; after the install the arc mod has the real one as `/arc:grill-me`, and two skills declaring

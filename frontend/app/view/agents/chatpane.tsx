@@ -43,6 +43,8 @@ import {
 } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { goalFromLines } from "../../../../claude/arc-mod/hooks/goal-core";
+import { stageShownAtom } from "../boards/boardbubblesstore";
+import { boardKey } from "../boards/boardentries";
 import { BoardPointerContext } from "../boards/boardphrase";
 import { boardPointerShapesAtom } from "../boards/boardpointerstore";
 import { readTermLines } from "../term/termpaste";
@@ -69,7 +71,7 @@ import { boxPlaceholder, type BoxState } from "./chatboxstate";
 import { answersTopic, brainstormCard, holdCard, type ChatCard } from "./chatbrainstorm";
 import { brainstormAnswersAtom, recordBrainstormAnswer } from "./chatbrainstormstore";
 import { boxAnswerRecord, boxPlaceholderOverride } from "./chatbrainstormwire";
-import { bubbleOpenAtom } from "./chatbubblestore";
+import { bubbleOpenAtom, showBoardBesideChat } from "./chatbubblestore";
 import { canvasPick } from "./chatcanvaspick";
 import { ChatCanvasPickCard } from "./chatcanvaspickcard";
 import { ChatComposer } from "./chatcomposer";
@@ -932,9 +934,23 @@ export function ChatPane({ model, agent, barred }: { model: AgentsViewModel; age
     const boardId = chatBoard?.board.boardId ?? "";
     const shapes = useAtomValue(boardPointerShapesAtom(boardId));
     const boardName = chatBoard?.name ?? "";
+    // The board is on screen while it is the stage. It is not when this chat was picked from the tree (it shows alone,
+    // boardbubblesstore.ts), and the canvas is then unmounted, so a pointer's click would reach nothing: `show` brings
+    // the board up beside the chat first, and the canvas takes the point as it opens (boardcanvas.tsx pointAwaits).
+    const stageKey = useAtomValue(stageShownAtom(model));
+    const onScreen = chatBoard != null && stageKey === boardKey(chatBoard.board);
+    const agentId = agent.id;
     const pointers = useMemo(
-        () => (boardId === "" || shapes == null || shapes.length === 0 ? null : { boardId, name: boardName, shapes }),
-        [boardId, boardName, shapes]
+        () =>
+            boardId === "" || shapes == null || shapes.length === 0
+                ? null
+                : {
+                      boardId,
+                      name: boardName,
+                      shapes,
+                      show: onScreen ? undefined : () => showBoardBesideChat(agentId),
+                  },
+        [boardId, boardName, shapes, onScreen, agentId]
     );
     // a bubble's window draws the conversation with no highlight: neither the skim mod's marks nor the agent's own ==…==
     const inBubble = useAtomValue(bubbleOpenAtom).has(agent.id);

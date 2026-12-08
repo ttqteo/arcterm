@@ -240,7 +240,8 @@ function WorkOnButton({
 // each chunk in plan order: done in a soft green, the one being worked on in full green, every other one in the
 // strong edge (docs/superpowers/specs/2026-11-05-jarvis-revamp-design.md, decision 3). Blocked and deferred chunks
 // are said in words beside the bar (Blocked on, the status cell), so the bar stays two colours on a grey track. A
-// skipped chunk, settled without being done, is a lighter grey: only the agent's Initiative tab keeps skipped chunks in
+// skipped chunk, settled without being done, is a faded violet (a grey read as blue, too close to the accent; amber
+// means needs-you and deferred): only the agent's Initiative tab keeps skipped chunks in
 // its bar (popoverProgress); the Brief's bars leave them out. Past SEGMENT_GAP_LIMIT chunks the gaps would eat the
 // segments, so the bar reads as one strip of the same colours.
 const SEGMENT_GAP_LIMIT = 24;
@@ -249,7 +250,7 @@ const SEGMENT_BG: Record<ChunkTone, string> = {
     active: "bg-success",
     blocked: "bg-edge-strong",
     deferred: "bg-edge-strong",
-    skipped: "bg-ink-faint",
+    skipped: "bg-skill/45",
     pending: "bg-edge-strong",
 };
 // The mark an initiative a conductor drives wears before its title, in a card, a list row and a review row alike.
