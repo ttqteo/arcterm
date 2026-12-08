@@ -88,7 +88,7 @@ export function openRunOrigin(model: AgentsViewModel, origin: RunOrigin): void {
 // how much of a run's goal the lists here keep: they name a run by its goal's first line
 export const RUN_GOAL_MAX = 300;
 
-// read by the asleep group too (runoriginasleepstore.ts), which watches it with watchOriginRuns
+// read by the run-origin hover too (runoriginlitstore.ts), which watches it with watchOriginRuns
 export const originRunsAtom = atom<Record<string, Run>>({}) as PrimitiveAtom<Record<string, Run>>;
 
 /** How many runs the origin index holds (the launch census, launchcensus.ts). */

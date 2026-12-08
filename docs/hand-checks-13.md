@@ -97,18 +97,9 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   peek open the toast now sits over the peek too.
 
 - [ ] (arcterm) **A folded folder counts its sessions marked for later** (`agentsidebarmodel.ts` projectTree `later`,
-  `agenttree.tsx` `FoldedLater`). Unit tests only: the `asleep-group` scenario's new steps 1b, 2 and 5 check it but have
-  not run: on 2026-12-01 16:27 its app never booted (wavesrv took 66 s to listen, db open 26 s, "memory is tight at
-  startup"; the page timed out first). Rerun it off-hours. Mark an agent for later, fold its folder: the folder row shows a small amber
-  ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. In a folder whose agents all sleep
-  (e.g. SIEM-parser) the folder row shows it beside the moon; a marked sleeper inside a folded "N asleep" row puts it
-  on that row, before the unread count. It appears and leaves with the fold, at once, as the folder's other counts do.
-- [ ] (arcterm) **A sleeper joins "N asleep" only 5 minutes after it fell asleep** (`agentsidebarmodel.ts`
-  sleeperIds, `ASLEEP_GATHER_MS`). Unit tests only. Put an agent to sleep: its row stays in its folder, above the
-  "N asleep" row. Within a minute after it has slept 5 minutes it folds into the group, with the same motion as when
-  an agent fell asleep before, and Alt+digit stops reaching it while the group is folded. Also rerun
-  `task verify:ui -- asleep-group` off-hours: on 2026-12-01 it stopped at arrange (its awake fixture agent never got a
-  row while wavesrv logged critical paging); the shot showed the two 30-minute sleepers gathered.
+  `agenttree.tsx` `FoldedLater`). Unit tests only. Mark an agent for later, fold its folder: the folder row shows a small
+  amber ribbon and 1 after the asking badge; unfold: the ribbon is the row's own again. It appears and leaves with the
+  fold, at once, as the folder's other counts do.
 - [ ] (arcterm) **Chat scrolls past your prompts without a hitch** (`pinnedpromptbar.tsx`, a74387093). Measured before
   the change only (the dev app was stopped for low memory): a smooth-paced scroll had 23% of frames over 20 ms. In a
   Chat with several prompts, wheel up and down through them: the pinned band pops in and is shoved out by the next
@@ -142,12 +133,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   `q` and `c`, no grey sublabels but Save for later's initiative; pressing `q` with the menu open quotes and closes it.
   Branch `feat/quote-pill`.
 
-- [ ] (arcterm) **A folder's "N asleep" group folds with a project folder's motion** (`agenttree.tsx` AsleepGroupRow,
-  `foldmotion.ts` rowFolds / foldedKeys). Written in an Arc run, which runs no CDP: the `asleep-group` scenario checks
-  the end states, nobody watched it move. With two sleeping agents in a folder: a click on the "2 asleep" row at the
-  folder's foot fades its sleepers in one level under it after the rows below slide down, and a second click fades them
-  out together before the rows below slide up; folding the whole folder with the group open fades the sleepers with the
-  rest; opening a sleeper, then folding its group, slides its row to just above the group row, lit, with no flash.
 - [ ] (arcterm) **Ctrl+click a link in the message box opens it** (`chateditorurls.tsx`): type a URL in Chat's box and
   in the New agent Task box; Ctrl+click (Cmd+click on a Mac) opens the browser, a plain click only places the caret, and
   in a `!` bash command the URL stays in the shell colours. The `composer-links` scenario checks the paint and the

@@ -5,8 +5,7 @@
 // its workers, a board, a split, a council, a queued plan, a starting run, a parked launch (a board's bubbles are agents
 // of their own). Each has a key (treeItemKey) on the row that heads it; the rows that belong to it (workers, checks, a
 // nested agent) have none. The order is a list of those keys (`agent.tree.order`) that only ever grows at the front
-// (reconcileOrder) and is read back with applyOrder, so a key that is hidden for now (a project filter, a sleeper
-// gathered into "N asleep") keeps its place.
+// (reconcileOrder) and is read back with applyOrder, so a key that is hidden for now (a project filter) keeps its place.
 
 import type { ProjectTreeRow } from "./agentsidebarmodel";
 import { rowDepth } from "./agenttreemodel";
@@ -19,7 +18,7 @@ const ORDER_CAP = 500;
 export function treeItemKey(row: ProjectTreeRow): string | undefined {
     switch (row.kind) {
         case "parent":
-            return rowDepth(row) === 0 && row.asleep !== true ? `agent:${row.agent.id}` : undefined;
+            return rowDepth(row) === 0 ? `agent:${row.agent.id}` : undefined;
         case "lead":
         case "run":
             return `run:${row.run.runId}`;
@@ -71,7 +70,7 @@ export function reconcileOrder(
 }
 
 // rows that end the item before them: nothing after one belongs to that item
-const ENDS_ITEM = new Set<ProjectTreeRow["kind"]>(["group", "asleep", "divider", "service", "terminal"]);
+const ENDS_ITEM = new Set<ProjectTreeRow["kind"]>(["group", "divider", "service", "terminal"]);
 
 /** Pure: for each item the list shows (treeItemKey), the keys a new one takes its place by, first first (reconcileOrder).
  *  A board: the item its chat is in now, then its chat's own key; then, for any item, its nested agents' own keys (the
@@ -97,7 +96,7 @@ export function orderAnchors(rows: readonly ProjectTreeRow[]): Map<string, strin
         }
         if (key != null) {
             itemOf.set(r.agent.id, key);
-        } else if (current != null && rowDepth(r) > 0 && r.asleep !== true) {
+        } else if (current != null && rowDepth(r) > 0) {
             itemOf.set(r.agent.id, current);
             members.get(current)?.push(r.agent.id);
         }
@@ -167,13 +166,7 @@ export type DropGap = {
 
 // rows that end a folder (and the list's item run): they are no item and belong to none
 function endsFolder(row: ProjectTreeRow): boolean {
-    return (
-        row.kind === "group" ||
-        row.kind === "asleep" ||
-        row.kind === "divider" ||
-        row.kind === "service" ||
-        row.kind === "terminal"
-    );
+    return row.kind === "group" || row.kind === "divider" || row.kind === "service" || row.kind === "terminal";
 }
 
 function isPinned(row: ProjectTreeRow, pinnedAgents: ReadonlySet<string>): boolean {

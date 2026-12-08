@@ -9,15 +9,7 @@ import {
 } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
 import { buildAgentTree } from "./agenttreemodel";
-import {
-    FLAT_ASLEEP,
-    blockItems,
-    flatAsleepKey,
-    flatTree,
-    orderFolders,
-    pinnedRowCount,
-    sidebarRows,
-} from "./flatlist";
+import { blockItems, flatTree, orderFolders, pinnedRowCount, sidebarRows } from "./flatlist";
 import type { RunInfo } from "./runlineage";
 
 const NOW = 1_800_000_000_000;
@@ -64,14 +56,12 @@ function input(agents: AgentVM[], over: Partial<ProjectTreeInput> = {}): Project
         filter: ALL_PROJECTS,
         collapsed: [],
         roots,
-        now: NOW,
         ...over,
     };
 }
 
 const view = (over: Partial<Parameters<typeof flatTree>[1]> = {}) => ({
     order: [] as string[],
-    asleepOpen: new Set<string>(),
     pinnedAgents: new Set<string>(),
     filtered: false,
     ...over,
@@ -82,11 +72,9 @@ const shape = (rows: ProjectTreeRow[]) =>
     rows.map((r) => {
         switch (r.kind) {
             case "parent":
-                return `${r.asleep ? "  z:" : "a:"}${r.agent.id}`;
+                return `a:${r.agent.id}`;
             case "board":
                 return `board:${r.boardId}`;
-            case "asleep":
-                return `asleep:${r.project}:${r.count}${r.open ? ":open" : ""}`;
             case "terminal":
                 return `t:${r.terminal.id}`;
             case "service":
@@ -166,48 +154,15 @@ describe("flatTree", () => {
         });
     });
 
-    describe("asleep", () => {
-        const sleepers = [
-            asleep("s1", "arcterm"),
-            asleep("s2", "thesis"),
-            asleep("s3", "thesis"),
-            agent("a", "arcterm"),
-        ];
-        const go = (v: Partial<Parameters<typeof flatTree>[1]> = {}) =>
-            flatTree(projectTree({ ...input(sleepers), allOpen: true }), view(v));
-
-        it("asleep is one row", () => {
-            const rows = go();
-            expect(shape(rows)).toEqual([`a:a`, `asleep:${FLAT_ASLEEP}:3`]);
-            expect(rows[1]).toMatchObject({ ids: ["s1", "s2", "s3"], open: false });
-        });
-
-        it("opened, one line per project follows; a line opens its sleepers", () => {
-            const open = go({ asleepOpen: new Set([FLAT_ASLEEP]) });
-            expect(shape(open)).toEqual(["a:a", "asleep:*:3:open", "asleep:*:arcterm:1", "asleep:*:thesis:2"]);
-            expect(open[2]).toMatchObject({ label: "arcterm", nest: 1, project: flatAsleepKey("arcterm") });
-            const both = go({ asleepOpen: new Set([FLAT_ASLEEP, flatAsleepKey("arcterm")]) });
-            expect(shape(both)).toEqual([
-                "a:a",
-                "asleep:*:3:open",
-                "asleep:*:arcterm:1:open",
-                "  z:s1",
-                "asleep:*:thesis:2",
-            ]);
-        });
-
-        it("the focused sleeper stays in sight", () => {
-            const rows = go({ focusId: "s2" });
-            expect(shape(rows)).toEqual(["a:a", "a:s2", `asleep:${FLAT_ASLEEP}:3`]);
-        });
-
-        it("a folder holding only sleepers gathers too", () => {
-            const rows = flatTree(
-                projectTree({ ...input([asleep("s1", "arcterm"), agent("a", "thesis")]), allOpen: true }),
-                view()
-            );
-            expect(shape(rows)).toEqual(["a:a", `asleep:${FLAT_ASLEEP}:1`]);
-        });
+    it("a sleeper keeps its place among the items, in the hand-set order like any agent", () => {
+        const agents = [asleep("s1", "arcterm"), agent("a", "arcterm"), asleep("s2", "thesis")];
+        const rows = flatTree(projectTree({ ...input(agents), allOpen: true }), view());
+        expect(shape(rows)).toEqual(["a:s1", "a:a", "a:s2"]);
+        const ordered = flatTree(
+            projectTree({ ...input(agents), allOpen: true }),
+            view({ order: ["agent:s2", "agent:a", "agent:s1"] })
+        );
+        expect(shape(ordered)).toEqual(["a:s2", "a:a", "a:s1"]);
     });
 
     it("terminals trail: a divider, then services and terminals, each place starting with its project", () => {
@@ -260,11 +215,11 @@ describe("flatTree", () => {
 });
 
 describe("orderFolders", () => {
-    it("reorders a folder's items while its asleep row and terminals keep their places", () => {
+    it("reorders a folder's items, a sleeper among them, while its terminals keep their places", () => {
         const agents = [agent("a", "arcterm"), agent("b", "arcterm"), asleep("s", "arcterm"), agent("c", "thesis")];
         const rows = projectTree(input(agents, { terminals: [term("t", "arcterm")] }));
-        const out = orderFolders(rows, ["agent:b", "agent:a"], new Set());
-        expect(shape(out)).toEqual(["group", "a:b", "a:a", `asleep:arcterm:1`, "divider", "t:t", "group", "a:c"]);
+        const out = orderFolders(rows, ["agent:s", "agent:b", "agent:a"], new Set());
+        expect(shape(out)).toEqual(["group", "a:s", "a:b", "a:a", "divider", "t:t", "group", "a:c"]);
     });
 
     it("puts pinned agents first, in the hand-set order", () => {
@@ -279,40 +234,37 @@ describe("orderFolders", () => {
         const agents = [agent("a", "thesis"), agent("b", "thesis"), asleep("s", "thesis"), agent("c", "arcterm")];
         const rows = projectTree(input(agents, { filter: "thesis", terminals: [term("t", "thesis")] }));
         expect(rows.some((r) => r.kind === "group")).toBe(false);
-        const out = orderFolders(rows, ["agent:b", "agent:a"], new Set());
-        expect(shape(out)).toEqual(["a:b", "a:a", "asleep:thesis:1", "divider", "t:t"]);
+        const out = orderFolders(rows, ["agent:b", "agent:a", "agent:s"], new Set());
+        expect(shape(out)).toEqual(["a:b", "a:a", "a:s", "divider", "t:t"]);
         const viaSidebar = sidebarRows(input(agents, { filter: "thesis" }), {
             mode: "project",
-            order: ["agent:b", "agent:a"],
-            asleepOpen: [],
+            order: ["agent:b", "agent:a", "agent:s"],
         });
-        expect(shape(viaSidebar).slice(0, 2)).toEqual(["a:b", "a:a"]);
+        expect(shape(viaSidebar).slice(0, 3)).toEqual(["a:b", "a:a", "a:s"]);
     });
 
-    it("leaves a folder of nothing but sleepers as it is", () => {
-        const rows = projectTree(
-            input([asleep("s1", "arcterm"), asleep("s2", "arcterm")], { asleepOpen: ["arcterm"] })
-        );
-        expect(orderFolders(rows, ["agent:s2", "agent:s1"], new Set())).toEqual(rows);
+    it("orders a folder of nothing but sleepers like any other", () => {
+        const rows = projectTree(input([asleep("s1", "arcterm"), asleep("s2", "arcterm")]));
+        expect(shape(orderFolders(rows, ["agent:s2", "agent:s1"], new Set()))).toEqual(["group", "a:s2", "a:s1"]);
     });
 });
 
 describe("sidebarRows", () => {
     it("in project mode with an empty order gives the same rows as projectTree", () => {
         const i = canvasInput({ terminals: [term("t", "arcterm")] });
-        expect(sidebarRows(i, { mode: "project", order: [], asleepOpen: [] })).toEqual(projectTree(i));
+        expect(sidebarRows(i, { mode: "project", order: [] })).toEqual(projectTree(i));
     });
 
     it("in flat mode is flatTree over projectTree(allOpen)", () => {
         const i = canvasInput();
-        const rows = sidebarRows(i, { mode: "flat", order: [], asleepOpen: [] });
+        const rows = sidebarRows(i, { mode: "flat", order: [] });
         expect(rows.some((r) => r.kind === "group")).toBe(false);
         expect(HOME_PROJECT).toBeTruthy();
     });
 
     it("in flat mode a project filter drops the where project", () => {
         const i = input([agent("x", "thesis")], { filter: "thesis" });
-        const rows = sidebarRows(i, { mode: "flat", order: [], asleepOpen: [] });
+        const rows = sidebarRows(i, { mode: "flat", order: [] });
         expect(rows[0]).not.toHaveProperty("where");
     });
 });
@@ -381,19 +333,12 @@ describe("By work blocks", () => {
         ]);
     });
 
-    it("a block of one item is not emitted: its item sits under Other, the last divider, above the asleep row", () => {
+    it("a block of one item is not emitted: its item sits under Other, the last divider, a sleeper with it", () => {
         const rows = work([inEffort("a1"), inEffort("a2"), ag("lone"), asleep("s1", "arcterm")], {
             blocks: blocksView({ places: { lone: { block: "label:Solo", by: "model", at: NOW } } }),
         });
         // the model placed `lone` under Solo, but Solo holds a single item
-        expect(shape(rows)).toEqual([
-            "div:Initiative One",
-            "a:a1",
-            "a:a2",
-            "div:Other",
-            "a:lone",
-            `asleep:${FLAT_ASLEEP}:1`,
-        ]);
+        expect(shape(rows)).toEqual(["div:Initiative One", "a:a1", "a:a2", "div:Other", "a:lone", "a:s1"]);
         expect(dividers(rows).map((b) => b.key)).toEqual(["effort:e1", "*other"]);
     });
 
@@ -557,7 +502,6 @@ describe("By work blocks", () => {
         const viewOf = (mode: "work" | "flat" | "project", withBlocks: boolean) => ({
             mode,
             order: [] as string[],
-            asleepOpen: [] as string[],
             ...(withBlocks ? { blocks: blocksView() } : {}),
         });
         // Flat takes no blocks even when handed a block view; By work without one is Flat; By project is projectTree
@@ -626,57 +570,25 @@ describe("By work blocks", () => {
             expect(blockItems(rows, new Set()).map((b) => b.key)).toEqual(["agent:a1", "agent:a2"]);
         });
 
-        // the items blockRows cuts the blocks from are the awake agents' alone: a sleeper is in the asleep group, drawn
-        // above its folded row (the one open on the surface) or under its project's line, and is in no block
-        describe("sleepers", () => {
-            const sleeper = (id: string, over: Partial<AgentVM> = {}) =>
-                ag(id, { state: "idle", sleeping: { since: NOW - 60 * MIN, freedBytes: 0 }, ...over });
-            const keys = (rows: ProjectTreeRow[]) => blockItems(rows, new Set()).map((b) => b.key);
-
-            it("the sleeper open on the surface, drawn above the folded asleep row, is no item", () => {
-                const rows = work([inEffort("a1"), inEffort("a2"), sleeper("s1", { effortId: "e1" })], {
-                    focusId: "s1",
-                });
-                // drawn: the focused sleeper as an ordinary row right above the asleep row, in no block
-                expect(shape(rows)).toEqual(["div:Initiative One", "a:a1", "a:a2", "a:s1", `asleep:${FLAT_ASLEEP}:1`]);
-                expect(rows[3]).toMatchObject({ kind: "parent", agent: { id: "s1" } });
-                expect(rows[3]).not.toHaveProperty("asleep", true);
-                expect(keys(rows)).toEqual(["agent:a1", "agent:a2"]);
+        // a sleeper is an item like any agent: it stays in its initiative's block, and counts toward it
+        it("a sleeper is an item, in its initiative's block", () => {
+            const sleeper = ag("s1", {
+                effortId: "e1",
+                state: "idle",
+                sleeping: { since: NOW - 60 * MIN, freedBytes: 0 },
             });
-
-            it("none of the sleepers listed under the open asleep group and a project line is an item", () => {
-                const rows = work([ag("a1"), ag("a2"), sleeper("s1"), sleeper("s2", { project: "thesis" })], {
-                    asleepOpen: new Set([FLAT_ASLEEP, flatAsleepKey("arcterm"), flatAsleepKey("thesis")]),
-                });
-                expect(shape(rows)).toEqual([
-                    "div:Other",
-                    "a:a1",
-                    "a:a2",
-                    `asleep:${FLAT_ASLEEP}:2:open`,
-                    "asleep:*:arcterm:1:open",
-                    "  z:s1",
-                    "asleep:*:thesis:1:open",
-                    "  z:s2",
-                ]);
-                expect(keys(rows)).toEqual(["agent:a1", "agent:a2"]);
-            });
-
-            it("a block of one awake agent and the focused sleeper of its initiative is a block of one, as drawn", () => {
-                const rows = work([inEffort("a1"), sleeper("s1", { effortId: "e1" }), ag("x"), ag("y")], {
-                    focusId: "s1",
-                });
-                // e1 holds one item: it falls into Other, and the focused sleeper does not make it two
-                expect(shape(rows)).toEqual(["div:Other", "a:a1", "a:x", "a:y", "a:s1", `asleep:${FLAT_ASLEEP}:1`]);
-                expect(dividers(rows).map((b) => b.key)).toEqual(["*other"]);
-                const cut = cutBlocks(blockItems(rows, new Set()), blocksView());
-                expect(cut.map((b) => [b.key, b.count])).toEqual([["*other", 3]]);
-            });
-
-            it("reads the rest as before when the sleeper is the only agent of the list", () => {
-                const rows = work([sleeper("s1")], { focusId: "s1" });
-                expect(shape(rows)).toEqual(["a:s1", `asleep:${FLAT_ASLEEP}:1`]);
-                expect(keys(rows)).toEqual([]);
-            });
+            const rows = work([inEffort("a1"), sleeper, ag("x"), ag("y")]);
+            expect(shape(rows)).toEqual(["div:Initiative One", "a:a1", "a:s1", "div:Other", "a:x", "a:y"]);
+            expect(blockItems(rows, new Set()).map((b) => b.key)).toEqual([
+                "agent:a1",
+                "agent:s1",
+                "agent:x",
+                "agent:y",
+            ]);
+            expect(cutBlocks(blockItems(rows, new Set()), blocksView()).map((b) => [b.key, b.count])).toEqual([
+                ["effort:e1", 2],
+                ["*other", 2],
+            ]);
         });
     });
 });

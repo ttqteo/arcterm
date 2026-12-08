@@ -3,16 +3,7 @@
 
 import { cardVariants, MOTION } from "@/app/element/motiontokens";
 import { describe, expect, it } from "vitest";
-import {
-    asleepFoldKey,
-    FOLD_IN_DELAY,
-    foldedKeys,
-    foldHas,
-    foldVariants,
-    newlyOpened,
-    rowFolds,
-    rowProjects,
-} from "./foldmotion";
+import { FOLD_IN_DELAY, foldVariants, newlyOpened, rowProjects } from "./foldmotion";
 
 type Resolver = (custom: unknown) => Record<string, unknown>;
 const resolve = (v: unknown, custom: unknown) => (typeof v === "function" ? (v as Resolver)(custom) : v);
@@ -29,84 +20,6 @@ describe("rowProjects", () => {
             { kind: "terminal" },
         ];
         expect(rowProjects(rows)).toEqual([undefined, "thesis", "thesis", "thesis", "thesis", "vietvan", "vietvan"]);
-    });
-});
-
-describe("the asleep group's fold", () => {
-    it("moves a sleeper inside an open group with its group, every other row with its folder", () => {
-        const rows = [
-            { kind: "group", project: "thesis" },
-            { kind: "parent", project: "thesis" },
-            { kind: "asleep", project: "thesis" },
-            { kind: "parent", project: "thesis", asleep: true as const },
-        ];
-        expect(rowFolds(rows)).toEqual(["thesis", "thesis", "thesis", asleepFoldKey("thesis")]);
-    });
-    it("moves every row of a folder of sleepers only with the group its folder row stands for", () => {
-        const rows = [
-            { kind: "group", project: "solo", sleepers: { count: 2 } },
-            { kind: "parent", project: "solo" },
-            { kind: "parent", project: "solo" },
-            { kind: "group", project: "next" },
-            { kind: "parent", project: "next" },
-        ];
-        expect(rowFolds(rows)).toEqual(["solo", asleepFoldKey("solo"), asleepFoldKey("solo"), "next", "next"]);
-        // its folder row reading folded folds that group, so its rows fade with it
-        expect(foldedKeys([{ kind: "group", project: "solo", open: false }], [])).toEqual([asleepFoldKey("solo")]);
-    });
-    it("folds a group whose row reads folded, and every group of a folded folder", () => {
-        const rows = [
-            { kind: "group", project: "a", open: true },
-            { kind: "asleep", project: "a", open: false },
-            { kind: "group", project: "b", open: false },
-            { kind: "group", project: "c", open: true },
-            { kind: "asleep", project: "c", open: true },
-        ];
-        expect(foldedKeys(rows, ["b"])).toEqual(["b", asleepFoldKey("a"), asleepFoldKey("b")]);
-        // a group opening is newly opened, as a folder is
-        expect(newlyOpened(foldedKeys(rows, ["b"]), ["b", asleepFoldKey("b")])).toEqual([asleepFoldKey("a")]);
-    });
-});
-
-describe("the Flat list's asleep rows' fold", () => {
-    it("moves each project's line with the * group and its sleepers with the line", () => {
-        const rows = [
-            { kind: "parent" },
-            { kind: "asleep", project: "*" },
-            { kind: "asleep", project: "*:a" },
-            { kind: "parent", asleep: true as const },
-            { kind: "asleep", project: "*:b" },
-            { kind: "divider", project: "" },
-        ];
-        expect(rowFolds(rows)).toEqual([
-            undefined,
-            undefined,
-            asleepFoldKey("*"),
-            asleepFoldKey("*:a"),
-            asleepFoldKey("*"),
-            undefined,
-        ]);
-    });
-    it("folds a * or * line group whose row reads folded", () => {
-        const rows = [
-            { kind: "asleep", project: "*", open: true },
-            { kind: "asleep", project: "*:a", open: false },
-            { kind: "asleep", project: "*:b", open: true },
-        ];
-        expect(foldedKeys(rows, [])).toEqual([asleepFoldKey("*:a")]);
-        expect(foldedKeys([{ kind: "asleep", project: "*", open: false }], [])).toEqual([asleepFoldKey("*")]);
-    });
-    it("holds a line and its sleepers in the * group while it is folded", () => {
-        const folded = [asleepFoldKey("*")];
-        expect(foldHas(folded, asleepFoldKey("*"))).toBe(true);
-        expect(foldHas(folded, asleepFoldKey("*:a"))).toBe(true);
-        expect(foldHas([], asleepFoldKey("*:a"))).toBe(false);
-        expect(foldHas([asleepFoldKey("*:b")], asleepFoldKey("*:a"))).toBe(false);
-        expect(foldHas(folded, undefined)).toBe(false);
-        expect(foldHas(folded, "a")).toBe(false);
-        // so a line leaving as the * group folds fades on the fold's exit
-        const exit = foldVariants(asleepFoldKey("*:a")).exit;
-        expect(resolve(exit, { collapsed: folded, opened: [] })).toMatchObject({ opacity: 0 });
     });
 });
 

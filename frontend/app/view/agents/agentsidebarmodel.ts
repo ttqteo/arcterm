@@ -349,11 +349,8 @@ export type ProjectTreeRow =
           open: boolean;
           pinned?: true;
           empty?: true;
-          // the folder holds nothing but sleepers: no "N asleep" row of its own, the folder row is it. `count` and `ids` as
-          // that row has them; `open` is then the asleep group's fold (openAsleepAtom), and the sleepers are its rows
-          sleepers?: { count: number; ids: string[] };
-          // how many of its agents are marked for later (`laterAgents`), the gathered sleepers too, so a folded folder
-          // still says it holds one; left out at none
+          // how many of its agents are marked for later (`laterAgents`), so a folded folder still says it holds one;
+          // left out at none
           later?: number;
       }
     // the thin line between a project's agents and its terminals
@@ -388,10 +385,6 @@ export type ProjectTreeRow =
     // the stage; it is no focus target (treeNavIds skips it) and no cell of a split (a grid holds tabs only). Its bubbles
     // keep their own rows, each marked with the board (markBubbles), none under it.
     | ({ kind: "board"; project: string } & TreeBoard)
-    // a folder's sleeping agents gathered into one row at its foot (gatherSleepers): `count` of them, `ids` theirs (the
-    // folded row adds up their unread turns), and `open` while they show under it. No focus target. Flat's (flatlist.ts):
-    // one row for every folder's sleepers, and under it `label` lines, one per project, `nest` one level in.
-    | { kind: "asleep"; project: string; count: number; ids: string[]; open: boolean; label?: string; nest?: 1 }
     | AgentBodyRow;
 
 // A board the tree lists: an open one, or a live chat's latest. `chatId` is the chat it reads
@@ -487,7 +480,7 @@ function foldSplit(
  *  (`bubbleOf`), its name read from `names` (`<boardProject>/<boardId>` -> the board's name), the id when the name is
  *  not there. No row moves: a bubble keeps its place in the tree, whether or not the folder lists its board, and its row
  *  draws ` › <board>`. Only a plain agent at the top level is marked; a bubble nested under another agent stays as it
- *  is. A marked row is never gathered into the asleep group (sleeperIds). */
+ *  is. */
 export function markBubbles(
     body: readonly ProjectTreeRow[],
     bubbles: Bubbles,
@@ -507,98 +500,6 @@ export function markBubbles(
         const ref = key != null ? parseBoardKey(key) : undefined;
         return key != null && ref != null ? { ...r, bubbleOf: { ...ref, name: names?.get(key) ?? ref.boardId } } : r;
     });
-}
-
-/** The agents a sleeper's runs keep out of the asleep group (`held`) or gather at once (`running`): runoriginasleep.ts
- *  RunMarks, as sleeperIds reads them. */
-export type SleeperRuns = { running: Pick<ReadonlySet<string>, "has">; held: Pick<ReadonlySet<string>, "has"> };
-
-/** How long an agent sleeps before its folder gathers it into the asleep group (sleeperIds). */
-export const ASLEEP_GATHER_MS = 5 * 60_000;
-
-/** Pure: the sleepers a folder's body (its rows before foldSplit) gathers into its asleep group: plain agents asleep at
- *  the top level with nothing nested under them (no waiter or started run after their row, no builder check or judge
- *  rows, no pair's ⚖ line). A board's bubble (`bubbleOf`, markBubbles) is never gathered: it keeps its place with its
- *  ` › <board>` mark. One asleep while it asks (`sleeping.asking`), whose last wake failed, that a crash put to
- *  sleep (`sleeping.crashed`: the work it was doing stopped), or that is waking
- *  (`waking`, wakingstore's) stays a row of the folder, so a folded group never hides work waiting on the person. A
- *  pinned one (`pinned`, pinmodel.ts) stays too: the person pinned it to keep its row in sight. Given `now`, one asleep
- *  for less than ASLEEP_GATHER_MS stays in the folder as well: a sleeper joins the group 5 minutes after it fell asleep,
- *  so the agent just put to sleep keeps its row in sight. Without `now`, every sleeper is gathered.
- *
- *  `runs` (runoriginasleep.ts runMarks) reads the runs a sleeper handed its work to: one whose run ended after the person
- *  last opened it (`held`) stays a row until they open it, however long it has slept; one with a run still going
- *  (`running`) joins the group at once, without waiting ASLEEP_GATHER_MS. Every exception above still wins.
- *
- *  `kept` holds the agents with an unread turn or a mark for later: one stays a row until the person opens it or clears
- *  the mark, however long it has slept (no expiry, as `runs.held`). It rescues only what the rule gathers, plain top-level
- *  agents: a nested agent or a worker was never gathered. */
-export function sleeperIds(
-    body: readonly ProjectTreeRow[],
-    waking: Pick<ReadonlySet<string>, "has">,
-    pinned: Pick<ReadonlySet<string>, "has"> = new Set<string>(),
-    now?: number,
-    runs?: SleeperRuns,
-    kept?: Pick<ReadonlySet<string>, "has">
-): Set<string> {
-    const ids = new Set<string>();
-    body.forEach((r, i) => {
-        if (r.kind !== "parent" || rowDepth(r) > 0 || r.pair != null || r.checks != null || r.bubbleOf != null) {
-            return;
-        }
-        const s = r.agent.sleeping;
-        if (
-            s == null ||
-            s.asking === true ||
-            s.wakeFailed ||
-            s.crashed != null ||
-            waking.has(r.agent.id) ||
-            pinned.has(r.agent.id) ||
-            kept?.has(r.agent.id)
-        ) {
-            return;
-        }
-        if (runs?.held.has(r.agent.id)) {
-            return;
-        }
-        if (now != null && now - s.since < ASLEEP_GATHER_MS && !runs?.running.has(r.agent.id)) {
-            return;
-        }
-        // a waiter or a run its session started follows its row one level in (its check rows come with `checks`)
-        const next = body[i + 1];
-        if (next?.kind === "parent" && rowDepth(next) > 0) {
-            return;
-        }
-        ids.add(r.agent.id);
-    });
-    return ids;
-}
-
-/** Pure: a folder's body (after foldSplit, so a sleeper in a split stays in its split row) with its sleepers (`ids`,
- *  sleeperIds) gathered into one asleep row at its foot: after the councils, ahead of the divider that leads its services
- *  and terminals. Open, the sleepers follow the row one level in (`asleep`); folded, only the one open on the surface
- *  (`focusId`) shows, just above the row. No sleeper, no row. The count is every sleeper gathered. */
-export function gatherSleepers(
-    body: ProjectTreeRow[],
-    ids: ReadonlySet<string>,
-    project: string,
-    open: boolean,
-    focusId?: string | null
-): ProjectTreeRow[] {
-    const sleepers = body.flatMap((r) => (r.kind === "parent" && ids.has(r.agent.id) ? [r] : []));
-    if (sleepers.length === 0) {
-        return body;
-    }
-    const rest = body.filter((r) => !(r.kind === "parent" && ids.has(r.agent.id)));
-    const outside = open ? undefined : sleepers.find((r) => r.agent.id === focusId);
-    const group: ProjectTreeRow[] = [
-        ...(outside != null ? [outside] : []),
-        { kind: "asleep", project, count: sleepers.length, ids: sleepers.map((r) => r.agent.id), open },
-        ...(open ? sleepers.map((r): ProjectTreeRow => ({ ...r, asleep: true })) : []),
-    ];
-    const at = rest.findIndex((r) => r.kind === "divider");
-    rest.splice(at < 0 ? rest.length : at, 0, ...group);
-    return rest;
 }
 
 /** Pure: the boards the tree lists, in `list`'s order (most recently active first): every open board (`open`, its
@@ -684,25 +585,13 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  folder of its own, `empty`, after the others and ahead of Home; one that holds rows stays where it is. Both say
  *  `pinned`. Home is never pinned.
  *
- *  Each folder gathers its sleepers into one asleep row at its foot (sleeperIds, gatherSleepers), ahead of the divider,
- *  after its split is folded in. `asleepOpen` names the folders whose group is open (a group starts folded); `focusId`
- *  is the agent open on the surface, shown above its folded group; `waking` the agents a wake is relaunching. The
- *  folder's group row still counts the gathered sleepers. A folder holding nothing but its sleepers draws no asleep row:
- *  its folder row carries the group (`sleepers`), folds as the group does (`asleepOpen`, not `collapsed`), and lists the
- *  sleepers at the folder's level when open (allAsleep).
+ *  A sleeping agent keeps its row where it is, as any other agent's: nothing gathers sleepers.
  *
  *  `pinnedAgents` (pinnedAgentIds) are the agents the person pinned: each moves to the top of its folder's agents, under
- *  the pinned councils, with what nests under it (pinAgentRows), and is never gathered into the asleep group.
- *
- *  `runs` (runMarks) gathers a sleeper whose run still goes at once, and keeps one whose run ended since it was last
- *  opened out of the group (sleeperIds).
- *
- *  `keptAgents` are the agents with an unread turn or a mark for later: each keeps its row in its folder however long it
- *  sleeps, and is left out of the asleep row's `count` and `ids` (sleeperIds' `kept`).
+ *  the pinned councils, with what nests under it (pinAgentRows).
  *
  *  Filtered to a project (the app bar's switcher), no folder and no fold: that project's agent rows, its queued plans, a
- *  divider and its terminals together with those that name no project, as the Terminals section filtered before. Its
- *  sleepers are gathered the same way, the group's fold kept under the project's name. */
+ *  divider and its terminals together with those that name no project, as the Terminals section filtered before. */
 export function projectTree(input: {
     tree: AgentTreeRow[];
     terminals: AgentVM[];
@@ -726,21 +615,13 @@ export function projectTree(input: {
     // the names of the boards `bubbles` mentions, `<boardProject>/<boardId>` -> name, closed boards included (markBubbles'
     // `bubbleOf`)
     boardNames?: ReadonlyMap<string, string>;
-    // every folder is open and every folder's asleep group is open: the Flat list (flatlist.ts) re-folds them itself
+    // every folder is open: the Flat list (flatlist.ts) drops the folders itself
     allOpen?: true;
     roster?: readonly AgentVM[];
     councils?: ReadonlyMap<string, CouncilRowVM[]>; // by project name
     pinned?: readonly string[];
-    asleepOpen?: readonly string[]; // the folders whose asleep group is open (openAsleepAtom)
-    focusId?: string | null; // the agent open on the surface
-    waking?: Pick<ReadonlySet<string>, "has">; // the agents a wake is relaunching (wakingAtom)
-    pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top, never asleep-gathered
+    pinnedAgents?: ReadonlySet<string>; // the agents the person pinned (pinnedAgentIds): their folder's top
     laterAgents?: ReadonlySet<string>; // the agents marked for later (markedAgentIds): counted on their folder's row
-    now?: number; // the clock a sleeper's age is read on: asleep under ASLEEP_GATHER_MS, it is not gathered yet
-    // the sleepers whose run still goes (gathered at once) and those whose run ended since they were opened (kept out)
-    runs?: SleeperRuns;
-    // the agents with an unread turn or a mark for later: never gathered into the asleep group, however long they sleep
-    keptAgents?: ReadonlySet<string>;
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -820,11 +701,9 @@ export function projectTree(input: {
         (input.boards ?? [])
             .filter((b) => treeFolder(b.boardProject, roots) === project)
             .map((b) => ({ kind: "board", project, ...b }));
-    const asleepOpen = new Set(input.asleepOpen ?? []);
-    const waking = input.waking ?? new Set<string>();
     const pinnedAgents = input.pinnedAgents ?? new Set<string>();
     const laterAgents = input.laterAgents ?? new Set<string>();
-    // a folder's agents marked for later, each once, read before the fold so a gathered sleeper counts
+    // a folder's agents marked for later, each once
     const laterOf = (body: readonly AgentBodyRow[]): { later?: number } => {
         const ids = new Set<string>();
         for (const r of body) {
@@ -835,13 +714,11 @@ export function projectTree(input: {
         }
         return ids.size > 0 ? { later: ids.size } : {};
     };
-    // the split folded in, then the sleepers gathered: a sleeper in a split stays in its split row, never drawn twice
+    // the bubbles marked, then the split folded in
     const fold = (project: string, rows: ProjectTreeRow[]) => {
         const body = markBubbles(rows, input.bubbles ?? {}, input.boardNames);
         const split = splits.get(project);
-        const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
-        const ids = sleeperIds(body, waking, pinnedAgents, input.now, input.runs, input.keptAgents);
-        return gatherSleepers(folded, ids, project, input.allOpen === true || asleepOpen.has(project), input.focusId);
+        return split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
     };
 
     if (filter !== ALL_PROJECTS) {
@@ -945,25 +822,6 @@ export function projectTree(input: {
         body.push(...held, ...termRows(project, list));
         const pin = pinned.has(project);
         const rows = fold(project, body);
-        const group = allAsleep(rows);
-        if (group != null) {
-            // its fold is the asleep group's: folded at first like that row was, the one open on the surface still shown
-            out.push({
-                kind: "group",
-                project,
-                agents: folder?.group.count ?? 0,
-                terminals: 0,
-                services: 0,
-                attn: folder?.group.attn ?? 0,
-                running: folder?.group.running ?? 0,
-                open: group.open,
-                ...(pin ? { pinned: true as const } : {}),
-                sleepers: { count: group.count, ids: group.ids },
-                ...laterOf(folder?.body ?? []),
-            });
-            out.push(...rows.flatMap((r) => (r.kind === "parent" ? [{ ...r, asleep: undefined }] : [])));
-            continue;
-        }
         out.push({
             kind: "group",
             project,
@@ -986,17 +844,6 @@ export function projectTree(input: {
 
 /** projectTree's input. */
 export type ProjectTreeInput = Parameters<typeof projectTree>[0];
-
-/** Pure: a folder's rows (after gatherSleepers) when they are nothing but its asleep group: the group row, which the
- *  folder row then stands for; otherwise undefined. */
-function allAsleep(rows: readonly ProjectTreeRow[]): Extract<ProjectTreeRow, { kind: "asleep" }> | undefined {
-    const group = rows.find((r): r is Extract<ProjectTreeRow, { kind: "asleep" }> => r.kind === "asleep");
-    if (group == null) {
-        return undefined;
-    }
-    const ids = new Set(group.ids);
-    return rows.every((r) => r === group || (r.kind === "parent" && ids.has(r.agent.id))) ? group : undefined;
-}
 
 /** Pure: how many of Jarvis's items (splitAttention's `jarvis` share: gates, runs to confirm or land, escalations)
  *  each project folder holds, so the folder's icon carries the part of the nav rail's Jarvis badge that is its own. An

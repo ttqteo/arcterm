@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **A sleeping agent keeps its row where it was** (`agentsidebarmodel.ts` projectTree, `flatlist.ts`;
+  the "N asleep" group is gone). Unit tests only; the `agent-list-flat` step 6 and `rail-blocks` step 10 scenarios were
+  rewritten but not run. Let an agent fall asleep (or Sleep it) in By work, Flat and By project: its row stays in its
+  block or folder, dimmed with the moon, with no slide to the foot; no "N asleep" row anywhere. In By work a sleeper with
+  no block sits in Other, and the grouping turn may file it once. Alt+digits still reach it.
 - [ ] (arcterm) **A finished compaction adds no unread turn** (`unreadagents.ts` compactingIds/nextUnread; unit tests
   only). Type `/compact` in an agent, switch to another agent before it ends: when it ends, the first agent's row and
   the Agent badge gain no count, and opening its Chat shows no "1 new turn" rule. Let an agent auto-compact in the

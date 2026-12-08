@@ -61,6 +61,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A sleeping agent keeps its row where it was in the Agent list, dimmed with its moon, instead of moving into an
+  "N asleep" group at the foot of the list or its folder. Close the ones you are done with.
 - In By work, an agent you moved into a block by hand is marked with a small hand at the start of the line under its
   name, where an unread count no longer pushes it around; in a block you made yourself only the block's own name shows
   the hand.

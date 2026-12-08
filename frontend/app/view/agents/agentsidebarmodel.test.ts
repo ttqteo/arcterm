@@ -8,12 +8,10 @@ import {
     agentExited,
     agentsElsewhere,
     ALL_PROJECTS,
-    ASLEEP_GATHER_MS,
     canResumeCouncil,
     councilInTree,
     councilRowsByProject,
     folderCounts,
-    gatherSleepers,
     HOME_PROJECT,
     jarvisCountsByProject,
     liveBranches,
@@ -25,7 +23,6 @@ import {
     projectTree,
     rosterSessionKeys,
     scanDue,
-    sleeperIds,
     terminalPlace,
     terminalRowState,
     terminalShows,
@@ -1028,15 +1025,15 @@ describe("projectTree", () => {
                 expect(of(rows, "c")).toMatchObject({ bubbleOf: { boardId: "b1" } });
             });
 
-            it("keeps a sleeping bubble in its place, never in the asleep group", () => {
+            it("keeps a sleeping bubble in its place", () => {
                 const s = { ...agent("s"), sleeping: { since: 1, freedBytes: 0 } };
                 const z = { ...agent("z"), sleeping: { since: 1, freedBytes: 0 } };
                 const listed = build([s, agent("a"), z], [], {
                     boards: [tb("b1", "s")],
                     bubbles: { "waveterm/b1": ["s"] },
                 });
-                expect(shape(listed)).toEqual(["group:waveterm:3a:0t", "a:s", "a:a", "board:b1:name-s", "asleep"]);
-                // the rule holds for a bubble whose board the folder does not list too
+                expect(shape(listed)).toEqual(["group:waveterm:3a:0t", "a:s", "a:a", "a:z", "board:b1:name-s"]);
+                // and a bubble whose board the folder does not list too
                 const lone = build([s, agent("a")], [], { bubbles: { "loom/b2": ["s"] } });
                 expect(shape(lone)).toEqual(["group:waveterm:2a:0t", "a:s", "a:a"]);
             });
@@ -1054,19 +1051,13 @@ describe("projectTree", () => {
     });
 
     describe("allOpen and bubbleOf", () => {
-        it("allOpen opens a collapsed folder and a folded asleep group", () => {
+        it("allOpen opens a collapsed folder", () => {
             const s = { ...agent("s"), state: "idle" as const, sleeping: { since: 1, freedBytes: 0 } };
             const agents = [agent("a"), s];
             const folded = build(agents, [], { collapsed: ["waveterm"] });
             expect(shape(folded)).toEqual(["group:waveterm:2a:0t:closed"]);
             const open = build(agents, [], { collapsed: ["waveterm"], allOpen: true });
-            expect(open.map((r) => (r.kind === "parent" ? `${r.asleep ? "  " : ""}${r.agent.id}` : r.kind))).toEqual([
-                "group",
-                "a",
-                "asleep",
-                "  s",
-            ]);
-            expect(open.find((r) => r.kind === "asleep")).toMatchObject({ open: true });
+            expect(open.map((r) => (r.kind === "parent" ? r.agent.id : r.kind))).toEqual(["group", "a", "s"]);
         });
 
         it("a bubble says which board it is on, by name when boardNames has it", () => {
@@ -2331,33 +2322,17 @@ describe("projectClose: what Close project closes", () => {
     });
 });
 
-describe("the asleep group (gatherSleepers)", () => {
-    const asleep = (
-        id: string,
-        over: Partial<NonNullable<AgentVM["sleeping"]>> = {},
-        project = "waveterm"
-    ): AgentVM => ({
+describe("a sleeping agent in projectTree", () => {
+    const asleep = (id: string, project = "waveterm"): AgentVM => ({
         ...agent(id, undefined, project),
         state: "idle",
-        sleeping: { since: 1, freedBytes: 0, ...over },
+        sleeping: { since: 1, freedBytes: 0 },
     });
-    const term = (id: string, project = "waveterm"): AgentVM => ({
-        ...agent(id, undefined, project),
-        kind: "terminal",
-    });
-    const rowsOf = (
-        agents: AgentVM[],
-        over: Partial<Parameters<typeof projectTree>[0]> = {},
-        waits?: ReadonlyMap<string, string>
-    ) =>
+    const rowsOf = (agents: AgentVM[], over: Partial<Parameters<typeof projectTree>[0]> = {}) =>
         projectTree({
             tree: buildAgentTree(
                 agents,
-                agents.map((a) => a.id),
-                undefined,
-                undefined,
-                undefined,
-                waits
+                agents.map((a) => a.id)
             ),
             terminals: [],
             filter: ALL_PROJECTS,
@@ -2365,306 +2340,20 @@ describe("the asleep group (gatherSleepers)", () => {
             roots: new Map(),
             ...over,
         });
-    const shape = (rows: ProjectTreeRow[]) =>
-        rows.map((r) =>
-            r.kind === "parent"
-                ? `${r.asleep ? "  " : ""}${r.agent.id}`
-                : r.kind === "asleep"
-                  ? `asleep ${r.count}${r.open ? " open" : ""}`
-                  : r.kind === "terminal"
-                    ? `t:${r.terminal.id}`
-                    : r.kind
-        );
+    const shape = (rows: ProjectTreeRow[]) => rows.map((r) => (r.kind === "parent" ? r.agent.id : r.kind));
 
-    it("gathers a folder's sleepers into one folded row at its foot, ahead of the divider, and the folder still counts them", () => {
-        const rows = rowsOf([asleep("s1"), agent("a"), asleep("s2"), agent("b")], { terminals: [term("t")] });
-        expect(shape(rows)).toEqual(["group", "a", "b", "asleep 2", "divider", "t:t"]);
-        expect(rows[0]).toMatchObject({ kind: "group", agents: 4 });
-        // Alt+digit, the arrows and multi-select read only the drawn rows
-        expect(treeNavIds(rows)).toEqual(["a", "b", "t"]);
+    it("keeps its row where it is, among the awake agents, and the folder counts it", () => {
+        const rows = rowsOf([asleep("s1"), agent("a"), asleep("s2"), agent("b")]);
+        expect(shape(rows)).toEqual(["group", "s1", "a", "s2", "b"]);
+        expect(rows[0]).toMatchObject({ kind: "group", agents: 4, open: true });
     });
-    it("shows the sleepers one level in under the row while its group is open, remembered by project", () => {
-        const rows = rowsOf([asleep("s1"), agent("a"), asleep("s2")], { asleepOpen: ["waveterm"] });
-        expect(shape(rows)).toEqual(["group", "a", "asleep 2 open", "  s1", "  s2"]);
-        expect(treeNavIds(rows)).toEqual(["a", "s1", "s2"]);
-        // another project's open group leaves this one folded
-        expect(shape(rowsOf([asleep("s1"), agent("a")], { asleepOpen: ["other"] }))).toEqual([
-            "group",
-            "a",
-            "asleep 1",
-        ]);
-    });
-    it("shows the agent open on the surface just above its folded group, and takes it back once another is open", () => {
-        const agents = [agent("a"), asleep("s1"), asleep("s2")];
-        const rows = rowsOf(agents, { focusId: "s2" });
-        expect(shape(rows)).toEqual(["group", "a", "s2", "asleep 2"]);
-        expect(treeNavIds(rows)).toEqual(["a", "s2"]);
-        expect(shape(rowsOf(agents, { focusId: "a" }))).toEqual(["group", "a", "asleep 2"]);
-        // an open group draws it in its place
-        expect(shape(rowsOf(agents, { focusId: "s2", asleepOpen: ["waveterm"] }))).toEqual([
-            "group",
-            "a",
-            "asleep 2 open",
-            "  s1",
-            "  s2",
-        ]);
-    });
-    it("leaves out a sleeper asking the person, one whose wake failed and one waking", () => {
-        const agents = [
-            asleep("ask", { asking: true }),
-            asleep("failed", { wakeFailed: "no session" }),
-            asleep("w"),
-            asleep("s"),
-        ];
-        expect(shape(rowsOf(agents, { waking: new Set(["w"]) }))).toEqual(["group", "ask", "failed", "w", "asleep 1"]);
-    });
-    it("leaves out a sleeper its crash put to sleep: work it was doing stopped, and the group must not hide it", () => {
-        const agents = [asleep("crashed", { crashed: 3221226505 }), asleep("s")];
-        expect(shape(rowsOf(agents))).toEqual(["group", "crashed", "asleep 1"]);
-    });
-    it("gathers a sleeper only once it has slept ASLEEP_GATHER_MS, so one just put to sleep keeps its row", () => {
-        const now = 10 * ASLEEP_GATHER_MS;
-        const agents = [
-            agent("a"),
-            asleep("fresh", { since: now - ASLEEP_GATHER_MS + 60_000 }),
-            asleep("old", { since: now - ASLEEP_GATHER_MS }),
-        ];
-        expect(shape(rowsOf(agents, { now }))).toEqual(["group", "a", "fresh", "asleep 1"]);
-        // a minute on, it joins the group
-        expect(shape(rowsOf(agents, { now: now + 60_000 }))).toEqual(["group", "a", "asleep 2"]);
-        // a folder of fresh sleepers only draws them as rows, with no asleep row
-        expect(shape(rowsOf([asleep("fresh", { since: now - 60_000 })], { now }))).toEqual(["group", "fresh"]);
-    });
-    describe("a sleeper that handed its work to a run (runs)", () => {
-        const now = 10 * ASLEEP_GATHER_MS;
-        const fresh = (id: string, over: Partial<NonNullable<AgentVM["sleeping"]>> = {}) =>
-            asleep(id, { since: now - 60_000, ...over });
-        const marks = (running: string[], held: string[] = []) => ({
-            runs: { running: new Set(running), held: new Set(held) },
-        });
-
-        it("gathers one whose run still goes at once, before ASLEEP_GATHER_MS", () => {
-            const agents = [agent("a"), fresh("r"), fresh("s")];
-            expect(shape(rowsOf(agents, { now }))).toEqual(["group", "a", "r", "s"]);
-            expect(shape(rowsOf(agents, { now, ...marks(["r"]) }))).toEqual(["group", "a", "s", "asleep 1"]);
-        });
-        it("keeps one whose run ended since it was opened out of the group, however long it slept", () => {
-            const agents = [agent("a"), asleep("r", { since: now - 10 * ASLEEP_GATHER_MS }), asleep("s")];
-            expect(shape(rowsOf(agents, { now, ...marks([], ["r"]) }))).toEqual(["group", "a", "r", "asleep 1"]);
-            // a folder of such sleepers draws them as rows, with no group
-            expect(shape(rowsOf([asleep("r")], { now, ...marks([], ["r"]) }))).toEqual(["group", "r"]);
-        });
-        it("leaves an awake agent with a running run where it is: the rule only moves sleepers", () => {
-            expect(shape(rowsOf([agent("a"), agent("b")], { now, ...marks(["a"]) }))).toEqual(["group", "a", "b"]);
-        });
-        it("still keeps out one asking, waking, whose wake failed, crashed or pinned, whatever its run does", () => {
-            const agents = [
-                agent("a"),
-                fresh("ask", { asking: true }),
-                fresh("failed", { wakeFailed: "no session" }),
-                fresh("crashed", { crashed: 1 }),
-                fresh("w"),
-                fresh("p"),
-            ];
-            const ids = agents.slice(1).map((x) => x.id);
-            expect(
-                shape(rowsOf(agents, { now, waking: new Set(["w"]), pinnedAgents: new Set(["p"]), ...marks(ids) }))
-            ).toEqual(["group", "p", "a", "ask", "failed", "crashed", "w"]);
-        });
-        it("keeps a sleeper with a quick run nested under it as that run's parent row", () => {
-            const s = fresh("s");
-            const q: AgentVM = { ...agent("q"), runId: "run-q" };
-            const lineage = { roles: {}, runs: {}, origins: { q: "s" } };
-            const rows = projectTree({
-                tree: buildAgentTree([agent("a"), s, q], ["a", "s", "q"], lineage),
-                terminals: [],
-                filter: ALL_PROJECTS,
-                collapsed: [],
-                roots: new Map(),
-                now,
-                ...marks(["s"]),
-            });
-            expect(shape(rows)).toEqual(["group", "a", "s", "q"]);
-        });
-    });
-    describe("a sleeper with an unread turn or a mark for later (kept)", () => {
-        const now = 10 * ASLEEP_GATHER_MS;
-        // asleep 30 minutes: well past ASLEEP_GATHER_MS
-        const long = (id: string, over: Partial<NonNullable<AgentVM["sleeping"]>> = {}) =>
-            asleep(id, { since: now - 6 * ASLEEP_GATHER_MS, ...over });
-        const kept = (...ids: string[]) => ({ keptAgents: new Set(ids) });
-
-        it("keeps a sleeper asleep 30 minutes as a row of its folder, and gathers it with an empty set", () => {
-            const agents = [agent("a"), long("k"), long("s")];
-            expect(shape(rowsOf(agents, { now, ...kept("k") }))).toEqual(["group", "a", "k", "asleep 1"]);
-            expect(shape(rowsOf(agents, { now, ...kept() }))).toEqual(["group", "a", "asleep 2"]);
-            expect(shape(rowsOf(agents, { now }))).toEqual(["group", "a", "asleep 2"]);
-        });
-        it("drops the agent from the asleep row's count and ids", () => {
-            const rows = rowsOf([agent("a"), long("k"), long("s1"), long("s2")], { now, ...kept("k") });
-            expect(rows.find((r) => r.kind === "asleep")).toMatchObject({ count: 2, ids: ["s1", "s2"] });
-            // an open group lists only the ones it still hides
-            const open = rowsOf([agent("a"), long("k"), long("s1")], { now, asleepOpen: ["waveterm"], ...kept("k") });
-            expect(shape(open)).toEqual(["group", "a", "k", "asleep 1 open", "  s1"]);
-        });
-        it("has no expiry: the agent stays a row however long it sleeps", () => {
-            const agents = [agent("a"), asleep("k", { since: 1 }), asleep("s", { since: 1 })];
-            expect(shape(rowsOf(agents, { now: 1000 * ASLEEP_GATHER_MS, ...kept("k") }))).toEqual([
-                "group",
-                "a",
-                "k",
-                "asleep 1",
-            ]);
-        });
-        it("leaves a folder whose every sleeper is kept with their rows and no asleep row", () => {
-            expect(shape(rowsOf([long("k1"), long("k2")], { now, ...kept("k1", "k2") }))).toEqual([
-                "group",
-                "k1",
-                "k2",
-            ]);
-        });
-        it("reads the same through sleeperIds, which takes it after runs", () => {
-            const body: ProjectTreeRow[] = [
-                { kind: "parent", agent: long("k"), project: "waveterm" },
-                { kind: "parent", agent: long("s"), project: "waveterm" },
-            ];
-            const none = new Set<string>();
-            expect([...sleeperIds(body, none, none, now, undefined, new Set(["k"]))]).toEqual(["s"]);
-            expect([...sleeperIds(body, none, none, now, undefined, new Set())]).toEqual(["k", "s"]);
-            // the shorter calls behave as they did
-            expect([...sleeperIds(body, none)]).toEqual(["k", "s"]);
-            expect([...sleeperIds(body, none, none, now)]).toEqual(["k", "s"]);
-            expect([...sleeperIds(body, none, none, now, { running: new Set(), held: new Set(["s"]) })]).toEqual(["k"]);
-        });
-        it("rescues no nested agent and no worker: the rule still reads only plain top-level agents", () => {
-            const none = new Set<string>();
-            const ids = ["s", "n", "w", "c"];
-            // n waits on an awake agent (nested), w is a run's worker row, c has a waiter nested under it
-            const body = [
-                { kind: "parent", agent: long("s"), project: "waveterm" },
-                { kind: "parent", agent: agent("a"), project: "waveterm" },
-                { kind: "parent", agent: long("n"), project: "waveterm", nested: true },
-                { kind: "worker", agent: long("w"), project: "waveterm", run: {}, task: {} },
-                { kind: "parent", agent: long("c"), project: "waveterm" },
-                { kind: "parent", agent: agent("d"), project: "waveterm", nested: true },
-            ] as unknown as ProjectTreeRow[];
-            const without = [...sleeperIds(body, none, none, now)];
-            expect(without).toEqual(["s"]);
-            expect([...sleeperIds(body, none, none, now, undefined, new Set(ids))]).toEqual([]);
-            // kept names only the agent it keeps: the others gather as before
-            expect([...sleeperIds(body, none, none, now, undefined, new Set(["n", "w", "c"]))]).toEqual(["s"]);
-        });
-        it("still gathers by the old rules when the agent is not kept, and keeps an asking one a row either way", () => {
-            const agents = [agent("a"), long("ask", { asking: true }), long("k"), long("s")];
-            expect(shape(rowsOf(agents, { now, ...kept("k") }))).toEqual(["group", "a", "ask", "k", "asleep 1"]);
-        });
-    });
-    it("has no group row in a folder with no sleeper", () => {
-        expect(shape(rowsOf([agent("a")]))).toEqual(["group", "a"]);
-    });
-    it("writes no block on the divider before a folder's terminals, which a divider may carry for a block it opens", () => {
-        const divider = rowsOf([agent("a")], { terminals: [term("t")] }).find((r) => r.kind === "divider");
-        expect(divider).toEqual({ kind: "divider", project: "waveterm" });
-        const opens = {
-            kind: "divider",
-            project: "waveterm",
-            block: { key: "label:Luận văn", label: "Luận văn", count: 3, source: "model" },
-        } satisfies ProjectTreeRow;
-        expect(opens.block.count).toBe(3);
-    });
-    it("keeps a sleeper with a waiter nested under it, and one nested under an awake agent, where they are", () => {
-        // w waits on s (asleep): s keeps its row with w under it; z (asleep) waits on a (awake) and stays nested
-        const waits = new Map([
-            ["w", "s"],
-            ["z", "a"],
-        ]);
-        const rows = rowsOf([asleep("s"), agent("w"), agent("a"), asleep("z"), asleep("lone")], {}, waits);
-        expect(shape(rows)).toEqual(["group", "s", "w", "a", "z", "asleep 1"]);
-    });
-    it("keeps a sleeper carrying a pair's line or check rows out of the group", () => {
-        const [p, c, s] = [asleep("p"), asleep("c"), asleep("s")];
-        const body: ProjectTreeRow[] = [
-            { kind: "parent", agent: p, project: "waveterm", pair: { pairId: "x", judges: [] } },
-            { kind: "parent", agent: c, project: "waveterm", checks: { states: [], open: false, key: "k" } },
-            { kind: "parent", agent: s, project: "waveterm" },
-        ];
-        expect([...sleeperIds(body, new Set())]).toEqual(["s"]);
-    });
-    it("goes at the body's end with no divider, and leaves a body with none of the ids as it was", () => {
-        const s = asleep("s");
-        const body: ProjectTreeRow[] = [{ kind: "parent", agent: s, project: "waveterm" }];
-        expect(gatherSleepers(body, new Set(["s"]), "waveterm", false)).toEqual([
-            { kind: "asleep", project: "waveterm", count: 1, ids: ["s"], open: false },
-        ]);
-        expect(gatherSleepers(body, new Set(), "waveterm", false)).toBe(body);
-    });
-    it("keeps a sleeper that is a cell of a split in its split row, never in the group", () => {
-        const agents = [agent("a"), asleep("s1"), asleep("s2")];
-        const rows = rowsOf(agents, {
-            splits: { project: "waveterm", grids: { waveterm: { ids: ["a", "s1"], focused: "a" } } },
-            roster: agents,
-        });
-        expect(shape(rows)).toEqual(["group", "split", "asleep 1"]);
-    });
-    it("gathers in a project the tree is filtered to, at the list's foot, its fold under the project's name", () => {
-        const agents = [asleep("s"), agent("a")];
-        expect(shape(rowsOf(agents, { filter: "waveterm", terminals: [term("t")] }))).toEqual([
-            "a",
-            "asleep 1",
-            "divider",
-            "t:t",
-        ]);
-        expect(shape(rowsOf(agents, { filter: "waveterm", asleepOpen: ["waveterm"] }))).toEqual([
-            "a",
-            "asleep 1 open",
-            "  s",
-        ]);
-    });
-    it("folds a folder of sleepers only into its folder row, which carries the group and folds as it does", () => {
-        const sleepers = [asleep("s1", {}, "solo"), asleep("s2", {}, "solo")];
-        const folded = rowsOf(sleepers);
+    it("leaves a folder of sleepers only a plain folder, folded by its own fold", () => {
+        expect(shape(rowsOf([asleep("s1"), asleep("s2")]))).toEqual(["group", "s1", "s2"]);
+        const folded = rowsOf([asleep("s1"), asleep("s2")], { collapsed: ["waveterm"] });
         expect(shape(folded)).toEqual(["group"]);
-        expect(folded[0]).toMatchObject({ kind: "group", open: false, sleepers: { count: 2, ids: ["s1", "s2"] } });
-        // open, the sleepers are the folder's own rows, not one level in; the project's own fold plays no part
-        const open = rowsOf(sleepers, { asleepOpen: ["solo"], collapsed: ["solo"] });
-        expect(shape(open)).toEqual(["group", "s1", "s2"]);
-        expect(open[0]).toMatchObject({ open: true });
-        // folded, the one open on the surface still shows under it
-        expect(shape(rowsOf(sleepers, { focusId: "s2" }))).toEqual(["group", "s2"]);
-        // anything else in the folder keeps the asleep row
-        const mixed = rowsOf(sleepers, { terminals: [term("t", "solo")] });
-        expect(shape(mixed)).toEqual(["group", "asleep 2", "divider", "t:t"]);
-        expect(mixed[0]).not.toHaveProperty("sleepers");
+        expect(folded[0]).toMatchObject({ open: false, agents: 2 });
     });
-    it("counts the gathered sleepers in a folded folder", () => {
-        const rows = rowsOf([asleep("s"), agent("a")], { collapsed: ["waveterm"] });
-        expect(rows).toEqual([expect.objectContaining({ kind: "group", agents: 2, open: false })]);
-    });
-    it("keeps a pinned sleeper out of the group, at the folder's top with the pinned awake ones", () => {
-        const agents = [agent("a"), asleep("s1"), asleep("s2"), agent("b")];
-        const pinnedAgents = new Set(["s2", "b"]);
-        expect(shape(rowsOf(agents, { pinnedAgents }))).toEqual(["group", "s2", "b", "a", "asleep 1"]);
-        expect(shape(rowsOf(agents, { pinnedAgents, filter: "waveterm" }))).toEqual(["s2", "b", "a", "asleep 1"]);
-    });
-    it("counts a folder's agents marked for later, the gathered sleepers too, folded or open", () => {
-        const agents = [agent("a"), agent("b"), asleep("s1"), asleep("s2"), agent("c", undefined, "other")];
-        const laterAgents = new Set(["a", "s1", "c"]);
-        const [folded] = rowsOf(agents, { laterAgents, collapsed: ["waveterm"] });
-        expect(folded).toMatchObject({ kind: "group", project: "waveterm", open: false, later: 2 });
-        const open = rowsOf(agents, { laterAgents }).filter((r) => r.kind === "group");
-        expect(open).toEqual([
-            expect.objectContaining({ project: "waveterm", open: true, later: 2 }),
-            expect.objectContaining({ project: "other", later: 1 }),
-        ]);
-        // none marked: left out
-        expect(rowsOf(agents)[0]).not.toHaveProperty("later");
-    });
-    it("counts the marked sleepers of a folder of sleepers only on its folder row", () => {
-        const sleepers = [asleep("s1", {}, "solo"), asleep("s2", {}, "solo")];
-        expect(rowsOf(sleepers, { laterAgents: new Set(["s2"]) })[0]).toMatchObject({
-            kind: "group",
-            sleepers: { count: 2 },
-            later: 1,
-        });
+    it("keeps its row under a project filter", () => {
+        expect(shape(rowsOf([asleep("s1"), agent("a")], { filter: "waveterm" }))).toEqual(["s1", "a"]);
     });
 });

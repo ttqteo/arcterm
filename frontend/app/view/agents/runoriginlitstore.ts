@@ -1,0 +1,119 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// The hover that lights a run's origin agent (runoriginlit.ts): the agent each run on the roster was started by
+// (runOriginsAtom), the row a run's row names (hoveredOriginAtom), and where that agent's row is (originTargetsAtom).
+// useRunOriginTracking keeps the origin index loaded in the always-mounted shell, since a run can start while any
+// surface shows.
+
+import { globalStore } from "@/app/store/jotaiStore";
+import * as WOS from "@/app/store/wos";
+import { atom, useAtomValue, type Atom, type PrimitiveAtom } from "jotai";
+import { useEffect, useMemo } from "react";
+import type { AgentsViewModel } from "./agents";
+import { brainstormsAtom, shownBrainstormFile } from "./brainstormstore";
+import { runOriginAgents, sameTargets, type AgentRun } from "./runoriginlit";
+import { originRunsAtom, watchOriginRuns } from "./runoriginstore";
+
+const originAtoms = new WeakMap<AgentsViewModel, Atom<ReadonlyMap<string, string>>>();
+
+/** Run id -> the agent on the roster that started it (runOriginAgents), live: the runs the origin index lists under a tab
+ *  on the roster, the runs lineage knows with an origin on it, and the run each agent's brainstorm names, each read from
+ *  its live object. The same value while nothing it says changes, so the tree does not redraw on every roster update. */
+export function runOriginsAtom(model: AgentsViewModel): Atom<ReadonlyMap<string, string>> {
+    let cached = originAtoms.get(model);
+    if (cached != null) {
+        return cached;
+    }
+    let last: ReadonlyMap<string, string> | null = null;
+    cached = atom((get) => {
+        const roster = get(model.agentsAtom);
+        const lineage = get(model.lineageAtom);
+        const index = get(originRunsAtom);
+        const brainstorms = get(brainstormsAtom);
+        const onRoster = new Set(roster.map((a) => a.id));
+        const brainstormRuns: Record<string, string> = {};
+        for (const a of roster) {
+            const run = shownBrainstormFile(brainstorms[a.id])?.run;
+            if (run) {
+                brainstormRuns[a.id] = run;
+            }
+        }
+        // each run id with the copy to fall back on while its live object loads
+        const found = new Map<string, Run | undefined>();
+        for (const r of Object.values(index)) {
+            if (r.origintabid && onRoster.has(r.origintabid)) {
+                found.set(r.oid, r);
+            }
+        }
+        for (const info of Object.values(lineage.runs)) {
+            if (info.originId && onRoster.has(info.originId) && !found.has(info.runId)) {
+                found.set(info.runId, undefined);
+            }
+        }
+        const runs: AgentRun[] = [];
+        for (const [id, copy] of found) {
+            const live = get(WOS.getWaveObjectAtom<Run>(WOS.makeORef("run", id))) ?? copy;
+            if (live != null) {
+                runs.push(live);
+            }
+        }
+        const next = runOriginAgents(runs, brainstormRuns, roster);
+        if (last != null && sameTargets(last, next)) {
+            return last;
+        }
+        last = next;
+        return next;
+    });
+    originAtoms.set(model, cached);
+    return cached;
+}
+
+/** Keeps the origin index loaded, which runOriginsAtom reads. */
+export function useRunOriginTracking(): void {
+    useEffect(() => watchOriginRuns(), []);
+}
+
+/** The origin agent of the run whose row is under the pointer, or null. */
+export const hoveredOriginAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+/** Where each agent's row is drawn now, as the hover lights it (runoriginlit.ts originLitTargets); the tree writes it. */
+export const originTargetsAtom = atom<ReadonlyMap<string, string>>(new Map()) as PrimitiveAtom<
+    ReadonlyMap<string, string>
+>;
+
+const litKeyAtom = atom((get) => {
+    const id = get(hoveredOriginAtom);
+    return id == null ? null : (get(originTargetsAtom).get(id) ?? null);
+});
+
+/** Whether the row `key` names (`agent:<id>`, `folder:<project>`) is lit by the hovered run. Only the rows whose answer
+ *  changes redraw. */
+export function useOriginLit(key: string): boolean {
+    const litAtom = useMemo(() => atom((get) => get(litKeyAtom) === key), [key]);
+    return useAtomValue(litAtom);
+}
+
+/** The tree's targets, written only when they change. */
+export function setOriginTargets(next: ReadonlyMap<string, string>): void {
+    if (!sameTargets(globalStore.get(originTargetsAtom), next)) {
+        globalStore.set(originTargetsAtom, next);
+    }
+}
+
+/** The pointer handlers of a run's row: entering it lights the agent that started the run, leaving clears it. The origin
+ *  is read at the moment the pointer enters: `fallback` (what the row knows: the run's origin tab, the agent a quick run
+ *  nests under, a queued entry's tab), else the agent the run's origin map names for `runId`. None, and the row lights
+ *  nothing. */
+export function originHoverProps(
+    model: AgentsViewModel,
+    runId: string | undefined,
+    fallback?: string
+): { onPointerEnter: () => void; onPointerLeave: () => void } {
+    const origin = () => fallback || (runId ? globalStore.get(runOriginsAtom(model)).get(runId) : undefined) || null;
+    // the pointer leaves one row before it enters the next, so leaving always clears
+    return {
+        onPointerEnter: () => globalStore.set(hoveredOriginAtom, origin()),
+        onPointerLeave: () => globalStore.set(hoveredOriginAtom, null),
+    };
+}

@@ -183,7 +183,7 @@ describe("peekGroups in the Flat list", () => {
                 ]),
             },
             // the hand-set order puts thesis's agent between arcterm's two
-            { mode: "flat", order: ["agent:a", "agent:b", "agent:c"], asleepOpen: [] }
+            { mode: "flat", order: ["agent:a", "agent:b", "agent:c"] }
         );
         const groups = peekGroups(rows, byIdOf(agents), nameOf);
         expect(groups).toHaveLength(1);

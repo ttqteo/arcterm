@@ -77,7 +77,6 @@ import agentStartFailedScenarios from "./scenarios-agent-start-failed.mjs";
 import sidebarColumnsScenarios from "./scenarios-sidebar-columns.mjs";
 import sidebarPermissionRowScenarios from "./scenarios-sidebar-permission-row.mjs";
 import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
-import asleepGroupScenarios from "./scenarios-asleep-group.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
 import railModeScenarios from "./scenarios-rail-mode.mjs";
 import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
@@ -55654,10 +55653,6 @@ const agentListFlat = {
             await h.ev(`localStorage.removeItem("board.bubbles"); localStorage.removeItem("agent.openboards")`);
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
             await h.goto("agent");
-            ctx.prevAsleepOpen = await AC.agentPage(
-                h,
-                `const { openAsleepAtom } = await mod("app/view/agents/projectfoldstore.ts"); return globalStore.get(openAsleepAtom);`
-            );
             await alfSeed(h, ctx.now);
             await AC.agentPage(h, `const { setPinned } = await mod("app/view/agents/pinstore.ts"); setPinned(${JSON.stringify(ALF_PIN_TRANSCRIPT)}, true); return true;`);
         } catch (e) {
@@ -55844,23 +55839,14 @@ const agentListFlat = {
             await h.goto("agent");
             await polishWaitFor(h, `!document.querySelector('[data-tree-board="${ALF_LONE_BOARD.id}"]')`, 5000);
 
-            // 6. Motion-Asleep (Flat): one line per project under N asleep
-            const asleepClick = () => h.ev(`(document.querySelector('[data-asleep-group="*"]')?.click(), !!document.querySelector('[data-asleep-group="*"]'))`);
-            const hadAsleep = await polishWaitFor(h, `!!document.querySelector('[data-asleep-group="*"]')`, WAIT_MS);
-            await asleepClick();
-            const lines = await polishWaitFor(
-                h,
-                `!!document.querySelector('[data-asleep-group="*:arcterm"]') && !!document.querySelector('[data-asleep-group="*:thesis"]')`,
-                5000
-            );
-            const labels = await h.ev(`(() => ["arcterm", "thesis"].map((p) => document.querySelector('[data-asleep-group="*:' + p + '"] [data-asleep-label]')?.textContent?.trim() ?? null))()`);
-            await h.shot(ALF_SHOT(6, "Motion-Asleep"));
-            await asleepClick();
-            await polishWaitFor(h, `!document.querySelector('[data-asleep-group="*:arcterm"]')`, 5000);
+            // 6. Asleep in place (Flat): each sleeper is a row of the list, and no asleep group gathers them
+            const sleepersDrawn = await polishWaitFor(h, `!!${row(ALF.sleepArc)} && !!${row(ALF.sleepThesis)}`, WAIT_MS);
+            const asleepGroup = await h.ev(`!!document.querySelector('[data-asleep-group]')`);
+            await h.shot(ALF_SHOT(6, "Asleep-In-Place"));
             rec(
-                "6. Motion-Asleep (Flat): pressing the * row shows one *:<project> line per project",
-                hadAsleep && lines && labels[0] === "arcterm" && labels[1] === "thesis",
-                { hadAsleep, lines, labels }
+                "6. Asleep in place (Flat): the two sleepers are rows of the list like any agent, and no N asleep row is drawn",
+                sleepersDrawn && !asleepGroup,
+                { sleepersDrawn, asleepGroup }
             );
 
             // 7. Motion-Drag (Flat): the line over the first unpinned gap, none where the pinned agent may not go, the drop
@@ -55934,7 +55920,7 @@ const agentListFlat = {
                 still
             );
 
-            // 9. reduced motion: the page starts over under the emulated preference; opening the asleep group slides nothing
+            // 9. reduced motion: the page starts over under the emulated preference; a mode switch slides nothing
             await h.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
             ctx.mediaEmulated = true;
             const reloaded = await ahReload(h);
@@ -55944,14 +55930,14 @@ const agentListFlat = {
             const back = await polishWaitFor(h, treeUp, WAIT_MS);
             const reducedSample = await AC.agentPage(
                 h,
-                alfSampleBody(`document.querySelector('[data-asleep-group="*"]')?.click();`)
+                alfSampleBody(`const T = await mod("app/view/agents/treeviewstore.ts"); globalStore.set(T.treeModeAtom, "project");`)
             );
             await h.shot(ALF_SHOT(9, "Reduced"));
-            const reducedOpen = await h.ev(`!!document.querySelector('[data-asleep-group="*:arcterm"]')`);
+            const reducedSleepers = await h.ev(`!!${row(ALF.sleepArc)} && !!${row(ALF.sleepThesis)}`);
             rec(
-                "9. Reduced motion: with prefers-reduced-motion on, opening the asleep group slides no row (every transform none for 300 ms) and still shows its lines",
-                reloaded && reduced === true && back && reducedOpen && reducedSample.frames >= 5 && reducedSample.rows > 0 && reducedSample.badCount === 0,
-                { reloaded, reduced, back, reducedOpen, ...reducedSample }
+                "9. Reduced motion: with prefers-reduced-motion on, switching to By project slides no row (every transform none for 300 ms) and the sleepers are still rows",
+                reloaded && reduced === true && back && reducedSleepers && reducedSample.frames >= 5 && reducedSample.rows > 0 && reducedSample.badCount === 0,
+                { reloaded, reduced, back, reducedSleepers, ...reducedSample }
             );
         } catch (e) {
             rec("the steps ran to the end", false, String(e?.message ?? e));
@@ -55971,12 +55957,6 @@ const agentListFlat = {
             await AC.agentPage(h, `const { setPinned } = await mod("app/view/agents/pinstore.ts"); setPinned(${JSON.stringify(ALF_PIN_TRANSCRIPT)}, false); return true;`);
             await new Promise((r) => setTimeout(r, 800));
         });
-        await step("put the asleep folds back", () =>
-            AC.agentPage(
-                h,
-                `const { openAsleepAtom } = await mod("app/view/agents/projectfoldstore.ts"); globalStore.set(openAsleepAtom, ${JSON.stringify(ctx.prevAsleepOpen ?? [])}); return true;`
-            )
-        );
         await step("remove the board stubs", () => removeBoardStubs(h));
         await step("restore the roster", () => AC.restoreRoster(h));
         await step("restore the saved keys", async () => {
@@ -79380,7 +79360,6 @@ export const SCENARIOS = [
     ...agentStartFailedScenarios(RT_KIT),
     ...sidebarPermissionRowScenarios(RT_KIT),
     ...sleepKeepsAskScenarios(RT_KIT),
-    ...asleepGroupScenarios(RT_KIT),
     ...railBlocksScenarios(RT_KIT),
     ...railModeScenarios(RT_KIT),
     ...railPinnedScenarios(RT_KIT),

@@ -587,7 +587,7 @@ describe("moveBlock", () => {
 describe("blockDropTarget", () => {
     const row = (kind: string, block?: string): BlockRow =>
         block == null ? { kind } : { kind, block: { key: block } };
-    // 0 pinned agent, 1 council, 2 [A], 3-4 agents, 5 [B], 6-7 agents, 8 [Other], 9 agent, 10 asleep, 11 plain divider, 12 terminal
+    // 0 pinned agent, 1 council, 2 [A], 3-4 agents, 5 [B], 6-7 agents, 8 [Other], 9 agent, 10 plain divider, 11 terminal
     const rows: BlockRow[] = [
         row("parent"),
         row("council"),
@@ -599,7 +599,6 @@ describe("blockDropTarget", () => {
         row("parent"),
         row("divider", OTHER_BLOCK),
         row("parent"),
-        row("asleep"),
         row("divider"),
         row("terminal"),
     ];
@@ -616,16 +615,15 @@ describe("blockDropTarget", () => {
         expect(blockDropTarget(rows, 8).inside).toBe("label:B");
     });
 
-    it("says the gap above the asleep row is the end of the last block", () => {
+    it("says the gap above the plain divider is the end of the last block", () => {
         expect(blockDropTarget(rows, 10).inside).toBe(OTHER_BLOCK);
     });
 
-    it("says a gap above the first divider, or below the asleep row, falls inside no block", () => {
+    it("says a gap above the first divider, or below the plain divider, falls inside no block", () => {
         expect(blockDropTarget(rows, 0).inside).toBeNull();
         expect(blockDropTarget(rows, 1).inside).toBeNull();
         expect(blockDropTarget(rows, 2).inside).toBeNull();
         expect(blockDropTarget(rows, 11).inside).toBeNull();
-        expect(blockDropTarget(rows, 12).inside).toBeNull();
         expect(blockDropTarget(rows, rows.length).inside).toBeNull();
     });
 
@@ -645,7 +643,7 @@ describe("blockDropTarget", () => {
     });
 
     it("says a divider may not land inside a block's rows, nor beside the rows that are no block's", () => {
-        for (const index of [0, 1, 3, 4, 6, 7, 9, 11, 12, rows.length]) {
+        for (const index of [0, 1, 3, 4, 6, 7, 9, 11, rows.length]) {
             expect(blockDropTarget(rows, index).before).toBeUndefined();
         }
     });

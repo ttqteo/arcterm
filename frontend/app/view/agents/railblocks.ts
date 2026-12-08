@@ -29,18 +29,6 @@ export function effortTitleMap(
     return new Map((efforts ?? []).map((e) => [e.oref.replace(/^effort:/, ""), e.title]));
 }
 
-/** Pure: the agents that keep their row however long they sleep: those with an unread turn (a count above 0) and those
- *  marked for later. What projectTree takes as `keptAgents`. */
-export function keptAgentIds(unread: ReadonlyMap<string, number>, later: ReadonlySet<string>): Set<string> {
-    const kept = new Set(later);
-    for (const [id, count] of unread) {
-        if (count > 0) {
-            kept.add(id);
-        }
-    }
-    return kept;
-}
-
 /** Pure: what a grouping turn is handed: the drawn `items` whose session has no place and no initiative, each with the two
  *  lines the model reads of its head agent: its task (the session's title; the row's name when it has none yet) and its
  *  activity line. An item whose head agent is not in `agents` is left out. */

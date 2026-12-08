@@ -3,7 +3,7 @@
 // The roster is a fixture the page holds (AC.setRoster), so nothing starts a process and nothing is written to ~/.claude:
 // two agents of one initiative (effortId), three that the grouping turn files under "Thesis", two under "Docs", one it files
 // under a label of its own ("Solo topic", a block of one item, so it falls into Other), one it leaves out, a run with no
-// lead, a board with a bubble, a service, and two sleepers (one with an unread turn once step 10 gives it one). A project of
+// lead, a board with a bubble, a service, and, from step 10 on, two sleepers (one of them in the initiative). A project of
 // its own: arc-verify-blocks.
 //
 // The grouping turn runs for real up to the wire: the rail raises it, agentgroupstore.ts debounces it 3 s, and its reply is
@@ -103,8 +103,13 @@ function roster(ctx, over = {}) {
         a("loose", "an agent the model leaves out", "idle"),
         a("bub", "board bubble", "working", { transcriptPath: undefined }),
         a("worker", "run worker", "working", { runId: RUN.worker, transcriptPath: undefined }),
-        a("sleepa", "sleeper without news", "idle", { sleeping: slept }),
-        a("sleepu", "sleeper with an unread turn", "idle", { sleeping: slept, effortId: EFFORT }),
+        // two sleepers asleep 30 minutes (step 10): a sleeper keeps its row where it is, in its block like any agent
+        ...(over.sleepers
+            ? [
+                  a("sleepa", "sleeper with no initiative", "idle", { sleeping: slept }),
+                  a("sleepu", "sleeper in the initiative", "idle", { sleeping: slept, effortId: EFFORT }),
+              ]
+            : []),
         ...(over.late ? [a("late", "docs: the migration page", "working")] : []),
         ...(over.late2 ? [a("late2", "a topic nobody can name", "working")] : []),
         // an agent that heads its own item and has no transcript yet (step 20): no session id, so nothing to file in a block
@@ -149,8 +154,8 @@ const SERVICE = (now) => ({
 
 // ---- the page's side ----
 
-// what the rail draws, in document order: block dividers (with what they show), agent rows, the run row, the board row, the
-// asleep row, services, and the Grouping-is-off line
+// what the rail draws, in document order: block dividers (with what they show), agent rows, the run row, the board row,
+// an asleep group row (there should be none), services, and the Grouping-is-off line
 const RAIL = `(() => {
     const tree = document.querySelector("[data-agent-tree]");
     if (tree == null) return null;
@@ -190,7 +195,7 @@ const RAIL = `(() => {
     };
 })()`;
 
-// the blocks of a reading: each divider with the agent rows under it, up to the next divider or the asleep row
+// the blocks of a reading: each divider with the agent rows under it, up to the next divider
 function blocksOf(rail) {
     const out = [];
     let cur = null;
@@ -310,21 +315,6 @@ const renamingNow = (h) =>
 const placesNow = (h) =>
     agentPage(h, `const S = await mod("app/view/agents/agentgroupstore.ts"); return globalStore.get(S.blockPlacesAtom);`);
 const blockOrderStored = (h) => h.ev(`JSON.parse(localStorage.getItem("agent.tree.blockorder") ?? "null")`);
-
-// the unread counts through the app's own store: a turn finished unseen, and the same turn read (what opening the agent does)
-const setUnread = (h, agentId, count) =>
-    agentPage(
-        h,
-        `const S = await mod("app/view/agents/unreadagentsstore.ts");
-        if (${count} > 0) {
-            const next = new Map(globalStore.get(S.unreadAgentsAtom));
-            next.set(${q(agentId)}, ${count});
-            globalStore.set(S.unreadAgentsAtom, next);
-        } else {
-            S.readTurns(${q(agentId)}, 0);
-        }
-        return true;`
-    );
 
 // the Agent list's mode atom, read as the page holds it
 const treeMode = (h) => agentPage(h, `const T = await mod("app/view/agents/treeviewstore.ts"); return globalStore.get(T.treeModeAtom);`);
@@ -558,26 +548,23 @@ export default function (kit) {
                         proj3
                     );
 
-                    // 4. a block holding one item falls into Other, which sits last, right above the `N asleep` row
+                    // 4. a block holding one item falls into Other, which sits last
                     const rail4 = await read();
                     const seq4 = rail4.seq;
                     const other4 = seq4.findIndex((e) => e.kind === "block" && e.key === "*other");
-                    const asleep4 = seq4.findIndex((e) => e.kind === "asleep");
-                    const between4 = other4 >= 0 && asleep4 > other4 ? seq4.slice(other4 + 1, asleep4) : null;
+                    const after4 = other4 >= 0 ? seq4.slice(other4 + 1) : null;
                     const blocks4 = blocksOf(rail4);
                     const solo4 = blocks4.find((b) => b.agents.includes(id("solo")))?.key ?? null;
                     await shot(h, "4-other-last");
                     rec(
-                        "4. A block with one item (the agent filed under its own label, Solo topic) draws no divider of its own: it falls into Other, which is the last block and ends right above the `N asleep` row",
+                        "4. A block with one item (the agent filed under its own label, Solo topic) draws no divider of its own: it falls into Other, which is the last block",
                         solo4 === "*other" &&
                             !blocks4.some((b) => b.key === "label:Solo topic") &&
                             blocks4.at(-1)?.key === "*other" &&
-                            between4 != null &&
-                            between4.every((e) => e.kind !== "block") &&
-                            seq4[asleep4]?.group === "*" &&
-                            /asleep/.test(seq4[asleep4]?.text ?? "") &&
+                            after4 != null &&
+                            after4.every((e) => e.kind !== "block") &&
                             blocks4.at(-1).agents.includes(id("loose")),
-                        { solo4, keys: keysOf(rail4), other4, asleep4, asleepText: seq4[asleep4]?.text ?? null, between: between4?.map((e) => e.kind) ?? null }
+                        { solo4, keys: keysOf(rail4), other4, after: after4?.map((e) => e.kind) ?? null }
                     );
 
                     // 5. the block holding the asking agent rises to the top and drops back once it is answered
@@ -775,37 +762,22 @@ export default function (kit) {
                         { off9, where9, clicked9, settings9, name9 }
                     );
 
-                    // 10. a sleeper past 5 minutes with an unread turn keeps its row in its block; its turn read, it joins the `N asleep` row
-                    await polishWaitFor(h, `!!document.querySelector('[data-asleep-group="*"]')`, WAIT_MS);
-                    const rail10a = await read();
-                    const asleep10a = rail10a.seq.find((e) => e.kind === "asleep")?.text ?? null;
-                    const gathered10a = !rail10a.seq.some((e) => e.kind === "agent" && e.id === id("sleepu"));
-                    await setUnread(h, id("sleepu"), 1);
-                    const kept10 = await waitBlocks(inBlock(EFFORT_KEY, id("sleepu")), 8000);
+                    // 10. a sleeper keeps its row where it is: the initiative's in that block, the other among the agents, and no
+                    // asleep group gathers them
+                    await setRoster(h, roster(ctx, { late: true, late2: true, sleepers: true }));
+                    const kept10 = await waitBlocks(inBlock(EFFORT_KEY, id("sleepu")), WAIT_MS);
+                    const other10 = await until(`!!document.querySelector('[data-agent-row="${id("sleepa")}"]')`, 8000);
                     await polishNap(SETTLE_MS);
-                    const rail10b = await read();
-                    const effort10b = blocksOf(rail10b).find((b) => b.key === EFFORT_KEY);
-                    const asleep10b = rail10b.seq.find((e) => e.kind === "asleep")?.text ?? null;
-                    await shot(h, "10-kept-with-unread");
-                    await setUnread(h, id("sleepu"), 0);
-                    const gone10 = await until(`!document.querySelector('[data-agent-row="${id("sleepu")}"]')`, 8000);
-                    const gathered10 = await until(`/^2 asleep/.test(document.querySelector('[data-asleep-group="*"]')?.textContent?.trim() ?? "")`, 8000);
-                    await polishNap(SETTLE_MS);
-                    const rail10c = await read();
-                    const asleep10c = rail10c.seq.find((e) => e.kind === "asleep")?.text ?? null;
-                    await shot(h, "10b-read-gathered");
+                    const rail10 = await read();
+                    const effort10 = blocksOf(rail10).find((b) => b.key === EFFORT_KEY);
+                    const asleep10 = rail10.seq.some((e) => e.kind === "asleep");
+                    await shot(h, "10-sleepers-in-place");
+                    await setRoster(h, roster(ctx, { late: true, late2: true }));
+                    await until(`!document.querySelector('[data-agent-row="${id("sleepu")}"]')`, 8000);
                     rec(
-                        "10. A sleeper asleep past 5 minutes with an unread turn keeps its row in its block (the initiative's) and leaves the `N asleep` row; once its turn is read it joins that row again",
-                        gathered10a &&
-                            /^2 asleep/.test(asleep10a ?? "") &&
-                            kept10 &&
-                            effort10b?.agents.includes(id("sleepu")) &&
-                            effort10b?.count === 3 &&
-                            /^1 asleep/.test(asleep10b ?? "") &&
-                            gone10 &&
-                            gathered10 &&
-                            /^2 asleep/.test(asleep10c ?? ""),
-                        { asleep10a, gathered10a, kept10, effort: effort10b?.agents, count: effort10b?.count, asleep10b, gone10, gathered10, asleep10c }
+                        "10. A sleeper keeps its row where it is: the initiative's sleeper in the initiative's block (counted there), the other a row of the rail, and no `N asleep` row is drawn",
+                        kept10 && effort10?.agents.includes(id("sleepu")) && effort10?.count === 3 && other10 && !asleep10,
+                        { kept10, effort: effort10?.agents, count: effort10?.count, other10, asleep10 }
                     );
 
                     // ---- the agent row's menu: Move to block and New block… ----

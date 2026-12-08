@@ -13,10 +13,6 @@ export const collapsedProjectsAtom = atomWithStorage<string[]>("agent.tree.colla
 // to has a folder to start its next agent from; per machine, set from the folder's menu
 export const pinnedProjectsAtom = atomWithStorage<string[]>("agent.tree.pinned", []);
 
-// the folders whose asleep group is open (projectTree's `asleepOpen`): a group starts folded, so this lists the opened
-// ones, by project name
-export const openAsleepAtom = atomWithStorage<string[]>("agent.tree.asleepOpen", []);
-
 export function toggleFold(list: string[], name: string): string[] {
     return list.includes(name) ? list.filter((p) => p !== name) : [...list, name];
 }

@@ -40,7 +40,7 @@ import { NavRail } from "./navrail";
 import { NoteRailPanel } from "./notepanel";
 import { NotifySync } from "./notifysync";
 import { agentSurfaceModel } from "./offscreenmodel";
-import { useRunOriginTracking } from "./runoriginasleepstore";
+import { useRunOriginTracking } from "./runoriginlitstore";
 import { SettingsSurface } from "./settingssurface";
 import { SetupSurface } from "./setupsurface";
 import { useSleeperTitles } from "./sleepertitles";
@@ -209,7 +209,7 @@ function ShellSync({ model }: { model: AgentsViewModel }) {
     // a turn can end while any surface shows, so the unread set is kept here, not in the Agent surface
     useUnreadTracking(model);
     // a run can end, and the person open the agent that started it, while any surface shows: the asleep group reads both
-    useRunOriginTracking(model);
+    useRunOriginTracking();
     // the server never sleeps an agent on screen, whatever surface shows
     useViewingSync(model);
     // a sleeping agent's title, which every surface names it by
