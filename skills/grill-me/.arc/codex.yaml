@@ -1,0 +1,1 @@
+description: A reverse interview the user starts by name. Load it only when the user's own message asks for it by name ("grill me", "grill-me", "chất vấn tôi"); nothing else is a trigger. A loose idea, a feature about to be built, a decision being weighed, or a user who sounds unsure does not call for this skill, and it is never offered.
