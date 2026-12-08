@@ -86,6 +86,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- A judge's card in Chat no longer covers the reply under it. A message that slid in could keep the height it slid in
+  at, so a card that opened later (the newest judge reply opens by itself) was drawn over the agent's next reply. The
+  same could happen to the working line under your message and to a file opened in Diff's Review mode.
 - Coming back to an agent, or opening it from a board, puts Chat where you left it again. It could land far up the
   conversation instead, on a message you read long ago (the prompt bar on an old one, such as 8/18), whenever arcterm
   had let go of that conversation's loaded lines meanwhile, which looked random.

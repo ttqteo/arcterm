@@ -21,6 +21,7 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { KeyCap } from "@/app/element/keycap";
 import { layerFade, MOTION, sentRise, springPop } from "@/app/element/motiontokens";
 import { PaneReveal } from "@/app/element/panereveal";
+import { animateStyle } from "@/app/element/stylerun";
 import { getApi } from "@/app/store/global";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -445,9 +446,11 @@ function WorkingLine({ arrive, children }: { arrive: boolean; children: ReactNod
             el.style[side] = `${-LINE_GAP}px`;
         }
         const runs = [
-            animate(el, { height: [0, full] }, MOTION.spring),
-            animate(el, { opacity: [0, 1] }, { duration: MOTION.durMicro, ease: MOTION.easeFluid }),
-            ...(side != null ? [animate(el, { [side]: [-LINE_GAP, 0] }, MOTION.spring)] : []),
+            animateStyle(el, "height", 0, full, MOTION.spring),
+            animateStyle(el, "opacity", 0, 1, { duration: MOTION.durMicro, ease: MOTION.easeFluid }, ""),
+            ...(side != null
+                ? [animateStyle(el, side === "marginTop" ? "margin-top" : "margin-bottom", -LINE_GAP, 0, MOTION.spring)]
+                : []),
         ];
         let over = false;
         const end = () => {

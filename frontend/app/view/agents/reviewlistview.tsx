@@ -8,13 +8,14 @@
 // comment card is just a row between two code rows.
 
 import { MOTION } from "@/app/element/motiontokens";
+import { animateStyle } from "@/app/element/stylerun";
 import { globalStore } from "@/app/store/jotaiStore";
 import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { cn, fireAndForget } from "@/util/util";
 import { useAtomValue } from "jotai";
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
-import { animate, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { ARRIVAL_CAP_PX, arrivalFrom } from "./chatarrival";
 import { MAX_DIFF_BYTES } from "./diffcontentstore";
@@ -175,8 +176,8 @@ function FoldBody({ path, open, children }: { path: string; open: boolean; child
         el.style.height = `${from}px`;
         el.style.opacity = String(fade[0]);
         const runs = [
-            animate(el, { height: [from, open ? full : 0] }, MOTION.spring),
-            animate(el, { opacity: fade }, { duration: MOTION.durMicro, ease: MOTION.easeFluid }),
+            animateStyle(el, "height", from, open ? full : 0, MOTION.spring),
+            animateStyle(el, "opacity", fade[0], fade[1], { duration: MOTION.durMicro, ease: MOTION.easeFluid }, ""),
         ];
         let over = false;
         const end = (finished: boolean) => {

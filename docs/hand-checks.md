@@ -24,6 +24,12 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **A Chat row that slides in keeps no height of its own afterwards** (`stylerun.ts`, used by Chat's
+  `Arriving`, the working line in `chatpane.tsx` and Review's `FoldBody`; proved in headless Chrome against motion
+  12.40, never watched in the app). In a paired agent's Chat, let a judge reply arrive, then the next one: the older
+  card folds, the newer opens, and the agent's reply under each card starts below it, never under the card. In DevTools
+  no `[data-chat-item]` row keeps a `style` attribute once it has slid in. A new message still slides in and fades as
+  before; the working line under your message and a file opened in Review still open on the spring.
 - [ ] (arcterm) **The app bar's mode button by keyboard, and the bar when its width changes** (`railmodebutton.tsx`; the
   `rail-mode` scenario clicks and checks end states). On the Agent surface Tab to the button beside the project filter:
   it takes a ring inside its box. Enter opens the menu with the current mode focused, ↑/↓ move between the three rows,
