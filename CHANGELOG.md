@@ -91,6 +91,7 @@ and a picture given to a line that is not big.
   skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
+- Esc closes the board viewer, and leaves a canvas, after you click inside a board: the board used to keep the key.
 - arcterm no longer slows down over a few hours of use: a live transcript or Chat stream that closed stayed held in memory, about 950 of them after six hours, until the app restarted.
 - An agent asleep and off screen lets go of its terminal pane, so a session with many sleepers stays light; it comes back as you open the agent or it wakes.
 

@@ -7,6 +7,8 @@
 //   arc-canvas-key     {key, shift}        Tab, Shift+Tab, ← or → pressed in the board outside a field while it has a
 //                                          slot: the keys that move between slots and step their variants, which the
 //                                          frame would keep from arcterm's window once a click put the focus in here
+//   arc-canvas-escape  {}                  Escape pressed in the board that the page left alone (not default-prevented,
+//                                          not stopped), so Esc still closes the board modal or the pane around it
 //
 // A screen is an element with data-dc-screen="<name>"; the one showing is the first in document order that has a box.
 // A slot is a box element with data-dc-slot="<id>" (and optionally data-dc-slot-label); its direct children with
@@ -26,6 +28,7 @@
     var PROTO_MSG = "arc-canvas-proto";
     var PICK_MSG = "arc-canvas-slot-pick";
     var KEY_MSG = "arc-canvas-key";
+    var ESCAPE_MSG = "arc-canvas-escape";
 
     var picks = Object.create(null); // slot id -> letter, as last applied
     var lastHeight = 0;
@@ -184,6 +187,14 @@
         },
         true
     );
+
+    // Escape on every board, slots or not, but last (bubble, on the window): a page that uses Escape itself (closes its
+    // own menu) prevents or stops it and keeps it. In a field too, as arcterm's own dialogs close from one
+    addEventListener("keydown", function (e) {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        p.postMessage({ type: ESCAPE_MSG }, "*");
+    });
 
     // ---- reports: one rAF per burst of changes, each sent only when it differs from the last one sent
 

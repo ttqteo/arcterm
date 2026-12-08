@@ -50,6 +50,7 @@ import {
     chipKey,
     markContext,
     picksToResend,
+    protoEscape,
     protoKey,
     protoReadout,
     protoReport,
@@ -553,6 +554,16 @@ export function BoardFrameView({
             const k = protoKey(e.data);
             if (k != null) {
                 latestRunChipKey.current(k.key, k.shift, true);
+            }
+            // an Escape the board's page left alone: the keyboard comes back to arcterm (keys pressed next reach its
+            // window again), and the Escape runs from the frame, so the board modal or the pane holding it hears it
+            if (protoEscape(e.data)) {
+                if (document.activeElement === iframe) {
+                    iframe.blur();
+                }
+                (frameRef.current ?? window).dispatchEvent(
+                    new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
+                );
             }
         };
         window.addEventListener("message", onMessage);

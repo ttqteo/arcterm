@@ -309,8 +309,8 @@ const css = [styleText()];
     document.activeElement = target;
     const e = {
       key: k.key, shiftKey: !!k.shift, altKey: !!k.alt, ctrlKey: !!k.ctrl, metaKey: !!k.meta, target: target,
-      prevented: false, stopped: false,
-      preventDefault: function () { this.prevented = true; },
+      prevented: false, stopped: false, defaultPrevented: !!k.pagePrevented,
+      preventDefault: function () { this.prevented = true; this.defaultPrevented = true; },
       stopPropagation: function () { this.stopped = true; },
     };
     (handlers.keydown || []).forEach(function (f) { f(e); });
@@ -362,6 +362,8 @@ type bsKey struct {
 	Ctrl     bool   `json:"ctrl,omitempty"`
 	Tag      string `json:"tag,omitempty"`      // the focused element's tag, DIV when empty
 	Editable bool   `json:"editable,omitempty"` // contenteditable
+	// the page's own listener prevented the key before the board script's bubble listener saw it
+	PagePrevented bool `json:"pagePrevented,omitempty"`
 }
 
 type bsIn struct {
@@ -600,6 +602,41 @@ func TestBoardScriptLeavesOtherKeysToThePage(t *testing.T) {
 		}
 		if len(out.Keys) != 1 || out.Keys[0].Prevented || out.Keys[0].Stopped {
 			t.Errorf("%s: the key was taken from the page (%+v)", name, out.Keys)
+		}
+	}
+}
+
+// Escape the page leaves alone goes to arcterm on every board, so Esc closes the board modal once a click put the focus
+// in the board's frame; the page keeps it when it prevented it, and a chord is not Escape
+func TestBoardScriptSendsAnUnusedEscapeToArcterm(t *testing.T) {
+	slots := []bsSlot{{ID: "list", Variants: []string{"A", "B"}, Box: true}}
+	sent := map[string]bsIn{
+		"on a board with no slots": {Steps: []bsStep{{Key: &bsKey{Key: "Escape"}}}},
+		"on a board with a slot":   {Slots: slots, Steps: []bsStep{{Key: &bsKey{Key: "Escape"}}}},
+		"in an input":              {Steps: []bsStep{{Key: &bsKey{Key: "Escape", Tag: "INPUT"}}}},
+	}
+	for name, in := range sent {
+		out := runBoardScript(t, in)
+		if got := out.posted(t, 0, "arc-canvas-escape"); len(got) != 1 {
+			t.Errorf("%s: posted %+v, want one escape", name, got)
+		}
+		if len(out.Keys) != 1 || out.Keys[0].Prevented || out.Keys[0].Stopped {
+			t.Errorf("%s: the key was taken from the page (%+v)", name, out.Keys)
+		}
+		if got := out.posted(t, 0, "arc-canvas-key"); len(got) != 0 {
+			t.Errorf("%s: posted %+v as a slot key", name, got)
+		}
+	}
+	kept := map[string]bsIn{
+		"the page prevented it": {Steps: []bsStep{{Key: &bsKey{Key: "Escape", PagePrevented: true}}}},
+		"with Ctrl":             {Steps: []bsStep{{Key: &bsKey{Key: "Escape", Ctrl: true}}}},
+		"with Shift":            {Steps: []bsStep{{Key: &bsKey{Key: "Escape", Shift: true}}}},
+		"another key":           {Steps: []bsStep{{Key: &bsKey{Key: "Enter"}}}},
+	}
+	for name, in := range kept {
+		out := runBoardScript(t, in)
+		if got := out.posted(t, 0, "arc-canvas-escape"); len(got) != 0 {
+			t.Errorf("%s: posted %+v, want no escape", name, got)
 		}
 	}
 }
