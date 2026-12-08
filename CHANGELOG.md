@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- In By work, a press on a block's divider (Other included) folds that block to its divider and a second press opens it
+  again. Every block starts open, and a folded block still shows how many of its agents are asking.
 - A background shell's or detached command's peek has an Open in the panel button: its whole output opens in a terminal
   docked under the agent and keeps following the log, so you can scroll it all after the peek closes.
 - The Agent rail now groups your agents into blocks, each under a thin divider with its mark, name and count: one block

@@ -22,9 +22,9 @@ import { rosterSeededAtom } from "./liveagents";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
 import { pinnedAgentIds } from "./pinmodel";
 import { pinMarksAtom } from "./pinstore";
-import { collapsedProjectsAtom } from "./projectfoldstore";
+import { collapsedBlocksAtom, collapsedProjectsAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
-import { effortTitleMap } from "./railblocks";
+import { effortTitleMap, foldBlocks } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
 import { treeServiceInput } from "./servicesmodel";
@@ -36,8 +36,10 @@ export function activeNavOrder(model: AgentsViewModel): string[] {
     return treeNavIds(activeNavRows(model));
 }
 
-// the project tree's rows the order is read from; the folded tree's peek card lists them too (treepeekmodel.ts)
-export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
+// the project tree's rows the order is read from; the folded tree's peek card lists them too (treepeekmodel.ts). By work's
+// folded blocks leave their rows out, as the tree draws them; `unfolded` keeps them, for what reads every block's items
+// (the Move to block menu)
+export function activeNavRows(model: AgentsViewModel, opts?: { unfolded?: boolean }): ProjectTreeRow[] {
     const agents = globalStore.get(model.agentsAtom);
     const terminals = globalStore.get(model.terminalsAtom);
     const focusId = globalStore.get(model.focusIdAtom);
@@ -61,7 +63,7 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
     // on the tree's minute clock, so the blocks are cut as the tree cuts them
     const now = Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000;
     const mode = globalStore.get(treeModeAtom);
-    return sidebarRows(
+    const rows = sidebarRows(
         {
             tree,
             terminals,
@@ -109,4 +111,5 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
                 : {}),
         }
     );
+    return mode === "work" && !opts?.unfolded ? foldBlocks(rows, globalStore.get(collapsedBlocksAtom)) : rows;
 }

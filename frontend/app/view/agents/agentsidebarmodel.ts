@@ -356,11 +356,19 @@ export type ProjectTreeRow =
     // the thin line between a project's agents and its terminals
     // `block` is set on one that opens a block of By work's list (the block's key, label, how many agents it holds and what
     // decided it: the initiative mark, the model's grouping, the person's hand or none); the divider before a folder's
-    // terminals carries none
+    // terminals carries none. `asking` counts the block's items that ask; `folded` is set by railblocks.ts foldBlocks on a
+    // block the person folded, whose rows are then left out
     | {
           kind: "divider";
           project: string;
-          block?: { key: string; label: string; count: number; source: "effort" | "model" | "hand" | "other" };
+          block?: {
+              key: string;
+              label: string;
+              count: number;
+              source: "effort" | "model" | "hand" | "other";
+              asking?: number;
+              folded?: boolean;
+          };
       }
     // `place` names the folder it runs in when that is not the project's root (terminalPlace)
     | { kind: "terminal"; project: string; terminal: AgentVM; place?: string }

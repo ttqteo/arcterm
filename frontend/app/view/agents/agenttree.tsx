@@ -240,11 +240,12 @@ import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHe
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
 import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
-import { collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
+import { collapsedBlocksAtom, collapsedProjectsAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
 import {
     blockRenameId,
     effortTitleMap,
+    foldBlocks,
     groupingSessions,
     handBlockAgents,
     isLabelBlock,
@@ -254,6 +255,7 @@ import {
     moveMenuOf,
     newBlockId,
     renamedBlockKey,
+    rowBlocks,
     shownBlockKeys,
 } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
@@ -635,7 +637,7 @@ function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMe
     }
     const agents = globalStore.get(model.agentsAtom);
     const menu = moveMenuOf(
-        blockItems(activeNavRows(model), pinnedAgentIds(globalStore.get(pinMarksAtom), agents)),
+        blockItems(activeNavRows(model, { unfolded: true }), pinnedAgentIds(globalStore.get(pinMarksAtom), agents)),
         {
             places: globalStore.get(blockPlacesAtom),
             effortTitles: effortTitleMap(globalStore.get(effortSummariesAtom)),
@@ -4673,22 +4675,29 @@ function NewBlockRow({ at }: { at: NewBlockAt }) {
 // mark for where the block came from, the label at 11px in medium `secondary`, the count in `ink-faint`, then a 1px rule to
 // the right edge: no caps, no background, no box, one step of tone and a rule. Every block but Other drags, which reorders
 // the blocks (Other is always last), and a label block's right-click menu renames it or merges it into another block.
+// A press on the chevron, the mark or the label folds the block (its rows go, the divider stays) or opens it again; every
+// block starts open. A folded block that holds an asking agent says so on its divider, so folding never hides a question.
 function BlockDivider({
     block,
     renaming,
+    onToggle,
     onMenu,
     drag,
 }: {
     block: DividerBlock;
     renaming: boolean;
+    onToggle: () => void;
     onMenu?: (e: React.MouseEvent) => void;
     drag?: { start: (e: React.DragEvent) => void; end: () => void };
 }) {
+    const open = block.folded !== true;
+    const asking = block.asking ?? 0;
     return (
         <div
             data-block-divider={block.key}
             data-block-source={block.source}
             data-block-count={block.count}
+            data-block-folded={open ? undefined : ""}
             draggable={drag != null && !renaming ? true : undefined}
             onDragStart={drag?.start}
             onDragEnd={drag?.end}
@@ -4700,21 +4709,39 @@ function BlockDivider({
                 onMenu != null && "rounded-[6px] outline-none focus-visible:bg-surface-hover"
             )}
         >
-            <BlockMark source={block.source} />
-            {renaming ? (
-                <BlockRenameBox blockKey={block.key} initial={block.label} />
-            ) : (
-                <span
-                    data-block-label
-                    title={block.label}
-                    className="min-w-0 truncate text-[11px] font-medium text-secondary"
-                >
-                    {block.label}
-                </span>
-            )}
+            <button
+                type="button"
+                data-block-toggle={block.key}
+                aria-label={open ? `Collapse ${block.label}` : `Expand ${block.label}`}
+                aria-expanded={open}
+                onClick={onToggle}
+                className="group/blockfold -m-[2px] flex min-w-0 cursor-pointer items-center gap-[6px] rounded-[4px] p-[2px] text-ink-faint outline-none hover:text-secondary focus-visible:ring-1 focus-visible:ring-accent"
+            >
+                <ChevronRight
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden
+                    className={cn(
+                        "flex-none transition-transform duration-[140ms] motion-reduce:transition-none",
+                        open && "rotate-90"
+                    )}
+                />
+                <BlockMark source={block.source} />
+                {renaming ? null : (
+                    <span
+                        data-block-label
+                        title={block.label}
+                        className="min-w-0 truncate text-[11px] font-medium text-secondary"
+                    >
+                        {block.label}
+                    </span>
+                )}
+            </button>
+            {renaming ? <BlockRenameBox blockKey={block.key} initial={block.label} /> : null}
             <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
                 {block.count}
             </span>
+            {!open && asking > 0 ? <AskingBadge n={asking} /> : null}
             <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
         </div>
     );
@@ -4776,6 +4803,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         }
     }, [focusId]);
     const collapsedList = useAtomValue(collapsedProjectsAtom);
+    const collapsedBlocks = useAtomValue(collapsedBlocksAtom);
     const pinnedList = useAtomValue(pinnedProjectsAtom);
     const center = useAtomValue(centerModeAtom);
     const overviewProject = useAtomValue(overviewProjectAtom);
@@ -4951,7 +4979,10 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
     const anchors = orderAnchors(storedRows);
     const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
-    const rows = placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
+    const unfoldedRows =
+        placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, blocks });
+    // the blocks the person folded draw their divider alone; the grouping turn and the move log still read every row
+    const rows = mode === "work" ? foldBlocks(unfoldedRows, collapsedBlocks) : unfoldedRows;
     // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
     // lead the list, and are drawn apart from the rest (By project has no such block)
     const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
@@ -4968,14 +4999,14 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         }
         // the live roster, not the laid-out one above: an agent's activity line is a field the layout leaves out (ROW_ONLY)
         const sessions = groupingSessions(
-            blockItems(rows, pinnedAgents),
+            blockItems(unfoldedRows, pinnedAgents),
             globalStore.get(model.agentsAtom),
             blockPlaces
         );
         if (sessions.length > 0) {
             runGroupingTurn(
                 sessions,
-                knownLabels(rows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
+                knownLabels(unfoldedRows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
             );
         }
     });
@@ -4990,7 +5021,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const originTargets = originLitTargets(rows, tree, roots);
     useLayoutEffect(() => setOriginTargets(originTargets));
     // why a row moved, to waveapp.log as [tree-move] lines (treemoveslog.ts)
-    useTreeMoveLog(rows, agents, order, waits, pinnedAgents);
+    useTreeMoveLog(unfoldedRows, agents, order, waits, pinnedAgents);
     // each folder's share of the nav rail's Jarvis badge, on its icon (jarvisCountsByProject)
     const attention = useAtomValue(attentionAtom);
     const jarvisCounts = useMemo(
@@ -5131,8 +5162,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     }, [idsKey]);
     // a folder folding or opening moves its rows as one (foldmotion.ts): each row knows its folder, and the folders this
     // render opened are the ones the last commit had folded
-    const foldAt = rowProjects(rows);
-    const folded = collapsedList;
+    // By work has no folders: there a row moves with its block instead, and the folds are the blocks the person folded
+    const foldAt = mode === "work" ? rowBlocks(rows) : rowProjects(rows);
+    const folded = mode === "work" ? collapsedBlocks : collapsedList;
     const foldedKey = folded.join("\n");
     const foldedBefore = useRef(folded);
     const opened = newlyOpened(foldedBefore.current, folded);
@@ -5310,6 +5342,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                     <>
                         <BlockDivider
                             block={block}
+                            onToggle={() =>
+                                globalStore.set(collapsedBlocksAtom, toggleFold(collapsedBlocks, block.key))
+                            }
                             renaming={renamingRow === blockRenameId(block.key)}
                             onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
                             drag={
@@ -5322,7 +5357,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                             }
                         />
                         <AnimatePresence initial={false}>
-                            {block.key === OTHER_BLOCK && groupingUnavailable === "nokey" ? (
+                            {block.key === OTHER_BLOCK && groupingUnavailable === "nokey" && !block.folded ? (
                                 <GroupingOffRow key="grouping-off" model={model} />
                             ) : null}
                         </AnimatePresence>
