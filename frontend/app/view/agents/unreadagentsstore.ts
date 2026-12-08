@@ -26,6 +26,7 @@ import {
     compactingIds,
     nestedIds,
     nextUnread,
+    nextWokeLast,
     pairJudgeIds,
     parseUnread,
     sameCounts,
@@ -90,6 +91,9 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     const resting = useRestingJudges();
     const prevStates = useRef<ReadonlyMap<string, AgentState>>(new Map());
     const prevCompacting = useRef<ReadonlySet<string>>(new Set());
+    // the agents whose last finished turn a background task woke (nextWokeLast); not kept over a restart, where the
+    // first woken turn after it counts again
+    const wokeLast = useRef<ReadonlySet<string>>(new Set());
     useEffect(() => {
         // before the roster's first read every agent looks gone, and dropping them would lose the stored counts
         if (!seeded) {
@@ -103,8 +107,10 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             agents,
             seenAtSight(viewingIds(focused, surface === "agent", center, focusId, grid), chatShown),
             new Set([...nestedIds(lineage, agents), ...pairJudgeIds(pairs, sleepingRestingJudges(resting, agents))]),
-            prevCompacting.current
+            prevCompacting.current,
+            wokeLast.current
         );
+        wokeLast.current = nextWokeLast(wokeLast.current, prevStates.current, agents);
         prevStates.current = new Map(agents.map((a) => [a.id, a.state]));
         prevCompacting.current = compactingIds(agents);
         // the open taken ends once its agent is off screen: coming back with unread turns, Chat goes to them again

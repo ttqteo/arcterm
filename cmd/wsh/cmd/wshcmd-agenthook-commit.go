@@ -23,7 +23,14 @@ type turnGit struct {
 	// it changed files that no commit after them took: a file edit with no good commit later in the turn. The cockpit
 	// offers to ship it (shipmodel.ts).
 	Edited bool
+	// a background task's end woke the agent for it: its prompt is Claude Code's <task-notification> (a Monitor event,
+	// a background shell or subagent that finished), not a message from you or arcterm. Such turns after one already
+	// unread add nothing to the agent's unread count (unreadagents.ts nextUnread).
+	Woken bool
 }
+
+// the prompt Claude Code wakes an agent with when one of its background tasks reports
+const taskNotificationPrefix = "<task-notification>"
 
 // turnOutcome reads turnGit from the current turn, which starts at the last user record that carries human prose, as
 // lastAssistantTurn reads it.
@@ -59,8 +66,8 @@ func turnOutcome(lines []string) turnGit {
 		_ = json.Unmarshal(rec.Message.Content, &blocks)
 		switch rec.Type {
 		case "user":
-			if userText(rec.Message.Content) != "" {
-				out, commitID, editedBefore = turnGit{}, "", false
+			if text := userText(rec.Message.Content); text != "" {
+				out, commitID, editedBefore = turnGit{Woken: strings.HasPrefix(text, taskNotificationPrefix)}, "", false
 			}
 			for _, b := range blocks {
 				if b.Type == "tool_result" && b.IsError && b.ToolUseID != "" && b.ToolUseID == commitID {
