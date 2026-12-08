@@ -30,6 +30,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   card folds, the newer opens, and the agent's reply under each card starts below it, never under the card. In DevTools
   no `[data-chat-item]` row keeps a `style` attribute once it has slid in. A new message still slides in and fades as
   before; the working line under your message and a file opened in Review still open on the spring.
+- [ ] (arcterm) **Open in the panel from a background task's peek** (`backgroundtaskpeek.tsx`, typecheck and the
+  command's unit test only). Click a detached command's row in the Agent tree (or a background shell's), then the panel
+  icon left of the peek's ×: the peek closes and a terminal docks under the agent, printing the log's last 500 lines and
+  then each new one as it comes (on Windows via `powershell … Get-Content -Wait`, in whatever shell the terminal opened).
+  A row of a plain terminal docks under the agent in view. Ctrl+C ends the follow; the button is absent with no log.
 - [ ] (arcterm) **The app bar's mode button by keyboard, and the bar when its width changes** (`railmodebutton.tsx`; the
   `rail-mode` scenario clicks and checks end states). On the Agent surface Tab to the button beside the project filter:
   it takes a ring inside its box. Enter opens the menu with the current mode focused, ↑/↓ move between the three rows,
