@@ -24,6 +24,15 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **A real grouping turn, and the blocks' motion in By work** (`scenarios-rail-blocks.mjs` scripts the
+  page's `AgentGroupCommand` and checks end states, so no real model reply has ever filed a block, and no motion was
+  watched). With a Background AI key set, open three agents on one topic and two on another: about 3 s later the rail
+  files them under labels the model made, each divider with its spark mark, and a later agent on the same topic is
+  filed under the label already drawn. An asking agent's block rises to the top of the list and drops back when it is
+  answered; dragging a divider shows the accent line between blocks and the blocks swap with no flash; Rename and
+  Merge into… from a divider's menu keep the block at its row. With reduced motion on, all of it is at once. Also
+  `public/whatsnew/`: the `rail-blocks` scenario's What's new picture lands there untracked (`shot: none` names none), so
+  look at it, then delete it or give the CHANGELOG line its file.
 - [ ] (arcterm) **The pinned block's motion in By work and Flat** (`agenttree.tsx`; the `rail-pinned` scenario checks end
   states, not motion). Pin an agent with none pinned: the block opens above the list on the spring (its height grows from
   0, no jump), the agent's row fades out of the list below and shows in the block at once, and the list slides up under
