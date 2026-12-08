@@ -84,7 +84,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { boardOfBubble, closedBoardOf, toggledAlone } from "../boards/boardbubbles";
+import { aloneOnDoubleClick, boardOfBubble } from "../boards/boardbubbles";
 import {
     boardBubblesAtom,
     bubbleAloneAtom,
@@ -92,8 +92,8 @@ import {
     stageShownAtom,
     standInForAtom,
 } from "../boards/boardbubblesstore";
-import { openBoardsAtom, parseBoardKey } from "../boards/boardentries";
-import { boardTie, dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
+import { openBoardsAtom } from "../boards/boardentries";
+import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
@@ -1937,30 +1937,16 @@ function ParentRow({
 
     // a double-click opens the row: the agent chosen and typing in its terminal, as Ctrl+Tab from a terminal brings it. On
     // a bubble of the board in front it also shows the agent alone, its chat the whole stage with the board still open
-    // behind; a second double-click puts it back over the board (boardbubbles.ts toggledAlone). On a bubble whose board
-    // was closed (it shows alone, still nested under the board) it opens that board again, the agent its bubble, and
-    // its Chat keeps the place it was read at (closedBoardOf).
+    // behind (boardbubbles.ts aloneOnDoubleClick). An agent already shown alone stays so: the double-click only takes its
+    // Chat to the end, never back to the board's bubble.
     // Folding a lead's workers or an agent's subagents is its chip's. A click on a button inside the row is that button's.
     const openRow = !renaming
         ? (e: React.MouseEvent) => {
               if (!(e.target as HTMLElement).closest("button")) {
-                  const bubbles = globalStore.get(boardBubblesAtom);
-                  const openKeys = new Set(globalStore.get(openBoardsAtom).keys());
-                  const closed = closedBoardOf(bubbles, agent.id, openKeys, globalStore.get(model.agentsAtom));
-                  const ref = closed != null ? parseBoardKey(closed) : undefined;
-                  if (ref != null) {
-                      globalStore.set(model.typingFollowsAtom, agent.id);
-                      openBoard(model, boardTie(ref), ref.project, ref.boardId);
-                      // the board opens on its reader; the agent double-clicked takes the focus, over the board
-                      select();
-                      return;
-                  }
-                  const alone = toggledAlone(
-                      bubbles,
+                  const alone = aloneOnDoubleClick(
+                      globalStore.get(boardBubblesAtom),
                       agent.id,
-                      globalStore.get(stageShownAtom(model)),
-                      globalStore.get(bubbleAloneAtom),
-                      openKeys
+                      globalStore.get(stageShownAtom(model))
                   );
                   globalStore.set(model.typingFollowsAtom, agent.id);
                   // and its Chat to the end of the conversation (a click alone keeps the place it was read at)

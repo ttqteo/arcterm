@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { GridState, ProjectGrids } from "../agents/agentgrid";
 import {
+    aloneOnDoubleClick,
     aloneUnlessInFront,
     attachBubble,
     boardOfBubble,
     boardReader,
     canBeBubble,
-    closedBoardOf,
     detachBubble,
     liveBubbles,
     migrateBoardSplits,
@@ -14,7 +14,6 @@ import {
     pruneBubbles,
     stageOnScreen,
     standsInFor,
-    toggledAlone,
     type BubbleTab,
     type Bubbles,
 } from "./boardbubbles";
@@ -95,37 +94,21 @@ describe("detachBubble and boardOfBubble", () => {
     });
 });
 
-describe("toggledAlone", () => {
+describe("aloneOnDoubleClick", () => {
     const b: Bubbles = { [B1]: ["a", "b"], [B2]: ["c"] };
-    const open = new Set([B1]);
 
     it("shows a bubble of the board in front alone", () => {
-        expect(toggledAlone(b, "a", B1, null, open)).toBe("a");
+        expect(aloneOnDoubleClick(b, "a", B1)).toBe("a");
     });
 
-    it("puts a bubble shown alone back over its open board", () => {
-        expect(toggledAlone(b, "a", null, "a", open)).toBeNull();
+    it("leaves a bubble already shown alone as it is, never back over its board", () => {
+        expect(aloneOnDoubleClick(b, "a", null)).toBeUndefined();
+        expect(aloneOnDoubleClick(b, "c", null)).toBeUndefined();
     });
 
-    it("changes nothing for a bubble whose board is closed, or an agent that is no bubble", () => {
-        expect(toggledAlone(b, "c", null, "c", open)).toBeUndefined();
-        expect(toggledAlone(b, "z", B1, null, open)).toBeUndefined();
-    });
-});
-
-describe("closedBoardOf", () => {
-    const b: Bubbles = { [B1]: ["a", "b"], [B2]: ["c", "d"] };
-    const open = new Set([B1]);
-    const roster = [tab("a"), tab("b"), tab("c"), tab("d", { blockId: undefined })];
-
-    it("names the closed board of a live bubble", () => {
-        expect(closedBoardOf(b, "c", open, roster)).toBe(B2);
-    });
-
-    it("is nothing for a bubble of an open board, an agent that is no bubble, or one with no terminal", () => {
-        expect(closedBoardOf(b, "a", open, roster)).toBeUndefined();
-        expect(closedBoardOf(b, "z", open, roster)).toBeUndefined();
-        expect(closedBoardOf(b, "d", open, roster)).toBeUndefined();
+    it("changes nothing for a bubble of another board, or an agent that is no bubble", () => {
+        expect(aloneOnDoubleClick(b, "c", B1)).toBeUndefined();
+        expect(aloneOnDoubleClick(b, "z", B1)).toBeUndefined();
     });
 });
 

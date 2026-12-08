@@ -33,10 +33,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   edits card and prose, no ARC-ANSWER code block (an older relay too); Text as relayed on a new relay holds no
   `arc-answer` fence either. Start a pair on a reply whose arc-pair list has an A item: the judge advises on it with a
   `keep A<n> — …` row in its edits, not in an `arc-answer` block.
-- [ ] (arcterm) **A double-click on a bubble whose board is closed opens the board again** (`agenttree.tsx` openRow,
-  `boardbubbles.ts` closedBoardOf). Open a board with an agent as its bubble, close the board with its header's ×
-  (the agent shows alone, still nested under the board in the tree), then double-click the agent's row: the board
-  comes back in front with the agent as its bubble and its window open, and Chat does not jump to the bottom.
+- [ ] (arcterm) **A double-click on an agent shown alone keeps it alone** (`agenttree.tsx` openRow, `boardbubbles.ts`
+  aloneOnDoubleClick). Pin an agent that is a board's bubble and open the board: a double-click on its row shows its
+  chat the whole stage. Scroll its Chat up, then double-click the row again (in the Pinned block too, and once with the
+  board closed): it stays the whole stage and Chat goes to the bottom; the board and its bubble window do not come back.
 - [ ] **(arcterm) Opening a board moves no agent in the tree** (`markBubbles`, `BoardRow`, `bubbleWhere`). In By
   project, pick a top-level agent whose tied board has a row, click the board's row: the agent's row does not move or
   indent, and its second line says ` › <board>` (no fold, count or `reads …` line on the board row, which shows only
