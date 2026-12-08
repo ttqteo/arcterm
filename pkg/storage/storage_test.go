@@ -567,12 +567,18 @@ func cleanWithBlockedRescan(t *testing.T, providers []provider, gate chan struct
 	return s, pub
 }
 
-func TestCleanReMeasuresTheCleanedCategoryBeforeTheRescanEnds(t *testing.T) {
+// Clean used to measure the cleaned category inline before it returned. Run worktrees took 9-47 s under load, so the
+// RPC held that long and the "1 skipped" toast never came within settings-storage step 8's 15 s (run 449c968c's
+// round-2 Final). It now drops what it cleaned from the report and leaves the rest to the rescan it starts.
+func TestCleanDropsWhatItCleanedWithoutMeasuringTheCategoryAgain(t *testing.T) {
 	gate := make(chan struct{})
 	a := &fakeProvider{cat: CategoryRunWorktrees, gate: gate, rep: report(CategoryRunWorktrees, []StorageItem{{ID: "a", Bytes: 1}}, nil)}
-	oldB := report(CategorySessions, []StorageItem{{ID: "x", Bytes: 50, Cleanable: true}}, nil)
-	newB := report(CategorySessions, []StorageItem{{ID: "y", Bytes: 7}}, nil)
-	b := &shrinkingProvider{fakeProvider: fakeProvider{cat: CategorySessions, rep: oldB}, after: newB}
+	oldB := report(CategorySessions, []StorageItem{{ID: "x", Bytes: 50, Cleanable: true}, {ID: "y", Bytes: 7}}, nil)
+	// a measure of B would land this, which must never show: Clean measures nothing
+	b := &shrinkingProvider{
+		fakeProvider: fakeProvider{cat: CategorySessions, rep: oldB},
+		after:        report(CategorySessions, []StorageItem{{ID: "measured", Bytes: 99}}, nil),
+	}
 	seed := StorageReport{ScannedTs: 123, Categories: []StorageCategoryReport{
 		report(CategoryRunWorktrees, []StorageItem{{ID: "old-a", Bytes: 9}}, nil), oldB,
 	}}
@@ -586,14 +592,17 @@ func TestCleanReMeasuresTheCleanedCategoryBeforeTheRescanEnds(t *testing.T) {
 		t.Fatalf("category A = %+v, want the last scan's entry kept, not the blocked rescan's", gotA)
 	}
 	if gotB := got.Categories[1]; gotB.Bytes != 7 || len(gotB.Items) != 1 || gotB.Items[0].ID != "y" {
-		t.Fatalf("category B = %+v, want its new measure (7 bytes, item y)", gotB)
+		t.Fatalf("category B = %+v, want the cleaned x dropped and y kept as the scan read it", gotB)
+	}
+	if n := b.scans.Load(); n != 0 {
+		t.Fatalf("the cleaned category was measured %d times, want none: that walk is what held the RPC", n)
 	}
 	reps := pub.all()
 	if len(reps) != 1 {
-		t.Fatalf("published %d reports before the rescan ended, want exactly the re-measure's", len(reps))
+		t.Fatalf("published %d reports before the rescan ended, want exactly the drop's", len(reps))
 	}
 	if cats := reps[0].Categories; len(cats) != 2 || cats[1].Bytes != 7 {
-		t.Fatalf("published %+v, want B's new measure in the re-measure's report", cats)
+		t.Fatalf("published %+v, want B without the cleaned item", cats)
 	}
 }
 

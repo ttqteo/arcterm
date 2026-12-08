@@ -153,7 +153,7 @@ func (s *Scanner) landLocked(done []StorageCategoryReport) {
 
 // landed publishes a scan's categories as each one lands, since build output can take a minute and the rest seconds.
 // A category not measured yet keeps the last scan's, and the report keeps the last scan's time until the scan ends,
-// so a head that sums them never reads a half total. Clean also lands the one category it re-measured through here:
+// so a head that sums them never reads a half total. Clean also lands the one category it cleaned through here:
 // that entry replaces the report's, or is added in its provider's place, and a background walk lands its category
 // the same way, under emit's publish order, so the last report out is the newest. A walk that sized build output lands
 // through here with no category of its own: the report is rebuilt, whatever it stored for build output refilled from
@@ -197,7 +197,7 @@ func (s *Scanner) handOff(ctx context.Context) {
 
 // walkInBackground measures one category and lands it, in one step with ending the walk, so the next scan that asks
 // finds the walk over exactly when the category is in the report. A panic ends the walk and lands nothing, and so does
-// a clean of the category while it walked: Clean landed its own re-measure, and this walk read the tree before it.
+// a clean of the category while it walked: this walk read the tree before the clean, so it would list what is gone.
 func (s *Scanner) walkInBackground(ctx context.Context, p backgroundProvider) {
 	var c StorageCategoryReport
 	measured := false
@@ -283,11 +283,15 @@ func (s *Scanner) scan(ctx context.Context, landed func([]StorageCategoryReport)
 	return r
 }
 
-// Clean cleans the named items of one category, each re-checked by its provider, then re-measures that category alone
-// and publishes it at once, then rescans. The full rescan can take minutes, and until it ends the report would still
-// list what was just cleaned. The re-measure leaves the report's time as the last full scan's; a scan already running
-// that measures the category later overwrites it with its own fresher result. A background walk of the category that
-// began before the clean is discarded when it ends (see walkInBackground), and the re-measure stays.
+// Clean cleans the named items of one category, each re-checked by its provider, then drops what it cleaned from that
+// category in the report and publishes it at once, then rescans. The full rescan can take minutes, and until it ends
+// the report would still list what was just cleaned. Nothing is measured again here: an RPC must not hold while a
+// category is walked, and every one of them is slow under load (run worktrees 9-47 s, the package caches 5 s to
+// 2m14s). The rescan this starts brings the rest of the category up to date, including an item the clean skipped,
+// whose new reason the caller has in the result meanwhile. Dropping leaves the report's time as the last full scan's;
+// a scan already running that measures the category later overwrites it with its own fresher result. A background walk
+// of the category that began before the clean is discarded when it ends (see walkInBackground), since it read the tree
+// before the clean.
 func (s *Scanner) Clean(ctx context.Context, category StorageCategory, ids []string, opts CleanOpts) (StorageCleanResult, error) {
 	for _, p := range s.providers {
 		if p.category() != category {
@@ -296,13 +300,14 @@ func (s *Scanner) Clean(ctx context.Context, category StorageCategory, ids []str
 		res := p.clean(ctx, s.env, ids, opts)
 		s.mu.Lock()
 		if s.walking[category] {
-			s.staleWalk[category] = true // that walk read the tree before this clean: its result must not land over the re-measure
+			s.staleWalk[category] = true // that walk read the tree before this clean: its result must not land over this one
 		}
 		kept, haveKept := findCategory(s.reportLocked().Categories, category)
 		s.mu.Unlock()
-		// a background category (the package caches) is too slow to walk again for one clean (5 s to 2m14s): the report
-		// holds the others' sizes, so the cleaned items only leave it. With none in the report yet it is measured
-		if _, background := p.(backgroundProvider); background && haveKept {
+		// no category is walked again for one clean: the report holds the rest's sizes, so the cleaned items only leave
+		// it. With no entry in the report yet (the first clean of a category, or one whose first walk is still running)
+		// it is measured, which is all there is to publish
+		if haveKept {
 			s.landed([]StorageCategoryReport{withoutCleaned(kept, res.Cleaned)})
 		} else {
 			s.landed([]StorageCategoryReport{p.measure(ctx, s.env)})

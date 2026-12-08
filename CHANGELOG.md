@@ -71,6 +71,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- Removing anything in Settings → Storage answers at once. The server measured the whole category again before it
+  replied, so on a loaded machine a run worktree's Remove sat there for up to a minute with no toast; it now drops
+  what it removed from the list and reads the folders again in the background.
 - Typing in the Files tab's filter keeps up with you in a big repo. The first letters of a filter match thousands of
   files, and the rail drew a row for every one of them before it could draw your next keystroke; it now lists the
   first 300, says how many there are in all, and tells you to type more to narrow it.
