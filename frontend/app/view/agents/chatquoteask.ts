@@ -20,8 +20,8 @@ export function barWidth(buttons: number): number {
 /** Pure: the selection as the side chat's staged passage. Its lines stay as they were (an indent and a line break are
  *  what make a code passage or a list read as one to the model), but a non-breaking space is a space, a CRLF a newline,
  *  the spaces a line ends with are dropped, a run of blank lines is one blank line, and the blank edges are trimmed.
- *  "" for a selection of no words. The pane folds it to one line to show it (sidechatmodel.quotePill); wavesrv cuts it to
- *  its own cap (pkg/sidechat MaxQuoteChars). */
+ *  "" for a selection of no words. The pane draws it with its line breaks kept and folds it to three lines with CSS
+ *  (sidechatmodel.quoteText); wavesrv cuts it to its own cap (pkg/sidechat MaxQuoteChars). */
 export function askQuote(selection: string): string {
     const out: string[] = [];
     for (const line of selection.replace(/\r\n?/g, "\n").replace(/\xa0/g, " ").split("\n")) {

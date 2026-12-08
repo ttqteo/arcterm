@@ -60,6 +60,16 @@ const ANSWER_2 = "One byte is enough for the prefix but not for the body, so the
 const Q3 = "which test would catch this";
 // the second passage (step 7), the reply's last sentence, and its question and answer
 const PASSAGE_2 = "Guarding the read fixes the crash.";
+// a passage of several paragraphs, for the fold (step 8): the quote keeps these line breaks
+const LONG_PASSAGE = [
+    "parseFrame reads the length prefix before it checks that any bytes are left.",
+    "",
+    "An empty frame therefore indexes past the end of the buffer, and the read panics instead of returning the error the caller expects.",
+    "",
+    "Guarding the read fixes the crash, but a frame of one byte still has a prefix and no body, so the second check has to stay.",
+].join("\n");
+// the quote's three folded lines, as railaskpane.tsx sets them (QUOTE_FOLD_PX)
+const QUOTE_FOLD_PX = 48;
 const Q4 = "is guarding enough or should the frame be rejected";
 // the word typed into the box to show that Esc leaves it and the passage alone (step 1)
 const WORD = "why";
@@ -68,6 +78,9 @@ const RAW_ERROR = "exit status 1";
 // the sentence a failed turn shows (railaskpane.tsx FAILED_LINE)
 const FAILED_LINE = "claude exited before it answered. Ask again in the box below; if it keeps failing, this agent is out of quota.";
 const PLACEHOLDER = "Ask about this passage…";
+// Ask widens with File's grip (wideTabOf), so the pane opens at the remembered wide width, never Overview's 300px.
+// The exact number depends on the window (clampWideWidth against wideWidthMax), so the steps only check it is wide.
+const WIDE_MIN = 360;
 const LOCKED = "Waiting for the answer…";
 
 // --- page expressions -------------------------------------------------------------------------------------------------
@@ -88,7 +101,6 @@ const TURNS = `(() => {
     return [...(${PANE}?.querySelectorAll("[data-rail-ask-turn]") ?? [])].map((t) => {
         const state = t.querySelector("[data-rail-ask-state]");
         const error = t.querySelector("[data-rail-ask-error]");
-        const insert = t.querySelector("[data-rail-ask-insert]");
         return {
             id: t.getAttribute("data-rail-ask-turn"),
             state: t.getAttribute("data-state"),
@@ -101,8 +113,8 @@ const TURNS = `(() => {
             error: error ? flat(error) : null,
             errorTitle: error?.getAttribute("title") ?? null,
             errorIcon: error ? !!error.querySelector("svg") : null,
-            buttons: [...t.querySelectorAll("button")].map((b) => flat(b)),
-            insert: insert ? { id: insert.getAttribute("data-rail-ask-insert"), inert: insert.getAttribute("aria-disabled") === "true", icon: !!insert.querySelector("svg") } : null,
+            // the turn's action buttons; the quote's own fold/open control is not one of them
+            buttons: [...t.querySelectorAll("button:not([data-rail-ask-quote-toggle])")].map((b) => flat(b)),
         };
     });
 })()`;
@@ -134,6 +146,23 @@ const BOX = `(() => {
     const el = ${PANE}?.querySelector("[data-rail-ask-input]");
     return el == null ? null : { disabled: el.disabled, placeholder: el.placeholder, value: el.value, focused: document.activeElement === el };
 })()`;
+// The staged quote as the fold draws it: whether it is the open/fold control at all, its chevron, the title that control
+// wears, the box's drawn height, and how many line breaks of the passage survived.
+const QUOTE_FOLD = `(() => {
+    const q = ${PANE}?.querySelector("[data-rail-ask-quote]");
+    const btn = q?.querySelector("[data-rail-ask-quote-toggle]");
+    if (!q) return null;
+    return {
+        toggle: !!btn,
+        chevron: btn ? !!btn.querySelector("svg") : false,
+        title: btn?.getAttribute("title") ?? null,
+        expanded: btn?.getAttribute("aria-expanded") ?? null,
+        height: Math.round(q.getBoundingClientRect().height),
+        bodyHeight: Math.round(q.querySelector("[data-rail-ask-quote-body]")?.getBoundingClientRect().height ?? 0),
+        breaks: (q.textContent ?? "").split("\\n").length,
+    };
+})()`;
+
 const QUOTE_ABOVE_BOX = `(() => {
     const el = ${PANE}?.querySelector("[data-rail-ask-quote]");
     return el == null ? null : (el.textContent ?? "").replace(/\\s+/g, " ").trim();
@@ -408,11 +437,25 @@ export default function (kit) {
             const turns = () => h.ev(TURNS);
             const turn = (id) => h.ev(turnOf(id));
             const box = () => h.ev(BOX);
-            const width = () => h.ev(ASIDE_WIDTH);
+            // Ask is a wide tab (wideTabOf), so the rail springs between Overview's 300px and the wide width when the
+            // tab changes: a measure taken right after a click catches it mid-way. Read until it stops moving.
+            const width = async () => {
+                let prev = -1;
+                for (let i = 0; i < 60; i++) {
+                    const w = await h.ev(ASIDE_WIDTH);
+                    if (w === prev) return w;
+                    prev = w;
+                    await polishNap(40);
+                }
+                return prev;
+            };
             const push = (msgid, state, extra, startAgo) => h.ev(PUSH(msgid, state, extra, startAgo));
             const asked = () => h.ev(`window.${FAKE_KEY}.asked`);
             const sentInputs = () => h.ev(`window.${MOCK_KEY}?.inputs ?? []`);
-            const sentToAgent = async () => (await sentInputs()).length;
+            // xterm tells the pty when the terminal gains or loses the DOM focus ([I and [O), which opening
+            // the pane does: those bytes are the terminal's own, not a message the side chat put there
+            const typed = async () => (await sentInputs()).filter((b) => b !== "[I" && b !== "[O");
+            const sentToAgent = async () => (await typed()).length;
             // what the person does: the caret is in the box, they type, Enter sends
             async function ask(text) {
                 await h.ev(`${PANE}?.querySelector("[data-rail-ask-input]")?.focus()`);
@@ -555,7 +598,7 @@ export default function (kit) {
                     { menuUp, menu, menuGone }
                 );
                 rec(
-                    `${name} (the Ask button): pressing it opens the Ask tab at the rail's 300px with the passage above the box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret in the empty box; the selection and the bar are gone, no thread was made (the passage is only staged) and nothing was asked or sent to the agent`,
+                    `${name} (the Ask button): pressing it opens the Ask tab at the rail's wide width with the passage above the box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret in the empty box; the selection and the bar are gone, no thread was made (the passage is only staged) and nothing was asked or sent to the agent`,
                     sel2 &&
                         byButton &&
                         afterButton.tab === "ask" &&
@@ -567,7 +610,7 @@ export default function (kit) {
                         afterButton.barGone === true &&
                         afterButton.store.threads.length === 0 &&
                         afterButton.store.pending?.[B] === PASSAGE &&
-                        Math.abs(afterButton.w - 300) <= 2 &&
+                        afterButton.w >= WIDE_MIN &&
                         nothingAsked &&
                         nothingSent,
                     { sel2, byButton, afterButton, nothingAsked, nothingSent, inputs: await sentInputs() }
@@ -591,7 +634,7 @@ export default function (kit) {
                         afterKey.barGone === true &&
                         afterKey.store.threads.length === 0 &&
                         afterKey.store.pending?.[B] === PASSAGE &&
-                        Math.abs(afterKey.w - 300) <= 2,
+                        afterKey.w >= WIDE_MIN,
                     { tabGone, afterClear, folded, railBefore, sel3, upFolded, byKey, afterKey }
                 );
                 rec(
@@ -683,7 +726,7 @@ export default function (kit) {
                 await shot(h, "2-done");
 
                 rec(
-                    `${name} (staged): with no question asked the strip has no Ask tab; once the passage is staged and openRailAsk ran, the Ask tab is selected, the pane shows the passage above its box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret is in the box, empty and enabled, and the rail is 300px`,
+                    `${name} (staged): with no question asked the strip has no Ask tab; once the passage is staged and openRailAsk ran, the Ask tab is selected, the pane shows the passage above its box (${JSON.stringify(PASSAGE.slice(0, 24))}…) and the caret is in the box, empty and enabled, and the rail is at its wide width`,
                     ready &&
                         noTabYet === true &&
                         opened &&
@@ -693,7 +736,7 @@ export default function (kit) {
                         staged.box.disabled === false &&
                         staged.box.value === "" &&
                         staged.box.placeholder === PLACEHOLDER &&
-                        Math.abs(staged.w - 300) <= 2,
+                        staged.w >= WIDE_MIN,
                     { ready, noTabYet, opened, staged }
                 );
                 rec(
@@ -726,7 +769,7 @@ export default function (kit) {
                     { first, t1, n1, n2, box: afterSend.box }
                 );
                 rec(
-                    `${name} (on another tab): on Overview the Ask tab wears the green dot, the pane is gone and the rail is still 300px; the answer went on arriving meanwhile, so coming back shows the second piece, then the third, and a done turn has no state line, no caret and no dot on the tab`,
+                    `${name} (on another tab): on Overview the Ask tab wears the green dot, the pane is gone and the rail is back to Overview's 300px; the answer went on arriving meanwhile, so coming back shows the second piece, then the third, and a done turn has no state line, no caret and no dot on the tab`,
                     away &&
                         dotAway === true &&
                         Math.abs(widthAway - 300) <= 2 &&
@@ -735,7 +778,7 @@ export default function (kit) {
                         third &&
                         done &&
                         dotGone &&
-                        Math.abs(widthBack - 300) <= 2,
+                        widthBack >= WIDE_MIN,
                     { away, dotAway, widthAway, back, second, third, done, dotGone, widthBack }
                 );
             });
@@ -774,18 +817,19 @@ export default function (kit) {
                         t2?.line === "Waiting for a slot" &&
                         b1?.disabled === true &&
                         b1.placeholder === LOCKED &&
-                        Math.abs(w - 300) <= 2 &&
+                        w >= WIDE_MIN &&
                         done,
                     { sent, ask2, queued, t1, t2, b1, w, done }
                 );
             });
 
-            // 4. An answered message has one button, Into the chat box: it puts the answer's text into the agent's chat box,
-            // after what is already there, and sends nothing: the agent is not asked anything.
-            await run("4. Into the chat box", async (name) => {
+            // 4. An answered message carries no button of its own: a passage of it travels through Chat's own floating
+            // bar (QuoteMenu, mounted over the pane), whose Reply puts it in the agent's chat box as a quote. Nothing is
+            // sent: the agent is not asked anything.
+            await run("4. a passage of an answer goes to the agent's chat box", async (name) => {
                 const sentBefore = await sentToAgent();
                 const all = await turns();
-                const one = all.map((t) => ({ id: t.id, buttons: t.buttons, insert: t.insert }));
+                const one = all.map((t) => ({ id: t.id, buttons: t.buttons }));
                 const geometry = await h.ev(QUOTE_GEOMETRY);
                 await AC.agentPage(
                     h,
@@ -793,8 +837,12 @@ export default function (kit) {
                     return C.replaceChatBox(${JSON.stringify(A)}, "keep this: ");`
                 );
                 const id = (await newestId()) ?? "m2";
-                const pressed = await h.ev(`(() => { const b = ${PANE}?.querySelector('[data-rail-ask-insert="${id}"]'); b?.click(); return !!b; })()`);
-                // the box takes it on the press; the wait is for the page's own render of it
+                // the person selects a sentence of the answer; the bar is Chat's own, drawn in a portal
+                const picked = await h.ev(SELECT(`${PANE}?.querySelector('[data-rail-ask-turn="${id}"] [data-rail-ask-text]')`, ANSWER_2));
+                const barUp = await polishWaitFor(h, `!!document.querySelector("[data-chat-quote-bar]")`, SHORT_MS);
+                const bar = await h.ev(BAR);
+                const replyAt = await h.ev(centerOf(`document.querySelector("[data-chat-quote-button]")`));
+                await mouse(h, replyAt, "left");
                 const text = await AC.agentPage(
                     h,
                     `const C = await mod("app/view/agents/chatinsert.ts");
@@ -804,19 +852,23 @@ export default function (kit) {
                 await shot(h, "4-into-box");
                 const sentAfter = await sentToAgent();
                 const stillThere = await turn(id);
+                const barGone = await polishWaitFor(h, `document.querySelector("[data-chat-quote-bar]") == null`, SHORT_MS);
                 // the draft is the person's to edit: put it back as it was, so the steps after it start from an empty box
                 await AC.agentPage(h, `const C = await mod("app/view/agents/chatinsert.ts"); return C.replaceChatBox(${JSON.stringify(A)}, "");`);
                 rec(
-                    `${name}: each of the two answered messages has exactly one button, "Into the chat box" (an icon before its label, not inert while Chat's box is mounted); pressing the second's adds its text after what was in the agent's box, on a line of its own ("keep this:", then the answer: the box's append, which drops the trailing space), the message stays as it was, and nothing was sent to the agent`,
+                    `${name}: an answered turn carries no button of its own; selecting a sentence of an answer raises Chat's floating bar with Reply and Copy alone (no Ask privately: the pane is not Chat), and Reply puts that sentence in the agent's chat box as a quote block under what was already typed there ("keep this: ", whose trailing space withChatQuote drops), leaving the turn as it was and sending the agent nothing`,
                     one.length === 2 &&
-                        one.every((t) => t.buttons.length === 1 && t.buttons[0] === "Into the chat box" && t.insert?.inert === false && t.insert.icon === true) &&
-                        pressed &&
-                        text.startsWith("keep this:\n") &&
-                        text.includes(ANSWER_2) &&
+                        one.every((t) => t.buttons.length === 0) &&
+                        picked &&
+                        barUp &&
+                        bar?.buttons.map((b) => b.label).join() === "Reply,Copy" &&
+                        text.startsWith("keep this:") &&
+                        text.includes("> " + ANSWER_2) &&
+                        barGone &&
                         stillThere?.state === "done" &&
                         sentBefore === 0 &&
                         sentAfter === 0,
-                    { one, pressed, text, stillThere, sentBefore, sentAfter }
+                    { one, picked, barUp, bar, text, stillThere, barGone, sentBefore, sentAfter }
                 );
                 rec(
                     `${name} (the quote): a turn's quote stands in the turn's full column from the feed's own left edge, as the canvas draws it (its left within 2px of the feed's content left and of the turn's, its width the turn's), and only the question bubble under it is pushed right, ending where the quote ends`,
@@ -848,7 +900,7 @@ export default function (kit) {
                 const w = await width();
                 await shot(h, "5-failed");
                 rec(
-                    `${name}: the failed turn draws the red line (an alert icon, then "${FAILED_LINE}") with the raw error ("${RAW_ERROR}") as its tooltip, no state line, no caret and no button at all (no Retry), the box is enabled with "${PLACEHOLDER}" and the caret in it, and the pane is 300px`,
+                    `${name}: the failed turn draws the red line (an alert icon, then "${FAILED_LINE}") with the raw error ("${RAW_ERROR}") as its tooltip, no state line, no caret and no button at all (no Retry), the box is enabled with "${PLACEHOLDER}" and the caret in it, and the pane is at its wide width`,
                     sent &&
                         failed &&
                         t?.error === FAILED_LINE &&
@@ -858,11 +910,10 @@ export default function (kit) {
                         t.caret === false &&
                         t.text === null &&
                         t.buttons.length === 0 &&
-                        t.insert === null &&
                         open &&
                         b?.placeholder === PLACEHOLDER &&
                         b.value === "" &&
-                        Math.abs(w - 300) <= 2,
+                        w >= WIDE_MIN,
                     { sent, failed, t, open, b, w }
                 );
             });
@@ -892,7 +943,7 @@ export default function (kit) {
                 const w = await width();
                 await shot(h, "6-reload");
                 rec(
-                    `${name}: after the reload the rail asked SideChatGet once for this agent's block (${B.slice(0, 8)}…), the Ask tab is in the strip (the panel is back on Overview, which the read does not change), and opening it draws the three turns as they were: ${before.map((m) => m.state).join(", ")}, with their questions, the answers and the failure line, in the rail's 300px`,
+                    `${name}: after the reload the rail asked SideChatGet once for this agent's block (${B.slice(0, 8)}…), the Ask tab is in the strip (the panel is back on Overview, which the read does not change), and opening it draws the three turns as they were: ${before.map((m) => m.state).join(", ")}, with their questions, the answers and the failure line, at the rail's wide width`,
                     reloaded &&
                         tab &&
                         Array.isArray(read) &&
@@ -909,7 +960,7 @@ export default function (kit) {
                         all[0]?.text === ANSWER_1 &&
                         all[1]?.text === ANSWER_2 &&
                         all[2]?.error === FAILED_LINE &&
-                        Math.abs(w - 300) <= 2,
+                        w >= WIDE_MIN,
                     { reloaded, tab, gets: read?.length ?? null, onOverview, w0, shown, drawn, before, all, w }
                 );
             });
@@ -1011,15 +1062,67 @@ export default function (kit) {
                     { sent, ask4, drawn, done, before, after: after.map((t) => ({ id: t.id, state: t.state, quote: t.quote })), storeAfter, oneThread }
                 );
                 rec(
-                    `${name} (the tab stays): on Overview the Ask tab is still in the strip, and coming back to it shows the same ${before.length + 1} turns, the last one quoting the second passage, in the rail's 300px`,
+                    `${name} (the tab stays): on Overview the Ask tab is still in the strip, and coming back to it shows the same ${before.length + 1} turns, the last one quoting the second passage, at the rail's wide width`,
                     away &&
                         back &&
                         again.length === before.length + 1 &&
                         again[before.length]?.quote === PASSAGE_2 &&
                         again[before.length]?.question === Q4 &&
                         again[before.length]?.text === ANSWER_4 &&
-                        Math.abs(w - 300) <= 2,
+                        w >= WIDE_MIN,
                     { away, back, again: again.map((t) => ({ id: t.id, state: t.state, quote: t.quote })), w }
+                );
+            });
+
+            // 8. A passage of several paragraphs: the quote keeps its own line breaks, folds to three of its 16px lines
+            // behind a chevron, and the whole block is the control that opens it in place. Nothing here is a tooltip.
+            await run("8. a long passage folds and opens in place", async (name) => {
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/sidechatstore.ts");
+                    const R = await mod("app/view/agents/agentrailstore.ts");
+                    S.setPendingQuote(${JSON.stringify(B)}, ${JSON.stringify(LONG_PASSAGE)});
+                    R.openRailAsk(${JSON.stringify(A)});
+                    return true;`
+                );
+                const opened = await polishWaitFor(h, `!!${PANE} && (${TAB_SELECTED})`, SHORT_MS);
+                await polishNap(500);
+                // the staged passage's own control: every turn's quote carries the same mark, and the first of those is
+                // the one a bare query finds, in the feed above
+                const STAGED_TOGGLE = `${PANE}?.querySelector("[data-rail-ask-quote] [data-rail-ask-quote-toggle]")`;
+                const press = async () => {
+                    const at = await h.ev(centerOf(STAGED_TOGGLE));
+                    return { at, pressed: await mouse(h, at, "left") };
+                };
+                const folded = await h.ev(QUOTE_FOLD);
+                await shot(h, "8-folded");
+                const press1 = await press();
+                await polishNap(600);
+                const open = await h.ev(QUOTE_FOLD);
+                await shot(h, "8-open");
+                await press();
+                await polishNap(600);
+                const refolded = await h.ev(QUOTE_FOLD);
+                rec(
+                    `${name}: the staged passage keeps its own line breaks, folds to three lines (${QUOTE_FOLD_PX}px) under a chevron, opens to its whole height when the block is pressed (aria-expanded), and folds back to the same three lines. The title names the press; the app's own tip host borrows that attribute while the pointer rests on it, so only the first read checks it`,
+                    opened &&
+                        folded?.toggle === true &&
+                        folded.chevron === true &&
+                        folded.title === "Show the whole passage" &&
+                        folded.breaks > 1 &&
+                        Math.abs(folded.bodyHeight - QUOTE_FOLD_PX) <= 2 &&
+                        folded.expanded === "false" &&
+                        open?.expanded === "true" &&
+                        open.bodyHeight > folded.bodyHeight + 16 &&
+                        refolded?.expanded === "false" &&
+                        Math.abs(refolded.bodyHeight - folded.bodyHeight) <= 2,
+                    { folded, press1, open, refolded }
+                );
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/agents/sidechatstore.ts");
+                    S.clearPendingQuote(${JSON.stringify(B)});
+                    return true;`
                 );
             });
 
