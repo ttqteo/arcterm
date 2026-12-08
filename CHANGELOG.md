@@ -93,6 +93,7 @@ and a picture given to a line that is not big.
   skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
+- A finished compaction no longer counts as an unread turn: the agent's badge stays as it was, and its Chat no longer puts a "1 new turn" rule above a reply you had already read.
 - Double-clicking a board bubble's row in the Agent tree after its board was closed opens the board again with the agent as its bubble: it used to only scroll the agent's Chat to the bottom.
 - Esc closes the board viewer, and leaves a canvas, after you click inside a board: the board used to keep the key.
 - arcterm no longer slows down over a few hours of use: a live transcript or Chat stream that closed stayed held in memory, about 950 of them after six hours, until the app restarted.
