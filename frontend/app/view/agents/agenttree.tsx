@@ -52,6 +52,7 @@ import {
     ExternalLink,
     FileDiff,
     Folder,
+    FolderInput,
     FolderOpen,
     Gift,
     GitBranch,
@@ -95,6 +96,7 @@ import {
 import { openBoardsAtom } from "../boards/boardentries";
 import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
+import { activeNavRows } from "./activenav";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
 import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
@@ -114,6 +116,7 @@ import {
     madeBlocksAtom,
     mergeBlockLabels,
     moveToBlock,
+    moveToNewBlock,
     renameBlockLabels,
     runGroupingTurn,
 } from "./agentgroupstore";
@@ -249,6 +252,8 @@ import {
     keptAgentIds,
     mergeTargets,
     movedByHand,
+    moveMenuOf,
+    newBlockId,
     renamedBlockKey,
     shownBlockKeys,
 } from "./railblocks";
@@ -614,6 +619,85 @@ function boardMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem
     return [{ label: "Remove from board", icon: <Unlink size={15} />, click: () => removeFromBoard(model, agent.id) }];
 }
 
+// What the name box of a new block files its agent against: the agent, its session, the block it is drawn in, and the block
+// keys as the rail draws them. "New block…" sets it from the `moveMenuOf` result the menu was built from, together with
+// `renamingRowAtom` (`newBlockId`), and the box reads it when it commits.
+interface NewBlockAt {
+    agentId: string;
+    sessionId: string;
+    from: string;
+    shown: string[];
+}
+const newBlockAtAtom = atom<NewBlockAt | null>(null) as PrimitiveAtom<NewBlockAt | null>;
+
+// "Move to block" on an agent's row, and under it "New block…". By work only, read as the menu opens: the other modes cut no
+// blocks, so a place filed there would show nothing until the mode changed, and the menu never changes the mode for the
+// person. The submenu lists the blocks the rail draws now (activeNavRows), with none hidden as pinned; the agent's own is
+// ticked and cannot be picked; Other is last when it holds anything. An agent that heads no item (one nested under another,
+// a sleeper in the asleep group) has no block to move out of, so the item is left out; one with no transcript has no
+// session to file, so the item is off and says why.
+function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
+    if (globalStore.get(treeModeAtom) !== "work") {
+        return [];
+    }
+    const agents = globalStore.get(model.agentsAtom);
+    // a sleeper in the asleep group is in no block, whatever place its session was filed in (flatTree leaves it out of the cut)
+    const rows = activeNavRows(model).filter((r) => !(r.kind === "parent" && r.asleep === true));
+    const menu = moveMenuOf(
+        blockItems(rows, pinnedAgentIds(globalStore.get(pinMarksAtom), agents)),
+        {
+            places: globalStore.get(blockPlacesAtom),
+            effortTitles: effortTitleMap(globalStore.get(effortSummariesAtom)),
+            order: globalStore.get(blockOrderAtom),
+            made: globalStore.get(madeBlocksAtom),
+        },
+        agent.id
+    );
+    if (menu == null) {
+        return [];
+    }
+    const { sessionId, from, shown } = menu;
+    const label = "Move to block";
+    const icon = <FolderInput size={15} />;
+    if (sessionId == null) {
+        return [
+            {
+                label,
+                icon,
+                enabled: false,
+                title: "This agent has no transcript yet, so it cannot be filed in a block",
+            },
+        ];
+    }
+    return [
+        {
+            label,
+            icon,
+            submenu: [
+                ...menu.choices.map(
+                    (c): ContextMenuItem => ({
+                        label: c.label,
+                        type: "radio",
+                        checked: c.current,
+                        enabled: !c.current,
+                        attrs: { "data-move-block": c.key },
+                        click: () => void moveToBlock(sessionId, c.key),
+                    })
+                ),
+                { type: "separator" },
+                {
+                    label: "New block…",
+                    icon: <Plus size={15} />,
+                    click: () => {
+                        globalStore.set(newBlockAtAtom, { agentId: agent.id, sessionId, from, shown });
+                        globalStore.set(renamingRowAtom, newBlockId(agent.id));
+                    },
+                },
+            ],
+        },
+    ];
+}
+
 // An agent's row menu, which ParentRow and the agent's cell in a split row (SplitCell) share. A lead's row is also its
 // run's: with `lead` the run's items follow the agent's, and Cancel run sits beside Close agent. The lead's terminal is
 // the row itself. `later` is whether its transcript is marked to read later. `selection` is what the row's menu offers for
@@ -640,6 +724,7 @@ function agentRowMenuItems(
         idMenuItem(agent),
         ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
+        ...moveToBlockMenuItems(model, agent),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
         ...(runMenu != null ? [{ type: "separator" } as const, ...runMenu.items] : []),
@@ -4685,13 +4770,27 @@ function BlockMark({ source }: { source: DividerBlock["source"] }) {
     }
 }
 
-// The inline editor of a label block's name, in place of the label while it is renamed from the divider's menu. Enter and
-// blur commit, Escape cancels, an emptied or unchanged name changes nothing. It goes by `renamingRowAtom` like a row's
-// rename box does, so the Escape binding yields to it and starting a row rename closes it.
-function BlockRenameBox({ blockKey, initial }: { blockKey: string; initial: string }) {
+// The inline editor of a block's name, shared by a label block's rename (in place of the label, from the divider's menu) and
+// the row of a new block ("New block…" on an agent's menu). Enter and blur commit the text, Escape cancels; what a text
+// means is `commit`'s (an emptied or unchanged name changes nothing). It goes by `renamingRowAtom` as a row's rename box
+// does, under `id`, so the Escape binding yields to it and starting another rename closes it.
+function BlockNameBox({
+    id,
+    initial,
+    placeholder,
+    ariaLabel,
+    attrs,
+    commit,
+}: {
+    id: string;
+    initial: string;
+    placeholder: string;
+    ariaLabel: string;
+    attrs: Record<`data-${string}`, string>;
+    commit: (text: string) => void;
+}) {
     const [draft, setDraft] = useState(initial);
     const settled = useRef(false);
-    const id = blockRenameId(blockKey);
     const end = () => {
         if (globalStore.get(renamingRowAtom) === id) {
             globalStore.set(renamingRowAtom, null);
@@ -4702,10 +4801,9 @@ function BlockRenameBox({ blockKey, initial }: { blockKey: string; initial: stri
             return;
         }
         settled.current = true;
-        const to = save ? renamedBlockKey(blockKey, draft) : null;
         end();
-        if (to != null) {
-            void renameBlockLabels(blockKey, to);
+        if (save) {
+            commit(draft);
         }
     };
     // the block can vanish under an open box (its agents closed): an unmounting input fires no blur
@@ -4713,7 +4811,7 @@ function BlockRenameBox({ blockKey, initial }: { blockKey: string; initial: stri
     return (
         <input
             autoFocus
-            data-block-rename={blockKey}
+            {...attrs}
             onFocus={(e) => e.currentTarget.select()}
             value={draft}
             onClick={(e) => e.stopPropagation()}
@@ -4729,10 +4827,54 @@ function BlockRenameBox({ blockKey, initial }: { blockKey: string; initial: stri
                 }
             }}
             onBlur={() => finish(true)}
-            placeholder="Name this block"
-            aria-label="Block name"
+            placeholder={placeholder}
+            aria-label={ariaLabel}
             className="min-w-0 flex-1 select-text rounded-[4px] border border-accent bg-surface px-[4px] text-[11px] font-medium text-primary focus:outline-none"
         />
+    );
+}
+
+// A label block's name box, in place of the label while it is renamed from the divider's menu.
+function BlockRenameBox({ blockKey, initial }: { blockKey: string; initial: string }) {
+    return (
+        <BlockNameBox
+            id={blockRenameId(blockKey)}
+            initial={initial}
+            placeholder="Name this block"
+            ariaLabel="Block name"
+            attrs={{ "data-block-rename": blockKey }}
+            commit={(text) => {
+                const to = renamedBlockKey(blockKey, text);
+                if (to != null) {
+                    void renameBlockLabels(blockKey, to);
+                }
+            }}
+        />
+    );
+}
+
+// The row "New block…" opens right above the agent's own: shaped like a divider (the hand mark, the name box, a short rule)
+// but no block yet, so no count and no divider key. Enter or blur with text files the agent in a block of that name, set
+// in the block order right before the one the agent left (moveToNewBlock); Escape or an empty box closes it. It opens and
+// folds as a part stacked under a row does (springFoldHeight, as GroupingOffRow), so the rows below make room as it grows
+// instead of sliding down from under the agent's row, and it shows at once under reduced motion.
+function NewBlockRow({ at }: { at: NewBlockAt }) {
+    const motionProps = usePartMotion(springFoldHeight);
+    return (
+        <motion.div {...motionProps}>
+            <div data-new-block-row={at.agentId} className="flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]">
+                <BlockMark source="hand" />
+                <BlockNameBox
+                    id={newBlockId(at.agentId)}
+                    initial=""
+                    placeholder="Name the new block"
+                    ariaLabel="New block name"
+                    attrs={{ "data-new-block-name": at.agentId }}
+                    commit={(text) => void moveToNewBlock(at.sessionId, text, { from: at.from, shown: at.shown })}
+                />
+                <span aria-hidden className="h-px w-[14px] flex-none bg-border" />
+            </div>
+        </motion.div>
     );
 }
 
@@ -4996,6 +5138,8 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // the line under the Other block while the grouping turn has no key to run on, and the divider being renamed
     const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
     const renamingRow = useAtomValue(renamingRowAtom);
+    // the agent whose menu opened the name box of a new block, drawn above its row while `renamingRow` is that box's id
+    const newBlockAt = useAtomValue(newBlockAtAtom);
     const runOrigin = useAtomValue(useMemo(() => runOriginStateAtom(model), [model]));
     const treeInput: ProjectTreeInput = {
         tree,
@@ -5614,6 +5758,14 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 );
                 break;
         }
+        // the name box of a new block, right above the row of the agent whose menu opened it (By work only: the menu offers it
+        // nowhere else, and a mode change leaves the box behind)
+        const newBlockHere =
+            mode === "work" &&
+            (r.kind === "parent" || r.kind === "lead") &&
+            newBlockAt != null &&
+            newBlockAt.agentId === r.agent.id &&
+            renamingRow === newBlockId(r.agent.id);
         // layout="position" so a subagent expand doesn't scale-distort the row — only its
         // position animates on reflow. Must be the direct AnimatePresence child: popLayout
         // measures it via ref to pop an exiting row out of flow (else its space lingers).
@@ -5628,6 +5780,9 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                 animate="animate"
                 exit="exit"
             >
+                <AnimatePresence initial={false}>
+                    {newBlockHere ? <NewBlockRow key="new-block" at={newBlockAt} /> : null}
+                </AnimatePresence>
                 {gaps(i)}
                 {dragHandle(r, body)}
             </motion.div>

@@ -31,6 +31,15 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   work → No grouping: the button narrows by about 50px at once, the project half does not move, and the search box in
   the middle takes the room with no flash. With the Christmas theme on, the lights still hang between the bar's boxes
   and clear the wider split.
+- [ ] (arcterm) **Move to block and the new block's name box: by keyboard, and their motion** (`agenttree.tsx`; the
+  `rail-blocks` scenario drives the menu and the box with the pointer and checks end states, and the box was shot after
+  it settled, so its motion was never watched). Right-click an agent in By work: ↓ to Move to block, → opens its submenu
+  with the first pickable block highlighted (your own block is ticked and skipped), Enter files the agent there. In the
+  submenu ↓ to New block… and Enter: the name box opens above the agent's row on the spring (its height grows from 0 and
+  the rows below make room as it grows, none sliding over another) with the cursor in it. Type a name and Enter: the box
+  folds while the new divider (count 1) shows right before the block the agent left and the agent's row travels under it.
+  Escape, or Enter on an empty box, folds it with nothing changed. Open the box, then right-click another agent: the first
+  box closes. With reduced motion on, the box opens and folds at once.
 - [ ] (arcterm) **A real grouping turn, and the blocks' motion in By work** (`scenarios-rail-blocks.mjs` scripts the
   page's `AgentGroupCommand` and checks end states, so no real model reply has ever filed a block, and no motion was
   watched). With a Background AI key set, open three agents on one topic and two on another: about 3 s later the rail

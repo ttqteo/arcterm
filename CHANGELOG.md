@@ -38,9 +38,10 @@ and a picture given to a line that is not big.
   per initiative, one per topic a small model names from the agents' titles (it needs a Background AI key; without one
   the Other block says so and opens Settings → Background AI), and Other last. Drag an agent into another block to move
   it (a moved agent keeps its block), drag a divider to reorder the blocks, and right-click a divider to rename the block or
-  merge it into another. Pinned agents stay at the top in a block of their own, five at most, and a sleeping agent with an
-  unread turn keeps its row in its block. By work is the default for anyone who never picked a list; No grouping and By
-  project are still in Settings → Appearance → Agent list. <!-- big --> <!-- shot: none -->
+  merge it into another. Right-click an agent and pick Move to block to file it in another block, or New block… to start
+  one of your own, which stays even with a single agent. Pinned agents stay at the top in a block of their own, five at
+  most, and a sleeping agent with an unread turn keeps its row in its block. By work is the default for anyone who never
+  picked a list; No grouping and By project are still in Settings → Appearance → Agent list. <!-- big --> <!-- shot: none -->
 - On the Agent surface a button beside the project filter in the app bar sets how the rail is laid out (By work, No
   grouping or By project), and names the one in use; with no grouping it is just the panel icon. It writes the same
   setting as Settings → Appearance → Agent list, so turning grouping off is one click and so is turning it back on.
