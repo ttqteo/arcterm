@@ -24,6 +24,9 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **Skipped chunk colour**: open an agent's Initiative tab on an initiative with a skipped chunk; its
+  segment in the progress bar is a faded violet, set apart from the green done ones and the grey pending ones, in the
+  dark theme and a cool one (`briefrowviews.tsx` `SEGMENT_BG`).
 - [ ] (arcterm) **Delete the hand copy of the grill-me skill** once arcterm has been rebuilt and `task install`
   has run: `~/.claude/skills/grill-me/SKILL.md` (and its folder). The copy was put there so `/grill-me` works
   before a build; after the install the arc mod has the real one as `/arc:grill-me`, and two skills declaring

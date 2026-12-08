@@ -48,6 +48,7 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A skipped chunk in the Initiative tab's progress bar is a faded violet instead of a grey that read as blue.
 - The Ask tab widens with the rail's grip, like Council, so a long answer is not read in 300px. Its answers draw as
   markdown, and a quoted passage keeps the line breaks it had: it folds to three lines and opens where it sits when
   pressed, instead of hiding its full text in a tooltip.
