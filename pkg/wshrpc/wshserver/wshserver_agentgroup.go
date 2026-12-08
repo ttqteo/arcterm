@@ -7,6 +7,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/wavetermdev/waveterm/pkg/agentgroup"
 	"github.com/wavetermdev/waveterm/pkg/consult"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -19,8 +20,8 @@ var (
 )
 
 // AgentGroupCommand puts the agents the rail could not anchor into labelled blocks (pkg/agentgroup). It never waits
-// and never errors: with nothing to place, or a key that can't be read, it answers with an empty map and the rail
-// leaves those agents unplaced. With the headless runtime on openrouter and no key stored it says so ("nokey"), so
+// past agentgroup.CallTimeout and never errors: with nothing to place, a key that can't be read, a model that fails or
+// a reply it can't read, it answers with an empty map and the rail leaves those agents unplaced. With the headless runtime on openrouter and no key stored it says so ("nokey"), so
 // the rail shows that the feature is off instead of dropping every agent into Other in silence.
 func (ws *WshServer) AgentGroupCommand(ctx context.Context, data wshrpc.CommandAgentGroupData) (*wshrpc.AgentGroupRtnData, error) {
 	out := &wshrpc.AgentGroupRtnData{Labels: map[string]string{}}
@@ -38,6 +39,6 @@ func (ws *WshServer) AgentGroupCommand(ctx context.Context, data wshrpc.CommandA
 			return out, nil
 		}
 	}
-	// Task 6: the grouping turn calls the model here
+	out.Labels = agentgroup.Group(ctx, data.Sessions, data.Known)
 	return out, nil
 }
