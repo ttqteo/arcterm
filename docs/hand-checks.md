@@ -401,3 +401,8 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   chat, the chat stays where it was reading, and the canvas eases to those shapes and flashes them once. Click another
   pointer with the board up: it eases as before, and the same pointer twice steps to the next drawing. Then close the
   board and open it again: it opens where it was left, with no jump to what you last pointed at.
+
+- [ ] **(arcterm) Folding the agent list from its menu.** On Agent, open the app bar's Agent list menu and pick Fold
+  agents: the list slides away on the spring while the menu closes over it, with nothing jumping, and the strip with
+  the agent dots takes its place without a flash. Pick it again to open the list. Folded, pause on the strip (or hold
+  Alt) and check the peek card still opens and picks an agent.

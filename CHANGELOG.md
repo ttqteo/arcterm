@@ -61,6 +61,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Folding the agent list is now an option in the app bar's Agent list menu, under the three layouts. The thin strip that
+  stood beside the open list is gone; folded, the strip is still there with a dot per agent and the peek card.
 - A skipped chunk in the Initiative tab's progress bar is a faded violet instead of a grey that read as blue.
 - The Ask tab widens with the rail's grip, like Council, so a long answer is not read in 300px. Its answers draw as
   markdown, and a quoted passage keeps the line breaks it had: it folds to three lines and opens where it sits when
