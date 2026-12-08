@@ -26,8 +26,15 @@ const SETTLE_MS = 700;
 const q = JSON.stringify;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
-// the keys the scenario changes, put back in teardown: the mode, the hand order of the items, the block order, the unread counts
-const LS_KEYS = ["agent.tree.mode", "agent.tree.order", "agent.tree.blockorder", "agent.unread"];
+// the keys the scenario changes, put back in teardown: the mode, the hand order of the items, the block order, the unread
+// counts, and whether the list is folded (step 8 folds it)
+const LS_KEYS = [
+    "agent.tree.mode",
+    "agent.tree.order",
+    "agent.tree.blockorder",
+    "agent.unread",
+    "agent.tree.folded",
+];
 
 const EFFORT = "fx-rm-effort";
 const id = (name) => `fx-rm-${name}`;
@@ -188,6 +195,26 @@ const surfaceState = (h) =>
 
 const BUTTON = "[data-rail-mode-button]";
 const OPTION = (mode) => `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`;
+// Fold agents, the list's own option under the three modes (railmodebutton.tsx)
+const FOLD = "[data-rail-mode-menu] [data-rail-fold-option]";
+const FOLD_ROW = `(() => {
+    const r = document.querySelector(${q(FOLD)});
+    if (r == null) return null;
+    return {
+        label: r.textContent.trim(),
+        role: r.getAttribute("role"),
+        checked: r.getAttribute("aria-checked"),
+        state: r.getAttribute("data-rail-fold-option"),
+        mark: r.querySelector("svg") != null,
+    };
+})()`;
+// the list itself: drawn, folded to its strip, and whether any strip stands beside the open list (none does: folding is
+// the menu's option now, agenttreeslot.tsx)
+const FOLD_STATE = `(() => ({
+    tree: document.querySelector("[data-agent-tree]") != null,
+    strip: document.querySelector('[data-agent-tree-strip="folded"]') != null,
+    stripBesideOpen: document.querySelector('[data-agent-tree-strip="open"]') != null,
+}))()`;
 // the button holds the focus
 const ON_BUTTON = `document.activeElement?.hasAttribute("data-rail-mode-button") === true`;
 
@@ -482,6 +509,42 @@ export default function (kit) {
                     c7.is("the menu opened again from the keys, and ↑ moved the focus to By work", reopen7 && up7?.focused === "work", up7);
                     c7.is("Enter on it put the rail back on By work, as the step found it", back7 && restored7 === found6, { back7, restored7, found6 });
                     rec("7. Escape in the open menu closes it with the focus on the button, and nothing else on Agent reacts to it (the surface, the agent in focus and its pane are unchanged); the mode is then put back by the keys", c7, { menu7, after7, before7, up7, restored7 });
+
+                    // 8. Fold agents, the list's own option under the modes: it folds the list away and opens it again, and
+                    //    the checkmark follows. Open, no strip stands beside the list: folding has no handle of its own any
+                    //    more; folded, the strip is there for the agent dots and the peek card.
+                    const before8 = await read(FOLD_STATE);
+                    const open8 = (await click(h, BUTTON)) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
+                    await polishNap(SETTLE_MS);
+                    const row8 = await read(FOLD_ROW);
+                    const clicked8 = await click(h, FOLD);
+                    const folded8 = await until(`document.querySelector("[data-agent-tree]") == null && document.querySelector('[data-agent-tree-strip="folded"]') != null`, 5000);
+                    const closed8 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const focusBack8 = await read(ON_BUTTON);
+                    const after8 = await read(FOLD_STATE);
+                    const stored8 = await read(`localStorage.getItem("agent.tree.folded")`);
+                    await shot(h, "8-folded");
+                    // the same option opens it again, checked this time
+                    const reopen8 = (await click(h, BUTTON)) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
+                    await polishNap(SETTLE_MS);
+                    const checked8 = await read(FOLD_ROW);
+                    await click(h, FOLD);
+                    const back8 = await until(`document.querySelector("[data-agent-tree]") != null && document.querySelector('[data-agent-tree-strip="folded"]') == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const end8 = await read(FOLD_STATE);
+                    await shot(h, "8-unfolded");
+                    const c8 = checks();
+                    c8.eq("it started with the list open and no strip beside it", before8, { tree: true, strip: false, stripBesideOpen: false });
+                    c8.is("the menu opened", open8 && row8 != null, row8);
+                    c8.eq("under the modes it carries Fold agents, a checkbox row, unchecked while the list is open", [row8?.label, row8?.role, row8?.checked, row8?.mark], ["Fold agents", "menuitemcheckbox", "false", false]);
+                    c8.is("a click on it folded the list to its strip", clicked8 && folded8, { clicked8, folded8 });
+                    c8.is("and closed the menu with the focus back on the button", closed8 && focusBack8, { closed8, focusBack8 });
+                    c8.eq("folded, the strip is there and the list is gone", after8, { tree: false, strip: true, stripBesideOpen: false });
+                    c8.eq("the fold is stored", stored8, "true");
+                    c8.eq("the same row reads checked when the menu opens again", [reopen8, checked8?.checked, checked8?.mark, checked8?.state], [true, "true", true, "folded"]);
+                    c8.eq("a second click opened the list again, with no strip left beside it", [back8, end8], [true, { tree: true, strip: false, stripBesideOpen: false }]);
+                    rec("8. Fold agents under the three modes folds the list away and opens it again: the row is a checkbox whose mark follows the fold, the menu closes with the focus on the button, and no strip stands beside the open list", c8, { before8, row8, after8, checked8, end8, stored8 });
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }

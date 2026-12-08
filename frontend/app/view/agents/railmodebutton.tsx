@@ -6,6 +6,7 @@ import { cn } from "@/util/util";
 import { useAtom } from "jotai";
 import { Check, ChevronDown } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
+import { treeFoldedAtom } from "../boards/boardsplitstore";
 import { TREE_MODES, treeModeButtonCopy } from "./treemodes";
 import type { TreeMode } from "./treeorder";
 import { treeModeAtom } from "./treeviewstore";
@@ -13,7 +14,9 @@ import { treeModeAtom } from "./treeviewstore";
 // The right half of the app bar's split button (the left half is the project switcher, projectswitcher.tsx `joined`): how
 // the Agent list is laid out. It reads and writes the atom Settings → Appearance → Agent list does (treeviewstore.ts), so
 // the two never say different things. It sits in the bar only on the Agent surface (app-bar.tsx); the names are
-// treemodes.ts's.
+// treemodes.ts's. Under the modes it also folds the list away (treeFoldedAtom): the list's own options live here, where
+// the list is named, instead of on a strip beside it (agenttreeslot.tsx draws that strip only while the list is folded,
+// to list the agents as dots and open the peek card).
 
 // A sidebar panel: a frame with a column at its left, the glyph VS Code and Edge use for their side bar. When the list is
 // grouped the column carries two short strokes, one per group; with no grouping it is bare, so the drawing itself says
@@ -50,6 +53,7 @@ const ROW =
 
 export function RailModeButton() {
     const [mode, setMode] = useAtom(treeModeAtom);
+    const [folded, setFolded] = useAtom(treeFoldedAtom);
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const copy = treeModeButtonCopy(mode);
@@ -64,6 +68,12 @@ export function RailModeButton() {
         setMode(next);
         close(true);
     };
+    // folding shuts the menu as a pick does: the list slides away under it, and leaving the menu open over the gap reads
+    // as though the choice had not taken
+    const toggleFold = () => {
+        setFolded(!folded);
+        close(true);
+    };
     const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
         if (e.key === "Escape") {
             e.preventDefault();
@@ -74,7 +84,9 @@ export function RailModeButton() {
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") {
             return;
         }
-        const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+        const rows = [
+            ...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"],[role="menuitemcheckbox"]'),
+        ];
         const at = rows.indexOf(document.activeElement as HTMLElement);
         const step = e.key === "ArrowDown" ? 1 : -1;
         e.preventDefault();
@@ -129,6 +141,20 @@ export function RailModeButton() {
                             {m.label}
                         </button>
                     ))}
+                    <div aria-hidden className="mx-2 my-[5px] h-px bg-edge-mid" />
+                    <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={folded}
+                        data-rail-fold-option={folded ? "folded" : "open"}
+                        onClick={toggleFold}
+                        className={cn(ROW, "text-secondary")}
+                    >
+                        <span className="flex w-3 flex-none items-center justify-center">
+                            {folded ? <Check size={12} strokeWidth={2.4} aria-hidden className="text-success" /> : null}
+                        </span>
+                        Fold agents
+                    </button>
                 </div>
             </PopoverReveal>
         </div>
