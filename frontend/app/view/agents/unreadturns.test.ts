@@ -46,6 +46,27 @@ describe("chatTurns", () => {
         ]);
     });
 
+    it("makes woken turns that follow each other one turn, as the unread count does", () => {
+        const items = [
+            you("y1"),
+            agent("a1"),
+            notification("n1"),
+            agent("a2"),
+            notification("n2"),
+            agent("a3"),
+            you("y2"),
+            agent("a4"),
+            notification("n3"),
+            agent("a5"),
+        ];
+        expect(chatTurns(items)).toEqual([
+            { start: "y1", end: "a1" },
+            { start: "n1", end: "a3" },
+            { start: "y2", end: "a4" },
+            { start: "n3", end: "a5" },
+        ]);
+    });
+
     it("takes a skill or slash command as a start, but not a `!` command, a /btw or a panel", () => {
         const items = [
             command("k1", "/review PR #4"),

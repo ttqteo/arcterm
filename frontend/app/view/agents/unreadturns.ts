@@ -5,7 +5,8 @@
 // turns are the last N turns its Chat finds, Chat opens at the first of them under an "N new turns" rule, and each one
 // counts as read once the last line of its reply has entered the view. The count then drops by the turns read. Wakes
 // that leave no item (a scheduled wakeup, a hook continue) can make N larger than the turns found: N is clamped to
-// them, and the leftover goes with the last one found. No React, no DOM.
+// them, and the leftover goes with the last one found. Turns a background task woke the agent for, one after another,
+// are one turn here, as they are one in the count (unreadagents.ts nextUnread). No React, no DOM.
 
 import type { ChatItem } from "./chatmodel";
 
@@ -31,22 +32,37 @@ function startsTurn(item: ChatItem): boolean {
     }
 }
 
+// a finished background task's notification woke the agent (a Monitor event, a background shell or subagent ending)
+function wakes(item: ChatItem): boolean {
+    return item.kind === "marker" && item.item.kind === "notification";
+}
+
 /** Pure: the turns of a conversation, oldest first. Each runs from an item that set the agent working up to the next
- *  one, and ends at the last of the agent's items in it; a stretch with no reply of the agent's is no turn. */
+ *  one, and ends at the last of the agent's items in it; a stretch with no reply of the agent's is no turn. Woken turns
+ *  that follow each other are one, from the first one's notification to the last one's reply. */
 export function chatTurns(items: readonly ChatItem[]): ChatTurn[] {
     const out: ChatTurn[] = [];
     let start: string | null = null;
     let end: string | null = null;
+    let woke = false;
+    let lastWoke = false;
     const close = () => {
-        if (start != null && end != null) {
+        if (start == null || end == null) {
+            return;
+        }
+        if (woke && lastWoke) {
+            out[out.length - 1] = { start: out[out.length - 1].start, end };
+        } else {
             out.push({ start, end });
         }
+        lastWoke = woke;
     };
     for (const item of items) {
         if (startsTurn(item)) {
             close();
             start = item.key;
             end = null;
+            woke = wakes(item);
         } else if (item.kind === "agent" && start != null) {
             end = item.key;
         }

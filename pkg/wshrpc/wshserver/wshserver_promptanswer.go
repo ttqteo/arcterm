@@ -41,6 +41,7 @@ func answeredStatus(last baseds.AgentStatusData, now int64) (baseds.AgentStatusD
 	next.Step = ""
 	next.Committed = false
 	next.Edited = false
+	next.Woken = false
 	next.Usage = nil
 	// a tool key belongs to the one PostToolUse report that carried it; a copy would retire a permission request again
 	next.ToolKey = ""

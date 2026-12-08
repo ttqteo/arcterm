@@ -77,18 +77,21 @@ type AgentUsage struct {
 // the status applies to; State is one of the AgentState_* constants. When Usage is
 // non-nil the event carries a usage snapshot, in which case State may be empty.
 type AgentStatusData struct {
-	ORef           string      `json:"oref"`
-	State          string      `json:"state"`
-	Detail         string      `json:"detail,omitempty"`
-	Agent          string      `json:"agent,omitempty"`
-	Model          string      `json:"model,omitempty"`
-	Cwd            string      `json:"cwd,omitempty"`
-	SessionID      string      `json:"sessionid,omitempty"`
-	Provider       string      `json:"provider,omitempty"`
-	Title          string      `json:"title,omitempty"`     // agent's ai-title (task summary), used as the sidebar label
-	Step           string      `json:"step,omitempty"`      // idle: the "n/m" part its last message stopped on, e.g. "1/3"
-	Committed      bool        `json:"committed,omitempty"` // idle: its last turn ended on a git commit (offers Close)
-	Edited         bool        `json:"edited,omitempty"`    // idle: its last turn changed files no later commit took (offers Ship)
+	ORef      string `json:"oref"`
+	State     string `json:"state"`
+	Detail    string `json:"detail,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	SessionID string `json:"sessionid,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+	Title     string `json:"title,omitempty"`     // agent's ai-title (task summary), used as the sidebar label
+	Step      string `json:"step,omitempty"`      // idle: the "n/m" part its last message stopped on, e.g. "1/3"
+	Committed bool   `json:"committed,omitempty"` // idle: its last turn ended on a git commit (offers Close)
+	Edited    bool   `json:"edited,omitempty"`    // idle: its last turn changed files no later commit took (offers Ship)
+	// Woken (idle): a background task's <task-notification> started its last turn, not a message from you or arcterm.
+	// One after a turn already unread adds nothing to the agent's unread count (unreadagents.ts nextUnread).
+	Woken          bool        `json:"woken,omitempty"`
 	TranscriptPath string      `json:"transcriptpath,omitempty"`
 	Ts             int64       `json:"ts"`
 	Usage          *AgentUsage `json:"usage,omitempty"`
