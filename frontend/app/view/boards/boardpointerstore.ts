@@ -22,6 +22,10 @@ export interface BoardPoint {
     key: string;
     step: boolean;
     ts: number;
+    // the click brought the board on screen (boardphrase.tsx, chatbubblestore.ts showBoardBesideChat), so the canvas
+    // that mounts just after it is the one to show it (boardpointers.ts pointAwaits). False for a click on a board
+    // already in front, which a mounted canvas takes as it comes.
+    opening: boolean;
 }
 export const boardPointAtom = atomFamily(
     (_boardId: string) => atom<BoardPoint | null>(null) as PrimitiveAtom<BoardPoint | null>
@@ -39,10 +43,10 @@ export const boardFlashAtom = atomFamily(
     (_boardId: string) => atom<BoardFlash | null>(null) as PrimitiveAtom<BoardFlash | null>
 );
 
-export function pointBoard(boardId: string, ids: string[]): void {
+export function pointBoard(boardId: string, ids: string[], opening = false): void {
     const key = ids.join(",");
     const prev = globalStore.get(boardPointAtom(boardId));
-    globalStore.set(boardPointAtom(boardId), { ids, key, step: prev?.key === key, ts: Date.now() });
+    globalStore.set(boardPointAtom(boardId), { ids, key, step: prev?.key === key, ts: Date.now(), opening });
 }
 
 export function glowBoard(boardId: string, ids: string[]): void {
