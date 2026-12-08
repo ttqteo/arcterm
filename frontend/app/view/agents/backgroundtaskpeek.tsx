@@ -26,7 +26,7 @@ import {
     type Placement,
 } from "@floating-ui/react";
 import { useAtomValue } from "jotai";
-import { Radio, Terminal, X } from "lucide-react";
+import { PanelBottom, Radio, Terminal, X } from "lucide-react";
 import { motion, MotionConfig } from "motion/react";
 import {
     createContext,
@@ -44,11 +44,13 @@ import {
 } from "react";
 import { bgSessionLive, bgTaskStoppable } from "./agentrailsections";
 import type { AgentsViewModel } from "./agents";
+import { runInTerminal } from "./coderunstore";
 import {
     backgroundTaskKind,
     backgroundTaskState,
     clampPeekSize,
     clockTime,
+    followOutputCommand,
     monitorEventsFooter,
     monitorExpiresAt,
     OUTPUT_MAX_CHARS,
@@ -610,6 +612,19 @@ export function BackgroundTaskPeek({
         }
     };
 
+    // Open in the panel: a terminal docked under the agent shows the output file whole and follows it as it grows
+    // (coderunstore.ts runInTerminal, as a code block's Run), so the output stays in sight with room to scroll after
+    // the peek closes. The terminal docks under the row's agent, or under the one in view for a plain terminal's row.
+    const outputFile = current.outputFile;
+    const openInPanel = () => {
+        if (outputFile == null) {
+            return;
+        }
+        close();
+        const owner = globalStore.get(model.agentsAtom).some((a) => a.id === agentId) ? agentId : undefined;
+        fireAndForget(() => runInTerminal(followOutputCommand(outputFile, isWindows()), owner));
+    };
+
     return (
         <FloatingPortal>
             <div
@@ -646,6 +661,18 @@ export function BackgroundTaskPeek({
                         <span data-testid="background-task-peek-stop" className="flex-none">
                             <ServerStopButton confirmLabel="Stop" onStop={() => fireAndForget(stop)} />
                         </span>
+                    ) : null}
+                    {outputFile != null ? (
+                        <button
+                            type="button"
+                            onClick={openInPanel}
+                            data-testid="background-task-peek-open-panel"
+                            aria-label="Open in the panel"
+                            title="Open in the panel: the whole output in a terminal under the agent, following it live"
+                            className="flex h-[20px] w-[20px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-secondary"
+                        >
+                            <PanelBottom size={13} aria-hidden />
+                        </button>
                     ) : null}
                     <button
                         type="button"

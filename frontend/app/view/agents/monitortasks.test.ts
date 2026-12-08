@@ -10,6 +10,7 @@ import {
     backgroundTaskSubline,
     clampPeekSize,
     clockTime,
+    followOutputCommand,
     isWaitShell,
     monitorEventsFooter,
     monitorEventsSummary,
@@ -26,6 +27,21 @@ import {
     peekedTask,
 } from "./monitortasks";
 import type { BackgroundTask } from "./transcriptprojection";
+
+describe("followOutputCommand", () => {
+    it("hands the read to powershell on Windows, the path in its single quotes", () => {
+        expect(followOutputCommand("C:\\Users\\me\\AppData\\Local\\Temp\\bash-1.log", true)).toBe(
+            `powershell -NoProfile -Command "Get-Content -LiteralPath 'C:\\Users\\me\\AppData\\Local\\Temp\\bash-1.log' -Tail 500 -Wait -Encoding UTF8"`
+        );
+    });
+    it("doubles a single quote in a Windows path", () => {
+        expect(followOutputCommand("C:\\o'neil\\x.log", true)).toContain(`-LiteralPath 'C:\\o''neil\\x.log'`);
+    });
+    it("follows with tail elsewhere, a single quote closed and escaped", () => {
+        expect(followOutputCommand("/tmp/a b.log", false)).toBe(`tail -n 500 -F '/tmp/a b.log'`);
+        expect(followOutputCommand("/tmp/o'neil.log", false)).toBe(`tail -n 500 -F '/tmp/o'\\''neil.log'`);
+    });
+});
 
 describe("isWaitShell", () => {
     const shell = (command: string) => ({ command });

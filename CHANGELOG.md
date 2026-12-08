@@ -34,6 +34,8 @@ and a picture given to a line that is not big.
 
 ### Added
 
+- A background shell's or detached command's peek has an Open in the panel button: its whole output opens in a terminal
+  docked under the agent and keeps following the log, so you can scroll it all after the peek closes.
 - The Agent rail now groups your agents into blocks, each under a thin divider with its mark, name and count: one block
   per initiative, one per topic a small model names from the agents' titles (it needs a Background AI key; without one
   the Other block says so and opens Settings → Background AI), and Other last. Drag an agent into another block to move

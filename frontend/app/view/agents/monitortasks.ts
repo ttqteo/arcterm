@@ -142,6 +142,22 @@ export function outputTail(lines: string[], maxChars = OUTPUT_MAX_CHARS): string
     return tail.split("\n");
 }
 
+/** How many lines of an output file the panel's terminal starts from before it follows the rest. */
+export const FOLLOW_TAIL_LINES = 500;
+
+/** The command line a terminal in the panel runs to show an output file and follow it as it grows (the peek's Open
+ *  in panel). It is typed at the shell's first prompt, and the shell can be bash, PowerShell or cmd on Windows, so
+ *  there it hands the read to powershell, whose double-quoted argument each of those passes on whole; on a Mac `tail`
+ *  in any shell. Each quotes the path for its own single quotes. */
+export function followOutputCommand(path: string, windows: boolean): string {
+    if (windows) {
+        const p = path.replace(/'/g, "''");
+        return `powershell -NoProfile -Command "Get-Content -LiteralPath '${p}' -Tail ${FOLLOW_TAIL_LINES} -Wait -Encoding UTF8"`;
+    }
+    const p = path.replace(/'/g, `'\\''`);
+    return `tail -n ${FOLLOW_TAIL_LINES} -F '${p}'`;
+}
+
 /** The peek's size until it is dragged: its width, and the most its body grows to before it scrolls. */
 export const PEEK_DEFAULT_WIDTH_PX = 560;
 export const PEEK_DEFAULT_BODY_PX = 360;
