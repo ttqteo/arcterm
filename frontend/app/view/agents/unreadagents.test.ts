@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentState } from "./agentsviewmodel";
 import type { RunInfo } from "./runlineage";
 import {
+    compactingIds,
     latestUnreadId,
     nestedIds,
     nextUnread,
@@ -41,6 +42,38 @@ describe("nextUnread", () => {
         const working = nextUnread(counts({ a: 1 }), states({ a: "idle" }), roster({ a: "working" }), noIds);
         expect(working).toEqual(counts({ a: 1 }));
         expect(nextUnread(working, states({ a: "working" }), roster({ a: "idle" }), noIds)).toEqual(counts({ a: 2 }));
+    });
+
+    it("does not count a compaction ending: it leaves no reply to read", () => {
+        const compacting = new Set(["a"]);
+        const out = nextUnread(
+            counts({ a: 1 }),
+            states({ a: "working", b: "working" }),
+            roster({ a: "idle", b: "idle" }),
+            noIds,
+            noIds,
+            compacting
+        );
+        // a keeps the count it had, b (a plain turn) adds one
+        expect(out).toEqual(counts({ a: 1, b: 1 }));
+    });
+
+    it("still counts the turn a compaction ran in the middle of, when that turn finishes", () => {
+        // auto-compact mid-turn: compacting → idle adds nothing, the turn going on → idle adds one
+        const after = nextUnread(none, states({ a: "working" }), roster({ a: "idle" }), noIds, noIds, new Set(["a"]));
+        expect(after.size).toBe(0);
+        const back = nextUnread(after, states({ a: "idle" }), roster({ a: "working" }), noIds);
+        expect(nextUnread(back, states({ a: "working" }), roster({ a: "idle" }), noIds)).toEqual(counts({ a: 1 }));
+    });
+
+    it("compactingIds: the agents working on a compaction, from their activity", () => {
+        expect(
+            compactingIds([
+                { id: "a", state: "working", activity: "compacting" },
+                { id: "b", state: "working", activity: "running ls" },
+                { id: "c", state: "idle", activity: "compacting" },
+            ])
+        ).toEqual(new Set(["a"]));
     });
 
     it("does not count a run's workers or stage sessions, only top-level agents", () => {

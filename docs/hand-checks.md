@@ -24,6 +24,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **A finished compaction adds no unread turn** (`unreadagents.ts` compactingIds/nextUnread; unit tests
+  only). Type `/compact` in an agent, switch to another agent before it ends: when it ends, the first agent's row and
+  the Agent badge gain no count, and opening its Chat shows no "1 new turn" rule. Let an agent auto-compact in the
+  middle of a turn off screen: the turn's end still adds one.
 - [ ] (arcterm) **A double-click on a bubble whose board is closed opens the board again** (`agenttree.tsx` openRow,
   `boardbubbles.ts` closedBoardOf). Open a board with an agent as its bubble, close the board with its header's ×
   (the agent shows alone, still nested under the board in the tree), then double-click the agent's row: the board
