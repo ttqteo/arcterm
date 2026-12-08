@@ -1,17 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { pushToast } from "@/app/cockpit/notificationstore";
 import { CopyButton } from "@/app/element/copybutton";
 import { cn } from "@/util/util";
 import { useAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { Play, SquareTerminal } from "lucide-react";
 import { useMemo } from "react";
-import { chatBoxText, submitIntoChatBox } from "./chatinsert";
-import { useChatSelfId } from "./chatrefbadge";
 import { isCompactBlock, isPromptedCommand, isRunnableLang, runnableCommand } from "./coderun";
-import { runInTerminal } from "./coderunstore";
+import { useRunCommand } from "./coderunaction";
 import { highlightCode, isPlainLang, type CodeToken } from "./highlight";
 import { PINNED_PROMPT_HEIGHT_VAR } from "./pinnedpromptbar";
 import { shellLine } from "./shellhighlight";
@@ -35,41 +32,13 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
     // a shell block in the shell's colours (the command apart from its arguments), as Chat's bash box draws it
     const tokens = (ln: string, i: number): CodeToken[] =>
         shell ? shellLine(ln) : plain ? [{ t: ln || " ", cls: "text-syntax-ident" }] : coloured![i];
-    // a shell block is a command the reply means you to run. In a Chat, Run sends it to that agent as a `! command`, as if
-    // typed in its box (Claude Code's bash mode: the output lands in the conversation, and the agent sees it); a draft in
-    // the box is never overwritten for it. Outside a Chat, or with no box to take it, it types into a new terminal.
-    const selfId = useChatSelfId();
+    // a shell block is a command the reply means you to run, and Run does what it does on a `! cmd` span in a sentence
+    // (coderunaction.tsx): in a Chat it goes to that agent as a `! command`, elsewhere into a new terminal. In a Chat a
+    // second button runs it in a new terminal docked under the agent instead: for a command that keeps running (a server,
+    // a watcher), which as a `!` would hold the agent's bash mode and show its output only in the TUI. The agent does not
+    // see that output. Outside a Chat Run already does this, so there is no second button.
+    const { selfId, runLabel, belowLabel, runIn } = useRunCommand();
     const command = shell ? runnableCommand(code) : undefined;
-    const runLabel = selfId != null ? "Run in this agent (! in Chat)" : "Run in a new terminal";
-    // In a Chat a second button runs it in a new terminal docked under the agent instead: for a command that keeps
-    // running (a server, a watcher), which as a `!` would hold the agent's bash mode and show its output only in the TUI.
-    // The agent does not see that output. Outside a Chat Run already does this, so there is no second button.
-    const belowLabel = "Run in a terminal below";
-    const runIn = (where: "agent" | "below") => {
-        if (command == null) {
-            return;
-        }
-        if (selfId != null && where === "agent") {
-            if (chatBoxText(selfId).trim() !== "") {
-                pushToast({
-                    level: "warn",
-                    title: "The message box has a draft",
-                    message: "Send or clear it first, so Run does not replace it.",
-                });
-                return;
-            }
-            if (submitIntoChatBox(selfId, `! ${command}`)) {
-                return;
-            }
-        }
-        runInTerminal(command, selfId ?? undefined).catch((e) =>
-            pushToast({
-                level: "warn",
-                title: "Could not run the command",
-                message: e instanceof Error ? e.message : String(e),
-            })
-        );
-    };
     // One line with no language or a shell's (a command, most often): one compact row, as Claude Desktop draws it, the
     // line wrapped, then Run (▷) and Copy as icons at its right; no head, no line number. It is as wide as its command
     // (w-fit), up to the column, so `! task install` reads as a small box, not a bar across the Chat
@@ -96,7 +65,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                             data-code-run=""
                             aria-label={runLabel}
                             title={runLabel}
-                            onClick={() => runIn("agent")}
+                            onClick={() => runIn(command, "agent")}
                             className="flex size-[24px] cursor-pointer items-center justify-center rounded-[5px] hover:bg-surface-hover hover:text-primary"
                         >
                             <Play size={13} strokeWidth={2} />
@@ -108,7 +77,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                             data-code-run-below=""
                             aria-label={belowLabel}
                             title={belowLabel}
-                            onClick={() => runIn("below")}
+                            onClick={() => runIn(command, "below")}
                             className="flex size-[24px] cursor-pointer items-center justify-center rounded-[5px] hover:bg-surface-hover hover:text-primary"
                         >
                             <SquareTerminal size={13} strokeWidth={2} />
@@ -148,7 +117,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                     <button
                         type="button"
                         title={runLabel}
-                        onClick={() => runIn("agent")}
+                        onClick={() => runIn(command, "agent")}
                         className={cnHeadButton("text-muted hover:text-accent")}
                     >
                         <Play size={9} strokeWidth={2.5} />
@@ -160,7 +129,7 @@ export function CodeBlock({ code, lang, path }: { code: string; lang?: string; p
                         type="button"
                         data-code-run-below=""
                         title={belowLabel}
-                        onClick={() => runIn("below")}
+                        onClick={() => runIn(command, "below")}
                         className={cnHeadButton("text-muted hover:text-accent")}
                     >
                         <SquareTerminal size={10} strokeWidth={2.5} />

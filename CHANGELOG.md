@@ -61,6 +61,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- A command an agent names inside a sentence (`! task install`) now carries its own Run button, the same one a command
+  block has: it goes to that agent as a `! command`, so you no longer have to retype a command that was not in a block.
 - Folding the agent list is now an option in the app bar's Agent list menu, under the three layouts. The thin strip that
   stood beside the open list is gone; folded, the strip is still there with a dot per agent and the peek card.
 - A skipped chunk in the Initiative tab's progress bar is a faded violet instead of a grey that read as blue.

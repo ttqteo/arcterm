@@ -41,6 +41,7 @@ import { VISUAL_LANG } from "./chatvisual";
 import { VisualBlock } from "./chatvisualview";
 import { CodeBlock } from "./codeblock";
 import { isInlineCommand } from "./coderun";
+import { InlineCommand } from "./coderunaction";
 import { splitInsightBlocks } from "./insightblocks";
 import { guardDollars } from "./mathdollars";
 import { JUDGE_LANG, PAIR_LANG } from "./pairblocks";
@@ -184,9 +185,10 @@ function InlineCode({ className, children }: { className?: string; children?: Re
     if (text != null && className?.includes("math-inline")) {
         return <MathToken tex={text} />;
     }
-    // a `! cmd` to type draws in the mark's tint over the code's own colours (tailwindsetup.css data-command-mark)
+    // a `! cmd` to type draws in the mark's tint over the code's own colours (tailwindsetup.css data-command-mark), with
+    // Run (▷) after it, the same Run a command block carries (coderunaction.tsx)
     if (commands && className == null && text != null && isInlineCommand(text)) {
-        return <code data-command-mark>{children}</code>;
+        return <InlineCommand code={text}>{children}</InlineCommand>;
     }
     const found = className == null && text != null ? inlinePathOf(text) : null;
     if (found == null) {
@@ -225,7 +227,7 @@ function InlineCode({ className, children }: { className?: string; children?: Re
 // a badge, and a code span that is an id (`4e6ea128`, refbadge.ts codeRef) as the badge of what it names, the code as
 // written when it names nothing. `mentions` includes `refs`. `commands` fences a bare `! cmd` line (bashlines.ts), so a
 // command an agent forgot to put in code draws as the command row it meant, not as prose Markdown rewrote, and draws a
-// `! cmd` code span in the mark's tint (coderun.ts isInlineCommand).
+// `! cmd` code span in the mark's tint with its own Run (coderunaction.tsx InlineCommand).
 export interface MarkdownExtras {
     marks?: boolean;
     diagrams?: boolean;

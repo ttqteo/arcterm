@@ -22,6 +22,8 @@ const COMPACT = "! task install";
 // a command the reply wrote as a bare line, not in code: Chat fences it (bashlines.ts), so its `**` stay and it draws as a
 // command row instead of prose with a bold word in it (step 1b2)
 const BARE = `! python -c "t.replace('**WAITING.**','**SIGNED.**')"`;
+// a command named inside a sentence, in a code span: the mark's tint and a Run of its own (step 1b3, coderunaction.tsx)
+const INLINE_CMD = "! wsh version";
 // a reply paragraph long enough to wrap in the box (step 7)
 const LONG_PARA =
     "The endpoint took 180 ms on the first call and 40 ms on the next ones, so the cold start is the token check, not the model. " +
@@ -121,7 +123,7 @@ export default function (kit) {
                 const o = (sec) => ({ cwd: ctx.dir, ts: new Date(Date.now() - 600_000 + sec * 1000).toISOString() });
                 ctx.transcript = AC.writeTranscript(ctx.dir, "chat-code-box", [
                     AC.userText(SENT, o(0)),
-                    AC.assistantText(`Sent it to the endpoint; it answered 200.\n\n${LONG_PARA}\n\n![the shot](${ctx.image})\n\n![relative](cdp-shots/none.png)\n\nTo install it, type:\n\n\`\`\`\n${COMPACT}\n\`\`\`\n\nThen sign it:\n\n${BARE}`, o(5)),
+                    AC.assistantText(`Sent it to the endpoint; it answered 200.\n\n${LONG_PARA}\n\n![the shot](${ctx.image})\n\n![relative](cdp-shots/none.png)\n\nTo install it, type:\n\n\`\`\`\n${COMPACT}\n\`\`\`\n\nThen sign it:\n\n${BARE}\n\nAfterwards \`${INLINE_CMD}\` says which build is live.`, o(5)),
                     AC.assistantText(POLYGLOT, o(10)),
                 ]);
                 at = "resetting the grid";
@@ -238,6 +240,36 @@ export default function (kit) {
                 rec(
                     `${name}: the bare line ${BARE} draws as a second [data-code-compact] row with its text as written, Run and Copy, and no <strong> holds WAITING or SIGNED`,
                     up && got.rows === 2 && got.run && got.copy && got.bold.length === 0,
+                    { up, ...got }
+                );
+            });
+
+            // 1b3. a `! cmd` named inside a sentence: the mark's tint and a Run of its own, so a command mid-sentence is as
+            // runnable as one in a block, and it stays on the sentence's line instead of breaking it
+            await run("1b3. inline command span carries Run", async (name) => {
+                const up = await polishWaitFor(h, `!!${layerOf(A)}?.querySelector("[data-command-inline]")`, WAIT_MS);
+                const got = await h.ev(`(() => {
+                    const span = ${layerOf(A)}?.querySelector("[data-command-inline]");
+                    const code = span?.querySelector("code[data-command-mark]");
+                    const run = span?.querySelector("[data-command-run]");
+                    const line = span?.parentElement;
+                    return {
+                        text: code?.textContent ?? null,
+                        tinted: code != null,
+                        run: run != null,
+                        runTitle: run?.getAttribute("title") ?? null,
+                        compact: !!span?.closest("[data-code-compact]"),
+                        // one line with the words around it: the span's box is no taller than the paragraph's own line
+                        spanTop: span ? Math.round(span.getBoundingClientRect().top) : null,
+                        lineTop: line ? Math.round(line.getBoundingClientRect().top) : null,
+                        rows: ${layerOf(A)}?.querySelectorAll("[data-code-compact]").length ?? 0,
+                    };
+                })()`);
+                await h.ev(`${layerOf(A)}?.querySelector("[data-command-inline]")?.scrollIntoView({ block: "center" })`);
+                await shot(h, "1b3-inline-command");
+                rec(
+                    `${name}: "${INLINE_CMD}" inside the sentence draws as a tinted [data-command-mark] span with a Run of its own (into this agent, as \`! command\`), in the prose and not as a third compact row`,
+                    up && got.text === INLINE_CMD && got.tinted && got.run && got.runTitle === "Run in this agent (! in Chat)" && !got.compact && got.rows === 2,
                     { up, ...got }
                 );
             });
