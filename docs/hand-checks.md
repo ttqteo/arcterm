@@ -413,3 +413,7 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   agents: the list slides away on the spring while the menu closes over it, with nothing jumping, and the strip with
   the agent dots takes its place without a flash. Pick it again to open the list. Folded, pause on the strip (or hold
   Alt) and check the peek card still opens and picks an agent.
+
+- [ ] **(arcterm) Esc after a click inside a board.** Open a turn's Canvas card (or a quick pick's boards), show one board
+  alone, click inside it, press Esc: the viewer closes. On a board with A/B chips, Tab to a slot first: the first Esc
+  ends the slot, the next closes. In the Canvas pane, a click in a board then Esc does what Esc does there.

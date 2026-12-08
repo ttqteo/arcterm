@@ -124,6 +124,14 @@ export function protoKey(data: unknown): { key: ChipKeyName; shift: boolean } | 
     return { key, shift: data.shift === true };
 }
 
+// board -> Arc: Escape pressed inside the board that its page left alone. The frame keeps it from arcterm's window, so
+// the board hands it up and Esc still closes the board modal or the pane around it
+export const PROTO_ESCAPE_MSG = "arc-canvas-escape";
+
+export function protoEscape(data: unknown): boolean {
+    return isRecord(data) && data.type === PROTO_ESCAPE_MSG;
+}
+
 export type ChipKey = { active: string | null; pick: { slotId: string; letter: string } | null };
 
 // A key for the chips: which slot is active after it (the one the keys drive, outlined solid) and the letter it picks,

@@ -14,8 +14,10 @@ import {
     HIDE_WHILE_CAPTURING,
     markContext,
     picksToResend,
+    PROTO_ESCAPE_MSG,
     PROTO_KEY_MSG,
     PROTO_REPORT_MSG,
+    protoEscape,
     protoKey,
     protoReadout,
     protoReport,
@@ -42,6 +44,16 @@ describe("message names", () => {
         expect(PROTO_REPORT_MSG).toBe("arc-canvas-proto");
         expect(SLOT_PICK_MSG).toBe("arc-canvas-slot-pick");
         expect(PROTO_KEY_MSG).toBe("arc-canvas-key");
+        expect(PROTO_ESCAPE_MSG).toBe("arc-canvas-escape");
+    });
+});
+
+describe("protoEscape", () => {
+    it("reads the board's escape message and nothing else", () => {
+        expect(protoEscape({ type: PROTO_ESCAPE_MSG })).toBe(true);
+        expect(protoEscape({ type: PROTO_KEY_MSG, key: "Escape" })).toBe(false);
+        expect(protoEscape("arc-canvas-escape")).toBe(false);
+        expect(protoEscape(null)).toBe(false);
     });
 });
 
