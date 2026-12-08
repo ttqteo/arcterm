@@ -520,6 +520,18 @@ export function RailTreePane({
                         Showing the first {listing.files.length.toLocaleString("en-US")} files
                     </div>
                 ) : null}
+                {/* The filter lists at most FILTER_ROW_CAP files, so a one-letter query does not lay out a repo. The
+                    strip appears and goes without motion, like the listing's own above it: it turns on and off between
+                    one keystroke and the next, and a reveal there would be a flicker, not a reveal. */}
+                {filtered != null && filtered.count > filtered.shown ? (
+                    <div
+                        data-rail-filter-capped
+                        className="flex-none border-b border-border px-3 py-1.5 text-[11px] leading-[1.5] text-muted"
+                    >
+                        Showing the first {filtered.shown.toLocaleString("en-US")} of{" "}
+                        {filtered.count.toLocaleString("en-US")} — type more to narrow it
+                    </div>
+                ) : null}
                 {pinned.length > 0 && !filtering ? (
                     <PinnedFiles
                         pinned={pinned}
@@ -687,7 +699,9 @@ export function RailTreePane({
                     {filtering ? (
                         <>
                             <span data-rail-filter-count className="flex-none text-[11px] tabular-nums text-muted">
-                                {filtered?.count === 1 ? "1 match" : `${filtered?.count ?? 0} matches`}
+                                {filtered?.count === 1
+                                    ? "1 match"
+                                    : `${(filtered?.count ?? 0).toLocaleString("en-US")} matches`}
                             </span>
                             <button
                                 type="button"

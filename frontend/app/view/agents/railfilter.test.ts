@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { filterRows, matchSpan, rowMatchSpan } from "./railfilter";
+import { FILTER_ROW_CAP, filterRows, matchSpan, rowMatchSpan } from "./railfilter";
 
 const PATHS = [
     "README.md",
@@ -42,7 +42,7 @@ describe("filterRows", () => {
     });
 
     it("is empty on a miss", () => {
-        expect(filterRows(PATHS, "zzz")).toEqual({ rows: [], count: 0 });
+        expect(filterRows(PATHS, "zzz")).toEqual({ rows: [], count: 0, shown: 0 });
     });
 
     it("matches the whole path when the query has a slash", () => {
@@ -51,6 +51,21 @@ describe("filterRows", () => {
         expect(filterRows(PATHS, "Paper/Sections/Harness.TEX").count).toBe(1);
         expect(filterRows(PATHS, "./paper/main.tex").count).toBe(1);
         expect(filterRows(PATHS, "paper\\main.tex").count).toBe(1);
+    });
+
+    it("lists at most FILTER_ROW_CAP files, and still counts them all", () => {
+        const many = Array.from({ length: FILTER_ROW_CAP * 3 }, (_, i) => `pkg/sub${i % 7}/note${i}.md`);
+        const { rows, count, shown } = filterRows(many, "note");
+        expect(count).toBe(FILTER_ROW_CAP * 3);
+        expect(shown).toBe(FILTER_ROW_CAP);
+        expect(rows.filter((r) => r.kind === "file")).toHaveLength(FILTER_ROW_CAP);
+        // the files listed are the first of them, so another letter narrows a stable head
+        expect(rows.find((r) => r.kind === "file")?.path).toBe("pkg/sub0/note0.md");
+    });
+
+    it("stays under the cap unchanged", () => {
+        const some = Array.from({ length: 12 }, (_, i) => `pkg/note${i}.md`);
+        expect(filterRows(some, "note").shown).toBe(12);
     });
 
     it("finds a file from a longer path that ends with it", () => {

@@ -225,3 +225,22 @@ describe("the open windows", () => {
         expect(c.globalStore.get(c.S.bubbleOpenAtom)).toEqual(new Set());
     });
 });
+
+describe("showBoardBesideChat", () => {
+    it("takes the chat off showing alone, so its board comes up, and puts the window in a column", async () => {
+        const c = await fresh();
+        c.globalStore.set(c.BB.bubbleAloneAtom, "a");
+        c.globalStore.set(c.S.bubbleSplitAtom, false);
+        c.S.showBoardBesideChat("a");
+        expect(c.globalStore.get(c.BB.bubbleAloneAtom)).toBeNull();
+        expect(c.globalStore.get(c.S.bubbleSplitAtom)).toBe(true);
+    });
+
+    it("leaves another chat's alone bubble where it is", async () => {
+        const c = await fresh();
+        c.globalStore.set(c.BB.bubbleAloneAtom, "b");
+        c.S.showBoardBesideChat("a");
+        expect(c.globalStore.get(c.BB.bubbleAloneAtom)).toBe("b");
+        expect(c.globalStore.get(c.S.bubbleSplitAtom)).toBe(true);
+    });
+});

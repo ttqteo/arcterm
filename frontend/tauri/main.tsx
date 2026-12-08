@@ -27,6 +27,7 @@ import {
 } from "./launchmarks";
 import { trafficLine, wsLabel, type TrafficRecord } from "./launchtraffic";
 import { installStallWatch, type LongFrame } from "./stallwatch";
+import { installScrollJumpWatch } from "./scrolljumpwatch";
 import { probeWebGL } from "@/app/view/jarvis/glprobe";
 import { loadFonts } from "@/util/fontutil";
 
@@ -216,6 +217,7 @@ async function boot() {
 
         installVaultSyncTriggers();
         installStallWatch(hlog);
+        installScrollJumpWatch(hlog);
         // what the webview holds three minutes in, beside wavesrv's launch-load summary (launchcensus.ts); loaded after
         // boot, so the stores it reads are not pulled into the boot's import order
         void import("@/app/cockpit/launchcensus").then((m) => m.installLaunchCensus(hlog), (e) => hlog(`[census] not loaded: ${String(e)}`));

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
     matchPhrase,
     normalize,
+    POINT_WAIT_MS,
+    pointAwaits,
     pointerShapes,
     pointPlan,
     rectsBounds,
@@ -166,5 +168,22 @@ describe("shapeRects and rectsBounds", () => {
         ]);
         expect(rectsBounds(rects)).toEqual({ minX: 10, minY: 10, maxX: 100, maxY: 50 });
         expect(rectsBounds([])).toBeNull();
+    });
+});
+
+describe("pointAwaits", () => {
+    const now = 1_000_000;
+    it("takes the click that brought the board up, while its canvas is still opening", () => {
+        expect(pointAwaits({ ts: now, opening: true }, now)).toBe(true);
+        expect(pointAwaits({ ts: now - POINT_WAIT_MS, opening: true }, now)).toBe(true);
+        // the board was closed again before it finished opening: it opens where it was left
+        expect(pointAwaits({ ts: now - POINT_WAIT_MS - 1, opening: true }, now)).toBe(false);
+    });
+
+    it("leaves a click a canvas already on screen took, so closing and opening the board does not jump", () => {
+        expect(pointAwaits({ ts: now, opening: false }, now)).toBe(false);
+        expect(pointAwaits({ ts: now }, now)).toBe(false);
+        expect(pointAwaits(null, now)).toBe(false);
+        expect(pointAwaits(undefined, now)).toBe(false);
     });
 });
