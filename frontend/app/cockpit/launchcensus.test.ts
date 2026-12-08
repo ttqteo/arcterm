@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { formatCensus, formatWiring } from "./launchcensus";
+import { formatCensus, formatMemory, formatWiring } from "./launchcensus";
 
 describe("formatCensus", () => {
     it("sums the buffers and lists the terminals biggest first", () => {
@@ -63,5 +63,48 @@ describe("formatWiring", () => {
         expect(lines[1]).toBe(
             "[census] wiring: events 4 (handlers 9), file subjects 2, open rpcs 4 (streamagenttranscript 3, consult 1), routed rpcs 4, routes 5"
         );
+    });
+});
+
+const MB = 1 << 20;
+const row = (role: string, mem: number, name = "msedgewebview2.exe"): ProcessInfo => ({
+    pid: 1,
+    name,
+    role,
+    depth: 0,
+    mem,
+    mempct: 0,
+    cpu: 0,
+    numthreads: 1,
+});
+
+describe("formatMemory", () => {
+    it("sums arcterm's processes by role, heaviest first, with the total", () => {
+        expect(
+            formatMemory([
+                row("Renderer", 500 * MB),
+                row("Backend", 480 * MB, "wavesrv.x64.exe"),
+                row("Renderer", 46 * MB),
+                row("GPU", 318 * MB),
+                row("Host", 22 * MB, "wave-tauri.exe"),
+            ])
+        ).toBe("[census] memory: Renderer 546 MB, Backend 480 MB, GPU 318 MB, Host 22 MB; total 1366 MB");
+    });
+
+    it("names a row with no role by its image and leaves out the unreadable", () => {
+        expect(formatMemory([row("", 12 * MB, "git.exe"), row("GPU", -1)])).toBe(
+            "[census] memory: git.exe 12 MB; total 12 MB"
+        );
+    });
+
+    it("folds the small ones past the sixth into one count", () => {
+        const rows = ["A", "B", "C", "D", "E", "F", "G", "H"].map((r, i) => row(r, (80 - i * 10) * MB));
+        expect(formatMemory(rows)).toBe(
+            "[census] memory: A 80 MB, B 70 MB, C 60 MB, D 50 MB, E 40 MB, F 30 MB, 2 more 30 MB; total 360 MB"
+        );
+    });
+
+    it("says unread when the sampler has nothing yet", () => {
+        expect(formatMemory(undefined)).toBe("[census] memory: unread");
     });
 });
