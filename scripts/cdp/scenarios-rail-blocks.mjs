@@ -1,0 +1,815 @@
+// rail-blocks: By work cuts the Agent rail into blocks, each under a divider (docs/superpowers/specs/2026-12-08-gom-nhom-agent-design.md;
+// frontend/app/view/agents/agentblocks.ts, flatlist.ts blockRows, agentgroupstore.ts, railblocks.ts, agenttree.tsx BlockDivider).
+// The roster is a fixture the page holds (AC.setRoster), so nothing starts a process and nothing is written to ~/.claude:
+// two agents of one initiative (effortId), three that the grouping turn files under "Thesis", two under "Docs", one it files
+// under a label of its own ("Solo topic", a block of one item, so it falls into Other), one it leaves out, a run with no
+// lead, a board with a bubble, a service, and two sleepers (one with an unread turn once step 10 gives it one). A project of
+// its own: arc-verify-blocks.
+//
+// The grouping turn runs for real up to the wire: the rail raises it, agentgroupstore.ts debounces it 3 s, and its reply is
+// written to `session:groups` on the workspace. The page's RpcApi.AgentGroupCommand is replaced here by a scripted answer
+// (installGrouping), the way boards-fixtures.mjs replaces the board commands, so the step runs the same on a vault with a
+// Background AI key and on one without, spends no tokens, and never sends a title off the machine. The server's own paths
+// (a key missing, a reply that does not parse) are Go tests (pkg/agentgroup, wshserver_agentgroup_test.go). The stub
+// records every call, which step 6 reads to see what the next turn was asked.
+//
+// verify.mjs pins every scenario to By project and reloads. arrange takes `agent.tree.mode` out (a profile that never picked
+// a mode: step 1 proves it opens on By work), seeds the block order, empties the unread counts, reloads, and records what it
+// found. teardown puts each key back, restores the workspace's `session:groups` and `session:pins` as they were, takes the
+// fixtures out, and reloads the page onto the live roster.
+
+import { agentPage, setRoster, restoreRoster } from "./agent-page-fixtures.mjs";
+import { installBoardStubs, putBoard, removeBoardStubs } from "./boards-fixtures.mjs";
+
+const NAME = "rail-blocks";
+const PROJECT = "arc-verify-blocks";
+const WAIT_MS = 15_000;
+// a turn's window (agentgroupstore GROUPING_WINDOW_MS, 3 s) and the call after it
+const TURN_MS = 20_000;
+// the spring a block's divider, a row and the Grouping-is-off line move on is over well before this
+const SETTLE_MS = 700;
+const q = JSON.stringify;
+const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
+
+const EFFORT = "fx-rb-effort";
+const EFFORT_KEY = `effort:${EFFORT}`;
+const BOARD = { project: PROJECT, id: "rb-board", name: "Blocks board" };
+const BOARD_KEY = `${BOARD.project}/${BOARD.id}`;
+const RUN = { lead: "rb-lead-run", worker: "rb-worker-run", dag: "rb-dag", projectpath: `C:/arc-verify/${PROJECT}` };
+const SERVICE_ID = "fx-rb-service";
+// the keys the scenario changes, put back in teardown: the mode, the block order, the hand order of the items, the boards
+// folded, and the unread counts
+const LS_KEYS = ["agent.tree.mode", "agent.tree.blockorder", "agent.tree.order", "agent.tree.boardsFolded", "agent.unread"];
+// the order the blocks start in, so the asking agent's lift (step 5) and the drag (step 7) have a known order to move from
+const START_ORDER = [EFFORT_KEY, "label:Thesis", "label:Docs"];
+
+const id = (name) => `fx-rb-${name}`;
+const transcript = (name) => `C:/arc-verify/rail-blocks-${name}.jsonl`;
+// laterKey (launch.ts sessionIdFromTranscript): the transcript's file name, which is how a place is filed
+const session = (name) => `rail-blocks-${name}`;
+
+// What the scripted grouping turn answers, by session id. th3 is named Thesis too: step 6 moves it into Docs by hand, and a
+// turn that wrongly asked about it again would be answered Thesis, which placeInBlock must refuse for a placed session.
+const LABELS = {
+    [session("th1")]: "Thesis",
+    [session("th2")]: "Thesis",
+    [session("th3")]: "Thesis",
+    [session("dc1")]: "Docs",
+    [session("dc2")]: "Docs",
+    [session("solo")]: "Solo topic",
+    [session("late")]: "Docs",
+};
+
+// the roster: `over` carries the states a step changes (dc2 asking, an agent that opens later)
+function roster(ctx, over = {}) {
+    const { now } = ctx;
+    const slept = { since: now - 30 * 60_000, freedBytes: 200 * 2 ** 20 };
+    const a = (name, task, state, extra = {}) => ({
+        agent: "claude",
+        model: "opus",
+        task,
+        state,
+        project: PROJECT,
+        id: id(name),
+        name,
+        transcriptPath: transcript(name),
+        ...(state === "idle" ? { idleSince: now - 120_000 } : state === "asking" ? { blockedMs: 90_000 } : { activeMs: 90_000 }),
+        ...extra,
+    });
+    return [
+        a("ea", "plan the initiative's first chunk", "working", { effortId: EFFORT }),
+        a("eb", "review the initiative's spec", "idle", { effortId: EFFORT }),
+        a("th1", "thesis chapter one: related work", "working"),
+        a("th2", "thesis chapter two: the oracle", "idle"),
+        a("th3", "thesis chapter three: results", "idle"),
+        a("dc1", "docs: the API guide", "working"),
+        a("dc2", "docs: the changelog", over.dc2 ?? "idle"),
+        a("solo", "a lone topic", "idle"),
+        a("loose", "an agent the model leaves out", "idle"),
+        a("bub", "board bubble", "working", { transcriptPath: undefined }),
+        a("worker", "run worker", "working", { runId: RUN.worker, transcriptPath: undefined }),
+        a("sleepa", "sleeper without news", "idle", { sleeping: slept }),
+        a("sleepu", "sleeper with an unread turn", "idle", { sleeping: slept, effortId: EFFORT }),
+        ...(over.late ? [a("late", "docs: the migration page", "working")] : []),
+        ...(over.late2 ? [a("late2", "a topic nobody can name", "working")] : []),
+    ];
+}
+
+// the run with no lead (a dag naming one task whose worker run is the worker agent's), as agent-list-flat seeds it: the
+// tree draws the run's row, a head that is no agent's
+const runObjects = (now) => [
+    {
+        otype: "dag",
+        oid: RUN.dag,
+        version: 1,
+        id: RUN.dag,
+        runid: RUN.lead,
+        channelid: "",
+        title: "Blocks run",
+        parallelism: 1,
+        tasks: [{ id: "t1", label: "Cut the list", state: "running", runid: RUN.worker }],
+        status: "running",
+        failures: 0,
+        createdts: now,
+        updatedts: now,
+    },
+    { otype: "run", oid: RUN.lead, version: 1, goal: "fixture run with no lead", mode: "orchestrator", status: "executing", phases: [], projectpath: RUN.projectpath, dagoref: RUN.dag, createdts: now },
+    { otype: "run", oid: RUN.worker, version: 1, goal: "fixture worker run", mode: "orchestrator", status: "executing", phases: [], projectpath: RUN.projectpath, dagoref: RUN.dag, createdts: now },
+];
+
+// the held service the rail lists, seeded once the feed has answered (ensureServicesFeed sets the atom from wavesrv's status)
+const SERVICE = (now) => ({
+    id: SERVICE_ID,
+    name: "blocks service",
+    command: "npm run dev",
+    dir: RUN.projectpath,
+    project: PROJECT,
+    state: "running",
+    port: 5199,
+    startedms: now - 60_000,
+    autostart: false,
+});
+
+// ---- the page's side ----
+
+// what the rail draws, in document order: block dividers (with what they show), agent rows, the run row, the board row, the
+// asleep row, services, and the Grouping-is-off line
+const RAIL = `(() => {
+    const tree = document.querySelector("[data-agent-tree]");
+    if (tree == null) return null;
+    const flat = (el) => (el?.textContent ?? "").replace(/\\s+/g, " ").trim();
+    const seq = [];
+    const sel = "[data-block-divider], [data-agent-row], [data-agent-run-row], [data-tree-board], [data-asleep-group], [data-service-row], [data-grouping-off]";
+    for (const el of tree.querySelectorAll(sel)) {
+        if (el.hasAttribute("data-block-divider")) {
+            seq.push({
+                kind: "block",
+                key: el.getAttribute("data-block-divider"),
+                source: el.getAttribute("data-block-source"),
+                count: Number(el.getAttribute("data-block-count")),
+                label: flat(el.querySelector("[data-block-label]")),
+                countText: flat(el.querySelector("[data-block-count-text]")),
+                icon: el.querySelector("[data-block-icon]")?.getAttribute("data-block-icon") ?? null,
+                rule: el.querySelector("[data-block-rule]") != null,
+                project: el.hasAttribute("data-project-divider"),
+            });
+        } else if (el.hasAttribute("data-agent-row")) {
+            seq.push({ kind: "agent", id: el.getAttribute("data-agent-row"), moved: el.querySelector("[data-agent-moved]") != null });
+        } else if (el.hasAttribute("data-agent-run-row")) {
+            seq.push({ kind: "run", id: el.getAttribute("data-agent-run-row") });
+        } else if (el.hasAttribute("data-tree-board")) {
+            seq.push({ kind: "board", id: el.getAttribute("data-tree-board") });
+        } else if (el.hasAttribute("data-asleep-group")) {
+            seq.push({ kind: "asleep", group: el.getAttribute("data-asleep-group"), text: flat(el) });
+        } else if (el.hasAttribute("data-service-row")) {
+            seq.push({ kind: "service", id: el.getAttribute("data-service-row") });
+        } else {
+            seq.push({ kind: "off", text: flat(el) });
+        }
+    }
+    return {
+        mode: document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") ?? null,
+        seq,
+    };
+})()`;
+
+// the blocks of a reading: each divider with the agent rows under it, up to the next divider or the asleep row
+function blocksOf(rail) {
+    const out = [];
+    let cur = null;
+    for (const e of rail?.seq ?? []) {
+        if (e.kind === "block") {
+            cur = { ...e, agents: [], moved: [] };
+            out.push(cur);
+        } else if (e.kind === "asleep") {
+            cur = null;
+        } else if (e.kind === "agent" && cur != null) {
+            cur.agents.push(e.id);
+            if (e.moved) cur.moved.push(e.id);
+        }
+    }
+    return out;
+}
+const keysOf = (rail) => blocksOf(rail).map((b) => b.key);
+
+// a synthetic drag in the page: one DataTransfer for the whole drag, the way agent-list-flat drives it. An item drag starts on
+// the agent's row and lands on a gap (data-tree-gap, keyed by the item the gap sits above); a divider drag starts on the
+// divider and lands on a block gap (data-block-gap, keyed by the block it sits above). The drag is ended by the row's own
+// dragend and, as a backstop for a row that remounted under the drop, by the store's endAgentDrag.
+const dragItem = (h, agentId, gapKey) =>
+    agentPage(
+        h,
+        `const dt = new DataTransfer();
+        const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+        const row = () => document.querySelector('[data-agent-row="' + ${q(agentId)} + '"]');
+        const gap = () => document.querySelector('[data-tree-gap="' + ${q(gapKey)} + '"]');
+        if (!row()) return { started: false, why: "no row" };
+        fire(row(), "dragstart");
+        const gapsUp = await until(() => gap() != null, 3000);
+        let on = null;
+        if (gapsUp) {
+            fire(gap(), "dragover");
+            await nap(120);
+            on = gap()?.hasAttribute("data-tree-gap-on") ?? null;
+            fire(gap(), "drop");
+            await nap(250);
+        }
+        const again = row();
+        if (again) fire(again, "dragend");
+        (await mod("app/view/agents/agentdragstore.ts")).endAgentDrag();
+        await nap(100);
+        return { started: true, gapsUp, on };`
+    );
+const dragDivider = (h, blockKey, beforeKey) =>
+    agentPage(
+        h,
+        `const dt = new DataTransfer();
+        const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+        const div = () => document.querySelector('[data-block-divider="' + ${q(blockKey)} + '"]');
+        const gap = () => document.querySelector('[data-block-gap="' + ${q(beforeKey)} + '"]');
+        if (!div()) return { started: false, why: "no divider" };
+        fire(div(), "dragstart");
+        const gapsUp = await until(() => gap() != null, 3000);
+        let on = null;
+        if (gapsUp) {
+            fire(gap(), "dragover");
+            await nap(120);
+            on = gap()?.hasAttribute("data-block-gap-on") ?? null;
+            fire(gap(), "drop");
+            await nap(250);
+        }
+        const again = div();
+        if (again) fire(again, "dragend");
+        (await mod("app/view/agents/agentdragstore.ts")).endAgentDrag();
+        await nap(100);
+        return { started: true, gapsUp, on };`
+    );
+
+// the scripted grouping turn (see the header): `st.calls` records every ask, `st.unavailable` makes it answer as a server with
+// no key does
+const installGrouping = (h) =>
+    agentPage(
+        h,
+        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+        const st = (window.__railBlocksGroup = { calls: [], labels: ${q(LABELS)}, unavailable: "" });
+        RpcApi.AgentGroupCommand = async (_client, data) => {
+            st.calls.push(structuredClone(data));
+            if (st.unavailable !== "") return { labels: {}, unavailable: st.unavailable };
+            const labels = {};
+            for (const s of data.sessions ?? []) if (st.labels[s.sessionid] != null) labels[s.sessionid] = st.labels[s.sessionid];
+            return { labels };
+        };
+        return true;`
+    );
+const removeGrouping = (h) =>
+    agentPage(
+        h,
+        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+        delete RpcApi.AgentGroupCommand;
+        delete window.__railBlocksGroup;
+        return true;`
+    );
+const groupingCalls = (h) => agentPage(h, `return window.__railBlocksGroup?.calls ?? [];`);
+const setUnavailable = (h, value) =>
+    agentPage(h, `if (window.__railBlocksGroup) window.__railBlocksGroup.unavailable = ${q(value)}; return true;`);
+
+// the workspace's two maps this scenario's places and pins live in, as the page holds them
+const readWorkspace = (h) =>
+    agentPage(
+        h,
+        `const { atoms } = await mod("app/store/global-atoms.ts");
+        const ws = globalStore.get(atoms.workspace);
+        return { oid: ws?.oid ?? null, groups: ws?.meta?.["session:groups"] ?? null, pins: ws?.meta?.["session:pins"] ?? null };`
+    );
+const placesNow = (h) =>
+    agentPage(h, `const S = await mod("app/view/agents/agentgroupstore.ts"); return globalStore.get(S.blockPlacesAtom);`);
+const blockOrderStored = (h) => h.ev(`JSON.parse(localStorage.getItem("agent.tree.blockorder") ?? "null")`);
+
+// the unread counts through the app's own store: a turn finished unseen, and the same turn read (what opening the agent does)
+const setUnread = (h, agentId, count) =>
+    agentPage(
+        h,
+        `const S = await mod("app/view/agents/unreadagentsstore.ts");
+        if (${count} > 0) {
+            const next = new Map(globalStore.get(S.unreadAgentsAtom));
+            next.set(${q(agentId)}, ${count});
+            globalStore.set(S.unreadAgentsAtom, next);
+        } else {
+            S.readTurns(${q(agentId)}, 0);
+        }
+        return true;`
+    );
+
+// the Agent list's mode atom, read as the page holds it
+const treeMode = (h) => agentPage(h, `const T = await mod("app/view/agents/treeviewstore.ts"); return globalStore.get(T.treeModeAtom);`);
+
+// ---- the pointer ----
+
+const centerOf = (h, selector) =>
+    h.ev(`(() => {
+        const el = document.querySelector(${q(selector)});
+        if (!el) return null;
+        el.scrollIntoView({ block: "nearest" });
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+
+// a real click (press and release) at the element's centre, with the left or the right button
+async function click(h, selector, button = "left") {
+    const at = await centerOf(h, selector);
+    if (at == null) return false;
+    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+    for (const type of ["mousePressed", "mouseReleased"]) {
+        await h.cdp("Input.dispatchMouseEvent", {
+            type,
+            x: at.x,
+            y: at.y,
+            button,
+            buttons: type === "mousePressed" ? (button === "right" ? 2 : 1) : 0,
+            clickCount: 1,
+        });
+    }
+    return true;
+}
+// the pointer moved onto the element's centre, as the person's mouse (a row of a context menu opens its submenu on it)
+async function hover(h, selector) {
+    const at = await centerOf(h, selector);
+    if (at == null) return false;
+    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+    return true;
+}
+const key = async (h, name, code, vk) => {
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: vk, ...(name === "Enter" ? { text: "\r" } : {}) });
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: vk });
+};
+
+const MENU = '[data-context-menu] [data-menu-item="';
+const menuItem = (label) => `${MENU}${label}"]`;
+const subMenuItem = (label) => `[data-context-submenu] [data-menu-item="${label}"]`;
+
+export default function (kit) {
+    const { polishWaitFor, polishNap, ahReload } = kit;
+
+    return [
+        {
+            name: NAME,
+            surface: "agent",
+            async arrange(h) {
+                const ctx = { now: Date.now(), prev: {}, installed: {} };
+                // a throw past this point still returns ctx, so teardown undoes whatever was already set
+                try {
+                    for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${q(k)})`);
+                    // a profile that never picked a mode: the key is absent, so the page opens on By work (step 1)
+                    await h.ev(`localStorage.removeItem("agent.tree.mode"); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.tree.boardsFolded"); localStorage.removeItem("agent.unread");`);
+                    await h.ev(`localStorage.setItem("agent.tree.blockorder", ${q(JSON.stringify(START_ORDER))})`);
+                    ctx.installed.keys = true;
+                    if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
+                    await h.goto("agent");
+                    ctx.workspace = await readWorkspace(h);
+                    // the scripted turn goes in before the roster does: nothing here may reach a real model
+                    await installGrouping(h);
+                    ctx.installed.grouping = true;
+                    await installBoardStubs(h);
+                    ctx.installed.boards = true;
+                    await setRoster(h, roster(ctx));
+                    ctx.installed.roster = true;
+                    await agentPage(
+                        h,
+                        `for (const obj of ${q(runObjects(ctx.now))}) {
+                            const oref = WOS.makeORef(obj.otype, obj.oid);
+                            await WOS.loadAndPinWaveObject(oref).catch(() => null);
+                            WOS.setObjectValue(obj);
+                        }
+                        return true;`
+                    );
+                    await putBoard(h, { id: BOARD.id, name: BOARD.name, project: BOARD.project, agent: { tabid: id("bub"), title: "board bubble" } });
+                    await agentPage(
+                        h,
+                        `const S = await mod("app/view/boards/boardbubblesstore.ts");
+                        globalStore.set(S.boardBubblesAtom, ${q({ [BOARD_KEY]: [id("bub")] })});
+                        return true;`
+                    );
+                    // the service list is the feed's: set it once the feed has answered, so its answer cannot land after ours
+                    const fed = await agentPage(
+                        h,
+                        `const S = await mod("app/view/agents/servicesstore.ts");
+                        const ok = await until(() => globalStore.get(S.servicesAtom) != null, 8000);
+                        globalStore.set(S.servicesAtom, [...(globalStore.get(S.servicesAtom) ?? []), ${q(SERVICE(ctx.now))}]);
+                        return ok;`
+                    );
+                    ctx.installed.services = true;
+                    if (!fed) ctx.arrangeError = "the services feed never answered, so the fixture service was set under it";
+                } catch (e) {
+                    ctx.arrangeError = String(e?.message ?? e);
+                }
+                return ctx;
+            },
+            async assert(h, ctx) {
+                const steps = [];
+                const rec = (step, ok, detail) => steps.push({ step, ok: ok === true, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
+                if (ctx.arrangeError != null) {
+                    rec("arrange the fixture roster, run, board, service and scripted grouping turn", false, ctx.arrangeError);
+                    return steps;
+                }
+                const read = () => h.ev(RAIL);
+                const blocksNow = async () => blocksOf(await read());
+                const until = (expr, ms = WAIT_MS) => polishWaitFor(h, expr, ms);
+                // poll the rail's blocks until `pred(blocks)` holds: what a row's place says is read from the blocks, not from where
+                // it stands in the document (Other, below every labelled block, would read as "after" any of their dividers)
+                const waitBlocks = async (pred, ms = WAIT_MS) => {
+                    const end = Date.now() + ms;
+                    while (Date.now() < end) {
+                        if (pred(await blocksNow())) return true;
+                        await polishNap(200);
+                    }
+                    return pred(await blocksNow());
+                };
+                const inBlock = (key, agent) => (blocks) => blocks.find((b) => b.key === key)?.agents.includes(agent) === true;
+                // the rail has at least these dividers (keys), in no particular order
+                const hasDividers = (keys) =>
+                    `(() => { const have = [...document.querySelectorAll("[data-block-divider]")].map((e) => e.getAttribute("data-block-divider")); return ${q(keys)}.every((k) => have.includes(k)); })()`;
+                const sameKeys = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
+                try {
+                    // 1. a profile with no stored mode opens on By work; Settings → Appearance offers the three modes
+                    const stored1 = await h.ev(`localStorage.getItem("agent.tree.mode")`);
+                    const up1 = await until(`document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === "work"`, 5000);
+                    const atom1 = await treeMode(h);
+                    await shot(h, "1-default");
+                    await h.goto("settings");
+                    const opened1 = await (async () => {
+                        await h.ev(`document.querySelector('button[data-section="appearance"]')?.click()`);
+                        return until(`document.querySelector('[data-settings-section="appearance"]') != null`, 5000);
+                    })();
+                    const options1 = await h.ev(`(() => {
+                        const row = document.querySelector('[data-setting-row="appearance.treemode"]');
+                        row?.scrollIntoView({ block: "center" });
+                        const buttons = [...(row?.querySelectorAll("button") ?? [])];
+                        return { labels: buttons.map((b) => b.textContent.trim()), selected: buttons.filter((b) => b.className.includes("bg-surface-selected")).map((b) => b.textContent.trim()) };
+                    })()`);
+                    await shot(h, "1b-settings-agent-list");
+                    const stored1b = await h.ev(`localStorage.getItem("agent.tree.mode")`);
+                    await h.goto("agent");
+                    rec(
+                        "1. A profile with no stored `agent.tree.mode` opens on By work, and Settings → Appearance → Agent list offers By work, Flat and By project with By work chosen (nothing is written by looking)",
+                        stored1 == null &&
+                            up1 &&
+                            atom1 === "work" &&
+                            opened1 &&
+                            JSON.stringify(options1.labels) === JSON.stringify(["By work", "Flat", "By project"]) &&
+                            JSON.stringify(options1.selected) === JSON.stringify(["By work"]) &&
+                            stored1b == null,
+                        { stored1, up1, atom1, opened1, options1, stored1b }
+                    );
+
+                    // 2. the cut: the grouping turn lands, and the rail reads initiative, Thesis, Docs, then Other, each under a divider
+                    //    with its mark, label, count and rule
+                    const cut2 = await until(hasDividers([EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]), TURN_MS);
+                    await polishNap(SETTLE_MS);
+                    const rail2 = await read();
+                    const blocks2 = blocksOf(rail2);
+                    const by2 = Object.fromEntries(blocks2.map((b) => [b.key, b]));
+                    await shot(h, "2-blocks");
+                    // the picture What's new shows of the cut rail; a failed picture does not fail the step
+                    let picture;
+                    try {
+                        picture = await h.whatsnewShot("rail-blocks", { selector: "[data-agent-tree]" });
+                    } catch (e) {
+                        picture = { error: String(e?.message ?? e) };
+                    }
+                    rec(
+                        "2. By work cuts the rail into blocks in the stored order (the initiative, Thesis, Docs, Other last), each under a divider that shows its icon, its label, its count and a rule",
+                        cut2 &&
+                            sameKeys(keysOf(rail2), [EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]) &&
+                            by2[EFFORT_KEY]?.source === "effort" &&
+                            by2[EFFORT_KEY]?.icon === "effort" &&
+                            by2["label:Thesis"]?.source === "model" &&
+                            by2["label:Thesis"]?.icon === "model" &&
+                            by2["label:Thesis"]?.label === "Thesis" &&
+                            by2["label:Docs"]?.label === "Docs" &&
+                            by2["*other"]?.source === "other" &&
+                            by2["*other"]?.icon == null &&
+                            by2["*other"]?.label === "Other" &&
+                            by2[EFFORT_KEY]?.count === 2 &&
+                            by2["label:Thesis"]?.count === 3 &&
+                            by2["label:Docs"]?.count === 2 &&
+                            by2["*other"]?.count >= 2 &&
+                            blocks2.every((b) => b.rule && b.countText === String(b.count) && b.label !== "" && !b.project) &&
+                            [id("th1"), id("th2"), id("th3")].every((a) => (by2["label:Thesis"]?.agents ?? []).includes(a)) &&
+                            [id("dc1"), id("dc2")].every((a) => (by2["label:Docs"]?.agents ?? []).includes(a)) &&
+                            [id("ea"), id("eb")].every((a) => (by2[EFFORT_KEY]?.agents ?? []).includes(a)),
+                        { cut2, blocks: blocks2.map(({ key: k, source, icon, label, count, countText, rule, agents }) => ({ k, source, icon, label, count, countText, rule, agents })), picture }
+                    );
+
+                    // 3. the heads that name their project in a flat list still do under By work: the board, the run, the service
+                    const proj3 = await h.ev(`(() => {
+                        const at = (sel) => document.querySelector(sel)?.getAttribute("data-tree-row-project") ?? null;
+                        return {
+                            board: at('[data-tree-board="${BOARD.id}"] [data-tree-row-project]'),
+                            run: at("[data-agent-run-row] [data-tree-row-project]"),
+                            service: at('[data-service-row="${SERVICE_ID}"] [data-tree-row-project]'),
+                        };
+                    })()`);
+                    await shot(h, "3-heads-name-project");
+                    rec(
+                        "3. A board, a run head and a service still name their project under By work",
+                        proj3.board === PROJECT && proj3.run === PROJECT && proj3.service === PROJECT,
+                        proj3
+                    );
+
+                    // 4. a block holding one item falls into Other, which sits last, right above the `N asleep` row
+                    const rail4 = await read();
+                    const seq4 = rail4.seq;
+                    const other4 = seq4.findIndex((e) => e.kind === "block" && e.key === "*other");
+                    const asleep4 = seq4.findIndex((e) => e.kind === "asleep");
+                    const between4 = other4 >= 0 && asleep4 > other4 ? seq4.slice(other4 + 1, asleep4) : null;
+                    const blocks4 = blocksOf(rail4);
+                    const solo4 = blocks4.find((b) => b.agents.includes(id("solo")))?.key ?? null;
+                    await shot(h, "4-other-last");
+                    rec(
+                        "4. A block with one item (the agent filed under its own label, Solo topic) draws no divider of its own: it falls into Other, which is the last block and ends right above the `N asleep` row",
+                        solo4 === "*other" &&
+                            !blocks4.some((b) => b.key === "label:Solo topic") &&
+                            blocks4.at(-1)?.key === "*other" &&
+                            between4 != null &&
+                            between4.every((e) => e.kind !== "block") &&
+                            seq4[asleep4]?.group === "*" &&
+                            /asleep/.test(seq4[asleep4]?.text ?? "") &&
+                            blocks4.at(-1).agents.includes(id("loose")),
+                        { solo4, keys: keysOf(rail4), other4, asleep4, asleepText: seq4[asleep4]?.text ?? null, between: between4?.map((e) => e.kind) ?? null }
+                    );
+
+                    // 5. the block holding the asking agent rises to the top and drops back once it is answered
+                    const before5 = keysOf(await read());
+                    await setRoster(h, roster(ctx, { dc2: "asking" }));
+                    const lifted5 = await until(`document.querySelector("[data-block-divider]")?.getAttribute("data-block-divider") === "label:Docs"`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const during5 = keysOf(await read());
+                    await shot(h, "5-asking-lifts-its-block");
+                    await setRoster(h, roster(ctx));
+                    const dropped5 = await until(`document.querySelector("[data-block-divider]")?.getAttribute("data-block-divider") === ${q(EFFORT_KEY)}`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const after5 = keysOf(await read());
+                    await shot(h, "5b-answered-drops-back");
+                    rec(
+                        "5. The block holding the asking agent rises to the top of the list (Other stays last) and drops back to its place when the agent is answered",
+                        lifted5 &&
+                            dropped5 &&
+                            sameKeys(before5, [EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]) &&
+                            sameKeys(during5, ["label:Docs", EFFORT_KEY, "label:Thesis", "*other"]) &&
+                            sameKeys(after5, [EFFORT_KEY, "label:Thesis", "label:Docs", "*other"]),
+                        { before5, during5, after5 }
+                    );
+
+                    // 6. dragging an agent into another block moves it there and marks it moved by hand; the next grouping turn
+                    //    leaves it there. th3 (Thesis) is dropped on the gap above dc2, a gap inside Docs.
+                    const drag6 = await dragItem(h, id("th3"), `agent:${id("dc2")}`);
+                    const moved6 = await waitBlocks(
+                        (bs) => inBlock("label:Docs", id("th3"))(bs) && bs.find((b) => b.key === "label:Docs").moved.includes(id("th3")),
+                        8000
+                    );
+                    await polishNap(SETTLE_MS);
+                    const blocks6 = await blocksNow();
+                    const docs6 = blocks6.find((b) => b.key === "label:Docs");
+                    const thesis6 = blocks6.find((b) => b.key === "label:Thesis");
+                    const place6 = (await placesNow(h))[session("th3")];
+                    await shot(h, "6-moved-by-hand");
+                    // a new agent opens: the next turn asks about it, and not about th3 (it has a place)
+                    await setRoster(h, roster(ctx, { late: true }));
+                    const turned6 = await polishWaitFor(
+                        h,
+                        `(window.__railBlocksGroup?.calls ?? []).some((c) => (c.sessions ?? []).some((s) => s.sessionid === ${q(session("late"))}))`,
+                        TURN_MS
+                    );
+                    const filed6 = await waitBlocks(inBlock("label:Docs", id("late")), 8000);
+                    const calls6 = await groupingCalls(h);
+                    const ask6 = calls6.find((c) => (c.sessions ?? []).some((s) => s.sessionid === session("late")));
+                    await polishNap(SETTLE_MS);
+                    const after6 = await blocksNow();
+                    const docsAfter6 = after6.find((b) => b.key === "label:Docs");
+                    await shot(h, "6b-next-turn-leaves-it");
+                    rec(
+                        "6. Dragging an agent into another block moves it there and marks it moved by hand (a hand place on the workspace); the next grouping turn asks about the new agent only, hands over the labels drawn, and leaves the moved one where it was put",
+                        drag6.started &&
+                            drag6.on === true &&
+                            moved6 &&
+                            docs6?.agents.includes(id("th3")) &&
+                            docs6?.moved.includes(id("th3")) &&
+                            !thesis6?.agents.includes(id("th3")) &&
+                            thesis6?.count === 2 &&
+                            docs6?.count === 3 &&
+                            place6?.block === "label:Docs" &&
+                            place6?.by === "hand" &&
+                            turned6 &&
+                            ask6 != null &&
+                            !ask6.sessions.some((s) => s.sessionid === session("th3")) &&
+                            ["Thesis", "Docs"].every((l) => (ask6.known ?? []).includes(l)) &&
+                            !(ask6.known ?? []).includes("Other") &&
+                            filed6 &&
+                            docsAfter6?.agents.includes(id("th3")) &&
+                            !after6.find((b) => b.key === "label:Thesis")?.agents.includes(id("th3")),
+                        { drag6, moved6, docs: docs6?.agents, thesis: thesis6?.agents, place6, turned6, asked: ask6?.sessions?.map((s) => s.sessionid), known: ask6?.known, filed6, docsAfter: docsAfter6?.agents }
+                    );
+
+                    // 7. dragging a divider reorders the blocks; the agents inside each keep their order
+                    const inside7 = Object.fromEntries((await blocksNow()).map((b) => [b.key, b.agents]));
+                    const drag7 = await dragDivider(h, "label:Docs", EFFORT_KEY);
+                    const reordered7 = await until(`document.querySelector("[data-block-divider]")?.getAttribute("data-block-divider") === "label:Docs"`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail7 = await read();
+                    const stored7 = await blockOrderStored(h);
+                    await shot(h, "7-divider-reordered");
+                    const inside7After = Object.fromEntries(blocksOf(rail7).map((b) => [b.key, b.agents]));
+                    rec(
+                        "7. Dragging the Docs divider above the initiative's reorders the blocks (Docs, initiative, Thesis, Other last) and writes the order; the agents inside each block keep their order",
+                        drag7.started &&
+                            drag7.on === true &&
+                            reordered7 &&
+                            sameKeys(keysOf(rail7), ["label:Docs", EFFORT_KEY, "label:Thesis", "*other"]) &&
+                            Array.isArray(stored7) &&
+                            stored7[0] === "label:Docs" &&
+                            Object.keys(inside7).every((k) => JSON.stringify(inside7[k]) === JSON.stringify(inside7After[k])),
+                        { drag7, keys: keysOf(rail7), stored7, inside7, inside7After }
+                    );
+
+                    // 8. Rename from the divider's menu renames the block everywhere; Merge into… folds one block into another
+                    const menu8 = await click(h, '[data-block-divider="label:Thesis"]', "right");
+                    const menuUp8 = menu8 && (await until(`!!document.querySelector('${menuItem("Rename")}')`, 5000));
+                    const labels8 = await h.ev(`[...document.querySelectorAll("[data-context-menu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`);
+                    await shot(h, "8-divider-menu");
+                    const clickedRename8 = menuUp8 && (await click(h, menuItem("Rename")));
+                    const box8 = clickedRename8 && (await until(`!!document.querySelector('[data-block-rename="label:Thesis"]')`, 5000));
+                    await h.ev(`(() => { const el = document.querySelector('[data-block-rename="label:Thesis"]'); el?.focus(); el?.select(); return !!el; })()`);
+                    await h.cdp("Input.insertText", { text: "Papers" });
+                    await shot(h, "8b-rename-box");
+                    await key(h, "Enter", "Enter", 13);
+                    const renamed8 = await until(`!!document.querySelector('[data-block-divider="label:Papers"]') && !document.querySelector('[data-block-divider="label:Thesis"]')`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail8 = await read();
+                    const papers8 = blocksOf(rail8).find((b) => b.key === "label:Papers");
+                    const stored8 = await blockOrderStored(h);
+                    const places8 = await placesNow(h);
+                    await shot(h, "8c-renamed");
+                    rec(
+                        "8a. Renaming a block from its divider's menu (Rename, type, Enter) renames it everywhere: its divider, its agents' places (now by hand), and its row in the stored order",
+                        menuUp8 &&
+                            labels8.includes("Rename") &&
+                            labels8.includes("Merge into…") &&
+                            box8 &&
+                            renamed8 &&
+                            papers8?.label === "Papers" &&
+                            papers8?.source === "hand" &&
+                            [id("th1"), id("th2")].every((a) => papers8.agents.includes(a) && papers8.moved.includes(a)) &&
+                            Array.isArray(stored8) &&
+                            stored8.includes("label:Papers") &&
+                            !stored8.includes("label:Thesis") &&
+                            !Object.values(places8).some((p) => p.block === "label:Thesis") &&
+                            [session("th1"), session("th2")].every((s) => places8[s]?.block === "label:Papers" && places8[s]?.by === "hand"),
+                        { labels8, box8, renamed8, label: papers8?.label, source: papers8?.source, agents: papers8?.agents, stored8, keys: keysOf(rail8) }
+                    );
+
+                    // Merge into…: Docs into Papers, from the divider's menu and its submenu
+                    const menu8b = await click(h, '[data-block-divider="label:Docs"]', "right");
+                    const mergeUp = menu8b && (await until(`!!document.querySelector('${menuItem("Merge into…")}')`, 5000));
+                    await hover(h, menuItem("Merge into…"));
+                    const subUp = await until(`!!document.querySelector('${subMenuItem("Papers")}')`, 5000);
+                    const subLabels = await h.ev(`[...document.querySelectorAll("[data-context-submenu] [data-menu-item]")].map((e) => e.getAttribute("data-menu-item"))`);
+                    await shot(h, "8d-merge-menu");
+                    const clickedMerge = subUp && (await click(h, subMenuItem("Papers")));
+                    const merged8 = await until(`!document.querySelector('[data-block-divider="label:Docs"]') && !!document.querySelector('[data-block-divider="label:Papers"]')`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail8b = await read();
+                    const papers8b = blocksOf(rail8b).find((b) => b.key === "label:Papers");
+                    const stored8b = await blockOrderStored(h);
+                    const wanted8b = ["th1", "th2", "th3", "dc1", "dc2", "late"].map(id);
+                    await shot(h, "8e-merged");
+                    rec(
+                        "8b. Merge into… folds Docs into Papers: the Docs divider is gone, every one of its agents sits under Papers (all by hand now), and the stored order drops Docs and keeps Papers",
+                        mergeUp &&
+                            subUp &&
+                            subLabels.includes("Papers") &&
+                            !subLabels.includes("Other") &&
+                            !subLabels.includes("Docs") &&
+                            clickedMerge &&
+                            merged8 &&
+                            sameKeys(keysOf(rail8b), [EFFORT_KEY, "label:Papers", "*other"]) &&
+                            wanted8b.every((a) => papers8b?.agents.includes(a) && papers8b?.moved.includes(a)) &&
+                            papers8b?.count === wanted8b.length &&
+                            papers8b?.source === "hand" &&
+                            Array.isArray(stored8b) &&
+                            !stored8b.includes("label:Docs") &&
+                            stored8b.includes("label:Papers"),
+                        { menu8b, subLabels, merged8, keys: keysOf(rail8b), agents: papers8b?.agents, count: papers8b?.count, stored8b }
+                    );
+
+                    // 9. with no Background AI key the Other block carries the line that says grouping is off, and it opens Settings → Background AI
+                    await setUnavailable(h, "nokey");
+                    await setRoster(h, roster(ctx, { late: true, late2: true }));
+                    const off9 = await until(`!!document.querySelector("[data-grouping-off]")`, TURN_MS);
+                    await polishNap(SETTLE_MS);
+                    const where9 = await h.ev(`(() => {
+                        const line = document.querySelector("[data-grouping-off]");
+                        const other = document.querySelector('[data-block-divider="*other"]');
+                        return {
+                            text: (line?.textContent ?? "").replace(/\\s+/g, " ").trim(),
+                            // the line is drawn in the wrapper of Other's divider, right after it
+                            underOther: !!other && !!line && other.parentElement.contains(line),
+                            right: !!other && !!line && !!(other.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING),
+                        };
+                    })()`);
+                    await shot(h, "9-grouping-off");
+                    const clicked9 = off9 && (await click(h, "[data-grouping-off]"));
+                    const settings9 = clicked9 && (await until(`document.querySelector('[data-settings-section="headless"]') != null`, 8000));
+                    const name9 = await h.ev(
+                        `((document.querySelector('button[data-section="headless"]')?.textContent ?? "") + " | " + (document.querySelector('[data-settings-section="headless"]')?.textContent ?? "")).replace(/\\s+/g, " ").trim()`
+                    );
+                    await shot(h, "9b-background-ai");
+                    await h.goto("agent");
+                    rec(
+                        "9. With no Background AI key the Other block carries the line that says grouping is off (right under its divider), and pressing it opens Settings → Background AI",
+                        off9 && /Grouping is off/.test(where9.text) && where9.underOther && where9.right && clicked9 && settings9 && /Background AI/.test(name9),
+                        { off9, where9, clicked9, settings9, name9 }
+                    );
+
+                    // 10. a sleeper past 5 minutes with an unread turn keeps its row in its block; its turn read, it joins the `N asleep` row
+                    await polishWaitFor(h, `!!document.querySelector('[data-asleep-group="*"]')`, WAIT_MS);
+                    const rail10a = await read();
+                    const asleep10a = rail10a.seq.find((e) => e.kind === "asleep")?.text ?? null;
+                    const gathered10a = !rail10a.seq.some((e) => e.kind === "agent" && e.id === id("sleepu"));
+                    await setUnread(h, id("sleepu"), 1);
+                    const kept10 = await waitBlocks(inBlock(EFFORT_KEY, id("sleepu")), 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail10b = await read();
+                    const effort10b = blocksOf(rail10b).find((b) => b.key === EFFORT_KEY);
+                    const asleep10b = rail10b.seq.find((e) => e.kind === "asleep")?.text ?? null;
+                    await shot(h, "10-kept-with-unread");
+                    await setUnread(h, id("sleepu"), 0);
+                    const gone10 = await until(`!document.querySelector('[data-agent-row="${id("sleepu")}"]')`, 8000);
+                    const gathered10 = await until(`/^2 asleep/.test(document.querySelector('[data-asleep-group="*"]')?.textContent?.trim() ?? "")`, 8000);
+                    await polishNap(SETTLE_MS);
+                    const rail10c = await read();
+                    const asleep10c = rail10c.seq.find((e) => e.kind === "asleep")?.text ?? null;
+                    await shot(h, "10b-read-gathered");
+                    rec(
+                        "10. A sleeper asleep past 5 minutes with an unread turn keeps its row in its block (the initiative's) and leaves the `N asleep` row; once its turn is read it joins that row again",
+                        gathered10a &&
+                            /^2 asleep/.test(asleep10a ?? "") &&
+                            kept10 &&
+                            effort10b?.agents.includes(id("sleepu")) &&
+                            effort10b?.count === 3 &&
+                            /^1 asleep/.test(asleep10b ?? "") &&
+                            gone10 &&
+                            gathered10 &&
+                            /^2 asleep/.test(asleep10c ?? ""),
+                        { asleep10a, gathered10a, kept10, effort: effort10b?.agents, count: effort10b?.count, asleep10b, gone10, gathered10, asleep10c }
+                    );
+                } catch (e) {
+                    rec("the scenario ran to its end", false, String(e?.message ?? e));
+                }
+                return steps;
+            },
+            // best-effort, so one failed undo does not strand the rest
+            async teardown(h, ctx) {
+                const step = async (what, fn) => {
+                    try {
+                        await fn();
+                    } catch (e) {
+                        console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
+                    }
+                };
+                // a drag left half done, a menu left open, a rename box left open
+                await step("end any drag", () => agentPage(h, `(await mod("app/view/agents/agentdragstore.ts")).endAgentDrag(); return true;`));
+                if (ctx.installed?.services) {
+                    await step("take the fixture service out", () =>
+                        agentPage(
+                            h,
+                            `const S = await mod("app/view/agents/servicesstore.ts");
+                            globalStore.set(S.servicesAtom, (globalStore.get(S.servicesAtom) ?? []).filter((s) => s.id !== ${q(SERVICE_ID)}));
+                            return true;`
+                        )
+                    );
+                }
+                if (ctx.installed?.boards) await step("remove the board stubs", () => removeBoardStubs(h));
+                if (ctx.installed?.roster) await step("restore the roster", () => restoreRoster(h));
+                if (ctx.installed?.grouping) await step("take the scripted grouping turn out", () => removeGrouping(h));
+                if (ctx.workspace?.oid != null) {
+                    await step("put the workspace's places and pins back", () =>
+                        h.rpc("setmeta", {
+                            oref: `workspace:${ctx.workspace.oid}`,
+                            meta: { "session:groups": ctx.workspace.groups, "session:pins": ctx.workspace.pins },
+                        })
+                    );
+                }
+                if (ctx.installed?.keys) {
+                    await step("restore the saved keys", async () => {
+                        for (const k of LS_KEYS) {
+                            const prev = ctx.prev?.[k];
+                            await h.ev(prev == null ? `localStorage.removeItem(${q(k)})` : `localStorage.setItem(${q(k)}, ${q(prev)})`);
+                        }
+                    });
+                }
+                await step("reload onto the live roster", () => ahReload(h));
+                await step("go home", () => h.goto("cockpit"));
+            },
+        },
+    ];
+}
