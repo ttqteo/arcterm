@@ -87,13 +87,14 @@ boarddrawer, hai chỗ khác trong repo cũng phải đọc rồi cân nhắc.
 
 ## Làm gì với câu trả lời
 
-Câu trả lời có đúng một nút: nhét nó vào ô chat của agent chính như text nháp, bạn sửa rồi tự gửi — side
-chat không bao giờ tự gửi thay bạn. Không thêm nút copy, không thêm nút lưu thành note hay idea; muốn copy
-thì bôi đen trong pane và dùng menu bôi đen đã có.
+Câu trả lời không mang nút nào. Bôi đen một đoạn của nó thì hiện đúng thanh nổi Chat đã có (`QuoteMenu`, mount lên
+pane như chat của council làm): `↩` (phím `q`) đưa đoạn đó vào ô chat của agent dưới dạng trích dẫn, sau những gì đang
+có trong ô, để bạn sửa rồi tự gửi; `c` chép nó. Không có mục Hỏi riêng trên thanh này — pane không phải Chat. Side chat
+không bao giờ tự gửi gì cho agent.
 
-*Agent's call:* nút đưa nguyên phần text của câu trả lời, trên bất kỳ message đã trả lời nào, và tắt khi agent không
-có ô chat (`hasChatBox`, `chatinsert.ts`). Mục Hỏi riêng chỉ có ở menu bôi đen của Chat, không thêm vào `QuoteMenu`
-dùng chung (chat của council, tab File).
+*Đã đổi 2026-12-08, sau lần dùng thật:* bản đầu có đúng một nút "Into the chat box" chèn **cả** câu trả lời. Thứ người
+dùng muốn bảo agent làm thường là một câu trong đó, không phải cả bài, nên nút bị bỏ và thay bằng cử chỉ bôi đen vốn đã
+có trong Chat.
 
 ## Lúc đang hỏi và lúc hỏng
 

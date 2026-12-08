@@ -42,9 +42,15 @@ export function turnLines(entries: readonly AgentEntry[], max = MAX_TURNS): stri
     return out;
 }
 
-/** Pure: a passage folded to one line, for the pill over the box. */
-export function quotePill(text: string): string {
-    return oneLine(text);
+/** Pure: a passage as the pane draws it. Its own line breaks are kept — the pane folds it to three lines with CSS and
+ *  opens it in place, so flattening it here would lose the shape of what was selected — and the blank space around it,
+ *  and at the end of each line, is dropped. */
+export function quoteText(text: string): string {
+    return text
+        .split("\n")
+        .map((line) => line.replace(/[ \t]+$/, ""))
+        .join("\n")
+        .trim();
 }
 
 /** Pure: the line under a turn that has not answered yet. A queued question says it waits for a slot and shows no clock,
@@ -101,10 +107,4 @@ export function threadBusy(thread: SideChatThread | null | undefined): boolean {
  *  a person who has typed a question never loses it to the key. */
 export function escTakesQuoteBack(quote: string | undefined, draft: string, locked: boolean): boolean {
     return quote != null && quote !== "" && draft.trim() === "" && !locked;
-}
-
-/** Pure: the answer's one button, Into the chat box, is on for a message that has answered, and only while the agent
- *  has a chat box to put it in. */
-export function canInsert(msg: SideChatMessage, hasBox: boolean): boolean {
-    return hasBox && msg.state === "done" && (msg.answer ?? "").trim() !== "";
 }
