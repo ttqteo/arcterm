@@ -3,20 +3,58 @@
 
 // Package agentgroup is the Agent rail's By work mode on the server side: one cheap model turn reads the titles and
 // activity lines of the agents no initiative or run anchors and names the block each one belongs in. This file holds
-// the two pure halves, the prompt and the parser; the model call itself comes with Group.
+// the two pure halves, the prompt and the parser, and Group, the model call between them.
 package agentgroup
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/wavetermdev/waveterm/pkg/consult"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 // maxFieldRunes bounds a title or an activity line in the prompt, so one verbose session can't swell a batch's call.
 const maxFieldRunes = 160
+
+// RunFn is the process-runner seam for Group's one model call. Production uses consult.Run; the tests of this package
+// and of the wshserver command replace it, so nothing reaches a model.
+var RunFn = consult.Run
+
+// CallTimeout ends a model call that has not answered: the rail never waits on this turn, so a slow model costs the
+// batch its labels, not the rail its time. Exported so a test of the blocking path can shorten it to milliseconds.
+var CallTimeout = 10 * time.Second
+
+// Group puts the sessions into labelled blocks with one model call and returns session id -> label for the ones the
+// model placed. The call goes through consult.HeadlessSpecForTier at the cheap tier, like every background AI feature,
+// so the headless:runtime setting picks the engine and the cheap-tier model id picks the model; it carries no tools.
+// Nothing here fails the caller: a spec that does not resolve, a runner error, a timeout and a reply with no JSON in
+// it all give an empty map, and the sessions stay unplaced. The map is never nil. A failure is logged without the
+// batch's titles, which are the person's own words.
+func Group(ctx context.Context, sessions []wshrpc.AgentGroupSession, known []string) map[string]string {
+	if len(sessions) == 0 {
+		return map[string]string{}
+	}
+	spec, ok := consult.HeadlessSpecForTier(consult.TierCheap)
+	if !ok {
+		log.Printf("agentgroup: no headless runtime resolves a spec\n")
+		return map[string]string{}
+	}
+	runCtx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	reply, err := RunFn(runCtx, spec, "", BuildPrompt(sessions, known), func(string) {})
+	if err != nil {
+		// whatever came back with the error is half a reply: it is not read
+		log.Printf("agentgroup: the grouping turn failed: %v\n", err)
+		return map[string]string{}
+	}
+	return ParseLabels(reply, sessions)
+}
 
 // oneLine collapses every run of whitespace (a newline included) into one space and cuts the result to maxFieldRunes,
 // so a session stays one line in the prompt and one row in the model's reading of it.
