@@ -61,12 +61,24 @@ export function boardRows(
         .sort((a, b) => b.activets - a.activets);
 }
 
-// the open board's row, or null when nothing is open or the list no longer holds it (another project, a search)
-export function boardsSelectionIn(rows: readonly BoardRow[], sel: LibraryBoardSel | null): BoardRow | null {
+// the open board's row, or null when nothing is open or no list holds it (another project, a search). Several lists are
+// looked through in order: the one on screen first, since a board the person clicked is in it even when its project's own
+// list was read before the board came (a file copied in by hand sends no board:update)
+export function boardsSelectionIn(
+    rows: readonly BoardRow[] | readonly (readonly BoardRow[])[],
+    sel: LibraryBoardSel | null
+): BoardRow | null {
     if (sel == null) {
         return null;
     }
-    return rows.find((r) => r.project === sel.project && r.id === sel.boardId) ?? null;
+    const lists = (rows.length > 0 && Array.isArray(rows[0]) ? rows : [rows]) as readonly (readonly BoardRow[])[];
+    for (const list of lists) {
+        const hit = list.find((r) => r.project === sel.project && r.id === sel.boardId);
+        if (hit != null) {
+            return hit;
+        }
+    }
+    return null;
 }
 
 // The chats a board on the stage can be handed to (its header's chat picker): a Claude agent of the board's project

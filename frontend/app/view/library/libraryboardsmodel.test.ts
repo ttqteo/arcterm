@@ -141,6 +141,15 @@ describe("boardsSelectionIn", () => {
         // the same id in another project is another board
         expect(boardsSelectionIn(rows, { project: "notes", boardId: "b1" })).toBeNull();
     });
+
+    it("finds a board the shown list holds when its project's own list was read before it came", () => {
+        // a board file copied into the folder by hand sends no board:update: the every-project list, re-read when the
+        // tab opens, has it; the project's list, read earlier for the Agent surface, does not
+        const own = rows.filter((r) => r.id !== "b3");
+        expect(boardsSelectionIn([rows, own], { project: "notes", boardId: "b3" })?.name).toBe("Council-Rounds");
+        expect(boardsSelectionIn([own, rows], { project: "notes", boardId: "b3" })?.name).toBe("Council-Rounds");
+        expect(boardsSelectionIn([own, []], { project: "notes", boardId: "b3" })).toBeNull();
+    });
 });
 
 describe("boardsEmptyText", () => {

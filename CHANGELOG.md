@@ -100,6 +100,7 @@ and a picture given to a line that is not big.
   skipped ones, so an initiative that finished with its follow-ups deferred reads full.
 
 ### Fixed
+- Clicking a board in Library → Boards that was copied into its folder by hand (from another machine) opens its overview: it used to do nothing until arcterm restarted. Reload also reads the open board's project again.
 - An agent a Monitor or a background job wakes again and again no longer piles up unread turns: wakes that follow each other count as one, and its Chat opens at the first of them instead of many turns up.
 - A finished compaction no longer counts as an unread turn: the agent's badge stays as it was, and its Chat no longer puts a "1 new turn" rule above a reply you had already read.
 - A judge's reply in the working agent's Chat no longer shows its picks for a question card as a raw `arc-answer` code block, and the working agent no longer receives them: they reach it only through the card, once you submit. A judge now advises on a list's A item with a `keep A<n> — …` line in its edits.

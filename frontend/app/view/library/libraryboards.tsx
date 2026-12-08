@@ -377,6 +377,11 @@ function BoardOverview({ model, row }: { model: AgentsViewModel; row: BoardRow }
 
 // --- the tab
 
+// the tab's list and the open board's project's list (one read when they are the same)
+function readBoardLists(scope: string, openProject: string): Promise<unknown> {
+    return Promise.all([...new Set([scope, openProject])].map((p) => loadBoardList(p)));
+}
+
 export function LibraryBoards({ model }: { model: AgentsViewModel }) {
     const filter = useAtomValue(model.projectFilterAtom);
     const scope = boardsScope(filter);
@@ -388,23 +393,27 @@ export function LibraryBoards({ model }: { model: AgentsViewModel }) {
     const [query, setQuery] = useState("");
     const [reloading, setReloading] = useState(false);
 
-    // the list is kept current by board:update, which only a write through wavesrv sends: a board file copied into the
-    // folder by hand (an import) shows when the tab opens, or on the Reload button
+    // the lists are kept current by board:update, which only a write through wavesrv sends: a board file copied into the
+    // folder by hand (an import) shows when the tab opens, or on the Reload button. Both re-read the open board's project
+    // too, which the Agent surface may have read before the file came
+    const openProject = sel?.project ?? scope;
     function reloadList(): void {
         setReloading(true);
-        loadBoardList(scope)
+        readBoardLists(scope, openProject)
             .catch((e) => console.warn("boards: reloading the list failed", e))
             .finally(() => setReloading(false));
     }
     useEffect(() => {
-        loadBoardList(scope).catch((e) => console.warn("boards: reading the list failed", e));
-    }, [scope]);
+        readBoardLists(scope, openProject).catch((e) => console.warn("boards: reading the list failed", e));
+    }, [scope, openProject]);
 
     const rows = useMemo(() => boardRows(list, { query, roster, now: Date.now() }), [list, query, roster]);
-    const open = useMemo(
-        () => boardsSelectionIn(boardRows(openList, { query: "", roster, now: Date.now() }), sel),
-        [openList, sel, roster]
-    );
+    // the board clicked is in the list on screen; its project's own list holds one opened from outside this scope
+    const open = useMemo(() => {
+        const now = Date.now();
+        const shown = boardRows(list, { query: "", roster, now });
+        return boardsSelectionIn([shown, boardRows(openList, { query: "", roster, now })], sel);
+    }, [list, openList, sel, roster]);
 
     // a click shows the board's overview here, whether its agent runs or not; Open on Agent is the way to its canvas
     function select(row: BoardRow): void {
