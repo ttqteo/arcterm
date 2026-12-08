@@ -13,7 +13,7 @@ import { projectPathFor } from "@/app/view/jarvis/initiativework";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { liveBubbles } from "../boards/boardbubbles";
-import { attachToBoard, boardBubblesAtom, boardStageAtom } from "../boards/boardbubblesstore";
+import { attachToBoard, boardBubblesAtom, boardStageAtom, bubbleAloneAtom } from "../boards/boardbubblesstore";
 import { boardKey, type BoardSplit } from "../boards/boardentries";
 import { boardTie } from "../boards/boardsplitstore";
 import { resolveCwd } from "./agentcwdresolve";
@@ -93,6 +93,17 @@ export function foldBubble(id: string): void {
         const next = new Set(open);
         next.delete(id);
         globalStore.set(bubbleOpenAtom, next);
+    }
+}
+
+/** A board pointer clicked in a Chat whose board is not on screen (boardphrase.tsx): the board comes to the front with
+ *  the chat beside it as a column, so the shapes show without the conversation going away. Only the bubble shown alone
+ *  keeps the board off the stage here, so clearing it is what brings the board up; the window itself is opened by the
+ *  Agent surface, which opens the focused bubble's window as the board comes to the front (windowToOpen). */
+export function showBoardBesideChat(agentId: string): void {
+    globalStore.set(bubbleSplitAtom, true);
+    if (globalStore.get(bubbleAloneAtom) === agentId) {
+        globalStore.set(bubbleAloneAtom, null);
     }
 }
 

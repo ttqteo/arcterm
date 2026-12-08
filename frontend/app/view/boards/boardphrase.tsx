@@ -9,6 +9,7 @@
 
 import { cn } from "@/util/util";
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { selectingInto } from "../agents/pathlinkcontext";
 import { matchPhrase, shapeLinkIds, type PointerShape } from "./boardpointers";
 import { glowBoard, pointBoard, unglowBoard } from "./boardpointerstore";
 
@@ -16,6 +17,10 @@ export interface BoardPointerValue {
     boardId: string;
     name: string;
     shapes: readonly PointerShape[];
+    /** Brings the board on screen, when it is not (the chat was picked from the tree, so it shows alone and the board's
+     *  canvas is not mounted): a click shows it beside the chat and the canvas, once it is up, takes the click's point
+     *  (boardcanvas.tsx pointAwaits). Left out while the board is already on screen. */
+    show?: () => void;
 }
 
 export const BoardPointerContext = createContext<BoardPointerValue | null>(null);
@@ -40,16 +45,30 @@ function Pointer({
             role="button"
             data-board-pointer={written ? "link" : "match"}
             data-board-pointer-ids={ids.join(",")}
-            title={`Show on ${board.name} (${n === 1 ? "1 shape" : `${n} shapes`}; click again for the next drawing)`}
+            title={
+                board.show != null
+                    ? `Show on ${board.name}, which opens beside this chat (${n === 1 ? "1 shape" : `${n} shapes`})`
+                    : `Show on ${board.name} (${n === 1 ? "1 shape" : `${n} shapes`}; click again for the next drawing)`
+            }
             onPointerEnter={() => glowBoard(board.boardId, ids)}
             onPointerLeave={() => unglowBoard(board.boardId, ids)}
             onClick={(e) => {
+                // a drag that ends on the pointer selects text and also fires a click: that was selecting, not pointing
+                if (selectingInto(e.currentTarget)) {
+                    return;
+                }
                 // a phrase inside a link or a table row: the click is the pointer's
                 e.stopPropagation();
-                pointBoard(board.boardId, ids);
+                // the board first, where it is not on screen: the point then waits for the canvas it brings up
+                const opening = board.show != null;
+                board.show?.();
+                pointBoard(board.boardId, ids, opening);
             }}
+            // select-text: the pointer's words are prose, not a control's label, and `[role="button"]` is select-none
+            // app-wide (tailwindsetup.css). Without it the words dropped out of every selection over the sentence: the
+            // band painted around them and a quote, copy or reply left them out mid-sentence.
             className={cn(
-                "cursor-pointer rounded-[3px] underline underline-offset-[3px] transition-colors duration-150 hover:bg-accent/15",
+                "cursor-pointer rounded-[3px] underline underline-offset-[3px] transition-colors duration-150 select-text hover:bg-accent/15",
                 written ? "decoration-accent/70" : "decoration-accent/45 decoration-dotted"
             )}
         >

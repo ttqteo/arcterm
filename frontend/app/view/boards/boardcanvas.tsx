@@ -87,7 +87,7 @@ import {
     type Viewport,
 } from "./boardparts";
 import { PointerGlow } from "./boardpointerglow";
-import { pointerShapes, pointPlan, rectsBounds, shapeRects } from "./boardpointers";
+import { pointAwaits, pointerShapes, pointPlan, rectsBounds, shapeRects } from "./boardpointers";
 import {
     boardFlashAtom,
     boardPointAtom,
@@ -240,9 +240,11 @@ function OpenBoard({ project, boardId, part: partProp, onPart, onParts }: BoardC
     // a pick in the drawings row; one made before this canvas opened is not for it
     const pick = useAtomValue(boardPickAtom(boardId));
     const seenPickRef = useRef(pick);
-    // a click on a board pointer in a Chat beside it (boardpointers.ts); one made before this canvas opened is not for it
+    // a click on a board pointer in a Chat beside it (boardpointers.ts). One made just before this canvas opened is
+    // still for it: a click in a Chat whose board is not on screen brings the board up and the canvas mounts after it
+    // (chatbubblestore.ts showBoardBesideChat). An older one is of an earlier visit and the canvas opens where it was left.
     const point = useAtomValue(boardPointAtom(boardId));
-    const seenPointRef = useRef(point);
+    const seenPointRef = useRef(pointAwaits(point, Date.now()) ? null : point);
     // the scene the pointers' shapes were last published from (boardPointerShapesAtom)
     const pointerSigRef = useRef("");
     // the wrapper, which Copy view reads Excalidraw's canvas from
