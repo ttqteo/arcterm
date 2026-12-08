@@ -43025,6 +43025,51 @@ const agentRailWorktreeFiles = {
                 { shownC, tabC, cut, textC, rows: rwfPaths(rowsC) }
             );
 
+            // --- 17b. the filter's own cap, on the same big repo ------------------------------------------------------
+            // Every one of 20,000 names holds "f". Before the cap each was a row, and the pane laid out 20,000 of them
+            // between one keystroke and the next; now the rows stop at FILTER_ROW_CAP (railfilter.ts) and the box still
+            // counts them all. The frame time is the point of the step: a keystroke has to land inside one.
+            const filter17b = await h.ev(`(async () => {
+                const aside = ${RWF_ASIDE};
+                const box = aside?.querySelector("[data-rail-filter]");
+                if (box == null) { return { ok: false, why: "no filter box" }; }
+                box.focus();
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+                const twoFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                await twoFrames();
+                const t0 = performance.now();
+                setter.call(box, "f");
+                box.dispatchEvent(new Event("input", { bubbles: true }));
+                await twoFrames();
+                const ms = performance.now() - t0;
+                return {
+                    ok: true,
+                    ms,
+                    rows: aside.querySelectorAll("[data-rail-tree-row]").length,
+                    count: aside.querySelector("[data-rail-filter-count]")?.textContent ?? null,
+                    capped: aside.querySelector("[data-rail-filter-capped]")?.textContent ?? null,
+                };
+            })()`);
+            await shot("17b-filter-capped");
+            // the total is the repo's, not a number this step picks: README.md has no "f" in its name, and the listing
+            // is already cut at its cap, so it is the bulk files the cap left
+            const total17b = (filter17b?.count ?? "").match(/^([\d,]+) matches$/)?.[1] ?? null;
+            rec(
+                "17b. one letter typed in the filter of a 20,000-file repo: at most a few hundred rows are drawn, the box still counts every match, a strip says how many of them are shown, and the keystroke lands in under a second",
+                filter17b?.ok === true && filter17b.rows > 0 && filter17b.rows <= 400 && filter17b.ms < 1000 &&
+                    total17b != null && Number(total17b.replace(/,/g, "")) > 1000 &&
+                    filter17b.capped === `Showing the first 300 of ${total17b} — type more to narrow it`,
+                { ...filter17b, total17b }
+            );
+            await h.ev(`(() => {
+                const box = ${RWF_ASIDE}?.querySelector("[data-rail-filter]");
+                if (box == null) { return false; }
+                box.focus();
+                Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(box, "");
+                box.dispatchEvent(new Event("input", { bubbles: true }));
+                return true;
+            })()`);
+
             // --- 18. back on A -----------------------------------------------------------------------------------------
             const shownA = await rwfShow(h, RWF_AGENT_A);
             const selected18 = await polishWaitFor(h, `${RWF_ASIDE}?.querySelector('[data-rail-tab="tree"]')?.getAttribute("aria-selected") === "true" && !!${RWF_TREE}`, 15000);
