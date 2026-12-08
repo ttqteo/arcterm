@@ -24,6 +24,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **A double-click on a bubble whose board is closed opens the board again** (`agenttree.tsx` openRow,
+  `boardbubbles.ts` closedBoardOf). Open a board with an agent as its bubble, close the board with its header's ×
+  (the agent shows alone, still nested under the board in the tree), then double-click the agent's row: the board
+  comes back in front with the agent as its bubble and its window open, and Chat does not jump to the bottom.
 - [ ] (arcterm) **The initiative pane keeps its width when a scrollbar appears** (`railinitiativepane.tsx`,
   `[scrollbar-gutter:stable]` on `data-rail-initiative-scroll`). In an agent's rail, open the initiative pane on a
   short initiative, then open a chunk's status menu so the pane overflows: the title, progress bar and chunk cards
