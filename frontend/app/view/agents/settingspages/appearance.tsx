@@ -245,6 +245,7 @@ function HeaderButtonRows() {
 }
 
 const TREE_MODE_OPTS: { id: TreeMode; label: string }[] = [
+    { id: "work", label: "By work" },
     { id: "flat", label: "Flat" },
     { id: "project", label: "By project" },
 ];

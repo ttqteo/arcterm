@@ -366,7 +366,7 @@ export function settingsSections(flagRuntime: Runtime): SettingSectionDef[] {
                         {
                             id: "appearance.treemode",
                             title: "Agent list",
-                            desc: "Flat lists every agent in the order you drag them to; By project groups them in a folder per project.",
+                            desc: "By work cuts the list into blocks, your pinned agents first and then one block per initiative or topic; Flat lists every agent in the order you drag them to; By project groups them in a folder per project.",
                             key: "agent.tree.mode",
                             scope: "local" as const,
                         },

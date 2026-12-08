@@ -63,6 +63,12 @@ func AgentCpuCommand(w *wshutil.WshRpc, opts *wshrpc.RpcOpts) (*wshrpc.AgentCpuD
 	return resp, err
 }
 
+// command "agentgroup", wshserver.AgentGroupCommand
+func AgentGroupCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentGroupData, opts *wshrpc.RpcOpts) (*wshrpc.AgentGroupRtnData, error) {
+	resp, err := sendRpcRequestCallHelper[*wshrpc.AgentGroupRtnData](w, "agentgroup", data, opts)
+	return resp, err
+}
+
 // command "agentpermissionanswer", wshserver.AgentPermissionAnswerCommand
 func AgentPermissionAnswerCommand(w *wshutil.WshRpc, data wshrpc.CommandAgentPermissionAnswerData, opts *wshrpc.RpcOpts) error {
 	_, err := sendRpcRequestCallHelper[any](w, "agentpermissionanswer", data, opts)

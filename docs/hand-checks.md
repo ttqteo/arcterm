@@ -24,6 +24,26 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **A real grouping turn, and the blocks' motion in By work** (`scenarios-rail-blocks.mjs` scripts the
+  page's `AgentGroupCommand` and checks end states, so no real model reply has ever filed a block, and no motion was
+  watched). With a Background AI key set, open three agents on one topic and two on another: about 3 s later the rail
+  files them under labels the model made, each divider with its spark mark, and a later agent on the same topic is
+  filed under the label already drawn. An asking agent's block rises to the top of the list and drops back when it is
+  answered; dragging a divider shows the accent line between blocks and the blocks swap with no flash; Rename and
+  Merge into… from a divider's menu keep the block at its row. With reduced motion on, all of it is at once. Also
+  `public/whatsnew/`: the `rail-blocks` scenario's What's new picture lands there untracked (`shot: none` names none), so
+  look at it, then delete it or give the CHANGELOG line its file.
+- [ ] (arcterm) **The pinned block's motion in By work and Flat** (`agenttree.tsx`; the `rail-pinned` scenario checks end
+  states, not motion). Pin an agent with none pinned: the block opens above the list on the spring (its height grows from
+  0, no jump), the agent's row fades out of the list below and shows in the block at once, and the list slides up under
+  it. Unpin the last one: the block folds shut while the row shows in the list, so for about a third of a second the
+  agent reads in both places and fades from the block. Pin and unpin twice fast: it ends in the state of the last
+  press, nothing stuck half-open. With reduced motion on, both are at once.
+- [ ] (arcterm) **A block's divider by keyboard and its Grouping-is-off line** (`agenttree.tsx`). Tab to a label block's
+  divider (the model's or one you made, not an initiative's or Other): it takes a faint highlight, and Shift+F10 opens
+  Rename / Merge into… at it. Remove the Background AI key, open an agent with no initiative, wait for the grouping
+  turn (3 s + the call): the "Grouping is off: it needs a Background AI key" line opens under the Other divider on the
+  spring, and a press on it opens Settings → Background AI.
 - [ ] (arcterm) **Chat's place survives a dropped window**: in an agent with a long conversation, scroll Chat up a few
   turns (not to the end) and note the prompt bar's n/N; open 13 or more other agents (or a board with that many), then
   come back to it and open it from a board's bubble too. Each time Chat opens on the same turn, not one far above it

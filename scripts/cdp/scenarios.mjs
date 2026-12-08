@@ -78,6 +78,8 @@ import sidebarColumnsScenarios from "./scenarios-sidebar-columns.mjs";
 import sidebarPermissionRowScenarios from "./scenarios-sidebar-permission-row.mjs";
 import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import asleepGroupScenarios from "./scenarios-asleep-group.mjs";
+import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
+import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
 import chatUnreadTurnsScenarios from "./scenarios-chat-unread-turns.mjs";
@@ -55608,7 +55610,13 @@ const ALF_DND = `
         const row = rowOf(id);
         return gaps().filter((g) => row && (row.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
     };
-    const slot = (id) => [...(document.querySelector("[data-agent-active-rows]")?.children ?? [])].findIndex((k) => k.querySelector('[data-agent-row="' + id + '"]') != null);
+    // an item's place in the whole list: the pinned block's rows first, then the list's (the pinned agents stand in a block of
+    // their own above the scroll area, [data-agent-pinned-rows], and the rest in [data-agent-active-rows])
+    const slot = (id) =>
+        [
+            ...(document.querySelector("[data-agent-pinned-rows]")?.children ?? []),
+            ...(document.querySelector("[data-agent-active-rows]")?.children ?? []),
+        ].findIndex((k) => k.querySelector('[data-agent-row="' + id + '"]') != null);
 `;
 
 // every row wrapper's computed transform on each animation frame for 300 ms after `act` (motion's layout animations run in
@@ -55890,7 +55898,8 @@ const agentListFlat = {
             // 7. Motion-Drag (Flat): the line over the first unpinned gap, none where the pinned agent may not go, the drop
             const pinned = await polishWaitFor(
                 h,
-                `(() => { const r = ${row(ALF.pin)}; const g = ${row(ALF.gold)}; return !!r && !!g && [...document.querySelector("[data-agent-active-rows]").children].findIndex((k) => k.contains(r)) < [...document.querySelector("[data-agent-active-rows]").children].findIndex((k) => k.contains(g)); })()`,
+                // the pinned row is in the pinned block (above the scroll area) and the gold agent in the list below it
+                `(() => { const r = ${row(ALF.pin)}; const g = ${row(ALF.gold)}; return !!r && !!g && !!document.querySelector("[data-agent-pinned-rows]")?.contains(r) && !!document.querySelector("[data-agent-active-rows]")?.contains(g); })()`,
                 WAIT_MS
             );
             const lineOn = await AC.agentPage(
@@ -79404,6 +79413,8 @@ export const SCENARIOS = [
     ...sidebarPermissionRowScenarios(RT_KIT),
     ...sleepKeepsAskScenarios(RT_KIT),
     ...asleepGroupScenarios(RT_KIT),
+    ...railBlocksScenarios(RT_KIT),
+    ...railPinnedScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
     ...chatUnreadTurnsScenarios(RT_KIT),

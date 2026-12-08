@@ -205,6 +205,19 @@ describe("canDrop", () => {
         expect(canDrop({ pinned: false, project: "y" }, g, "project")).toBe(true);
         expect(canDrop({ pinned: false, project: "x" }, g, "flat")).toBe(true);
     });
+    it("admits a gap across projects in By work as Flat does", () => {
+        const g = gap({ project: "y", pinnedAbove: false, pinnedBelow: false });
+        const drag = { pinned: false, project: "x" };
+        expect(canDrop(drag, g, "work")).toBe(true);
+        expect(canDrop(drag, g, "work")).toBe(canDrop(drag, g, "flat"));
+    });
+    it("keeps the pinned/unpinned rule in By work", () => {
+        const plain = gap({ pinnedAbove: false, pinnedBelow: false });
+        expect(canDrop({ pinned: true, project: "x" }, plain, "work")).toBe(false);
+        const seam = gap({ pinnedAbove: true, pinnedBelow: false });
+        expect(canDrop({ pinned: true, project: "x" }, seam, "work")).toBe(true);
+        expect(canDrop({ pinned: false, project: "x" }, seam, "work")).toBe(true);
+    });
 });
 
 describe("dropTarget", () => {
