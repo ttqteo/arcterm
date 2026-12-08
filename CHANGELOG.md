@@ -61,6 +61,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In By work, an agent you moved into a block by hand is marked with a small hand at the start of the line under its
+  name, where an unread count no longer pushes it around; in a block you made yourself only the block's own name shows
+  the hand.
 - Opening a board no longer moves agents in the agent list: a board's bubble stays where it was, with › and its board's
   name beside it (click the name to open the board). A board's row now shows only its name, with no fold or count.
 - A command an agent names inside a sentence (`! task install`) now carries its own Run button, the same one a command

@@ -70,6 +70,24 @@ export function movedByHand(places: BlockPlaces, transcriptPath: string | undefi
     return key != null && places[key]?.by === "hand";
 }
 
+/** Pure: the agents drawn under a block the person made by hand (a divider whose block's source is "hand"), up to the next
+ *  divider or folder. Their rows carry no moved mark: the divider's hand already says each of them was put there by hand,
+ *  and a mark on every row would only repeat it. */
+export function handBlockAgents(
+    rows: readonly { kind: string; block?: { source: string }; agent?: { id: string } }[]
+): Set<string> {
+    const out = new Set<string>();
+    let inHand = false;
+    for (const r of rows) {
+        if (r.kind === "divider" || r.kind === "group") {
+            inHand = r.block?.source === "hand";
+        } else if (inHand && r.agent != null) {
+            out.add(r.agent.id);
+        }
+    }
+    return out;
+}
+
 /** The rows the helpers below read: a block divider carries its block, anything else none. */
 type DividerRow = { kind: string; block?: { key: string; label: string } };
 
