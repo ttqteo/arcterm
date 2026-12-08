@@ -5,6 +5,7 @@
 // so the subagent interior and runs worker cards get the same auto-follow + jump-to-latest pill.
 
 import { PopoverReveal } from "@/app/element/popoverreveal";
+import { getApi } from "@/app/store/global";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isNearBottom } from "./agentsviewmodel";
 import { PROMPT_JUMP_EVENT } from "./pinnedprompt";
@@ -39,6 +40,7 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
     // release the tail (and bring the pill back) unless ignored; scrolling up meanwhile cancels it
     const arrivingRef = useRef(false);
     const lastTopRef = useRef(0);
+    const lastHeightRef = useRef(0); // the content's height at lastTopRef, for the diagnostic below
     const [atBottom, setAtBottom] = useState(() => stickRef.current);
     const stuckFor = useRef(placeId); // the placeId stickRef was last set for
 
@@ -70,6 +72,11 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
             shownHeight = height;
             if (top != null) {
                 el.scrollTop = top;
+                // a diagnostic: Chat opened above its end on a turn the reader did not leave it on, now and then
+                // (2026-12-08). A content height far from the one the place was read at means the same px is other text
+                getApi().sendLog(
+                    `[chat-show] ${placeId ?? "?"}: shown again at ${Math.round(top)}px, kept with content ${lastHeightRef.current}px, now ${el.scrollHeight}px`
+                );
             }
         };
         // content that grows without a new entry (an opened composer, a reply that wraps) must not push
@@ -117,6 +124,7 @@ export function useStickToBottom(entries: unknown[], placeId?: string, released 
         const top = el.scrollTop;
         const wentUp = top < lastTopRef.current;
         lastTopRef.current = top;
+        lastHeightRef.current = el.scrollHeight;
         if (arrivingRef.current) {
             if (!near && !wentUp) {
                 return;
