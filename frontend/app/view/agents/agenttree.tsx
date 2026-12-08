@@ -16,7 +16,6 @@ import {
     composerReveal,
     computeEntrances,
     initialEntranceState,
-    MOTION,
     springFoldHeight,
 } from "@/app/element/motiontokens";
 import { usePartMotion } from "@/app/element/springbatch";
@@ -381,7 +380,7 @@ import {
     type TreeMode,
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
-import { blockOrderAtom, foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { blockOrderAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel, unreadTotal } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking, wakingAtom } from "./wakingstore";
@@ -1686,27 +1685,26 @@ interface RowPicks {
     menu: () => ContextMenuItem[];
 }
 
-// Where an agent's row lives, at the head of its second line in the Flat list (flatlist.ts's `where`): the project in
-// the line's own muted ink (No folder a step fainter: it names no project), and for a bubble of a board the list does not show ` › ` and that board's name, a link that opens
-// the board. The project is the display string already (projectLabel); it truncates from the end, the board link too.
+// Where an agent's row lives, at the head of its second line (flatlist.ts's `where` in the Flat list, bubbleWhere in the
+// By project tree): the project in the line's own muted ink (No folder a step fainter: it names no project), and for a
+// board's bubble ` › ` and that board's name, a link that opens the board. The project is the display string already
+// (projectLabel), "" where the folder says it; it truncates from the end, the board link too.
 function WhereLabel({ model, agentId, where }: { model: AgentsViewModel; agentId: string; where: RowWhere }) {
     const board = where.board;
     return (
         <span
             data-tree-where={agentId}
             className="flex min-w-0 items-center gap-[3px]"
-            title={board != null ? `${where.project} › ${board.name}` : where.project}
+            title={board != null ? `${where.project} › ${board.name}`.trim() : where.project}
         >
             {where.project !== "" ? (
                 <span className={cn("truncate", where.home && "text-ink-faint")}>{where.project}</span>
             ) : null}
             {board != null ? (
                 <>
-                    {where.project !== "" ? (
-                        <span aria-hidden className="flex-none text-ink-faint">
-                            ›
-                        </span>
-                    ) : null}
+                    <span aria-hidden className="flex-none text-ink-faint">
+                        ›
+                    </span>
                     <button
                         type="button"
                         data-tree-where-board
@@ -1722,6 +1720,11 @@ function WhereLabel({ model, agentId, where }: { model: AgentsViewModel; agentId
             ) : null}
         </span>
     );
+}
+
+// A board's bubble in the By project tree: ` › <board>` on its second line, with no project (the folder says it)
+function bubbleWhere(board: RowWhere["board"]): RowWhere | undefined {
+    return board != null ? { project: "", board } : undefined;
 }
 
 // The project a row that heads a cluster (a board, a run with no lead, a split) or a service sits in, at its right in
@@ -1756,7 +1759,7 @@ function ParentRow({
     where,
     moved,
 }: {
-    where?: RowWhere; // the Flat list's line naming the project and the board it is a bubble of (flatlist.ts)
+    where?: RowWhere; // where it lives: the Flat list's project and board (flatlist.ts), the tree's board (bubbleWhere)
     moved?: boolean; // By work: the person put it in its block by hand (movedByHand), so no grouping turn moves it
     model: AgentsViewModel;
     agent: AgentVM;
@@ -4251,9 +4254,9 @@ function useBoardActions(model: AgentsViewModel, b: TreeBoard) {
     return { show, onContextMenu, selected: onStage };
 }
 
-// A board, a peer of the folder's agents (agentsidebarmodel.ts's "board" row): the board's name and the chat it reads.
-// A click opens it on the stage; it reads as open while it is the board in front. No focus target: j/k and Ctrl+Tab step
-// over it.
+// A board, a peer of the folder's agents (agentsidebarmodel.ts's "board" row): only the board's name. Its bubbles keep
+// their own rows, each with ` › <board>` (WhereLabel), and the chat it reads is named in its tooltip. A click opens it on
+// the stage; it reads as open while it is the board in front. No focus target: j/k and Ctrl+Tab step over it.
 function BoardRow({
     model,
     row,
@@ -4264,18 +4267,6 @@ function BoardRow({
     showProject?: boolean; // the Flat list names the project the board is in, on its second line
 }) {
     const { show, onContextMenu, selected: open } = useBoardActions(model, row);
-    // the chevron's state is the person's fold (agent.tree.boardsFolded), not the row's `folded`, which is left out
-    // while every bubble of the board asks and so stays out of the fold
-    const foldKey = `${row.boardProject}/${row.boardId}`;
-    const foldedList = useAtomValue(foldedBoardsAtom);
-    const folded = foldedList.includes(foldKey);
-    const hidden = row.hidden ?? [];
-    const rollup = useBoardRollup(model, folded ? hidden : []);
-    const fields = useAtomValue(rowFieldsAtom);
-    const shown = folded && hidden.length > 0;
-    // its bubbles' rows follow it, the chat it reads among them, so it does not name the chat again
-    const chat = row.chat !== "" && row.bubbles == null ? row.chat : "";
-    const cells = shown ? rowCols(fields, { ram: rollup.ram }) : [];
     const where = showProject ? rowProjectLabel(row.project) : "";
     return (
         <div
@@ -4291,32 +4282,8 @@ function BoardRow({
                 open ? "bg-surface-selected" : "hover:bg-surface-hover"
             )}
         >
-            {/* line 1, as an agent's: the fold, the glyph and the name, then what the folded bubbles want (working,
-                unread); the name gives way first */}
+            {/* line 1, as an agent's: the glyph and the name */}
             <div className="flex min-w-0 items-center gap-[9px]">
-                {row.bubbles != null ? (
-                    <button
-                        type="button"
-                        data-tree-board-fold={foldKey}
-                        aria-expanded={!folded}
-                        aria-label={`${folded ? "Show" : "Fold"} ${row.name}`}
-                        title={folded ? "Show its bubbles" : "Fold its bubbles"}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            globalStore.set(foldedBoardsAtom, toggleFold(globalStore.get(foldedBoardsAtom), foldKey));
-                        }}
-                        className="-ml-[4px] -mr-[3px] flex h-[16px] w-[16px] flex-none cursor-pointer items-center justify-center rounded-[4px] text-muted hover:text-secondary"
-                    >
-                        <motion.span
-                            className="flex"
-                            initial={false}
-                            animate={{ rotate: folded ? 0 : 90 }}
-                            transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
-                        >
-                            <ChevronRight size={11} aria-hidden />
-                        </motion.span>
-                    </button>
-                ) : null}
                 <Slot>
                     <PenTool size={12} aria-hidden className={open ? "text-secondary" : "text-muted"} />
                 </Slot>
@@ -4326,87 +4293,19 @@ function BoardRow({
                 >
                     {row.name}
                 </span>
-                {shown ? <BoardRollupMarks running={rollup.running} unread={rollup.unread} /> : null}
             </div>
-            {/* line 2, as an agent's: where it is (the Flat list's project) and the chat it reads, then the folded
-                bubbles' RAM in the RAM column the agents' rows line up on */}
-            {where !== "" || chat !== "" || cells.length > 0 ? (
+            {/* line 2, the Flat list's only: the project the board is in, as every Flat row has it */}
+            {where !== "" ? (
                 <div className={cn(CONVERSATION_META, "mt-[3px]")}>
-                    {where !== "" ? (
-                        <span
-                            data-tree-row-project={row.project}
-                            className={cn("min-w-0 truncate", row.project === HOME_PROJECT && "text-ink-faint")}
-                        >
-                            {where}
-                        </span>
-                    ) : null}
-                    {where !== "" && chat !== "" ? (
-                        <span aria-hidden className="flex-none text-ink-faint">
-                            ·
-                        </span>
-                    ) : null}
-                    {chat !== "" ? (
-                        <span data-tree-board-chat className="min-w-0 truncate">
-                            reads {chat}
-                        </span>
-                    ) : null}
-                    <span className="flex-1" />
-                    <RowCols
-                        cells={cells}
-                        ram={{ attrs: { "data-tree-board-ram": "" }, title: "RAM the folded bubbles hold now" }}
-                    />
+                    <span
+                        data-tree-row-project={row.project}
+                        className={cn("min-w-0 truncate", row.project === HOME_PROJECT && "text-ink-faint")}
+                    >
+                        {where}
+                    </span>
                 </div>
             ) : null}
         </div>
-    );
-}
-
-// What a folded board's bubbles hold, added up where their rows were: how many work, their unread turns and their RAM
-// (the heads of the blocks the fold hides: `ids`, treeBoards' `hidden`). None of `ids`: nothing to add up.
-function useBoardRollup(
-    model: AgentsViewModel,
-    ids: readonly string[]
-): { running: number; unread: number; ram: RamReading | null } {
-    const roster = useAtomValue(model.agentsAtom);
-    const unread = unreadTotal(useAtomValue(unreadAgentsAtom), ids);
-    const members = roster.filter((a) => ids.includes(a.id));
-    const running = members.filter((a) => a.state === "working").length;
-    const blockKey = members
-        .flatMap((a) => (a.sleeping == null && a.blockId ? [a.blockId] : []))
-        .sort()
-        .join(",");
-    const ram = useAtomValue(runRamAtom(blockKey));
-    return { running, unread, ram };
-}
-
-// a folded board's line-1 marks: how many of its hidden bubbles work, and their unread turns
-function BoardRollupMarks({ running, unread }: { running: number; unread: number }) {
-    return (
-        <span
-            data-tree-board-rollup
-            className="flex flex-none items-center gap-[6px] text-[11px] tabular-nums text-muted"
-        >
-            {running > 0 ? (
-                <span
-                    data-tree-board-running={running}
-                    title={`${running} running`}
-                    aria-label={`${running} running`}
-                    className="flex items-center gap-[4px]"
-                >
-                    <StatusDot state="working" pulse className="!h-[6px] !w-[6px]" />
-                    {running}
-                </span>
-            ) : null}
-            {unread > 0 ? (
-                <span
-                    data-tree-board-unread={unread}
-                    aria-label={`${unread} finished ${unread === 1 ? "turn" : "turns"} not read yet`}
-                    className="flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-unread px-1 text-[9.5px] font-bold text-background"
-                >
-                    {unreadLabel(unread)}
-                </span>
-            ) : null}
-        </span>
     );
 }
 
@@ -5026,21 +4925,19 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const openBoards = useAtomValue(openBoardsAtom);
     const boardList = useBoardList("");
     const hiddenBoards = useAtomValue(hiddenBoardsAtom);
-    // which agent is a bubble of which board: a listed board's bubbles nest under its row
+    // which agent is a bubble of which board: a bubble's row stays where it is and says which board (markBubbles)
     const bubbles = useAtomValue(boardBubblesAtom);
     const boards = useMemo(
         () => treeBoards(boardList, new Set(openBoards.keys()), agents, hiddenBoards),
         [boardList, openBoards, agents, hiddenBoards]
     );
-    // every board's name, closed ones too, so a bubble whose board the list does not show names it (flatlist.ts)
+    // every board's name, closed ones too, so a bubble's row names its board (markBubbles)
     const boardNames = useMemo(
         () => new Map((boardList ?? []).map((b) => [`${b.project}/${b.id}`, b.name])),
         [boardList]
     );
-    // the hand-set order of the list's items, and the boards folded
+    // the hand-set order of the list's items
     const treeOrder = useAtomValue(treeOrderAtom);
-    const foldedBoardList = useAtomValue(foldedBoardsAtom);
-    const foldedBoards = useMemo(() => new Set(foldedBoardList), [foldedBoardList]);
     // project name -> root path, as activenav.ts builds it: the folders a terminal's branch chip is read against
     const registered = useAtomValue(projectsAtom);
     const roots = useMemo(() => {
@@ -5153,7 +5050,6 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         splits,
         boards,
         bubbles,
-        foldedBoards,
         boardNames,
         roster: [...agents, ...terminals],
         councils,
@@ -5639,7 +5535,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
                         pair={r.pair}
                         picks={picksFor(r.agent.id)}
                         inCouncil={seated.has(r.agent.id)}
-                        where={r.where}
+                        where={r.where ?? bubbleWhere(r.bubbleOf)}
                         moved={mode === "work" && movedByHand(blockPlaces, r.agent.transcriptPath)}
                     />
                 );

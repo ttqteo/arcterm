@@ -43,39 +43,18 @@ export function asleepFoldKey(project: string): string {
     return `asleep:\u0000${project}`;
 }
 
-/** Pure: the fold key of a board's bubbles (a board row's `boardProject`/`boardId`), apart from every project name and
- *  asleep group. It names the folder the board row is in (`project`, none in the Flat list), which holds it: the bubbles
- *  fold and open with that folder too (foldHas). */
-export function boardFoldKey(project: string | undefined, boardProject: string, boardId: string): string {
-    return `${BOARD_FOLD}${project ?? ""}\u0000${boardProject}/${boardId}`;
-}
-
-const BOARD_FOLD = "board:\u0000";
-
-// the folder a board fold key names, none for a board of the Flat list
-function boardFolder(key: string): string | undefined {
-    const folder = key.slice(BOARD_FOLD.length, key.indexOf("\u0000", BOARD_FOLD.length));
-    return folder !== "" ? folder : undefined;
-}
-
 type FoldRow = {
     kind: string;
     project?: string;
     asleep?: true;
     sleepers?: unknown;
-    depth?: number;
-    nested?: boolean;
-    boardProject?: string;
-    boardId?: string;
-    folded?: true;
 };
 
 // Flat's asleep rows (flatlist.ts): `*` is the one "N asleep" row, and under it one `*:<project>` line per project
 const FLAT_LINE = `${FLAT_ASLEEP}:`;
 
 /** Pure: whether the fold named `key` is in `list`: it is listed, or it is a Flat line's (`asleep:*:<project>`) or its
- *  sleepers' and the whole `*` group is listed, which holds them as a folder holds its asleep group, or it is a board's
- *  bubbles' (boardFoldKey) and the folder the board is in is listed. */
+ *  sleepers' and the whole `*` group is listed, which holds them as a folder holds its asleep group. */
 export function foldHas(list: readonly string[], key: string | undefined): boolean {
     if (key == null) {
         return false;
@@ -83,32 +62,18 @@ export function foldHas(list: readonly string[], key: string | undefined): boole
     if (list.includes(key)) {
         return true;
     }
-    if (key.startsWith(BOARD_FOLD)) {
-        const folder = boardFolder(key);
-        return folder != null && list.includes(folder);
-    }
     return list.includes(asleepFoldKey(FLAT_ASLEEP)) && key.startsWith(asleepFoldKey(FLAT_LINE));
 }
 
 /** Pure: the fold each row moves with: a sleeper inside an open asleep group (`asleep`), or any row of a folder of
- *  sleepers only (its folder row carries `sleepers` and folds as the group does), its group's (asleepFoldKey); a row
- *  nested under a board (an agent's one level in or deeper, or a check row, up to the next top-level row), the board's
- *  (boardFoldKey); every other row its project folder's (rowProjects). In the Flat list there are no folders: each
+ *  sleepers only (its folder row carries `sleepers` and folds as the group does), its group's (asleepFoldKey); every
+ *  other row its project folder's (rowProjects). In the Flat list there are no folders: each
  *  `*:<project>` line moves with the `*` row's group, and the sleepers under a line with that line's. */
 export function rowFolds(rows: readonly FoldRow[]): (string | undefined)[] {
     const projects = rowProjects(rows);
     let sleepersOnly = false;
     let line: string | undefined; // the Flat line whose sleepers are being walked
-    let board: string | undefined; // the board whose bubbles are being walked
     return rows.map((r, i) => {
-        const nested = (r.kind === "parent" && (r.depth ?? (r.nested ? 1 : 0)) > 0) || r.kind === "check";
-        if (board != null && nested) {
-            return board;
-        }
-        board =
-            r.kind === "board" && r.boardProject != null && r.boardId != null
-                ? boardFoldKey(projects[i], r.boardProject, r.boardId)
-                : undefined;
         if (r.kind === "group") {
             sleepersOnly = r.sleepers != null;
             return projects[i];
@@ -126,19 +91,12 @@ export function rowFolds(rows: readonly FoldRow[]): (string | undefined)[] {
 }
 
 /** Pure: the folds folded now: the project folders `collapsed`, the asleep group of each folder that is folded
- *  (its group row reads closed) or whose group row reads folded, so a group's sleepers fade with their folder too, and
- *  each board whose row reads folded (boardFoldKey). */
+ *  (its group row reads closed) or whose group row reads folded, so a group's sleepers fade with their folder too. */
 export function foldedKeys(rows: readonly (FoldRow & { open?: boolean })[], collapsed: readonly string[]): string[] {
-    const projects = rowProjects(rows);
     const groups = rows.flatMap((r) =>
         (r.kind === "group" || r.kind === "asleep") && !r.open && r.project != null ? [asleepFoldKey(r.project)] : []
     );
-    const boards = rows.flatMap((r, i) =>
-        r.kind === "board" && r.folded && r.boardProject != null && r.boardId != null
-            ? [boardFoldKey(projects[i], r.boardProject, r.boardId)]
-            : []
-    );
-    return [...collapsed, ...new Set(groups), ...boards];
+    return [...collapsed, ...new Set(groups)];
 }
 
 /** Pure: the folders folded in `prev` that `next` has open. */

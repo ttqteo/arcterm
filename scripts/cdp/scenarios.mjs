@@ -55474,7 +55474,7 @@ const ALF_BOARD_KEY = `${ALF_BOARD.project}/${ALF_BOARD.id}`;
 const ALF_LONE_KEY = `${ALF_LONE_BOARD.project}/${ALF_LONE_BOARD.id}`;
 const ALF_RUN = { lead: "alf-lead-run", worker: "alf-worker-run", dag: "alf-dag", projectpath: "C:/arc-verify/arcterm" };
 const ALF_PIN_TRANSCRIPT = "C:/arc-verify/arc-verify-alf-pinned.jsonl";
-const ALF_LS = ["agent.tree.mode", "agent.tree.order", "agent.tree.boardsFolded", "board.bubbles", "agent.openboards"];
+const ALF_LS = ["agent.tree.mode", "agent.tree.order", "board.bubbles", "agent.openboards"];
 // the hand-set order the scenario starts from: the gold agent last of the unpinned items
 const ALF_ORDER = [
     `agent:${ALF.pin}`,
@@ -55651,7 +55651,6 @@ const agentListFlat = {
             for (const k of ALF_LS) ctx.prev[k] = await h.ev(`localStorage.getItem(${JSON.stringify(k)})`);
             await h.ev(`localStorage.setItem("agent.tree.mode", ${JSON.stringify(JSON.stringify("flat"))})`);
             await h.ev(`localStorage.setItem("agent.tree.order", ${JSON.stringify(JSON.stringify(ALF_ORDER))})`);
-            await h.ev(`localStorage.setItem("agent.tree.boardsFolded", "[]")`);
             await h.ev(`localStorage.removeItem("board.bubbles"); localStorage.removeItem("agent.openboards")`);
             if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
             await h.goto("agent");
@@ -55694,31 +55693,9 @@ const agentListFlat = {
             return clicked === true;
         };
         const treeUp = `!!${row(ALF.gold)} && !!document.querySelector('[data-tree-board="${ALF_BOARD.id}"]') && !!document.querySelector("[data-agent-run-row]")`;
-        const foldState = () =>
-            h.ev(`(() => {
-                const btn = document.querySelector("[data-tree-board-fold]");
-                return {
-                    expanded: btn?.getAttribute("aria-expanded") ?? null,
-                    bubbles: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => !!${row("' + id + '")}),
-                    rollup: document.querySelector("[data-tree-board-rollup]") != null,
-                    running: document.querySelector("[data-tree-board-running]")?.getAttribute("data-tree-board-running") ?? null,
-                };
-            })()`);
-        const clickFold = () => h.ev(`(document.querySelector("[data-tree-board-fold]")?.click(), !!document.querySelector("[data-tree-board-fold]"))`);
-        // fold or unfold and wait until the fold shows the state (the exit is animated)
-        const foldTo = async (folded) => {
-            await clickFold();
-            const ok = await polishWaitFor(
-                h,
-                `(() => {
-                    const btn = document.querySelector("[data-tree-board-fold]");
-                    const shown = [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => !!${row("' + id + '")});
-                    return btn?.getAttribute("aria-expanded") === ${q(String(!folded))} && shown.every((s) => s === ${q(!folded)});
-                })()`,
-                4000
-            );
-            return { ok, state: await foldState() };
-        };
+        // the board a bubble's row names (` › <board>`, WhereLabel), null for none
+        const bubbleMark = (id) => h.ev(`document.querySelector('[data-agent-row="${id}"] [data-tree-where-board]')?.textContent?.trim() ?? null`);
+        const boardFolds = () => h.ev(`document.querySelectorAll("[data-tree-board-fold], [data-tree-board-rollup], [data-tree-board-chat]").length`);
 
         try {
             // 1. Tree (Flat)
@@ -55752,14 +55729,14 @@ const agentListFlat = {
                         };
                     })(),
                     homeFaint: document.querySelector('[data-tree-where="${ALF.home}"] span')?.classList.contains("text-ink-faint") ?? false,
-                    bubbleWhere: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => document.querySelector('[data-tree-where="' + id + '"]') != null),
+                    bubbleWhere: [${q(ALF.b1)}, ${q(ALF.b2)}].map((id) => document.querySelector('[data-tree-where="' + id + '"] [data-tree-where-board]')?.textContent?.trim() ?? null),
                     boardProject: document.querySelector('[data-tree-board="${ALF_BOARD.id}"] [data-tree-row-project]')?.getAttribute("data-tree-row-project") ?? null,
                     runProject: document.querySelector("[data-agent-run-row] [data-tree-row-project]")?.getAttribute("data-tree-row-project") ?? null,
                 };
             })()`);
             await h.shot(ALF_SHOT(1, "Tree"));
             rec(
-                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; portfolio-journal reads whole and its model gives way, arcterm keeps its model; the bubbles carry no where; the board row and the run row name their projects",
+                "1. Tree (Flat): no folder rows; the gold agent says portfolio-journal in its line's muted ink, the agent with no project \"no folder\" fainter; portfolio-journal reads whole and its model gives way, arcterm keeps its model; each bubble names its project › its board; the board row and the run row name their projects",
                 up &&
                     flat1.mode === "flat" &&
                     flat1.folders === 0 &&
@@ -55770,36 +55747,35 @@ const agentListFlat = {
                     flat1.goldModelShown === false &&
                     flat1.arcModelShown === true &&
                     flat1.homeFaint &&
-                    flat1.bubbleWhere.every((w) => w === false) &&
+                    flat1.bubbleWhere.every((w) => w === ALF_BOARD.name) &&
                     flat1.boardProject === ALF_BOARD.project &&
                     flat1.runProject === "arcterm",
                 { up, ...flat1 }
             );
 
-            // 2. ByProject: the Settings row's Segmented, then the folders and the board's chevron, and a fold in By project
+            // 2. ByProject: the Settings row's Segmented, then the folders; the board row is its name alone
             const toProject = await settingsMode("By project");
             const stored = await mode();
             await h.goto("agent");
             const folders = await polishWaitFor(h, `document.querySelectorAll("[data-agent-folder]").length >= 3 && ${treeUp}`, WAIT_MS);
-            const chev = await foldState();
+            const extras = await boardFolds();
             await h.shot(ALF_SHOT(2, "ByProject"));
             rec(
-                "2. ByProject: Settings → Appearance → Agent list → By project writes agent.tree.mode \"project\"; the Agent surface has folder rows again and the board row an open chevron",
-                toProject && stored === "project" && folders && chev.expanded === "true",
-                { toProject, stored, folders, chevron: chev }
+                "2. ByProject: Settings → Appearance → Agent list → By project writes agent.tree.mode \"project\"; the Agent surface has folder rows again and the board row has no chevron, count or second line",
+                toProject && stored === "project" && folders && extras === 0,
+                { toProject, stored, folders, extras }
             );
-            // the fold in By project (BoardFolded)
-            const foldedP = await foldTo(true);
-            await h.shot(ALF_SHOT(2, "BoardFolded"));
-            const unfoldedP = await foldTo(false);
+            // the bubbles in By project: rows of their folder's top level, as its other agents, each saying › and its board
+            const lefts = await h.ev(`[${q(ALF.b1)}, ${q(ALF.b2)}, ${q(ALF.lone)}].map((id) => document.querySelector('[data-agent-row="' + id + '"]')?.getBoundingClientRect().left ?? null)`);
+            const marks = await Promise.all([ALF.b1, ALF.b2, ALF.lone].map((id) => bubbleMark(id)));
+            await h.shot(ALF_SHOT(2, "BubblesInPlace"));
             rec(
-                "2b. BoardFolded (By project): the chevron hides the bubbles, aria-expanded is false and the rollup shows one running; pressing it again brings them back",
-                foldedP.ok &&
-                    foldedP.state.rollup &&
-                    foldedP.state.running === "1" &&
-                    unfoldedP.ok &&
-                    unfoldedP.state.rollup === false,
-                { folded: foldedP.state, unfolded: unfoldedP.state }
+                "2b. BubblesInPlace (By project): a board's bubbles are top-level rows, at the indent of the folder's other agents, and say › and their board's name, the lone bubble too",
+                lefts.every((l) => l != null && Math.abs(l - lefts[2]) <= 1) &&
+                    marks[0] === ALF_BOARD.name &&
+                    marks[1] === ALF_BOARD.name &&
+                    marks[2] === ALF_LONE_BOARD.name,
+                { lefts, marks }
             );
 
             // 3. Motion-Drag (By project, refused): an arcterm agent over a gap in another folder shows no line
@@ -55821,26 +55797,17 @@ const agentListFlat = {
                 refused
             );
 
-            // 4. back to Flat; BoardFolded and Motion-BoardFold
+            // 4. back to Flat
             const toFlat = await settingsMode("No grouping");
             const storedFlat = await mode();
             await h.goto("agent");
-            await polishWaitFor(h, `${treeUp} && document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") === "flat"`, WAIT_MS);
-            const folded = await foldTo(true);
-            await h.shot(ALF_SHOT(4, "BoardFolded"));
-            const mid = await h.ev(`document.querySelector("[data-tree-board-rollup]")?.textContent?.trim() ?? null`);
-            await h.shot(ALF_SHOT(4, "Motion-BoardFold"));
-            const unfolded = await foldTo(false);
+            const flatBack = await polishWaitFor(h, `${treeUp} && document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") === "flat"`, WAIT_MS);
+            const flatExtras = await boardFolds();
+            await h.shot(ALF_SHOT(4, "FlatBack"));
             rec(
-                "4. BoardFolded and Motion-BoardFold (Flat): the chevron hides the bubbles and sets aria-expanded false, the rollup shows its badge sum; pressing it again brings the bubbles back",
-                toFlat &&
-                    storedFlat === "flat" &&
-                    folded.ok &&
-                    folded.state.rollup &&
-                    folded.state.running === "1" &&
-                    unfolded.ok &&
-                    unfolded.state.bubbles.every(Boolean),
-                { toFlat, storedFlat, folded: folded.state, rollupText: mid, unfolded: unfolded.state }
+                "4. FlatBack: No grouping writes agent.tree.mode \"flat\" and the board row there has no chevron or count either",
+                toFlat && storedFlat === "flat" && flatBack && flatExtras === 0,
+                { toFlat, storedFlat, flatBack, flatExtras }
             );
 
             // 5. Tree (where link): the lone bubble's board name opens that board
@@ -55967,7 +55934,7 @@ const agentListFlat = {
                 still
             );
 
-            // 9. reduced motion: the page starts over under the emulated preference; folding the board slides nothing
+            // 9. reduced motion: the page starts over under the emulated preference; opening the asleep group slides nothing
             await h.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
             ctx.mediaEmulated = true;
             const reloaded = await ahReload(h);
@@ -55977,14 +55944,14 @@ const agentListFlat = {
             const back = await polishWaitFor(h, treeUp, WAIT_MS);
             const reducedSample = await AC.agentPage(
                 h,
-                alfSampleBody(`document.querySelector("[data-tree-board-fold]")?.click();`)
+                alfSampleBody(`document.querySelector('[data-asleep-group="*"]')?.click();`)
             );
             await h.shot(ALF_SHOT(9, "Reduced"));
-            const reducedFold = await foldState();
+            const reducedOpen = await h.ev(`!!document.querySelector('[data-asleep-group="*:arcterm"]')`);
             rec(
-                "9. Reduced motion: with prefers-reduced-motion on, folding the board slides no row (every transform none for 300 ms) and still hides the bubbles",
-                reloaded && reduced === true && back && reducedFold.expanded === "false" && reducedSample.frames >= 5 && reducedSample.rows > 0 && reducedSample.badCount === 0,
-                { reloaded, reduced, back, fold: reducedFold, ...reducedSample }
+                "9. Reduced motion: with prefers-reduced-motion on, opening the asleep group slides no row (every transform none for 300 ms) and still shows its lines",
+                reloaded && reduced === true && back && reducedOpen && reducedSample.frames >= 5 && reducedSample.rows > 0 && reducedSample.badCount === 0,
+                { reloaded, reduced, back, reducedOpen, ...reducedSample }
             );
         } catch (e) {
             rec("the steps ran to the end", false, String(e?.message ?? e));

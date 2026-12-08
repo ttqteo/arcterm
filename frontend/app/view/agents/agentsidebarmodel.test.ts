@@ -981,42 +981,40 @@ describe("projectTree", () => {
         });
 
         describe("bubbles", () => {
-            const depthOf = (rows: ProjectTreeRow[], id: string) => {
-                const r = rows.find((x) => (x.kind === "parent" || x.kind === "check") && x.agent.id === id);
-                return r?.kind === "parent" ? rowDepth(r) : r?.kind === "check" ? (r.depth ?? 1) : undefined;
-            };
+            const of = (rows: ProjectTreeRow[], id: string) =>
+                rows.find((r) => r.kind === "parent" && r.agent.id === id);
 
-            it("nests a board's bubbles under its row, oldest first, one level in, and the board names no chat", () => {
+            it("leaves a listed board's bubbles where they were, top level, each marked with its board", () => {
                 const rows = build([agent("a"), agent("b"), agent("c")], [term("t1")], {
                     boards: [tb("b1", "c"), tb("b2", "a")],
                     bubbles: { "waveterm/b1": ["c", "a"] },
+                    boardNames: new Map([["waveterm/b1", "name-b1"]]),
                 });
                 expect(shape(rows)).toEqual([
                     "group:waveterm:3a:1t",
-                    "a:b",
-                    "board:b1:name-c",
-                    "a:c",
                     "a:a",
+                    "a:b",
+                    "a:c",
+                    "board:b1:name-c",
                     "board:b2:name-a",
                     "divider:waveterm",
                     "t:t1",
                 ]);
-                expect(rows.find((r) => r.kind === "board" && r.boardId === "b1")).toMatchObject({ bubbles: 2 });
-                expect(rows.find((r) => r.kind === "board" && r.boardId === "b2")).not.toHaveProperty("bubbles");
-                expect(depthOf(rows, "c")).toBe(1);
-                // j/k step in the order drawn
-                expect(treeNavIds(rows)).toEqual(["b", "c", "a", "t1"]);
+                for (const id of ["a", "c"]) {
+                    const r = of(rows, id);
+                    expect(r).toMatchObject({ bubbleOf: { project: "waveterm", boardId: "b1", name: "name-b1" } });
+                    expect(r?.kind === "parent" ? rowDepth(r) : undefined).toBe(0);
+                }
+                expect(of(rows, "b")).not.toHaveProperty("bubbleOf");
+                // a board row counts nothing and folds nothing
+                const board = rows.find((r) => r.kind === "board" && r.boardId === "b1");
+                expect(board).not.toHaveProperty("bubbles");
+                expect(board).not.toHaveProperty("folded");
+                expect(board).not.toHaveProperty("hidden");
+                expect(treeNavIds(rows)).toEqual(["a", "b", "c", "t1"]);
             });
 
-            it("leaves a bubble where it was when its board is not listed in the folder", () => {
-                const rows = build([agent("a"), agent("b")], [], {
-                    boards: [tb("b2")],
-                    bubbles: { "waveterm/b1": ["a"], "loom/b2": ["b"] },
-                });
-                expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "a:a", "a:b", "board:b2:name-a"]);
-            });
-
-            it("moves a bubble with its check rows, each a level further in", () => {
+            it("a bubble with check rows keeps them where they were", () => {
                 const c = agent("c");
                 const j = agent("j");
                 const tree: AgentTreeRow[] = [
@@ -1026,27 +1024,31 @@ describe("projectTree", () => {
                     { kind: "parent", agent: agent("a"), project: "waveterm" },
                 ];
                 const rows = build([], [], { tree, boards: [tb("b1", "c")], bubbles: { "waveterm/b1": ["c"] } });
-                expect(shape(rows)).toEqual(["group:waveterm:3a:0t", "a:a", "board:b1:name-c", "a:c", "check:j:judge"]);
-                expect(depthOf(rows, "c")).toBe(1);
-                expect(depthOf(rows, "j")).toBe(2);
+                expect(shape(rows)).toEqual(["group:waveterm:3a:0t", "a:c", "check:j:judge", "a:a", "board:b1:name-c"]);
+                expect(of(rows, "c")).toMatchObject({ bubbleOf: { boardId: "b1" } });
             });
 
-            it("keeps a sleeping bubble under its board, never in the asleep group", () => {
+            it("keeps a sleeping bubble in its place, never in the asleep group", () => {
                 const s = { ...agent("s"), sleeping: { since: 1, freedBytes: 0 } };
-                const rows = build([agent("a"), s], [], {
+                const z = { ...agent("z"), sleeping: { since: 1, freedBytes: 0 } };
+                const listed = build([s, agent("a"), z], [], {
                     boards: [tb("b1", "s")],
                     bubbles: { "waveterm/b1": ["s"] },
                 });
-                expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "a:a", "board:b1:name-s", "a:s"]);
+                expect(shape(listed)).toEqual(["group:waveterm:3a:0t", "a:s", "a:a", "board:b1:name-s", "asleep"]);
+                // the rule holds for a bubble whose board the folder does not list too
+                const lone = build([s, agent("a")], [], { bubbles: { "loom/b2": ["s"] } });
+                expect(shape(lone)).toEqual(["group:waveterm:2a:0t", "a:s", "a:a"]);
             });
 
-            it("nests in a filtered project too", () => {
+            it("marks in a filtered project too", () => {
                 const rows = build([agent("a"), agent("b")], [], {
                     filter: "waveterm",
                     boards: [tb("b1", "a")],
                     bubbles: { "waveterm/b1": ["a"] },
                 });
-                expect(shape(rows)).toEqual(["a:b", "board:b1:name-a", "a:a"]);
+                expect(shape(rows)).toEqual(["a:a", "a:b", "board:b1:name-a"]);
+                expect(of(rows, "a")).toMatchObject({ bubbleOf: { boardId: "b1" } });
             });
         });
     });
@@ -1067,7 +1069,7 @@ describe("projectTree", () => {
             expect(open.find((r) => r.kind === "asleep")).toMatchObject({ open: true });
         });
 
-        it("a bubble left in place says which board it is on, by name when boardNames has it", () => {
+        it("a bubble says which board it is on, by name when boardNames has it", () => {
             const rows = build([agent("a"), agent("b")], [], {
                 bubbles: { "waveterm/b1": ["a"], "loom/b2": ["b"] },
                 boardNames: new Map([["waveterm/b1", "Roadmap"]]),
@@ -1076,70 +1078,6 @@ describe("projectTree", () => {
             expect(of("a")).toMatchObject({ bubbleOf: { project: "waveterm", boardId: "b1", name: "Roadmap" } });
             // no name known: the board's id stands in
             expect(of("b")).toMatchObject({ bubbleOf: { project: "loom", boardId: "b2", name: "b2" } });
-        });
-
-        it("a bubble nested under its listed board has no bubbleOf", () => {
-            const rows = build([agent("a")], [], {
-                boards: [{ boardProject: "waveterm", boardId: "b1", name: "n", chatId: "", chat: "", activets: 1 }],
-                bubbles: { "waveterm/b1": ["a"] },
-            });
-            expect(rows.find((r) => r.kind === "parent")).not.toHaveProperty("bubbleOf");
-        });
-    });
-
-    describe("nestBubbles fold", () => {
-        const tb = (id: string, chatId = "a") => ({
-            boardProject: "waveterm",
-            boardId: id,
-            name: `name-${id}`,
-            chatId,
-            chat: `name-${chatId}`,
-            activets: 1,
-        });
-        const asking = (id: string): AgentVM => ({ ...agent(id), state: "asking" });
-        const boardRow = (rows: ProjectTreeRow[]) => rows.find((r) => r.kind === "board");
-
-        it("folds a board's idle bubbles out of the rows, and lists their heads in hidden", () => {
-            const rows = build([agent("a"), agent("b"), agent("c")], [], {
-                boards: [tb("b1", "c")],
-                bubbles: { "waveterm/b1": ["a", "b"] },
-                foldedBoards: new Set(["waveterm/b1"]),
-            });
-            expect(shape(rows)).toEqual(["group:waveterm:3a:0t", "a:c", "board:b1:name-c"]);
-            expect(boardRow(rows)).toMatchObject({ folded: true, hidden: ["a", "b"], bubbles: 2 });
-        });
-
-        it("an asking bubble stays out of the fold", () => {
-            const rows = build([asking("a"), agent("b")], [], {
-                boards: [tb("b1", "c")],
-                bubbles: { "waveterm/b1": ["a", "b"] },
-                foldedBoards: new Set(["waveterm/b1"]),
-            });
-            expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "board:b1:name-c", "a:a"]);
-            expect(boardRow(rows)).toMatchObject({ folded: true, hidden: ["b"], bubbles: 2 });
-        });
-
-        it("is the same as today's output when the board is not folded", () => {
-            const input = { boards: [tb("b1", "c")], bubbles: { "waveterm/b1": ["a", "b"] } };
-            const plain = build([agent("a"), agent("b")], [], input);
-            const other = build([agent("a"), agent("b")], [], { ...input, foldedBoards: new Set(["waveterm/other"]) });
-            expect(other).toEqual(plain);
-            expect(boardRow(plain)).not.toHaveProperty("folded");
-            expect(boardRow(plain)).not.toHaveProperty("hidden");
-        });
-
-        it("passes foldedBoards through projectTree: one board folded inside a folder", () => {
-            const rows = build([agent("a"), agent("b")], [], {
-                boards: [tb("b1", "a"), tb("b2", "b")],
-                bubbles: { "waveterm/b1": ["a"], "waveterm/b2": ["b"] },
-                foldedBoards: new Set(["waveterm/b1"]),
-            });
-            expect(shape(rows)).toEqual(["group:waveterm:2a:0t", "board:b1:name-a", "board:b2:name-b", "a:b"]);
-            expect(rows.find((r) => r.kind === "board" && r.boardId === "b1")).toMatchObject({
-                folded: true,
-                hidden: ["a"],
-            });
-            expect(rows.find((r) => r.kind === "board" && r.boardId === "b2")).not.toHaveProperty("folded");
         });
     });
 
