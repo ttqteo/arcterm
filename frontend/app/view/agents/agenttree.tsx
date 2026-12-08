@@ -17,12 +17,15 @@ import {
     computeEntrances,
     initialEntranceState,
     MOTION,
+    springFoldHeight,
 } from "@/app/element/motiontokens";
+import { usePartMotion } from "@/app/element/springbatch";
 import { Tooltip } from "@/app/element/tooltip";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { globalStore } from "@/app/store/jotaiStore";
 import * as WOS from "@/app/store/wos";
 import { pathMenuItems } from "@/app/view/code/pathmenu";
+import { briefingStateAtom, loadBriefingIfNone } from "@/app/view/jarvis/briefingstore";
 import { openTarget, peekTarget } from "@/app/view/jarvis/openref";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type PrimitiveAtom } from "jotai";
@@ -45,6 +48,7 @@ import {
     Copy,
     CopyPlus,
     CornerUpLeft,
+    Diamond,
     ExternalLink,
     FileDiff,
     Folder,
@@ -58,6 +62,7 @@ import {
     MessageCircleQuestion,
     MessagesSquare,
     Moon,
+    MoveHorizontal,
     Pencil,
     PenTool,
     Pin,
@@ -91,6 +96,7 @@ import { openBoardsAtom } from "../boards/boardentries";
 import { dismissBoard, hiddenBoardsAtom, openBoard, removeFromBoard } from "../boards/boardsplitstore";
 import { useBoardList } from "../boards/boardstore";
 import { confirmCloseAgents, confirmCloseProject, confirmCloseRun, confirmCloseSession } from "./agentactions";
+import { blockDropTarget, knownLabels, moveBlock, OTHER_BLOCK, type BlockDrop } from "./agentblocks";
 import {
     centerModeAtom,
     heldSelAtom,
@@ -102,6 +108,14 @@ import {
 } from "./agentcenter";
 import { beginAgentDrag, beginTreeDrag, endAgentDrag, treeDragAtom } from "./agentdragstore";
 import { placementStyle } from "./agentgrid";
+import {
+    blockPlacesAtom,
+    groupingUnavailableAtom,
+    mergeBlockLabels,
+    moveToBlock,
+    renameBlockLabels,
+    runGroupingTurn,
+} from "./agentgroupstore";
 import { agentOwnRamAtom, agentRamAtom, bgTaskRamAtom, runRamAtom, useAgentRamPoll } from "./agentramstore";
 import { shortTabId } from "./agentrowmodel";
 import type { AgentsViewModel } from "./agents";
@@ -198,14 +212,14 @@ import { DRAFT_TITLE, draftAgentIdsAtom } from "./draftmarks";
 import { fallAsleepLabel, fallingAsleepOf } from "./fallasleepstore";
 import { finalRowFocusId, type FinalTone } from "./finalstage";
 import { useFinalStageView } from "./finalstageviews";
-import { sidebarRows } from "./flatlist";
+import { blockItems, pinnedRowCount, sidebarRows } from "./flatlist";
 import { focusIntentAtom, intentSettled, selectedRowId, switchFocus } from "./focusswitch";
 import { foldedKeys, foldHas, foldVariants, newlyOpened, rowFolds, type FoldCustom } from "./foldmotion";
-import { isTreeItemDrag, type TreeDragItem } from "./griddrop";
+import { isDividerDrag, isTreeItemDrag, type TreeItemDrag } from "./griddrop";
 import { canOpenInSplit, isInSplit, openInSplit, projectGridsAtom, removeFromSplit, treeSplits } from "./gridstore";
 import { LandedClose } from "./landedclose";
 import { LandLine } from "./landprogressview";
-import { laterSince, laterTitle, markedAgentIds } from "./latermodel";
+import { laterKey, laterSince, laterTitle, markedAgentIds } from "./latermodel";
 import { laterMarksAtom, setLater } from "./laterstore";
 import { openLauncher } from "./launcherstore";
 import { LEAD_MARK_CLASS, leadMark } from "./leadcardmodel";
@@ -221,10 +235,22 @@ import { startingJudgesAtom, usePairs, useRestingJudges } from "./pairstore";
 import { parkedAge, parkedMeta, parkedTitle } from "./parkedmodel";
 import { openParked, parkedLaunchesAtom, removeParkedWithUndo, showHeld, startHeld } from "./parkedstore";
 import { PermissionRowLine, PermissionRowNote, useRowPermission } from "./permissionrow";
-import { pinnedAgentIds } from "./pinmodel";
+import { canPin, PIN_CAP, pinCount, pinnedAgentIds, pinRefusedMessage, type PinMarks } from "./pinmodel";
 import { pinMarksAtom, setPinned } from "./pinstore";
 import { collapsedProjectsAtom, openAsleepAtom, pinnedProjectsAtom, toggleFold } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
+import {
+    blockRenameId,
+    effortTitleMap,
+    groupingSessions,
+    isLabelBlock,
+    itemDropPlan,
+    keptAgentIds,
+    mergeTargets,
+    movedByHand,
+    renamedBlockKey,
+    shownBlockKeys,
+} from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { sameRosterShape, useLiveAgent } from "./rostershare";
 import { rowCols, type RamReading, type RowCell, type RowColKey } from "./rowcols";
@@ -317,6 +343,7 @@ import {
     visibleSubagents,
 } from "./session-models/sessionviewmodel";
 import { sessionsArchiveAtom } from "./sessionsarchivestore";
+import { openSettingsSection } from "./settingsstore";
 import { startingMeta, type StartingRun } from "./startingrunsmodel";
 import { cancelStartingRun, dismissStartingRun, retryStartingRun, startingRunsAtom } from "./startingrunsstore";
 import { ServerMark, StatusDot } from "./statusdot";
@@ -340,7 +367,6 @@ import { detachedPeekTask, rowDetached, type DetachedTreeRow } from "./treedetac
 import { useTreeMoveLog } from "./treemoveslog";
 import {
     applyDrop,
-    canDrop,
     dropTarget,
     orderAnchors,
     reconcileOrder,
@@ -349,7 +375,7 @@ import {
     type TreeMode,
 } from "./treeorder";
 import { folderServers, rowServers } from "./treeservers";
-import { foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { blockOrderAtom, foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
 import { unreadLabel, unreadTotal } from "./unreadagents";
 import { unreadAgentsAtom } from "./unreadagentsstore";
 import { isWaking, wakingAtom } from "./wakingstore";
@@ -611,7 +637,7 @@ function agentRowMenuItems(
             click: () => void navigator.clipboard.writeText(agent.name),
         },
         idMenuItem(agent),
-        ...(lead == null ? [pinMenuItem(agent.transcriptPath, pinned)] : []),
+        ...(lead == null ? [pinMenuItem(model, agent.transcriptPath, pinned)] : []),
         laterMenuItem(agent.transcriptPath, later),
         ...sleepMenuItems(agent),
         ...boardMenuItems(model, agent),
@@ -1644,8 +1670,10 @@ function ParentRow({
     checks,
     pair,
     where,
+    moved,
 }: {
     where?: RowWhere; // the Flat list's line naming the project and the board it is a bubble of (flatlist.ts)
+    moved?: boolean; // By work: the person put it in its block by hand (movedByHand), so no grouping turn moves it
     model: AgentsViewModel;
     agent: AgentVM;
     checks?: ChecksFold; // the builder check and judge sessions it started, which its chip folds
@@ -2046,6 +2074,7 @@ function ParentRow({
                         </span>
                         <PaneTag model={model} id={agent.id} />
                         {pinned && lead == null ? <PinMark /> : null}
+                        {moved ? <MovedMark /> : null}
                         {laterAt != null ? <LaterMark title={laterTitle(laterAt, now, formatAgeShort)} /> : null}
                         {/* a lead's second line already holds its workers chip, progress and badges */}
                         {lead ? subsChip : null}
@@ -2952,17 +2981,38 @@ function idMenuItem(agent: AgentVM): ContextMenuItem {
     };
 }
 
-// A plain agent's Pin item (pinmodel.ts): Pin to top, or Unpin once pinned. A pinned agent stands at the top of its
-// folder and is never gathered into the asleep group. Disabled for a session with no transcript yet, which has no id.
-function pinMenuItem(transcriptPath: string | undefined, pinned: boolean): ContextMenuItem {
-    return pinned
-        ? { label: "Unpin", icon: <PinOff size={15} />, click: () => setPinned(transcriptPath, false) }
-        : {
-              label: "Pin to top",
-              icon: <Pin size={15} />,
-              enabled: !!transcriptPath,
-              click: () => setPinned(transcriptPath, true),
-          };
+// A plain agent's Pin item (pinmodel.ts): Pin to top, or Unpin once pinned. A pinned agent stands at the top of the list
+// (of its folder in By project) and is never gathered into the asleep group. Disabled for a session with no transcript yet,
+// which has no id, and at the cap: PIN_CAP live pins, the count read over the agents that have a row, not over the stored
+// pins (a closed agent's pin costs no slot). The disabled item says why (its hint is the count, its tooltip the refusal),
+// and a press that lands after the cap was reached meanwhile raises the same line as a toast. Unpin is never gated.
+function pinMenuItem(model: AgentsViewModel, transcriptPath: string | undefined, pinned: boolean): ContextMenuItem {
+    if (pinned) {
+        return { label: "Unpin", icon: <PinOff size={15} />, click: () => setPinned(transcriptPath, false) };
+    }
+    const key = laterKey(transcriptPath);
+    const marks = globalStore.get(pinMarksAtom);
+    const agents = globalStore.get(model.agentsAtom);
+    const atCap = key != null && !canPin(marks, agents, key);
+    const refuse = (m: PinMarks, a: AgentVM[]) =>
+        pushToast({ title: "Pin limit reached", message: pinRefusedMessage(m, a), level: "warn" });
+    return {
+        label: "Pin to top",
+        icon: <Pin size={15} />,
+        enabled: key != null && !atCap,
+        ...(atCap
+            ? { sublabel: `${pinCount(marks, agents)} / ${PIN_CAP}`, title: pinRefusedMessage(marks, agents) }
+            : {}),
+        click: () => {
+            const nowMarks = globalStore.get(pinMarksAtom);
+            const nowAgents = globalStore.get(model.agentsAtom);
+            if (key != null && !canPin(nowMarks, nowAgents, key)) {
+                refuse(nowMarks, nowAgents);
+                return;
+            }
+            setPinned(transcriptPath, true);
+        },
+    };
 }
 
 // The mark after a pinned agent's name: why it sits at the folder's top, and asleep outside the asleep group.
@@ -2970,6 +3020,22 @@ function PinMark() {
     return (
         <span role="img" aria-label="Pinned" title="Pinned" data-agent-pinned className="flex flex-none text-ink-faint">
             <Pin size={11} aria-hidden />
+        </span>
+    );
+}
+
+// The mark after the name of an agent the person put in its block by hand (agentgroupstore.ts moveToBlock): the small arrows
+// the board draws. It stays where it was put: no grouping turn files it again.
+function MovedMark() {
+    return (
+        <span
+            role="img"
+            aria-label="Moved by hand"
+            title="You put this agent in its block"
+            data-agent-moved
+            className="flex flex-none text-ink-faint"
+        >
+            <MoveHorizontal size={10} aria-hidden />
         </span>
     );
 }
@@ -4456,19 +4522,26 @@ function ElsewhereRow({ model, agents, asking }: { model: AgentsViewModel; agent
 // A place between two rows of the list where a dragged item may land (treeorder.ts dropTarget). It is 6px of the row
 // wrapper's edge and exists only while an item is dragged: a 2px accent line shows when the drop would be taken, and
 // nothing shows (and the drop is refused) when canDrop says no. The line appears and goes at once, with no fade.
+//
+// Under By work `drop` is the gap against the blocks (agentblocks.ts blockDropTarget), and railblocks.ts's itemDropPlan
+// says what the drop does with them: an agent lands inside a block's rows only, and one dropped into another block is
+// filed there by hand (moveToBlock, stamped "hand", so no grouping turn files it again) as it takes its place in the order.
 function TreeGap({
     gap,
     drag,
     mode,
+    drop,
     end,
 }: {
     gap: DropGap;
-    drag: TreeDragItem;
+    drag: TreeItemDrag;
     mode: TreeMode;
+    drop?: BlockDrop;
     end?: boolean; // the gap after the list's last row: it hangs off that row's bottom edge
 }) {
     const [over, setOver] = useState(false);
-    const ok = canDrop(drag, gap, mode);
+    const plan = itemDropPlan(drag, gap, mode, drop);
+    const ok = plan.ok;
     return (
         <div
             data-tree-gap={gap.before ?? "end"}
@@ -4488,6 +4561,10 @@ function TreeGap({
                     return;
                 }
                 e.preventDefault();
+                // one write per drop: moveToBlock reads the places whole, so a second in the same tick would clobber it
+                if (plan.into != null && drag.session != null) {
+                    void moveToBlock(drag.session, plan.into);
+                }
                 globalStore.set(treeOrderAtom, applyDrop(globalStore.get(treeOrderAtom), drag, gap));
             }}
             className={cn("absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]")}
@@ -4495,6 +4572,254 @@ function TreeGap({
             {over && ok ? (
                 <div className="pointer-events-none absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" />
             ) : null}
+        </div>
+    );
+}
+
+// A place where a dragged block divider may land (agentblocks.ts blockDropTarget): right above a block's divider, or at the
+// end of the blocks. `before` is the key of the block it would go right before, null for the end. The same 6px edge and
+// accent line as TreeGap; a drop reorders the blocks (blockOrderAtom) and leaves the agents inside them as they were.
+function BlockGap({
+    before,
+    dragged,
+    shown,
+    end,
+}: {
+    before: string | null;
+    dragged: string;
+    shown: readonly string[]; // the block keys as drawn, which seed the order when the person never stored one
+    end?: boolean;
+}) {
+    const [over, setOver] = useState(false);
+    return (
+        <div
+            data-block-gap={before ?? "end"}
+            data-block-gap-on={over ? "" : undefined}
+            onDragOver={(e) => {
+                if (!isTreeItemDrag(e.dataTransfer?.types)) {
+                    return;
+                }
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+                setOver(false);
+                if (!isTreeItemDrag(e.dataTransfer?.types)) {
+                    return;
+                }
+                e.preventDefault();
+                globalStore.set(blockOrderAtom, moveBlock(globalStore.get(blockOrderAtom), dragged, before, shown));
+            }}
+            className={cn("absolute inset-x-0 z-10 h-[6px]", end ? "bottom-[-3px]" : "top-[-3px]")}
+        >
+            {over ? <div className="pointer-events-none absolute inset-x-[8px] top-[2px] h-[2px] bg-accent" /> : null}
+        </div>
+    );
+}
+
+type DividerBlock = NonNullable<Extract<ProjectTreeRow, { kind: "divider" }>["block"]>;
+
+// The initiatives the Brief last loaded (briefingstore.ts), which By work's blocks take their titles from. The selection
+// keeps the array across the briefing's loading flag, so the tree is drawn again only when the summaries move.
+const effortSummariesAtom = selectAtom(briefingStateAtom, (s) => s.snapshot?.state.efforts);
+
+// The mark of a block the model made: eight short rays, as the board draws it.
+function SparkMark() {
+    return (
+        <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+            data-block-icon="model"
+            className="flex-none text-ink-faint"
+        >
+            <path d="M12 3v3" />
+            <path d="M12 18v3" />
+            <path d="m5.6 5.6 2.1 2.1" />
+            <path d="m16.3 16.3 2.1 2.1" />
+            <path d="M3 12h3" />
+            <path d="M18 12h3" />
+            <path d="m5.6 18.4 2.1-2.1" />
+            <path d="m16.3 7.7 2.1-2.1" />
+        </svg>
+    );
+}
+
+// Where a block came from, as a 10px mark: the initiative's diamond, the model's rays, the arrows of a block the person
+// made by hand (an agent they moved into it), none for Other. There is no folder mark: By work never cuts by project.
+function BlockMark({ source }: { source: DividerBlock["source"] }) {
+    switch (source) {
+        case "effort":
+            return (
+                <Diamond
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden
+                    data-block-icon="effort"
+                    className="flex-none text-ink-faint"
+                />
+            );
+        case "model":
+            return <SparkMark />;
+        case "hand":
+            return (
+                <MoveHorizontal
+                    size={10}
+                    strokeWidth={2}
+                    aria-hidden
+                    data-block-icon="hand"
+                    className="flex-none text-ink-faint"
+                />
+            );
+        default:
+            return null;
+    }
+}
+
+// The inline editor of a label block's name, in place of the label while it is renamed from the divider's menu. Enter and
+// blur commit, Escape cancels, an emptied or unchanged name changes nothing. It goes by `renamingRowAtom` like a row's
+// rename box does, so the Escape binding yields to it and starting a row rename closes it.
+function BlockRenameBox({ blockKey, initial }: { blockKey: string; initial: string }) {
+    const [draft, setDraft] = useState(initial);
+    const settled = useRef(false);
+    const id = blockRenameId(blockKey);
+    const end = () => {
+        if (globalStore.get(renamingRowAtom) === id) {
+            globalStore.set(renamingRowAtom, null);
+        }
+    };
+    const finish = (save: boolean) => {
+        if (settled.current) {
+            return;
+        }
+        settled.current = true;
+        const to = save ? renamedBlockKey(blockKey, draft) : null;
+        end();
+        if (to != null) {
+            void renameBlockLabels(blockKey, to);
+        }
+    };
+    // the block can vanish under an open box (its agents closed): an unmounting input fires no blur
+    useEffect(() => end, [id]);
+    return (
+        <input
+            autoFocus
+            data-block-rename={blockKey}
+            onFocus={(e) => e.currentTarget.select()}
+            value={draft}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    finish(true);
+                }
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    finish(false);
+                }
+            }}
+            onBlur={() => finish(true)}
+            placeholder="Name this block"
+            aria-label="Block name"
+            className="min-w-0 flex-1 select-text rounded-[4px] border border-accent bg-surface px-[4px] text-[11px] font-medium text-primary focus:outline-none"
+        />
+    );
+}
+
+// A block's divider in By work (flatlist.ts's `divider` row that carries a `block`): a thin row, not an agent row. A 10px
+// mark for where the block came from, the label at 11px in medium `secondary`, the count in `ink-faint`, then a 1px rule to
+// the right edge: no caps, no background, no box, one step of tone and a rule. Every block but Other drags, which reorders
+// the blocks (Other is always last), and a label block's right-click menu renames it or merges it into another block.
+function BlockDivider({
+    block,
+    renaming,
+    onMenu,
+    drag,
+}: {
+    block: DividerBlock;
+    renaming: boolean;
+    onMenu?: (e: React.MouseEvent) => void;
+    drag?: { start: (e: React.DragEvent) => void; end: () => void };
+}) {
+    return (
+        <div
+            data-block-divider={block.key}
+            data-block-source={block.source}
+            data-block-count={block.count}
+            draggable={drag != null && !renaming ? true : undefined}
+            onDragStart={drag?.start}
+            onDragEnd={drag?.end}
+            onContextMenu={onMenu}
+            // a label block takes the keyboard focus, so Shift+F10 (or the menu key) raises its menu without the pointer
+            tabIndex={onMenu != null ? 0 : undefined}
+            className={cn(
+                "flex items-center gap-[6px] px-[10px] pb-[3px] pt-[8px]",
+                onMenu != null && "rounded-[6px] outline-none focus-visible:bg-surface-hover"
+            )}
+        >
+            <BlockMark source={block.source} />
+            {renaming ? (
+                <BlockRenameBox blockKey={block.key} initial={block.label} />
+            ) : (
+                <span
+                    data-block-label
+                    title={block.label}
+                    className="min-w-0 truncate text-[11px] font-medium text-secondary"
+                >
+                    {block.label}
+                </span>
+            )}
+            <span data-block-count-text className="flex-none text-[11px] tabular-nums text-ink-faint">
+                {block.count}
+            </span>
+            <span aria-hidden data-block-rule className="h-px min-w-[8px] flex-1 bg-border" />
+        </div>
+    );
+}
+
+// The line under the Other divider while the grouping turn cannot run for want of a Background AI key (the server said
+// "nokey"): the feature says it is off instead of failing silently, and a press opens Settings → Background AI.
+// It opens and folds as a part stacked under a row does (springFoldHeight), and shows at once under reduced motion.
+function GroupingOffRow({ model }: { model: AgentsViewModel }) {
+    const motionProps = usePartMotion(springFoldHeight);
+    return (
+        <motion.div {...motionProps}>
+            <button
+                type="button"
+                data-grouping-off
+                title="Open Settings → Background AI"
+                onClick={() => openSettingsSection(model, "headless")}
+                className="flex w-full cursor-pointer items-center gap-[6px] rounded-[6px] px-[10px] py-[3px] text-left text-[11px] text-ink-faint transition-colors duration-[140ms] hover:bg-surface-hover hover:text-secondary"
+            >
+                <span className="min-w-0 truncate">Grouping is off: it needs a Background AI key</span>
+                <ArrowUpRight size={10} aria-hidden className="ml-auto flex-none" />
+            </button>
+        </motion.div>
+    );
+}
+
+// The head of the pinned block (By work and Flat): the pin, its name and how many of the cap of PIN_CAP are used. It stays at
+// the block's top while the rows below it scroll inside the block's third of the rail; over the cap it reads `8 / 5`.
+function PinnedHeader({ count }: { count: number }) {
+    return (
+        <div
+            data-agent-pinned-header
+            className="sticky top-0 z-10 flex items-center gap-[6px] bg-surface-raised px-[10px] pb-[2px] pt-[2px]"
+        >
+            <Pin size={10} aria-hidden className="flex-none text-ink-faint" />
+            <span className="text-[11px] font-medium text-secondary">Pinned</span>
+            <span data-agent-pinned-count className="ml-auto flex-none text-[11px] tabular-nums text-ink-faint">
+                {count} / {PIN_CAP}
+            </span>
         </div>
     );
 }
@@ -4529,12 +4854,13 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // project folding to its folder row. Ended conversations are the Library surface's.
     const filter = useAtomValue(model.projectFilterAtom);
     const filtered = filter !== ALL_PROJECTS;
-    // how the list is laid out: Flat or By project
+    // how the list is laid out: By work, Flat or By project
     const mode = useAtomValue(treeModeAtom);
     // the list item being dragged, while one is: the drop gaps between the rows exist only then
     const treeDrag = useAtomValue(treeDragAtom);
-    // Flat, with every project listed: the rows that head a cluster (a board, a run, a split, a service) name their project
-    const flatHeads = mode === "flat" && !filtered;
+    // By work and Flat, with every project listed: the rows that head a cluster (a board, a run, a split, a service) name
+    // their project, as no folder does (By project is the only mode that has them)
+    const flatHeads = mode !== "project" && !filtered;
     // an agent waiting on another (a `wsh agents wait`, a watch loop naming its tab) nests under it (agentwaits.ts)
     const bgTasks = useAtomValue(backgroundTasksByIdAtom);
     const waits = useMemo(() => waitMap(agents, bgTasks), [agents, bgTasks]);
@@ -4640,6 +4966,34 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const pinnedAgents = useMemo(() => pinnedAgentIds(pinMarks, agents), [pinMarks, agents]);
     const laterMarks = useAtomValue(laterMarksAtom);
     const laterAgents = useMemo(() => markedAgentIds(laterMarks, agents), [laterMarks, agents]);
+    // an agent with an unread turn or a mark for later keeps its row however long it sleeps (sleeperIds); activenav.ts
+    // builds the same set, so the digits follow
+    const unread = useAtomValue(unreadAgentsAtom);
+    const keptAgents = useMemo(() => keptAgentIds(unread, laterAgents), [unread, laterAgents]);
+    // By work: where each session was put, the block order the person set, the titles of the initiatives the blocks are
+    // named from, and the minute clock again (nothing here is read in Flat or By project). The Brief is what holds the
+    // titles and nothing here loads it until Jarvis opens: with an agent that has an initiative on the roster it is
+    // loaded once when none is in, as the Cockpit does for a conductor. A title it is not holding shows as the oid.
+    const blockPlaces = useAtomValue(blockPlacesAtom);
+    const blockOrder = useAtomValue(blockOrderAtom);
+    const effortSummaries = useAtomValue(effortSummariesAtom);
+    const effortTitles = useMemo(() => effortTitleMap(effortSummaries), [effortSummaries]);
+    const hasEffort = agents.some((a) => a.effortId != null && a.effortId !== "");
+    useEffect(() => {
+        if (mode === "work" && hasEffort) {
+            loadBriefingIfNone();
+        }
+    }, [mode, hasEffort]);
+    const blocks = useMemo(
+        () =>
+            mode === "work"
+                ? { places: blockPlaces, effortTitles, order: blockOrder, now: minute * 60_000 }
+                : undefined,
+        [mode, blockPlaces, effortTitles, blockOrder, minute]
+    );
+    // the line under the Other block while the grouping turn has no key to run on, and the divider being renamed
+    const groupingUnavailable = useAtomValue(groupingUnavailableAtom);
+    const renamingRow = useAtomValue(renamingRowAtom);
     const runOrigin = useAtomValue(useMemo(() => runOriginStateAtom(model), [model]));
     const treeInput: ProjectTreeInput = {
         tree,
@@ -4665,6 +5019,7 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
         waking,
         pinnedAgents,
         laterAgents,
+        keptAgents,
         // the minute clock again: a sleeper joins its folder's asleep group 5 minutes after it fell asleep
         now: minute * 60_000,
         // a sleeper whose run still goes joins at once; one whose run ended since it was last opened stays out
@@ -4674,12 +5029,39 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     // board just drawn, right above the item its chat is in), else at the front. The list is drawn with that order at
     // once, not a frame later, so a new board never shows at the top first; the store follows in the effect.
     // reconcileOrder hands back the stored array itself when nothing is new.
-    const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, asleepOpen });
+    const storedRows = sidebarRows(treeInput, { mode, order: treeOrder, asleepOpen, blocks });
     const itemKeys = storedRows.flatMap((r) => treeItemKey(r) ?? []);
     const anchors = orderAnchors(storedRows);
     const placedOrder = reconcileOrder(treeOrder, itemKeys, anchors);
     const rows =
-        placedOrder === treeOrder ? storedRows : sidebarRows(treeInput, { mode, order: placedOrder, asleepOpen });
+        placedOrder === treeOrder
+            ? storedRows
+            : sidebarRows(treeInput, { mode, order: placedOrder, asleepOpen, blocks });
+    // By work and Flat keep their pinned agents in a block of their own at the rail's top: the rows of the pinned items
+    // lead the list, and are drawn apart from the rest (By project has no such block)
+    const pinnedCount = mode !== "project" ? pinnedRowCount(rows, pinnedAgents) : 0;
+    const pinnedBlockMotion = usePartMotion(springFoldHeight);
+    // By work names the block of the agents that have none, with one small-model call for the batch (agentgroupstore.ts):
+    // every render hands over the drawn items whose session has no place and no initiative, and the store gathers them for
+    // a few seconds, asks once, and asks about a session again only after its retry wait, so a rail that redraws all day
+    // cannot hammer it. `known` is the labels of the blocks drawn (the divider rows' `block`), never the stored places.
+    useEffect(() => {
+        if (mode !== "work") {
+            return;
+        }
+        // the live roster, not the laid-out one above: an agent's activity line is a field the layout leaves out (ROW_ONLY)
+        const sessions = groupingSessions(
+            blockItems(rows, pinnedAgents),
+            globalStore.get(model.agentsAtom),
+            blockPlaces
+        );
+        if (sessions.length > 0) {
+            runGroupingTurn(
+                sessions,
+                knownLabels(rows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : [])))
+            );
+        }
+    });
     const itemKeysKey = itemKeys.join("\n");
     useEffect(() => {
         const next = reconcileOrder(globalStore.get(treeOrderAtom), itemKeys, anchors);
@@ -4843,6 +5225,441 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
     const fold: FoldCustom = { collapsed: folded, opened };
     const foldIn = (i: number) => foldHas(opened, foldAt[i]);
 
+    // the block each gap lies in, and the block keys as drawn, which a dragged divider's drop seeds the order from
+    const shownBlocks = shownBlockKeys(rows);
+    // One row of the list, drawn in the pinned block or in the scrolling part below it: `i` is its index in `rows`, whichever
+    // part holds it, so the drop gaps, the fold variants and the digits are the list's own.
+    const renderRow = (r: ProjectTreeRow, i: number): React.ReactNode => {
+        // the drop gap above this row, and below it when it is the list's last row. A dragged block divider is offered
+        // the gaps between the blocks; an item the gaps between the rows (treeorder.ts), and under By work each knows
+        // which block it lies in
+        const gaps = (at: number): React.ReactNode => {
+            if (treeDrag == null) {
+                return null;
+            }
+            const atEnd = at === rows.length - 1;
+            if (isDividerDrag(treeDrag)) {
+                const top = blockDropTarget(rows, at).before;
+                const last = atEnd ? blockDropTarget(rows, rows.length).before : undefined;
+                return (
+                    <>
+                        {top !== undefined ? (
+                            <BlockGap before={top} dragged={treeDrag.divider} shown={shownBlocks} />
+                        ) : null}
+                        {last !== undefined ? (
+                            <BlockGap before={last} dragged={treeDrag.divider} shown={shownBlocks} end />
+                        ) : null}
+                    </>
+                );
+            }
+            const top = dropTarget(rows, at, pinnedAgents);
+            const last = atEnd ? dropTarget(rows, rows.length, pinnedAgents) : null;
+            const inBlocks = mode === "work";
+            return (
+                <>
+                    {top != null ? (
+                        <TreeGap
+                            gap={top}
+                            drag={treeDrag}
+                            mode={mode}
+                            drop={inBlocks ? blockDropTarget(rows, at) : undefined}
+                        />
+                    ) : null}
+                    {last != null ? (
+                        <TreeGap
+                            gap={last}
+                            drag={treeDrag}
+                            mode={mode}
+                            drop={inBlocks ? blockDropTarget(rows, rows.length) : undefined}
+                            end
+                        />
+                    ) : null}
+                </>
+            );
+        };
+        // an agent, lead, run or board row starts a drag of its item (TREE_ITEM_MIME). An agent's
+        // own row is the drag source and its event bubbles here; a run and a board are made
+        // draggable by this wrapper, which carries no agent id, so no grid cell takes them
+        const dragHandle = (row: ProjectTreeRow, body: React.ReactNode): React.ReactNode => {
+            const itemKey = treeItemKey(row);
+            if (
+                itemKey == null ||
+                (row.kind !== "parent" && row.kind !== "lead" && row.kind !== "run" && row.kind !== "board")
+            ) {
+                return body;
+            }
+            const pinned = row.kind === "parent" && pinnedAgents.has(row.agent.id);
+            // under By work the drop also needs the session that files the item and the block
+            // it is drawn under (railblocks.ts itemDropPlan); a pinned agent has no block of its
+            // own to leave, and a board, a run with no lead or an agent with no transcript no
+            // session to file
+            const head = row.kind === "parent" || row.kind === "lead" ? row.agent : undefined;
+            const item: TreeItemDrag = {
+                key: itemKey,
+                pinned,
+                project: row.project,
+                ...(mode === "work" && head != null && !pinned ? { session: laterKey(head.transcriptPath) } : {}),
+                ...(mode === "work" && row.kind !== "board" && !pinned
+                    ? { block: blockDropTarget(rows, i).inside ?? undefined }
+                    : {}),
+            };
+            return (
+                <div
+                    draggable={row.kind === "run" || row.kind === "board" ? true : undefined}
+                    onDragStart={(e) => beginTreeDrag(e, item)}
+                    onDragEnd={endAgentDrag}
+                >
+                    {body}
+                </div>
+            );
+        };
+        // the rows other than an agent's slide into place but never fade: a terminal and a divider
+        // come and go with no entrance or exit of their own, save when their folder folds or opens
+        const plain = (key: string, body: React.ReactNode) => (
+            <motion.div
+                key={key}
+                layout="position"
+                className={cn("relative", rowIndent(filtered))}
+                variants={foldVariants(foldAt[i])}
+                custom={fold}
+                initial={foldIn(i) ? "foldIn" : false}
+                animate="animate"
+                exit="exit"
+            >
+                {gaps(i)}
+                {dragHandle(r, body)}
+            </motion.div>
+        );
+        switch (r.kind) {
+            case "group": {
+                return (
+                    <motion.div
+                        key={`g-${r.project}`}
+                        layout="position"
+                        className={cn("relative", i > 0 && "mt-[4px]")}
+                    >
+                        {gaps(i)}
+                        <FolderRow
+                            model={model}
+                            project={r.project}
+                            selected={center === "project" && overviewProject === r.project}
+                            jarvis={jarvisCounts.get(r.project) ?? 0}
+                            label={projectLabel(r.project)}
+                            open={r.open}
+                            pinned={r.pinned}
+                            empty={r.empty}
+                            onToggle={() =>
+                                // a folder of sleepers only folds as its asleep group does
+                                r.sleepers != null
+                                    ? globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))
+                                    : globalStore.set(collapsedProjectsAtom, toggleFold(collapsedList, r.project))
+                            }
+                            trailing={
+                                <>
+                                    <ServerMark
+                                        servers={folderServers(
+                                            machineServers,
+                                            roots.get(r.project),
+                                            r.open,
+                                            treeRowIds
+                                        )}
+                                        ports
+                                    />
+                                    {r.running > 0 ? <RunningBadge n={r.running} /> : null}
+                                    {r.attn > 0 ? <AskingBadge n={r.attn} /> : null}
+                                    {!r.open && r.later != null ? <FoldedLater n={r.later} /> : null}
+                                    {r.sleepers != null ? (
+                                        <FolderAsleep count={r.sleepers.count} ids={r.sleepers.ids} open={r.open} />
+                                    ) : r.open ? null : (
+                                        <FolderCounts agents={r.agents} terminals={r.terminals} services={r.services} />
+                                    )}
+                                </>
+                            }
+                        />
+                    </motion.div>
+                );
+            }
+            case "divider": {
+                // a block's divider (By work) carries its block, and every one has project "":
+                // keyed by that, two blocks would share a key
+                const block = r.block;
+                if (block == null) {
+                    return plain(
+                        `div-${r.project}`,
+                        <div
+                            data-project-divider={r.project}
+                            aria-hidden
+                            className="mx-[10px] my-[4px] h-px bg-border"
+                        />
+                    );
+                }
+                return plain(
+                    `block-${block.key}`,
+                    <>
+                        <BlockDivider
+                            block={block}
+                            renaming={renamingRow === blockRenameId(block.key)}
+                            onMenu={isLabelBlock(block.key) ? (e) => openBlockMenu(block, e) : undefined}
+                            drag={
+                                block.key === OTHER_BLOCK
+                                    ? undefined
+                                    : {
+                                          start: (e) => beginTreeDrag(e, { divider: block.key }),
+                                          end: endAgentDrag,
+                                      }
+                            }
+                        />
+                        <AnimatePresence initial={false}>
+                            {block.key === OTHER_BLOCK && groupingUnavailable === "nokey" ? (
+                                <GroupingOffRow key="grouping-off" model={model} />
+                            ) : null}
+                        </AnimatePresence>
+                    </>
+                );
+            }
+            case "queuedentry":
+                return plain(`queued-entry-${r.entry.id}`, <QueuedEntryRow model={model} row={r} />);
+            case "startingrun":
+                return plain(`starting-run-${r.id}`, <StartingRunRow model={model} row={r} />);
+            case "parked":
+                return plain(`parked-${r.parked.id}`, <ParkedRow model={model} parked={r.parked} />);
+            case "council":
+                return plain(`council-${r.id}`, <CouncilRow model={model} row={r} />);
+            case "service":
+                return plain(
+                    `service-${r.serviceId}`,
+                    <ServiceRow
+                        model={model}
+                        serviceId={r.serviceId}
+                        navDigit={r.tabId != null ? digits.get(r.tabId) : undefined}
+                        project={flatHeads ? r.project : undefined}
+                    />
+                );
+            case "terminal":
+                return plain(
+                    r.terminal.id,
+                    <TerminalRow
+                        model={model}
+                        terminal={r.terminal}
+                        name={toolTerminalName(r.terminal, tools)}
+                        icon={toolIcon(tools.find((t) => t.id === r.terminal.toolId))}
+                        place={r.place}
+                        flatProject={flatHeads ? r.project : undefined}
+                        shows={terminalShows(r.terminal.id, dockedId)}
+                        state={terminalRowState(r.terminal.id, installing, failed, gone)}
+                        navDigit={digits.get(r.terminal.id)}
+                    />
+                );
+            case "board":
+                return plain(
+                    `board-${r.boardProject}/${r.boardId}`,
+                    <BoardRow model={model} row={r} showProject={flatHeads} />
+                );
+            case "split":
+                return plain(
+                    `split-${r.project}`,
+                    <SplitRow model={model} row={r} digits={digits} tools={tools} showProject={flatHeads} />
+                );
+            case "asleep":
+                return plain(
+                    `asleep-${r.project}`,
+                    <AsleepGroupRow
+                        project={r.project}
+                        count={r.count}
+                        ids={r.ids}
+                        later={r.ids.filter((id) => laterAgents.has(id)).length}
+                        open={r.open}
+                        label={r.label}
+                        nest={r.nest}
+                        onToggle={() => globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))}
+                    />
+                );
+        }
+        // an agent's row keeps the agent's key wherever it moves (a worker folding into done, an
+        // agent nesting once its run loads), so the move animates instead of remounting
+        let key: string;
+        let body: React.ReactNode;
+        switch (r.kind) {
+            case "parent":
+                key = r.agent.id;
+                body = (
+                    <ParentRow
+                        model={model}
+                        agent={r.agent}
+                        branch={branches.get(r.agent.id)}
+                        tokens={tokens.get(r.agent.id)}
+                        navDigit={digits.get(r.agent.id)}
+                        depth={r.asleep ? 1 : rowDepth(r)}
+                        waitsFor={r.waitsFor}
+                        checks={r.checks}
+                        pair={r.pair}
+                        picks={picksFor(r.agent.id)}
+                        inCouncil={seated.has(r.agent.id)}
+                        where={r.where}
+                        moved={mode === "work" && movedByHand(blockPlaces, r.agent.transcriptPath)}
+                    />
+                );
+                break;
+            case "check":
+                key = r.agent.id;
+                body = (
+                    <StageRow
+                        model={model}
+                        agent={r.agent}
+                        stageRole={r.stageRole}
+                        outcome={CHECK_OUTCOME[r.state]}
+                        verdict={r.state}
+                        navDigit={digits.get(r.agent.id)}
+                        depth={r.depth}
+                    />
+                );
+                break;
+            case "lead":
+                key = r.agent.id;
+                body = (
+                    <ParentRow
+                        model={model}
+                        agent={r.agent}
+                        branch={branches.get(r.agent.id)}
+                        tokens={tokens.get(r.agent.id)}
+                        lead={{ run: r.run, open: r.open, live: r.live }}
+                        navDigit={digits.get(r.agent.id)}
+                        picks={picksFor(r.agent.id)}
+                        inCouncil={seated.has(r.agent.id)}
+                        where={r.where}
+                        moved={mode === "work" && movedByHand(blockPlaces, r.agent.transcriptPath)}
+                    />
+                );
+                break;
+            case "run":
+                key = `run-${r.run.runId}`;
+                body = (
+                    <RunRow
+                        model={model}
+                        run={r.run}
+                        open={r.open}
+                        live={r.live}
+                        project={flatHeads ? r.project : undefined}
+                    />
+                );
+                break;
+            case "worker":
+                key = r.agent?.id ?? `task-${r.run.runId}-${r.task.id}`;
+                body = (
+                    <WorkerRow
+                        model={model}
+                        run={r.run}
+                        task={r.task}
+                        agent={r.agent}
+                        gate={r.gate}
+                        nested={r.nested}
+                        extras={r.nested ? undefined : { count: r.extras ?? 0, open: r.extrasOpen ?? false }}
+                        navDigit={r.agent != null ? digits.get(r.agent.id) : undefined}
+                        tokens={r.agent != null ? tokens.get(r.agent.id) : undefined}
+                    />
+                );
+                break;
+            case "stage":
+                key = r.agent.id;
+                body = (
+                    <StageRow
+                        model={model}
+                        agent={r.agent}
+                        stageRole={r.stageRole}
+                        outcome={r.outcome}
+                        navDigit={digits.get(r.agent.id)}
+                        lens={r.lens}
+                    />
+                );
+                break;
+            case "final":
+                // the stage's own key before a verifier stands for it, then the session's
+                key = r.agent?.id ?? `final-${r.run.runId}`;
+                body = <FinalRow model={model} run={r.run} agent={r.agent} />;
+                break;
+            case "done":
+                key = `done-${r.run.runId}`;
+                body = (
+                    <FoldRow
+                        glyph={
+                            r.failed > 0 ? (
+                                <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-error" />
+                            ) : (
+                                <Check size={11} aria-hidden className="text-success" />
+                            )
+                        }
+                        label={[
+                            r.count > 0 ? `${r.count} done` : "",
+                            r.stages > 0 ? `${r.stages} ${r.stages === 1 ? "review" : "reviews"}` : "",
+                            r.failed > 0 ? `${r.failed} failed` : "",
+                        ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        open={r.open}
+                        onToggle={() => toggleRunDoneOpen(r.run.runId, r.open, r.count)}
+                    />
+                );
+                break;
+            case "queued":
+                key = `queued-${r.run.runId}`;
+                body = (
+                    <FoldRow
+                        glyph={<span className="h-[7px] w-[7px] shrink-0 rounded-full border border-muted" />}
+                        label={`${r.count} queued`}
+                        open={r.open}
+                        onToggle={() => toggleRunQueuedOpen(r.run.runId)}
+                    />
+                );
+                break;
+        }
+        // layout="position" so a subagent expand doesn't scale-distort the row — only its
+        // position animates on reflow. Must be the direct AnimatePresence child: popLayout
+        // measures it via ref to pop an exiting row out of flow (else its space lingers).
+        return (
+            <motion.div
+                key={key}
+                layout="position"
+                className={cn("relative", rowIndent(filtered))}
+                variants={foldVariants(foldAt[i], cardVariants)}
+                custom={fold}
+                initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
+                animate="animate"
+                exit="exit"
+            >
+                {gaps(i)}
+                {dragHandle(r, body)}
+            </motion.div>
+        );
+    };
+
+    // A label block's divider menu: Rename (the name edited in place) and Merge into…, which folds the block into another
+    // one, an initiative's too (Other is no target). An initiative's block and Other have no menu: nothing is behind them.
+    function openBlockMenu(block: DividerBlock, e: React.MouseEvent): void {
+        const into = mergeTargets(rows, block.key);
+        ContextMenuModel.getInstance().showContextMenu(
+            [
+                {
+                    label: "Rename",
+                    icon: <Pencil size={15} />,
+                    click: () => globalStore.set(renamingRowAtom, blockRenameId(block.key)),
+                },
+                ...(into.length > 0
+                    ? [
+                          {
+                              label: "Merge into…",
+                              icon: <ArrowRight size={15} />,
+                              submenu: into.map((t) => ({
+                                  label: t.label,
+                                  click: () => void mergeBlockLabels(block.key, t.key),
+                              })),
+                          },
+                      ]
+                    : []),
+            ],
+            e
+        );
+    }
+
     return (
         <div
             ref={treeRef}
@@ -4858,386 +5675,43 @@ export const AgentTree = memo(function AgentTree({ model }: { model: AgentsViewM
             <TreeSpider sensing={asking > 0} />
             {/* no New agent button here: the app bar's is always on screen above it. History, the Canvas gallery and the
                 councils' list are the Library surface's tabs, not rows of this tree */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-[8px]">
+            {/* By work and Flat: the pinned agents stand still at the rail's top, in a block with its own background and a
+                rule under it, and the list scrolls in a part of its own below. The block is never more than a third of the
+                rail (max-h as a share of it, no measuring): with more rows than that it scrolls inside itself. By project
+                has no pinned block and one scroll area: its pins stand at the top of their folders */}
+            {/* the block opens and folds on the spring as the first pin comes and the last goes (springFoldHeight clips only
+                while it moves, so the inner scroller keeps its own overflow); it is a flex column so the scroller shrinks
+                to the block's max-h and scrolls inside it */}
+            <AnimatePresence initial={false}>
+                {pinnedCount > 0 ? (
+                    <motion.div
+                        key="pinned-block"
+                        data-agent-pinned-block
+                        {...pinnedBlockMotion}
+                        className="flex max-h-[33%] flex-none flex-col border-b border-border bg-surface-raised"
+                    >
+                        <div data-agent-pinned-scroll className="min-h-0 overflow-y-auto px-[8px] pb-[4px]">
+                            <PinnedHeader count={pinCount(pinMarks, agents)} />
+                            <div key={mode} data-agent-pinned-rows className="relative">
+                                <MotionConfig reducedMotion="user">
+                                    <AnimatePresence mode="popLayout" initial={false} custom={fold}>
+                                        {rows.slice(0, pinnedCount).map((r, i) => renderRow(r, i))}
+                                    </AnimatePresence>
+                                </MotionConfig>
+                            </div>
+                        </div>
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+            <div data-agent-scroll className="min-h-0 flex-1 overflow-y-auto p-[8px]">
                 {/* the rows are this wrapper's direct children (AnimatePresence renders no element); relative so popLayout
                     pops an exiting row out of flow in this wrapper's own coordinates */}
-                {/* key={mode}: a switch between Flat and By project remounts the list, so no row slides to its new place
-                    (initial={false} plays no entrance), and MotionConfig has rows stand still under reduced motion */}
+                {/* key={mode}: a switch between By work, Flat and By project remounts the list, so no row slides to its new
+                    place (initial={false} plays no entrance), and MotionConfig has rows stand still under reduced motion */}
                 <div key={mode} data-agent-active-rows data-tree-mode={mode} className="relative">
                     <MotionConfig reducedMotion="user">
                         <AnimatePresence mode="popLayout" initial={false} custom={fold}>
-                            {rows.map((r, i) => {
-                                // the drop gap above this row, and below it when it is the list's last row
-                                const gaps = (at: number): React.ReactNode => {
-                                    if (treeDrag == null) {
-                                        return null;
-                                    }
-                                    const top = dropTarget(rows, at, pinnedAgents);
-                                    const last =
-                                        at === rows.length - 1 ? dropTarget(rows, rows.length, pinnedAgents) : null;
-                                    return (
-                                        <>
-                                            {top != null ? <TreeGap gap={top} drag={treeDrag} mode={mode} /> : null}
-                                            {last != null ? (
-                                                <TreeGap gap={last} drag={treeDrag} mode={mode} end />
-                                            ) : null}
-                                        </>
-                                    );
-                                };
-                                // an agent, lead, run or board row starts a drag of its item (TREE_ITEM_MIME). An agent's
-                                // own row is the drag source and its event bubbles here; a run and a board are made
-                                // draggable by this wrapper, which carries no agent id, so no grid cell takes them
-                                const dragHandle = (row: ProjectTreeRow, body: React.ReactNode): React.ReactNode => {
-                                    const itemKey = treeItemKey(row);
-                                    if (
-                                        itemKey == null ||
-                                        (row.kind !== "parent" &&
-                                            row.kind !== "lead" &&
-                                            row.kind !== "run" &&
-                                            row.kind !== "board")
-                                    ) {
-                                        return body;
-                                    }
-                                    const item: TreeDragItem = {
-                                        key: itemKey,
-                                        pinned: row.kind === "parent" && pinnedAgents.has(row.agent.id),
-                                        project: row.project,
-                                    };
-                                    return (
-                                        <div
-                                            draggable={row.kind === "run" || row.kind === "board" ? true : undefined}
-                                            onDragStart={(e) => beginTreeDrag(e, item)}
-                                            onDragEnd={endAgentDrag}
-                                        >
-                                            {body}
-                                        </div>
-                                    );
-                                };
-                                // the rows other than an agent's slide into place but never fade: a terminal and a divider
-                                // come and go with no entrance or exit of their own, save when their folder folds or opens
-                                const plain = (key: string, body: React.ReactNode) => (
-                                    <motion.div
-                                        key={key}
-                                        layout="position"
-                                        className={cn("relative", rowIndent(filtered))}
-                                        variants={foldVariants(foldAt[i])}
-                                        custom={fold}
-                                        initial={foldIn(i) ? "foldIn" : false}
-                                        animate="animate"
-                                        exit="exit"
-                                    >
-                                        {gaps(i)}
-                                        {dragHandle(r, body)}
-                                    </motion.div>
-                                );
-                                switch (r.kind) {
-                                    case "group": {
-                                        return (
-                                            <motion.div
-                                                key={`g-${r.project}`}
-                                                layout="position"
-                                                className={cn("relative", i > 0 && "mt-[4px]")}
-                                            >
-                                                {gaps(i)}
-                                                <FolderRow
-                                                    model={model}
-                                                    project={r.project}
-                                                    selected={center === "project" && overviewProject === r.project}
-                                                    jarvis={jarvisCounts.get(r.project) ?? 0}
-                                                    label={projectLabel(r.project)}
-                                                    open={r.open}
-                                                    pinned={r.pinned}
-                                                    empty={r.empty}
-                                                    onToggle={() =>
-                                                        // a folder of sleepers only folds as its asleep group does
-                                                        r.sleepers != null
-                                                            ? globalStore.set(
-                                                                  openAsleepAtom,
-                                                                  toggleFold(asleepOpen, r.project)
-                                                              )
-                                                            : globalStore.set(
-                                                                  collapsedProjectsAtom,
-                                                                  toggleFold(collapsedList, r.project)
-                                                              )
-                                                    }
-                                                    trailing={
-                                                        <>
-                                                            <ServerMark
-                                                                servers={folderServers(
-                                                                    machineServers,
-                                                                    roots.get(r.project),
-                                                                    r.open,
-                                                                    treeRowIds
-                                                                )}
-                                                                ports
-                                                            />
-                                                            {r.running > 0 ? <RunningBadge n={r.running} /> : null}
-                                                            {r.attn > 0 ? <AskingBadge n={r.attn} /> : null}
-                                                            {!r.open && r.later != null ? (
-                                                                <FoldedLater n={r.later} />
-                                                            ) : null}
-                                                            {r.sleepers != null ? (
-                                                                <FolderAsleep
-                                                                    count={r.sleepers.count}
-                                                                    ids={r.sleepers.ids}
-                                                                    open={r.open}
-                                                                />
-                                                            ) : r.open ? null : (
-                                                                <FolderCounts
-                                                                    agents={r.agents}
-                                                                    terminals={r.terminals}
-                                                                    services={r.services}
-                                                                />
-                                                            )}
-                                                        </>
-                                                    }
-                                                />
-                                            </motion.div>
-                                        );
-                                    }
-                                    case "divider":
-                                        return plain(
-                                            `div-${r.project}`,
-                                            <div
-                                                data-project-divider={r.project}
-                                                aria-hidden
-                                                className="mx-[10px] my-[4px] h-px bg-border"
-                                            />
-                                        );
-                                    case "queuedentry":
-                                        return plain(
-                                            `queued-entry-${r.entry.id}`,
-                                            <QueuedEntryRow model={model} row={r} />
-                                        );
-                                    case "startingrun":
-                                        return plain(`starting-run-${r.id}`, <StartingRunRow model={model} row={r} />);
-                                    case "parked":
-                                        return plain(
-                                            `parked-${r.parked.id}`,
-                                            <ParkedRow model={model} parked={r.parked} />
-                                        );
-                                    case "council":
-                                        return plain(`council-${r.id}`, <CouncilRow model={model} row={r} />);
-                                    case "service":
-                                        return plain(
-                                            `service-${r.serviceId}`,
-                                            <ServiceRow
-                                                model={model}
-                                                serviceId={r.serviceId}
-                                                navDigit={r.tabId != null ? digits.get(r.tabId) : undefined}
-                                                project={flatHeads ? r.project : undefined}
-                                            />
-                                        );
-                                    case "terminal":
-                                        return plain(
-                                            r.terminal.id,
-                                            <TerminalRow
-                                                model={model}
-                                                terminal={r.terminal}
-                                                name={toolTerminalName(r.terminal, tools)}
-                                                icon={toolIcon(tools.find((t) => t.id === r.terminal.toolId))}
-                                                place={r.place}
-                                                flatProject={flatHeads ? r.project : undefined}
-                                                shows={terminalShows(r.terminal.id, dockedId)}
-                                                state={terminalRowState(r.terminal.id, installing, failed, gone)}
-                                                navDigit={digits.get(r.terminal.id)}
-                                            />
-                                        );
-                                    case "board":
-                                        return plain(
-                                            `board-${r.boardProject}/${r.boardId}`,
-                                            <BoardRow model={model} row={r} showProject={flatHeads} />
-                                        );
-                                    case "split":
-                                        return plain(
-                                            `split-${r.project}`,
-                                            <SplitRow
-                                                model={model}
-                                                row={r}
-                                                digits={digits}
-                                                tools={tools}
-                                                showProject={flatHeads}
-                                            />
-                                        );
-                                    case "asleep":
-                                        return plain(
-                                            `asleep-${r.project}`,
-                                            <AsleepGroupRow
-                                                project={r.project}
-                                                count={r.count}
-                                                ids={r.ids}
-                                                later={r.ids.filter((id) => laterAgents.has(id)).length}
-                                                open={r.open}
-                                                label={r.label}
-                                                nest={r.nest}
-                                                onToggle={() =>
-                                                    globalStore.set(openAsleepAtom, toggleFold(asleepOpen, r.project))
-                                                }
-                                            />
-                                        );
-                                }
-                                // an agent's row keeps the agent's key wherever it moves (a worker folding into done, an
-                                // agent nesting once its run loads), so the move animates instead of remounting
-                                let key: string;
-                                let body: React.ReactNode;
-                                switch (r.kind) {
-                                    case "parent":
-                                        key = r.agent.id;
-                                        body = (
-                                            <ParentRow
-                                                model={model}
-                                                agent={r.agent}
-                                                branch={branches.get(r.agent.id)}
-                                                tokens={tokens.get(r.agent.id)}
-                                                navDigit={digits.get(r.agent.id)}
-                                                depth={r.asleep ? 1 : rowDepth(r)}
-                                                waitsFor={r.waitsFor}
-                                                checks={r.checks}
-                                                pair={r.pair}
-                                                picks={picksFor(r.agent.id)}
-                                                inCouncil={seated.has(r.agent.id)}
-                                                where={r.where}
-                                            />
-                                        );
-                                        break;
-                                    case "check":
-                                        key = r.agent.id;
-                                        body = (
-                                            <StageRow
-                                                model={model}
-                                                agent={r.agent}
-                                                stageRole={r.stageRole}
-                                                outcome={CHECK_OUTCOME[r.state]}
-                                                verdict={r.state}
-                                                navDigit={digits.get(r.agent.id)}
-                                                depth={r.depth}
-                                            />
-                                        );
-                                        break;
-                                    case "lead":
-                                        key = r.agent.id;
-                                        body = (
-                                            <ParentRow
-                                                model={model}
-                                                agent={r.agent}
-                                                branch={branches.get(r.agent.id)}
-                                                tokens={tokens.get(r.agent.id)}
-                                                lead={{ run: r.run, open: r.open, live: r.live }}
-                                                navDigit={digits.get(r.agent.id)}
-                                                picks={picksFor(r.agent.id)}
-                                                inCouncil={seated.has(r.agent.id)}
-                                                where={r.where}
-                                            />
-                                        );
-                                        break;
-                                    case "run":
-                                        key = `run-${r.run.runId}`;
-                                        body = (
-                                            <RunRow
-                                                model={model}
-                                                run={r.run}
-                                                open={r.open}
-                                                live={r.live}
-                                                project={flatHeads ? r.project : undefined}
-                                            />
-                                        );
-                                        break;
-                                    case "worker":
-                                        key = r.agent?.id ?? `task-${r.run.runId}-${r.task.id}`;
-                                        body = (
-                                            <WorkerRow
-                                                model={model}
-                                                run={r.run}
-                                                task={r.task}
-                                                agent={r.agent}
-                                                gate={r.gate}
-                                                nested={r.nested}
-                                                extras={
-                                                    r.nested
-                                                        ? undefined
-                                                        : { count: r.extras ?? 0, open: r.extrasOpen ?? false }
-                                                }
-                                                navDigit={r.agent != null ? digits.get(r.agent.id) : undefined}
-                                                tokens={r.agent != null ? tokens.get(r.agent.id) : undefined}
-                                            />
-                                        );
-                                        break;
-                                    case "stage":
-                                        key = r.agent.id;
-                                        body = (
-                                            <StageRow
-                                                model={model}
-                                                agent={r.agent}
-                                                stageRole={r.stageRole}
-                                                outcome={r.outcome}
-                                                navDigit={digits.get(r.agent.id)}
-                                                lens={r.lens}
-                                            />
-                                        );
-                                        break;
-                                    case "final":
-                                        // the stage's own key before a verifier stands for it, then the session's
-                                        key = r.agent?.id ?? `final-${r.run.runId}`;
-                                        body = <FinalRow model={model} run={r.run} agent={r.agent} />;
-                                        break;
-                                    case "done":
-                                        key = `done-${r.run.runId}`;
-                                        body = (
-                                            <FoldRow
-                                                glyph={
-                                                    r.failed > 0 ? (
-                                                        <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-error" />
-                                                    ) : (
-                                                        <Check size={11} aria-hidden className="text-success" />
-                                                    )
-                                                }
-                                                label={[
-                                                    r.count > 0 ? `${r.count} done` : "",
-                                                    r.stages > 0
-                                                        ? `${r.stages} ${r.stages === 1 ? "review" : "reviews"}`
-                                                        : "",
-                                                    r.failed > 0 ? `${r.failed} failed` : "",
-                                                ]
-                                                    .filter(Boolean)
-                                                    .join(" · ")}
-                                                open={r.open}
-                                                onToggle={() => toggleRunDoneOpen(r.run.runId, r.open, r.count)}
-                                            />
-                                        );
-                                        break;
-                                    case "queued":
-                                        key = `queued-${r.run.runId}`;
-                                        body = (
-                                            <FoldRow
-                                                glyph={
-                                                    <span className="h-[7px] w-[7px] shrink-0 rounded-full border border-muted" />
-                                                }
-                                                label={`${r.count} queued`}
-                                                open={r.open}
-                                                onToggle={() => toggleRunQueuedOpen(r.run.runId)}
-                                            />
-                                        );
-                                        break;
-                                }
-                                // layout="position" so a subagent expand doesn't scale-distort the row — only its
-                                // position animates on reflow. Must be the direct AnimatePresence child: popLayout
-                                // measures it via ref to pop an exiting row out of flow (else its space lingers).
-                                return (
-                                    <motion.div
-                                        key={key}
-                                        layout="position"
-                                        className={cn("relative", rowIndent(filtered))}
-                                        variants={foldVariants(foldAt[i], cardVariants)}
-                                        custom={fold}
-                                        initial={foldIn(i) ? "foldIn" : entranceIds.has(key) ? "initial" : false}
-                                        animate="animate"
-                                        exit="exit"
-                                    >
-                                        {gaps(i)}
-                                        {dragHandle(r, body)}
-                                    </motion.div>
-                                );
-                            })}
+                            {rows.slice(pinnedCount).map((r, i) => renderRow(r, pinnedCount + i))}
                         </AnimatePresence>
                     </MotionConfig>
                 </div>

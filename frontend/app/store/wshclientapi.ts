@@ -66,6 +66,12 @@ export class RpcApiType {
         return client.wshRpcCall("agentcpu", null, opts);
     }
 
+    // command "agentgroup" [call]
+    AgentGroupCommand(client: WshClient, data: CommandAgentGroupData, opts?: RpcOpts): Promise<AgentGroupRtnData> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentgroup", data, opts);
+        return client.wshRpcCall("agentgroup", data, opts);
+    }
+
     // command "agentpermissionanswer" [call]
     AgentPermissionAnswerCommand(client: WshClient, data: CommandAgentPermissionAnswerData, opts?: RpcOpts): Promise<void> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "agentpermissionanswer", data, opts);

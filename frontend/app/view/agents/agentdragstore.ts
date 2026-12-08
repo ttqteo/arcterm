@@ -11,8 +11,8 @@ import { AGENT_DRAG_MIME, TREE_ITEM_MIME, type TreeDragItem } from "./griddrop";
 // Cast like listNavAtom: with strictNullChecks off, atom<T | null>(null) resolves to the read-only overload.
 export const agentDragAtom = atom<{ id: string } | null>(null) as PrimitiveAtom<{ id: string } | null>;
 
-// The list item being dragged (a row of the Agent list: agent, lead, run or board), while its drag is on. The drop gaps
-// between the rows exist only while this is set.
+// The list item being dragged (a row of the Agent list: agent, lead, run or board, or a block's divider in By work),
+// while its drag is on. The drop gaps between the rows exist only while this is set.
 export const treeDragAtom = atom<TreeDragItem | null>(null) as PrimitiveAtom<TreeDragItem | null>;
 
 interface DragSource {
@@ -92,7 +92,8 @@ function armFailsafe(): void {
     };
 }
 
-// What the tick sets once it fires: the agent (null for a drag no cell can take, a run or a board) and the list item.
+// What the tick sets once it fires: the agent (null for a drag no cell can take: a run, a board, a block's divider) and the
+// list item.
 let pendingTree: TreeDragItem | null = null;
 
 function schedule(id: string | null, source: EventTarget | null | undefined): void {
@@ -128,8 +129,8 @@ export function beginAgentDrag(e: DragSource, id: string): void {
 }
 
 // onDragStart of a row that heads an item of the Agent list, reached by the event bubbling up from an agent row's own
-// beginAgentDrag (which has already queued the tick, so this only adds the item to it), or on its own for a run or a
-// board, which no grid cell takes.
+// beginAgentDrag (which has already queued the tick, so this only adds the item to it), or on its own for a run, a
+// board or a block's divider (`{ divider: <block key> }`), which no grid cell takes.
 export function beginTreeDrag(e: DragSource, item: TreeDragItem): void {
     const dt = e.dataTransfer;
     if (dt == null) {

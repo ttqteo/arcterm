@@ -188,7 +188,7 @@ function useRowBindings(sections: SettingSectionDef[], flagRuntime: Runtime) {
             changed: soundVolume(soundVol) !== DEFAULT_SOUND.volume,
             revert: () => setSoundVol(DEFAULT_SOUND.volume),
         },
-        "appearance.treemode": { changed: treeMode !== "flat", revert: () => setTreeMode("flat") },
+        "appearance.treemode": { changed: treeMode !== "work", revert: () => setTreeMode("work") },
         "newagent.remember": {
             changed: remember !== DEFAULT_REMEMBER_FLAGS,
             revert: () => setRemember(DEFAULT_REMEMBER_FLAGS),

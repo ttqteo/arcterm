@@ -1,0 +1,267 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+//
+// Where By work's blocks are filed (agentblocks.ts): read reactively from `session:groups` on the workspace, written back
+// whole the way pinstore.ts writes `session:pins`. Three things write it: a hand move or rename (stamped "hand"), and the
+// grouping turn, which asks a small model to name the block of the sessions that have none yet (stamped "model").
+//
+// The turn is debounced and one at a time. The rail hands `runGroupingTurn` the drawn items with no place on every
+// render; they gather for GROUPING_WINDOW_MS, counted from the first one, so agents that open together land in one call,
+// and a lone agent waits no longer than that. A session the turn asked about is not asked again for GROUPING_RETRY_MS if
+// it is still unplaced (the call failed, the key is missing, the reply left it out), so a rail that re-renders all day
+// cannot make the turn hammer the model. A session that has a place, by the model or by hand, is never asked about.
+
+import { atoms } from "@/app/store/global-atoms";
+import { globalStore } from "@/app/store/jotaiStore";
+import * as WOS from "@/app/store/wos";
+import { RpcApi } from "@/app/store/wshclientapi";
+import { TabRpcClient } from "@/app/store/wshrpcutil";
+import { atom } from "jotai";
+import {
+    LABEL_PREFIX,
+    mergeBlocks,
+    placeInBlock,
+    prunePlaces,
+    renameBlock,
+    renameInOrder,
+    ungrouped,
+    type BlockItem,
+    type BlockPlaces,
+} from "./agentblocks";
+import { blockOrderAtom } from "./treeviewstore";
+
+/** The agents gather this long, from the first one, before the turn asks. */
+export const GROUPING_WINDOW_MS = 3000;
+/** A session the turn asked about and that is still unplaced waits this long before it is asked about again. */
+export const GROUPING_RETRY_MS = 30000;
+/** `session:groups` holds at most this many places, the most recent by `at`: a block survives a closed session without
+ *  the map growing for ever. */
+const PLACES_CAP = 200;
+
+const NO_PLACES: BlockPlaces = {};
+
+export const blockPlacesAtom = atom<BlockPlaces>(
+    (get) => (get(atoms.workspace)?.meta?.["session:groups"] as BlockPlaces | undefined) ?? NO_PLACES
+);
+
+/** The `unavailable` string of the last reply ("nokey": no Background AI key), "" when the last turn ran. The rail
+ *  reads it to draw the line in the Other block, so the feature never fails silently. */
+export const groupingUnavailableAtom = atom("");
+
+/** What the rail hands the turn for one item: the item itself (what `ungrouped` reads) and the two lines the model reads
+ *  of its session. */
+export interface GroupingSession {
+    item: BlockItem;
+    title: string;
+    activity: string;
+}
+
+/** Pure: how long, from `now`, until the batch whose oldest session started waiting is due: 0 once the oldest has waited
+ *  the whole window, Infinity with nothing waiting. */
+export function groupingWait(pending: ReadonlyMap<string, { since: number }>, now: number): number {
+    let oldest = Infinity;
+    for (const { since } of pending.values()) {
+        oldest = Math.min(oldest, since);
+    }
+    return oldest === Infinity ? Infinity : Math.max(0, oldest + GROUPING_WINDOW_MS - now);
+}
+
+/** Pure: whether the batch is due at `now`. */
+export function groupingDue(pending: ReadonlyMap<string, { since: number }>, now: number): boolean {
+    return pending.size > 0 && groupingWait(pending, now) === 0;
+}
+
+// ---- writing the places ----
+
+async function writePlaces(places: BlockPlaces): Promise<void> {
+    const ws = globalStore.get(atoms.workspace);
+    if (ws?.oid == null) {
+        return;
+    }
+    const kept = prunePlaces(places, PLACES_CAP);
+    await RpcApi.SetMetaCommand(TabRpcClient, {
+        oref: WOS.makeORef("workspace", ws.oid),
+        meta: { "session:groups": Object.keys(kept).length > 0 ? kept : null },
+    });
+}
+
+/** Put the session (its `laterKey`) in the block (`effort:<oid>`, `label:<text>` or `*other`) by hand. A hand place beats
+ *  every machine rule, so this works to drag an agent out of its initiative's block as well as into one, and the grouping
+ *  turn leaves the session where it was put. Never rejects. */
+export async function moveToBlock(sessionId: string, blockKey: string): Promise<void> {
+    try {
+        const places = globalStore.get(blockPlacesAtom);
+        const current = places[sessionId];
+        if (current?.by === "hand" && current.block === blockKey) {
+            return;
+        }
+        await writePlaces(placeInBlock(places, sessionId, blockKey, "hand", Date.now()));
+    } catch (e) {
+        console.log("agent group move error", e);
+    }
+}
+
+// the same file-and-reorder for a rename and a merge: every place behind `from` moves to `to` by hand, then the block
+// order follows, so the block keeps its row. Nothing to do when nobody is behind `from` (the same map comes back).
+async function refileBlock(
+    from: string,
+    to: string,
+    refile: (places: BlockPlaces, from: string, to: string, now: number) => BlockPlaces
+): Promise<void> {
+    try {
+        const places = globalStore.get(blockPlacesAtom);
+        const next = refile(places, from, to, Date.now());
+        if (next === places) {
+            return;
+        }
+        await writePlaces(next);
+        globalStore.set(blockOrderAtom, renameInOrder(globalStore.get(blockOrderAtom), from, to));
+    } catch (e) {
+        console.log("agent group refile error", e);
+    }
+}
+
+/** Rename the label block `from` to `to` (both block keys, `label:<text>`) everywhere: its places, by hand from now on,
+ *  and its place in the block order. Only a label block can be renamed: an initiative's title is the initiative's, and
+ *  Other has no name. An empty new name is refused. Never rejects. */
+export async function renameBlockLabels(from: string, to: string): Promise<void> {
+    if (!from.startsWith(LABEL_PREFIX) || !to.startsWith(LABEL_PREFIX)) {
+        return;
+    }
+    const text = to.slice(LABEL_PREFIX.length).trim();
+    if (text === "") {
+        return;
+    }
+    await refileBlock(from, `${LABEL_PREFIX}${text}`, renameBlock);
+}
+
+/** Fold the label block `from` into `into`, any block's key (an initiative's too): the places behind `from` become hand
+ *  places in it, and `into` keeps its own row in the block order. Only a label block can be folded away. Never rejects. */
+export async function mergeBlockLabels(from: string, into: string): Promise<void> {
+    if (!from.startsWith(LABEL_PREFIX)) {
+        return;
+    }
+    await refileBlock(from, into, mergeBlocks);
+}
+
+// ---- the grouping turn ----
+
+interface Pending {
+    session: GroupingSession;
+    since: number; // when it started waiting: the window runs from the oldest
+}
+
+const pending = new Map<string, Pending>(); // session id -> the batch gathering for the next call
+const askedAt = new Map<string, number>(); // session id -> when the last call that asked about it started
+let knownNow: string[] = [];
+let timer: ReturnType<typeof setTimeout> | undefined;
+let inFlight = false;
+
+function recentlyAsked(id: string, now: number): boolean {
+    const at = askedAt.get(id);
+    if (at == null) {
+        return false;
+    }
+    if (now - at >= GROUPING_RETRY_MS) {
+        askedAt.delete(id);
+        return false;
+    }
+    return true;
+}
+
+function schedule(): void {
+    if (timer != null || inFlight || pending.size === 0) {
+        return;
+    }
+    timer = setTimeout(() => void fire(), groupingWait(pending, Date.now()));
+}
+
+// writes what the model named, on top of the places as they are now: a hand move that landed while the call was out
+// stays, since placeInBlock never overwrites a placed session for the model
+async function applyReply(rtn: AgentGroupRtnData | undefined, asked: ReadonlySet<string>): Promise<void> {
+    const unavailable = rtn?.unavailable ?? "";
+    globalStore.set(groupingUnavailableAtom, unavailable);
+    if (unavailable !== "") {
+        return;
+    }
+    const before = globalStore.get(blockPlacesAtom);
+    const now = Date.now();
+    let next = before;
+    for (const [id, text] of Object.entries(rtn?.labels ?? {})) {
+        const label = typeof text === "string" ? text.trim() : "";
+        if (label !== "" && asked.has(id)) {
+            next = placeInBlock(next, id, `${LABEL_PREFIX}${label}`, "model", now);
+        }
+    }
+    if (next !== before) {
+        await writePlaces(next);
+    }
+}
+
+async function fire(): Promise<void> {
+    timer = undefined;
+    if (inFlight) {
+        return; // the call's end schedules what gathered meanwhile
+    }
+    const now = Date.now();
+    if (!groupingDue(pending, now)) {
+        schedule();
+        return;
+    }
+    const batch = [...pending.values()].map((p) => p.session);
+    pending.clear();
+    // a place the person gave during the window drops that session out of the call
+    const ids = ungrouped(
+        batch.map((s) => s.item),
+        globalStore.get(blockPlacesAtom)
+    );
+    if (ids.length === 0) {
+        return;
+    }
+    const bySession = new Map(batch.map((s) => [s.item.sessionId, s]));
+    const sessions = ids.map((id) => {
+        const s = bySession.get(id) as GroupingSession;
+        return { sessionid: id, title: s.title, activity: s.activity };
+    });
+    for (const id of ids) {
+        askedAt.set(id, now);
+    }
+    inFlight = true;
+    try {
+        const rtn = await RpcApi.AgentGroupCommand(TabRpcClient, { sessions, known: knownNow });
+        await applyReply(rtn, new Set(ids));
+    } catch (e) {
+        // every session stays unplaced and is asked about again once its retry wait is over
+        console.log("agent grouping error", e);
+    } finally {
+        inFlight = false;
+        schedule();
+    }
+}
+
+/** Gather the drawn items for the next grouping turn. `sessions` is what the rail hands over on each render (an item that
+ *  has a place, or an initiative, is left out here), and it adds to what already waits; `known` is the labels the drawn
+ *  blocks carry (`knownLabels`), never the stored map, so the prompt cannot grow with history. The call itself follows
+ *  GROUPING_WINDOW_MS later and writes each named session's block with `by: "model"`; anything the reply leaves out stays
+ *  unplaced. A turn raised while another call is out folds into the next. */
+export function runGroupingTurn(sessions: readonly GroupingSession[], known: readonly string[]): void {
+    const now = Date.now();
+    const bySession = new Map<string, GroupingSession>();
+    for (const s of sessions) {
+        const id = s.item.sessionId;
+        if (id != null && !bySession.has(id)) {
+            bySession.set(id, s);
+        }
+    }
+    const places = globalStore.get(blockPlacesAtom);
+    for (const id of ungrouped(
+        sessions.map((s) => s.item),
+        places
+    )) {
+        if (!recentlyAsked(id, now)) {
+            pending.set(id, { session: bySession.get(id) as GroupingSession, since: pending.get(id)?.since ?? now });
+        }
+    }
+    knownNow = [...known];
+    schedule();
+}

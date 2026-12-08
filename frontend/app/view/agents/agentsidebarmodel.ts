@@ -357,7 +357,14 @@ export type ProjectTreeRow =
           later?: number;
       }
     // the thin line between a project's agents and its terminals
-    | { kind: "divider"; project: string }
+    // `block` is set on one that opens a block of By work's list (the block's key, label, how many agents it holds and what
+    // decided it: the initiative mark, the model's grouping, the person's hand or none); the divider before a folder's
+    // terminals carries none
+    | {
+          kind: "divider";
+          project: string;
+          block?: { key: string; label: string; count: number; source: "effort" | "model" | "hand" | "other" };
+      }
     // `place` names the folder it runs in when that is not the project's root (terminalPlace)
     | { kind: "terminal"; project: string; terminal: AgentVM; place?: string }
     // a held service (servicesstore.ts), after the divider and ahead of the terminals; `tabId` is its tab once it has one
@@ -614,13 +621,18 @@ export const ASLEEP_GATHER_MS = 5 * 60_000;
  *
  *  `runs` (runoriginasleep.ts runMarks) reads the runs a sleeper handed its work to: one whose run ended after the person
  *  last opened it (`held`) stays a row until they open it, however long it has slept; one with a run still going
- *  (`running`) joins the group at once, without waiting ASLEEP_GATHER_MS. Every exception above still wins. */
+ *  (`running`) joins the group at once, without waiting ASLEEP_GATHER_MS. Every exception above still wins.
+ *
+ *  `kept` holds the agents with an unread turn or a mark for later: one stays a row until the person opens it or clears
+ *  the mark, however long it has slept (no expiry, as `runs.held`). It rescues only what the rule gathers, plain top-level
+ *  agents: a nested agent or a worker was never gathered. */
 export function sleeperIds(
     body: readonly ProjectTreeRow[],
     waking: Pick<ReadonlySet<string>, "has">,
     pinned: Pick<ReadonlySet<string>, "has"> = new Set<string>(),
     now?: number,
-    runs?: SleeperRuns
+    runs?: SleeperRuns,
+    kept?: Pick<ReadonlySet<string>, "has">
 ): Set<string> {
     const ids = new Set<string>();
     body.forEach((r, i) => {
@@ -634,7 +646,8 @@ export function sleeperIds(
             s.wakeFailed ||
             s.crashed != null ||
             waking.has(r.agent.id) ||
-            pinned.has(r.agent.id)
+            pinned.has(r.agent.id) ||
+            kept?.has(r.agent.id)
         ) {
             return;
         }
@@ -777,6 +790,9 @@ export function newCouncilRoot(focus: AgentVM | undefined, projects: ProjectRegi
  *  `runs` (runMarks) gathers a sleeper whose run still goes at once, and keeps one whose run ended since it was last
  *  opened out of the group (sleeperIds).
  *
+ *  `keptAgents` are the agents with an unread turn or a mark for later: each keeps its row in its folder however long it
+ *  sleeps, and is left out of the asleep row's `count` and `ids` (sleeperIds' `kept`).
+ *
  *  Filtered to a project (the app bar's switcher), no folder and no fold: that project's agent rows, its queued plans, a
  *  divider and its terminals together with those that name no project, as the Terminals section filtered before. Its
  *  sleepers are gathered the same way, the group's fold kept under the project's name. */
@@ -818,6 +834,8 @@ export function projectTree(input: {
     now?: number; // the clock a sleeper's age is read on: asleep under ASLEEP_GATHER_MS, it is not gathered yet
     // the sleepers whose run still goes (gathered at once) and those whose run ended since they were opened (kept out)
     runs?: SleeperRuns;
+    // the agents with an unread turn or a mark for later: never gathered into the asleep group, however long they sleep
+    keptAgents?: ReadonlySet<string>;
 }): ProjectTreeRow[] {
     const { tree, filter, roots } = input;
     const pinned = new Set((input.pinned ?? []).filter((p) => p !== "" && p !== HOME_PROJECT));
@@ -917,7 +935,7 @@ export function projectTree(input: {
         const body = nestBubbles(unnested, input.bubbles ?? {}, input.foldedBoards, input.boardNames);
         const split = splits.get(project);
         const folded = split == null ? body : foldSplit(body, project, split.grid, split.shown, byId);
-        const ids = sleeperIds(body, waking, pinnedAgents, input.now, input.runs);
+        const ids = sleeperIds(body, waking, pinnedAgents, input.now, input.runs, input.keptAgents);
         return gatherSleepers(folded, ids, project, input.allOpen === true || asleepOpen.has(project), input.focusId);
     };
 
