@@ -11,12 +11,14 @@
 // a lead once its plan is running: the engine wakes it, and those turns are the engine's business. Nor does an agent
 // whose launch died: a controller that refused to start (startError) or a process that ended before it reported a
 // session (exitedBeforeSession, the roster overlay's mark, chatempty.ts withExitedBeforeSession). Either folds from
-// booting to idle without ever finishing a turn.
+// booting to idle without ever finishing a turn. Nor does a compaction ending (compactingIds): it is no turn and leaves
+// no reply to read, and a compaction in the middle of a turn has that turn's finish count instead.
 // No React, no store.
 
 import type { CenterMode } from "./agentcenter";
 import type { GridState } from "./agentgrid";
 import type { AgentState } from "./agentsviewmodel";
+import { compactingNow } from "./chatmodel";
 import type { Lineage } from "./runlineage";
 
 export interface UnreadAgent {
@@ -78,7 +80,14 @@ export interface NestedAgent {
     brainstormJudge?: { runId?: string };
 }
 
-/** Pure: the unread counts after one roster snapshot, `prevStates` being each agent's state in the snapshot before.
+/** Pure: the agents of a roster snapshot working on a compaction (chatmodel.ts compactingNow): their next move to idle
+ *  is the compaction ending, not a turn. */
+export function compactingIds(agents: readonly { id: string; state: AgentState; activity?: string }[]): Set<string> {
+    return new Set(agents.filter((a) => compactingNow(a.state, a.activity)).map((a) => a.id));
+}
+
+/** Pure: the unread counts after one roster snapshot, `prevStates` being each agent's state in the snapshot before and
+ *  `prevCompacting` the agents compacting in it (compactingIds), whose move to idle adds nothing.
  *  `nested` (nestedIds) and agents whose launch died (startError, exitedBeforeSession) are skipped, so a count one got
  *  before the reading landed is dropped with it. Only agents with a count are in the map. */
 export function nextUnread(
@@ -86,14 +95,15 @@ export function nextUnread(
     prevStates: ReadonlyMap<string, AgentState>,
     agents: readonly UnreadAgent[],
     viewing: ReadonlySet<string>,
-    nested: ReadonlySet<string> = new Set()
+    nested: ReadonlySet<string> = new Set(),
+    prevCompacting: ReadonlySet<string> = new Set()
 ): Map<string, number> {
     const out = new Map<string, number>();
     for (const a of agents) {
         if (viewing.has(a.id) || a.state === "asking" || nested.has(a.id) || a.startError || a.exitedBeforeSession) {
             continue;
         }
-        const finished = a.state === "idle" && prevStates.get(a.id) === "working" ? 1 : 0;
+        const finished = a.state === "idle" && prevStates.get(a.id) === "working" && !prevCompacting.has(a.id) ? 1 : 0;
         const n = (prev.get(a.id) ?? 0) + finished;
         if (n > 0) {
             out.set(a.id, n);

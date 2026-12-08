@@ -23,6 +23,7 @@ import { rosterSeededAtom } from "./liveagents";
 import { sleepingRestingJudges } from "./pairmodel";
 import { usePairs, useRestingJudges } from "./pairstore";
 import {
+    compactingIds,
     nestedIds,
     nextUnread,
     pairJudgeIds,
@@ -88,6 +89,7 @@ export function useUnreadTracking(model: AgentsViewModel): void {
     const pairs = usePairs();
     const resting = useRestingJudges();
     const prevStates = useRef<ReadonlyMap<string, AgentState>>(new Map());
+    const prevCompacting = useRef<ReadonlySet<string>>(new Set());
     useEffect(() => {
         // before the roster's first read every agent looks gone, and dropping them would lose the stored counts
         if (!seeded) {
@@ -100,9 +102,11 @@ export function useUnreadTracking(model: AgentsViewModel): void {
             prevStates.current,
             agents,
             seenAtSight(viewingIds(focused, surface === "agent", center, focusId, grid), chatShown),
-            new Set([...nestedIds(lineage, agents), ...pairJudgeIds(pairs, sleepingRestingJudges(resting, agents))])
+            new Set([...nestedIds(lineage, agents), ...pairJudgeIds(pairs, sleepingRestingJudges(resting, agents))]),
+            prevCompacting.current
         );
         prevStates.current = new Map(agents.map((a) => [a.id, a.state]));
+        prevCompacting.current = compactingIds(agents);
         // the open taken ends once its agent is off screen: coming back with unread turns, Chat goes to them again
         const taken = globalStore.get(unreadOpenTakenAtom);
         if (taken.size > 0) {
