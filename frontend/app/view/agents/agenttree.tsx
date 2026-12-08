@@ -634,17 +634,15 @@ const newBlockAtAtom = atom<NewBlockAt | null>(null) as PrimitiveAtom<NewBlockAt
 // blocks, so a place filed there would show nothing until the mode changed, and the menu never changes the mode for the
 // person. The submenu lists the blocks the rail draws now (activeNavRows), with none hidden as pinned; the agent's own is
 // ticked and cannot be picked; Other is last when it holds anything. An agent that heads no item (one nested under another,
-// a sleeper in the asleep group) has no block to move out of, so the item is left out; one with no transcript has no
-// session to file, so the item is off and says why.
+// a sleeper: blockItems leaves it out, the one open on the surface above the asleep row too) has no block to move out of,
+// so the item is left out; one with no transcript has no session to file, so the item is off and says why.
 function moveToBlockMenuItems(model: AgentsViewModel, agent: AgentVM): ContextMenuItem[] {
     if (globalStore.get(treeModeAtom) !== "work") {
         return [];
     }
     const agents = globalStore.get(model.agentsAtom);
-    // a sleeper in the asleep group is in no block, whatever place its session was filed in (flatTree leaves it out of the cut)
-    const rows = activeNavRows(model).filter((r) => !(r.kind === "parent" && r.asleep === true));
     const menu = moveMenuOf(
-        blockItems(rows, pinnedAgentIds(globalStore.get(pinMarksAtom), agents)),
+        blockItems(activeNavRows(model), pinnedAgentIds(globalStore.get(pinMarksAtom), agents)),
         {
             places: globalStore.get(blockPlacesAtom),
             effortTitles: effortTitleMap(globalStore.get(effortSummariesAtom)),
