@@ -85,6 +85,11 @@ and a picture given to a line that is not big.
 - Removing anything in Settings → Storage answers at once. The server measured the whole category again before it
   replied, so on a loaded machine a run worktree's Remove sat there for up to a minute with no toast; it now drops
   what it removed from the list and reads the folders again in the background.
+- Clicking the words that point at a drawing works from a chat opened on its own: the board comes up as a column
+  beside the chat and eases to the shapes, instead of the click reaching nothing because the board was not on screen.
+- Selecting a sentence in Chat now takes the words that point at a drawing on the board, and an agent or run badge,
+  along with it: they were left out of the selection, so a quote, a copy or a reply came back missing a word
+  mid-sentence.
 - Typing in the Files tab's filter keeps up with you in a big repo. The first letters of a filter match thousands of
   files, and the rail drew a row for every one of them before it could draw your next keystroke; it now lists the
   first 300, says how many there are in all, and tells you to type more to narrow it.
