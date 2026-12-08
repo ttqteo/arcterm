@@ -3,15 +3,18 @@
 //
 // What the cockpit's webview holds, written to waveapp.log three minutes after launch and every ten minutes after: the
 // mounted terminals with the lines in each buffer, the wave objects the cache holds by type, the DOM's size, the runs and
-// transcripts the stores hold, and the event subscriptions and open RPCs. The first sits beside wavesrv's launch-load
+// transcripts the stores hold, the event subscriptions and open RPCs, and the memory of arcterm's own processes as
+// the Resource Manager reads it (renderer, wavesrv, GPU process, host). The first sits beside wavesrv's launch-load
 // summary (pkg/loadledger), which counts what was sent; this counts what was kept. The webview held ~600 MB of JS within
 // three minutes on 2026-11-29, and its JS grew from 882 to 1205 MB over the next 30 minutes of use (2026-11-30): the
 // later censuses show which count grows with it. No profiler reaches a release WKWebView.
 
 import { allRunsAtom } from "@/app/cockpit/palette-data";
+import { RESMON_RPC_TIMEOUT_MS } from "@/app/cockpit/resmonstore";
 import { globalStore } from "@/app/store/jotaiStore";
 import { cachedObjectCounts } from "@/app/store/wos";
 import { eventSubjectCounts } from "@/app/store/wps";
+import { RpcApi } from "@/app/store/wshclientapi";
 import { DefaultRouter, TabRpcClient } from "@/app/store/wshrpcutil";
 import { activeChannelRunsAtom } from "@/app/view/agents/channelsstore";
 import { liveEntriesByIdAtom } from "@/app/view/agents/livetranscriptatoms";
@@ -107,6 +110,52 @@ export function formatWiring(minutes: number, w: CensusWiring): string[] {
     ];
 }
 
+// roles past this many fold into one "N more" count
+const MEMORY_ROLES_SHOWN = 6;
+
+/** Pure: the census's memory line from the Resource Manager's arcterm rows (pkg/resmon): each role's private working
+ *  set summed (the renderer, wavesrv as Backend, the GPU process, the host), heaviest first, and the total. `rows` is
+ *  undefined when the sampler had no sample yet. */
+export function formatMemory(rows: ProcessInfo[] | undefined): string {
+    if (rows == null) {
+        return "[census] memory: unread";
+    }
+    const byRole = new Map<string, number>();
+    for (const r of rows) {
+        if (r.mem >= 0) {
+            const key = r.role || r.name || `pid ${r.pid}`;
+            byRole.set(key, (byRole.get(key) ?? 0) + r.mem);
+        }
+    }
+    const mb = (n: number) => Math.round(n / (1 << 20));
+    const sorted = [...byRole.entries()].sort((a, b) => b[1] - a[1]);
+    const parts = sorted.slice(0, MEMORY_ROLES_SHOWN).map(([k, n]) => `${k} ${mb(n)} MB`);
+    const rest = sorted.slice(MEMORY_ROLES_SHOWN);
+    if (rest.length > 0) {
+        parts.push(`${rest.length} more ${mb(rest.reduce((s, [, n]) => s + n, 0))} MB`);
+    }
+    const total = sorted.reduce((s, [, n]) => s + n, 0);
+    return `[census] memory: ${parts.join(", ")}; total ${mb(total)} MB`;
+}
+
+// The sampler runs only while it is asked (pkg/resmon idleStop 10 s) and the window's poll stops while hidden, so
+// the first ask may find it stopped: it starts, and a second ask after one sample (2 s) reads it.
+async function arcMemoryRows(): Promise<ProcessInfo[] | undefined> {
+    const read = async () => {
+        const snap = await RpcApi.ResMonSnapshotCommand(TabRpcClient, {}, { timeout: RESMON_RPC_TIMEOUT_MS });
+        if (snap?.supported === false) {
+            return [];
+        }
+        return snap?.groups?.find((g) => g.ownerkind === "arc")?.rows;
+    };
+    const first = await read();
+    if (first != null) {
+        return first;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return read();
+}
+
 function wiring(): CensusWiring {
     const ev = eventSubjectCounts();
     return {
@@ -166,6 +215,10 @@ export function installLaunchCensus(log: (msg: string) => void): void {
         } catch (e) {
             log(`[census] failed: ${String(e)}`);
         }
+        arcMemoryRows().then(
+            (rows) => log(formatMemory(rows)),
+            (e) => log(`[census] memory: failed: ${String(e)}`)
+        );
     };
     setTimeout(() => {
         take();
