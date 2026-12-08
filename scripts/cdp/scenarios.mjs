@@ -79,6 +79,7 @@ import sidebarPermissionRowScenarios from "./scenarios-sidebar-permission-row.mj
 import sleepKeepsAskScenarios from "./scenarios-sleep-keeps-ask.mjs";
 import asleepGroupScenarios from "./scenarios-asleep-group.mjs";
 import railBlocksScenarios from "./scenarios-rail-blocks.mjs";
+import railModeScenarios from "./scenarios-rail-mode.mjs";
 import railPinnedScenarios from "./scenarios-rail-pinned.mjs";
 import agentStreamsScenarios from "./scenarios-agent-streams.mjs";
 import chatBgTasksScenarios from "./scenarios-chat-bg-tasks.mjs";
@@ -55821,7 +55822,7 @@ const agentListFlat = {
             );
 
             // 4. back to Flat; BoardFolded and Motion-BoardFold
-            const toFlat = await settingsMode("Flat");
+            const toFlat = await settingsMode("No grouping");
             const storedFlat = await mode();
             await h.goto("agent");
             await polishWaitFor(h, `${treeUp} && document.querySelector("[data-tree-mode]")?.getAttribute("data-tree-mode") === "flat"`, WAIT_MS);
@@ -79414,6 +79415,7 @@ export const SCENARIOS = [
     ...sleepKeepsAskScenarios(RT_KIT),
     ...asleepGroupScenarios(RT_KIT),
     ...railBlocksScenarios(RT_KIT),
+    ...railModeScenarios(RT_KIT),
     ...railPinnedScenarios(RT_KIT),
     ...agentStreamsScenarios(RT_KIT),
     ...chatBgTasksScenarios(RT_KIT),
