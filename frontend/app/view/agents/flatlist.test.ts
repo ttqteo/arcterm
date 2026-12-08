@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { BlockPlaces } from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -8,7 +9,16 @@ import {
 } from "./agentsidebarmodel";
 import type { AgentVM } from "./agentsviewmodel";
 import { buildAgentTree } from "./agenttreemodel";
-import { FLAT_ASLEEP, flatAsleepKey, flatTree, orderFolders, sidebarRows } from "./flatlist";
+import {
+    FLAT_ASLEEP,
+    blockItems,
+    flatAsleepKey,
+    flatTree,
+    orderFolders,
+    pinnedRowCount,
+    sidebarRows,
+} from "./flatlist";
+import type { RunInfo } from "./runlineage";
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -81,6 +91,12 @@ const shape = (rows: ProjectTreeRow[]) =>
                 return `t:${r.terminal.id}`;
             case "service":
                 return `svc:${r.serviceId}`;
+            case "council":
+                return `council:${r.id}`;
+            case "queuedentry":
+                return `queued:${r.entry.id}`;
+            case "divider":
+                return r.block != null ? `div:${r.block.label}` : "divider";
             default:
                 return r.kind;
         }
@@ -297,5 +313,287 @@ describe("sidebarRows", () => {
         const i = input([agent("x", "thesis")], { filter: "thesis" });
         const rows = sidebarRows(i, { mode: "flat", order: [], asleepOpen: [] });
         expect(rows[0]).not.toHaveProperty("where");
+    });
+});
+
+// By work: the rows cut into blocks under labelled dividers
+describe("By work blocks", () => {
+    const ag = (id: string, over: Partial<AgentVM> = {}) =>
+        agent(id, "arcterm", { transcriptPath: `/s/${id}.jsonl`, ...over });
+    const inEffort = (id: string, effortId = "e1", over: Partial<AgentVM> = {}) => ag(id, { effortId, ...over });
+    const model = (...ids: string[]): BlockPlaces =>
+        Object.fromEntries(ids.map((id) => [id, { block: "label:Docs", by: "model" as const, at: NOW }]));
+    const blocksView = (over: Partial<NonNullable<Parameters<typeof flatTree>[1]["blocks"]>> = {}) => ({
+        places: {} as BlockPlaces,
+        effortTitles: new Map([["e1", "Initiative One"]]),
+        order: [] as string[],
+        now: NOW,
+        ...over,
+    });
+    const work = (agents: AgentVM[], v: Partial<Parameters<typeof flatTree>[1]> = {}, extra = {}) =>
+        flatTree(projectTree({ ...input(agents, extra), allOpen: true }), view({ blocks: blocksView(), ...v }));
+
+    // hand-built rows: a folder's group row, then `body` as the folder lists it
+    const group = (project = "arcterm") =>
+        ({
+            kind: "group",
+            project,
+            agents: 0,
+            terminals: 0,
+            services: 0,
+            attn: 0,
+            running: 0,
+            open: true,
+        }) as ProjectTreeRow;
+    const parentRow = (a: AgentVM, over: object = {}) =>
+        ({ kind: "parent", agent: a, project: a.project, ...over }) as ProjectTreeRow;
+    const run = { runId: "r1", channelId: "", title: "", project: "arcterm" } as RunInfo;
+    const leadRow = (a: AgentVM) =>
+        ({ kind: "lead", agent: a, project: "arcterm", run, open: true, live: 1 }) as ProjectTreeRow;
+    const workerRow = (a: AgentVM, taskId: string) =>
+        ({ kind: "worker", agent: a, project: "arcterm", run, task: { id: taskId } }) as unknown as ProjectTreeRow;
+    const raw = (r: object) => r as unknown as ProjectTreeRow;
+    const dividers = (rows: ProjectTreeRow[]) =>
+        rows.flatMap((r) => (r.kind === "divider" && r.block != null ? [r.block] : []));
+
+    it("emits one labelled divider per block, with its label, count and source, and the block's items under it", () => {
+        const rows = work([inEffort("a1"), inEffort("a2"), ag("m1"), ag("m2"), ag("x")], {});
+        // nobody is placed yet: the initiative's agents hold one block, the rest are Other
+        expect(shape(rows)).toEqual(["div:Initiative One", "a:a1", "a:a2", "div:Other", "a:m1", "a:m2", "a:x"]);
+        const placed = work([inEffort("a1"), inEffort("a2"), ag("m1"), ag("m2"), ag("x")], {
+            blocks: blocksView({ places: model("m1", "m2") }),
+        });
+        expect(shape(placed)).toEqual([
+            "div:Initiative One",
+            "a:a1",
+            "a:a2",
+            "div:Docs",
+            "a:m1",
+            "a:m2",
+            "div:Other",
+            "a:x",
+        ]);
+        expect(dividers(placed)).toEqual([
+            { key: "effort:e1", label: "Initiative One", count: 2, source: "effort" },
+            { key: "label:Docs", label: "Docs", count: 2, source: "model" },
+            { key: "*other", label: "Other", count: 1, source: "other" },
+        ]);
+    });
+
+    it("a block of one item is not emitted: its item sits under Other, the last divider, above the asleep row", () => {
+        const rows = work([inEffort("a1"), inEffort("a2"), ag("lone"), asleep("s1", "arcterm")], {
+            blocks: blocksView({ places: { lone: { block: "label:Solo", by: "model", at: NOW } } }),
+        });
+        // the model placed `lone` under Solo, but Solo holds a single item
+        expect(shape(rows)).toEqual([
+            "div:Initiative One",
+            "a:a1",
+            "a:a2",
+            "div:Other",
+            "a:lone",
+            `asleep:${FLAT_ASLEEP}:1`,
+        ]);
+        expect(dividers(rows).map((b) => b.key)).toEqual(["effort:e1", "*other"]);
+    });
+
+    it("an initiative block holds a lead and its workers nested as they were, as one item", () => {
+        const lead = inEffort("lead");
+        const rows = flatTree(
+            [
+                group(),
+                leadRow(lead),
+                workerRow(inEffort("w1"), "t1"),
+                workerRow(inEffort("w2"), "t2"),
+                parentRow(inEffort("a2")),
+            ],
+            view({ blocks: blocksView() })
+        );
+        expect(shape(rows)).toEqual(["div:Initiative One", "lead", "worker", "worker", "a:a2"]);
+        // a run is one item however many workers it has: the block counts two
+        expect(dividers(rows)).toEqual([{ key: "effort:e1", label: "Initiative One", count: 2, source: "effort" }]);
+    });
+
+    it("an item whose worker asks lifts its block to the top, and the block drops back when the ask is answered", () => {
+        const body = (workerState: AgentVM["state"], blockedMs?: number): ProjectTreeRow[] => [
+            group(),
+            parentRow(ag("m1")),
+            parentRow(ag("m2")),
+            leadRow(inEffort("lead")),
+            workerRow(inEffort("w1", "e1", { state: workerState, ...(blockedMs != null ? { blockedMs } : {}) }), "t1"),
+            parentRow(inEffort("a2")),
+        ];
+        const v = view({ blocks: blocksView({ places: model("m1", "m2") }) });
+        const labels = (rows: ProjectTreeRow[]) => dividers(rows).map((b) => b.label);
+        expect(labels(flatTree(body("working"), v))).toEqual(["Docs", "Initiative One"]);
+        expect(labels(flatTree(body("asking", 5 * MIN), v))).toEqual(["Initiative One", "Docs"]);
+        expect(labels(flatTree(body("working"), v))).toEqual(["Docs", "Initiative One"]);
+    });
+
+    it("keeps a council, a board with its bubbles, a queued plan and a split above the first divider, in their order", () => {
+        const rows = flatTree(
+            [
+                group(),
+                parentRow(inEffort("a1")),
+                parentRow(inEffort("a2")),
+                raw({ kind: "council", project: "arcterm", id: "c1" }),
+                raw({ kind: "queuedentry", project: "arcterm", entry: { id: "q1" } }),
+                raw({ kind: "split", project: "arcterm", shown: true, cells: [] }),
+                group("thesis"),
+                raw({ kind: "board", project: "thesis", ...tb("thesis", "vnr", "b1") }),
+                parentRow(inEffort("b1", "e1", { project: "thesis" }), { nested: true }),
+                parentRow(inEffort("b2", "e1", { project: "thesis" }), { nested: true }),
+            ],
+            view({
+                blocks: blocksView(),
+                order: ["split:arcterm", "board:thesis/vnr", "queuedentry:q1", "council:c1"],
+            })
+        );
+        expect(shape(rows)).toEqual([
+            "split",
+            "board:vnr",
+            "a:b1",
+            "a:b2",
+            "queued:q1",
+            "council:c1",
+            "div:Initiative One",
+            "a:a1",
+            "a:a2",
+        ]);
+        // the bubbles carry the initiative's mark, and still never leave their board: the block counts two items
+        expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 2 });
+    });
+
+    it("counts a pinned agent in its block and does not draw it under the divider", () => {
+        const pinnedAgents = new Set(["a1"]);
+        const rows = work([inEffort("a1"), inEffort("a2"), inEffort("a3")], { pinnedAgents }, { pinnedAgents });
+        expect(shape(rows)).toEqual(["a:a1", "div:Initiative One", "a:a2", "a:a3"]);
+        expect(dividers(rows)[0]).toMatchObject({ key: "effort:e1", count: 3 });
+    });
+
+    it("a pinned agent that asks does not lift its block, and a pin that leaves a block of one still counts", () => {
+        const pinnedAgents = new Set(["p"]);
+        const rows = work(
+            [inEffort("p", "e1", { state: "asking", blockedMs: 9 * MIN }), inEffort("a2"), ag("m1"), ag("m2")],
+            {
+                pinnedAgents,
+                order: ["agent:m1", "agent:m2", "agent:p", "agent:a2"],
+                blocks: blocksView({ places: model("m1", "m2") }),
+            },
+            { pinnedAgents }
+        );
+        // e1 holds two items (p is pinned, a2 is not), so it keeps its divider, and the waiting pin does not raise it
+        expect(shape(rows)).toEqual(["a:p", "div:Docs", "a:m1", "a:m2", "div:Initiative One", "a:a2"]);
+        expect(dividers(rows).map((b) => b.count)).toEqual([2, 2]);
+    });
+
+    it("keeps the hand-set order inside a block", () => {
+        const rows = work([inEffort("a1"), inEffort("a2"), inEffort("a3")], {
+            order: ["agent:a3", "agent:a1", "agent:a2"],
+        });
+        expect(shape(rows)).toEqual(["div:Initiative One", "a:a3", "a:a1", "a:a2"]);
+    });
+
+    it("orders the blocks by the stored block order", () => {
+        const agents = [inEffort("a1"), inEffort("a2"), ag("m1"), ag("m2")];
+        const places = model("m1", "m2");
+        const byOrder = (order: string[]) =>
+            dividers(work(agents, { blocks: blocksView({ places, order }) })).map((b) => b.key);
+        expect(byOrder(["label:Docs", "effort:e1"])).toEqual(["label:Docs", "effort:e1"]);
+        expect(byOrder(["effort:e1", "label:Docs"])).toEqual(["effort:e1", "label:Docs"]);
+    });
+
+    it("emits a divider whose project is empty, carries a distinct block key each and leaves the trailing one plain", () => {
+        const rows = work(
+            [inEffort("a1"), inEffort("a2"), ag("m1"), ag("m2"), ag("x")],
+            { blocks: blocksView({ places: model("m1", "m2") }) },
+            { terminals: [term("t1", "arcterm")] }
+        );
+        const divs = rows.filter((r): r is Extract<ProjectTreeRow, { kind: "divider" }> => r.kind === "divider");
+        expect(divs.every((d) => d.project === "")).toBe(true);
+        const keys = divs.flatMap((d) => (d.block != null ? [d.block.key] : []));
+        expect(keys).toHaveLength(3);
+        expect(new Set(keys).size).toBe(keys.length);
+        const trailing = divs[divs.length - 1];
+        expect(trailing).toEqual({ kind: "divider", project: "" });
+        expect(trailing).not.toHaveProperty("block");
+        expect(shape(rows).slice(-3)).toEqual(["a:x", "divider", "t:t1"]);
+    });
+
+    it("keeps Flat free of blocks, and By project as it was", () => {
+        const agents = [inEffort("a1"), inEffort("a2"), ag("m1")];
+        const i = input(agents);
+        const flatRows = flatTree(projectTree({ ...i, allOpen: true }), view());
+        expect(shape(flatRows)).toEqual(["a:a1", "a:a2", "a:m1"]);
+        const viewOf = (mode: "work" | "flat" | "project", withBlocks: boolean) => ({
+            mode,
+            order: [] as string[],
+            asleepOpen: [] as string[],
+            ...(withBlocks ? { blocks: blocksView() } : {}),
+        });
+        // Flat takes no blocks even when handed a block view; By work without one is Flat; By project is projectTree
+        expect(sidebarRows(i, viewOf("flat", true))).toEqual(flatRows);
+        expect(sidebarRows(i, viewOf("work", false))).toEqual(flatRows);
+        expect(sidebarRows(i, viewOf("project", true))).toEqual(projectTree(i));
+        expect(dividers(sidebarRows(i, viewOf("work", true))).map((b) => b.key)).toEqual(["effort:e1", "*other"]);
+    });
+
+    describe("pinnedRowCount", () => {
+        it("is the leading rows of the pinned items, nested rows included, and 0 with no pin", () => {
+            const pinnedAgents = new Set(["p1", "p2"]);
+            const rows = flatTree(
+                [
+                    group(),
+                    parentRow(ag("p1")),
+                    parentRow(ag("kid"), { nested: true }),
+                    parentRow(ag("x")),
+                    parentRow(ag("p2")),
+                ],
+                view({ blocks: blocksView(), pinnedAgents })
+            );
+            expect(shape(rows).slice(0, 4)).toEqual(["a:p1", "a:kid", "a:p2", "div:Other"]);
+            expect(pinnedRowCount(rows, pinnedAgents)).toBe(3);
+            expect(pinnedRowCount(rows, new Set())).toBe(0);
+            expect(pinnedRowCount([], pinnedAgents)).toBe(0);
+        });
+
+        it("stops at the first unpinned item, and at a divider", () => {
+            const pinnedAgents = new Set(["p"]);
+            const rows = work([ag("x"), ag("y")], { pinnedAgents }, { pinnedAgents });
+            expect(pinnedRowCount(rows, pinnedAgents)).toBe(0);
+            const only = work([ag("p")], { pinnedAgents }, { pinnedAgents });
+            expect(pinnedRowCount(only, pinnedAgents)).toBe(1);
+        });
+    });
+
+    describe("blockItems", () => {
+        it("reads each item's session, initiative, agents, pin and longest ask, and none for a non-agent item", () => {
+            const rows = flatTree(
+                [
+                    group(),
+                    parentRow(ag("solo")),
+                    leadRow(inEffort("lead")),
+                    workerRow(inEffort("w1", "e1", { state: "asking", blockedMs: 2 * MIN }), "t1"),
+                    workerRow(inEffort("w2", "e1", { state: "asking", blockedMs: 7 * MIN }), "t2"),
+                    raw({ kind: "council", project: "arcterm", id: "c1" }),
+                ],
+                view({ pinnedAgents: new Set(["solo"]) })
+            );
+            expect(blockItems(rows, new Set(["solo"]))).toEqual([
+                { key: "agent:solo", sessionId: "solo", agentIds: ["solo"], pinned: true },
+                {
+                    key: "run:r1",
+                    sessionId: "lead",
+                    effortId: "e1",
+                    agentIds: ["lead", "w1", "w2"],
+                    pinned: false,
+                    askingMs: 7 * MIN,
+                },
+            ]);
+        });
+
+        it("stops an item at a divider, so the rows flatTree appends belong to none", () => {
+            const rows = work([inEffort("a1"), inEffort("a2")], {}, { terminals: [term("t1", "arcterm")] });
+            expect(blockItems(rows, new Set()).map((b) => b.key)).toEqual(["agent:a1", "agent:a2"]);
+        });
     });
 });

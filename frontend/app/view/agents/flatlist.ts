@@ -1,12 +1,14 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Agent sidebar's two layouts as pure functions over the rows projectTree builds. Flat (the default) drops the
-// folders: every item (treeorder.ts: an agent, a run with its workers, a board with its bubbles, a council …) in the
-// order the person set, the sleepers of every folder gathered into one "N asleep" row, then the terminals. By project
-// keeps the folders and orders the items inside each. sidebarRows is the one entry both the tree and the nav order call,
-// so the digits and j/k follow the list that is drawn.
+// The Agent sidebar's three layouts as pure functions over the rows projectTree builds. Flat drops the folders: every
+// item (treeorder.ts: an agent, a run with its workers, a board with its bubbles, a council …) in the order the person
+// set, the sleepers of every folder gathered into one "N asleep" row, then the terminals. By work (the default) is Flat
+// cut into labelled blocks (agentblocks.ts): the pinned agents, the items that are no agent, then each block under its
+// divider, Other last. By project keeps the folders and orders the items inside each. sidebarRows is the one entry both
+// the tree and the nav order call, so the digits and j/k follow the list that is drawn.
 
+import { cutBlocks, type BlockItem, type BlockPlaces } from "./agentblocks";
 import {
     ALL_PROJECTS,
     HOME_PROJECT,
@@ -16,7 +18,9 @@ import {
     type ProjectTreeInput,
     type ProjectTreeRow,
 } from "./agentsidebarmodel";
+import type { AgentVM } from "./agentsviewmodel";
 import type { RowWhere } from "./agenttreemodel";
+import { laterKey } from "./latermodel";
 import { applyOrder, treeItemKey, type TreeMode } from "./treeorder";
 
 /** The project key of Flat's one asleep row, and the prefix of each project's line under it (`*:<project>`). */
@@ -33,19 +37,66 @@ type AsleepRow = Extract<ProjectTreeRow, { kind: "asleep" }>;
 /** An item: the row that heads it (it has the key) and the rows that belong to it. */
 type Item = { key: string | undefined; rows: ProjectTreeRow[] };
 
+/** What By work cuts the blocks from: where each session was put (`session:groups`), the title of each initiative
+ *  (effort oid -> title, which the caller supplies), the block order the person set (blockOrderAtom) and the clock
+ *  cutBlocks reads. */
+export interface BlocksView {
+    places: BlockPlaces;
+    effortTitles: ReadonlyMap<string, string>;
+    order: readonly string[];
+    now: number;
+}
+
 /** What the Flat list reads besides the rows: the hand-set `order` (item keys), the asleep rows that are open (`*` and
- *  `*:<project>`), the agent open on the surface, the pinned agents, and whether a project filter is on. */
+ *  `*:<project>`), the agent open on the surface, the pinned agents, and whether a project filter is on. `blocks` is By
+ *  work's: with it the items are cut into blocks, without it the list is Flat. */
 export interface FlatView {
     order: readonly string[];
     asleepOpen: ReadonlySet<string>;
     focusId?: string | null;
     pinnedAgents: ReadonlySet<string>;
     filtered: boolean;
+    blocks?: BlocksView;
 }
 
 function isPinnedAgentItem(item: Item, pinnedAgents: ReadonlySet<string>): boolean {
     const head = item.rows[0];
     return head.kind === "parent" && pinnedAgents.has(head.agent.id);
+}
+
+// the agents an item holds, at any depth: a run's lead and workers, an agent and what nests under it, a board's bubbles
+function itemAgents(item: Item): AgentVM[] {
+    const agents = new Map<string, AgentVM>();
+    for (const r of item.rows) {
+        if ("agent" in r && r.agent != null && !agents.has(r.agent.id)) {
+            agents.set(r.agent.id, r.agent);
+        }
+    }
+    return [...agents.values()];
+}
+
+// the item as the block model reads it, or undefined for one that is no agent's: a council, a board, a queued plan, a
+// starting run, a parked launch, a split. A run whose lead is not in the roster has no head agent, so it has no session
+// of its own and takes its initiative from the first of its agents that has one.
+function asBlockItem(item: Item, pinnedAgents: ReadonlySet<string>): BlockItem | undefined {
+    const head = item.rows[0];
+    if (item.key == null) {
+        return undefined;
+    }
+    const lead = head.kind === "parent" || head.kind === "lead" ? head.agent : undefined;
+    if (lead == null && head.kind !== "run") {
+        return undefined;
+    }
+    const agents = itemAgents(item);
+    const asking = agents.filter((a) => a.state === "asking");
+    return {
+        key: item.key,
+        sessionId: laterKey(lead?.transcriptPath),
+        effortId: lead != null ? lead.effortId : agents.find((a) => a.effortId != null)?.effortId,
+        agentIds: agents.map((a) => a.id),
+        pinned: isPinnedAgentItem(item, pinnedAgents),
+        ...(asking.length > 0 ? { askingMs: Math.max(...asking.map((a) => a.blockedMs ?? 0)) } : {}),
+    };
 }
 
 // the items in `list` through the hand-set order; a key held twice keeps both, in their input order
@@ -94,6 +145,46 @@ function withWhere(row: ProjectTreeRow, filtered: boolean): ProjectTreeRow {
     return { ...row, where };
 }
 
+// an item's rows, its head carrying `where`
+function itemRows(item: Item, filtered: boolean): ProjectTreeRow[] {
+    return [withWhere(item.rows[0], filtered), ...item.rows.slice(1)];
+}
+
+// The By work items as rows. Membership is read over every item, the pinned ones too, before they are lifted, so a pin
+// never breaks a block. What is drawn: the pinned agents (the rail's pinned block), the items that are no agent's in the
+// order they have, then each block under a divider with its items, Other last. The divider's `project` is "" like the
+// trailing one's: the `block` field is what tells them apart.
+function blockRows(items: readonly Item[], view: FlatView, blocks: BlocksView): ProjectTreeRow[] {
+    const { pinnedAgents, filtered } = view;
+    const out: ProjectTreeRow[] = [];
+    const candidates: BlockItem[] = [];
+    const itemOf = new Map<BlockItem, Item>();
+    const loose: Item[] = [];
+    const all = ordered(items, view.order);
+    for (const item of all) {
+        const blockItem = asBlockItem(item, pinnedAgents);
+        if (blockItem != null) {
+            candidates.push(blockItem);
+            itemOf.set(blockItem, item);
+        } else if (!isPinnedAgentItem(item, pinnedAgents)) {
+            loose.push(item);
+        }
+    }
+    for (const item of all.filter((i) => isPinnedAgentItem(i, pinnedAgents))) {
+        out.push(...itemRows(item, filtered));
+    }
+    for (const item of loose) {
+        out.push(...itemRows(item, filtered));
+    }
+    for (const { key, label, count, source, items: drawn } of cutBlocks(candidates, blocks)) {
+        out.push({ kind: "divider", project: "", block: { key, label, count, source } });
+        for (const blockItem of drawn) {
+            out.push(...itemRows(itemOf.get(blockItem) as Item, filtered));
+        }
+    }
+    return out;
+}
+
 function asleepRow(
     project: string,
     list: readonly ParentRow[],
@@ -107,7 +198,9 @@ function asleepRow(
  *  first and then the rest, each part in the hand-set order; every folder's sleepers are one "N asleep" row (`*`), which
  *  opens into one line per project (`*:<project>`), each opening into its sleepers; the divider, services and terminals
  *  close the list, a terminal's `place` led by its project. Under a project filter there is no project to name, so a row's
- *  `where` holds at most its board and a terminal's place is left as it is. */
+ *  `where` holds at most its board and a terminal's place is left as it is. With `view.blocks` the items are By work's
+ *  instead (blockRows): the pinned agents, the items that are no agent's, then each block under a `divider` row that
+ *  carries its `block`; the asleep row, the trailing divider, services and terminals close the list as before. */
 export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow[] {
     const { filtered } = view;
     const body: ProjectTreeRow[] = [];
@@ -143,11 +236,15 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
         }
     }
     const items = cutItems(body);
-    const pinned = items.filter((i) => isPinnedAgentItem(i, view.pinnedAgents));
-    const rest = items.filter((i) => !isPinnedAgentItem(i, view.pinnedAgents));
     const out: ProjectTreeRow[] = [];
-    for (const item of [...ordered(pinned, view.order), ...ordered(rest, view.order)]) {
-        out.push(withWhere(item.rows[0], filtered), ...item.rows.slice(1));
+    if (view.blocks != null) {
+        out.push(...blockRows(items, view, view.blocks));
+    } else {
+        const pinned = items.filter((i) => isPinnedAgentItem(i, view.pinnedAgents));
+        const rest = items.filter((i) => !isPinnedAgentItem(i, view.pinnedAgents));
+        for (const item of [...ordered(pinned, view.order), ...ordered(rest, view.order)]) {
+            out.push(...itemRows(item, filtered));
+        }
     }
 
     const all = [...sleepers.values()].flat();
@@ -184,6 +281,53 @@ export function flatTree(rows: ProjectTreeRow[], view: FlatView): ProjectTreeRow
 
 // rows that end a folder's run of items
 const ENDS_ITEMS = new Set<ProjectTreeRow["kind"]>(["group", "asleep", "divider", "service", "terminal"]);
+
+/** Pure: the items of `rows` (flatTree's output, or projectTree's) as the block model reads them, in row order, with
+ *  none for an item that is no agent's (a council, a board, a queued plan …). A row that ends the items (a divider, the
+ *  asleep row, a service, a terminal) belongs to none of them, so a list with blocks and its tail reads as it was drawn.
+ *  What a grouping turn asks about is `ungrouped` over this. */
+export function blockItems(rows: readonly ProjectTreeRow[], pinnedAgents: ReadonlySet<string>): BlockItem[] {
+    const out: BlockItem[] = [];
+    let run: ProjectTreeRow[] = [];
+    const flush = () => {
+        for (const item of cutItems(run)) {
+            const blockItem = asBlockItem(item, pinnedAgents);
+            if (blockItem != null) {
+                out.push(blockItem);
+            }
+        }
+        run = [];
+    };
+    for (const r of rows) {
+        if (ENDS_ITEMS.has(r.kind)) {
+            flush();
+        } else {
+            run.push(r);
+        }
+    }
+    flush();
+    return out;
+}
+
+/** Pure: how many of flatTree's leading rows make up the pinned block: the pinned agent items with everything nested
+ *  under them. 0 when nothing is pinned. The pinned agents come first in Flat and in By work, so the count is the
+ *  rows up to the first item that is not one. */
+export function pinnedRowCount(rows: readonly ProjectTreeRow[], pinnedAgents: ReadonlySet<string>): number {
+    let inPinned = false;
+    let count = 0;
+    for (const r of rows) {
+        if (treeItemKey(r) != null) {
+            if (r.kind !== "parent" || !pinnedAgents.has(r.agent.id)) {
+                break;
+            }
+            inPinned = true;
+        } else if (!inPinned || ENDS_ITEMS.has(r.kind)) {
+            break;
+        }
+        count++;
+    }
+    return count;
+}
 
 /** Pure: projectTree's rows (By project) with the items of each folder in the hand-set order: pinned councils, then
  *  pinned agents, then the rest, each part through the order. The items are the rows between a folder's `group` row and
@@ -233,11 +377,12 @@ export function orderFolders(
 }
 
 /** Pure: the rows the Agent sidebar draws and the nav order reads. Flat is `flatTree` over projectTree with every folder
- *  and asleep group open; By project is projectTree with each folder's items in the hand-set order. By work takes the
- *  Flat path until its blocks are cut. `view.asleepOpen` stands in for the input's own when it names none. */
+ *  and asleep group open; By work is the same with `view.blocks` handed to it, so the items are cut into blocks (Flat is
+ *  given none, even when the caller holds a block view, and By work with none is Flat); By project is projectTree with
+ *  each folder's items in the hand-set order. `view.asleepOpen` stands in for the input's own when it names none. */
 export function sidebarRows(
     input: ProjectTreeInput,
-    view: { mode: TreeMode; order: readonly string[]; asleepOpen: readonly string[] }
+    view: { mode: TreeMode; order: readonly string[]; asleepOpen: readonly string[]; blocks?: BlocksView }
 ): ProjectTreeRow[] {
     const pinnedAgents = input.pinnedAgents ?? new Set<string>();
     if (view.mode !== "project") {
@@ -247,6 +392,7 @@ export function sidebarRows(
             focusId: input.focusId,
             pinnedAgents,
             filtered: input.filter !== ALL_PROJECTS,
+            ...(view.mode === "work" && view.blocks != null ? { blocks: view.blocks } : {}),
         });
     }
     return orderFolders(
