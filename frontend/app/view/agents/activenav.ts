@@ -10,25 +10,31 @@ import { boardBubblesAtom } from "../boards/boardbubblesstore";
 import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom } from "../boards/boardsplitstore";
 import { boardListAtom } from "../boards/boardstore";
+import { briefingStateAtom } from "../jarvis/briefingstore";
+import { blockPlacesAtom } from "./agentgroupstore";
 import type { AgentsViewModel } from "./agents";
 import { treeBoards, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
 import { buildAgentTree } from "./agenttreemodel";
 import { waitMap } from "./agentwaits";
 import { sidebarRows } from "./flatlist";
 import { projectGridsAtom, treeSplits } from "./gridstore";
+import { markedAgentIds } from "./latermodel";
+import { laterMarksAtom } from "./laterstore";
 import { rosterSeededAtom } from "./liveagents";
 import { pairListAtom, restingJudgesAtom } from "./pairstore";
 import { pinnedAgentIds } from "./pinmodel";
 import { pinMarksAtom } from "./pinstore";
 import { collapsedProjectsAtom, openAsleepAtom } from "./projectfoldstore";
 import { projectsAtom } from "./projectsstore";
+import { effortTitleMap, keptAgentIds } from "./railblocks";
 import { dockedTerminalAtom } from "./railstore";
 import { treeFoldsAtom } from "./runlineagestore";
 import { runOriginStateAtom } from "./runoriginasleepstore";
 import { treeServiceInput } from "./servicesmodel";
 import { hiddenServicesAtom, servicesAtom } from "./servicesstore";
 import { backgroundTasksByIdAtom } from "./subagentsstore";
-import { foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { blockOrderAtom, foldedBoardsAtom, treeModeAtom, treeOrderAtom } from "./treeviewstore";
+import { unreadAgentsAtom } from "./unreadagentsstore";
 import { wakingAtom } from "./wakingstore";
 
 export function activeNavOrder(model: AgentsViewModel): string[] {
@@ -57,6 +63,10 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
         }
     }
     const boardList = globalStore.get(boardListAtom(""));
+    // on the tree's minute clock, so a sleeper not gathered yet takes the digit the tree draws on it, and the blocks cut
+    // the same way
+    const now = Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000;
+    const mode = globalStore.get(treeModeAtom);
     return sidebarRows(
         {
             tree,
@@ -68,12 +78,16 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
             asleepOpen: globalStore.get(openAsleepAtom),
             focusId,
             waking: globalStore.get(wakingAtom),
-            // on the tree's minute clock, so a sleeper not gathered yet takes the digit the tree draws on it
-            now: Math.floor(globalStore.get(model.structuralNowAtom) / 60_000) * 60_000,
+            now,
             // a sleeper whose run still goes is gathered at once, one whose run ended since it was opened stays out
             runs: globalStore.get(runOriginStateAtom(model)).marks,
             // a pinned agent stands at its folder's top, so it takes its digit there
             pinnedAgents: pinnedAgentIds(globalStore.get(pinMarksAtom), agents),
+            // an agent with an unread turn or a mark for later keeps its row however long it sleeps, so it keeps its digit
+            keptAgents: keptAgentIds(
+                globalStore.get(unreadAgentsAtom),
+                markedAgentIds(globalStore.get(laterMarksAtom), agents)
+            ),
             splits: treeSplits(globalStore.get(projectGridsAtom), {
                 focusId,
                 agents,
@@ -97,9 +111,20 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
             ...treeServiceInput(globalStore.get(servicesAtom) ?? [], focusId, globalStore.get(hiddenServicesAtom)),
         },
         {
-            mode: globalStore.get(treeModeAtom),
+            mode,
             order: globalStore.get(treeOrderAtom),
             asleepOpen: globalStore.get(openAsleepAtom),
+            // By work's blocks, from the same atoms the tree cuts them from, so the digits and j/k follow the list drawn
+            ...(mode === "work"
+                ? {
+                      blocks: {
+                          places: globalStore.get(blockPlacesAtom),
+                          effortTitles: effortTitleMap(globalStore.get(briefingStateAtom).snapshot?.state.efforts),
+                          order: globalStore.get(blockOrderAtom),
+                          now,
+                      },
+                  }
+                : {}),
         }
     );
 }
