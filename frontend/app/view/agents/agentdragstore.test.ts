@@ -79,6 +79,19 @@ describe("tree item drag", () => {
         expect(globalStore.get(agentDragAtom)).toBeNull();
         expect(globalStore.get(treeDragAtom)).toEqual({ key: "board:p/b1", pinned: false, project: "p" });
     });
+    it("a block's divider is a tree drag only, carried as { divider }, and ends with the drag", () => {
+        const e = fakeEvent();
+        beginTreeDrag(e, { divider: "label:Thesis" });
+        expect(e.dataTransfer.setData).toHaveBeenCalledWith(
+            TREE_ITEM_MIME,
+            JSON.stringify({ divider: "label:Thesis" })
+        );
+        vi.runAllTimers();
+        expect(globalStore.get(agentDragAtom)).toBeNull();
+        expect(globalStore.get(treeDragAtom)).toEqual({ divider: "label:Thesis" });
+        endAgentDrag();
+        expect(globalStore.get(treeDragAtom)).toBeNull();
+    });
     it("an agent drag begun after it does not carry the old item", () => {
         beginTreeDrag(fakeEvent(), item);
         endAgentDrag();

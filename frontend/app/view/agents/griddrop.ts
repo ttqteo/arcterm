@@ -14,15 +14,32 @@ import type { AgentVM } from "./agentsviewmodel";
 export const AGENT_DRAG_MIME = "application/x-arc-agent";
 
 // Carried by a drag that starts on an item row of the Agent list (an agent, a lead, a run or a board), beside
-// AGENT_DRAG_MIME when it has one: the drop gaps between the rows read it to reorder the list. Its payload is JSON,
-// { key: string; pinned: boolean; project: string }: the item's key (treeorder.ts), whether it is a pinned agent, and
-// its folder. The grid ignores it.
+// AGENT_DRAG_MIME when it has one, or on a block's divider in By work: the drop gaps between the rows read it to
+// reorder the list or the blocks. Its payload is JSON, a TreeDragItem. The grid ignores it.
 export const TREE_ITEM_MIME = "application/x-arc-tree-item";
 
-export interface TreeDragItem {
+/** An item of the list being dragged: its key (treeorder.ts), whether it is a pinned agent, and its folder. In By work
+ *  also the session id that files it (`session`, the agent's laterKey: absent when it has no transcript yet, for a run
+ *  with no lead and for a board) and the block it is drawn under (`block`: absent for a pinned item and for an item that
+ *  is no agent's). */
+export interface TreeItemDrag {
     key: string;
     pinned: boolean;
     project: string;
+    session?: string;
+    block?: string;
+}
+
+/** A block's divider being dragged, by its block key (`effort:<oid>`, `label:<text>`): dropped on a gap, it reorders
+ *  the blocks. The agents inside it never move with it. */
+export interface TreeDividerDrag {
+    divider: string;
+}
+
+export type TreeDragItem = TreeItemDrag | TreeDividerDrag;
+
+export function isDividerDrag(item: TreeDragItem | null | undefined): item is TreeDividerDrag {
+    return item != null && "divider" in item;
 }
 
 export function isTreeItemDrag(types: ArrayLike<string> | null | undefined): boolean {

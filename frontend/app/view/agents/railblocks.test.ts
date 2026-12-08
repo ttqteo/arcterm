@@ -1,0 +1,269 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from "vitest";
+import { blockDropTarget, OTHER_BLOCK, type BlockItem, type BlockPlace, type BlockPlaces } from "./agentblocks";
+import {
+    blockRenameId,
+    effortTitleMap,
+    groupingSessions,
+    isLabelBlock,
+    itemDropPlan,
+    keptAgentIds,
+    mergeTargets,
+    movedByHand,
+    renamedBlockKey,
+    shownBlockKeys,
+    type DraggedItem,
+} from "./railblocks";
+import type { DropGap } from "./treeorder";
+
+function item(key: string, over: Partial<BlockItem> = {}): BlockItem {
+    return { key, sessionId: `s-${key}`, agentIds: [key], pinned: false, ...over };
+}
+
+const hand = (block: string): BlockPlace => ({ block, by: "hand", at: 1 });
+const model = (block: string): BlockPlace => ({ block, by: "model", at: 1 });
+
+describe("effortTitleMap", () => {
+    it("strips the effort: prefix from each oref", () => {
+        const map = effortTitleMap([
+            { oref: "effort:abc", title: "Thesis" },
+            { oref: "effort:def", title: "Rail" },
+        ]);
+        expect(map.get("abc")).toBe("Thesis");
+        expect(map.get("def")).toBe("Rail");
+        expect(map.has("effort:abc")).toBe(false);
+    });
+
+    it("is empty when the Brief holds nothing yet", () => {
+        expect(effortTitleMap(undefined).size).toBe(0);
+        expect(effortTitleMap(null).size).toBe(0);
+        expect(effortTitleMap([]).size).toBe(0);
+    });
+});
+
+describe("keptAgentIds", () => {
+    it("holds the agents with an unread turn and those marked for later", () => {
+        const kept = keptAgentIds(
+            new Map([
+                ["a", 2],
+                ["b", 0],
+            ]),
+            new Set(["c"])
+        );
+        expect([...kept].sort()).toEqual(["a", "c"]);
+    });
+
+    it("is empty with neither", () => {
+        expect(keptAgentIds(new Map(), new Set()).size).toBe(0);
+    });
+});
+
+describe("groupingSessions", () => {
+    const agents = [
+        { id: "a", name: "loom", task: "Fix the race", activity: "reading agent.go" },
+        { id: "b", name: "quill", task: "", activity: undefined },
+        { id: "c", name: "ember", task: "Third", activity: "x" },
+    ];
+
+    it("hands over an item with no place and no initiative, with the task and the activity line", () => {
+        const sessions = groupingSessions([item("a", { agentIds: ["a"] })], agents, {});
+        expect(sessions).toHaveLength(1);
+        expect(sessions[0].title).toBe("Fix the race");
+        expect(sessions[0].activity).toBe("reading agent.go");
+        expect(sessions[0].item.sessionId).toBe("s-a");
+    });
+
+    it("falls back to the row's name when the session has no task, and to an empty activity", () => {
+        const [s] = groupingSessions([item("b", { agentIds: ["b"] })], agents, {});
+        expect(s.title).toBe("quill");
+        expect(s.activity).toBe("");
+    });
+
+    it("leaves out a session that has a place, however it got it, and one that has an initiative", () => {
+        const places: BlockPlaces = { "s-a": model("label:X"), "s-b": hand("label:Y") };
+        const sessions = groupingSessions(
+            [
+                item("a", { agentIds: ["a"] }),
+                item("b", { agentIds: ["b"] }),
+                item("c", { agentIds: ["c"], effortId: "e1" }),
+            ],
+            agents,
+            places
+        );
+        expect(sessions).toEqual([]);
+    });
+
+    it("leaves out an item with no session id yet and one whose head agent is not on the roster", () => {
+        const sessions = groupingSessions(
+            [item("a", { agentIds: ["a"], sessionId: undefined }), item("z", { agentIds: ["z"] })],
+            agents,
+            {}
+        );
+        expect(sessions).toEqual([]);
+    });
+
+    it("asks about a session once when two items carry it", () => {
+        const sessions = groupingSessions(
+            [item("a", { agentIds: ["a"], sessionId: "s" }), item("c", { agentIds: ["c"], sessionId: "s" })],
+            agents,
+            {}
+        );
+        expect(sessions).toHaveLength(1);
+        expect(sessions[0].title).toBe("Fix the race");
+    });
+});
+
+describe("movedByHand", () => {
+    const places: BlockPlaces = { one: hand("label:A"), two: model("label:B") };
+
+    it("is true for a hand place, read from the transcript's session id", () => {
+        expect(movedByHand(places, "/x/one.jsonl")).toBe(true);
+    });
+
+    it("is false for a model place, no place and no transcript", () => {
+        expect(movedByHand(places, "/x/two.jsonl")).toBe(false);
+        expect(movedByHand(places, "/x/three.jsonl")).toBe(false);
+        expect(movedByHand(places, undefined)).toBe(false);
+    });
+});
+
+describe("the divider rows", () => {
+    const rows = [
+        { kind: "council" },
+        { kind: "divider", block: { key: "effort:e1", label: "Thesis" } },
+        { kind: "parent" },
+        { kind: "divider", block: { key: "label:Rail", label: "Rail" } },
+        { kind: "parent" },
+        { kind: "divider", block: { key: OTHER_BLOCK, label: "Other" } },
+        { kind: "parent" },
+        { kind: "asleep" },
+        { kind: "divider" },
+        { kind: "terminal" },
+    ];
+
+    it("shownBlockKeys lists the blocks as drawn, Other and the plain divider left out", () => {
+        expect(shownBlockKeys(rows)).toEqual(["effort:e1", "label:Rail"]);
+    });
+
+    it("mergeTargets lists every other block but Other, in drawn order", () => {
+        expect(mergeTargets(rows, "label:Rail")).toEqual([{ key: "effort:e1", label: "Thesis" }]);
+        expect(mergeTargets(rows, "effort:e1")).toEqual([{ key: "label:Rail", label: "Rail" }]);
+    });
+});
+
+describe("isLabelBlock", () => {
+    it("is true for a label block only", () => {
+        expect(isLabelBlock("label:Rail")).toBe(true);
+        expect(isLabelBlock("effort:e1")).toBe(false);
+        expect(isLabelBlock(OTHER_BLOCK)).toBe(false);
+    });
+});
+
+describe("renamedBlockKey", () => {
+    it("files the trimmed text as a label key", () => {
+        expect(renamedBlockKey("label:Old", "  New name ")).toBe("label:New name");
+    });
+
+    it("is null for empty text and for a name that changes nothing", () => {
+        expect(renamedBlockKey("label:Old", "   ")).toBeNull();
+        expect(renamedBlockKey("label:Old", "Old")).toBeNull();
+    });
+});
+
+describe("blockRenameId", () => {
+    it("never equals a tab id", () => {
+        expect(blockRenameId("label:Rail")).toBe("block:label:Rail");
+    });
+});
+
+// the gap above the row at `index` of a list that reads: 0 pinned agent, 1 board, 2 divider A, 3 a1, 4 a2, 5 divider B,
+// 6 b1, 7 b2, 8 Other divider, 9 o1, 10 asleep row
+describe("itemDropPlan", () => {
+    const rows = [
+        { kind: "parent" },
+        { kind: "board" },
+        { kind: "divider", block: { key: "label:A" } },
+        { kind: "parent" },
+        { kind: "parent" },
+        { kind: "divider", block: { key: "label:B" } },
+        { kind: "parent" },
+        { kind: "parent" },
+        { kind: "divider", block: { key: OTHER_BLOCK } },
+        { kind: "parent" },
+        { kind: "asleep" },
+    ];
+    const gap = (over: Partial<DropGap> = {}): DropGap => ({
+        before: "agent:x",
+        after: "agent:y",
+        project: "p",
+        pinnedAbove: false,
+        pinnedBelow: false,
+        ...over,
+    });
+    const member = (over: Partial<DraggedItem> = {}): DraggedItem => ({
+        key: "agent:a1",
+        pinned: false,
+        project: "p",
+        session: "s-a1",
+        block: "label:A",
+        ...over,
+    });
+
+    it("files an agent dropped inside another block into it", () => {
+        const drop = blockDropTarget(rows, 7);
+        expect(drop.inside).toBe("label:B");
+        expect(itemDropPlan(member(), gap(), "work", drop)).toEqual({ ok: true, into: "label:B" });
+    });
+
+    it("moves nothing when the drop is inside the agent's own block", () => {
+        expect(itemDropPlan(member(), gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: true });
+    });
+
+    it("counts the gap right above a divider as the end of the block above it", () => {
+        const drop = blockDropTarget(rows, 5);
+        expect(itemDropPlan(member(), gap(), "work", drop)).toEqual({ ok: true });
+        expect(itemDropPlan(member({ block: "label:B" }), gap(), "work", drop)).toEqual({ ok: true, into: "label:A" });
+    });
+
+    it("lets an agent into Other, which files it there by hand", () => {
+        const drop = blockDropTarget(rows, 9);
+        expect(drop.inside).toBe(OTHER_BLOCK);
+        expect(itemDropPlan(member(), gap(), "work", drop)).toEqual({ ok: true, into: OTHER_BLOCK });
+    });
+
+    it("refuses a crossing for an item with no session to file", () => {
+        expect(itemDropPlan(member({ session: undefined }), gap(), "work", blockDropTarget(rows, 7))).toEqual({
+            ok: false,
+        });
+    });
+
+    it("refuses an agent dropped where no block holds the gap", () => {
+        const drop = blockDropTarget(rows, 1);
+        expect(drop.inside).toBeNull();
+        expect(itemDropPlan(member(), gap(), "work", drop)).toEqual({ ok: false });
+        // after the asleep row
+        expect(itemDropPlan(member(), gap(), "work", blockDropTarget(rows, 11))).toEqual({ ok: false });
+    });
+
+    it("lets an item that is no agent's reorder among the others, and never inside a block", () => {
+        const board = member({ key: "board:p/b", block: undefined, session: undefined });
+        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 1))).toEqual({ ok: true });
+        expect(itemDropPlan(board, gap(), "work", blockDropTarget(rows, 4))).toEqual({ ok: false });
+    });
+
+    it("leaves a pinned agent to the pinned/unpinned rule, whatever the blocks say", () => {
+        const pinned = member({ pinned: true, block: undefined });
+        const pinnedGap = gap({ pinnedAbove: true, pinnedBelow: true });
+        expect(itemDropPlan(pinned, pinnedGap, "work", blockDropTarget(rows, 0))).toEqual({ ok: true });
+        // an unpinned gap refuses a pinned agent: canDrop's rule comes first
+        expect(itemDropPlan(pinned, gap(), "work", blockDropTarget(rows, 7))).toEqual({ ok: false });
+    });
+
+    it("reads no blocks in Flat and By project, only canDrop", () => {
+        expect(itemDropPlan(member(), gap(), "flat")).toEqual({ ok: true });
+        expect(itemDropPlan(member(), gap({ project: "q" }), "project")).toEqual({ ok: false });
+        expect(itemDropPlan(member(), gap({ project: "p" }), "project")).toEqual({ ok: true });
+    });
+});
