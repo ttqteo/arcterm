@@ -9,6 +9,7 @@ import {
     latestUnreadId,
     nestedIds,
     nextUnread,
+    nextWokeLast,
     pairJudgeIds,
     parseUnread,
     sameCounts,
@@ -42,6 +43,48 @@ describe("nextUnread", () => {
         const working = nextUnread(counts({ a: 1 }), states({ a: "idle" }), roster({ a: "working" }), noIds);
         expect(working).toEqual(counts({ a: 1 }));
         expect(nextUnread(working, states({ a: "working" }), roster({ a: "idle" }), noIds)).toEqual(counts({ a: 2 }));
+    });
+
+    it("counts woken turns that follow each other unread as one", () => {
+        const woken = (id: string) => [{ id, state: "idle" as AgentState, woken: true }];
+        const working = states({ a: "working" });
+        // a reply to you, unread: one
+        const first = nextUnread(none, working, roster({ a: "idle" }), noIds);
+        let wokeLast = nextWokeLast(new Set(), working, roster({ a: "idle" }));
+        expect(first).toEqual(counts({ a: 1 }));
+        expect(wokeLast.size).toBe(0);
+        // the first wake after it adds one, the next wakes nothing
+        const second = nextUnread(first, working, woken("a"), noIds, noIds, new Set(), wokeLast);
+        wokeLast = nextWokeLast(wokeLast, working, woken("a"));
+        expect(second).toEqual(counts({ a: 2 }));
+        const third = nextUnread(second, working, woken("a"), noIds, noIds, new Set(), wokeLast);
+        expect(third).toEqual(counts({ a: 2 }));
+        // a turn of yours after them counts again
+        expect(nextUnread(third, working, roster({ a: "idle" }), noIds, noIds, new Set(), wokeLast)).toEqual(
+            counts({ a: 3 })
+        );
+    });
+
+    it("counts a wake when nothing is unread, even after a woken turn you read", () => {
+        const out = nextUnread(
+            none,
+            states({ a: "working" }),
+            [{ id: "a", state: "idle", woken: true }],
+            noIds,
+            noIds,
+            new Set(),
+            new Set(["a"])
+        );
+        expect(out).toEqual(counts({ a: 1 }));
+    });
+
+    it("nextWokeLast: a finish sets it from the turn, an agent not finishing keeps it", () => {
+        const out = nextWokeLast(new Set(["b"]), states({ a: "working", b: "idle", c: "working" }), [
+            { id: "a", state: "idle", woken: true },
+            { id: "b", state: "idle" },
+            { id: "c", state: "idle" },
+        ]);
+        expect([...out].sort()).toEqual(["a", "b"]);
     });
 
     it("does not count a compaction ending: it leaves no reply to read", () => {

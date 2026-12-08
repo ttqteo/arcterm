@@ -55,6 +55,29 @@ func TestTurnOutcome(t *testing.T) {
 	}
 }
 
+// a turn a background task's <task-notification> started is Woken; one you started is not, nor a later turn of yours
+// after a woken one
+func TestTurnOutcomeWoken(t *testing.T) {
+	prompt := `{"type":"user","message":{"content":"run the job"}}`
+	wake := `{"type":"user","message":{"content":"<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event</summary>\n</task-notification>"}}`
+	done := `{"type":"assistant","message":{"content":[{"type":"text","text":"Still running."}]}}`
+	cases := []struct {
+		name  string
+		lines []string
+		want  bool
+	}{
+		{"your prompt", []string{prompt, done}, false},
+		{"a wake", []string{prompt, done, wake, done}, true},
+		{"two wakes", []string{wake, done, wake, done}, true},
+		{"your prompt after a wake", []string{wake, done, prompt, done}, false},
+	}
+	for _, c := range cases {
+		if got := turnOutcome(c.lines).Woken; got != c.want {
+			t.Errorf("%s: Woken = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // a turn whose commit is followed by more tool output than the 64 KB the other transcript readers take: the commit
 // must still be found, since the window is read back to the turn's prompt
 func TestReadTurnOutcomePastTheTail(t *testing.T) {

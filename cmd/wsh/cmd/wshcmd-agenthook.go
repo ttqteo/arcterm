@@ -1005,7 +1005,7 @@ func agentHookRun(cmd *cobra.Command, args []string) error {
 	if em.State == baseds.AgentState_Idle && agentHookShadow == "" && transcriptPath != "" {
 		data.Step = readLastStep(transcriptPath)
 		turn := readTurnOutcome(transcriptPath)
-		data.Committed, data.Edited = turn.Committed, turn.Edited
+		data.Committed, data.Edited, data.Woken = turn.Committed, turn.Edited, turn.Woken
 	} else if em.State == baseds.AgentState_Asking && agentHookShadow == "" {
 		data.Step = askStep(ev.ToolInput, transcriptPath)
 	}
