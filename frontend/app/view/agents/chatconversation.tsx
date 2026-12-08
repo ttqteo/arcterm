@@ -1891,6 +1891,9 @@ export function ChatConversation({
                 return;
             }
             placedFor.current = placeId;
+            getApi().sendLog(
+                `[chat-place] ${placeId}: kept place not found (${anchored == null ? "key" : "anchor"}), left where it was`
+            );
             return;
         }
         const need = items.length - at;
@@ -1912,6 +1915,10 @@ export function ChatConversation({
             scroller.scrollTop +=
                 (el.getBoundingClientRect().top - box.top) * layoutPerScreenPx(scroller.offsetHeight, box.height) +
                 place.offset;
+            // a diagnostic: Chat opened above its end on a turn the reader did not leave it on, now and then (2026-12-08)
+            getApi().sendLog(
+                `[chat-place] ${placeId}: restored to item ${drawnAt + 1} of ${drawnVisible.length} (entry ${place.key}, ${anchored == null ? `by key ${kept.key}+${keyOffset}` : "by anchor"}), top ${Math.round(scroller.scrollTop)} of ${scroller.scrollHeight}px`
+            );
         }
     }, [sized, placeId, items.length, visible.length, keyOffset, unreadOpen, catchingUp]);
 

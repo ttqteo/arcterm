@@ -245,8 +245,11 @@ export function installScrollJumpWatch(log: (msg: string) => void): void {
         const height = el.scrollHeight;
         const s = state.get(el);
         if (s == null) {
-            state.set(el, { rest: top, restHeight: height, last: top, lastHeight: height, at: now });
-            return;
+            // a scroller's first move is measured from its top: a view that opens on a place above its end (Chat's kept
+            // place, its unread turns) is logged with the call that put it there; one that opens at its end follows
+            // its tail and is not
+            state.set(el, { rest: 0, restHeight: height, last: 0, lastHeight: height, at: -Infinity });
+            return onScroll(e);
         }
         // a new movement starts where the last one came to rest
         if (now - s.at > EPISODE_GAP_MS) {
