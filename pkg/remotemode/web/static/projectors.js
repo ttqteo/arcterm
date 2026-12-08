@@ -824,7 +824,40 @@ function splitResultLines(text) {
   return { lines: lines2, body: all.slice(n).join("\n") };
 }
 
+// frontend/app/view/agents/chatsteplist.ts
+var FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
+var FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
+function withoutFences(text, langs) {
+  if (!langs.some((l) => text.includes(l))) {
+    return text;
+  }
+  const out = [];
+  let open = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (open == null) {
+      const m = FENCE_OPEN.exec(line);
+      if (m != null) {
+        open = { fence: m[1], drop: langs.includes(m[2]) };
+      }
+      if (open == null || !open.drop) {
+        out.push(line);
+      }
+      continue;
+    }
+    const close = FENCE_CLOSE.exec(line);
+    const closes = close != null && close[1][0] === open.fence[0] && close[1].length >= open.fence.length;
+    if (!open.drop) {
+      out.push(line);
+    }
+    if (closes) {
+      open = null;
+    }
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 // frontend/app/view/agents/pairrelay.ts
+var ANSWER_LANG = "arc-answer";
 var ENVELOPE = /^\[Message from agent "arcterm pair" \(relayed by arcterm's pair[^\n]*\]\n([\s\S]*)$/;
 var QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
 var HEAD = new RegExp(
@@ -890,7 +923,7 @@ function messageOf(head, body) {
 ${body}`, ...bodyOf(from, body) };
 }
 function bodyOf(from, body) {
-  let rest = body;
+  let rest = from === "judge" ? withoutFences(body, [ANSWER_LANG]).trim() : body;
   let quote = null;
   if (rest.startsWith("> ")) {
     const nl = rest.indexOf("\n");
@@ -1155,8 +1188,8 @@ function parseReviewBlock(raw) {
   }
   return v;
 }
-var FENCE_OPEN = /^\s*(`{3,})([^`]*)$/;
-var FENCE_CLOSE = /^\s*(`{3,})\s*$/;
+var FENCE_OPEN2 = /^\s*(`{3,})([^`]*)$/;
+var FENCE_CLOSE2 = /^\s*(`{3,})\s*$/;
 var tidyProse = (text) => text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, "");
 function splitReviewBlocks(text) {
   return splitFences(text, (lang, body) => lang === REVIEW_LANG ? parseReviewBlock(body) : null).map(
@@ -1176,7 +1209,7 @@ function splitFences(text, read) {
   };
   let i = 0;
   while (i < lines2.length) {
-    const open = FENCE_OPEN.exec(lines2[i]);
+    const open = FENCE_OPEN2.exec(lines2[i]);
     if (open == null) {
       prose.push(lines2[i++]);
       continue;
@@ -1184,7 +1217,7 @@ function splitFences(text, read) {
     const ticks = open[1].length;
     let close = i + 1;
     while (close < lines2.length) {
-      const m = FENCE_CLOSE.exec(lines2[close]);
+      const m = FENCE_CLOSE2.exec(lines2[close]);
       if (m != null && m[1].length >= ticks) {
         break;
       }
