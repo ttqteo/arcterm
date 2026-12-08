@@ -16,7 +16,18 @@ import { projectControlCopy } from "./surfacecontext";
 
 // Project scope dropdown bound to projectFilterAtom. "bar" = the app-bar `/ name ▾` trigger;
 // "header" = the cockpit-header bordered button. Both share one atom (spec D3).
-export function ProjectSwitcher({ model, variant }: { model: AgentsViewModel; variant: "bar" | "header" }) {
+// `joined` (bar only): the trigger is the left half of the app bar's split button, whose right half is the Agent list's
+// mode (railmodebutton.tsx), drawn only on the Agent surface: rounded on its left side, boxed, the right half's border its
+// divider rule. Without it the trigger stands alone, as it does on every other surface.
+export function ProjectSwitcher({
+    model,
+    variant,
+    joined = false,
+}: {
+    model: AgentsViewModel;
+    variant: "bar" | "header";
+    joined?: boolean;
+}) {
     const agents = useAtomValue(model.agentsAtom);
     const filter = useAtomValue(model.projectFilterAtom);
     const surface = useAtomValue(model.surfaceAtom);
@@ -48,13 +59,16 @@ export function ProjectSwitcher({ model, variant }: { model: AgentsViewModel; va
             <button
                 type="button"
                 data-project-switcher={variant}
+                data-project-switcher-joined={joined ? "" : undefined}
                 title={copy.title}
                 aria-label={`${copy.title}: ${projectLabel}`}
                 onClick={() => setOpen((v) => !v)}
                 className={cn(
                     "flex cursor-pointer items-center gap-1.5",
                     variant === "bar"
-                        ? "rounded-sm px-[7px] py-1 text-[13px] font-medium text-secondary hover:bg-surface-hover hover:text-primary"
+                        ? joined
+                            ? "h-[26px] rounded-l-sm rounded-r-none border border-r-0 border-edge-mid bg-surface-raised px-[7px] text-[13px] font-medium text-secondary hover:bg-surface-hover hover:text-primary"
+                            : "rounded-sm px-[7px] py-1 text-[13px] font-medium text-secondary hover:bg-surface-hover hover:text-primary"
                         : "rounded border border-edge-mid bg-surface-raised px-2.5 py-1.5 text-[12px] font-medium text-muted-foreground hover:border-edge-strong"
                 )}
             >

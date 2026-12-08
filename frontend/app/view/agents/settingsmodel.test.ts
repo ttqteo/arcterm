@@ -460,8 +460,8 @@ describe("Agent list row", () => {
         expect(row.scope).toBe("local");
     });
 
-    it("is found by searching for flat", () => {
-        const found = filterSections(sections(), "flat").flatMap((s) => sectionRows(s).map((r) => r.id));
+    it("is found by searching for no grouping", () => {
+        const found = filterSections(sections(), "no grouping").flatMap((s) => sectionRows(s).map((r) => r.id));
         expect(found).toContain("appearance.treemode");
     });
 
@@ -476,9 +476,11 @@ describe("Agent list row", () => {
         const desc = card().rows[0].desc;
         const at = (s: string) => desc.indexOf(s);
         expect(at("By work")).toBeGreaterThanOrEqual(0);
-        expect(at("By work")).toBeLessThan(at("Flat"));
-        expect(at("Flat")).toBeLessThan(at("By project"));
+        expect(at("By work")).toBeLessThan(at("No grouping"));
+        expect(at("No grouping")).toBeLessThan(at("By project"));
         expect(desc).toMatch(/By work cuts the list into blocks/);
+        // the old name is gone from the row: the mode with no grouping is called that, nothing else
+        expect(desc).not.toMatch(/\bFlat\b/);
     });
 });
 

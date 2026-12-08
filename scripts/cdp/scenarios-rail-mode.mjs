@@ -1,0 +1,515 @@
+// rail-mode: the app bar's split button, the project filter on its left and the Agent list's mode on its right (docs/superpowers/
+// specs/2026-12-08-rail-block-menu-design.md §1, §2, §4; frontend/app/view/agents/railmodebutton.tsx, treemodes.ts,
+// projectswitcher.tsx `joined`, cockpit/app-bar.tsx). The roster is a fixture the page holds (AC.setRoster), so nothing starts a
+// process and nothing is written to ~/.claude: two agents of one initiative (effortId), which By work draws as a block under a
+// divider, and one that stands in no block. A project of its own: arc-verify-mode.
+//
+// By work asks a small model to name the agents' topics, which this fixture must never reach: the page's RpcApi.AgentGroupCommand
+// is replaced by an answer that files nothing (as scenarios-rail-blocks.mjs does), so the one block on the rail is the
+// initiative's.
+//
+// Steps 1-5 drive the button with the pointer; 6 and 7 are the keyboard: Enter from the focused button opens the menu, ↓ and ↑
+// move the focus between the rows, Enter picks one and Escape closes the menu, each with the focus back on the button and nothing
+// else on Agent (the surface, the agent in focus and its pane) reacting to the key. They put the mode back as they found it.
+//
+// verify.mjs pins every scenario to By project and reloads: arrange sets `agent.tree.mode` to By work itself (recording the value
+// it found) and reloads; teardown puts each key back, takes the fixtures out and reloads onto the live roster.
+
+import { agentPage, focusAgent, restoreRoster, setRoster } from "./agent-page-fixtures.mjs";
+import { checks } from "./checks.mjs";
+
+const NAME = "rail-mode";
+const PROJECT = "arc-verify-mode";
+const WAIT_MS = 15_000;
+// the spring a rail's block and the menu's reveal move on is over well before this
+const SETTLE_MS = 700;
+const q = JSON.stringify;
+const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
+
+// the keys the scenario changes, put back in teardown: the mode, the hand order of the items, the block order, the unread counts
+const LS_KEYS = ["agent.tree.mode", "agent.tree.order", "agent.tree.blockorder", "agent.unread"];
+
+const EFFORT = "fx-rm-effort";
+const id = (name) => `fx-rm-${name}`;
+const transcript = (name) => `C:/arc-verify/rail-mode-${name}.jsonl`;
+
+function roster(now) {
+    const a = (name, task, state, extra = {}) => ({
+        agent: "claude",
+        model: "opus",
+        task,
+        state,
+        project: PROJECT,
+        id: id(name),
+        name: task,
+        transcriptPath: transcript(name),
+        ...(state === "idle" ? { idleSince: now - 120_000 } : { activeMs: 90_000 }),
+        ...extra,
+    });
+    return [
+        a("ea", "plan the initiative's first chunk", "working", { effortId: EFFORT }),
+        a("eb", "review the initiative's spec", "idle", { effortId: EFFORT }),
+        a("lone", "an agent in no block", "idle"),
+    ];
+}
+
+// ---- the page's side ----
+
+// the grouping turn answers with no label: By work asks about every agent that has no block, and none may reach a model
+const installGrouping = (h) =>
+    agentPage(
+        h,
+        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+        window.__railModeGroupCalls = 0;
+        RpcApi.AgentGroupCommand = async () => {
+            window.__railModeGroupCalls += 1;
+            return { labels: {} };
+        };
+        return true;`
+    );
+const removeGrouping = (h) =>
+    agentPage(
+        h,
+        `const { RpcApi } = await mod("app/store/wshclientapi.ts");
+        delete RpcApi.AgentGroupCommand;
+        delete window.__railModeGroupCalls;
+        return true;`
+    );
+
+const treeMode = (h) => agentPage(h, `const T = await mod("app/view/agents/treeviewstore.ts"); return globalStore.get(T.treeModeAtom);`);
+// what the page's storage holds for the mode, as the person's profile would (atomWithStorage writes JSON)
+const storedMode = (h) => h.ev(`JSON.parse(localStorage.getItem("agent.tree.mode") ?? "null")`);
+
+// the split button as the app bar draws it: both halves, the right one's words, icon and tooltip, and the geometry that makes
+// them one box (touching, one rule between them, the outer corners rounded and the inner ones square)
+const SPLIT = `(() => {
+    const split = document.querySelector("[data-bar-split]");
+    const left = split?.querySelector('[data-project-switcher="bar"]') ?? null;
+    const right = split?.querySelector("[data-rail-mode-button]") ?? null;
+    const num = (el, prop) => (el == null ? null : parseFloat(getComputedStyle(el)[prop]));
+    const L = left?.getBoundingClientRect() ?? null;
+    const R = right?.getBoundingClientRect() ?? null;
+    const radii = (el) => ({ tl: num(el, "borderTopLeftRadius"), tr: num(el, "borderTopRightRadius"), br: num(el, "borderBottomRightRadius"), bl: num(el, "borderBottomLeftRadius") });
+    return {
+        split: split != null,
+        left: left != null,
+        right: right != null,
+        leftJoined: left?.hasAttribute("data-project-switcher-joined") ?? null,
+        leftText: left?.textContent?.trim() ?? null,
+        mode: right?.getAttribute("data-rail-mode-button") ?? null,
+        text: right?.querySelector("[data-rail-mode-text]")?.textContent?.trim() ?? null,
+        icon: right?.querySelector("[data-rail-mode-icon]")?.getAttribute("data-rail-mode-icon") ?? null,
+        iconSize: (() => { const s = right?.querySelector("[data-rail-mode-icon]")?.getBoundingClientRect(); return s ? [Math.round(s.width), Math.round(s.height)] : null; })(),
+        title: right?.getAttribute("title") ?? null,
+        label: right?.getAttribute("aria-label") ?? null,
+        width: R == null ? null : Math.round(R.width * 10) / 10,
+        gap: L && R ? Math.round((R.left - L.right) * 10) / 10 : null,
+        sameRow: L && R ? Math.abs(L.top - R.top) < 0.5 && Math.abs(L.bottom - R.bottom) < 0.5 : null,
+        rule: { rightLeft: num(right, "borderLeftWidth"), leftRight: num(left, "borderRightWidth") },
+        leftRadius: radii(left),
+        rightRadius: radii(right),
+    };
+})()`;
+
+// the rail: its block dividers (what the mode switches on and off), its agent rows, and the mode it draws
+const RAIL = `(() => {
+    const tree = document.querySelector("[data-agent-tree]");
+    return {
+        up: tree != null,
+        mode: document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") ?? null,
+        dividers: tree ? [...tree.querySelectorAll("[data-block-divider]")].map((e) => e.getAttribute("data-block-divider")) : [],
+        agents: tree ? tree.querySelectorAll("[data-agent-row]").length : 0,
+    };
+})()`;
+
+// the open menu: its three rows in document order with what each says, and where the focus is
+const MENU = `(() => {
+    const menu = document.querySelector("[data-rail-mode-menu]");
+    if (menu == null) return null;
+    return {
+        role: menu.getAttribute("role"),
+        label: menu.getAttribute("aria-label"),
+        expanded: document.querySelector("[data-rail-mode-button]")?.getAttribute("aria-expanded") ?? null,
+        rows: [...menu.querySelectorAll("[data-rail-mode-option]")].map((r) => ({
+            id: r.getAttribute("data-rail-mode-option"),
+            label: r.textContent.trim(),
+            role: r.getAttribute("role"),
+            checked: r.getAttribute("aria-checked"),
+            mark: r.querySelector("svg") != null,
+        })),
+        focused: document.activeElement?.getAttribute("data-rail-mode-option") ?? null,
+    };
+})()`;
+
+// ---- the pointer ----
+
+const centerOf = (h, selector) =>
+    h.ev(`(() => {
+        const el = document.querySelector(${q(selector)});
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+
+// a real click (press and release) at the element's centre
+async function click(h, selector) {
+    const at = await centerOf(h, selector);
+    if (at == null) return false;
+    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+    for (const type of ["mousePressed", "mouseReleased"]) {
+        await h.cdp("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    }
+    return true;
+}
+
+// ---- the keyboard ----
+
+// a key as the keyboard sends it, down and up (Enter carries its character, as a real Enter does)
+const key = async (h, name, code, vk) => {
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: vk, ...(name === "Enter" ? { text: "\r" } : {}) });
+    await h.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: vk });
+};
+
+// what else on the Agent surface could take a key the menu was meant to keep: the surface (Escape on Agent goes back to the
+// Cockpit), the focused agent, what the centre shows and the terminal's fullscreen
+const surfaceState = (h) =>
+    agentPage(
+        h,
+        `const C = await mod("app/view/agents/agentcenter.ts");
+        const R = await mod("app/view/agents/railstore.ts");
+        const model = agentsModel();
+        return {
+            surface: globalStore.get(model.surfaceAtom),
+            focus: globalStore.get(model.focusIdAtom),
+            center: globalStore.get(C.centerModeAtom),
+            fullscreen: globalStore.get(R.terminalFullscreenAtom),
+        };`
+    );
+
+const BUTTON = "[data-rail-mode-button]";
+const OPTION = (mode) => `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`;
+// the button holds the focus
+const ON_BUTTON = `document.activeElement?.hasAttribute("data-rail-mode-button") === true`;
+
+export default function (kit) {
+    const { polishWaitFor, polishNap, ahReload } = kit;
+
+    return [
+        {
+            name: NAME,
+            surface: "agent",
+            async arrange(h) {
+                const ctx = { now: Date.now(), prev: {}, installed: {} };
+                // a throw past this point still returns ctx, so teardown undoes whatever was already set
+                try {
+                    for (const k of LS_KEYS) ctx.prev[k] = await h.ev(`localStorage.getItem(${q(k)})`);
+                    // verify.mjs pinned By project: this scenario starts on By work, so it sets the mode itself and reloads
+                    await h.ev(
+                        `localStorage.setItem("agent.tree.mode", ${q(JSON.stringify("work"))}); localStorage.removeItem("agent.tree.order"); localStorage.removeItem("agent.tree.blockorder"); localStorage.removeItem("agent.unread");`
+                    );
+                    ctx.installed.keys = true;
+                    if (!(await ahReload(h))) throw new Error("the page did not come back after the reload");
+                    await h.goto("agent");
+                    await installGrouping(h);
+                    ctx.installed.grouping = true;
+                    await setRoster(h, roster(ctx.now));
+                    ctx.installed.roster = true;
+                } catch (e) {
+                    ctx.arrangeError = String(e?.message ?? e);
+                }
+                return ctx;
+            },
+            async assert(h, ctx) {
+                const steps = [];
+                // ok is a boolean, or a checks() list (checks.mjs): its verdict, and its named conditions for the report
+                const rec = (step, ok, detail) => {
+                    const c = typeof ok === "object" && ok != null ? ok : null;
+                    steps.push({
+                        step,
+                        ok: c ? c.ok : ok === true,
+                        detail: typeof detail === "string" ? detail : JSON.stringify(detail),
+                        ...(c ? { checks: c.list } : {}),
+                    });
+                };
+                if (ctx.arrangeError != null) {
+                    rec("arrange the fixture roster on By work", false, ctx.arrangeError);
+                    return steps;
+                }
+                const until = (expr, ms = WAIT_MS) => polishWaitFor(h, expr, ms);
+                const read = (expr) => h.ev(expr);
+                // the rail has drawn its mode with at least `n` block dividers (`n` 0: none at all) and its agent rows
+                const railIs = (mode, dividers) =>
+                    until(
+                        `(() => {
+                            const tree = document.querySelector("[data-agent-tree]");
+                            const d = tree ? tree.querySelectorAll("[data-block-divider]").length : -1;
+                            return document.querySelector("[data-agent-active-rows]")?.getAttribute("data-tree-mode") === ${q(mode)} &&
+                                (tree?.querySelectorAll("[data-agent-row]").length ?? 0) >= 3 && ${dividers ? "d >= 1" : "d === 0"};
+                        })()`
+                    );
+                // Settings → Appearance → Agent list as the person reads it: the segmented control's labels and the chosen one
+                const settingsRow = async () => {
+                    await h.goto("settings");
+                    const opened = await (async () => {
+                        await h.ev(`document.querySelector('button[data-section="appearance"]')?.click()`);
+                        return until(`document.querySelector('[data-settings-section="appearance"]') != null`, 5000);
+                    })();
+                    const row = await h.ev(`(() => {
+                        const row = document.querySelector('[data-setting-row="appearance.treemode"]');
+                        row?.scrollIntoView({ block: "center" });
+                        // the row header's key pill is a button too (it copies the setting's key), and a mode off its default
+                        // brings a Revert button (icon only; its hover class also names bg-surface-selected): neither is a mode
+                        const buttons = [...(row?.querySelectorAll('button:not([data-key-pill]):not([aria-label="Revert to default"])') ?? [])];
+                        return {
+                            labels: buttons.map((b) => b.textContent.trim()),
+                            selected: buttons.filter((b) => b.classList.contains("bg-surface-selected")).map((b) => b.textContent.trim()),
+                            desc: row?.textContent?.replace(/\\s+/g, " ").trim() ?? null,
+                        };
+                    })()`);
+                    return { opened, ...row };
+                };
+                try {
+                    // 1. on Agent the split shows both halves; the right one reads By work with the grouped icon
+                    const up1 = await railIs("work", true);
+                    const s1 = await read(SPLIT);
+                    const rail1 = await read(RAIL);
+                    await shot(h, "1-split");
+                    // the left half is the project filter as before: pressing it opens the project list, pressing away closes it
+                    await click(h, '[data-project-switcher="bar"]');
+                    const list1 = await until(`document.querySelector('[data-project-option="all"]') != null`, 5000);
+                    await click(h, '[data-project-switcher="bar"]');
+                    const closed1 = await until(`document.querySelector('[data-project-option="all"]') == null`, 5000);
+                    const c1 = checks();
+                    c1.is("the rail is on By work and draws a block divider", up1 && rail1.mode === "work" && rail1.dividers.length >= 1, rail1);
+                    c1.is("both halves are in one split", s1.split && s1.left && s1.right, s1);
+                    c1.is("the left half is the joined form of the project filter", s1.leftJoined === true && s1.leftText === "All projects", { joined: s1.leftJoined, text: s1.leftText });
+                    c1.eq("the right half reads By work", s1.text, "By work");
+                    c1.eq("its icon is the grouped panel, 14px", [s1.icon, s1.iconSize], ["grouped", [14, 14]]);
+                    c1.eq("its tooltip", s1.title, "Agent list: By work");
+                    c1.eq("its accessible name", s1.label, "Agent list: By work");
+                    c1.eq("it carries the mode it shows", s1.mode, "work");
+                    c1.is("the halves touch, on one row", s1.gap === 0 && s1.sameRow === true, { gap: s1.gap, sameRow: s1.sameRow });
+                    // a 1px border, which the app's zoom can draw as a fraction of a pixel: it is a rule when it is there and at most 1
+                    c1.is(
+                        "one rule between them: the right half's left border, and none on the left half's right",
+                        s1.rule.rightLeft > 0 && s1.rule.rightLeft <= 1 && s1.rule.leftRight === 0,
+                        s1.rule
+                    );
+                    c1.is(
+                        "the outer corners are rounded and the inner ones square",
+                        s1.leftRadius.tl > 0 && s1.leftRadius.bl > 0 && s1.leftRadius.tr === 0 && s1.leftRadius.br === 0 &&
+                            s1.rightRadius.tr > 0 && s1.rightRadius.br > 0 && s1.rightRadius.tl === 0 && s1.rightRadius.bl === 0,
+                        { left: s1.leftRadius, right: s1.rightRadius }
+                    );
+                    c1.is("the left half still opens the project list, and closes it", list1 && closed1, { list1, closed1 });
+                    rec("1. On Agent the app bar's split button shows both halves: the project filter, and on its right By work with the grouped panel icon and the title `Agent list: By work`", c1, s1);
+
+                    // 2. the right half opens a menu of the three modes, By work checked
+                    await click(h, BUTTON);
+                    const open2 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const menu2 = await read(MENU);
+                    await shot(h, "2-menu-open");
+                    const c2 = checks();
+                    c2.is("the menu opened", open2 && menu2 != null, menu2);
+                    c2.eq("it is a menu named Agent list, and the button says it is open", [menu2?.role, menu2?.label, menu2?.expanded], ["menu", "Agent list", "true"]);
+                    c2.eq("three options, By work, No grouping, By project", menu2?.rows.map((r) => r.label), ["By work", "No grouping", "By project"]);
+                    c2.eq("their ids are the stored values, flat included", menu2?.rows.map((r) => r.id), ["work", "flat", "project"]);
+                    c2.eq("each is a radio menu item", menu2?.rows.map((r) => r.role), ["menuitemradio", "menuitemradio", "menuitemradio"]);
+                    c2.eq("only By work is checked", menu2?.rows.map((r) => r.checked), ["true", "false", "false"]);
+                    c2.eq("only By work carries the check mark", menu2?.rows.map((r) => r.mark), [true, false, false]);
+                    c2.eq("the focus is on the checked row", menu2?.focused, "work");
+                    rec("2. Opening the right half lists By work, No grouping and By project, with By work checked and focused", c2, menu2);
+
+                    // 3. pick No grouping: the button has no text and the bare icon, the rail has no divider, the store and Settings agree
+                    const picked3 = await click(h, OPTION("flat"));
+                    const closed3 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    const flat3 = await railIs("flat", false);
+                    await polishNap(SETTLE_MS);
+                    const s3 = await read(SPLIT);
+                    const rail3 = await read(RAIL);
+                    const atom3 = await treeMode(h);
+                    const stored3 = await storedMode(h);
+                    await shot(h, "3-no-grouping");
+                    const settings3 = await settingsRow();
+                    await shot(h, "3b-settings-agent-list");
+                    await h.goto("agent");
+                    const c3 = checks();
+                    c3.is("the pick landed and closed the menu", picked3 && closed3, { picked3, closed3 });
+                    c3.eq("the button has no text", s3.text, null);
+                    c3.eq("its icon is the bare panel", s3.icon, "bare");
+                    c3.eq("its tooltip", s3.title, "Agent list: no grouping");
+                    c3.eq("it carries the stored word", s3.mode, "flat");
+                    c3.is("the button shrank to its icon and chevron", s3.width != null && s1.width != null && s3.width < s1.width - 20, { before: s1.width, after: s3.width });
+                    c3.is("the left half did not move", s3.leftText === s1.leftText && s3.left && s3.leftJoined === true, { text: s3.leftText });
+                    c3.is("the rail draws No grouping: agent rows and no block divider", flat3 && rail3.mode === "flat" && rail3.dividers.length === 0 && rail3.agents >= 3, rail3);
+                    c3.eq("the atom reads flat", atom3, "flat");
+                    c3.eq("the stored value is still \"flat\"", stored3, "flat");
+                    c3.is("Settings → Agent list offers By work, No grouping and By project", settings3.opened && JSON.stringify(settings3.labels) === JSON.stringify(["By work", "No grouping", "By project"]), settings3.labels);
+                    c3.eq("and shows No grouping selected", settings3.selected, ["No grouping"]);
+                    c3.is("its description names the mode No grouping, not Flat", /No grouping/.test(settings3.desc ?? "") && !/\bFlat\b/.test(settings3.desc ?? ""), settings3.desc);
+                    rec("3. Picking No grouping leaves the button with no text and the bare icon, the rail with no block divider, `agent.tree.mode` \"flat\", and Settings → Agent list on No grouping", c3, { s3, rail3, atom3, stored3, settings3 });
+
+                    // 4. the button is still there with no grouping; picking By work brings the dividers back
+                    const there4 = await until(`document.querySelector(${q(BUTTON)}) != null`, 5000);
+                    await click(h, BUTTON);
+                    const open4 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const menu4 = await read(MENU);
+                    await shot(h, "4-menu-from-no-grouping");
+                    const picked4 = await click(h, OPTION("work"));
+                    const closed4 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    const back4 = await railIs("work", true);
+                    await polishNap(SETTLE_MS);
+                    const s4 = await read(SPLIT);
+                    const rail4 = await read(RAIL);
+                    const stored4 = await storedMode(h);
+                    await shot(h, "4-back-to-work");
+                    const c4 = checks();
+                    c4.is("the button was still there with no grouping, and opened", there4 && open4, { there4, open4 });
+                    c4.eq("its menu had No grouping checked", menu4?.rows.map((r) => r.checked), ["false", "true", "false"]);
+                    c4.is("the pick landed and closed the menu", picked4 && closed4, { picked4, closed4 });
+                    c4.is("the dividers are back", back4 && rail4.mode === "work" && rail4.dividers.length >= 1, rail4);
+                    c4.eq("the button reads By work with the grouped icon again", [s4.text, s4.icon, s4.title], ["By work", "grouped", "Agent list: By work"]);
+                    c4.eq("the stored value is work", stored4, "work");
+                    rec("4. With no grouping the button is still there; picking By work brings the block dividers and the words back", c4, { s4, rail4, stored4 });
+
+                    // 5. off the Agent surface the right half is gone and the project filter stands alone
+                    await h.goto("code");
+                    const gone5 = await until(`document.querySelector(${q(BUTTON)}) == null && document.querySelector('[data-project-switcher="bar"]') != null`, 8000);
+                    await polishNap(300);
+                    const s5 = await read(SPLIT);
+                    await shot(h, "5-code-alone");
+                    const alone5 = await read(`(() => {
+                        const el = document.querySelector('[data-project-switcher="bar"]');
+                        const cs = el ? getComputedStyle(el) : null;
+                        const r = (p) => (cs ? parseFloat(cs[p]) : null);
+                        return {
+                            joined: el?.hasAttribute("data-project-switcher-joined") ?? null,
+                            radius: { tl: r("borderTopLeftRadius"), tr: r("borderTopRightRadius"), br: r("borderBottomRightRadius"), bl: r("borderBottomLeftRadius") },
+                            border: { right: r("borderRightWidth"), left: r("borderLeftWidth") },
+                            splitMates: document.querySelector("[data-bar-split]")?.children.length ?? null,
+                        };
+                    })()`);
+                    await h.goto("agent");
+                    const back5 = await until(`document.querySelector(${q(BUTTON)}) != null`, 8000);
+                    const c5 = checks();
+                    c5.is("the right half is gone on Code", gone5 && !s5.right, s5);
+                    c5.is("the project filter is still in the bar, not joined", s5.left && alone5.joined === false, alone5);
+                    c5.is("it stands alone: every corner rounded, no rule at its right", alone5.radius.tl > 0 && alone5.radius.tr > 0 && alone5.radius.br > 0 && alone5.radius.bl > 0 && alone5.border.right === 0, alone5);
+                    c5.eq("it is the only thing in its group", alone5.splitMates, 1);
+                    c5.is("the right half comes back on Agent", back5, back5);
+                    rec("5. On another surface (Code) the right half is gone and the project filter stands alone with both corners rounded; it joins again on Agent", c5, { s5, alone5, back5 });
+
+                    // 6. the keyboard: Enter on the focused button opens the menu on the checked row, ↓ moves to the next row, Enter
+                    //    picks it, and the focus is back on the button. An agent is in focus (the idle one, so a stray Escape could
+                    //    only go back to the Cockpit), which is what a key the menu failed to keep would show on.
+                    await focusAgent(h, id("lone"));
+                    await polishNap(SETTLE_MS);
+                    const found6 = await storedMode(h);
+                    const onButton6 = await read(`(() => { document.querySelector(${q(BUTTON)})?.focus(); return ${ON_BUTTON}; })()`);
+                    const before6 = await surfaceState(h);
+                    await key(h, "Enter", "Enter", 13);
+                    const open6 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const menu6 = await read(MENU);
+                    await key(h, "ArrowDown", "ArrowDown", 40);
+                    await polishNap(150);
+                    const down6 = await read(MENU);
+                    await shot(h, "6-keyboard-menu");
+                    await key(h, "Enter", "Enter", 13);
+                    const closed6 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    const flat6 = await railIs("flat", false);
+                    await polishNap(SETTLE_MS);
+                    const stored6 = await storedMode(h);
+                    const atom6 = await treeMode(h);
+                    const s6 = await read(SPLIT);
+                    const focusBack6 = await read(ON_BUTTON);
+                    const after6 = await surfaceState(h);
+                    await shot(h, "6b-keyboard-picked");
+                    const c6 = checks();
+                    c6.eq("it started on By work with the idle agent in focus on Agent", [found6, before6.surface, before6.focus], ["work", "agent", id("lone")]);
+                    c6.is("the button took the focus", onButton6, onButton6);
+                    c6.is("Enter on the focused button opened the menu", open6 && menu6 != null && menu6.expanded === "true", menu6);
+                    c6.eq("with the focus on the checked row", menu6?.focused, "work");
+                    c6.eq("↓ moved the focus to the next row, No grouping", down6?.focused, "flat");
+                    c6.is("Enter on it picked it and closed the menu", closed6 && flat6, { closed6, flat6 });
+                    c6.eq("the mode is stored, and the atom agrees", [stored6, atom6], ["flat", "flat"]);
+                    c6.eq("the button carries it", s6.mode, "flat");
+                    c6.is("the focus is back on the button", focusBack6, focusBack6);
+                    c6.eq("nothing else on the surface moved (surface, agent in focus, centre, fullscreen)", after6, before6);
+                    rec("6. From the keyboard: Enter on the focused right half opens the menu on the checked row, ↓ moves to the next row, Enter picks it (the mode is stored, the menu closes, the focus is back on the button) and nothing else on Agent reacts", c6, { found6, menu6, down6, stored6, atom6, focusBack6, before6, after6 });
+
+                    // 7. Escape in the open menu closes it with the focus on the button, and nothing else on the surface takes it (a
+                    //    stray Escape on Agent goes back to the Cockpit). Then the mode goes back to what step 6 found, by the keys too.
+                    await h.ev(`document.querySelector(${q(BUTTON)})?.focus()`);
+                    const before7 = await surfaceState(h);
+                    await key(h, "Enter", "Enter", 13);
+                    const open7 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const menu7 = await read(MENU);
+                    await key(h, "Escape", "Escape", 27);
+                    const closed7 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const focusBack7 = await read(ON_BUTTON);
+                    const after7 = await surfaceState(h);
+                    const s7 = await read(SPLIT);
+                    const stored7 = await storedMode(h);
+                    await shot(h, "7-escape-closed");
+                    // the way back: a stray Escape that left the surface is walked back first, so the restore can run
+                    if (after7.surface !== "agent") {
+                        await h.goto("agent");
+                    }
+                    await until(`document.querySelector(${q(BUTTON)}) != null`, 8000);
+                    await h.ev(`document.querySelector(${q(BUTTON)})?.focus()`);
+                    await key(h, "Enter", "Enter", 13);
+                    const reopen7 = await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    await key(h, "ArrowUp", "ArrowUp", 38);
+                    await polishNap(150);
+                    const up7 = await read(MENU);
+                    await key(h, "Enter", "Enter", 13);
+                    const back7 = await railIs("work", true);
+                    await polishNap(SETTLE_MS);
+                    const restored7 = await storedMode(h);
+                    const c7 = checks();
+                    c7.eq("the step started on Agent with the same agent in focus", [before7.surface, before7.focus], ["agent", id("lone")]);
+                    c7.is("Enter opened the menu, with the focus on the checked row, No grouping", open7 && menu7?.focused === "flat" && menu7?.expanded === "true", menu7);
+                    c7.is("Escape closed it", closed7, closed7);
+                    c7.is("the focus is on the button", focusBack7, focusBack7);
+                    c7.eq("nothing else on the surface reacted to the Escape (surface, agent in focus, centre, fullscreen)", after7, before7);
+                    c7.eq("the Escape picked nothing: the mode and the button still read No grouping", [stored7, s7.mode], ["flat", "flat"]);
+                    c7.is("the menu opened again from the keys, and ↑ moved the focus to By work", reopen7 && up7?.focused === "work", up7);
+                    c7.is("Enter on it put the rail back on By work, as the step found it", back7 && restored7 === found6, { back7, restored7, found6 });
+                    rec("7. Escape in the open menu closes it with the focus on the button, and nothing else on Agent reacts to it (the surface, the agent in focus and its pane are unchanged); the mode is then put back by the keys", c7, { menu7, after7, before7, up7, restored7 });
+                } catch (e) {
+                    rec("the scenario ran to its end", false, String(e?.message ?? e));
+                }
+                return steps;
+            },
+            // best-effort, so one failed undo does not strand the rest
+            async teardown(h, ctx) {
+                const step = async (what, fn) => {
+                    try {
+                        await fn();
+                    } catch (e) {
+                        console.error(`${NAME} teardown: ${what} failed: ${e?.message ?? e}`);
+                    }
+                };
+                if (ctx.installed?.roster) await step("restore the roster", () => restoreRoster(h));
+                if (ctx.installed?.grouping) await step("take the grouping stand-in out", () => removeGrouping(h));
+                if (ctx.installed?.keys) {
+                    await step("restore the saved keys", async () => {
+                        for (const k of LS_KEYS) {
+                            const prev = ctx.prev?.[k];
+                            await h.ev(prev == null ? `localStorage.removeItem(${q(k)})` : `localStorage.setItem(${q(k)}, ${q(prev)})`);
+                        }
+                    });
+                }
+                // the reload drops an open menu with the rest of the page's state
+                await step("reload onto the live roster", () => ahReload(h));
+                await step("go home", () => h.goto("cockpit"));
+            },
+        },
+    ];
+}
