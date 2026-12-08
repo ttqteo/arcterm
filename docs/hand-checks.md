@@ -24,6 +24,13 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **The app bar's mode button by keyboard, and the bar when its width changes** (`railmodebutton.tsx`; the
+  `rail-mode` scenario clicks and checks end states). On the Agent surface Tab to the button beside the project filter:
+  it takes a ring inside its box. Enter opens the menu with the current mode focused, ↑/↓ move between the three rows,
+  Enter picks and puts focus back on the button, Escape closes it the same way and the Agent surface stays put. Flip By
+  work → No grouping: the button narrows by about 50px at once, the project half does not move, and the search box in
+  the middle takes the room with no flash. With the Christmas theme on, the lights still hang between the bar's boxes
+  and clear the wider split.
 - [ ] (arcterm) **A real grouping turn, and the blocks' motion in By work** (`scenarios-rail-blocks.mjs` scripts the
   page's `AgentGroupCommand` and checks end states, so no real model reply has ever filed a block, and no motion was
   watched). With a Background AI key set, open three agents on one topic and two on another: about 3 s later the rail

@@ -451,12 +451,12 @@ export default function (kit) {
                     const stored1b = await h.ev(`localStorage.getItem("agent.tree.mode")`);
                     await h.goto("agent");
                     rec(
-                        "1. A profile with no stored `agent.tree.mode` opens on By work, and Settings → Appearance → Agent list offers By work, Flat and By project with By work chosen (nothing is written by looking)",
+                        "1. A profile with no stored `agent.tree.mode` opens on By work, and Settings → Appearance → Agent list offers By work, No grouping and By project with By work chosen (nothing is written by looking)",
                         stored1 == null &&
                             up1 &&
                             atom1 === "work" &&
                             opened1 &&
-                            JSON.stringify(options1.labels) === JSON.stringify(["By work", "Flat", "By project"]) &&
+                            JSON.stringify(options1.labels) === JSON.stringify(["By work", "No grouping", "By project"]) &&
                             JSON.stringify(options1.selected) === JSON.stringify(["By work"]) &&
                             stored1b == null,
                         { stored1, up1, atom1, opened1, options1, stored1b }

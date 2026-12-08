@@ -39,8 +39,11 @@ and a picture given to a line that is not big.
   the Other block says so and opens Settings → Background AI), and Other last. Drag an agent into another block to move
   it (a moved agent keeps its block), drag a divider to reorder the blocks, and right-click a divider to rename the block or
   merge it into another. Pinned agents stay at the top in a block of their own, five at most, and a sleeping agent with an
-  unread turn keeps its row in its block. By work is the default for anyone who never picked a list; Flat and By project
-  are still in Settings → Appearance → Agent list. <!-- big --> <!-- shot: none -->
+  unread turn keeps its row in its block. By work is the default for anyone who never picked a list; No grouping and By
+  project are still in Settings → Appearance → Agent list. <!-- big --> <!-- shot: none -->
+- On the Agent surface a button beside the project filter in the app bar sets how the rail is laid out (By work, No
+  grouping or By project), and names the one in use; with no grouping it is just the panel icon. It writes the same
+  setting as Settings → Appearance → Agent list, so turning grouping off is one click and so is turning it back on.
 - `/grill-me` turns the interview around: you bring an idea that is still loose and the agent
   questions you in waves, a whole numbered list at a time, until there is no unstated assumption left. It writes
   nothing; when the session turns out to have work in it, it offers a spec, a brainstorm or a run at the end.
