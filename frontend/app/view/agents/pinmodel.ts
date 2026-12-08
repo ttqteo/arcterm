@@ -9,12 +9,55 @@
 
 import type { AgentTreeRow } from "./agenttreemodel";
 import { rowDepth } from "./agenttreemodel";
-import { markedAgentIds, type LaterMarks } from "./latermodel";
+import { laterSince, markedAgentIds, type LaterMarks } from "./latermodel";
 
 export type PinMarks = LaterMarks;
 
 /** Pure: the ids of the agents whose session is pinned. An agent with no transcript yet has no session id: never. */
 export const pinnedAgentIds = markedAgentIds;
+
+/** At most this many agents can be pinned: a sixth pin is refused. Nothing truncates a person who was over it before
+ *  the cap shipped, so `pinCount` can read higher and the header prints `8 / 5` as it is. */
+export const PIN_CAP = 5;
+
+type PinRoster = readonly { id: string; transcriptPath?: string }[];
+type NamedPinRoster = readonly { id: string; name: string; transcriptPath?: string }[];
+
+/** Pure: how many of `agents` are pinned. Counts the live pinned agents, not the stored pins: `session:pins` keeps the
+ *  pin of a closed agent so a resume brings it back, and that dormant pin has no row and costs no slot. */
+export function pinCount(marks: PinMarks, agents: PinRoster): number {
+    return pinnedAgentIds(marks, agents).size;
+}
+
+/** Pure: whether pinning the session `key` (its `laterKey`) is allowed. A session already pinned always passes, so
+ *  unpinning is never gated and someone over the cap can always come down. Otherwise the live pins must be under the
+ *  cap. */
+export function canPin(marks: PinMarks, agents: PinRoster, key: string): boolean {
+    return marks[key] != null || pinCount(marks, agents) < PIN_CAP;
+}
+
+/** Pure: the live pinned agent that was pinned first (ties: the first in `agents`), as its id and its name; undefined
+ *  when no live agent is pinned. A dormant older pin is skipped, so the message names a row the person can see. */
+export function oldestPin(marks: PinMarks, agents: NamedPinRoster): { id: string; title: string } | undefined {
+    let best: { id: string; title: string } | undefined;
+    let bestAt = Infinity;
+    for (const a of agents) {
+        const at = laterSince(marks, a.transcriptPath);
+        if (at != null && at < bestAt) {
+            best = { id: a.id, title: a.name };
+            bestAt = at;
+        }
+    }
+    return best;
+}
+
+/** Pure: the one line shown when a pin is refused: the cap, and the oldest pin to drop. */
+export function pinRefusedMessage(marks: PinMarks, agents: NamedPinRoster): string {
+    const oldest = oldestPin(marks, agents);
+    return oldest != null
+        ? `Pin limit is ${PIN_CAP}: unpin "${oldest.title}", the oldest pin, before pinning another.`
+        : `Pin limit is ${PIN_CAP}: unpin an agent before pinning another.`;
+}
 
 type BodyRow = Exclude<AgentTreeRow, { kind: "group" }>;
 
