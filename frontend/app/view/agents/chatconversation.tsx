@@ -39,6 +39,7 @@ import { CopyButton } from "@/app/element/copybutton";
 import { MOTION } from "@/app/element/motiontokens";
 import { pageHidden, trackRun } from "@/app/element/pagehidden";
 import { SkeletonLine } from "@/app/element/skeleton";
+import { animateStyle } from "@/app/element/stylerun";
 import { Tooltip } from "@/app/element/tooltip";
 import { ContextMenuModel } from "@/app/store/contextmenu";
 import { getApi } from "@/app/store/global";
@@ -60,7 +61,7 @@ import {
     MailOpen,
     Scale,
 } from "lucide-react";
-import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
     createContext,
     memo,
@@ -934,9 +935,9 @@ function Arriving({
         el.style.opacity = "0";
         // tracked, so the window hiding or showing again takes them to their end and `end` clears the styles
         const runs = [
-            trackRun(animate(el, { height: [from, full] }, MOTION.spring)),
-            trackRun(animate(el, { marginTop: [-gap, 0] }, MOTION.spring)),
-            trackRun(animate(el, { opacity: [0, 1] }, { duration: MOTION.durMicro, ease: MOTION.easeFluid })),
+            trackRun(animateStyle(el, "height", from, full, MOTION.spring)),
+            trackRun(animateStyle(el, "margin-top", -gap, 0, MOTION.spring)),
+            trackRun(animateStyle(el, "opacity", 0, 1, { duration: MOTION.durMicro, ease: MOTION.easeFluid }, "")),
         ];
         let over = false;
         const end = () => {
