@@ -6,6 +6,7 @@ import {
     boardOfBubble,
     boardReader,
     canBeBubble,
+    closedBoardOf,
     detachBubble,
     liveBubbles,
     migrateBoardSplits,
@@ -109,6 +110,22 @@ describe("toggledAlone", () => {
     it("changes nothing for a bubble whose board is closed, or an agent that is no bubble", () => {
         expect(toggledAlone(b, "c", null, "c", open)).toBeUndefined();
         expect(toggledAlone(b, "z", B1, null, open)).toBeUndefined();
+    });
+});
+
+describe("closedBoardOf", () => {
+    const b: Bubbles = { [B1]: ["a", "b"], [B2]: ["c", "d"] };
+    const open = new Set([B1]);
+    const roster = [tab("a"), tab("b"), tab("c"), tab("d", { blockId: undefined })];
+
+    it("names the closed board of a live bubble", () => {
+        expect(closedBoardOf(b, "c", open, roster)).toBe(B2);
+    });
+
+    it("is nothing for a bubble of an open board, an agent that is no bubble, or one with no terminal", () => {
+        expect(closedBoardOf(b, "a", open, roster)).toBeUndefined();
+        expect(closedBoardOf(b, "z", open, roster)).toBeUndefined();
+        expect(closedBoardOf(b, "d", open, roster)).toBeUndefined();
     });
 });
 
