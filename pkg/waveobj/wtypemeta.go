@@ -93,6 +93,7 @@ type MetaTSType struct {
 	SessionLater           map[string]int64 `json:"session:later,omitempty"`           // workspace (session id, its transcript's file stem -> when it was marked for later)
 	SessionPins            map[string]int64 `json:"session:pins,omitempty"`            // workspace (session id -> when its agent was pinned: the top of its folder in the Agent tree, never in the asleep group)
 	SessionGroups          map[string]any   `json:"session:groups,omitempty"`          // workspace (session id -> the block it was put in: {block, by, at})
+	SessionHandBlocks      []string         `json:"session:handblocks,omitempty"`      // workspace (the keys of the blocks made by hand, "label:<name>": By work keeps such a block with one agent; written with session:groups, which it never outlives)
 	SessionHelper          bool             `json:"session:helper,omitempty"`          // tab (a short-lived helper terminal, e.g. the Claude sign-in dialog's; the sidebar skips it)
 	SessionConductor       bool             `json:"session:conductor,omitempty"`       // tab (this tab is an initiative's conductor; session:effort names the initiative)
 

@@ -11,7 +11,7 @@ import { openBoardsAtom } from "../boards/boardentries";
 import { hiddenBoardsAtom } from "../boards/boardsplitstore";
 import { boardListAtom } from "../boards/boardstore";
 import { briefingStateAtom } from "../jarvis/briefingstore";
-import { blockPlacesAtom } from "./agentgroupstore";
+import { blockPlacesAtom, madeBlocksAtom } from "./agentgroupstore";
 import type { AgentsViewModel } from "./agents";
 import { treeBoards, treeNavIds, type ProjectTreeRow } from "./agentsidebarmodel";
 import { buildAgentTree } from "./agenttreemodel";
@@ -122,6 +122,8 @@ export function activeNavRows(model: AgentsViewModel): ProjectTreeRow[] {
                           effortTitles: effortTitleMap(globalStore.get(briefingStateAtom).snapshot?.state.efforts),
                           order: globalStore.get(blockOrderAtom),
                           now,
+                          // a block made by hand keeps its one agent, so it takes a digit as drawn
+                          made: globalStore.get(madeBlocksAtom),
                       },
                   }
                 : {}),

@@ -32,13 +32,16 @@ vi.mock("./treeviewstore", async () => {
 
 const WINDOW = 3000;
 
-async function fresh(places: BlockPlaces = {}) {
+async function fresh(places: BlockPlaces = {}, made: string[] = []) {
     vi.resetModules();
     const { globalStore } = await import("@/app/store/jotaiStore");
     const { atoms } = await import("@/app/store/global-atoms");
     const { blockOrderAtom } = await import("./treeviewstore");
     const mod = await import("./agentgroupstore");
     const meta: Record<string, unknown> = Object.keys(places).length > 0 ? { "session:groups": places } : {};
+    if (made.length > 0) {
+        meta["session:handblocks"] = made;
+    }
     globalStore.set(atoms.workspace as any, { oid: "ws1", meta });
     rpc.setMeta.mockImplementation(async (_client: unknown, data: { meta: Record<string, unknown> }) => {
         const ws = globalStore.get(atoms.workspace as any) as { oid: string; meta: Record<string, unknown> };
@@ -57,6 +60,8 @@ async function fresh(places: BlockPlaces = {}) {
         globalStore,
         blockOrderAtom,
         places: () => globalStore.get(mod.blockPlacesAtom) as BlockPlaces,
+        /** The made list as the rail would read it, in the order the workspace holds it. */
+        made: () => [...globalStore.get(mod.madeBlocksAtom)],
     };
 }
 
@@ -80,6 +85,12 @@ function askedIds(call: number): string[] {
 function lastWrittenPlaces(): BlockPlaces | null | undefined {
     const writes = rpc.setMeta.mock.calls.filter((c) => "session:groups" in c[1].meta);
     return writes.length > 0 ? writes[writes.length - 1][1].meta["session:groups"] : undefined;
+}
+
+/** What the last write that carried the made list put there: the list, null for "clear it", undefined for no write. */
+function lastWrittenMade(): string[] | null | undefined {
+    const writes = rpc.setMeta.mock.calls.filter((c) => "session:handblocks" in c[1].meta);
+    return writes.length > 0 ? writes[writes.length - 1][1].meta["session:handblocks"] : undefined;
 }
 
 beforeEach(() => {
@@ -469,5 +480,200 @@ describe("blockPlacesAtom", () => {
         expect(globalStore.get(blockPlacesAtom)).toEqual({});
         const withOne = await fresh({ s1: model("label:Thesis", 1) });
         expect(withOne.globalStore.get(withOne.blockPlacesAtom)).toEqual({ s1: model("label:Thesis", 1) });
+    });
+});
+
+describe("madeBlocksAtom", () => {
+    it("reads session:handblocks off the workspace meta as a set, and an empty one when it has none", async () => {
+        const { madeBlocksAtom, globalStore } = await fresh();
+        expect(globalStore.get(madeBlocksAtom).size).toBe(0);
+        const withTwo = await fresh({}, ["label:A", "label:B"]);
+        expect(withTwo.globalStore.get(withTwo.madeBlocksAtom)).toEqual(new Set(["label:A", "label:B"]));
+    });
+
+    it("hands back the same set while the list is the same, whatever else the workspace's meta did", async () => {
+        const { madeBlocksAtom, globalStore } = await fresh({}, ["label:A"]);
+        const { atoms } = await import("@/app/store/global-atoms");
+        const before = globalStore.get(madeBlocksAtom);
+        const ws = globalStore.get(atoms.workspace as any) as { oid: string; meta: Record<string, unknown> };
+        // the object store hands the whole workspace back on any meta write, the list as a fresh array
+        globalStore.set(atoms.workspace as any, {
+            ...ws,
+            meta: { ...ws.meta, "session:handblocks": ["label:A"], x: 1 },
+        });
+        expect(globalStore.get(madeBlocksAtom)).toBe(before);
+        globalStore.set(atoms.workspace as any, { ...ws, meta: { ...ws.meta, "session:handblocks": ["label:B"] } });
+        expect(globalStore.get(madeBlocksAtom)).toEqual(new Set(["label:B"]));
+    });
+});
+
+describe("moveToNewBlock", () => {
+    const at = (from: string, shown: string[] = [from]) => ({ from, shown });
+
+    it("files the agent under label:<name> by hand, lists the key, and writes both in one call", async () => {
+        const { moveToNewBlock, places, made } = await fresh({
+            s1: model("label:Thesis", 1),
+            s2: model("label:Thesis", 2),
+        });
+        await moveToNewBlock("s2", "Release prep", at("label:Thesis"));
+        expect(rpc.setMeta).toHaveBeenCalledTimes(1);
+        expect(rpc.setMeta.mock.calls[0][1].oref).toBe("workspace:ws1");
+        expect(rpc.setMeta.mock.calls[0][1].meta).toEqual({
+            "session:groups": places(),
+            "session:handblocks": ["label:Release prep"],
+        });
+        expect(places().s2).toMatchObject({ block: "label:Release prep", by: "hand" });
+        expect(places().s1).toEqual(model("label:Thesis", 1));
+        expect(made()).toEqual(["label:Release prep"]);
+    });
+
+    it("overrides a place the model gave, and adds to a list that is there", async () => {
+        const { moveToNewBlock, places, made } = await fresh(
+            { s1: model("label:Thesis", 1), s2: hand("label:Mine", 2) },
+            ["label:Mine"]
+        );
+        await moveToNewBlock("s1", "Fresh", at("label:Thesis"));
+        expect(places().s1).toMatchObject({ block: "label:Fresh", by: "hand" });
+        expect(made()).toEqual(["label:Mine", "label:Fresh"]);
+    });
+
+    it("sets the new block right before the block the agent left in the block order", async () => {
+        const { moveToNewBlock, globalStore, blockOrderAtom } = await fresh({ s1: model("label:B", 1) });
+        globalStore.set(blockOrderAtom, ["label:A", "label:B", "label:C"]);
+        await moveToNewBlock("s1", "Mine", at("label:B", ["label:A", "label:B", "label:C"]));
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A", "label:Mine", "label:B", "label:C"]);
+    });
+
+    it("seeds the order from the drawn blocks when none was ever stored, so the block lands where it was meant to", async () => {
+        const { moveToNewBlock, globalStore, blockOrderAtom } = await fresh({ s1: model("label:B", 1) });
+        await moveToNewBlock("s1", "Mine", at("label:B", ["effort:e1", "label:B", "label:C"]));
+        expect(globalStore.get(blockOrderAtom)).toEqual(["effort:e1", "label:Mine", "label:B", "label:C"]);
+    });
+
+    it("puts the block at the end of the order when the agent left Other, and keeps Other out of the order", async () => {
+        const { moveToNewBlock, globalStore, blockOrderAtom } = await fresh();
+        globalStore.set(blockOrderAtom, ["label:A", "label:B"]);
+        await moveToNewBlock("s1", "Mine", at("*other", ["label:A", "label:B", "*other"]));
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A", "label:B", "label:Mine"]);
+    });
+
+    it("takes a stale position the order held for the same name away, so the block is where the agent left", async () => {
+        const { moveToNewBlock, globalStore, blockOrderAtom } = await fresh();
+        globalStore.set(blockOrderAtom, ["label:Mine", "label:A", "label:B"]);
+        await moveToNewBlock("s1", "Mine", at("label:B", ["label:A", "label:B"]));
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A", "label:Mine", "label:B"]);
+    });
+
+    it("trims the name", async () => {
+        const { moveToNewBlock, places, made } = await fresh();
+        await moveToNewBlock("s1", "  Docs  ", at("*other"));
+        expect(places().s1.block).toBe("label:Docs");
+        expect(made()).toEqual(["label:Docs"]);
+    });
+
+    it("refuses an empty name: nothing is written and the order stays", async () => {
+        const { moveToNewBlock, globalStore, blockOrderAtom } = await fresh();
+        globalStore.set(blockOrderAtom, ["label:A"]);
+        await moveToNewBlock("s1", "", at("label:A"));
+        await moveToNewBlock("s1", "   ", at("label:A"));
+        expect(rpc.setMeta).not.toHaveBeenCalled();
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A"]);
+    });
+
+    it("a name that spells a block already drawn files the agent there, lists the key, and leaves the order alone", async () => {
+        const { moveToNewBlock, places, made, globalStore, blockOrderAtom } = await fresh({
+            s1: model("label:Docs", 1),
+            s2: model("label:Docs", 2),
+            s3: model("label:Trip", 3),
+        });
+        globalStore.set(blockOrderAtom, ["label:Docs", "label:Trip"]);
+        await moveToNewBlock("s3", "Docs", at("label:Trip", ["label:Docs", "label:Trip"]));
+        expect(places().s3).toMatchObject({ block: "label:Docs", by: "hand" });
+        expect(made()).toEqual(["label:Docs"]);
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:Docs", "label:Trip"]);
+    });
+
+    it("survives a write that fails: no throw, no key, the order stays", async () => {
+        const { moveToNewBlock, places, made, globalStore, blockOrderAtom } = await fresh({ s1: model("label:A", 1) });
+        globalStore.set(blockOrderAtom, ["label:A"]);
+        rpc.setMeta.mockRejectedValueOnce(new Error("offline"));
+        await expect(moveToNewBlock("s1", "Mine", at("label:A"))).resolves.toBeUndefined();
+        expect(places().s1).toEqual(model("label:A", 1));
+        expect(made()).toEqual([]);
+        expect(globalStore.get(blockOrderAtom)).toEqual(["label:A"]);
+    });
+});
+
+// every write of the places carries the made list through keepMade, so a key never outlives its last place
+describe("the made list follows the places", () => {
+    it("drops a key when its last agent is moved to another block, in the same write", async () => {
+        const { moveToBlock, made } = await fresh({ s1: hand("label:Mine", 1), s2: model("label:B", 2) }, [
+            "label:Mine",
+        ]);
+        await moveToBlock("s1", "label:B");
+        expect(rpc.setMeta).toHaveBeenCalledTimes(1);
+        expect(rpc.setMeta.mock.calls[0][1].meta["session:handblocks"]).toBeNull();
+        expect(made()).toEqual([]);
+    });
+
+    it("keeps a key while another agent is still in the block", async () => {
+        const { moveToBlock, made } = await fresh({ s1: hand("label:Mine", 1), s2: hand("label:Mine", 2) }, [
+            "label:Mine",
+        ]);
+        await moveToBlock("s1", "label:B");
+        expect(lastWrittenMade()).toEqual(["label:Mine"]);
+        expect(made()).toEqual(["label:Mine"]);
+    });
+
+    it("keeps the list through a model turn, and drops a key no place points at", async () => {
+        rpc.agentGroup.mockResolvedValue({ labels: { s2: "Docs" } });
+        const { runGroupingTurn, made } = await fresh({ s1: hand("label:Mine", 1) }, ["label:Mine", "label:Dangling"]);
+        runGroupingTurn([sess("s2")], []);
+        await vi.advanceTimersByTimeAsync(WINDOW);
+        expect(lastWrittenMade()).toEqual(["label:Mine"]);
+        expect(made()).toEqual(["label:Mine"]);
+    });
+
+    it("drops a key whose places prunePlaces cut", async () => {
+        const stored: Record<string, BlockPlace> = { old: hand("label:Mine", 1) };
+        for (let i = 2; i <= 250; i++) {
+            stored[`s${i}`] = model("label:A", i);
+        }
+        const { moveToBlock, made } = await fresh(stored, ["label:Mine"]);
+        await moveToBlock("fresh", "label:B");
+        expect((lastWrittenPlaces() as BlockPlaces).old).toBeUndefined();
+        expect(made()).toEqual([]);
+    });
+
+    it("writes nothing to the list's key but a clear when nothing is made", async () => {
+        const { moveToBlock } = await fresh({ s1: model("label:A", 1) });
+        await moveToBlock("s1", "label:B");
+        expect(lastWrittenMade()).toBeNull();
+    });
+
+    it("a rename carries the mark to the new key", async () => {
+        const { renameBlockLabels, made, places } = await fresh({ s1: hand("label:Mine", 1) }, ["label:Mine"]);
+        await renameBlockLabels("label:Mine", "label:Yours");
+        expect(places().s1).toMatchObject({ block: "label:Yours", by: "hand" });
+        expect(made()).toEqual(["label:Yours"]);
+    });
+
+    it("a rename of a block that was not made makes nothing", async () => {
+        const { renameBlockLabels, made } = await fresh({ s1: model("label:A", 1), s2: model("label:A", 2) });
+        await renameBlockLabels("label:A", "label:B");
+        expect(made()).toEqual([]);
+    });
+
+    it("a merge does not carry the mark: the folded block's key goes, the target keeps its own state", async () => {
+        const merged = await fresh({ s1: hand("label:From", 1), s2: hand("label:Into", 2) }, [
+            "label:From",
+            "label:Into",
+        ]);
+        await merged.mergeBlockLabels("label:From", "label:Into");
+        expect(merged.made()).toEqual(["label:Into"]);
+
+        const unmadeTarget = await fresh({ s1: hand("label:From", 1), s2: model("label:Into", 2) }, ["label:From"]);
+        await unmadeTarget.mergeBlockLabels("label:From", "label:Into");
+        expect(unmadeTarget.made()).toEqual([]);
     });
 });

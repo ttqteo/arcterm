@@ -102,16 +102,20 @@ export interface CutOptions {
     /** Not read: `askingMs` already is an age, so the cut needs no clock. Accepted so a caller that holds one may pass
      *  it along. */
     now?: number;
+    /** The keys of the blocks the person made by hand ("New block…", `session:handblocks`). Such a block keeps its one
+     *  item instead of falling into Other; it is the only exemption from the two-item rule, so a block the person only
+     *  renamed or merged into is not one. */
+    made?: ReadonlySet<string>;
 }
 
 /** Pure: the blocks the rail draws, in the order it draws them. Items go by key (blockKeyOf); a key holding fewer than
  *  two items (items, not agents: a run with five workers is one) falls into OTHER_BLOCK with the items that have no
- *  key at all. A block holding an unpinned asking item comes first, the longest wait first; then the stored order, a
- *  block it does not hold in front; OTHER_BLOCK is always last, even when it holds the asking agent. A pinned item
- *  counts toward `count` and never lifts its block, but it is not in `items`, and a block with nothing left to draw
- *  gets no divider. */
+ *  key at all, unless the person made that block by hand (`opts.made`), which keeps even one item. A block holding an
+ *  unpinned asking item comes first, the longest wait first; then the stored order, a block it does not hold in front;
+ *  OTHER_BLOCK is always last, even when it holds the asking agent. A pinned item counts toward `count` and never lifts
+ *  its block, but it is not in `items`, and a block with nothing left to draw gets no divider. */
 export function cutBlocks(items: readonly BlockItem[], opts: CutOptions): AgentBlock[] {
-    const { places, effortTitles, order } = opts;
+    const { places, effortTitles, order, made } = opts;
     const own = items.map((it) => blockKeyOf(it, places));
     const sizes = new Map<string, number>();
     for (const key of own) {
@@ -122,7 +126,8 @@ export function cutBlocks(items: readonly BlockItem[], opts: CutOptions): AgentB
     const members = new Map<string, BlockItem[]>();
     items.forEach((it, i) => {
         const key = own[i];
-        const home = key != null && key !== OTHER_BLOCK && (sizes.get(key) ?? 0) >= 2 ? key : OTHER_BLOCK;
+        const stands = key != null && ((sizes.get(key) ?? 0) >= 2 || made?.has(key) === true);
+        const home = key != null && key !== OTHER_BLOCK && stands ? key : OTHER_BLOCK;
         const list = members.get(home);
         if (list != null) {
             list.push(it);
@@ -304,6 +309,49 @@ export function renameInOrder(order: readonly string[], from: string, to: string
         return order.filter((k) => k !== from);
     }
     return order.map((k) => (k === from ? to : k));
+}
+
+/** Pure: the hand-made block keys (`made`, `session:handblocks`) some place still points at, in their order, each once.
+ *  A made block lives while a place is behind it: the key leaves when its last agent is filed elsewhere, or when
+ *  prunePlaces cut its places. Run over the places about to be written, so the list can never outlive them. */
+export function keepMade(made: readonly string[], places: BlockPlaces): string[] {
+    const placed = new Set(Object.values(places).map((p) => p.block));
+    return [...new Set(made)].filter((key) => placed.has(key));
+}
+
+/** Pure: the made list after block `from` was renamed to `to`: `to` takes the place `from` had, or keeps its own mark
+ *  when the list holds it already, so a one-row block that was renamed does not fall into Other. A block that was not
+ *  made stays unmade. A merge does not use this: the block folded away loses its key with its last place (keepMade) and
+ *  the target keeps the standing it had. */
+export function renameInMade(made: readonly string[], from: string, to: string): string[] {
+    if (from === to || !made.includes(from)) {
+        return made.slice();
+    }
+    if (made.includes(to)) {
+        return made.filter((k) => k !== from);
+    }
+    return made.map((k) => (k === from ? to : k));
+}
+
+/** The blocks an agent may be moved into: the key, the divider's text, and whether the item is in it now. */
+export interface MoveChoice {
+    key: string;
+    label: string;
+    current: boolean;
+}
+
+/** Pure: the blocks the "Move to block" menu lists, in the order the rail draws them (Other last, when something falls
+ *  into it). It is the cut with no item hidden as pinned, so a block whose items are all pinned (a hand-made one the
+ *  rail draws no divider for) is still a place to move to; a pinned item that asks lifts no block here either, as in
+ *  the rail. `itemKey` is the `BlockItem.key` of the item being moved: its block is the one marked `current`, and no
+ *  block is when no item has that key. */
+export function moveChoices(items: readonly BlockItem[], opts: CutOptions, itemKey: string): MoveChoice[] {
+    const shown = items.map((it) => (it.pinned ? { ...it, pinned: false, askingMs: undefined } : it));
+    return cutBlocks(shown, opts).map((b) => ({
+        key: b.key,
+        label: b.label,
+        current: b.items.some((it) => it.key === itemKey),
+    }));
 }
 
 /** Pure: `places` holding only the `cap` most recent by `at`, so a block survives a closed session without the map

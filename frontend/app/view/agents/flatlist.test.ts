@@ -396,6 +396,35 @@ describe("By work blocks", () => {
         expect(dividers(rows).map((b) => b.key)).toEqual(["effort:e1", "*other"]);
     });
 
+    it("draws the one-row block of a made key, where an unmade one falls into Other, and keeps its place in the order", () => {
+        const agents = [inEffort("a1"), inEffort("a2"), ag("lone"), ag("x")];
+        const places: BlockPlaces = { lone: { block: "label:Mine", by: "hand", at: NOW } };
+        const unmade = work(agents, { blocks: blocksView({ places }) });
+        expect(shape(unmade)).toEqual(["div:Initiative One", "a:a1", "a:a2", "div:Other", "a:lone", "a:x"]);
+        const made = work(agents, { blocks: blocksView({ places, made: new Set(["label:Mine"]) }) });
+        expect(shape(made)).toEqual(["div:Initiative One", "a:a1", "a:a2", "div:Mine", "a:lone", "div:Other", "a:x"]);
+        expect(dividers(made)).toEqual([
+            { key: "effort:e1", label: "Initiative One", count: 2, source: "effort" },
+            { key: "label:Mine", label: "Mine", count: 1, source: "hand" },
+            { key: "*other", label: "Other", count: 1, source: "other" },
+        ]);
+        // set in front by the stored order, like any block
+        const first = work(agents, {
+            blocks: blocksView({ places, made: new Set(["label:Mine"]), order: ["label:Mine", "effort:e1"] }),
+        });
+        expect(dividers(first).map((b) => b.key)).toEqual(["label:Mine", "effort:e1", "*other"]);
+    });
+
+    it("draws no divider for a made block whose agent is pinned", () => {
+        const agents = [inEffort("a1"), inEffort("a2"), ag("lone")];
+        const places: BlockPlaces = { lone: { block: "label:Mine", by: "hand", at: NOW } };
+        const rows = work(agents, {
+            blocks: blocksView({ places, made: new Set(["label:Mine"]) }),
+            pinnedAgents: new Set(["lone"]),
+        });
+        expect(dividers(rows).map((b) => b.key)).toEqual(["effort:e1"]);
+    });
+
     it("an initiative block holds a lead and its workers nested as they were, as one item", () => {
         const lead = inEffort("lead");
         const rows = flatTree(

@@ -38,13 +38,14 @@ type AsleepRow = Extract<ProjectTreeRow, { kind: "asleep" }>;
 type Item = { key: string | undefined; rows: ProjectTreeRow[] };
 
 /** What By work cuts the blocks from: where each session was put (`session:groups`), the title of each initiative
- *  (effort oid -> title, which the caller supplies), the block order the person set (blockOrderAtom) and the clock
- *  cutBlocks reads. */
+ *  (effort oid -> title, which the caller supplies), the block order the person set (blockOrderAtom), the clock
+ *  cutBlocks reads, and the blocks made by hand (`session:handblocks`, madeBlocksAtom), which stand with one item. */
 export interface BlocksView {
     places: BlockPlaces;
     effortTitles: ReadonlyMap<string, string>;
     order: readonly string[];
     now: number;
+    made?: ReadonlySet<string>;
 }
 
 /** What the Flat list reads besides the rows: the hand-set `order` (item keys), the asleep rows that are open (`*` and
