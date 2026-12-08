@@ -84,10 +84,11 @@ await h.cdp("Emulation.setDeviceMetricsOverride", VERIFY_VIEWPORT);
 // the Jarvis tour's first-visit offer would sit under the header in every Jarvis scenario's shots; the
 // jarvis-tour scenario clears this itself to see the offer. The Brief reads it when it mounts (jarvistour.ts).
 await h.ev("localStorage.setItem('jarvis.tour.offered', 'true')").catch(() => {});
-// The Agent list is Flat by default since 2026-12-04 (treeviewstore.ts), and the scenarios written before it read the
-// project folders only By project draws (project-overview, tools-tree, pair-tree…): every scenario starts By project.
-// The page reads the mode once at boot, so a change reloads it; one that wants Flat sets it itself (agent-list-flat).
-// It is checked before each scenario, since one may leave it Flat. The value found is put back at the end, so a --live
+// The Agent list is By work by default (treeviewstore.ts), and the scenarios written before it read the project
+// folders only By project draws (project-overview, tools-tree, pair-tree…): every scenario starts By project.
+// The page reads the mode once at boot, so a change reloads it; one that wants another mode sets it itself
+// (agent-list-flat sets No grouping, stored "flat"; rail-blocks and rail-mode set By work). It is checked before each
+// scenario, since one may leave it in another mode. The value found is put back at the end, so a --live
 // run leaves the person's dev app as it was.
 const TREE_MODE_KEY = "agent.tree.mode";
 const TREE_MODE_PINNED = JSON.stringify("project");
