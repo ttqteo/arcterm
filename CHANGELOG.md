@@ -88,6 +88,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- The initiative pane in the Agent rail keeps its width when its content grows past the pane: opening a chunk's menu
+  no longer narrows every card to make room for the scrollbar.
 - A judge's card in Chat no longer covers the reply under it. A message that slid in could keep the height it slid in
   at, so a card that opened later (the newest judge reply opens by itself) was drawn over the agent's next reply. The
   same could happen to the working line under your message and to a file opened in Diff's Review mode.

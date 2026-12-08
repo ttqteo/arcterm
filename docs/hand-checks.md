@@ -24,6 +24,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **The initiative pane keeps its width when a scrollbar appears** (`railinitiativepane.tsx`,
+  `[scrollbar-gutter:stable]` on `data-rail-initiative-scroll`). In an agent's rail, open the initiative pane on a
+  short initiative, then open a chunk's status menu so the pane overflows: the title, progress bar and chunk cards
+  keep the same right edge before and after the scrollbar shows.
 - [ ] (arcterm) **A Chat row that slides in keeps no height of its own afterwards** (`stylerun.ts`, used by Chat's
   `Arriving`, the working line in `chatpane.tsx` and Review's `FoldBody`; proved in headless Chrome against motion
   12.40, never watched in the app). In a paired agent's Chat, let a judge reply arrive, then the next one: the older

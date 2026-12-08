@@ -770,7 +770,10 @@ function InitiativePane({ model, agent }: { model: AgentsViewModel; agent: Agent
                     {error}
                 </div>
             ) : null}
-            <div data-rail-initiative-scroll className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
+            <div
+                data-rail-initiative-scroll
+                className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 [scrollbar-gutter:stable]"
+            >
                 <InitiativeSection
                     id={CHUNKS_ID}
                     icon={<ListChecks size={13} aria-hidden />}
