@@ -113,6 +113,10 @@ class WshRouter {
                 return;
             }
             this._sendRoutedMessage(msg, routeInfo.destRouteId);
+            if (msg.cancel) {
+                // the server sends no final answer to a cancelled call, so nothing else would clear its route
+                this.rpcMap.delete(msg.reqid);
+            }
             return;
         }
         if (!util.isBlank(msg.resid)) {

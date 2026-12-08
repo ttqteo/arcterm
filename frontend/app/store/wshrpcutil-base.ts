@@ -106,12 +106,15 @@ function sendRpcCommand(
     // never runs. So send the wire cancel synchronously here, before delegating to the real return().
     // Idempotent server-side (a done/unknown reqId is a no-op), so a natural-completion return() that
     // also passes through is harmless. for-await only calls return() on early exit, not normal end.
+    // The server answers a cancel with nothing, so the parked generator is then handed the end itself: left
+    // parked, its entry, its timer and the consumer's for-await (with what it holds) stayed for good.
     const origReturn = rtnGen.return.bind(rtnGen);
     let cancelSent = false;
     rtnGen.return = ((value?: any) => {
         if (!cancelSent) {
             cancelSent = true;
             sendRpcCancel(reqid);
+            openRpcs.get(reqid)?.msgFn({ resid: reqid });
         }
         return origReturn(value);
     }) as typeof rtnGen.return;
