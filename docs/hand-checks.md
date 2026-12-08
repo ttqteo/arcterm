@@ -99,8 +99,8 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 - [ ] (arcterm) **Chat's place survives a dropped window**: in an agent with a long conversation, scroll Chat up a few
   turns (not to the end) and note the prompt bar's n/N; open 13 or more other agents (or a board with that many), then
   come back to it and open it from a board's bubble too. Each time Chat opens on the same turn, not one far above it
-  (`transcriptplace.ts` anchor, `chatconversation.tsx` restore). Any `[scroll-jump]` line in waveapp.log names the call
-  that moved a view: copy it into a bug row.
+  (`transcriptplace.ts` anchor, `chatconversation.tsx` restore). The `[chat-place]` / `[chat-show]` lines in waveapp.log
+  say where Chat put its view: copy them into a bug row.
 - [ ] (arcterm) **Skipped chunk colour**: open an agent's Initiative tab on an initiative with a skipped chunk; its
   segment in the progress bar is a faded violet, set apart from the green done ones and the grey pending ones, in the
   dark theme and a cool one (`briefrowviews.tsx` `SEGMENT_BG`).
