@@ -10,6 +10,7 @@ import {
     parseBoardFile,
     serializeBoard,
     shapeCount,
+    unloadedFaces,
     withReadableFont,
     wrapEarlier,
     type BoardScene,
@@ -1018,5 +1019,34 @@ describe("the faces an answer is measured in (facesToLoad)", () => {
         const els = [text("gone", 0, 0, "zz", { isDeleted: true }), text("t", 0, 0, "ok")];
         expect(facesToLoad(els, "not json")).toEqual({ families: [5], chars: "ok" });
         expect(facesToLoad([])).toEqual({ families: [], chars: "" });
+    });
+});
+
+describe("the faces a measuring still waits on (unloadedFaces)", () => {
+    // Nunito's Latin and Vietnamese subsets as Excalidraw registers them, and an Excalifont face
+    const latin = { family: "Nunito", unicodeRange: "U+0000-00FF, U+0131, U+2000-206F", status: "loaded" as const };
+    const viet = {
+        family: '"Nunito"',
+        unicodeRange: "U+0102-0103, U+0110-0111, U+1EA0-1EF9",
+        status: "loading" as const,
+    };
+    const hand = { family: "Excalifont", unicodeRange: "U+0000-00FF", status: "unloaded" as const };
+
+    it("names the face of a family the text uses whose range holds one of its letters and is not loaded yet", () => {
+        // đ is U+0111 and ớ U+1EDB, in the Vietnamese subset that is still loading
+        expect(unloadedFaces([latin, viet, hand], [NUNITO], "Nhánh mới (đang")).toEqual([viet]);
+    });
+
+    it("leaves out a face whose range holds none of the letters, and the faces of a family the text does not use", () => {
+        expect(unloadedFaces([latin, viet, hand], [NUNITO], "Nhanh")).toEqual([]);
+        expect(unloadedFaces([latin, viet, hand], [5], "abc")).toEqual([hand]);
+        expect(unloadedFaces([latin, viet, hand], [], "abc")).toEqual([]);
+    });
+
+    it("counts a face that failed to load as not loaded, and reads a single code point and a wildcard range", () => {
+        const failed = { family: "Nunito", unicodeRange: "U+0131", status: "error" as const };
+        const wild = { family: "Nunito", unicodeRange: "U+1E??", status: "unloaded" as const };
+        expect(unloadedFaces([failed, wild], [NUNITO], "ı")).toEqual([failed]);
+        expect(unloadedFaces([failed, wild], [NUNITO], "ạ")).toEqual([wild]);
     });
 });

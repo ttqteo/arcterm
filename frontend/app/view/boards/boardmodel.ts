@@ -291,6 +291,56 @@ export function facesToLoad(elements: readonly ExcalidrawElement[], skeleton?: s
     return { families: [...families].sort((a, b) => a - b), chars };
 }
 
+// Excalidraw's font family numbers and the names it registers their faces under (FONT_FAMILY, @excalidraw/excalidraw)
+const FAMILY_NAMES: Record<number, string> = {
+    1: "Virgil",
+    2: "Helvetica",
+    3: "Cascadia",
+    5: "Excalifont",
+    6: "Nunito",
+    7: "Lilita One",
+    8: "Comic Shanns",
+    9: "Liberation Sans",
+};
+
+/** A font face as the document's FontFaceSet holds it: FontFace has these. */
+export interface FaceState {
+    family: string;
+    unicodeRange: string;
+    status: string;
+}
+
+// a CSS unicode-range ("U+0000-00FF, U+0131, U+1E??") holds one of the letters
+function rangeHolds(unicodeRange: string, codes: readonly number[]): boolean {
+    return unicodeRange.split(",").some((part) => {
+        const m = /^\s*U\+([0-9A-F?]+)(?:-([0-9A-F]+))?\s*$/i.exec(part);
+        if (m == null) {
+            return false;
+        }
+        const lo = parseInt(m[1].replace(/\?/g, "0"), 16);
+        const hi = parseInt(m[2] ?? m[1].replace(/\?/g, "F"), 16);
+        return codes.some((c) => c >= lo && c <= hi);
+    });
+}
+
+/** Pure: the faces a measuring of `chars` in `families` still waits on: a face of one of those families whose range holds
+ *  one of the letters and that is not loaded (still unloaded or loading, or failed). A text measured while one is
+ *  pending gets the fallback font's width for its letters, and the canvas clips the words to it. */
+export function unloadedFaces<T extends FaceState>(
+    faces: Iterable<T>,
+    families: readonly number[],
+    chars: string
+): T[] {
+    const names = new Set(families.map((f) => FAMILY_NAMES[f]).filter((n) => n != null));
+    const codes = Array.from(chars, (ch) => ch.codePointAt(0) ?? 0);
+    return Array.from(faces).filter(
+        (f) =>
+            names.has(f.family.replace(/^["']|["']$/g, "")) &&
+            f.status !== "loaded" &&
+            rangeHolds(f.unicodeRange, codes)
+    );
+}
+
 function isBoundText(el: ExcalidrawElement): boolean {
     return el.type === "text" && el.containerId != null;
 }

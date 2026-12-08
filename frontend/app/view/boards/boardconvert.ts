@@ -16,6 +16,7 @@ import {
     facesToLoad,
     liveTextFaces,
     NUNITO,
+    unloadedFaces,
     withReadableFont,
     type AnswerResult,
     type BoardScene,
@@ -166,13 +167,26 @@ export function landAnswer(scene: BoardScene, answer: BoardAnswer, now: number):
 // how long a landing waits on its faces before it measures anyway (refitText fixes the text once they have loaded)
 const FACE_LOAD_MS = 5000;
 
+// true once none of the faces `need` measures in is pending; a face still loading is waited on (the caller's deadline
+// bounds it). Excalidraw swallows a face that failed (Fonts.fontFacesLoader logs it), so its export resolving does not
+// say the faces are in: a face that failed counts as not loaded.
+async function facesIn(need: FaceNeed): Promise<boolean> {
+    const pending = unloadedFaces(document.fonts, need.families, need.chars);
+    if (pending.length === 0) {
+        return true;
+    }
+    await Promise.allSettled(pending.map((f) => f.loaded));
+    return unloadedFaces(document.fonts, need.families, need.chars).length === 0;
+}
+
 /** Load the faces `need` names, with the subsets its letters fall in, so the text measured next is measured in the face
  *  it will show in. Excalidraw measures in whatever face the document holds: before its face has loaded, a text gets
- *  the fallback font's width, narrower than Excalifont, and the canvas clips the words to it. Its faces are registered
+ *  the fallback font's width, narrower than the face, and the canvas clips the words to it. Its faces are registered
  *  and fetched only when a canvas draws them (Fonts.loadSceneFonts) or a scene is exported (Fonts.loadElementsFonts),
  *  and an answer can land with no board open (boardapplier.ts): exportToCanvas, the one public call that loads them
- *  without a canvas, draws a line of the letters in each face onto a 1px canvas. True once loaded; false when the faces
- *  failed or took past FACE_LOAD_MS, and the measuring goes on in what the document has. */
+ *  without a canvas, draws a line of the letters in each face onto a 1px canvas. True once every face the letters fall
+ *  in has loaded (unloadedFaces); false when one failed or took past FACE_LOAD_MS, and the measuring goes on in what the
+ *  document has. */
 export async function loadFaces(need: FaceNeed): Promise<boolean> {
     if (need.families.length === 0 || need.chars === "") {
         return true;
@@ -191,7 +205,7 @@ export async function loadFaces(need: FaceNeed): Promise<boolean> {
         files: null,
         maxWidthOrHeight: 1,
     }).then(
-        () => true,
+        () => facesIn(need),
         (e) => {
             console.warn("boards: the faces did not load", need.families, e);
             return false;
@@ -211,26 +225,30 @@ export async function landAnswerInFaces(scene: BoardScene, answer: BoardAnswer, 
     return landAnswer(scene, answer, now);
 }
 
+/** What refitText found: `loaded` false when the faces did not load (nothing was measured: try again later), else the
+ *  new elements, null when nothing moved, and how many elements moved. */
+export type Refit = { loaded: false } | { loaded: true; elements: ExcalidrawElement[] | null; moved: number };
+
 // The board's text measured again once its faces have loaded: a board saved before its text was measured in its face (a
 // drawing landed before this measured in faces, a face that would not load in time, a board turned to Nunito on
-// opening) has the fallback font's width, and the canvas clips the words to it. The new elements with each moved text's
-// version bumped, or null when nothing moved, or the faces did not load.
-export async function refitText(
-    elements: readonly ExcalidrawElement[],
-    now: number
-): Promise<ExcalidrawElement[] | null> {
+// opening) has the fallback font's width, and the canvas clips the words to it. The new elements carry each moved
+// element's version bumped.
+export async function refitText(elements: readonly ExcalidrawElement[], now: number): Promise<Refit> {
     const { ids } = liveTextFaces(elements);
-    if (ids.length === 0 || !(await loadFaces(facesToLoad(elements)))) {
-        return null;
+    if (ids.length === 0) {
+        return { loaded: true, elements: null, moved: 0 };
+    }
+    if (!(await loadFaces(facesToLoad(elements)))) {
+        return { loaded: false };
     }
     const measured = measure(elements, ids);
-    let moved = false;
+    let moved = 0;
     const out = measured.map((el, i) => {
         const was = elements[i];
         if (el === was || (el.x === was.x && el.y === was.y && el.width === was.width && el.height === was.height)) {
             return was;
         }
-        moved = true;
+        moved++;
         return {
             ...el,
             version: was.version + 1,
@@ -238,5 +256,5 @@ export async function refitText(
             updated: now,
         } as ExcalidrawElement;
     });
-    return moved ? out : null;
+    return { loaded: true, elements: moved > 0 ? out : null, moved };
 }
