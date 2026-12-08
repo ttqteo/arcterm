@@ -24,6 +24,7 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-08
+- [ ] (arcterm) **Closed streams let go, and an asleep agent off screen drops its pane** (`wshrpcutil-base.ts`, `wshrouter.ts`, `panemounts.ts`; unit tests only, never run in the app). After two hours of normal use the `[census] wiring` line in `waveapp.log` keeps `open rpcs` in the tens, not climbing past a hundred, and its brackets name what is open. Let an agent fall asleep, switch away from it: the `[census]` terminal count drops by one. Open it again: its Chat (or its sleeping transcript) shows at once and its terminal under it holds the old output. Wake an agent from the rail while another is focused, then open it: its terminal shows the new session running, not a blank pane.
 - [ ] (arcterm) **A Chat row that slides in keeps no height of its own afterwards** (`stylerun.ts`, used by Chat's
   `Arriving`, the working line in `chatpane.tsx` and Review's `FoldBody`; proved in headless Chrome against motion
   12.40, never watched in the app). In a paired agent's Chat, let a judge reply arrive, then the next one: the older
