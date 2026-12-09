@@ -1295,7 +1295,8 @@ export function ChatConversation({
     // that read brings are drawn at once, as the first load's are, not opened one by one on the spring
     catchingUp?: boolean;
     // every item is drawn and the reader asked for earlier ones: the caller may load earlier entries
-    onLoadEarlier?: () => void;
+    // `turns`: read the lines that hold that many more of your turns (Show earlier), not a chunk of lines
+    onLoadEarlier?: (turns?: number) => void;
     // the session is live: its last stretch of work is open while it is the last thing drawn
     active?: boolean;
     // the session is working, so a tool with no result is running (a spinner, counted in the stretch); one a session
@@ -1803,7 +1804,7 @@ export function ChatConversation({
             // what is drawn now stays drawn while the lines are read (no longer held up by the floor once `exact`)
             const drawnNow = windowed.length;
             setWin((w) => ({ ...w, shown: drawnNow, asked: true, exact: true, reach: undefined }));
-            onLoadEarlier();
+            onLoadEarlier(CHAT_EARLIER_TURNS);
         }
     };
 
