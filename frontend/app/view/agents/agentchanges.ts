@@ -22,22 +22,46 @@ type AgentRef = { transcriptPath?: string; runtime?: string };
 // One read per agent at a time. The card, the rail and the Cockpit's own mount ask together when the page loads, and the
 // backend rebuilds B and H for every ask that finds no cached answer, so concurrent asks write the same git objects: a
 // Windows write of a loose object another git is renaming fails with "Permission denied". Everyone who asks while a read
-// is in flight shares it; the next ask finds the backend's cache.
-const inflight = new Map<string, Promise<AgentChanges>>();
+// is in flight shares it; the next ask finds the backend's cache. A pill's counts read is its own read beside the full
+// one; the backend holds one build per agent at a time (lockAgentEdits), so the two wait on one build, never race.
+const inflight = new Map<string, Promise<unknown>>();
 
 // A failed edits read throws: each reader already decides what an unreadable range shows.
 export function readAgentChanges(cwd: string, agent: AgentRef, startTs: number | null): Promise<AgentChanges> {
     if (!editsApply(agent.runtime)) {
         return readCheckout(cwd, startTs);
     }
-    const key = `${cwd}\0${agent.transcriptPath ?? ""}`;
-    const pending = inflight.get(key);
+    return shared(`${cwd}\0${agent.transcriptPath ?? ""}`, () => readEdits(cwd, agent, startTs));
+}
+
+// What an agent card's pill counts: the same files as readAgentChanges, read for their counts alone. A Claude agent's
+// B..H is asked counts-only (no branch, HEAD or upstream reads), and one with no edit of its own yet has nothing to count,
+// so the checkout's read that readAgentChanges makes for its branch is skipped: null. Throws as readAgentChanges does.
+export async function readAgentCounts(
+    cwd: string,
+    agent: AgentRef,
+    startTs: number | null
+): Promise<CommandGitChangesRtnData | null> {
+    if (!editsApply(agent.runtime)) {
+        return (await readCheckout(cwd, startTs)).ch;
+    }
+    return shared(`${cwd}\0${agent.transcriptPath ?? ""}\0counts`, async () => {
+        const r = await readEditsRange(cwd, agent);
+        if (!r.base) {
+            return null;
+        }
+        return RpcApi.GitChangesCommand(TabRpcClient, { cwd, ref: r.base, end: r.end, countsonly: true });
+    });
+}
+
+function shared<T>(key: string, read: () => Promise<T>): Promise<T> {
+    const pending = inflight.get(key) as Promise<T> | undefined;
     if (pending) {
         return pending;
     }
-    const read = readEdits(cwd, agent, startTs).finally(() => inflight.delete(key));
-    inflight.set(key, read);
-    return read;
+    const p = read().finally(() => inflight.delete(key));
+    inflight.set(key, p);
+    return p;
 }
 
 async function readCheckout(cwd: string, startTs: number | null): Promise<AgentChanges> {
@@ -45,12 +69,16 @@ async function readCheckout(cwd: string, startTs: number | null): Promise<AgentC
     return { ch, edits: false, end: "" };
 }
 
-async function readEdits(cwd: string, agent: AgentRef, startTs: number | null): Promise<AgentChanges> {
-    const r = await RpcApi.GitAgentEditsCommand(
+function readEditsRange(cwd: string, agent: AgentRef): Promise<CommandGitAgentEditsRtnData> {
+    return RpcApi.GitAgentEditsCommand(
         TabRpcClient,
         { cwd, transcriptpath: agent.transcriptPath ?? "" },
         { timeout: HISTORY_RPC_TIMEOUT_MS }
     );
+}
+
+async function readEdits(cwd: string, agent: AgentRef, startTs: number | null): Promise<AgentChanges> {
+    const r = await readEditsRange(cwd, agent);
     if (!r.base) {
         // no edits of its own yet: the checkout's read supplies the branch, whether this is a repository and the
         // session-start commit (`ref`, which the rail's Commits section lists from); its files are not the agent's, so

@@ -1,5 +1,6 @@
+import { sidecarShownAtom } from "@/app/cockpit/sidecarshown";
 import { globalStore } from "@/app/store/jotaiStore";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { diffStatsFromChanges } from "./cardgitstore";
 
 // refreshCardGit's reads: the cwd and the session start resolve at once, git answers what a case says
@@ -15,7 +16,7 @@ vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 vi.mock("./agentcwdresolve", () => ({ resolveCwd: () => Promise.resolve("/repo") }));
 vi.mock("./agentsessionstore", () => ({ ensureSessionStart: () => Promise.resolve(777) }));
 
-import { cardGitDelay, diffStatsByIdAtom, refreshCardGit, scheduleCardGit } from "./cardgitstore";
+import { cardGitDelay, diffStatsByIdAtom, dropCardGit, refreshCardGit, scheduleCardGit } from "./cardgitstore";
 import type { GitChanges } from "./gitstatus";
 
 describe("diffStatsFromChanges", () => {
@@ -100,7 +101,8 @@ describe("refreshCardGit: whose changes the card counts", () => {
         gitChanges.mockResolvedValueOnce(own);
         await refreshCardGit("c1", "t.jsonl", undefined, "claude");
         expect(gitAgentEdits.mock.calls[0][1]).toEqual({ cwd: "/repo", transcriptpath: "t.jsonl" });
-        expect(gitChanges.mock.calls[0][1]).toEqual({ cwd: "/repo", ref: "bbb", end: "hhh" });
+        // counts only: the pill needs no branch, HEAD or upstream, so the backend runs no git for them
+        expect(gitChanges.mock.calls[0][1]).toEqual({ cwd: "/repo", ref: "bbb", end: "hhh", countsonly: true });
         expect(globalStore.get(diffStatsByIdAtom).c1).toEqual({ files: 1, adds: 2, dels: 1 });
     });
 
@@ -118,6 +120,8 @@ describe("refreshCardGit: whose changes the card counts", () => {
         gitChanges.mockResolvedValueOnce(checkout);
         await refreshCardGit("c3", "t.jsonl", undefined, "claude");
         expect("c3" in globalStore.get(diffStatsByIdAtom)).toBe(false);
+        // nothing of its own to count: the checkout is not read for it
+        expect(gitChanges).not.toHaveBeenCalled();
     });
 
     it("counts any other agent's checkout since its session started", async () => {
@@ -167,5 +171,69 @@ describe("cardGitDelay", () => {
 
     it("waits out the rest of the 30 s since the last read", () => {
         expect(cardGitDelay(100_000, 95_000)).toBe(25_000);
+    });
+});
+
+describe("refreshCardGit while nothing shows the pills", () => {
+    const checkout = { branch: "main", statusz: " M a.ts\0", numstat: "1\t0\ta.ts\n", isrepo: true };
+    // the window's document: hidden until a case shows it, firing visibilitychange as a browser would
+    const listeners = new Set<() => void>();
+    const doc = {
+        visibilityState: "hidden" as DocumentVisibilityState,
+        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    };
+    const show = () => {
+        doc.visibilityState = "visible";
+        listeners.forEach((fn) => fn());
+    };
+
+    beforeEach(() => {
+        doc.visibilityState = "hidden";
+        vi.stubGlobal("document", doc);
+        gitChanges.mockResolvedValue(checkout);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+        gitChanges.mockReset();
+        globalStore.set(sidecarShownAtom, false);
+        globalStore.set(diffStatsByIdAtom, {});
+    });
+
+    it("reads no git while the window is hidden and Sidecar is not showing, then reads once when the window shows", async () => {
+        vi.useFakeTimers();
+        await refreshCardGit("h1", "t.jsonl", undefined, "pi");
+        // a working agent narrating through a long minimized stretch
+        for (let i = 0; i < 10; i++) {
+            scheduleCardGit("h1", "t.jsonl", undefined, "pi");
+            await vi.advanceTimersByTimeAsync(30_000);
+        }
+        expect(gitChanges).not.toHaveBeenCalled();
+        show();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(gitChanges).toHaveBeenCalledTimes(1);
+        expect(globalStore.get(diffStatsByIdAtom).h1).toEqual({ files: 1, adds: 1, dels: 0 });
+    });
+
+    it("reads while Sidecar's wall shows, though the window is hidden", async () => {
+        globalStore.set(sidecarShownAtom, true);
+        await refreshCardGit("h2", "t.jsonl", undefined, "pi");
+        expect(gitChanges).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs a read held while hidden when Sidecar's wall comes up", async () => {
+        await refreshCardGit("h3", "t.jsonl", undefined, "pi");
+        expect(gitChanges).not.toHaveBeenCalled();
+        globalStore.set(sidecarShownAtom, true);
+        await vi.waitFor(() => expect(gitChanges).toHaveBeenCalledTimes(1));
+    });
+
+    it("forgets a held read for a card that left", async () => {
+        await refreshCardGit("h4", "t.jsonl", undefined, "pi");
+        dropCardGit("h4");
+        show();
+        await Promise.resolve();
+        expect(gitChanges).not.toHaveBeenCalled();
     });
 });

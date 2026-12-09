@@ -9,6 +9,7 @@ import {
     parseFoldOn,
     parseSkimOn,
     sameMarks,
+    skimFilesToRead,
     skimStoreFiles,
     withMarks,
 } from "./chatskim";
@@ -103,6 +104,65 @@ describe("skimStoreFiles", () => {
                 { name: "skim_dir.json", size: 10, isdir: true },
             ])
         ).toEqual(["skim_inline-2e2b7f082d52.json", "skim_other.json"]);
+    });
+});
+
+// the skim mod writes its store once per reply, but Chat asks each time a transcript grows (up to once a second): a file
+// is read again only when the listing says it changed
+describe("skimFilesToRead", () => {
+    const stamp = (size: number, modtime: number) => ({ size, modtime });
+    const held = new Map([["skim_a.json", stamp(185_000, 1_700_000_000_000)]]);
+
+    it("skips a file whose size and modtime are what they were when it was read", () => {
+        expect(skimFilesToRead([{ name: "skim_a.json", ...stamp(185_000, 1_700_000_000_000) }], held)).toEqual([]);
+    });
+
+    it("reads a file whose size changed", () => {
+        expect(skimFilesToRead([{ name: "skim_a.json", ...stamp(185_400, 1_700_000_000_000) }], held)).toEqual([
+            "skim_a.json",
+        ]);
+    });
+
+    it("reads a file whose modtime changed, its size the same", () => {
+        expect(skimFilesToRead([{ name: "skim_a.json", ...stamp(185_000, 1_700_000_005_000) }], held)).toEqual([
+            "skim_a.json",
+        ]);
+    });
+
+    it("reads a file it has not read before", () => {
+        expect(skimFilesToRead([{ name: "skim_new.json", ...stamp(10, 1) }], held)).toEqual(["skim_new.json"]);
+        expect(skimFilesToRead([{ name: "skim_a.json", ...stamp(185_000, 1_700_000_000_000) }], new Map())).toEqual([
+            "skim_a.json",
+        ]);
+    });
+
+    it("reads a file whose listing carries no modtime, which cannot say it is unchanged", () => {
+        expect(skimFilesToRead([{ name: "skim_a.json", size: 185_000 }], held)).toEqual(["skim_a.json"]);
+        expect(
+            skimFilesToRead(
+                [{ name: "skim_a.json", size: 185_000, modtime: 0 }],
+                new Map([["skim_a.json", { size: 185_000, modtime: 0 }]])
+            )
+        ).toEqual(["skim_a.json"]);
+    });
+
+    it("names only the files that changed, in listed order", () => {
+        const both = new Map([
+            ["skim_a.json", stamp(1, 10)],
+            ["skim_b.json", stamp(2, 20)],
+            ["skim_c.json", stamp(3, 30)],
+        ]);
+        expect(
+            skimFilesToRead(
+                [
+                    { name: "skim_a.json", ...stamp(1, 10) },
+                    { name: "skim_b.json", ...stamp(2, 21) },
+                    { name: "skim_c.json", ...stamp(4, 30) },
+                    { name: "skim_d.json", ...stamp(5, 40) },
+                ],
+                both
+            )
+        ).toEqual(["skim_b.json", "skim_c.json", "skim_d.json"]);
     });
 });
 

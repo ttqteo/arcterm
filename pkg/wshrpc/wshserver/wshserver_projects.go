@@ -164,7 +164,12 @@ func (ws *WshServer) GitChangesCommand(ctx context.Context, data wshrpc.CommandG
 		ref, _ = gitinfo.CommitBefore(ctx, data.Cwd, data.SessionStartTs)
 	}
 	changes := gitinfo.GetChanges
-	if data.End != "" && ref != "" {
+	if data.End != "" && ref != "" && data.CountsOnly {
+		end := data.End
+		changes = func(ctx context.Context, cwd, ref string) (*gitinfo.Changes, error) {
+			return gitinfo.GetRangeChanges(ctx, cwd, ref, end)
+		}
+	} else if data.End != "" && ref != "" {
 		// a compare bounded at End lists only ref..End, but still reports the checkout's branch and head
 		end := data.End
 		changes = func(ctx context.Context, cwd, ref string) (*gitinfo.Changes, error) {

@@ -25,6 +25,7 @@ import { pollBrainstormNow } from "../agents/brainstormpoller";
 import { attachBrainstorm, brainstormOwner, SESSION_BRAINSTORM } from "../agents/brainstormstore";
 import { canvasDir, canvasProjectDir } from "../agents/canvasmodel";
 import { attachCanvas, canvasOwner, getCanvas, selectCanvasBoard } from "../agents/canvasstore";
+import { RUN_GOAL_MAX } from "../agents/channelruns";
 import { jumpToAgent } from "../agents/channelsprimitives";
 import { selectChannel } from "../agents/channelsstore";
 import { currentSize, restoreFromSprout } from "../agents/floatstore";
@@ -504,7 +505,11 @@ async function channelRun(target: ChannelTarget, current: () => boolean): Promis
     if ("reason" in channel) {
         return channel;
     }
-    const rtn = await RpcApi.GetChannelRunsCommand(TabRpcClient, { channelid: target.channelId });
+    // only the newest run's id is read, so each goal comes cut
+    const rtn = await RpcApi.GetChannelRunsCommand(TabRpcClient, {
+        channelid: target.channelId,
+        goalmax: RUN_GOAL_MAX,
+    });
     if (!current()) {
         return SUPERSEDED;
     }

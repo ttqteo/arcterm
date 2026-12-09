@@ -15,7 +15,17 @@ import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { base64ToString, makeConnRoute } from "@/util/util";
 import { atom, useAtomValue } from "jotai";
 import { useContext, useMemo } from "react";
-import { chatFold, hashText, marksByHash, parseFoldOn, parseSkimOn, sameMarks, skimStoreFiles } from "./chatskim";
+import {
+    chatFold,
+    hashText,
+    marksByHash,
+    parseFoldOn,
+    parseSkimOn,
+    sameMarks,
+    skimFilesToRead,
+    skimStoreFiles,
+    type StoreStamp,
+} from "./chatskim";
 import { PlainMarksContext } from "./markdownmessage";
 import { homeDir } from "./pathlinkroute";
 
@@ -135,32 +145,80 @@ async function storeDir(): Promise<string> {
     return `${home.replace(/[\\/]+$/, "")}/.claude/plugins/store`;
 }
 
-async function readStoreTexts(): Promise<string[]> {
+// each store file's text as last read, with the size and modtime its listing gave then, by path: a file whose listing is
+// unchanged is not read again (skimFilesToRead). The store is one file of some 185 KB, or a few.
+const held = new Map<string, StoreStamp & { text: string }>();
+
+// The store's file texts, in listed order, and the listing's signature. The listing is one small answer; a file is read
+// only when its size or modtime moved since it was read, else its held text stands. The signature names the listing the
+// texts are of: equal to the one the marks were last made under, no file moved, and nothing needs parsing. It is null when
+// a file's listing carries no modtime, which cannot say that.
+async function readStoreTexts(): Promise<{ texts: string[]; signature: string | null }> {
     const dir = await storeDir();
-    const listed: { name: string; size: number; isdir?: boolean }[] = [];
+    const listed: { name: string; size: number; modtime?: number; isdir?: boolean }[] = [];
     const gen = RpcApi.RemoteListEntriesCommand(TabRpcClient, { path: dir }, { route: makeConnRoute(null) });
     for await (const chunk of gen) {
         for (const f of chunk.fileinfo ?? []) {
-            listed.push({ name: f.name ?? "", size: f.size ?? 0, isdir: f.isdir });
+            listed.push({ name: f.name ?? "", size: f.size ?? 0, modtime: f.modtime, isdir: f.isdir });
         }
     }
-    return Promise.all(
-        skimStoreFiles(listed).map(async (name) => {
-            const data = await RpcApi.FileReadCommand(TabRpcClient, { info: { path: `${dir}/${name}` } });
-            return data?.data64 != null ? base64ToString(data.data64) : "";
+    const names = new Set(skimStoreFiles(listed));
+    const files = listed.filter((f) => names.has(f.name)).map((f) => ({ ...f, path: `${dir}/${f.name}` }));
+    // a read that overlaps this one may drop or replace entries: the texts this one reuses are taken now
+    const before = new Map(held);
+    const toRead = new Set(
+        skimFilesToRead(
+            files.map((f) => ({ name: f.path, size: f.size, modtime: f.modtime })),
+            before
+        )
+    );
+    const texts = await Promise.all(
+        files.map(async (f) => {
+            if (!toRead.has(f.path)) {
+                return before.get(f.path)!.text;
+            }
+            const data = await RpcApi.FileReadCommand(TabRpcClient, { info: { path: f.path } });
+            const text = data?.data64 != null ? base64ToString(data.data64) : "";
+            // the stamp is the listing's, taken before the read: a file written meanwhile differs from it next time and is
+            // read again, never skipped on a newer text under an older stamp
+            held.set(f.path, { size: f.size, modtime: f.modtime, text });
+            return text;
         })
     );
+    // a file the store no longer holds is dropped with its text
+    const paths = new Set(files.map((f) => f.path));
+    for (const path of [...held.keys()]) {
+        if (!paths.has(path)) {
+            held.delete(path);
+        }
+    }
+    const signature = files.every((f) => f.modtime)
+        ? files.map((f) => `${f.path}\n${f.size}\n${f.modtime}`).join("\n\n")
+        : null;
+    return { texts, signature };
 }
 
 // the newest read wins: a slow one that started earlier never overwrites it
 let readSeq = 0;
+// the listing the marks held were last made under: set only once they were, so a read that lost the race above leaves it
+// for the newer one to apply
+let appliedSignature: string | null = null;
 
 async function readMarks(): Promise<void> {
     const seq = ++readSeq;
     try {
-        const next = marksByHash(await readStoreTexts());
+        const { texts, signature } = await readStoreTexts();
+        // no file moved since the marks were made: nothing is parsed or compared
+        if (signature != null && signature === appliedSignature) {
+            return;
+        }
+        const next = marksByHash(texts);
+        if (seq !== readSeq) {
+            return;
+        }
+        appliedSignature = signature;
         // an unchanged store sets nothing, so no prose part re-renders for it
-        if (seq === readSeq && !sameMarks(globalStore.get(marksAtom), next)) {
+        if (!sameMarks(globalStore.get(marksAtom), next)) {
             globalStore.set(marksAtom, next);
         }
     } catch (e) {
