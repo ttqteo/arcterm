@@ -144,26 +144,6 @@ func Pick(cands []Candidate, now time.Time, s Settings, freeBytes uint64) []stri
 	return nil
 }
 
-// Blocker says why the person's own Sleep must ask first ("" when nothing stands in the way): background
-// tasks or subagents still running, which ending the agent's process would end too, workers it started that are
-// still running, or a brainstorm check still reading for it. It ignores idle time, state, CPU and Viewing; the person
-// chose this agent.
-func Blocker(c Candidate) string {
-	switch {
-	case c.BackgroundRunning && c.SubagentsRunning:
-		return "background tasks and subagents are still running"
-	case c.BackgroundRunning:
-		return "background tasks are still running"
-	case c.SubagentsRunning:
-		return "subagents are still running"
-	case c.WorkersRunning:
-		return "workers it started are still running"
-	case c.BrainstormReading:
-		return "a brainstorm check is still reading"
-	}
-	return ""
-}
-
 // IdleTracker remembers when each block's current idle stretch began. status.Ts is not that time: Claude's
 // idle_prompt re-reports idle about a minute after Stop, and a destroyed controller's exit publishes a bare
 // idle. Not safe for concurrent use; the sleep loop owns it.

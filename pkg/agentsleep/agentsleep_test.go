@@ -5,7 +5,6 @@ package agentsleep
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -380,35 +379,6 @@ func TestCPURingForgetDropsGoneBlocks(t *testing.T) {
 	}
 }
 
-func TestManualBlocksOnlyOnBackgroundWork(t *testing.T) {
-	// the person chose this agent: idle time, viewing, state and CPU do not matter
-	c := Candidate{TabId: "a", Harness: "claude", Viewing: true, Idle: false, CPUIdle: false}
-	if got := Blocker(c); got != "" {
-		t.Fatalf("Blocker with no background work = %q, want empty", got)
-	}
-
-	c.BackgroundRunning = true
-	bg := Blocker(c)
-	if bg == "" {
-		t.Fatal("Blocker ignored a background task")
-	}
-
-	c.BackgroundRunning, c.SubagentsRunning = false, true
-	sub := Blocker(c)
-	if sub == "" {
-		t.Fatal("Blocker ignored a subagent")
-	}
-	if bg == sub {
-		t.Fatalf("Blocker gives the same reason for a task and a subagent: %q", bg)
-	}
-
-	c.BackgroundRunning = true
-	both := Blocker(c)
-	if both == "" || !strings.Contains(both, "background") || !strings.Contains(both, "subagent") {
-		t.Fatalf("Blocker with both = %q, want it to name both", both)
-	}
-}
-
 // a worker (an agent another agent started) sleeps after agentworker.WorkerIdle idle, in place of the person's delay
 func worker(tab string, idle time.Duration) Candidate {
 	c := eligible(tab, idle)
@@ -496,24 +466,5 @@ func TestBrainstormReadingKeepsAnyAgentAwake(t *testing.T) {
 		if got := Pick([]Candidate{c}, t0, on, plentyOfRAM); len(got) != 1 {
 			t.Errorf("worker=%v: with the check answered it should sleep: %v", c.Worker, got)
 		}
-	}
-}
-
-func TestBlockerNamesWorkersAndBrainstormReads(t *testing.T) {
-	c := Candidate{TabId: "a", Harness: "claude"}
-	c.WorkersRunning = true
-	workers := Blocker(c)
-	if workers != "workers it started are still running" {
-		t.Fatalf("Blocker with workers running = %q", workers)
-	}
-	c.WorkersRunning, c.BrainstormReading = false, true
-	reading := Blocker(c)
-	if reading != "a brainstorm check is still reading" {
-		t.Fatalf("Blocker with a brainstorm check reading = %q", reading)
-	}
-	// the background reasons keep their words and come first
-	c.BackgroundRunning = true
-	if got := Blocker(c); got != "background tasks are still running" {
-		t.Fatalf("Blocker with a background task and a read = %q", got)
 	}
 }
