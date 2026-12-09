@@ -286,6 +286,117 @@ func TestApplyConflictWritesNothing(t *testing.T) {
 	}
 }
 
+// applyTestFix is a fix change over dir's files: a.md rewritten, b.md deleted, the index rewritten, hash-pinned as a
+// Fix all pins them.
+func applyTestFix(t *testing.T, dir string, writes ...wshrpc.MemWrite) wshrpc.MemChange {
+	t.Helper()
+	op := wshrpc.MemOp{Folder: dir, Writes: writes}
+	var paths []string
+	for _, w := range writes {
+		paths = append(paths, filepath.Join(dir, w.Name))
+		if w.Name != "MEMORY.md" {
+			op.Memories = append(op.Memories, w.Name)
+		}
+	}
+	return applyTestChange(t, fixKind, op, paths...)
+}
+
+func TestApplyFixWritesAndRemovesEveryFileAndUndoRestoresThem(t *testing.T) {
+	dir := applyTestFolder(t, map[string]string{
+		"MEMORY.md": "- [A](a.md) — a\n- [B](b.md) — b\n",
+		"a.md":      "no name\n",
+		"b.md":      "b\n",
+		"c.md":      "untouched\n",
+	})
+	idx, a, b, c := filepath.Join(dir, "MEMORY.md"), filepath.Join(dir, "a.md"), filepath.Join(dir, "b.md"), filepath.Join(dir, "c.md")
+	before := applyTestSnapshot(t, []string{idx, a, b, c})
+	change := applyTestFix(t, dir,
+		wshrpc.MemWrite{Name: "a.md", Body: "---\nname: a\n---\nno name\n"},
+		wshrpc.MemWrite{Name: "b.md", Remove: true},
+		wshrpc.MemWrite{Name: "MEMORY.md", Body: "- [A](a.md) — a\n"})
+	backupRoot := t.TempDir()
+
+	id := applyTestRun(t, change, backupRoot)
+
+	applyTestExpect(t, map[string]string{idx: "- [A](a.md) — a\n", a: "---\nname: a\n---\nno name\n", b: "", c: "untouched\n"})
+	if conflict, err := Undo(backupRoot, id); err != nil || conflict != "" {
+		t.Fatalf("Undo = %q, %v", conflict, err)
+	}
+	applyTestExpect(t, before)
+}
+
+func TestApplyFixKeepsTheLineEndingAndBOMOfAFileItRewrites(t *testing.T) {
+	bom := string(utf8BOM)
+	dir := applyTestFolder(t, map[string]string{
+		"MEMORY.md": bom + "- [A](a.md) — a\r\n",
+		"a.md":      "---\r\nname: a\r\n---\r\nold\r\n",
+	})
+	idx, a, fresh := filepath.Join(dir, "MEMORY.md"), filepath.Join(dir, "a.md"), filepath.Join(dir, "new.md")
+	change := applyTestFix(t, dir,
+		wshrpc.MemWrite{Name: "a.md", Body: "---\nname: a\n---\nnew\n"},
+		wshrpc.MemWrite{Name: "MEMORY.md", Body: "- [A](a.md) — a\n- [N](new.md) — n\n"})
+	// a file the fix creates takes the usual ending
+	change.Op.Writes = append(change.Op.Writes, wshrpc.MemWrite{Name: "new.md", Body: "created\n"})
+	change.Files = append(change.Files, wshrpc.MemFileRef{Path: fresh, Sha256: ""})
+
+	applyTestRun(t, change, t.TempDir())
+
+	applyTestExpect(t, map[string]string{
+		a:     "---\r\nname: a\r\n---\r\nnew\r\n",
+		idx:   bom + "- [A](a.md) — a\r\n- [N](new.md) — n\r\n",
+		fresh: "created\n",
+	})
+}
+
+func TestApplyFixConflictWritesNothing(t *testing.T) {
+	dir := applyTestFolder(t, map[string]string{"MEMORY.md": "- [A](a.md) — a\n", "a.md": "a\n", "b.md": "b\n"})
+	idx, a, b := filepath.Join(dir, "MEMORY.md"), filepath.Join(dir, "a.md"), filepath.Join(dir, "b.md")
+	change := applyTestFix(t, dir,
+		wshrpc.MemWrite{Name: "a.md", Body: "a, fixed\n"},
+		wshrpc.MemWrite{Name: "b.md", Remove: true},
+		wshrpc.MemWrite{Name: "MEMORY.md", Body: "- [A](a.md) — fixed\n"})
+	// the second file changes after the hashes were taken: nothing, not even the first, is written
+	writeFile(t, b, "b, edited since\n")
+	backupRoot := filepath.Join(t.TempDir(), "backups")
+
+	id, conflict, err := Apply(change, backupRoot, applyTestNow)
+
+	if err != nil || id != "" || conflict != b {
+		t.Fatalf("Apply = %q, conflict %q, %v; want conflict %s", id, conflict, err, b)
+	}
+	applyTestExpect(t, map[string]string{idx: "- [A](a.md) — a\n", a: "a\n", b: "b, edited since\n"})
+	if _, err := os.Stat(backupRoot); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a conflicting apply wrote a backup: %v", err)
+	}
+}
+
+func TestApplyFixRefusesABadChangeBeforeWritingAnything(t *testing.T) {
+	dir := applyTestFolder(t, map[string]string{"a.md": "a\n", "b.md": "b\n"})
+	a := filepath.Join(dir, "a.md")
+	good := wshrpc.MemWrite{Name: "a.md", Body: "a, fixed\n"}
+	for name, writes := range map[string][]wshrpc.MemWrite{
+		"a path above the folder": {good, {Name: "../escape.md", Body: "x\n"}},
+		"a subfolder":             {good, {Name: "sub/c.md", Body: "x\n"}},
+		"a backslash":             {good, {Name: `sub\c.md`, Body: "x\n"}},
+		"no name":                 {good, {Body: "x\n"}},
+		"one file twice":          {good, {Name: "a.md", Remove: true}},
+		"nothing":                 nil,
+	} {
+		change := applyTestChange(t, fixKind, wshrpc.MemOp{Folder: dir, Memories: []string{"a.md"}, Writes: writes}, a)
+		backupRoot := filepath.Join(t.TempDir(), "backups")
+
+		id, conflict, err := Apply(change, backupRoot, applyTestNow)
+
+		if err == nil || id != "" || conflict != "" {
+			t.Errorf("%s: Apply = %q, conflict %q, %v; want an error", name, id, conflict, err)
+		}
+		applyTestExpect(t, map[string]string{a: "a\n", filepath.Join(dir, "b.md"): "b\n", filepath.Join(filepath.Dir(dir), "escape.md"): ""})
+		if _, err := os.Stat(backupRoot); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: a refused apply wrote a backup: %v", name, err)
+		}
+	}
+}
+
 func applyTestSnapshot(t *testing.T, paths []string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
