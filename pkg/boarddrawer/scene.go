@@ -31,6 +31,16 @@ type Scene struct {
 	Shapes  int               // live elements, bound text and frames not counted
 	Model   string            // the model frame's id: the first live frame marked customData main; "" on an ordinary board
 	Locked  map[string]bool   // the ids the person locked in Excalidraw, which the drawer must not update or remove
+	// ModelTurn is the turn that starts the model: made with --model on a board with no model frame yet (Model is ""). The
+	// scene comes from the file and cannot know it, so the drawer sets it from the turn, and the prompt and the answer
+	// checks read it from here, the one thing both see.
+	ModelTurn bool
+}
+
+// ModelBoard says the turn is drawn under model rules (no cap on what it adds, the assembly rule): the board has a model
+// frame, or this turn is the one that makes it.
+func (s Scene) ModelBoard() bool {
+	return s.Model != "" || s.ModelTurn
 }
 
 type sceneElement struct {

@@ -9,7 +9,8 @@
 // first.
 //
 // It also toasts a drawn turn the agent asked for (`wsh board draw`), unless the Agent surface shows that agent, and
-// takes a drawn turn back (undoBoardTurn): on the open canvas as one step, else in the file under the rev it read.
+// takes a drawn turn back (undoBoardTurn): on the open canvas as one step, else in the file under the rev it read, while
+// wavesrv holds the board so that no answer lands meanwhile.
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { globalStore } from "@/app/store/jotaiStore";
@@ -97,25 +98,50 @@ async function undoInFile(project: string, boardId: string, undo: TurnUndo): Pro
 // the boards an Undo is running on: a second press on one waits for the first, which would take the same turn back twice
 const undoing = new Set<string>();
 
-/** Takes the board's latest drawn turn back, from the snapshot wavesrv kept with its ack (BoardTalk.undo): on the open
- *  canvas as one step, else in the board's file. Then tells wavesrv, which drops the snapshot and marks the turn undone.
- *  Says what happened in a toast, and never throws: a failure toasts and leaves the snapshot, so Undo can be pressed again. */
+/** Takes the board's latest drawn turn back, from the snapshot wavesrv kept with its ack: on the open canvas as one step,
+ *  else in the board's file. It begins by asking wavesrv for the board (BoardUndoBeginCommand), which holds it for the
+ *  undo and returns the snapshot it read under that hold, so no drawing can land meanwhile and replace it; the undo runs
+ *  from that snapshot, never from a talk read before. It ends by handing the board back (BoardUndoDoneCommand), which
+ *  drops the snapshot and marks the turn undone, or, when the undo failed and the board is as it was, keeps the snapshot
+ *  and carries the error. Says what happened in a toast, and never throws: a failure toasts and leaves the snapshot, so
+ *  Undo can be pressed again, and a begin wavesrv refuses (a drawing is landing, nothing to undo) changes nothing. */
 export async function undoBoardTurn(project: string, boardId: string): Promise<void> {
     if (undoing.has(boardId)) {
         return;
     }
     undoing.add(boardId);
     try {
-        // read now, not from the talk the view holds: the snapshot is what a landing last stored
-        const talk = await RpcApi.BoardTalkCommand(TabRpcClient, { project, boardid: boardId });
-        const snapshot = talk?.undo;
+        // refused: nothing is held, so there is nothing to hand back and the catch below says why
+        const snapshot = await RpcApi.BoardUndoBeginCommand(TabRpcClient, { project, boardid: boardId });
         if (snapshot == null) {
             throw new Error("this board has no turn to undo");
         }
-        const undo = JSON.parse(snapshot.data) as TurnUndo;
-        const open = liveBoard(boardId);
-        const kept = open != null ? await open.undo(undo) : await undoInFile(project, boardId, undo);
-        await RpcApi.BoardUndoDoneCommand(TabRpcClient, { project, boardid: boardId, turnid: snapshot.turnid });
+        let kept = 0;
+        let failure: unknown;
+        try {
+            const undo = JSON.parse(snapshot.data) as TurnUndo;
+            const open = liveBoard(boardId);
+            kept = open != null ? await open.undo(undo) : await undoInFile(project, boardId, undo);
+        } catch (e) {
+            failure = e;
+        }
+        // the board is handed back whatever happened; the toast says the first thing that went wrong
+        const done: CommandBoardUndoDoneData = { project, boardid: boardId, turnid: snapshot.turnid };
+        if (failure != null) {
+            done.error = errorText(failure);
+        }
+        try {
+            await RpcApi.BoardUndoDoneCommand(TabRpcClient, done);
+        } catch (e) {
+            if (failure == null) {
+                failure = e;
+            } else {
+                console.warn("boards: ending the undo failed", boardId, e);
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
         pushToast({
             title: kept > 0 ? `Undid the turn; kept ${plural(kept, "shape")} you edited` : "Undid the turn",
             message:

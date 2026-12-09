@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,7 +25,6 @@ var _ wshrpc.BoardCommands = (*WshServer)(nil)
 const (
 	errAgentEnded       = "the agent ended, so you can't ask here"
 	errNoChat           = "no chat reads this board: pick one, or drag an agent onto it"
-	errUndoLatestOnly   = "only the latest drawn turn can be undone"
 	boardAnsweringState = "answering" // BoardInfo.State while the drawer runs a turn on the board
 )
 
@@ -64,8 +62,12 @@ func newBoardDrawer() *boarddrawer.Drawer {
 		},
 		ReadAgent: readBoardAgent,
 		Deliver:   func(a wshrpc.BoardAnswer) error { return boardstore.PutAnswer(boardstore.ProjectDir(a.Project), a) },
-		Publish:   publishBoardUpdate,
-		Forward:   func(b boarddrawer.Board, turnId string) { forwardBoardTurn(b, turnId) },
+		Inbox: func(b boarddrawer.Board) (int, error) {
+			answers, err := boardstore.Answers(dirOf(b), b.BoardId)
+			return len(answers), err
+		},
+		Publish: publishBoardUpdate,
+		Forward: func(b boarddrawer.Board, turnId string) { forwardBoardTurn(b, turnId) },
 		Run: func(ctx context.Context, cwd string, c boarddrawer.Call) (boarddrawer.Reply, error) {
 			return boarddrawer.RunModel(ctx, cwd, c)
 		},
@@ -416,35 +418,32 @@ func (ws *WshServer) BoardAnswerAckCommand(ctx context.Context, data wshrpc.Comm
 	return boardDrawer.Answered(b, data.TurnId, data.ShapeIds, data.Undo)
 }
 
-// BoardUndoDoneCommand is the frontend's word that it took a drawn turn's drawing back off the board, from its undo
-// snapshot: the snapshot is dropped, the turn is stamped UndoneTs and published, so History and the Chat card stop
-// offering it. Only the turn the snapshot belongs to, the board's latest drawn one, can be undone.
-func (ws *WshServer) BoardUndoDoneCommand(ctx context.Context, data wshrpc.CommandBoardTurnData) error {
+// BoardUndoBeginCommand starts an Undo: it takes the board from the drawer and returns the snapshot to undo from, read
+// under that hold, so no drawing can land and replace it before the undo is over. The frontend takes the turn back from
+// this snapshot, then ends the hold with BoardUndoDoneCommand (the drawer lets go by itself after a minute). Refused,
+// with nothing held, while a turn runs on the board or an answer waits in its inbox, and when it has nothing to undo.
+func (ws *WshServer) BoardUndoBeginCommand(ctx context.Context, data wshrpc.CommandBoardRefData) (*wshrpc.BoardUndo, error) {
 	b, _, err := boardOf(data.Project, data.BoardId)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if data.TurnId == "" {
-		return errors.New("turnid is required")
-	}
-	var turn wshrpc.BoardTurn
-	now := time.Now().UnixMilli()
-	_, err = boardstore.UpdateTalk(boardstore.ProjectDir(b.Project), b.BoardId, func(talk *wshrpc.BoardTalk) error {
-		i := slices.IndexFunc(talk.Turns, func(t wshrpc.BoardTurn) bool { return t.ID == data.TurnId })
-		switch {
-		case i < 0:
-			return errNoSuchTurn
-		case talk.Undo == nil || talk.Undo.TurnId != data.TurnId:
-			return errors.New(errUndoLatestOnly)
-		}
-		talk.Undo = nil
-		talk.Turns[i].UndoneTs = now
-		turn = talk.Turns[i]
-		return nil
-	})
+	snapshot, err := boardDrawer.UndoBegin(b)
 	if err != nil {
+		return nil, err
+	}
+	return &snapshot, nil
+}
+
+// BoardUndoDoneCommand is the frontend's word that its undo is over, and it hands the board back to the drawer. When it
+// took a drawn turn's drawing back off the board, the snapshot is dropped and the turn is stamped UndoneTs and
+// published, so History and the Chat card stop offering it; only the turn the snapshot belongs to, the board's latest
+// drawn one, can be undone. When it could not (data.Error), the board is as it was and the snapshot stays. The board is
+// handed back whatever the outcome, a refusal included and a board that can no longer be read (deleted meanwhile) too.
+func (ws *WshServer) BoardUndoDoneCommand(ctx context.Context, data wshrpc.CommandBoardUndoDoneData) error {
+	b, _, err := boardOf(data.Project, data.BoardId)
+	if err != nil {
+		boardDrawer.ReleaseUndo(boarddrawer.Board{Project: data.Project, BoardId: data.BoardId})
 		return err
 	}
-	publishBoardTurn(b, turn)
-	return nil
+	return boardDrawer.UndoDone(b, data.TurnId, data.Error)
 }

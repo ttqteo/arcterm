@@ -77,6 +77,11 @@ and a picture given to a line that is not big.
   to them, or leaving the agent, reads them.
 - A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
   it opens again only when you open it.
+- Only the newest Chat card of a board offers Undo; an older card of the same board no longer takes back its latest turn.
+- Undo on a board can no longer race a drawing that lands meanwhile: the board waits for the undo, and an Undo pressed
+  while the drawer is drawing says so and changes nothing.
+- A board's first `wsh board draw --model` request is drawn as the model, with no size cap and the assembly rule, not as
+  an ordinary short drawing.
 
 ## 1.17.0 — 2026-12-09
 
