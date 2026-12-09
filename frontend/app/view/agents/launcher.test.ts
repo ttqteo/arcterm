@@ -772,6 +772,16 @@ describe("focusLaunchProject", () => {
     it("falls back to the focused agent's project when the Overview's is not registered", () => {
         expect(focusLaunchProject("arcterm", names, "gone")).toBe("arcterm");
     });
+    it("starts New on the app bar's project over the focused agent's, which the filter may hide", () => {
+        expect(focusLaunchProject("arcterm", names, "", "notes")).toBe("notes");
+        expect(focusLaunchProject("", names, "", "notes")).toBe("notes");
+    });
+    it("keeps the Overview's project over the app bar's", () => {
+        expect(focusLaunchProject("arcterm", names, "IT2058_EdgeAI", "notes")).toBe("IT2058_EdgeAI");
+    });
+    it("falls back to the focused agent's project when the app bar's is not registered", () => {
+        expect(focusLaunchProject("arcterm", names, "", "gone")).toBe("arcterm");
+    });
 });
 
 describe("councilCentreProject", () => {
