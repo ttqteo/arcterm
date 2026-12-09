@@ -1583,7 +1583,7 @@ function ChatPaneBody({ model, agent, barred }: { model: AgentsViewModel; agent:
                                         active={lastTurn.active}
                                         working={lastTurn.working}
                                         ownArrives={ownArrives}
-                                        onLoadEarlier={hasEarlier ? () => void loadEarlier() : undefined}
+                                        onLoadEarlier={hasEarlier ? (turns) => void loadEarlier(turns) : undefined}
                                         onOpenTerminal={asleep ? undefined : () => setChatMode(agent.id, "terminal")}
                                         brainstorm={{
                                             agent,

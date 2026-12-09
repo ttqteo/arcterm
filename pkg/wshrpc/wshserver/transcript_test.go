@@ -1723,3 +1723,39 @@ func TestBriefResultTextKeepsAMarkPastTheStart(t *testing.T) {
 		t.Errorf("no mark: %d bytes", len(got))
 	}
 }
+
+func TestReadAgentTranscriptBeforeTurns(t *testing.T) {
+	prompt := func(s string) string { return `{"type":"user","message":{"content":"` + s + `"}}` }
+	result := `{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}`
+	reply := `{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}`
+	// 0 p1, 1 reply, 2 p2, 3 reply, 4 result, 5 reply, 6 p3, 7 reply, 8 p4, 9 reply
+	lines := []string{prompt("p1"), reply, prompt("p2"), reply, result, reply, prompt("p3"), reply, prompt("p4"), reply}
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := func(before, turns, maxLines int, runtime string) *wshrpc.CommandGetAgentTranscriptRtnData {
+		return readAgentTranscriptOK(t, wshrpc.CommandGetAgentTranscriptData{
+			Path: path, Before: before, BeforeTurns: turns, MaxLines: maxLines, Runtime: runtime,
+		})
+	}
+	// the two turns before line 8 start at p2 (line 2); a tool result is no prompt
+	if rtn := read(8, 2, 100, "claude"); rtn.Start != 2 || len(rtn.Lines) != 6 || rtn.Lines[0] != prompt("p2") || rtn.Total != 10 {
+		t.Errorf("two turns: start %d, %d lines, total %d", rtn.Start, len(rtn.Lines), rtn.Total)
+	}
+	// fewer turns left than asked: the window reaches the file's start
+	if rtn := read(8, 5, 100, "claude"); rtn.Start != 0 || len(rtn.Lines) != 8 {
+		t.Errorf("past the start: start %d, %d lines", rtn.Start, len(rtn.Lines))
+	}
+	// MaxLines still bounds it
+	if rtn := read(8, 2, 3, "claude"); rtn.Start != 5 || len(rtn.Lines) != 3 {
+		t.Errorf("capped: start %d, %d lines", rtn.Start, len(rtn.Lines))
+	}
+	// a runtime whose prompts are not known reads MaxLines lines
+	if rtn := read(8, 2, 3, "codex"); rtn.Start != 5 || len(rtn.Lines) != 3 {
+		t.Errorf("other runtime: start %d, %d lines", rtn.Start, len(rtn.Lines))
+	}
+	if rtn := read(8, 1, 100, ""); rtn.Start != 0 {
+		t.Errorf("no runtime: start %d, want the MaxLines read", rtn.Start)
+	}
+}

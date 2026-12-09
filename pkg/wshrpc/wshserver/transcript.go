@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/util/utilfn"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
@@ -236,6 +237,13 @@ func readTranscriptLastLines(path string, n int) ([]string, error) {
 // line by line, and only the window is kept: reading it whole held a transcript of tens of MB to answer 20 lines,
 // and the cockpit reads many at launch.
 func readTranscriptSlice(path string, maxLines, before int, fromStart bool) (*wshrpc.CommandGetAgentTranscriptRtnData, error) {
+	return readTranscriptTurns(path, maxLines, before, fromStart, 0, nil)
+}
+
+// readTranscriptTurns is readTranscriptSlice whose window, when turns > 0 and startsTurn is given (a tail or earlier
+// read), also starts no earlier than the turns-th last line startsTurn picks, so it holds that many turns at most:
+// fewer when they run past maxLines lines or the file starts first.
+func readTranscriptTurns(path string, maxLines, before int, fromStart bool, turns int, startsTurn func(string) bool) (*wshrpc.CommandGetAgentTranscriptRtnData, error) {
 	f, _, err := openTranscript(path)
 	if err != nil {
 		return nil, err
@@ -247,6 +255,7 @@ func readTranscriptSlice(path string, maxLines, before int, fromStart bool) (*ws
 	// a Reader, not a Scanner: a transcript line can run to MBs, past any Scanner buffer
 	r := bufio.NewReaderSize(f, tailBlockSize)
 	var window []string
+	var starts []int    // where in window the turns it holds start, oldest first: only with turns and startsTurn
 	var total, upTo int // upTo: the lines a tail window is taken from (those before before)
 	var read, end int64
 	partial := false
@@ -271,8 +280,25 @@ func readTranscriptSlice(path string, maxLines, before int, fromStart bool) (*ws
 			default:
 				upTo++
 				window = append(window, outgoingLine(text))
+				drop := 0
 				if maxLines > 0 && len(window) > maxLines {
-					window = window[1:]
+					drop = 1
+				}
+				if turns > 0 && startsTurn != nil && startsTurn(text) {
+					starts = append(starts, len(window)-1)
+					if len(starts) > turns {
+						drop = max(drop, starts[len(starts)-turns])
+					}
+				}
+				if drop > 0 {
+					window = window[drop:]
+					kept := starts[:0]
+					for _, at := range starts {
+						if at >= drop {
+							kept = append(kept, at-drop)
+						}
+					}
+					starts = kept
 				}
 			}
 		}
@@ -353,7 +379,11 @@ func readAgentTranscript(data wshrpc.CommandGetAgentTranscriptData) (*wshrpc.Com
 	if data.FromByte > 0 {
 		rtn, err = readTranscriptFrom(data.Path, data.FromByte)
 	} else {
-		rtn, err = readTranscriptSlice(data.Path, data.MaxLines, data.Before, data.FromStart)
+		var startsTurn func(string) bool
+		if data.Before > 0 && data.BeforeTurns > 0 && data.Runtime == "claude" {
+			startsTurn = agentsessions.ClaudeStartsTurn
+		}
+		rtn, err = readTranscriptTurns(data.Path, data.MaxLines, data.Before, data.FromStart, data.BeforeTurns, startsTurn)
 	}
 	if err == nil && data.Brief {
 		for i, ln := range rtn.Lines {

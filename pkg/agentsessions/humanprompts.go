@@ -76,6 +76,16 @@ func claudeHumanPrompts(lines []string) []HumanPrompt {
 	return out
 }
 
+// ClaudeStartsTurn reports whether a Claude transcript line is a prompt a person typed, the line a turn starts on:
+// what claudeHumanPrompts counts, decoding only the lines that can be one.
+func ClaudeStartsTurn(line string) bool {
+	if !strings.Contains(line, `"type":"user"`) && !strings.Contains(line, `"queued_command"`) {
+		return false
+	}
+	var rec claudeLine
+	return json.Unmarshal([]byte(line), &rec) == nil && claudeTypedText(rec) != ""
+}
+
 // claudeTypedText is the text a person typed that a record carries, "" when it carries none.
 func claudeTypedText(rec claudeLine) string {
 	var raw json.RawMessage
