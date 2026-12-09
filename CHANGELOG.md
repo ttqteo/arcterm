@@ -101,7 +101,7 @@ and a picture given to a line that is not big.
 
 ### Fixed
 - Chat's Show earlier draws your 10 turns before the ones on screen, instead of dozens at once in a session with many
-  tool calls, and switching to another agent and back keeps the turns you drew instead of dropping back to a shorter
+  tool calls, and in a Claude session reads only those turns, often a fraction of what it read before; switching to another agent and back keeps the turns you drew instead of dropping back to a shorter
   part.
 - New starts on the project the app bar has picked, on any surface, instead of the focused agent's project or the last
   one used.

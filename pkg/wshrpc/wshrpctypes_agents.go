@@ -204,6 +204,12 @@ type CommandGetAgentTranscriptData struct {
 	// Before > 0 reads the last MaxLines lines of [0, Before) by line index (the earlier chunk a tab scrolls back
 	// to); a Before past the file's line count clamps to it. Lines are numbered from 0 over the non-empty ones.
 	Before int `json:"before,omitempty"`
+	// BeforeTurns > 0, with Before, starts the window at the BeforeTurns-th prompt a person typed before Before, so
+	// it holds that many turns, still no more than MaxLines lines (Chat's Show earlier: a step of turns, where a step
+	// of lines brought dozens of turns in a session heavy with tool calls). Only a Claude transcript (Runtime "claude")
+	// knows its prompts; any other reads MaxLines lines as without it.
+	BeforeTurns int    `json:"beforeturns,omitempty"`
+	Runtime     string `json:"runtime,omitempty"`
 	// FromByte > 0 reads only the bytes from that offset on (the End an earlier answer gave) and returns the complete
 	// lines in them, so an append never re-reads the file. MaxLines is ignored; Start and Total come back 0.
 	// Setting more than one of Before, FromByte and FromStart is an error, as is a negative Before or FromByte.

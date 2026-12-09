@@ -35,7 +35,7 @@ import {
     tailWindow,
 } from "./railtranscriptmodel";
 import { JumpToLatestPill, useStickToBottom } from "./sticktobottom";
-import { projectorFor } from "./transcriptregistry";
+import { agentFromPath, projectorFor } from "./transcriptregistry";
 import { TranscriptSkeleton } from "./transcriptskeleton";
 import {
     answerOf,
@@ -127,9 +127,10 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
         }
     }
 
-    // the lines before the loaded ones, put in front, `lines` of them. One read at a time: callers that ask meanwhile
-    // share it
-    function loadChunk(lines: number = CHUNK_LINES): Promise<Load> {
+    // the lines before the loaded ones, put in front, `lines` of them, or with `turns` only as many as hold that many
+    // of your turns (a Claude transcript; the server knows no other's prompts and reads `lines`). One read at a time:
+    // callers that ask meanwhile share it
+    function loadChunk(lines: number = CHUNK_LINES, turns?: number): Promise<Load> {
         if (chunk.current != null) {
             return chunk.current;
         }
@@ -144,6 +145,12 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
                     path: cur.path,
                     maxlines: lines,
                     before: cur.win.start,
+                    ...(turns != null && turns > 0
+                        ? {
+                              beforeturns: turns,
+                              runtime: ctx.current.runtime?.toLowerCase() || agentFromPath(cur.path),
+                          }
+                        : {}),
                 });
                 const now = viewRef.current;
                 if (mine !== token.current || now == null) {
@@ -193,15 +200,16 @@ export function useTranscriptWindow(path: string, runtime: string | undefined) {
     }
 
     // CompactTranscript reached its first item. It asks once per item count, so keep loading until a chunk brings an item
-    // (one that projects to nothing would not be asked for again) or the start of the file
-    async function loadEarlier(): Promise<void> {
+    // (one that projects to nothing would not be asked for again) or the start of the file. Chat's Show earlier passes
+    // `turns`, the turns it draws: each chunk is then read to hold that many rather than CHUNK_LINES lines
+    async function loadEarlier(turns?: number): Promise<void> {
         for (;;) {
             const cur = viewRef.current;
             if (cur == null || cur.win.start === 0) {
                 return;
             }
             const items = groupCompact(cur.entries).length;
-            if ((await loadChunk()) !== "loaded") {
+            if ((await loadChunk(CHUNK_LINES, turns)) !== "loaded") {
                 return;
             }
             const now = viewRef.current;
