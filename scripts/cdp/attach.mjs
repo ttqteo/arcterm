@@ -17,6 +17,7 @@ export const SURFACE_LABEL = {
     agent: "Agent",
     files: "Diff",
     usage: "Usage",
+    study: "Study",
     library: "Library",
     code: "Code",
     settings: "Settings",

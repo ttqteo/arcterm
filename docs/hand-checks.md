@@ -24,6 +24,18 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **Study surface: how it moves, and the read that fails** (`studywordsview.tsx`, `studyoverview.tsx`,
+  `studycharts.tsx`; the scenarios `study-surface-overview` and `study-surface-words` check end states only, never the
+  motion). On Study → Words: press Space on a card: the answer and the four grades open under the sentence and the card
+  grows with them (a spring, no jump, nothing clipped); press 3: the next card fades in face down in about 140 ms and
+  `N left` drops by one; grade the last card: "No cards left" fades in. With wavesrv stopped, press Space then 1: the
+  error line folds in under the card and the card stays. On Overview: move the pointer over each chart: a hairline, a
+  ringed point and a tip naming the week follow it with no lag and leave with it; press a Past recaps row: its reason
+  folds open, press again: it folds shut. Switch Overview ↔ Words: the new tab fades in once, with no flash of the old
+  one. Press 4 weeks / 12 weeks / All quickly: the charts end on the last one pressed. With the OS set to reduce motion
+  every one of these happens at once. Then open Overview with wavesrv down before anything was read: "Could not read
+  your progress: …" and Try again, which reads it when wavesrv is back. On a window narrower than 1024 px the Words tab
+  is one column that scrolls as a whole, the card below the list.
 - [ ] (arcterm) **A drop from Explorer goes in by its own path** (`droppaths.ts`, `src-tauri/src/droppaths.rs`; needs a
   Rust build, never tried in the app). Drag a PDF over 3.5 MB from Explorer onto New agent's Task box: a chip with its
   name appears at once with no size and no error, and the launched agent's prompt lists the original `D:\…` path (no
