@@ -34,9 +34,26 @@ func IsRunAgent(tabMeta, blockMeta waveobj.MetaMapType) bool {
 		blockMeta.GetStringMap(waveobj.MetaKey_CmdEnv, false)[runEnvMark] != ""
 }
 
-// ParentPermission is the permission mode of an agent launched with args (its block's cmd:args): skip when they hold the
-// skip flag as an argument of their own, ask otherwise. A flag typed inside the goal's words is no flag.
-func ParentPermission(args []string) string {
+// piToolLimits are pi's flags that narrow the tools a session may call (pi 0.73.1 dist/cli/args.js): a pi launched with
+// one does not run every tool unasked, and how far it was narrowed is not arcterm's to judge.
+var piToolLimits = []string{"--tools", "-t", "--no-tools", "-nt", "--no-builtin-tools", "-nbt"}
+
+// ParentPermission is the permission mode of an agent of harness launched with args (its block's cmd:args).
+//
+// claude: skip when the args hold the skip flag as an argument of their own, ask otherwise. A flag typed inside the
+// goal's words is no flag.
+//
+// pi has no permission mode to read: it never asks before a tool runs ("No permission popups", pi's README; its CLI
+// has no such flag), so a pi session is skip, the mode that matches what it does. Read as ask, a pi parent could not
+// start a skip claude worker though it acts unasked itself. A pi launched with a tool-limiting flag (piToolLimits)
+// reads as ask: its worker never gets more than a session that asks.
+func ParentPermission(harness string, args []string) string {
+	if harness == "pi" {
+		if slices.ContainsFunc(args, func(a string) bool { return slices.Contains(piToolLimits, a) }) {
+			return PermAsk
+		}
+		return PermSkip
+	}
 	if slices.Contains(args, skipFlag) {
 		return PermSkip
 	}

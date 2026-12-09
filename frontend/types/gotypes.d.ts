@@ -5660,6 +5660,7 @@ declare global {
         "agent:turnend"?: number;
         "agent:orphants"?: number;
         "agent:orphanline"?: string;
+        "agent:orphanack"?: number;
         count?: number;
     };
 

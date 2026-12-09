@@ -44,7 +44,8 @@ export function registerWavetermStatus(pi: any, wshPath: string): void {
     // exec a failing wsh process on every lifecycle event, so stay inert instead
     if (!process.env.WAVETERM_BLOCKID) return;
     let state: "working" | "idle" = "idle";
-    const report = async (ctx: any, next: "working" | "idle", detail = "", ended = false) => {
+    // compaction: the report is a compaction's (--compaction), so its idle is not read as the end of a turn
+    const report = async (ctx: any, next: "working" | "idle", detail = "", ended = false, compaction = false) => {
         state = next;
         const args = [
             "agentstatus",
@@ -67,6 +68,7 @@ export function registerWavetermStatus(pi: any, wshPath: string): void {
         ];
         if (detail) args.push("--detail", detail.slice(0, 160));
         if (ended) args.push("--ended");
+        if (compaction) args.push("--compaction");
         try {
             await pi.exec(wshPath, args);
         } catch {
@@ -107,14 +109,15 @@ export function registerWavetermStatus(pi: any, wshPath: string): void {
     // A session switch fires this too, and the new session's session_start lists the tab again at once.
     pi.on("session_shutdown", (_event: any, ctx: any) => report(ctx, "idle", "", true));
     // a compaction holds the session like a turn: it confirms a typed handoff /compact and keeps wakes out
-    // while it runs. afterwards the session is back in whatever state the compaction interrupted.
+    // while it runs. afterwards the session is back in whatever state the compaction interrupted. Each report says it is
+    // a compaction's: a typed /compact's idle ends no turn, so a worker's parent is not told of one.
     let beforeCompact: "working" | "idle" = "idle";
     pi.on("session_before_compact", async (_event: any, ctx: any) => {
         beforeCompact = state;
-        await report(ctx, "working");
+        await report(ctx, "working", "", false, true);
     });
-    pi.on("session_compact", (_event: any, ctx: any) => report(ctx, beforeCompact));
-    pi.on("session_compact_failed", (_event: any, ctx: any) => report(ctx, beforeCompact));
+    pi.on("session_compact", (_event: any, ctx: any) => report(ctx, beforeCompact, "", false, true));
+    pi.on("session_compact_failed", (_event: any, ctx: any) => report(ctx, beforeCompact, "", false, true));
 }
 
 export default function wavetermStatus(pi: any): void {

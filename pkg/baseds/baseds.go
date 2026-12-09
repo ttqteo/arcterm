@@ -4,6 +4,8 @@
 // used for shared datastructures
 package baseds
 
+import "slices"
+
 type LinkId int32
 
 const NoLinkId = 0
@@ -50,6 +52,27 @@ const (
 	AgentHook_StopFailure = "StopFailure"
 )
 
+// Report kinds that are no Claude Code hook, carried in AgentStatusData.Hook for the reports a turn's end must tell
+// apart from a Stop.
+const (
+	// AgentHook_Compaction marks the reports of a compaction from a reporter that has no SessionStart for it (pi's
+	// session_before_compact, session_compact and session_compact_failed, through `wsh agentstatus --compaction`):
+	// its idle ends the compaction, not a turn.
+	AgentHook_Compaction = "Compaction"
+	// AgentHook_ProcessExit marks the idle the block controller publishes when an agent's process exits: the agent
+	// stopped, whether or not its turn had ended.
+	AgentHook_ProcessExit = "ProcessExit"
+)
+
+// EffortLevels are the reasoning effort levels Claude Code takes (its --effort and /effort), lowest first: the levels
+// a hook reports (AgentStatusData.Effort) and `wsh agents start --effort` accepts.
+var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// IsEffortLevel says level is one of EffortLevels, as written (lowercase, no spaces).
+func IsEffortLevel(level string) bool {
+	return slices.Contains(EffortLevels, level)
+}
+
 // AgentDetail_Compacting is the Detail of a typed /compact's PreCompact report, which Chat reads as "Compacting…"
 // (COMPACTING_ACTIVITY in frontend/app/view/agents/chatmodel.ts); the SessionStart after the compaction clears it
 const AgentDetail_Compacting = "compacting"
@@ -95,7 +118,8 @@ type AgentStatusData struct {
 	TranscriptPath string      `json:"transcriptpath,omitempty"`
 	Ts             int64       `json:"ts"`
 	Usage          *AgentUsage `json:"usage,omitempty"`
-	// Hook is the Claude Code hook event behind a report (AgentHook_*), empty from any other reporter
+	// Hook is the Claude Code hook event behind a report (AgentHook_*); from any other reporter it is empty, or one of
+	// the kinds that are no hook (AgentHook_Compaction, AgentHook_ProcessExit)
 	Hook string `json:"hook,omitempty"`
 	// ToolKey is set only on a PostToolUse report: agentperm.ToolKey of the tool that ran, which retires the
 	// permission request that granted it (the PermissionRequest payload has no tool_use_id to match on)

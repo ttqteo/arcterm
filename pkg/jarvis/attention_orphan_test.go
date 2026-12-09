@@ -6,6 +6,7 @@ package jarvis
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -17,25 +18,28 @@ import (
 
 func TestWorkerOrphanItemIsBuiltFromTheOrphansMarks(t *testing.T) {
 	items := BuildAttention(AttentionInput{OrphanWorkers: []OrphanWorker{
-		{TabId: "tab-1", Name: "release notes", Line: "The notes are in docs/notes.md", Since: 700},
+		{TabId: "0123456789-tab", Name: "release notes", Line: "The notes are in docs/notes.md", Since: 700, ProjectPath: "/work/arcterm"},
 	}})
 	want := wshrpc.AttentionItem{
-		Kind:         AttentionWorkerOrphan,
-		Key:          "worker-orphan:tab-1",
-		Source:       "release notes",
+		Kind: AttentionWorkerOrphan,
+		Key:  "worker-orphan:0123456789-tab",
+		// the text names the worker; the source is its short tab id, so a row drawing both draws the name once
+		Source:       "Worker 01234567",
 		Text:         "release notes: its parent ended. The notes are in docs/notes.md",
 		Action:       "Acknowledge",
-		ORef:         "tab:tab-1",
+		ORef:         "tab:0123456789-tab",
 		WaitingSince: 700,
+		// the project filter scopes it by this folder once its tab has left the roster
+		ProjectPath: "/work/arcterm",
 	}
 	if len(items) != 1 || !reflect.DeepEqual(items[0], want) {
 		t.Fatalf("got %+v\nwant [%+v]", items, want)
 	}
 }
 
-// The title is the one line the Brief's one-item Waiting strip draws, so it names the worker; Source stays the name for
-// the row's sub line. A worker with no name falls back to a title that names nobody; one with no answer line leaves no
-// colon or stray space hanging.
+// The title is the one line the Brief's one-item Waiting strip draws, so it names the worker; Source is the worker's
+// short tab id, never the name again. A worker with no name falls back to a title that names nobody; one with no answer
+// line leaves no colon or stray space hanging.
 func TestWorkerOrphanItemTextNamesTheWorker(t *testing.T) {
 	cases := []struct {
 		name, line, want string
@@ -47,8 +51,11 @@ func TestWorkerOrphanItemTextNamesTheWorker(t *testing.T) {
 	}
 	for _, c := range cases {
 		items := BuildAttention(AttentionInput{OrphanWorkers: []OrphanWorker{{TabId: "tab-1", Name: c.name, Line: c.line, Since: 5}}})
-		if len(items) != 1 || items[0].Text != c.want || items[0].Source != c.name {
-			t.Errorf("name %q line %q: got %+v, want text %q and source %q", c.name, c.line, items, c.want, c.name)
+		if len(items) != 1 || items[0].Text != c.want || items[0].Source != "Worker tab-1" {
+			t.Errorf("name %q line %q: got %+v, want text %q and source %q", c.name, c.line, items, c.want, "Worker tab-1")
+		}
+		if c.name != "" && strings.Contains(items[0].Source, c.name) {
+			t.Errorf("name %q: source %q repeats the name the text already holds", c.name, items[0].Source)
 		}
 	}
 }
@@ -114,9 +121,11 @@ func orphanItems(t *testing.T) map[string]wshrpc.AttentionItem {
 // marks are cleared (the person's Acknowledge) or the tab is closed, and a block with no mark makes none
 func TestWorkerOrphanItemIsGatheredFromTheAgentBlocksMarks(t *testing.T) {
 	ctx := context.Background()
+	// a folder in no repository is its own project folder (MainCheckout)
+	workDir := t.TempDir()
 	labelled, labelledBlock := orphanTab(t,
 		waveobj.MetaMapType{"session:label": "verify-notes"},
-		waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: int64(4242), waveobj.MetaKey_AgentOrphanLine: "answer line"})
+		waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: int64(4242), waveobj.MetaKey_AgentOrphanLine: "answer line", waveobj.MetaKey_CmdCwd: workDir})
 	unlabelled, _ := orphanTab(t, nil, waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: int64(77)})
 	clean, _ := orphanTab(t, nil, waveobj.MetaMapType{"cmd": "claude"})
 	zero, _ := orphanTab(t, nil, waveobj.MetaMapType{waveobj.MetaKey_AgentOrphanTs: int64(0), waveobj.MetaKey_AgentOrphanLine: "stale"})
@@ -126,13 +135,13 @@ func TestWorkerOrphanItemIsGatheredFromTheAgentBlocksMarks(t *testing.T) {
 		t.Fatalf("items %+v, want the two orphans only", got)
 	}
 	a := got["tab:"+labelled]
-	if a.Key != "worker-orphan:"+labelled || a.Source != "verify-notes" || a.Text != "verify-notes: its parent ended. answer line" ||
-		a.Action != "Acknowledge" || a.WaitingSince != 4242 {
-		t.Errorf("labelled orphan = %+v", a)
+	if a.Key != "worker-orphan:"+labelled || a.Source != "Worker "+labelled[:8] || a.Text != "verify-notes: its parent ended. answer line" ||
+		a.Action != "Acknowledge" || a.WaitingSince != 4242 || a.ProjectPath != workDir {
+		t.Errorf("labelled orphan = %+v, want its project folder %s", a, workDir)
 	}
 	name := "tab " + unlabelled[:4]
-	if b := got["tab:"+unlabelled]; b.Source != name || b.Text != name+": its parent ended." || b.WaitingSince != 77 {
-		t.Errorf("unlabelled orphan = %+v, want the tab's name as its source, named in the text, and no line", b)
+	if b := got["tab:"+unlabelled]; b.Source != "Worker "+unlabelled[:8] || b.Text != name+": its parent ended." || b.WaitingSince != 77 || b.ProjectPath != "" {
+		t.Errorf("unlabelled orphan = %+v, want the tab's name in the text, its short tab as the source, no line and no folder", b)
 	}
 	for _, id := range []string{clean, zero} {
 		if _, ok := got["tab:"+id]; ok {
