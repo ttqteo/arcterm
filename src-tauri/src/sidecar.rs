@@ -814,6 +814,8 @@ fn open_window(app: &AppHandle, focus: bool) -> tauri::Result<()> {
         return win.set_focus();
     }
     let win = sidecar_builder(app).visible(false).build()?;
+    // minimized or hidden, its page says so and the bridge sends it nothing until it shows (sidecarbridge.tsx `hidden`)
+    crate::pagevisible::follow_window(&win);
     // its own taskbar button (Windows): its own AppUserModelID, no pinning (a pin of it would relaunch arcterm, not
     // Sidecar), and its own icon (arcterm's mark with a screen badge, the frame made for each size). On the main thread,
     // where COM is up for the property store.
