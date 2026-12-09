@@ -78,6 +78,9 @@ type CommandGitChangesData struct {
 	BranchBase bool `json:"branchbase,omitempty"`
 	// End, with Ref, lists only the commits in Ref..End. Branch and Head stay the checkout's.
 	End string `json:"end,omitempty"`
+	// CountsOnly, with Ref and End, answers only the list of Ref..End: Branch, Head and the upstream stay empty, which
+	// saves the git calls that read them. For a caller that only counts the files (an agent card's pill).
+	CountsOnly bool `json:"countsonly,omitempty"`
 }
 
 type CommandGitChangesRtnData struct {

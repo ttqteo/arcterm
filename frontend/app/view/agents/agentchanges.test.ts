@@ -13,7 +13,7 @@ vi.mock("@/app/store/wshclientapi", () => ({
 }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
 
-import { readAgentChanges } from "./agentchanges";
+import { readAgentChanges, readAgentCounts } from "./agentchanges";
 
 const plain: CommandGitChangesRtnData = {
     branch: "main",
@@ -118,5 +118,28 @@ describe("readAgentChanges", () => {
             "timed out"
         );
         expect(gitChanges).not.toHaveBeenCalled();
+    });
+});
+
+describe("readAgentCounts", () => {
+    it("asks a claude agent's B..H for its list alone", async () => {
+        gitAgentEdits.mockResolvedValueOnce({ base: "bbb", end: "hhh", files: [], bashcalls: 0 });
+        gitChanges.mockResolvedValueOnce(plain);
+        const ch = await readAgentCounts("/repo", { transcriptPath: "t.jsonl", runtime: "claude" }, 1234);
+        expect(gitChanges.mock.calls[0][1]).toEqual({ cwd: "/repo", ref: "bbb", end: "hhh", countsonly: true });
+        expect(ch).toEqual(plain);
+    });
+
+    it("has nothing to count for a claude agent with no edit of its own, and reads no checkout for it", async () => {
+        gitAgentEdits.mockResolvedValueOnce({ base: "", end: "", files: [], bashcalls: 0, reason: "no edits to show" });
+        expect(await readAgentCounts("/repo", { transcriptPath: "t.jsonl", runtime: "claude" }, 1234)).toBeNull();
+        expect(gitChanges).not.toHaveBeenCalled();
+    });
+
+    it("counts any other agent's checkout since its session started", async () => {
+        gitChanges.mockResolvedValueOnce(plain);
+        expect(await readAgentCounts("/repo", { runtime: "codex" }, 1234)).toEqual(plain);
+        expect(gitChanges.mock.calls[0][1]).toEqual({ cwd: "/repo", sessionstartts: 1234 });
+        expect(gitAgentEdits).not.toHaveBeenCalled();
     });
 });

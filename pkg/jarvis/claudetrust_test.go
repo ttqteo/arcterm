@@ -5,6 +5,7 @@ package jarvis
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -563,5 +564,44 @@ func TestMainCheckoutCachedMarksAStaleAnswerFresh(t *testing.T) {
 	mainCheckoutCache.Unlock()
 	if time.Since(e.at) > mainCheckoutTTL || e.main == "old" {
 		t.Fatalf("the entry was not refreshed: %+v", e)
+	}
+}
+
+// The roster asks for every tab's folder at each read, parked runs' workers included (753 folders on 2026-12-10). A
+// second read of that many folders inside the TTL reads none of them again: at the old bound of 512 the cache emptied
+// itself on every read and each read walked every folder.
+func TestMainCheckoutCachedHoldsARosterOfManyFolders(t *testing.T) {
+	mainCheckoutCache.Lock()
+	clear(mainCheckoutCache.m)
+	mainCheckoutCache.Unlock()
+	reads := 0
+	prev := readMainCheckout
+	readMainCheckout = func(dir string) string {
+		reads++
+		return dir
+	}
+	t.Cleanup(func() {
+		readMainCheckout = prev
+		mainCheckoutCache.Lock()
+		clear(mainCheckoutCache.m)
+		mainCheckoutCache.Unlock()
+	})
+	dirs := make([]string, 1500)
+	for i := range dirs {
+		dirs[i] = filepath.Join(t.TempDir(), fmt.Sprintf("t-%d", i))
+	}
+	for _, d := range dirs {
+		MainCheckoutCached(d)
+	}
+	if reads != len(dirs) {
+		t.Fatalf("first read: %d reads for %d folders", reads, len(dirs))
+	}
+	for _, d := range dirs {
+		if got := MainCheckoutCached(d); got != d {
+			t.Fatalf("kept answer for %s: %q", d, got)
+		}
+	}
+	if reads != len(dirs) {
+		t.Errorf("second read inside the TTL read %d folders again", reads-len(dirs))
 	}
 }
