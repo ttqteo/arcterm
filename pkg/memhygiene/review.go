@@ -41,12 +41,50 @@ func reviewTouched(path string, fm map[string]string) (int64, error) {
 	return info.ModTime().UnixMilli(), nil
 }
 
+// lintKeepKey is the key a memory has in State.LintKept: its absolute path, lowercased as discovery compares paths.
+func lintKeepKey(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return strings.ToLower(filepath.Clean(path))
+}
+
+// LintWarnKeys is the warnings a lint rule raised on m (Evidence.Rule set), as rule + "\x00" + code, sorted and
+// without repeats. Still true records them, and a memory whose warnings are all among the recorded ones is held.
+func LintWarnKeys(m Memory) []string {
+	var keys []string
+	for _, ev := range m.Evidence {
+		if ev.Tone == evidenceToneWarn && ev.Rule != "" {
+			keys = append(keys, ev.Rule+"\x00"+ev.Code)
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// lintHeld reports whether Still true holds m's lint findings: the file's hash is the recorded one and no
+// warning it has now is missing from the record.
+func lintHeld(m Memory, kept map[string]LintKeep) bool {
+	k, ok := kept[lintKeepKey(m.Path)]
+	if !ok || k.Sha256 == "" || k.Sha256 != m.Sha256 {
+		return false
+	}
+	for _, key := range LintWarnKeys(m) {
+		if !slices.Contains(k.Warns, key) {
+			return false
+		}
+	}
+	return true
+}
+
 // ReviewChanges proposes a Review, built in code with no model, for each memory untouched for 30
-// days or more and, when the judge didn't run, for each memory with a warning in its evidence. A
+// days or more, for each memory with a warning a lint rule raised (Lint, judged or not, unless kept
+// holds it), and, when the judge didn't run, for each memory with any other warning in its evidence. A
 // memory another change already acts on gets none. A review never edits the memory: Still true only
 // marks it touched today. docs are the instruction docs the reason section quotes, and seen the
 // fingerprints of the versions the judge judged: with judged false, the reason says nothing of the judge.
-func ReviewChanges(inv *Inventory, others []wshrpc.MemChange, judged bool, now time.Time, docs map[string]string, seen map[string]string) []wshrpc.MemChange {
+// kept is State.LintKept, the lint findings Still true holds until their file changes; nil holds none.
+func ReviewChanges(inv *Inventory, others []wshrpc.MemChange, judged bool, now time.Time, docs map[string]string, seen map[string]string, kept map[string]LintKeep) []wshrpc.MemChange {
 	taken := map[string]bool{}
 	for _, c := range others {
 		if c.Kind == reviewKind || !Pending(c) || !checkSameFolder(c.Op.Folder, inv.Folder) {
@@ -66,22 +104,24 @@ func ReviewChanges(inv *Inventory, others []wshrpc.MemChange, judged bool, now t
 			days = int(now.Sub(time.UnixMilli(m.Touched)).Hours() / 24)
 		}
 		stale := days >= reviewStaleDays
-		var warns []wshrpc.MemEvidence
+		// a lint warning Still true holds says nothing, here or in the unjudged rule below
+		lint := len(LintWarnKeys(m)) > 0 && !lintHeld(m, kept)
+		other := 0
 		for _, ev := range m.Evidence {
-			if ev.Tone == evidenceToneWarn {
-				warns = append(warns, ev)
+			if ev.Tone == evidenceToneWarn && ev.Rule == "" {
+				other++
 			}
 		}
-		if !stale && (judged || len(warns) == 0) {
+		if !stale && !lint && (judged || other == 0) {
 			continue
 		}
 		judgeSaw := judged && seen[m.Name] == checkFingerprint(m)
-		out = append(out, reviewChange(inv, m, days, stale, now, docs, judgeSaw))
+		out = append(out, reviewChange(inv, m, days, stale, lint, now, docs, judgeSaw))
 	}
 	return out
 }
 
-func reviewChange(inv *Inventory, m Memory, days int, stale bool, now time.Time, docs map[string]string, judgeSaw bool) wshrpc.MemChange {
+func reviewChange(inv *Inventory, m Memory, days int, stale, lint bool, now time.Time, docs map[string]string, judgeSaw bool) wshrpc.MemChange {
 	files := []wshrpc.MemFileRef{{Path: m.Path, Sha256: m.Sha256}}
 	var evidence []wshrpc.MemEvidence
 	effect := ""
@@ -106,11 +146,16 @@ func reviewChange(inv *Inventory, m Memory, days int, stale bool, now time.Time,
 	if title == "" {
 		title = strings.TrimSuffix(m.Name, filepath.Ext(m.Name))
 	}
+	note := "Is it still true, and still needed? Still true marks it reviewed today and changes nothing else, so it isn't flagged again for " + fmt.Sprint(reviewStaleDays) + " days. To delete or trim it, edit the file or ask an agent."
+	if lint {
+		note = "Is it still true, and still needed? Still true marks it reviewed today and changes nothing else, so it isn't flagged for its age for " + fmt.Sprint(reviewStaleDays) + " days; it also hides these findings until the file changes. To delete or trim it, edit the file or ask an agent."
+	}
 	c := wshrpc.MemChange{
 		Id:         ChangeID(reviewKind, files),
 		Kind:       reviewKind,
+		Lint:       lint,
 		Title:      title,
-		Note:       "Is it still true, and still needed? Still true marks it reviewed today and changes nothing else, so it isn't flagged again for " + fmt.Sprint(reviewStaleDays) + " days. To delete or trim it, edit the file or ask an agent.",
+		Note:       note,
 		ApplyLabel: "Still true",
 		Effect:     effect,
 		Files:      files,

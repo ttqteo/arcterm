@@ -64,9 +64,15 @@ func GatherEvidence(inv *Inventory, projectPath, defaultBranch string, transcrip
 	if err := repo.resolveCommits(inv); err != nil {
 		return err
 	}
+	tasks, err := evidenceTaskfile(projectPath)
+	if err != nil {
+		return err
+	}
 	for i := range inv.Memories {
 		m := &inv.Memories[i]
 		evidenceIndex(m, dead)
+		evidenceName(m)
+		evidenceTasks(m, tasks)
 		if err := repo.references(m); err != nil {
 			return err
 		}
@@ -83,15 +89,113 @@ func evidenceAdd(m *Memory, tone, text, code string) {
 	m.Evidence = append(m.Evidence, wshrpc.MemEvidence{Tone: tone, Text: text, Code: code})
 }
 
+// evidenceLint adds a warning a lint rule raises, which carries the rule: the Review it becomes, Fix all and the
+// tab tell it from the warnings that are only evidence by that, never by its wording.
+func evidenceLint(m *Memory, rule, text, code string) {
+	m.Evidence = append(m.Evidence, wshrpc.MemEvidence{Tone: evidenceToneWarn, Text: text, Code: code, Rule: rule})
+}
+
 func evidenceIndex(m *Memory, dead map[string]bool) {
 	if m.IndexLine == "" {
-		evidenceAdd(m, evidenceToneWarn, "Not in the index, so no session loads it", "")
+		evidenceLint(m, wshrpc.MemRule_Unindexed, "Not in the index, so no session loads it", "")
 		return
 	}
 	for _, link := range IndexLinks(m.IndexLine) {
 		name := filepath.ToSlash(filepath.Clean(link))
 		if dead[name] {
-			evidenceAdd(m, evidenceToneWarn, "Its index line also links a file that is gone: ", name)
+			evidenceLint(m, wshrpc.MemRule_DeadIndexLink, "Its index line also links a file that is gone: ", name)
+		}
+	}
+}
+
+// evidenceName flags a memory whose frontmatter has no name:, which claude code lists it by.
+func evidenceName(m *Memory) {
+	if m.Frontmatter["name"] == "" {
+		evidenceLint(m, wshrpc.MemRule_NoName, "Has no name: in its frontmatter", "")
+	}
+}
+
+const evidenceTaskfileName = "Taskfile.yml"
+
+var (
+	// `task dev`, `! task install`: a task command in backticks. A glob like `task build:*` is no name: the
+	// match stops at the *, which evidenceReferencedTasks then refuses.
+	evidenceTaskRefRe   = regexp.MustCompile("`!?\\s*task ([\\w:-]+)")
+	evidenceTaskDefRe   = regexp.MustCompile(`^ {4}([\w:-]+):\s*$`)
+	evidenceAliasInline = regexp.MustCompile(`^\s+aliases:\s*\[(.*)\]`)
+	evidenceAliasHead   = regexp.MustCompile(`^\s+aliases:\s*$`)
+	evidenceAliasItem   = regexp.MustCompile(`^\s+-\s*[\w:-]+\s*$`)
+)
+
+// evidenceTaskfile is the project's task names and their aliases, nil when it has no Taskfile.yml or none that
+// names a task: with nothing to compare against, the task rule says nothing.
+func evidenceTaskfile(projectPath string) (map[string]bool, error) {
+	data, err := os.ReadFile(filepath.Join(projectPath, evidenceTaskfileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading %s for memory evidence: %w", evidenceTaskfileName, err)
+	}
+	names := evidenceTaskNames(string(data))
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return names, nil
+}
+
+// evidenceTaskNames is the Taskfile's task names (at a four-space indent) and their aliases, inline
+// (`aliases: [a, b]`) or as a `- a` list under `aliases:`.
+func evidenceTaskNames(taskfile string) map[string]bool {
+	names := map[string]bool{}
+	inAliases := false
+	for _, line := range strings.Split(strings.ReplaceAll(taskfile, "\r\n", "\n"), "\n") {
+		if m := evidenceTaskDefRe.FindStringSubmatch(line); m != nil {
+			names[m[1]] = true
+		}
+		if m := evidenceAliasInline.FindStringSubmatch(line); m != nil {
+			for _, a := range strings.Split(m[1], ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					names[a] = true
+				}
+			}
+		}
+		switch {
+		case evidenceAliasHead.MatchString(line):
+			inAliases = true
+		case inAliases && evidenceAliasItem.MatchString(line):
+			names[strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))] = true
+		default:
+			inAliases = false
+		}
+	}
+	return names
+}
+
+// evidenceReferencedTasks is the task names a body runs in backticks, in order and without repeats.
+func evidenceReferencedTasks(body string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, idx := range evidenceTaskRefRe.FindAllStringSubmatchIndex(body, -1) {
+		if end := idx[3]; end < len(body) && body[end] == '*' {
+			continue
+		}
+		if name := body[idx[2]:idx[3]]; !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// evidenceTasks flags each task a memory names that the project's Taskfile.yml no longer has.
+func evidenceTasks(m *Memory, tasks map[string]bool) {
+	if tasks == nil {
+		return
+	}
+	for _, name := range evidenceReferencedTasks(m.Body) {
+		if !tasks[name] {
+			evidenceLint(m, wshrpc.MemRule_TaskGone, "Names a task Taskfile.yml no longer has: ", "task "+name)
 		}
 	}
 }
@@ -252,7 +356,7 @@ func (r *evidenceRepo) references(m *Memory) error {
 		seen[shown] = true
 		path, gone := r.resolve(ref)
 		if gone {
-			evidenceAdd(m, evidenceToneWarn, "Names a file that is gone: ", ref)
+			evidenceLint(m, wshrpc.MemRule_FileGone, "Names a file that is gone: ", ref)
 			flagged = true
 			continue
 		}

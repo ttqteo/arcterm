@@ -6,8 +6,11 @@ package memhygiene
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
 
 func sweepTestSetCheckedAt(t *testing.T, project string, at time.Time) {
@@ -130,6 +133,39 @@ func TestSweepSkipsKeptSharing(t *testing.T) {
 	sweepOnce(context.Background(), time.Now())
 	if st := checkTestLoad(t, "ca"); st.CheckedAt == old.UnixMilli() {
 		t.Fatal("after Review again the sweep still skipped it")
+	}
+}
+
+func TestSweepClearStaleFixing(t *testing.T) {
+	env := checkTestSetup(t)
+	env.project(t, "p", initRepo(t))
+	env.project(t, "idle", initRepo(t))
+	if _, err := Update("p", func(st *State) error {
+		st.Fixing = &wshrpc.MemAsk{StartedAt: time.Now().UnixMilli(), Runtime: "claude"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// while it runs, a check can't begin and the sweep doesn't find it due
+	if err := entryBegin("p"); err == nil || !strings.Contains(err.Error(), "being fixed") {
+		t.Fatalf("entryBegin = %v, want a refusal naming Fix all", err)
+	}
+	if sweepDue(checkTestLoad(t, "p"), time.Now()) {
+		t.Fatal("the sweep found a project that is being fixed due")
+	}
+
+	sweepClearStale()
+
+	st := checkTestLoad(t, "p")
+	if st.Fixing != nil || st.Checking || st.LastError != sweepInterrupted {
+		t.Fatalf("fixing/checking/lasterror = %+v/%v/%q", st.Fixing, st.Checking, st.LastError)
+	}
+	if idle := checkTestLoad(t, "idle"); idle.LastError != "" {
+		t.Fatalf("a project that was not fixing got an error: %q", idle.LastError)
+	}
+	// and it is free again
+	if err := entryBegin("p"); err != nil {
+		t.Fatalf("a check could not begin after the stale marker was cleared: %v", err)
 	}
 }
 

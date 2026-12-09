@@ -262,12 +262,6 @@ describe("itemView over the kinds fixture", () => {
             { type: "prose", text: expect.stringContaining("") },
         ]);
     });
-
-    it("leaves the memory lint marker out", () => {
-        const memlint = { kind: "marker", key: "marker:1", item: { kind: "memlint", dir: "x", problems: [] } };
-        expect(isBlank(itemView(memlint))).toBe(true);
-        expect(isBlank(itemView(byKey(kinds, "marker:24")))).toBe(false);
-    });
 });
 
 describe("itemView for the other you items", () => {

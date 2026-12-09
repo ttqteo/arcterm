@@ -90,14 +90,43 @@ func (e *checkTestEnv) setReply(reply func(prompt string) (string, error)) {
 	e.mu.Unlock()
 }
 
-// checkTestSimple registers name on its own repo with two linked memories, a.md and b.md.
+// checkTestSimple registers name on its own repo with two linked memories, a.md and b.md. Both are named,
+// so no lint rule has anything to say about them.
 func checkTestSimple(t *testing.T, env *checkTestEnv, name string) string {
 	t.Helper()
 	folder := env.project(t, name, initRepo(t))
 	writeFile(t, filepath.Join(folder, "MEMORY.md"), "- [A](a.md) — alpha\n- [B](b.md) — beta\n")
-	writeFile(t, filepath.Join(folder, "a.md"), "alpha rule\n")
-	writeFile(t, filepath.Join(folder, "b.md"), "beta rule\n")
+	writeFile(t, filepath.Join(folder, "a.md"), checkTestA)
+	writeFile(t, filepath.Join(folder, "b.md"), checkTestB)
 	return folder
+}
+
+const (
+	checkTestA = "---\nname: a\n---\nalpha rule\n"
+	checkTestB = "---\nname: b\n---\nbeta rule\n"
+	// a memory no session loads (no index line) and that has no name: two lint warnings
+	checkTestLoose = "not linked\n"
+)
+
+// checkTestPendingLint is the Reviews of st that a lint rule raised and nobody has decided.
+func checkTestPendingLint(st *State) []wshrpc.MemChange {
+	var out []wshrpc.MemChange
+	for _, c := range st.Changes {
+		if c.Kind == reviewKind && c.Lint && Pending(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// checkTestReviewOf is the pending Review of memory name, if the state has one.
+func checkTestReviewOf(st *State, name string) (wshrpc.MemChange, bool) {
+	for _, c := range st.Changes {
+		if c.Kind == reviewKind && Pending(c) && len(c.Op.Memories) == 1 && c.Op.Memories[0] == name {
+			return c, true
+		}
+	}
+	return wshrpc.MemChange{}, false
 }
 
 // checkTestSharing registers ca and det, two subprojects of one repo that load its one memory folder,
@@ -318,7 +347,7 @@ func TestCheckProposesReviewForStaleMemory(t *testing.T) {
 	if time.Since(info.ModTime()) > time.Hour {
 		t.Fatalf("Still true left b.md's mtime at %v", info.ModTime())
 	}
-	if got, err := os.ReadFile(filepath.Join(folder, "b.md")); err != nil || string(got) != "beta rule\n" {
+	if got, err := os.ReadFile(filepath.Join(folder, "b.md")); err != nil || string(got) != checkTestB {
 		t.Fatalf("Still true changed b.md: %q %v", got, err)
 	}
 	checkTestRun(t, env, "p")
@@ -369,6 +398,53 @@ func TestCheckMergeKeepsDecisionMadeDuringCheck(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(folder, "a.md")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a.md should be deleted: %v", err)
+	}
+}
+
+func TestCheckMergeDropsALintReviewWhoseWarningClearedThroughTheIndex(t *testing.T) {
+	env := checkTestSetup(t)
+	folder := checkTestSimple(t, env, "p")
+	writeFile(t, filepath.Join(folder, "loose.md"), "---\nname: loose\n---\nnot linked\n")
+	checkTestRun(t, env, "p")
+	st := checkTestLoad(t, "p")
+	if review, ok := checkTestReviewOf(st, "loose.md"); !ok || !review.Lint {
+		t.Fatalf("a memory the index doesn't list got no lint Review: %+v", st.Changes)
+	}
+
+	// MEMORY.md lists it now: loose.md's own bytes, which the Review's Files cover, are unchanged
+	writeFile(t, filepath.Join(folder, "MEMORY.md"), "- [A](a.md) — alpha\n- [B](b.md) — beta\n- [Loose](loose.md) — loose\n")
+	checkTestRun(t, env, "p")
+	st = checkTestLoad(t, "p")
+	if _, ok := checkTestReviewOf(st, "loose.md"); ok || len(st.Changes) != 0 {
+		t.Fatalf("the full check kept a lint Review whose warning is gone: %+v", st.Changes)
+	}
+}
+
+func TestCheckMergeKeepsAnUnchangedReviewThatIsNotLint(t *testing.T) {
+	folder := t.TempDir()
+	path := filepath.Join(folder, "a.md")
+	writeFile(t, path, checkTestA)
+	hash, err := HashFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []wshrpc.MemFileRef{{Path: path, Sha256: hash}}
+	review := func(lint bool) wshrpc.MemChange {
+		return wshrpc.MemChange{Id: ChangeID(reviewKind, files), Kind: reviewKind, Lint: lint, Status: splitStatusOpen,
+			Files: files, Op: wshrpc.MemOp{Folder: folder, Memories: []string{"a.md"}}}
+	}
+	now := time.Now()
+	if got := checkMerge([]wshrpc.MemChange{review(false)}, nil, now.UnixMilli(), now); len(got) != 1 {
+		t.Fatalf("an unchanged stale Review didn't stay: %+v", got)
+	}
+	if got := checkMerge([]wshrpc.MemChange{review(true)}, nil, now.UnixMilli(), now); len(got) != 0 {
+		t.Fatalf("an open lint Review the check no longer raises stayed: %+v", got)
+	}
+	// a lint Review somebody decided is a record of that decision, and stays like any kept change
+	kept := review(true)
+	kept.Status = checkStatusKept
+	if got := checkMerge([]wshrpc.MemChange{kept}, nil, now.UnixMilli(), now); len(got) != 1 {
+		t.Fatalf("a kept lint Review was dropped with its file unchanged: %+v", got)
 	}
 }
 

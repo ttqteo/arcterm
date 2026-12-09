@@ -30,6 +30,10 @@ func (ws *WshServer) AskMemoryAgentCommand(ctx context.Context, data wshrpc.Comm
 	return memhygiene.StartAsk(data.Project, data.ChangeId)
 }
 
+func (ws *WshServer) FixMemoryLintCommand(ctx context.Context, data wshrpc.CommandFixMemoryLintData) error {
+	return memhygiene.StartFix(data.Project)
+}
+
 func (ws *WshServer) UndoMemoryBatchCommand(ctx context.Context, data wshrpc.CommandUndoMemoryBatchData) (*wshrpc.MemHygieneProject, error) {
 	return memhygiene.UndoBatch(data.Project, data.BatchId)
 }
