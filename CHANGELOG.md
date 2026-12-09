@@ -50,6 +50,11 @@ and a picture given to a line that is not big.
   skills and vault alone. Agents started in arcterm there run without its hooks, so they show no status or ask
   cards. An install that already had arcterm keeps its data where it was.
 
+### Fixed
+
+- arcterm updated from one of its own terminals no longer leaves a DevTools port open that any program on the machine
+  could use to drive it: only the data folder's `debug-port` file opens one now.
+
 ## 1.17.0 — 2026-12-09
 
 ### Added
