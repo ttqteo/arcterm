@@ -211,6 +211,15 @@ func (f *fakeCaller) release(key string) {
 	g.freed.Do(func() { close(g.release) })
 }
 
+// releaseAll opens every gate: a call parked at one returns, whatever context it runs on.
+func (f *fakeCaller) releaseAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, g := range f.gates {
+		g.freed.Do(func() { close(g.release) })
+	}
+}
+
 func (f *fakeCaller) setFail(key string, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -529,23 +538,56 @@ func newEarlyHarness(t *testing.T) *harness {
 
 func (h *harness) tick() int64 { return atomic.AddInt64(&h.clock, 1000) }
 
-// drain stops every run still going, and waits for the router calls still in flight (ReplyWith and MarkStale start them
-// on goroutines of their own), so none writes to a store the test has already removed.
+// drain ends everything the runner started and returns once it has, so nothing of this test loads or saves after its
+// root is put back (newHarness registers it last, so it runs first): the root is one for the process, and the next test
+// points it at a root of its own. It stops every run, again on each pass, since a stopped run starts the next queued
+// council on a context of its own; it opens every gate, since a router call parked at one runs on a context no Stop
+// reaches; and it waits for every goroutine the runner started (Runner.work). A runner silent for enteredStall (no save,
+// no call) fails the test, and drain goes on waiting: to give up would let the run save into the next test's root, so a
+// run that never ends is left to go test's timeout, whose dump shows where it hangs.
 func (h *harness) drain() {
-	h.r.mu.Lock()
-	var runs []*run
-	for _, rn := range h.r.active {
-		runs = append(runs, rn)
+	for {
+		ended := make(chan struct{})
+		go func() {
+			h.r.work.Wait()
+			close(ended)
+		}()
+		if !h.drainUntil(ended) {
+			continue
+		}
+		if live := h.live(); live != "" { // started by a goroutine of the test's own after work was seen empty
+			continue
+		}
+		return
 	}
-	h.r.mu.Unlock()
-	for _, rn := range runs {
-		rn.cancel()
+}
+
+// drainUntil stops the runs and opens the gates until ended closes, and says it did.
+func (h *harness) drainUntil(ended <-chan struct{}) bool {
+	quiet := time.NewTimer(enteredStall)
+	defer quiet.Stop()
+	poll := time.NewTicker(5 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		h.r.mu.Lock()
+		for _, rn := range h.r.active {
+			rn.cancel()
+		}
+		h.r.mu.Unlock()
+		h.f.releaseAll()
+		h.agents.releaseAll()
 		select {
-		case <-rn.done:
-		case <-time.After(10 * time.Second):
+		case <-ended:
+			return true
+		case <-h.f.progress:
+			quiet.Reset(enteredStall)
+		case <-h.agents.progress:
+			quiet.Reset(enteredStall)
+		case <-quiet.C:
+			h.t.Errorf("the runner was stopped and still has %s going, with no save and no call for %s; %s", h.live(), enteredStall, h.lastSaved())
+		case <-poll.C:
 		}
 	}
-	h.idle()
 }
 
 // idle waits until no router call is in flight. A test that gated the router (h.f.gate("router/route")) releases it first.
@@ -560,6 +602,21 @@ func (h *harness) idle() {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// live names what the runner still has going: its runs and its router calls in flight, "" for none.
+func (h *harness) live() string {
+	h.r.mu.Lock()
+	defer h.r.mu.Unlock()
+	var out []string
+	for id := range h.r.active {
+		out = append(out, "the run of "+id)
+	}
+	for key := range h.r.routing {
+		out = append(out, "the router call on "+key)
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
 }
 
 func (h *harness) start(c *Council) *Council {
@@ -632,6 +689,71 @@ func (h *harness) run(c *Council) *Council {
 	h.t.Helper()
 	h.start(c)
 	return h.wait(c.Id)
+}
+
+// A test's harness ends everything its runner started before the test's root goes: the store's root is one for the
+// process, so a run or a router call that outlives its test loads and saves the next test's councils (a stray c1.json
+// makes the next Start fail "council c1 already exists", and a stray Stopped lands on the next test's running c1). Each
+// case ends its test with work only the harness can end: a council the queue starts once the run ahead of it is stopped,
+// on a context no Stop of the test reaches, and a router call parked at its gate on a context of its own.
+func TestHarnessLeavesNothingRunningIntoTheNextTest(t *testing.T) {
+	cases := []struct {
+		name  string
+		leave func(t *testing.T, h *harness)
+	}{
+		{"a council queued behind the run", func(t *testing.T, h *harness) {
+			h.holdFirst(testCouncil("c0"))
+			if c := h.start(testCouncil("c1")); c.State != StateQueued {
+				t.Fatalf("c1 started %s, want queued behind c0", c.State)
+			}
+		}},
+		{"a router call in flight", func(t *testing.T, h *harness) {
+			h.run(testCouncil("c1"))
+			h.f.gate("router/route")
+			if _, err := h.r.Reply("c1", "", "", wholeAsk, false, nil); err != nil {
+				t.Fatalf("Reply: %v", err)
+			}
+			h.f.entered(t, "router/route")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// the next test's root, with its own c1, in place when the ended test's cleanup puts the root back
+			next := filepath.Join(useTempRoot(t), CouncilsDir)
+			if err := Save(fixtureCouncil("c1", StateDone, 2)); err != nil {
+				t.Fatal(err)
+			}
+			theirs := filepath.Join(next, "c1"+fileExt)
+			before, err := os.ReadFile(theirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ended *harness
+			t.Run("the test", func(t *testing.T) {
+				ended = newHarness(t)
+				tc.leave(t, ended)
+			})
+			live := ended.live()
+			// whatever outlived the test may go on now, to show where it saves
+			ended.f.releaseAll()
+			ended.r.work.Wait()
+			if live != "" {
+				t.Errorf("the ended test's runner still had %s going", live)
+			}
+			if after, err := os.ReadFile(theirs); err != nil || !bytes.Equal(after, before) {
+				t.Errorf("the ended test's runner changed the next test's c1 (read error %v)", err)
+			}
+			names, err := os.ReadDir(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, n := range names {
+				if n.Name() != "c1"+fileExt {
+					t.Errorf("the ended test's runner saved %s into the next test's root", n.Name())
+				}
+			}
+		})
+	}
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {
