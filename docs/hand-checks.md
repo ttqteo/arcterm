@@ -28,9 +28,9 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `earlierTurnStart`, `transcriptplace.ts` drawnFrom; unit tests only, never run in the app). In a long agent heavy with
   tool calls, the pinned prompt bar counts N turns; a press of Show earlier makes it about N+10, not the whole session,
   and what was in view stays put. Scroll up to the top by hand: 10 more each time. Switch to another agent and back:
-  the count is what it was, and the view does not jump as the earlier lines are read again. In a Claude agent the
-  `[load]` breakdown in `waveapp.log` shows each press's `earlier` read far under the 2,000-line reads' MBs
-  (`readTranscriptTurns`, `beforeturns`).
+  the count is what it was, and the view does not jump as the earlier lines are read again. In a Claude agent each
+  press draws without a wait even deep in a long session (it reads only those turns: `readTranscriptTurns`,
+  `beforeturns`); in a Codex agent Show earlier still works, reading lines as before.
 
 ## 2026-12-08
 - [ ] (arcterm) **A sleeping agent keeps its row where it was** (`agentsidebarmodel.ts` projectTree, `flatlist.ts`;
