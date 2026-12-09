@@ -77,6 +77,8 @@ and a picture given to a line that is not big.
   to them, or leaving the agent, reads them.
 - A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
   it opens again only when you open it.
+- wavesrv no longer re-reads every run and every orchestrator dag many times a second while agents work, so it uses far
+  less CPU and disk. The first start after the update builds the indexes that make this possible.
 
 ## 1.17.0 — 2026-12-09
 
