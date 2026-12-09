@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **File subjects and routed calls stay flat** (`wps.ts` `publishFileEvent`, `global.ts`,
+  `wshrpcutil-base.ts`; unit tests only, never run in the app). With 8 agents working for two hours, the
+  `[census] wiring` line in `waveapp.log` keeps `file subjects` equal to the census's terminal count (one more while the
+  Claude sign-in modal is open), not climbing past it; `routed rpcs` stays within a few of `open rpcs`, and its brackets
+  name what the router still holds if it does not. Minimized, an agent's question and a run landing still toast on time.
 - [ ] (arcterm) **Minimized, the page stops drawing but keeps listening** (`src-tauri/src/pagevisible.rs`,
   `whileShown` in `frontend/app/element/pagehidden.ts`; Windows, needs a build). With a few claude agents working,
   minimize arcterm: waveapp.log has `[tauri] main page hidden (window minimized or hidden)`, and Task Manager shows the
