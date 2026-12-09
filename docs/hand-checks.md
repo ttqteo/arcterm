@@ -23,7 +23,21 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-10
+- [ ] (arcterm) **Fewer git processes, and nothing stale when you look** (`cardgitstore.ts`, `agentchanges.ts`
+  `readAgentCounts`, `pollWhileShown` in `pagehidden.ts`, `devserversstore.ts`, `pkg/gitinfo/rangecache.go`; unit tests
+  only, needs a build). With a few claude agents editing: their cards' `+N −M` pills still move as they edit. Minimize
+  arcterm for a few minutes while they work, then restore: the pills, the open Diff list and the Commit tab show the new
+  edits within a second or two of the window coming back. With Sidecar open on another screen and arcterm minimized,
+  Sidecar's tiles keep their change counts current. Switch from the Agent view to another and back: the panel's Servers
+  list refreshes at once. Count: the git.exe children of wavesrv over 3 minutes with 6 agents fell from ~200 (2026-12-10).
+
 ## 2026-12-09
+- [ ] (arcterm) **File subjects and routed calls stay flat** (`wps.ts` `publishFileEvent`, `global.ts`,
+  `wshrpcutil-base.ts`; unit tests only, never run in the app). With 8 agents working for two hours, the
+  `[census] wiring` line in `waveapp.log` keeps `file subjects` equal to the census's terminal count (one more while the
+  Claude sign-in modal is open), not climbing past it; `routed rpcs` stays within a few of `open rpcs`, and its brackets
+  name what the router still holds if it does not. Minimized, an agent's question and a run landing still toast on time.
 - [ ] (arcterm) **Minimized, the page stops drawing but keeps listening** (`src-tauri/src/pagevisible.rs`,
   `whileShown` in `frontend/app/element/pagehidden.ts`; Windows, needs a build). With a few claude agents working,
   minimize arcterm: waveapp.log has `[tauri] main page hidden (window minimized or hidden)`, and Task Manager shows the

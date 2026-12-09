@@ -36,6 +36,9 @@ and a picture given to a line that is not big.
 
 - On Windows, arcterm does much less work while its window is minimized or closed to the tray: it stops drawing until
   you bring it back. Agents' questions, landed runs, toasts, the tray icon and Sidecar still arrive as fast as before.
+- arcterm runs far fewer git processes while agents work: an agent card's change count re-reads only what changed, the
+  Diff and Commit lists stop refreshing while the window is minimized, and the agent panel's Servers list stops while
+  you are on another view. Each catches up the moment you look.
 - The memory lint card no longer shows in each agent's Chat. Memory problems are counted on the Setup badge, and the
   Memory tab's Fix all fixes them with headless Claude, with Undo.
 ### Added
@@ -69,6 +72,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- arcterm holds less memory after hours of agent work: each terminal's output, and each call that never got an answer,
+  left something behind that only a restart cleared.
 - On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
   token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
   no longer can open it either.

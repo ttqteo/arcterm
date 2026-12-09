@@ -8,12 +8,14 @@
 // activity, dropCardGit on leave. cwd resolution + the pure GitChanges parse are shared with the
 // Files surface / rail.
 
+import { sidecarShownAtom } from "@/app/cockpit/sidecarshown";
+import { pageHidden } from "@/app/element/pagehidden";
 import { globalStore } from "@/app/store/jotaiStore";
 import { atom, type PrimitiveAtom } from "jotai";
-import { readAgentChanges } from "./agentchanges";
-import type { DiffStats } from "./agentsviewmodel";
+import { readAgentCounts } from "./agentchanges";
 import { resolveCwd } from "./agentcwdresolve";
 import { ensureSessionStart } from "./agentsessionstore";
+import type { DiffStats } from "./agentsviewmodel";
 import { parseGitChanges, type GitChanges } from "./gitstatus";
 
 export const diffStatsByIdAtom = atom<Record<string, DiffStats>>({}) as PrimitiveAtom<Record<string, DiffStats>>;
@@ -41,6 +43,40 @@ const lastReadAt = new Map<string, number>();
 // monotonically-increasing load token per id: a newer load supersedes an in-flight older one
 const loadSeq = new Map<string, number>();
 
+type CardGitArgs = { transcriptPath?: string; blockId?: string; runtime?: string };
+
+// The pills are drawn by the main window (cards, the agent tree, the office) and by Sidecar's wall. While neither shows
+// (the window minimized or covered, Sidecar closed or hidden), a read draws nothing anyone sees and runs git for it: an
+// agent working through a long minimized stretch asked for one every 30 s. Such a read waits here, the last asked per
+// card, and runs once something shows the pills again, so they are fresh when looked at.
+const deferred = new Map<string, CardGitArgs>();
+let watching = false;
+
+function pillsShown(): boolean {
+    return !pageHidden() || globalStore.get(sidecarShownAtom);
+}
+
+function runDeferred(): void {
+    if (!pillsShown()) {
+        return;
+    }
+    const due = [...deferred];
+    deferred.clear();
+    for (const [id, a] of due) {
+        void refreshCardGit(id, a.transcriptPath, a.blockId, a.runtime);
+    }
+}
+
+function deferCardGit(id: string, args: CardGitArgs): void {
+    deferred.set(id, args);
+    if (watching) {
+        return;
+    }
+    watching = true;
+    globalThis.document?.addEventListener("visibilitychange", runDeferred);
+    globalStore.sub(sidecarShownAtom, runDeferred);
+}
+
 function setStats(id: string, stats: DiffStats | null): void {
     const cur = globalStore.get(diffStatsByIdAtom);
     if (stats == null) {
@@ -64,6 +100,10 @@ export async function refreshCardGit(
     blockId?: string,
     runtime?: string
 ): Promise<void> {
+    if (!pillsShown()) {
+        deferCardGit(id, { transcriptPath, blockId, runtime });
+        return;
+    }
     const seq = (loadSeq.get(id) ?? 0) + 1;
     loadSeq.set(id, seq);
     lastReadAt.set(id, Date.now());
@@ -76,14 +116,14 @@ export async function refreshCardGit(
         return;
     }
     try {
-        // a Claude agent's pill counts only its own edits; any other anchors on the commit that was HEAD when its
-        // session began (commits since start + uncommitted), and a null ts (no transcript yet) degrades to the live
-        // working-tree-vs-HEAD diff
-        const { ch } = await readAgentChanges(cwd, { transcriptPath, runtime }, startTs);
+        // a Claude agent's pill counts only its own edits (none yet: no pill); any other anchors on the commit that was
+        // HEAD when its session began (commits since start + uncommitted), and a null ts (no transcript yet) degrades to
+        // the live working-tree-vs-HEAD diff
+        const ch = await readAgentCounts(cwd, { transcriptPath, runtime }, startTs);
         if (loadSeq.get(id) !== seq) {
             return;
         }
-        if (!ch.isrepo) {
+        if (ch == null || !ch.isrepo) {
             setStats(id, null);
             return;
         }
@@ -135,5 +175,6 @@ export function dropCardGit(id: string): void {
     }
     loadSeq.set(id, (loadSeq.get(id) ?? 0) + 1);
     lastReadAt.delete(id);
+    deferred.delete(id);
     setStats(id, null);
 }

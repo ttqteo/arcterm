@@ -995,11 +995,15 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const verifyOn = ended == null && agent.blockId != null && agent.kind !== "terminal" && !isFinalStageId(agent.id);
     const { st: verifyState, cwd: verifyCwd } = useAgentVerify(agent, verifyOn);
     const verify = verifyTile(verifyOn ? verifyState : null, now);
+    // whether the Agent surface is on screen: it stays mounted under the others, where a tab reads no patch and the
+    // servers are not polled
+    const surface = useAtomValue(model.surfaceAtom);
     const { servers, failed: serversFailed } = useDevServers(
         agent.id,
         polls ? (railState?.cwd ?? null) : null,
         polls ? agent.blockId : undefined,
-        railVisible
+        railVisible,
+        surface === "agent"
     );
 
     useEffect(() => {
@@ -1028,10 +1032,8 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         }
     }, [agent.id, finishedKey]);
     const onChanges = shown === "changes";
-    // the Changes tab's scroll box, which its hunks scroll a step's target into; and whether the Agent surface is on
-    // screen, since it stays mounted under the others and an off-screen tab reads no patch
+    // the Changes tab's scroll box, which its hunks scroll a step's target into
     const changesScrollRef = useRef<HTMLDivElement>(null);
-    const surface = useAtomValue(model.surfaceAtom);
     const wasOnChanges = useRef(onChanges);
     useEffect(() => {
         // only on opening it: a rail mounted on Changes has the focus read

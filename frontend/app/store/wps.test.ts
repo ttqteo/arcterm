@@ -3,7 +3,15 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RpcApi } from "@/app/store/wshclientapi";
-import { handleWaveEvent, setWpsRpcClient, waveEventSubscribeSingle, waveEventUnsubscribe } from "./wps";
+import {
+    eventSubjectCounts,
+    getFileSubject,
+    handleWaveEvent,
+    publishFileEvent,
+    setWpsRpcClient,
+    waveEventSubscribeSingle,
+    waveEventUnsubscribe,
+} from "./wps";
 
 const win = vi.hoisted(() => ({ preview: false }));
 
@@ -124,5 +132,47 @@ describe("wps subscribe/unsubscribe", () => {
         expect(first).toHaveBeenCalledTimes(1);
         expect(second).toHaveBeenCalledTimes(1);
         expect(RpcApi.EventSubCommand).toHaveBeenCalledTimes(2);
+    });
+});
+
+// The blockfile handler (global.ts) used getFileSubject to hand each event on, which made a subject per zone and took a
+// reference per event that nothing released: the census showed file subjects 6 -> 37 over two hours (1.17.0,
+// 2026-12-09) and 79 for 22 mounted terminals in another session. Holding one is the pane's (termwrap) business only.
+describe("file subjects", () => {
+    const event = (zoneid: string, data64 = "eA=="): WSFileEventData =>
+        ({ zoneid, filename: "term", fileop: "append", data64 }) as WSFileEventData;
+
+    it("keeps nothing for an event no pane holds a subject for", () => {
+        publishFileEvent(event("zone-unheld"));
+        publishFileEvent(event("zone-unheld"));
+        expect(eventSubjectCounts().files).toBe(0);
+    });
+
+    it("hands each event to the pane holding the subject, and lets go when the pane closes", () => {
+        const subject = getFileSubject("zone-pane", "term");
+        const got: WSFileEventData[] = [];
+        subject.subscribe((d) => got.push(d));
+        for (let i = 0; i < 5; i++) {
+            publishFileEvent(event("zone-pane"));
+        }
+        publishFileEvent(event("zone-other"));
+        expect(got).toHaveLength(5);
+        expect(eventSubjectCounts().files).toBe(1);
+        subject.release();
+        expect(eventSubjectCounts().files).toBe(0);
+        expect(subject.closed || subject.isStopped).toBe(true);
+    });
+
+    it("keeps a subject two holders share until the last lets go", () => {
+        const pane = getFileSubject("zone-shared", "term");
+        const signin = getFileSubject("zone-shared", "term");
+        const got: string[] = [];
+        signin.subscribe(() => got.push("signin"));
+        pane.release();
+        publishFileEvent(event("zone-shared"));
+        expect(got).toEqual(["signin"]);
+        expect(eventSubjectCounts().files).toBe(1);
+        signin.release();
+        expect(eventSubjectCounts().files).toBe(0);
     });
 });

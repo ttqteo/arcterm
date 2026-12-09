@@ -223,8 +223,23 @@ func GetChanges(ctx context.Context, cwd, ref string) (*Changes, error) {
 // working tree or untracked files, so a run's evidence reflects exactly the commits it produced, immune
 // to whatever else landed on the shared working tree (the delegator fan-out over-attribution). Paths are
 // cwd-relative (--relative), matching GetChanges. Returns IsRepo=false when cwd is not a repo; errors on
-// a git failure (e.g. an unresolvable end SHA) so the caller can fall back.
+// a git failure (e.g. an unresolvable end SHA) so the caller can fall back. A range between two full commit ids is
+// read once per folder (rangecache.go).
 func GetRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, error) {
+	key, immutable := rangeKey(cwd, base, end)
+	if immutable {
+		if ch, ok := cachedRange(key); ok {
+			return ch, nil
+		}
+	}
+	ch, err := readRangeChanges(ctx, cwd, base, end)
+	if err == nil && immutable && ch.IsRepo {
+		keepRange(key, ch)
+	}
+	return ch, err
+}
+
+func readRangeChanges(ctx context.Context, cwd, base, end string) (*Changes, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	inside, err := run(ctx, cwd, "rev-parse", "--is-inside-work-tree")
@@ -253,10 +268,16 @@ func GetChangesTo(ctx context.Context, cwd, base, end string) (*Changes, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	branch, _ := run(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD")
-	ch.Branch = strings.TrimSpace(branch)
-	if out, herr := run(ctx, cwd, "rev-parse", "HEAD"); herr == nil {
-		ch.Head = strings.TrimSpace(out)
+	// HEAD's id, then its branch, in one process; with an unborn HEAD that call fails, and the two are asked apart
+	out, err := run(ctx, cwd, "rev-parse", "HEAD", "--abbrev-ref", "HEAD")
+	if lines := strings.Fields(out); err == nil && len(lines) == 2 {
+		ch.Head, ch.Branch = lines[0], lines[1]
+	} else {
+		branch, _ := run(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD")
+		ch.Branch = strings.TrimSpace(branch)
+		if out, herr := run(ctx, cwd, "rev-parse", "HEAD"); herr == nil {
+			ch.Head = strings.TrimSpace(out)
+		}
 	}
 	// a failed upstream read leaves the upstream empty and the counts zero: a slow one must not fail the Diff list
 	ch.Upstream, ch.UpstreamAhead, ch.UpstreamBehind, _ = upstreamCounts(ctx, cwd)
