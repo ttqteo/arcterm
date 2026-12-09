@@ -54,6 +54,9 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
+  token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
+  no longer can open it either.
 - arcterm updated from one of its own terminals no longer leaves a DevTools port open that any program on the machine
   could use to drive it: only the data folder's `debug-port` file opens one now.
 - On a Reviewer picks run on the fast track, a plan the lead amends after the light review keeps that review's model
