@@ -63,7 +63,10 @@ Message a live agent (claude or pi) with `wsh agents`:
   (claude or pi), `--model`, `--effort`, `--permission-mode` (skip or ask, never looser than yours), `--cwd` and
   `--worktree` are its flags. A start asks the person's Token burn gate and is refused saying why when it is not run,
   when memory is short, or when you are an agent of a run.
-- `wsh agents close <tab>` closes a worker of yours that is idle or asleep.
+- `wsh agents close <tab>` closes a worker of yours that is idle or asleep. `wsh agents close --self` closes your own
+  tab, with no dialog: run it only when the person told you to close this agent, and as your last step (your process
+  ends a moment after it prints). The person reopens it with Mod+Shift+T. Ending the conversation with Claude's
+  EndConversation tool closes the tab the same way.
 - `wsh read <id>` prints what an arcterm id holds, without sending anything: a live agent's last turns (its last answer in
   full), a run (as `wsh runs show`), a council's report and whole discussion with its follow-up questions, a judge
   pair's whole conversation and what it agreed, asked and left open (any pair: live, ended or synced from another

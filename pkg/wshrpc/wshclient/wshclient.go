@@ -2482,6 +2482,12 @@ func TranslateCommand(w *wshutil.WshRpc, data wshrpc.CommandTranslateData, opts 
 	return resp, err
 }
 
+// command "uiagentcloseself", wshserver.UiAgentCloseSelfCommand
+func UiAgentCloseSelfCommand(w *wshutil.WshRpc, data wshrpc.CommandUiAgentCloseSelfData, opts *wshrpc.RpcOpts) (string, error) {
+	resp, err := sendRpcRequestCallHelper[string](w, "uiagentcloseself", data, opts)
+	return resp, err
+}
+
 // command "uibrainstormclose", wshserver.UiBrainstormCloseCommand
 func UiBrainstormCloseCommand(w *wshutil.WshRpc, data wshrpc.CommandUiBrainstormCloseData, opts *wshrpc.RpcOpts) (string, error) {
 	resp, err := sendRpcRequestCallHelper[string](w, "uibrainstormclose", data, opts)

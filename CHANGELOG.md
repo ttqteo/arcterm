@@ -40,6 +40,8 @@ and a picture given to a line that is not big.
 
 - The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
   (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
+- An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
+  conversation closes its tab the same way. Either one can be brought back with Ctrl+Shift+T.
 
 ### Changed
 

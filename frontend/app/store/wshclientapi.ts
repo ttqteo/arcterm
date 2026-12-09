@@ -2490,6 +2490,12 @@ export class RpcApiType {
         return client.wshRpcCall("translate", data, opts);
     }
 
+    // command "uiagentcloseself" [call]
+    UiAgentCloseSelfCommand(client: WshClient, data: CommandUiAgentCloseSelfData, opts?: RpcOpts): Promise<string> {
+        if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "uiagentcloseself", data, opts);
+        return client.wshRpcCall("uiagentcloseself", data, opts);
+    }
+
     // command "uibrainstormclose" [call]
     UiBrainstormCloseCommand(client: WshClient, data: CommandUiBrainstormCloseData, opts?: RpcOpts): Promise<string> {
         if (this.mockClient) return this.mockClient.mockWshRpcCall(client, "uibrainstormclose", data, opts);
