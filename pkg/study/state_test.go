@@ -72,6 +72,102 @@ func TestStateSetEnglishPersistsAcrossVaults(t *testing.T) {
 	}
 }
 
+// The off-until day (spec decision 16): TurnOffUntil writes it with the turn-off, a turn-on clears it, a plain turn-off
+// leaves it alone.
+
+func TestStateSetEnglishTurnOnClearsOffUntil(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.SetEnglish(true); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = at(2026, time.December, 9, 11, 0)
+	if err := v.TurnOffUntil("2026-12-10"); err != nil {
+		t.Fatal(err)
+	}
+	st := v.State()
+	if st.EnglishOnly || st.OffUntil != "2026-12-10" || st.OffSince != clock.t.UnixMilli() || st.ChangedAt != clock.t.UnixMilli() {
+		t.Fatalf("after TurnOffUntil = %+v, want off since now with the day", st)
+	}
+	again := Vault{Dir: v.Dir, Now: clock.Now}
+	if got := again.State().OffUntil; got != "2026-12-10" {
+		t.Errorf("OffUntil after a reload = %q", got)
+	}
+	if err := v.SetEnglish(true); err != nil {
+		t.Fatal(err)
+	}
+	if st := v.State(); !st.EnglishOnly || st.OffUntil != "" || st.OffSince != 0 {
+		t.Errorf("after the turn-on = %+v, want on with the day cleared", st)
+	}
+}
+
+func TestStateSetEnglishOffLeavesAnOffUntilDay(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.SetEnglish(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.TurnOffUntil("2026-12-10"); err != nil {
+		t.Fatal(err)
+	}
+	off := v.State().OffSince
+	clock.t = clock.t.Add(2 * time.Hour)
+	if err := v.SetEnglish(false); err != nil {
+		t.Fatal(err)
+	}
+	if st := v.State(); st.OffUntil != "2026-12-10" || st.OffSince != off {
+		t.Errorf("after a second turn-off = %+v, want the day and the off clock kept", st)
+	}
+}
+
+func TestStateTurnOffUntilOnAnOffToggleKeepsTheOffClock(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.SetEnglish(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SetEnglish(false); err != nil {
+		t.Fatal(err)
+	}
+	off := clock.t.UnixMilli()
+	clock.t = clock.t.Add(5 * time.Hour)
+	if err := v.TurnOffUntil("2026-12-10"); err != nil {
+		t.Fatal(err)
+	}
+	if st := v.State(); st.OffSince != off || st.ChangedAt != off || st.OffUntil != "2026-12-10" {
+		t.Errorf("TurnOffUntil on an off toggle = %+v, want the day added and OffSince and ChangedAt as they were", st)
+	}
+}
+
+func TestStateTurnOffUntilTakesOnlyADate(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.SetEnglish(true); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "tomorrow", "2026-12-9", "2026-13-01"} {
+		if err := v.TurnOffUntil(bad); err == nil {
+			t.Errorf("TurnOffUntil(%q) was accepted", bad)
+		}
+	}
+	if st := v.State(); !st.EnglishOnly || st.OffUntil != "" {
+		t.Errorf("a refused day changed the state: %+v", st)
+	}
+}
+
+func TestStateAnOffUntilDayOnDiskIsRead(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := os.WriteFile(filepath.Join(v.Dir, "state.json"), []byte(`{"englishOnly":false,"level":"Easy","offUntil":"2026-12-14"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.State().OffUntil; got != "2026-12-14" {
+		t.Errorf("OffUntil = %q, want the day on disk", got)
+	}
+	// a state.json from before the schedule has none
+	if err := os.WriteFile(filepath.Join(v.Dir, "state.json"), []byte(`{"englishOnly":true,"level":"Easy"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.State().OffUntil; got != "" {
+		t.Errorf("OffUntil = %q for an old file, want none", got)
+	}
+}
+
 func TestStateStateFileIsTheSpecsKeys(t *testing.T) {
 	v, _ := newTestVault(t)
 	if err := v.SetEnglish(true); err != nil {
@@ -81,7 +177,7 @@ func TestStateStateFileIsTheSpecsKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"englishOnly"`, `"level"`, `"levelSince"`, `"changedAt"`, `"offSince"`, `"snoozeUntil"`, `"lastRecapWeek"`} {
+	for _, key := range []string{`"englishOnly"`, `"level"`, `"levelSince"`, `"changedAt"`, `"offSince"`, `"snoozeUntil"`, `"lastRecapWeek"`, `"offUntil"`} {
 		if !strings.Contains(string(data), key) {
 			t.Errorf("state.json lacks the key %s:\n%s", key, data)
 		}
