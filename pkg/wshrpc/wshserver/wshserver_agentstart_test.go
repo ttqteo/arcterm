@@ -217,6 +217,41 @@ func TestAgentsStartFromAPiParentAllowsSkip(t *testing.T) {
 	}
 }
 
+// pi never asks before a tool runs, so a pi worker that should ask would act with more permission than its parent: it is
+// refused before any worktree or tab, naming why and the claude worker to start instead. A pi worker of a skip parent
+// still starts (TestAgentsStartDoesNotCarryTheParentsModelToAnotherHarness).
+func TestAgentsStartRefusesAPiWorkerThatShouldAsk(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		parent func(*testing.T, string) (waveobj.MetaMapType, waveobj.MetaMapType)
+		mode   string
+	}{
+		{"a parent that asks", askingParent, ""},
+		{"a parent that asks, naming ask", askingParent, agentworker.PermAsk},
+		{"a parent that skips, naming ask", skippingParent, agentworker.PermAsk},
+		// its worker would not inherit the narrowed tools
+		{"a pi parent with its tools narrowed", func(_ *testing.T, dir string) (waveobj.MetaMapType, waveobj.MetaMapType) {
+			return waveobj.MetaMapType{"session:agent": "pi", "session:project": "arcterm"},
+				waveobj.MetaMapType{"cmd": "pi", "cmd:cwd": dir, "cmd:args": []string{"--tools", "read", "do the work"}}
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tab, block := c.parent(t, t.TempDir())
+			rig := scriptStart(t, tab, block, 8*startGiB)
+			data := startData("do it")
+			data.Harness, data.PermissionMode, data.Worktree = "pi", c.mode, true
+			_, err := (&WshServer{}).startForTest(data)
+			if err == nil || !strings.Contains(err.Error(), "pi never asks") || !strings.Contains(err.Error(), "--harness claude") {
+				t.Fatalf("err = %v, want a refusal saying pi never asks and to start a claude worker", err)
+			}
+			if len(rig.spawns) != 0 || len(rig.worktrees) != 0 || rig.memoryReads != 0 {
+				t.Errorf("a refused start read the memory %d times, opened %d tabs and made %d worktrees",
+					rig.memoryReads, len(rig.spawns), len(rig.worktrees))
+			}
+		})
+	}
+}
+
 func TestAgentsStartRefusesAnUnknownPermissionMode(t *testing.T) {
 	tab, block := skippingParent(t, t.TempDir())
 	rig := scriptStart(t, tab, block, 8*startGiB)
