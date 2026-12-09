@@ -2093,6 +2093,8 @@ declare global {
         maxlines?: number;
         fromstart?: boolean;
         before?: number;
+        beforeturns?: number;
+        runtime?: string;
         frombyte?: number;
         tasksdir?: boolean;
         brief?: boolean;
