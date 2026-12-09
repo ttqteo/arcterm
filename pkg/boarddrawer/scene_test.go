@@ -159,6 +159,169 @@ func TestSceneSummaryModelFrameIsOneLiveFrame(t *testing.T) {
 	}
 }
 
+// sceneIconBoardFile is one landed icon (holder "db", strokes db-icon-1..3, label db-label, all in group db-g1) beside a plain
+// box. The holder is transparent and carries customData.icon; the strokes and the label are loose shapes.
+const sceneIconBoardFile = `{"type":"excalidraw","elements":[
+{"id":"db","type":"rectangle","x":100,"y":40,"width":80,"height":110,"strokeColor":"transparent","backgroundColor":"transparent","groupIds":["db-g1"],"customData":{"icon":"database"}},
+{"id":"db-icon-1","type":"ellipse","x":108,"y":48,"width":64,"height":20,"strokeColor":"#1e1e1e","backgroundColor":"transparent","groupIds":["db-g1"]},
+{"id":"db-icon-2","type":"line","x":108,"y":58,"width":64,"height":40,"strokeColor":"#1e1e1e","backgroundColor":"transparent","groupIds":["db-g1"]},
+{"id":"db-icon-3","type":"ellipse","x":108,"y":88,"width":64,"height":20,"strokeColor":"#1e1e1e","backgroundColor":"transparent","groupIds":["db-g1"]},
+{"id":"db-label","type":"text","x":110,"y":120,"width":60,"height":20,"text":"Orders\nDB","originalText":"Orders DB","backgroundColor":"transparent","groupIds":["db-g1"]},
+{"id":"box","type":"rectangle","x":300,"y":40,"width":120,"height":60,"strokeColor":"#1e1e1e","backgroundColor":"transparent"}
+]}`
+
+// an icon is one line in place of its holder, its strokes and its label; the line names the label's text and id, the
+// parts and the group; Types and FrameOf still cover every element
+func TestSceneSummaryIcon(t *testing.T) {
+	scene := mustScene(t, sceneIconBoardFile, nil)
+	want := []string{
+		`{"id":"db","type":"icon","icon":"database","x":100,"y":40,"w":80,"h":110,"label":"Orders DB","text":"db-label","parts":["db-icon-1","db-icon-2","db-icon-3"],"group":"db-g1"}`,
+		`{"id":"box","type":"rectangle","x":300,"y":40,"w":120,"h":60,"stroke":"#1e1e1e"}`,
+	}
+	if got := strings.Split(scene.Text, "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("lines:\n got %s\nwant %s", scene.Text, strings.Join(want, "\n"))
+	}
+	for _, id := range []string{"db", "db-icon-1", "db-icon-2", "db-icon-3", "db-label"} {
+		if _, ok := scene.Types[id]; !ok {
+			t.Errorf("%q must stay in Types, so remove and scope checks work on a part id", id)
+		}
+	}
+	if scene.Types["db-label"] != "text" || scene.Types["db-icon-1"] != "ellipse" {
+		t.Errorf("a part keeps its own type (the label is updated as a text): %v", scene.Types)
+	}
+	if scene.Shapes != 6 {
+		t.Errorf("shapes: got %d, want 6 (every element counts, the icon's five and the box)", scene.Shapes)
+	}
+	if len(scene.Locked) != 0 || len(scene.FrameOf) != 0 || len(scene.Frames) != 0 {
+		t.Errorf("nothing locked and no drawing: %v %v %v", scene.Locked, scene.FrameOf, scene.Frames)
+	}
+}
+
+// selected, locked, frame and group are read off the holder and every member, not the holder alone
+func TestSceneSummaryIconSelectedLockedFrameGroup(t *testing.T) {
+	t.Run("a selected part marks the icon line", func(t *testing.T) {
+		scene := mustScene(t, sceneIconBoardFile, []string{"db-icon-2"})
+		first := strings.Split(scene.Text, "\n")[0]
+		if !strings.HasSuffix(first, `"group":"db-g1","selected":true}`) || strings.Contains(strings.Split(scene.Text, "\n")[1], "selected") {
+			t.Errorf("a selected stroke selects the icon line, and only it:\n%s", scene.Text)
+		}
+		if got := mustScene(t, sceneIconBoardFile, []string{"db"}); !strings.Contains(strings.Split(got.Text, "\n")[0], `"selected":true`) {
+			t.Errorf("the selected holder marks the icon line:\n%s", got.Text)
+		}
+		if got := mustScene(t, sceneIconBoardFile, []string{"db-label"}); !strings.Contains(strings.Split(got.Text, "\n")[0], `"selected":true`) {
+			t.Errorf("the selected label marks the icon line:\n%s", got.Text)
+		}
+		if got := mustScene(t, sceneIconBoardFile, []string{"box"}); strings.Contains(strings.Split(got.Text, "\n")[0], "selected") {
+			t.Errorf("a selected box leaves the icon line alone:\n%s", got.Text)
+		}
+	})
+
+	t.Run("an icon grouped by hand with a box carries the outer group", func(t *testing.T) {
+		grouped := strings.ReplaceAll(sceneIconBoardFile, `"groupIds":["db-g1"]`, `"groupIds":["db-g1","hand-g2"]`)
+		grouped = strings.Replace(grouped, `{"id":"box",`, `{"id":"box","groupIds":["hand-g2"],`, 1)
+		scene := mustScene(t, grouped, nil)
+		lines := strings.Split(scene.Text, "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], `"group":"hand-g2"`) || strings.Contains(lines[0], "db-g1") ||
+			!strings.Contains(lines[0], `"parts":["db-icon-1","db-icon-2","db-icon-3"]`) || !strings.Contains(lines[1], `"group":"hand-g2"`) {
+			t.Errorf("the icon line carries the outermost group, and the box that shares it is no part of the icon:\n%s", scene.Text)
+		}
+	})
+
+	t.Run("a locked part marks the icon line locked and is in Locked", func(t *testing.T) {
+		locked := strings.Replace(sceneIconBoardFile, `{"id":"db-icon-2",`, `{"id":"db-icon-2","locked":true,`, 1)
+		scene := mustScene(t, locked, nil)
+		first := strings.Split(scene.Text, "\n")[0]
+		if !strings.Contains(first, `"locked":true`) || strings.Contains(strings.Split(scene.Text, "\n")[1], "locked") {
+			t.Errorf("a locked stroke locks the icon line, and only it:\n%s", scene.Text)
+		}
+		if len(scene.Locked) != 1 || !scene.Locked["db-icon-2"] || scene.Locked["db"] {
+			t.Errorf("Locked holds the locked part's own id: %v", scene.Locked)
+		}
+	})
+
+	t.Run("a locked holder marks the icon line locked", func(t *testing.T) {
+		locked := strings.Replace(sceneIconBoardFile, `{"id":"db",`, `{"id":"db","locked":true,`, 1)
+		scene := mustScene(t, locked, nil)
+		if !strings.Contains(strings.Split(scene.Text, "\n")[0], `"locked":true`) || !scene.Locked["db"] || len(scene.Locked) != 1 {
+			t.Errorf("locked holder: %v\n%s", scene.Locked, scene.Text)
+		}
+	})
+
+	t.Run("the holder's frame is the icon line's, and each part keeps its own in FrameOf", func(t *testing.T) {
+		framed := strings.ReplaceAll(sceneIconBoardFile, `"groupIds":["db-g1"]`, `"groupIds":["db-g1"],"frameId":"f1"`)
+		framed = strings.Replace(framed, `]}`, `,{"id":"f1","type":"frame","x":0,"y":0,"width":260,"height":200,"name":"Data","backgroundColor":"transparent"}]}`, 1)
+		scene := mustScene(t, framed, nil)
+		lines := strings.Split(scene.Text, "\n")
+		if len(lines) != 3 || !strings.HasSuffix(lines[0], `"group":"db-g1","frame":"f1"}`) {
+			t.Errorf("icon line:\n%s", scene.Text)
+		}
+		for _, id := range []string{"db", "db-icon-1", "db-icon-2", "db-icon-3", "db-label"} {
+			if scene.FrameOf[id] != "f1" {
+				t.Errorf("FrameOf[%s] = %q, want f1", id, scene.FrameOf[id])
+			}
+		}
+		if scene.Shapes != 6 {
+			t.Errorf("shapes: got %d, want 6 (a frame is no shape)", scene.Shapes)
+		}
+	})
+}
+
+// a stroke outside the holder's group is its own line; an icon whose holder was deleted lists its live strokes as plain
+// lines; a group taken apart by hand lists its strokes plain again
+func TestSceneSummaryIconTakenApart(t *testing.T) {
+	t.Run("a stroke not in the holder's group is its own line", func(t *testing.T) {
+		stray := strings.Replace(sceneIconBoardFile, `"id":"db-icon-3","type":"ellipse","x":108,"y":88,"width":64,"height":20,"strokeColor":"#1e1e1e","backgroundColor":"transparent","groupIds":["db-g1"]`,
+			`"id":"db-icon-3","type":"ellipse","x":108,"y":88,"width":64,"height":20,"strokeColor":"#1e1e1e","backgroundColor":"transparent","groupIds":[]`, 1)
+		scene := mustScene(t, stray, nil)
+		lines := strings.Split(scene.Text, "\n")
+		if len(lines) != 3 {
+			t.Fatalf("want the icon line, the loose stroke and the box, got %d:\n%s", len(lines), scene.Text)
+		}
+		if !strings.Contains(lines[0], `"parts":["db-icon-1","db-icon-2"]`) || strings.Contains(lines[0], "db-icon-3") {
+			t.Errorf("the icon line lists only the strokes still in its group:\n%s", lines[0])
+		}
+		if !strings.HasPrefix(lines[1], `{"id":"db-icon-3","type":"ellipse",`) || strings.Contains(lines[1], "group") {
+			t.Errorf("the loose stroke is a plain line again:\n%s", lines[1])
+		}
+	})
+
+	t.Run("a deleted holder lists its live strokes as plain lines", func(t *testing.T) {
+		gone := strings.Replace(sceneIconBoardFile, `{"id":"db",`, `{"id":"db","isDeleted":true,`, 1)
+		scene := mustScene(t, gone, nil)
+		lines := strings.Split(scene.Text, "\n")
+		if len(lines) != 5 || strings.Contains(scene.Text, `"type":"icon"`) || strings.Contains(scene.Text, `"parts"`) {
+			t.Fatalf("want 3 strokes, the label and the box as plain lines, got %d:\n%s", len(lines), scene.Text)
+		}
+		for i, id := range []string{"db-icon-1", "db-icon-2", "db-icon-3", "db-label", "box"} {
+			if !strings.HasPrefix(lines[i], `{"id":"`+id+`",`) {
+				t.Errorf("line %d: got %s, want %s", i, lines[i], id)
+			}
+		}
+		if !strings.Contains(lines[0], `"group":"db-g1"`) || !strings.Contains(lines[3], `"text":"Orders DB"`) {
+			t.Errorf("the plain lines keep their group, and the label reads as a text:\n%s", scene.Text)
+		}
+		if _, ok := scene.Types["db"]; ok {
+			t.Errorf("a deleted holder is not in Types")
+		}
+		if scene.Shapes != 5 {
+			t.Errorf("shapes: got %d, want 5", scene.Shapes)
+		}
+	})
+
+	t.Run("two icons keep their own parts", func(t *testing.T) {
+		two := strings.Replace(sceneIconBoardFile, `{"id":"box",`, `{"id":"bot","type":"rectangle","x":500,"y":40,"width":80,"height":110,"strokeColor":"transparent","backgroundColor":"transparent","groupIds":["bot-g1"],"customData":{"icon":"bot"}},
+{"id":"bot-icon-1","type":"line","x":508,"y":48,"width":64,"height":64,"backgroundColor":"transparent","groupIds":["bot-g1"]},
+{"id":"bot-label","type":"text","x":510,"y":120,"width":60,"height":20,"text":"Agent","backgroundColor":"transparent","groupIds":["bot-g1"]},
+{"id":"box",`, 1)
+		scene := mustScene(t, two, nil)
+		lines := strings.Split(scene.Text, "\n")
+		if len(lines) != 3 || !strings.Contains(lines[1], `"icon":"bot","x":500`) || !strings.Contains(lines[1], `"parts":["bot-icon-1"]`) ||
+			!strings.Contains(lines[1], `"label":"Agent","text":"bot-label"`) || strings.Contains(lines[0], "bot") {
+			t.Errorf("each holder lists its own group's members:\n%s", scene.Text)
+		}
+	})
+}
+
 func TestSceneSummaryEmptyAndBroken(t *testing.T) {
 	scene, err := SceneSummary([]byte(`{"type":"excalidraw","elements":[]}`), nil)
 	if err != nil || scene.Text != "" || scene.Shapes != 0 {
