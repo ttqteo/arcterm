@@ -6,7 +6,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import * as WOS from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type Atom, type PrimitiveAtom } from "jotai";
-import { knownRunVersions, mergeRunChanges } from "./channelruns";
+import { knownRunVersions, mergeRunChanges, RUN_GOAL_MAX } from "./channelruns";
 
 export const channelsAtom = atom<Channel[] | null>(null) as PrimitiveAtom<Channel[] | null>;
 // true = the last channel load failed (so an empty list reads as an error, not "no channels yet").
@@ -31,6 +31,11 @@ export const channelMessagesAtom = atom<Record<string, ChannelMessage[]>>({}) as
 // channel: object bump. Every message and run mutation bumps the channel's version, and that bump is the
 // only signal that a list changed. It does not say which run, so the runs are refreshed by difference: a
 // bump costs the rows that changed, not the channel's whole history.
+//
+// The runs here are list rows, cut (`goalmax`): a goal of at most RUN_GOAL_MAX characters and no report or evidence
+// sections (the server's cutRun), 36 MB less at a launch. Its readers take status, land, ids, paths and timestamps and
+// name a run by its goal's first line; a view that shows a run's goal whole or its report or evidence reads the run's
+// own WOS object (runAtom), as the run sheet does through stageRunAtom (jarvissubjectstore.ts).
 export const activeChannelRunsAtom = atom<Run[]>([]) as PrimitiveAtom<Run[]>;
 export const activeChannelMessagesAtom = atom<ChannelMessage[]>([]) as PrimitiveAtom<ChannelMessage[]>;
 
@@ -48,7 +53,11 @@ export function loadActiveChannelStreams(channelId: string): Promise<void> {
 async function refreshActiveChannelStreams(channelId: string): Promise<void> {
     const held = runsChannelId === channelId ? globalStore.get(activeChannelRunsAtom) : [];
     const [runsRtn, msgsRtn] = await Promise.all([
-        RpcApi.GetChannelRunChangesCommand(TabRpcClient, { channelid: channelId, known: knownRunVersions(held) }),
+        RpcApi.GetChannelRunChangesCommand(TabRpcClient, {
+            channelid: channelId,
+            known: knownRunVersions(held),
+            goalmax: RUN_GOAL_MAX,
+        }),
         RpcApi.GetChannelMessagesCommand(TabRpcClient, { channelid: channelId }),
     ]);
     // the user moved to another channel while this was in flight; that channel's own load fills the lists

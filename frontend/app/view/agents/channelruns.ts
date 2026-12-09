@@ -5,6 +5,12 @@
 // gets back the channel's run ids plus only the rows that are new or changed. These two functions are the
 // two halves of that exchange.
 
+// How much of a run's goal a run list a view reads keeps (`goalmax`): a list names a run by its goal's first line, and
+// the server cuts each row to this (cutRun) with its report and evidence sections, which a view that shows them reads
+// from the run itself. Here, not in runoriginstore.ts, so the stores that import runoriginstore's own imports (the
+// channels store, the router) can ask it without a cycle.
+export const RUN_GOAL_MAX = 300;
+
 // what the list holds, as the server compares it: run id -> row version
 export function knownRunVersions(runs: Run[]): Record<string, number> {
     return Object.fromEntries(runs.map((r) => [r.id, r.version]));

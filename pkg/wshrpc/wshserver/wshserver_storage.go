@@ -257,6 +257,16 @@ func (ws *WshServer) GetStorageCommand(ctx context.Context) (*storage.StorageRep
 	return &r, nil
 }
 
+// GetStorageStateCommand is the scanner's report without its categories: no item hashing and no 3 MB answer for a
+// caller that only waits on a scan or a sizing (`wsh storage scan --wait`).
+func (ws *WshServer) GetStorageStateCommand(ctx context.Context) (*storage.StorageState, error) {
+	if storageScanner == nil {
+		return nil, errStorageNotStarted
+	}
+	s := storageScanner.Report().State()
+	return &s, nil
+}
+
 func (ws *WshServer) RescanStorageCommand(ctx context.Context) error {
 	if storageScanner == nil {
 		return errStorageNotStarted

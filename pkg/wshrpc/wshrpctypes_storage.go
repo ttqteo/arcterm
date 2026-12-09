@@ -13,6 +13,9 @@ import (
 type StorageCommands interface {
 	// GetStorageCommand returns the last scan; a scan finishing later arrives as a storage:scan event
 	GetStorageCommand(ctx context.Context) (*storage.StorageReport, error)
+	// GetStorageStateCommand returns only the scan's time, whether one is running and the build output being sized: what
+	// a caller polling for a scan or a sizing to end reads, without the report's categories and items (3 MB)
+	GetStorageStateCommand(ctx context.Context) (*storage.StorageState, error)
 	// RescanStorageCommand starts a scan in the background
 	RescanStorageCommand(ctx context.Context) error
 	// CleanStorageCommand cleans the named items of one category, re-checking each, then rescans

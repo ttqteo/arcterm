@@ -17,6 +17,7 @@ import { createContext, useContext, useEffect, useMemo, type ReactNode } from "r
 import { boardListAtom } from "../boards/boardstore";
 import type { AgentsViewModel } from "./agents";
 import type { AgentVM } from "./agentsviewmodel";
+import { badgeRuns, lookedUpRunsAtom, lookUpRunOnce, runTokenRead } from "./chatreflookup";
 import { councilListAtom, loadCouncils } from "./councilstore";
 import { devRosterAtom } from "./devmock";
 import { selectingInto } from "./pathlinkcontext";
@@ -80,49 +81,76 @@ function useRefAgents(roster: readonly AgentVM[], hasLinks: boolean): RefSources
 }
 
 /** What a bare id in an agent's code span names right now (resolveBareRef): an open agent from the roster, else a run or
- *  a council of the chat's project, read once when the id names no agent. With no ChatRefLinks around, nothing. */
+ *  a council of the chat's project. A run is looked up by its id, once, when the id names no agent (chatreflookup.ts: a
+ *  bare id is 8 characters or a whole uuid, so it never reads the project's whole run list); a council is read from the
+ *  project's list, once. With no ChatRefLinks around, nothing. */
 export function useResolvedBareRef(id: string, enabled = true): ResolvedRef {
     const links = useContext(RefLinks);
     const project = links?.project ?? "";
     const roster = useAtomValue(devRosterAtom);
-    const runs = useAtomValue(projectRunsAtom(project)).runs;
+    const listed = useAtomValue(projectRunsAtom(project)).runs;
+    const looked = useAtomValue(lookedUpRunsAtom(project));
+    const runs = useMemo(() => badgeRuns(listed, looked), [listed, looked]);
     const councils = useAtomValue(councilListAtom(project));
     const agents = useRefAgents(roster, links != null);
     const resolved = useMemo(
-        () => resolveBareRef(id, { agents, runs: runs ?? [], councils: councils ?? [], project }),
+        () => resolveBareRef(id, { agents, runs, councils: councils ?? [], project }),
         [id, agents, runs, councils, project]
     );
     const unresolved = resolved.status === "unresolved";
-    const runsUnread = runs == null;
+    const runsUnread = listed == null;
     const councilsUnread = councils == null;
     useEffect(() => {
         if (!enabled || links == null || project === "" || !unresolved) {
             return;
         }
-        if (runsUnread) {
+        const read = runTokenRead(id, { listUnread: runsUnread });
+        if (read === "lookup") {
+            lookUpRunOnce(project, id);
+        } else if (read === "list") {
             loadRunsOnce(project);
         }
         if (councilsUnread) {
             loadCouncilsOnce(project);
         }
-    }, [enabled, links, project, unresolved, runsUnread, councilsUnread]);
+    }, [enabled, links, project, id, unresolved, runsUnread, councilsUnread]);
     return resolved;
 }
 
 /** What `kind:id` names right now: the roster live; the chat project's runs and councils, and the conversations,
  *  initiatives and boards of any project (each read once, when a token of its kind first needs them and nothing has read them yet).
- *  With no ChatRefLinks around, nothing is known. */
+ *  A `run:` token of 8 characters or more is looked up by its id, once, when the project's runs name nothing by it
+ *  (chatreflookup.ts), and never reads the project's whole run list; a shorter one, a prefix only the list can match,
+ *  reads it as before. With no ChatRefLinks around, nothing is known. */
 export function useResolvedRef(kind: RefKind, id: string): ResolvedRef {
     const links = useContext(RefLinks);
     const project = links?.project ?? "";
     // the roster the cockpit shows (a dev fixture's when one is loaded), the one the `@` picker lists from
     const roster = useAtomValue(devRosterAtom);
-    const runs = useAtomValue(projectRunsAtom(project)).runs;
+    const listed = useAtomValue(projectRunsAtom(project)).runs;
+    const looked = useAtomValue(lookedUpRunsAtom(project));
+    const runs = useMemo(() => badgeRuns(listed, looked), [listed, looked]);
     const councils = useAtomValue(councilListAtom(project));
     const sessions = useAtomValue(sessionsArchiveAtom);
     const efforts = useAtomValue(refEffortsAtom);
     const boards = useAtomValue(boardListAtom(""));
-    const runsUnread = runs == null;
+    const agents = useRefAgents(roster, links != null);
+    const resolved = useMemo(
+        () =>
+            resolveRef(kind, id, {
+                agents,
+                runs,
+                councils: councils ?? [],
+                project,
+                sessions: sessions ?? [],
+                efforts: efforts ?? [],
+                boards: boards ?? [],
+                now: Date.now(),
+            }),
+        [kind, id, agents, runs, councils, project, sessions, efforts, boards]
+    );
+    const runUnresolved = kind === "run" && resolved.status === "unresolved";
+    const runsUnread = listed == null;
     const councilsUnread = councils == null;
     const sessionsUnread = sessions == null;
     const effortsUnread = efforts == null;
@@ -141,28 +169,19 @@ export function useResolvedRef(kind: RefKind, id: string): ResolvedRef {
         if (project === "") {
             return;
         }
-        if (kind === "run" && runsUnread) {
-            loadRunsOnce(project);
+        if (kind === "run") {
+            const read = runTokenRead(id, { listUnread: runsUnread });
+            if (read === "list") {
+                loadRunsOnce(project);
+            } else if (read === "lookup" && runUnresolved) {
+                lookUpRunOnce(project, id);
+            }
         }
         if (kind === "council" && councilsUnread) {
             loadCouncilsOnce(project);
         }
-    }, [kind, project, runsUnread, councilsUnread, sessionsUnread, effortsUnread, boardsUnread]);
-    const agents = useRefAgents(roster, links != null);
-    return useMemo(
-        () =>
-            resolveRef(kind, id, {
-                agents,
-                runs: runs ?? [],
-                councils: councils ?? [],
-                project,
-                sessions: sessions ?? [],
-                efforts: efforts ?? [],
-                boards: boards ?? [],
-                now: Date.now(),
-            }),
-        [kind, id, agents, runs, councils, project, sessions, efforts, boards]
-    );
+    }, [kind, id, project, runsUnread, runUnresolved, councilsUnread, sessionsUnread, effortsUnread, boardsUnread]);
+    return resolved;
 }
 
 /** The badge's look: the file pill's frame, filled and bordered in the kind's colour, its mark, its name and (an agent

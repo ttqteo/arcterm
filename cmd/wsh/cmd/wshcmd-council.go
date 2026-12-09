@@ -871,7 +871,8 @@ the working directory, else its git top level; outside both, or with --project "
 				project = councilProjectFor("", cwd, registered)
 			}
 		}
-		list, err := wshclient.CouncilListCommand(RpcClient, wshrpc.CommandCouncilListData{Project: project}, nil)
+		// the lines print id, state, round and feature, which a brief council carries; --json prints each council whole
+		list, err := wshclient.CouncilListCommand(RpcClient, wshrpc.CommandCouncilListData{Project: project, Brief: !isJSON(cmd)}, nil)
 		if err != nil {
 			return err
 		}
@@ -896,7 +897,8 @@ func preRunCouncilId(cmd *cobra.Command, args []string) error {
 	}
 	id := strings.TrimPrefix(strings.TrimSpace(args[0]), "council:")
 	args[0] = id
-	list, err := wshclient.CouncilListCommand(RpcClient, wshrpc.CommandCouncilListData{}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
+	// only each council's id, state and feature are read, to name the one the id starts: the list comes brief
+	list, err := wshclient.CouncilListCommand(RpcClient, wshrpc.CommandCouncilListData{Brief: true}, &wshrpc.RpcOpts{Timeout: runsReadTimeoutMs})
 	if err != nil {
 		return nil // the command's own call reports what is wrong
 	}
