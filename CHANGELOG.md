@@ -36,6 +36,10 @@ and a picture given to a line that is not big.
 
 - In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
   in small text, then a thin line to the edge.
+- On Windows, arcterm can be installed on a machine that already has Arc (the kaeltran16 fork) without touching it:
+  it keeps its own data, its own window profile and its own single-app lock, and leaves Arc's `~/.arc`, agent hooks,
+  skills and vault alone. Agents started in arcterm there run without its hooks, so they show no status or ask
+  cards. An install that already had arcterm keeps its data where it was.
 
 ## 1.17.0 — 2026-12-09
 
