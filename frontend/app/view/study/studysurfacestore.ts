@@ -12,6 +12,7 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import { feed, studyWordsAtom } from "./studyrailstore";
+import { closeUseIt, startUseIt } from "./studyuseit";
 import type { Grade, WordFilter } from "./studywords";
 
 export type StudyTab = "overview" | "words" | "tips";
@@ -107,8 +108,9 @@ export function openStudyTab(tab: StudyTab, tip?: string): void {
     globalStore.set(studyTabAtom, tab);
 }
 
-/** `Review these 10`: Words, with the cards of exactly these words. */
+/** `Review these 10`: Words, with the cards of exactly these words. A use-it step still open belongs to the round before. */
 export function startReviewOf(words: string[]): void {
+    closeUseIt();
     globalStore.set(studyReviewOnlyAtom, words);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
@@ -118,6 +120,7 @@ export function startReviewOf(words: string[]): void {
 
 /** Back to the plain queue once a named round is over. */
 export function endReviewRound(): void {
+    closeUseIt();
     globalStore.set(studyReviewOnlyAtom, null);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
@@ -129,7 +132,9 @@ export function revealAnswer(word: string): void {
 }
 
 /** Grades `word` (wavesrv schedules it and answers with the card as it now stands). The card moves on: the next one
- *  comes face down. A failure leaves the card as it was and says why; a grade is not sent twice while one is on its way. */
+ *  comes face down. After a Good or an Easy it does not move yet: the graded card stays on top with its use-it step open
+ *  (studyuseit.ts; the Words tab holds the card by that step) and moves on when the step closes. A failure leaves the card
+ *  as it was and says why; a grade is not sent twice while one is on its way. */
 export async function gradeWord(word: string, grade: Grade): Promise<void> {
     if (globalStore.get(studyReviewBusyAtom) != null) {
         return;
@@ -138,6 +143,11 @@ export async function gradeWord(word: string, grade: Grade): Promise<void> {
     globalStore.set(studyReviewErrorAtom, null);
     try {
         const entry = await RpcApi.StudyReviewCommand(TabRpcClient, { word, grade });
+        // the step opens first: the graded word's new due time takes it out of the queue, and the card on top must not
+        // change for a frame in between
+        if (grade === "good" || grade === "easy") {
+            startUseIt(entry.word);
+        }
         globalStore.set(studyWordsAtom, (cur) =>
             cur == null
                 ? cur

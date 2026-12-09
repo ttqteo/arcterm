@@ -23,6 +23,7 @@ import {
     studyOverviewErrorAtom,
     studyRangeAtom,
 } from "./studysurfacestore";
+import { mistakeLabel } from "./studytips";
 import {
     isEmptyOverview,
     mistakeRows,
@@ -117,7 +118,7 @@ function Recap({ recap, words }: { recap: StudyRecap; words: string[] }) {
                 ) : (
                     top.map((m) => (
                         <div key={m.kind} data-study-top={m.kind} className="text-[12.5px] text-secondary">
-                            {m.kind}
+                            {mistakeLabel(m.kind)}
                             <span className="text-muted">
                                 {m.example ? ` · ${m.example}` : ""} · {m.week > 0 ? m.week : m.total}×
                             </span>
@@ -205,7 +206,7 @@ function MistakesTable({ rows, column }: { rows: StudyMistakeCount[]; column: st
                                 className="border-t border-border align-top"
                             >
                                 <td className="py-[7px] pr-[8px]">
-                                    {m.kind}
+                                    <span data-study-mistake-label>{mistakeLabel(m.kind)}</span>
                                     {m.example ? (
                                         <span className="block text-[11.5px] text-muted">{m.example}</span>
                                     ) : null}
