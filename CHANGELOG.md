@@ -69,6 +69,8 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- In the palette's Commands scope, the best match now comes first, as in All, so Enter runs it. Typing
+  `c:resume brainstorm` used to pick Resume on an agent whose name held those words instead of Resume brainstorm….
 - arcterm holds less memory after hours of agent work: each terminal's output, and each call that never got an answer,
   left something behind that only a restart cleared.
 - On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
