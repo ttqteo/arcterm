@@ -60,6 +60,8 @@ function modelOf(c: Fresh, roster: BubbleTab[], live: BubbleTab[] = roster) {
 }
 
 const B1 = { project: "arcterm", boardId: "b1" };
+// a draft's first message with Model/Effort left at Default
+const FIRST = { task: "", model: "default", effort: "default" } as const;
 const board = (c: Fresh) => c.globalStore.get(c.BB.boardBubblesAtom);
 const stage = (c: Fresh) => c.globalStore.get(c.BB.boardStageAtom);
 
@@ -92,11 +94,11 @@ afterEach(() => {
 });
 
 describe("newBubbleAgent", () => {
-    it("starts Claude in the board's project folder with the launcher's flags, and no task or branch", async () => {
+    it("starts Claude in the board's project folder with the launcher's flags, and no branch", async () => {
         const c = await fresh();
         c.globalStore.set(c.N.naFlagsAtom, { claude: { "skip-permissions": true } });
         const m = modelOf(c, [tab("new1")], []);
-        void c.S.newBubbleAgent(m as never, B1);
+        void c.S.newBubbleAgent(m as never, B1, FIRST);
         await settle();
         expect(launchAgent).toHaveBeenCalledTimes(1);
         const [, opts] = launchAgent.mock.calls[0];
@@ -112,11 +114,30 @@ describe("newBubbleAgent", () => {
         expect(opts.startupCommand).toContain("--dangerously-skip-permissions");
     });
 
+    it("sends the first message as the task and adds the Model/Effort pick to this launch's command", async () => {
+        const c = await fresh();
+        c.globalStore.set(c.N.naFlagsAtom, { claude: { "skip-permissions": true } });
+        const m = modelOf(c, [tab("new1")], []);
+        const id = await c.S.newBubbleAgent(m as never, B1, {
+            task: "fix the tests",
+            model: "claude-opus-5-5",
+            effort: "high",
+        });
+        expect(id).toBe("new1");
+        const [, opts] = launchAgent.mock.calls[0];
+        expect(opts.task).toBe("fix the tests");
+        expect(opts.startupCommand).toContain("--dangerously-skip-permissions");
+        expect(opts.startupCommand).toContain("--model claude-opus-5-5");
+        expect(opts.startupCommand).toContain("--effort high");
+        // the pick is this launch's only: New agent's remembered flags are as they were
+        expect(c.globalStore.get(c.N.naFlagsAtom)).toEqual({ claude: { "skip-permissions": true } });
+    });
+
     it("holds the board in front for the new tab and attaches it at once, while it still boots", async () => {
         const c = await fresh();
         // the pending row is on the app's roster; the reporter has not registered it yet
         const m = modelOf(c, [tab("new1")], []);
-        await c.S.newBubbleAgent(m as never, B1);
+        await c.S.newBubbleAgent(m as never, B1, FIRST);
         expect(stage(c)).toEqual({ board: "arcterm/b1", holder: "new1" });
         expect(board(c)).toEqual({ "arcterm/b1": ["new1"] });
     });
@@ -124,7 +145,7 @@ describe("newBubbleAgent", () => {
     it("waits for a tab that is not on the app's roster yet, and attaches it when it shows", async () => {
         const c = await fresh();
         const m = modelOf(c, [], []);
-        const done = c.S.newBubbleAgent(m as never, B1);
+        const done = c.S.newBubbleAgent(m as never, B1, FIRST);
         await settle();
         expect(board(c)).toEqual({});
         c.globalStore.set(m.agentsAtom, [tab("new1")]);
@@ -135,7 +156,7 @@ describe("newBubbleAgent", () => {
     it("attaches nothing for a tab that never shows on the app's roster", async () => {
         const c = await fresh();
         const m = modelOf(c, [], []);
-        const done = c.S.newBubbleAgent(m as never, B1);
+        const done = c.S.newBubbleAgent(m as never, B1, FIRST);
         await settle();
         await vi.advanceTimersByTimeAsync(11_000);
         await done;
@@ -149,7 +170,7 @@ describe("newBubbleAgent", () => {
         ] as never);
         const m = modelOf(c, [tab("old"), tab("new1")], [tab("old")]);
         c.BB.setReportedAgents([tab("old")]);
-        await c.S.newBubbleAgent(m as never, B1);
+        await c.S.newBubbleAgent(m as never, B1, FIRST);
         // a bubble at once, but the board's chat stays on the old one
         expect(board(c)).toEqual({ "arcterm/b1": ["new1"] });
         expect(moveBoardToChat).not.toHaveBeenCalled();
@@ -169,7 +190,7 @@ describe("newBubbleAgent", () => {
             blockId === "blk-tie" ? "/elsewhere/arcterm" : null
         );
         const m = modelOf(c, [tab("tie"), tab("new1")]);
-        await c.S.newBubbleAgent(m as never, B1);
+        await c.S.newBubbleAgent(m as never, B1, FIRST);
         expect(launchAgent.mock.calls[0][1].projectPath).toBe("/elsewhere/arcterm");
     });
 
@@ -179,7 +200,7 @@ describe("newBubbleAgent", () => {
         c.globalStore.set(c.BB.boardBubblesAtom, { "arcterm/b1": ["a1", "a2"] });
         resolveCwd.mockImplementation(async (_t: unknown, blockId: string) => `/cwd/${blockId}`);
         const m = modelOf(c, [tab("a1"), tab("a2"), tab("new1")]);
-        await c.S.newBubbleAgent(m as never, B1);
+        await c.S.newBubbleAgent(m as never, B1, FIRST);
         expect(launchAgent.mock.calls[0][1].projectPath).toBe("/cwd/blk-a2");
     });
 
@@ -187,7 +208,7 @@ describe("newBubbleAgent", () => {
         const c = await fresh();
         registry.current = {};
         const m = modelOf(c, [tab("a1")]);
-        await c.S.newBubbleAgent(m as never, B1);
+        expect(await c.S.newBubbleAgent(m as never, B1, FIRST)).toBeNull();
         expect(launchAgent).not.toHaveBeenCalled();
         expect(pushToast).toHaveBeenCalledTimes(1);
         expect(pushToast.mock.calls[0][0]).toMatchObject({ level: "error", title: expect.stringContaining("arcterm") });
@@ -199,7 +220,7 @@ describe("newBubbleAgent", () => {
         const c = await fresh();
         launchAgent.mockRejectedValue(new Error("no active workspace"));
         const m = modelOf(c, [tab("a1")]);
-        await c.S.newBubbleAgent(m as never, B1);
+        expect(await c.S.newBubbleAgent(m as never, B1, FIRST)).toBeNull();
         expect(pushToast).toHaveBeenCalledWith(
             expect.objectContaining({
                 level: "error",
@@ -209,6 +230,100 @@ describe("newBubbleAgent", () => {
         );
         expect(stage(c)).toBeNull();
         expect(board(c)).toEqual({});
+    });
+});
+
+describe("a board's draft", () => {
+    const DRAFT = "draft:arcterm/b1";
+    const drafts = (c: Fresh) => c.globalStore.get(c.S.boardDraftsAtom);
+    const open = (c: Fresh) => c.globalStore.get(c.S.bubbleOpenAtom);
+    const type = (c: Fresh, text: string) =>
+        c.globalStore.set(
+            c.S.boardDraftsAtom,
+            new Map([["arcterm/b1", { text, model: "default", effort: "default" }]])
+        );
+
+    it("opens without starting anything, and folds an agent's open window (one window at a time)", async () => {
+        const c = await fresh();
+        c.S.toggleBubble("a1");
+        c.S.toggleBubble(DRAFT);
+        expect(open(c)).toEqual(new Set([DRAFT]));
+        expect(launchAgent).not.toHaveBeenCalled();
+        // and an agent's window opening folds the draft's
+        c.S.toggleBubble("a1");
+        expect(open(c)).toEqual(new Set(["a1"]));
+    });
+
+    it("keeps its text when folded, and leaves no draft once its text was cleared", async () => {
+        const c = await fresh();
+        c.S.toggleBubble(DRAFT);
+        type(c, "half a thought");
+        c.S.foldBubble(DRAFT);
+        expect(drafts(c).get("arcterm/b1")?.text).toBe("half a thought");
+        c.S.toggleBubble(DRAFT);
+        type(c, "   ");
+        c.S.foldBubble(DRAFT);
+        expect(drafts(c).has("arcterm/b1")).toBe(false);
+    });
+
+    it("sends: the agent starts with the message and the pick, the draft goes, its window hands its place over", async () => {
+        const c = await fresh();
+        const m = modelOf(c, [tab("new1")], []);
+        c.S.toggleBubble(DRAFT);
+        c.globalStore.set(
+            c.S.boardDraftsAtom,
+            new Map([["arcterm/b1", { text: " hello ", model: "claude-sonnet-5-5", effort: "low" }]])
+        );
+        const sent = c.S.sendDraft(m as never, B1);
+        // pending while it starts
+        expect(c.globalStore.get(c.S.draftSentAtom)).toEqual({ board: "arcterm/b1", text: "hello", images: 0 });
+        await sent;
+        const [, opts] = launchAgent.mock.calls[0];
+        expect(opts.task).toBe("hello");
+        expect(opts.startupCommand).toContain("--model claude-sonnet-5-5");
+        expect(opts.startupCommand).toContain("--effort low");
+        expect(drafts(c).has("arcterm/b1")).toBe(false);
+        expect(c.globalStore.get(c.S.draftSentAtom)).toBeNull();
+        // the agent's window stands where the draft's stood, with no entrance
+        expect(open(c)).toEqual(new Set(["new1"]));
+        expect(c.globalStore.get(c.S.bubbleHandoffAtom)).toBe("new1");
+        // folding it forgets the handoff, so the next opening has its entrance
+        c.S.foldBubble("new1");
+        expect(c.globalStore.get(c.S.bubbleHandoffAtom)).toBeNull();
+    });
+
+    it("keeps the draft and its window when the launch fails", async () => {
+        const c = await fresh();
+        launchAgent.mockRejectedValue(new Error("no active workspace"));
+        const m = modelOf(c, [tab("a1")]);
+        c.S.toggleBubble(DRAFT);
+        type(c, "hello");
+        await c.S.sendDraft(m as never, B1);
+        expect(pushToast).toHaveBeenCalledTimes(1);
+        expect(drafts(c).get("arcterm/b1")?.text).toBe("hello");
+        expect(open(c)).toEqual(new Set([DRAFT]));
+        expect(c.globalStore.get(c.S.draftSentAtom)).toBeNull();
+    });
+
+    it("keeps the draft on a board with no folder for its project", async () => {
+        const c = await fresh();
+        registry.current = {};
+        const m = modelOf(c, []);
+        c.S.toggleBubble(DRAFT);
+        type(c, "hello");
+        await c.S.sendDraft(m as never, B1);
+        expect(launchAgent).not.toHaveBeenCalled();
+        expect(pushToast.mock.calls[0][0]).toMatchObject({ title: expect.stringContaining("No folder") });
+        expect(drafts(c).get("arcterm/b1")?.text).toBe("hello");
+    });
+
+    it("sends nothing with nothing typed", async () => {
+        const c = await fresh();
+        const m = modelOf(c, [tab("new1")]);
+        c.S.toggleBubble(DRAFT);
+        type(c, "  ");
+        await c.S.sendDraft(m as never, B1);
+        expect(launchAgent).not.toHaveBeenCalled();
     });
 });
 
