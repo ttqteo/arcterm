@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { BlockNodeModel } from "@/app/block/blocktypes";
+import { whileShown } from "@/app/element/pagehidden";
 import { setBadge } from "@/app/store/badge";
 import { getFileSubject } from "@/app/store/wps";
 import { RpcApi } from "@/app/store/wshclientapi";
@@ -115,7 +116,12 @@ function startFitAudit() {
         return;
     }
     fitAuditStarted = true;
-    setInterval(() => auditAllFits("timer"), FitAuditMs);
+    // a hidden page lays nothing out: the audit reads each terminal's box, which would force a layout per tick while the
+    // window is minimized. It audits again as the page shows (below).
+    whileShown(() => {
+        const timer = setInterval(() => auditAllFits("timer"), FitAuditMs);
+        return () => clearInterval(timer);
+    });
     // the WebGL renderer keeps its glyphs in a GPU texture that can be lost with no context-loss event (Chromium after
     // sleep, or a GPU stall while the machine is short of RAM): backgrounds still draw and most text goes missing.
     // Rebuilding the atlas when the window comes back redraws the text.

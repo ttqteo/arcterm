@@ -181,6 +181,21 @@ export function checkMemory(project: string): Promise<void> {
     });
 }
 
+// Fix all: one headless model call over the project's lint Reviews, applied as one change with Undo. like a
+// check it runs in the background and returns at once, so the list is re-read for "Fixing…" to show without
+// waiting on the update event. the backend refuses before it returns (a check or an ask running, a shared
+// folder, nothing to fix, a missing folder), and its reason lands in the alert.
+export function fixMemoryLint(project: string): Promise<void> {
+    return busy(async () => {
+        try {
+            await RpcApi.FixMemoryLintCommand(TabRpcClient, { project }, { timeout: READ_TIMEOUT_MS });
+        } catch (e) {
+            throw new Error(`Could not start Fix all in ${project}: ${errText(e)}`);
+        }
+        await loadMemory();
+    });
+}
+
 // the shown project and change, as the tab draws them
 export function memorySelection(): MemorySelection {
     return resolveSelection(

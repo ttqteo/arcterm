@@ -76,9 +76,10 @@ func sweepOnce(ctx context.Context, now time.Time) {
 }
 
 // sweepDue: its next check is due (a week after the last attempt, failed or not) or it was never
-// attempted, and it's not kept sharing (the user chose to keep sharing, so only Check now checks it).
+// attempted, and it's not kept sharing (the user chose to keep sharing, so only Check now checks it). A project
+// being checked or fixed is not due: its next tick finds it free.
 func sweepDue(st *State, now time.Time) bool {
-	if st.Checking || now.UnixMilli() < st.NextCheckAt {
+	if st.Checking || st.Fixing != nil || now.UnixMilli() < st.NextCheckAt {
 		return false
 	}
 	return !slices.ContainsFunc(st.Changes, func(c wshrpc.MemChange) bool {
@@ -86,8 +87,8 @@ func sweepDue(st *State, now time.Time) bool {
 	})
 }
 
-// sweepClearStale ends the checks a previous process was running when it stopped, so the tab never
-// reads "Checking…" forever.
+// sweepClearStale ends the checks and the Fix all runs a previous process was running when it stopped, so the tab
+// never reads "Checking…" or "Fixing…" forever.
 func sweepClearStale() {
 	for name := range registryFn() {
 		st, err := Load(name)
@@ -95,11 +96,11 @@ func sweepClearStale() {
 			log.Printf("memhygiene: clearing stale checks: %v\n", err)
 			continue
 		}
-		if !st.Checking {
+		if !st.Checking && st.Fixing == nil {
 			continue
 		}
 		if _, err := Update(name, func(st *State) error {
-			st.Checking, st.LastError = false, sweepInterrupted
+			st.Checking, st.Fixing, st.LastError = false, nil, sweepInterrupted
 			return nil
 		}); err != nil {
 			log.Printf("memhygiene: clearing stale checks: %v\n", err)

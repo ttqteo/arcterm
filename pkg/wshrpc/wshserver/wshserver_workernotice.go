@@ -14,6 +14,7 @@ import (
 
 	"github.com/wavetermdev/waveterm/pkg/agentsessions"
 	"github.com/wavetermdev/waveterm/pkg/agentworker"
+	"github.com/wavetermdev/waveterm/pkg/baseds"
 	"github.com/wavetermdev/waveterm/pkg/conductor"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
@@ -116,6 +117,17 @@ func workerLabel(row *agentRow) string {
 	return originGoal(title)
 }
 
+// workerNoticeLine is what a worker's parent is told, given the worker's agent:turnend: that its turn ended, or, when the
+// idle that stamped that end is the exit of its process (its latest status is a ProcessExit with that very Ts), that it
+// stopped before the turn ended. A worker that finished its turn and exited after carries the Stop's earlier stamp, so
+// its parent hears the turn ended.
+func workerNoticeLine(row *agentRow, turnEnd int64) string {
+	if row.status.Hook == baseds.AgentHook_ProcessExit && row.status.Ts == turnEnd {
+		return agentworker.StoppedNoticeLine(row.TabId, workerLabel(row))
+	}
+	return agentworker.NoticeLine(row.TabId, workerLabel(row))
+}
+
 // markNoticeOwed records that the turn handed to a worker's block at sentAt (unix ms) owes its parent a notice.
 func markNoticeOwed(ctx context.Context, blockId string, sentAt int64) error {
 	return updateBlockMeta(ctx, blockId, waveobj.MetaMapType{waveobj.MetaKey_AgentNoticeOwed: sentAt})
@@ -210,11 +222,11 @@ func notifyWorkerParents(ctx context.Context) {
 			if factsTabIsConductor(facts, parent.TabId) && compactConductorFirst(ctx, parent, false) {
 				continue
 			}
-			deliverAgentMessage(parent.blockId, agentworker.NoticeLine(row.TabId, workerLabel(row)))
+			deliverAgentMessage(parent.blockId, workerNoticeLine(row, f.TurnEnd))
 			told[parent.TabId] = true
 			finishNotice(ctx, row, key, now, waveobj.MetaMapType{waveobj.MetaKey_AgentNoticeOwed: nil, waveobj.MetaKey_AgentNoticeTs: now.UnixMilli()})
 		case agentworker.NoticeWake:
-			if err := originWake(ctx, parent, agentworker.NoticeLine(row.TabId, workerLabel(row)), false); err != nil {
+			if err := originWake(ctx, parent, workerNoticeLine(row, f.TurnEnd), false); err != nil {
 				log.Printf("agent workers: waking %s to tell it worker %s is idle: %v\n", parent.Name, row.Name, err)
 				holdOrigin(key, originWakeRetry)
 				continue
@@ -282,13 +294,15 @@ func sleepWorkerAtOnce(ctx context.Context, row *agentRow, now time.Time) {
 }
 
 // The worker blocks: the agent block of every tab `wsh agents start` made, kept in memory so the notice and the hour
-// close cost nothing on a machine with no worker. A start adds its block, the close hook removes it, and the first
-// pass seeds the set with the workers an earlier wavesrv left open.
+// close cost nothing on a machine with no worker. A start adds its block, the close hook removes it, and the passes
+// seed the set with the workers an earlier wavesrv left open, until one seed succeeds.
 var (
 	workerBlocksMu sync.Mutex
 	workerBlocks   = map[string]struct{}{}
-	// workerBlocksSeedOnce makes workerBlocksSeed scan the tabs once per process.
-	workerBlocksSeedOnce sync.Once
+	// workerBlocksSeedMu serializes the seed's scan; workerBlocksSeeded says one succeeded, after which no call scans
+	// again. A scan that failed leaves it false, so the next call tries again.
+	workerBlocksSeedMu sync.Mutex
+	workerBlocksSeeded bool
 	// workerBlocksLoadTabs reads every tab for the seed. A var so tests need no store.
 	workerBlocksLoadTabs = func(ctx context.Context) ([]*waveobj.Tab, error) {
 		return wstore.DBGetAllObjsByTypeShared[*waveobj.Tab](ctx, waveobj.OType_Tab)
@@ -331,25 +345,31 @@ func workerBlocksList() []string {
 	return slices.Sorted(maps.Keys(workerBlocks))
 }
 
-// workerBlocksSeed adds, once per process, every block of every tab whose meta names a parent (agent:parenttab): the
-// workers a wavesrv that has since stopped started. It is one scan of the tabs. A scan that fails is logged and
-// leaves the set as it is: the workers started since this process began are still added by their start.
+// workerBlocksSeed adds every block of every tab whose meta names a parent (agent:parenttab): the workers a wavesrv
+// that has since stopped started. It is one scan of the tabs, made until one succeeds: a scan that fails is logged and
+// leaves the set as it is, and the next call (the next pass, or the next idle report) scans again, so one failure
+// never hides the workers an earlier wavesrv left open for the rest of the process. The workers started since this
+// process began are added by their start either way.
 func workerBlocksSeed(ctx context.Context) {
-	workerBlocksSeedOnce.Do(func() {
-		tabs, err := workerBlocksLoadTabs(ctx)
-		if err != nil {
-			log.Printf("agent workers: reading the tabs to find the workers an earlier run left open: %v", err)
-			return
+	workerBlocksSeedMu.Lock()
+	defer workerBlocksSeedMu.Unlock()
+	if workerBlocksSeeded {
+		return
+	}
+	tabs, err := workerBlocksLoadTabs(ctx)
+	if err != nil {
+		log.Printf("agent workers: reading the tabs to find the workers an earlier run left open (tried again on the next pass): %v", err)
+		return
+	}
+	workerBlocksMu.Lock()
+	defer workerBlocksMu.Unlock()
+	for _, tab := range tabs {
+		if agentworker.ParentOf(tab.Meta) == "" {
+			continue
 		}
-		workerBlocksMu.Lock()
-		defer workerBlocksMu.Unlock()
-		for _, tab := range tabs {
-			if agentworker.ParentOf(tab.Meta) == "" {
-				continue
-			}
-			for _, blockId := range tab.BlockIds {
-				workerBlocks[blockId] = struct{}{}
-			}
+		for _, blockId := range tab.BlockIds {
+			workerBlocks[blockId] = struct{}{}
 		}
-	})
+	}
+	workerBlocksSeeded = true
 }

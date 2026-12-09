@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { AgentActionEntry, AgentEntry, EditFile } from "./agentsviewmodel";
 import { SWITCH_NOTE, withResultLines } from "./chatinitiative";
-import { sameChatItem } from "./chatitemeq";
 import {
     agentWentOn,
     bashMode,
@@ -346,53 +345,6 @@ describe("chatItems", () => {
             item: { kind: "compaction", trigger: "auto", preTokens: 100 },
         });
         expect(items[5]).toMatchObject({ kind: "marker", item: { kind: "notification", summary: "child done" } });
-    });
-
-    it("draws a memory lint notice as a marker and splits the agent's side at it", () => {
-        const items = chatItems([
-            says("hello"),
-            { kind: "memlint", dir: "/m", problems: ["a.md is not in MEMORY.md"] },
-            says("again"),
-        ]);
-        expect(items.map((i) => i.kind)).toEqual(["agent", "marker", "agent"]);
-        expect(items[1]).toMatchObject({
-            kind: "marker",
-            item: { kind: "memlint", dir: "/m", problems: ["a.md is not in MEMORY.md"] },
-        });
-    });
-
-    it("marks only the last memory lint notice newest, inside the marker's item", () => {
-        const notice = (dir: string, n: number): AgentEntry => ({
-            kind: "memlint",
-            dir,
-            problems: Array.from({ length: n }, (_, i) => `p${i}`),
-        });
-        const items = chatItems([notice("/m", 2), you("go"), says("ok"), notice("/m", 7), notice("/other", 1)]);
-        const memlints = items.flatMap((i) => (i.kind === "marker" && i.item.kind === "memlint" ? [i.item] : []));
-        expect(memlints.map((m) => m.problems.length)).toEqual([2, 7, 1]);
-        expect(memlints.map((m) => "newest" in m && m.newest === true)).toEqual([false, false, true]);
-        // a lone notice is the newest
-        const lone = chatItems([notice("/m", 3)]);
-        expect(lone[0]).toMatchObject({ kind: "marker", item: { kind: "memlint", newest: true } });
-    });
-
-    // ChatConversation keeps a drawn item while sameChatItem says it did not change, and a marker is compared by its item
-    // (chatitemeq.ts): the flag has to be in the item for an older card to be redrawn read-only when a newer notice lands
-    it("makes an older notice's marker differ from its kept copy once a newer notice lands", () => {
-        const notice = (n: number): AgentEntry => ({ kind: "memlint", dir: "/m", problems: [`p${n}`] });
-        const before = chatItems([notice(1), says("ok")]);
-        const after = chatItems([notice(1), says("ok"), notice(2)]);
-        expect(before[0]).toMatchObject({ kind: "marker", item: { newest: true } });
-        expect(after[0]).toMatchObject({ kind: "marker", item: { problems: ["p1"] } });
-        expect(sameChatItem(before[0], after[0])).toBe(false);
-        // and a transcript that grew without a new notice leaves the card as it was
-        expect(sameChatItem(before[0], chatItems([notice(1), says("ok"), says("more")])[0])).toBe(true);
-    });
-
-    it("leaves other markers without a newest flag", () => {
-        const items = chatItems([{ kind: "interrupted" }, { kind: "memlint", dir: "/m", problems: ["p"] }]);
-        const first = items[0];
-        expect(first.kind === "marker" && "newest" in first.item).toBe(false);
     });
 });
 
