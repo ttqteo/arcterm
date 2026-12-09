@@ -89,6 +89,8 @@ import { aloneOnDoubleClick, boardOfBubble } from "../boards/boardbubbles";
 import {
     boardBubblesAtom,
     bubbleAloneAtom,
+    bubbleHoverProps,
+    hoveredBubbleBoardAtom,
     pickFromTree,
     stageShownAtom,
     standInForAtom,
@@ -1848,10 +1850,22 @@ function ParentRow({
     // lit while the pointer is on a run it started; a lead's row, or a quick run's, lights the agent that started its run
     const lit = useOriginLit(`agent:${agent.id}`);
     const ownRunId = lead != null ? lead.run.runId : agent.runId;
-    const originHover =
+    const runHover =
         ownRunId != null
             ? originHoverProps(model, ownRunId, lead != null ? lead.run.originId : lineage.origins?.[agent.id])
             : undefined;
+    // and a board's bubble lights its board's row (BoardRow)
+    const bubbleHover = bubbleHoverProps(agent.id);
+    const originHover = {
+        onPointerEnter: () => {
+            runHover?.onPointerEnter();
+            bubbleHover.onPointerEnter();
+        },
+        onPointerLeave: () => {
+            runHover?.onPointerLeave();
+            bubbleHover.onPointerLeave();
+        },
+    };
     const laterAt = laterSince(useAtomValue(laterMarksAtom), agent.transcriptPath);
     const pinned = laterSince(useAtomValue(pinMarksAtom), agent.transcriptPath) != null;
 
@@ -4164,10 +4178,14 @@ function BoardRow({
 }) {
     const { show, onContextMenu, selected: open } = useBoardActions(model, row);
     const where = showProject ? rowProjectLabel(row.project) : "";
+    // lit while the pointer is on one of its bubbles' rows (bubbleHoverProps); only this row redraws when it changes
+    const key = `${row.boardProject}/${row.boardId}`;
+    const lit = useAtomValue(useMemo(() => atom((get) => get(hoveredBubbleBoardAtom) === key), [key])) && !open;
     return (
         <div
             data-tree-board={row.boardId}
             data-tree-board-open={open ? "" : undefined}
+            data-tree-board-lit={lit ? "" : undefined}
             role="button"
             tabIndex={-1}
             title={row.chat !== "" ? `${row.name} · reads ${row.chat}` : row.name}
@@ -4175,9 +4193,11 @@ function BoardRow({
             onContextMenu={onContextMenu}
             className={cn(
                 "relative flex min-w-0 cursor-pointer flex-col rounded-[6px] px-[10px] py-[6px] transition-colors duration-[140ms]",
-                open ? "bg-surface-selected" : "hover:bg-surface-hover"
+                open ? "bg-surface-selected" : "hover:bg-surface-hover",
+                lit && "isolate"
             )}
         >
+            {lit ? <OriginLitWash /> : null}
             {/* line 1, as an agent's: the glyph and the name */}
             <div className="flex min-w-0 items-center gap-[9px]">
                 <Slot>

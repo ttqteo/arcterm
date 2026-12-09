@@ -24,6 +24,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
 ## 2026-12-09
+- [ ] (arcterm) **A board's bubble lights its board's row on hover** (`agenttree.tsx` BoardRow `data-tree-board-lit`,
+  `boardbubblesstore.ts` bubbleHoverProps; typecheck only, never run in the app). Pin an agent that is a bubble of a
+  board (its second line reads `project › <board>`) and hover its row: the board's row further down takes the hover
+  wash at once and loses it when the pointer leaves, with no fade trail across rows. The board in front (already
+  selected) does not change; an agent on no board lights nothing.
 - [ ] (arcterm) **Show earlier steps by 10 turns and stays drawn across a switch** (`chatconversation.tsx` showEarlier,
   `earlierTurnStart`, `transcriptplace.ts` drawnFrom; unit tests only, never run in the app). In a long agent heavy with
   tool calls, the pinned prompt bar counts N turns; a press of Show earlier makes it about N+10, not the whole session,
