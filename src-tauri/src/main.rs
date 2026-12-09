@@ -526,6 +526,24 @@ fn open_debug_port_at_launch(identifier: &str) -> Option<String> {
     ))
 }
 
+// Drops a `--remote-debugging-port` the packaged app inherited from whoever opened it (debugport::without_port), so
+// the port opens only from the marker file. Every launch, a bench one too. Returns the line to log.
+#[cfg(all(windows, not(debug_assertions)))]
+fn drop_inherited_debug_port() -> Option<String> {
+    const ARGS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    let existing = std::env::var(ARGS_ENV).ok()?;
+    let kept = debugport::without_port(&existing)?;
+    if kept.is_empty() {
+        std::env::remove_var(ARGS_ENV);
+    } else {
+        std::env::set_var(ARGS_ENV, &kept);
+    }
+    Some(format!(
+        "[tauri] dropped an inherited DevTools port from {ARGS_ENV} ({existing}): only the data dir's {} file opens one",
+        debugport::MARKER_NAME
+    ))
+}
+
 // WKWebView underlines every word its English checker does not know, so every Vietnamese word typed in the app. Turning
 // that off in a box (spellcheck=false) also turns off macOS Text Replacement there (System Settings → Keyboard → Text
 // Replacements, such as sv → sinh viên), which WebKit runs only where spellcheck is on. So on a Mac the webview's own
@@ -558,6 +576,8 @@ fn main() {
     if let Some(home) = bench::home() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", bench::webview_dir(home));
     }
+    #[cfg(all(windows, not(debug_assertions)))]
+    let inherited_port_note = drop_inherited_debug_port();
     // a bench launch opens no port: it runs beside the person's arcterm, which may hold it
     #[cfg(all(windows, not(debug_assertions)))]
     let debug_port_note = if bench::home().is_some() {
@@ -729,6 +749,10 @@ fn main() {
             }
             #[cfg(all(windows, not(debug_assertions)))]
             if let Some(note) = &app_id_note {
+                applog::log_line(note);
+            }
+            #[cfg(all(windows, not(debug_assertions)))]
+            if let Some(note) = &inherited_port_note {
                 applog::log_line(note);
             }
             #[cfg(all(windows, not(debug_assertions)))]

@@ -37,6 +37,11 @@ and a picture given to a line that is not big.
 - In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
   in small text, then a thin line to the edge.
 
+### Fixed
+
+- arcterm updated from one of its own terminals no longer leaves a DevTools port open that any program on the machine
+  could use to drive it: only the data folder's `debug-port` file opens one now.
+
 ## 1.17.0 — 2026-12-09
 
 ### Added
