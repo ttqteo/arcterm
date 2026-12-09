@@ -82,10 +82,13 @@ councildoc, counciltree, `CouncilListCommand`, `projectactivity.Aggregate`): all
 by id, so no caller changes. `Load(id)` stays a fresh read.
 
 Why: the folder changes only when a council saves, while attention gathers ~1.2 times a second. Size plus mtime is
-how `usagestats.cachedFileParse` already detects a changed transcript. A council `Save` writes a temp file and renames
-it over the old one, so the saved file gets a new mtime. Two saves of the same size within one filesystem clock tick
-(100 ns on NTFS, 1 ns on APFS) would look unchanged, but a real save also stamps `Updated` in ms and goes through the
-id lock and a rename, so that does not happen in practice. Not chosen: the council folder watcher
+how `usagestats.cachedFileParse` already detects a changed transcript, but here it covers only changes made outside
+wavesrv. wavesrv's own writes invalidate directly. Same-size saves inside one mtime tick do happen: the plan review
+measured 42 of 3,000 same-size saves 1.6 ms apart sharing an mtime, and re-saves are usually the same size (fixed-width
+ids and ms stamps). So `writeLocked` and `Remove` drop that path's entry under the cache mutex, and a generation counter
+that writes bump keeps a `List` that began before a write from storing what it read. Only a JSON parse error is held
+as failed: a read error (a busy file, or one missing for an instant) is never cached, so it cannot hide a valid
+council. Not chosen: the council folder watcher
 (`council/watch.go`) as the invalidation signal. A missed event would serve a stale council forever, while a stat check
 cannot miss.
 
@@ -111,8 +114,10 @@ two results:
 - the file's own records as `transcriptRecords` computes them for that file alone (claude, else the codex fallback, or
   the agy, opencode-shadow or pi parse).
 
-`TranscriptUsage` composes the parent's own records with each subagent file's own entry, exactly as `transcriptRecords`
-does today.
+`TranscriptUsage` composes the parent's own records with its subagents' records exactly as `transcriptRecords` does
+today. A subagent file contributes only `extractClaude(readClaudeLines(file))`, so its entry holds just that. Subagents
+are added only when the parent's claude records are non-empty, so a codex parent never counts them. The composition
+builds a fresh slice on every call: appending onto a cached slice would write into the shared backing array.
 
 `LastCacheWrite` keeps its answer: the parent's claude records only, with no subagents and no codex, agy or pi fallback.
 So a codex transcript still gives nil, and a parent whose subagent alone wrote cache still gives what it gives today.
