@@ -23,6 +23,13 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
 [part 8](hand-checks-8.md) · [part 7](hand-checks-7.md) · [part 6](hand-checks-6.md) · [part 5](hand-checks-5.md) ·
 [part 4](hand-checks-4.md) · [part 3](hand-checks-3.md) · [part 2](hand-checks-2.md) (oldest).
 
+## 2026-12-09
+- [ ] (arcterm) **Show earlier steps by 10 turns and stays drawn across a switch** (`chatconversation.tsx` showEarlier,
+  `earlierTurnStart`, `transcriptplace.ts` drawnFrom; unit tests only, never run in the app). In a long agent heavy with
+  tool calls, the pinned prompt bar counts N turns; a press of Show earlier makes it about N+10, not the whole session,
+  and what was in view stays put. Scroll up to the top by hand: 10 more each time. Switch to another agent and back:
+  the count is what it was, and the view does not jump as the earlier lines are read again.
+
 ## 2026-12-08
 - [ ] (arcterm) **A sleeping agent keeps its row where it was** (`agentsidebarmodel.ts` projectTree, `flatlist.ts`;
   the "N asleep" group is gone). Unit tests only; the `agent-list-flat` step 6 and `rail-blocks` step 10 scenarios were

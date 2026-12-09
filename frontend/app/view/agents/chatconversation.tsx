@@ -9,8 +9,9 @@
 // each that opens its diff. Your prompt pins to the top once it scrolls away (pinnedpromptbar.tsx), as in the live feed.
 // The items are chatmodel.ts's; the pieces shared with the other transcript views (a diff body, the compaction and
 // interruption markers) are narrationtimeline.tsx's.
-// Only the last CHAT_RENDER_STEP items are drawn at first; "Show earlier" draws that many more and, once all are drawn,
-// asks the caller for earlier entries. The place the reader left it is kept under `placeId` (transcriptplace.ts).
+// Only the last CHAT_RENDER_STEP items are drawn at first; "Show earlier" draws CHAT_EARLIER_TURNS more of your turns,
+// asking the caller for earlier entries when fewer are loaded. The place the reader left it is kept under `placeId`, and
+// how far up they drew it, which a mount again draws back to (transcriptplace.ts).
 // A row that arrives at the tail, or a part that lands in a row already there, opens its height on the spring instead of
 // shoving what is above it (Arriving, chatarrival.ts); what is drawn at once (the first load, Show earlier, a restored place)
 // never animates.
@@ -130,9 +131,11 @@ import { linkAt } from "./chatlink";
 import { liveTexts, withLiveReply, type LiveReply } from "./chatlive";
 import { withLostBash, type LostBash } from "./chatlostbash";
 import {
+    CHAT_EARLIER_TURNS,
     CHAT_RENDER_STEP,
     agentWentOn,
     chatItems,
+    earlierTurnStart,
     shownItems,
     type AgentPart,
     type ChatItem,
@@ -206,10 +209,13 @@ import { compactionsByIdAtom, openSubagent } from "./subagentsstore";
 import {
     anchorIndex,
     anchorOf,
+    drawnFrom,
     firstItemBelow,
+    keepDrawnFrom,
     keepTranscriptPlace,
     layoutPerScreenPx,
     transcriptPlace,
+    type PlaceAnchor,
 } from "./transcriptplace";
 import { markTurnsUnread, takeUnreadOpen } from "./unreadagentsstore";
 import { chatTurns, turnsFromItem, unreadRuleLabel, unreadTurns } from "./unreadturns";
@@ -230,6 +236,15 @@ const PROSE = [
 // number CompactTranscript keeps for the item starting at that entry, so a place survives the switch between the two
 function keyIndex(key: string): number {
     return Number(key.slice(key.indexOf(":") + 1));
+}
+
+// the index of the last item starting at or before the entry at `entry`, -1 when none does
+function itemHolding(items: readonly ChatItem[], entry: number): number {
+    let at = -1;
+    for (let i = 0; i < items.length && keyIndex(items[i].key) <= entry; i++) {
+        at = i;
+    }
+    return at;
 }
 
 function Caret({ open }: { open: boolean }) {
@@ -1572,25 +1587,57 @@ export function ChatConversation({
         }
         return placeTrailingRuns(placed.trailing, endedMessages, { endOf, times: itemTimes(stored) });
     }, [placed, endedMessages, convRuns, stored]);
-    // how many of the last items are drawn. Entries arriving at the end are drawn on top of it, so the first drawn item
-    // stays put while the agent works; entries the caller put in front (onLoadEarlier) are drawn a step of once asked for
-    const [win, setWin] = useState({ shown: CHAT_RENDER_STEP, len: items.length, head: entries[0], asked: false });
-    if (win.len !== items.length || win.head !== entries[0]) {
-        const drawn = Math.min(win.shown, win.len);
-        setWin({
-            // the first load (nothing drawn before) starts at a step, like a mount with the entries already there
-            shown:
-                win.len === 0
-                    ? CHAT_RENDER_STEP
-                    : win.head === entries[0]
-                      ? drawn + Math.max(0, items.length - win.len)
-                      : drawn + (win.asked ? CHAT_RENDER_STEP : 0),
+    // How many of the last items are drawn. Entries arriving at the end are drawn on top of it, so the first drawn item
+    // stays put while the agent works; of the entries the caller put in front (onLoadEarlier), CHAT_EARLIER_TURNS turns
+    // are drawn once asked for. `exact` once the reader chose how far up it is drawn (Show earlier, or a mount drawing
+    // back to where they drew it, `reach` while that item is above the lines read): from then on the window is no longer
+    // at least CHAT_RENDER_STEP items, so a step draws its turns and no more
+    const isTurn = (item: ChatItem) =>
+        item.kind === "you" && !("command" in item) && !answers.has(item.key) && !endedMessages.has(item.key);
+    const [win, setWin] = useState(() => {
+        const base = {
+            shown: CHAT_RENDER_STEP,
             len: items.length,
             head: entries[0],
             asked: false,
-        });
+            exact: false,
+            reach: undefined as PlaceAnchor | undefined,
+        };
+        const kept = placeId != null ? drawnFrom(placeId) : undefined;
+        if (kept == null) {
+            return base;
+        }
+        const entry = anchorIndex(entries, kept);
+        return entry < 0
+            ? { ...base, reach: kept }
+            : { ...base, shown: items.length - Math.max(0, itemHolding(items, entry)), exact: true };
+    });
+    if (win.len !== items.length || win.head !== entries[0]) {
+        const drawn = Math.min(win.shown, win.len);
+        // the first load (nothing drawn before) starts at a step, like a mount with the entries already there
+        let shown =
+            win.len === 0
+                ? CHAT_RENDER_STEP
+                : win.head === entries[0]
+                  ? drawn + Math.max(0, items.length - win.len)
+                  : win.asked
+                    ? items.length - (earlierTurnStart(items, items.length - drawn, CHAT_EARLIER_TURNS, isTurn) ?? 0)
+                    : drawn;
+        let { exact, reach } = win;
+        const entry = reach != null ? anchorIndex(entries, reach) : -1;
+        if (entry >= 0) {
+            shown = Math.max(shown, items.length - Math.max(0, itemHolding(items, entry)));
+            exact = true;
+            reach = undefined;
+        }
+        // an ask outlasts entries arriving at the end while its lines are read (a working agent writes every few seconds)
+        const asked = win.asked && win.head === entries[0];
+        setWin({ shown, len: items.length, head: entries[0], asked, exact, reach });
     }
-    const windowed = shownItems(items, Math.max(win.shown, Math.min(CHAT_RENDER_STEP, items.length)));
+    const windowed = shownItems(
+        items,
+        win.exact ? win.shown : Math.max(win.shown, Math.min(CHAT_RENDER_STEP, items.length))
+    );
     const hidden = items.length - windowed.length;
     // a folded judge round's rows are not drawn: what they would pin, list or open goes with them
     const visible = roundFold.hidden.size === 0 ? windowed : windowed.filter((item) => !roundFold.hidden.has(item.key));
@@ -1748,11 +1795,15 @@ export function ChatConversation({
         heightBeforeGrow.current = scroller
             ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: visible[0]?.key }
             : null;
-        if (hidden > 0) {
-            setWin((w) => ({ ...w, shown: visible.length + CHAT_RENDER_STEP }));
+        // the turns are counted above the first item drawn; fewer loaded there, earlier lines are read first
+        const start = earlierTurnStart(items, hidden, CHAT_EARLIER_TURNS, isTurn);
+        if (start != null || onLoadEarlier == null) {
+            setWin((w) => ({ ...w, shown: items.length - (start ?? 0), exact: true, reach: undefined }));
         } else {
-            setWin((w) => ({ ...w, asked: true }));
-            onLoadEarlier?.();
+            // what is drawn now stays drawn while the lines are read (no longer held up by the floor once `exact`)
+            const drawnNow = windowed.length;
+            setWin((w) => ({ ...w, shown: drawnNow, asked: true, exact: true, reach: undefined }));
+            onLoadEarlier();
         }
     };
 
@@ -1768,6 +1819,41 @@ export function ChatConversation({
         heightBeforeGrow.current = null;
         scroller.scrollTop = before.top + (scroller.scrollHeight - before.height);
     }, [firstKey]);
+
+    // How far up the reader drew it, which a mount again draws back to (transcriptplace.ts drawnFrom): kept only once
+    // they chose it, so a Chat they never drew further up opens on its default part
+    const drawnFirst = windowed[0]?.key;
+    useEffect(() => {
+        if (placeId != null && win.exact && win.reach == null && drawnFirst != null) {
+            keepDrawnFrom(placeId, anchorOf(entries, keyIndex(drawnFirst)));
+        }
+    }, [placeId, win.exact, win.reach, drawnFirst]);
+    // Drawing back to it while its item is above the lines read: earlier lines are read (after the fill that follows the
+    // first read) until it is in, and the scroll is noted at each commit meanwhile, so what is in view stays put when the
+    // items are drawn in front of it (the effect above). With the start reached and the item not found (the file was
+    // written again), the default part stays and nothing is kept
+    useLayoutEffect(() => {
+        if (win.reach == null) {
+            return;
+        }
+        const scroller = scrollParent(rootRef.current);
+        heightBeforeGrow.current = scroller
+            ? { top: scroller.scrollTop, height: scroller.scrollHeight, first: firstKey }
+            : null;
+    });
+    useEffect(() => {
+        if (win.reach == null || catchingUp) {
+            return;
+        }
+        if (onLoadEarlier != null) {
+            onLoadEarlier();
+            return;
+        }
+        if (placeId != null) {
+            keepDrawnFrom(placeId, undefined);
+        }
+        setWin((w) => ({ ...w, reach: undefined }));
+    }, [win.reach, catchingUp, items.length]);
 
     // Scrolled up to the top, the reader gets the earlier items without pressing Show earlier (chatearlier.ts): only once
     // they moved the scroll by hand, so the first load, a restored place and the unread jump read and draw no more than
