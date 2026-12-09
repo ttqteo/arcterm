@@ -27,7 +27,7 @@ const q = JSON.stringify;
 const shot = (h, step) => h.shot(`cdp-shots/${NAME}-${step}.png`);
 
 // the keys the scenario changes, put back in teardown: the mode, the hand order of the items, the block order, the unread
-// counts, and whether the list is folded (step 8 folds it)
+// counts, and whether the list is folded (step 8 folds it with the panel icon)
 const LS_KEYS = [
     "agent.tree.mode",
     "agent.tree.order",
@@ -92,7 +92,10 @@ const storedMode = (h) => h.ev(`JSON.parse(localStorage.getItem("agent.tree.mode
 const SPLIT = `(() => {
     const split = document.querySelector("[data-bar-split]");
     const left = split?.querySelector('[data-project-switcher="bar"]') ?? null;
-    const right = split?.querySelector("[data-rail-mode-button]") ?? null;
+    // the right half is a box of two buttons: the panel icon folds the list, the words and chevron open the mode menu
+    const right = split?.querySelector("[data-rail-mode-box]") ?? null;
+    const modeButton = right?.querySelector("[data-rail-mode-button]") ?? null;
+    const foldButton = right?.querySelector("[data-rail-fold-button]") ?? null;
     const num = (el, prop) => (el == null ? null : parseFloat(getComputedStyle(el)[prop]));
     const L = left?.getBoundingClientRect() ?? null;
     const R = right?.getBoundingClientRect() ?? null;
@@ -103,12 +106,15 @@ const SPLIT = `(() => {
         right: right != null,
         leftJoined: left?.hasAttribute("data-project-switcher-joined") ?? null,
         leftText: left?.textContent?.trim() ?? null,
-        mode: right?.getAttribute("data-rail-mode-button") ?? null,
-        text: right?.querySelector("[data-rail-mode-text]")?.textContent?.trim() ?? null,
-        icon: right?.querySelector("[data-rail-mode-icon]")?.getAttribute("data-rail-mode-icon") ?? null,
-        iconSize: (() => { const s = right?.querySelector("[data-rail-mode-icon]")?.getBoundingClientRect(); return s ? [Math.round(s.width), Math.round(s.height)] : null; })(),
-        title: right?.getAttribute("title") ?? null,
-        label: right?.getAttribute("aria-label") ?? null,
+        mode: modeButton?.getAttribute("data-rail-mode-button") ?? null,
+        text: modeButton?.querySelector("[data-rail-mode-text]")?.textContent?.trim() ?? null,
+        icon: foldButton?.querySelector("[data-rail-mode-icon]")?.getAttribute("data-rail-mode-icon") ?? null,
+        iconSize: (() => { const s = foldButton?.querySelector("[data-rail-mode-icon]")?.getBoundingClientRect(); return s ? [Math.round(s.width), Math.round(s.height)] : null; })(),
+        iconInModeButton: modeButton?.querySelector("[data-rail-mode-icon]") != null,
+        title: modeButton?.getAttribute("title") ?? null,
+        label: modeButton?.getAttribute("aria-label") ?? null,
+        fold: foldButton == null ? null : { title: foldButton.getAttribute("title"), label: foldButton.getAttribute("aria-label"), pressed: foldButton.getAttribute("aria-pressed"), popup: foldButton.getAttribute("aria-haspopup") },
+        foldLeftOfMode: (() => { const f = foldButton?.getBoundingClientRect(); const m = modeButton?.getBoundingClientRect(); return f && m ? f.right <= m.left + 0.5 : null; })(),
         width: R == null ? null : Math.round(R.width * 10) / 10,
         gap: L && R ? Math.round((R.left - L.right) * 10) / 10 : null,
         sameRow: L && R ? Math.abs(L.top - R.top) < 0.5 && Math.abs(L.bottom - R.bottom) < 0.5 : null,
@@ -137,6 +143,7 @@ const MENU = `(() => {
         role: menu.getAttribute("role"),
         label: menu.getAttribute("aria-label"),
         expanded: document.querySelector("[data-rail-mode-button]")?.getAttribute("aria-expanded") ?? null,
+        foldRow: menu.querySelector("[data-rail-fold-option]") != null,
         rows: [...menu.querySelectorAll("[data-rail-mode-option]")].map((r) => ({
             id: r.getAttribute("data-rail-mode-option"),
             label: r.textContent.trim(),
@@ -195,21 +202,20 @@ const surfaceState = (h) =>
 
 const BUTTON = "[data-rail-mode-button]";
 const OPTION = (mode) => `[data-rail-mode-menu] [data-rail-mode-option="${mode}"]`;
-// Fold agents, the list's own option under the three modes (railmodebutton.tsx)
-const FOLD = "[data-rail-mode-menu] [data-rail-fold-option]";
-const FOLD_ROW = `(() => {
-    const r = document.querySelector(${q(FOLD)});
-    if (r == null) return null;
+// the panel icon at the right half's left, which folds the list (railmodebutton.tsx)
+const FOLD = "[data-rail-fold-button]";
+const FOLD_BUTTON = `(() => {
+    const b = document.querySelector(${q(FOLD)});
+    if (b == null) return null;
     return {
-        label: r.textContent.trim(),
-        role: r.getAttribute("role"),
-        checked: r.getAttribute("aria-checked"),
-        state: r.getAttribute("data-rail-fold-option"),
-        mark: r.querySelector("svg") != null,
+        // the tooltip host lifts a hovered title into data-arc-title (titletiphost.tsx), and the pointer rests on the icon
+        title: b.getAttribute("title") ?? b.getAttribute("data-arc-title"),
+        pressed: b.getAttribute("aria-pressed"),
+        state: b.getAttribute("data-rail-fold-button"),
     };
 })()`;
 // the list itself: drawn, folded to its strip, and whether any strip stands beside the open list (none does: folding is
-// the menu's option now, agenttreeslot.tsx)
+// the panel icon's, agenttreeslot.tsx)
 const FOLD_STATE = `(() => ({
     tree: document.querySelector("[data-agent-tree]") != null,
     strip: document.querySelector('[data-agent-tree-strip="folded"]') != null,
@@ -217,6 +223,8 @@ const FOLD_STATE = `(() => ({
 }))()`;
 // the button holds the focus
 const ON_BUTTON = `document.activeElement?.hasAttribute("data-rail-mode-button") === true`;
+const ON_FOLD = `document.activeElement?.hasAttribute("data-rail-fold-button") === true`;
+const MENU_OPEN = `document.querySelector("[data-rail-mode-menu]") != null`;
 
 export default function (kit) {
     const { polishWaitFor, polishNap, ahReload } = kit;
@@ -312,6 +320,11 @@ export default function (kit) {
                     c1.is("the left half is the joined form of the project filter", s1.leftJoined === true && s1.leftText === "All projects", { joined: s1.leftJoined, text: s1.leftText });
                     c1.eq("the right half reads By work", s1.text, "By work");
                     c1.eq("its icon is the grouped panel, 14px", [s1.icon, s1.iconSize], ["grouped", [14, 14]]);
+                    c1.eq(
+                        "the icon is a button of its own, left of the words, that folds the list (not the menu's)",
+                        [s1.iconInModeButton, s1.foldLeftOfMode, s1.fold],
+                        [false, true, { title: "Fold agents", label: "Fold agents", pressed: "false", popup: null }]
+                    );
                     c1.eq("its tooltip", s1.title, "Agent list: By work");
                     c1.eq("its accessible name", s1.label, "Agent list: By work");
                     c1.eq("it carries the mode it shows", s1.mode, "work");
@@ -329,7 +342,7 @@ export default function (kit) {
                         { left: s1.leftRadius, right: s1.rightRadius }
                     );
                     c1.is("the left half still opens the project list, and closes it", list1 && closed1, { list1, closed1 });
-                    rec("1. On Agent the app bar's split button shows both halves: the project filter, and on its right By work with the grouped panel icon and the title `Agent list: By work`", c1, s1);
+                    rec("1. On Agent the app bar's split button shows both halves: the project filter, and on its right the grouped panel icon (a button of its own, Fold agents) then By work with the title `Agent list: By work`", c1, s1);
 
                     // 2. the right half opens a menu of the three modes, By work checked
                     await click(h, BUTTON);
@@ -346,6 +359,7 @@ export default function (kit) {
                     c2.eq("only By work is checked", menu2?.rows.map((r) => r.checked), ["true", "false", "false"]);
                     c2.eq("only By work carries the check mark", menu2?.rows.map((r) => r.mark), [true, false, false]);
                     c2.eq("the focus is on the checked row", menu2?.focused, "work");
+                    c2.eq("Fold agents is no longer a row of the menu (the icon is)", menu2?.foldRow, false);
                     rec("2. Opening the right half lists By work, No grouping and By project, with By work checked and focused", c2, menu2);
 
                     // 3. pick No grouping: the button has no text and the bare icon, the rail has no divider, the store and Settings agree
@@ -510,41 +524,50 @@ export default function (kit) {
                     c7.is("Enter on it put the rail back on By work, as the step found it", back7 && restored7 === found6, { back7, restored7, found6 });
                     rec("7. Escape in the open menu closes it with the focus on the button, and nothing else on Agent reacts to it (the surface, the agent in focus and its pane are unchanged); the mode is then put back by the keys", c7, { menu7, after7, before7, up7, restored7 });
 
-                    // 8. Fold agents, the list's own option under the modes: it folds the list away and opens it again, and
-                    //    the checkmark follows. Open, no strip stands beside the list: folding has no handle of its own any
-                    //    more; folded, the strip is there for the agent dots and the peek card.
+                    // 8. the panel icon folds the list away and opens it again, without opening the menu, and says so in its
+                    //    pressed state and title. Open, no strip stands beside the list; folded, the strip is there for the
+                    //    agent dots and the peek card. A press on the icon while the menu is open folds and shuts the menu.
                     const before8 = await read(FOLD_STATE);
-                    const open8 = (await click(h, BUTTON)) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
-                    await polishNap(SETTLE_MS);
-                    const row8 = await read(FOLD_ROW);
+                    const btn8 = await read(FOLD_BUTTON);
                     const clicked8 = await click(h, FOLD);
                     const folded8 = await until(`document.querySelector("[data-agent-tree]") == null && document.querySelector('[data-agent-tree-strip="folded"]') != null`, 5000);
-                    const closed8 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
                     await polishNap(SETTLE_MS);
-                    const focusBack8 = await read(ON_BUTTON);
+                    const menuAfter8 = await read(MENU_OPEN);
                     const after8 = await read(FOLD_STATE);
+                    const pressed8 = await read(FOLD_BUTTON);
                     const stored8 = await read(`localStorage.getItem("agent.tree.folded")`);
                     await shot(h, "8-folded");
-                    // the same option opens it again, checked this time
-                    const reopen8 = (await click(h, BUTTON)) && (await until(`document.querySelector("[data-rail-mode-menu]") != null`, 5000));
+                    // with the menu open, a press on the icon unfolds and shuts the menu
+                    const open8 = (await click(h, BUTTON)) && (await until(MENU_OPEN, 5000));
                     await polishNap(SETTLE_MS);
-                    const checked8 = await read(FOLD_ROW);
                     await click(h, FOLD);
                     const back8 = await until(`document.querySelector("[data-agent-tree]") != null && document.querySelector('[data-agent-tree-strip="folded"]') == null`, 5000);
+                    const shut8 = await until(`document.querySelector("[data-rail-mode-menu]") == null`, 5000);
                     await polishNap(SETTLE_MS);
                     const end8 = await read(FOLD_STATE);
+                    const endBtn8 = await read(FOLD_BUTTON);
+                    // the keyboard: Enter on the focused icon folds, a second Enter opens it again, and the focus stays on it
+                    await h.ev(`document.querySelector(${q(FOLD)})?.focus()`);
+                    await key(h, "Enter", "Enter", 13);
+                    const keyFold8 = await until(`document.querySelector('[data-agent-tree-strip="folded"]') != null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    await key(h, "Enter", "Enter", 13);
+                    const keyOpen8 = await until(`document.querySelector("[data-agent-tree]") != null && document.querySelector('[data-agent-tree-strip="folded"]') == null`, 5000);
+                    await polishNap(SETTLE_MS);
+                    const keyFocus8 = await read(ON_FOLD);
                     await shot(h, "8-unfolded");
                     const c8 = checks();
                     c8.eq("it started with the list open and no strip beside it", before8, { tree: true, strip: false, stripBesideOpen: false });
-                    c8.is("the menu opened", open8 && row8 != null, row8);
-                    c8.eq("under the modes it carries Fold agents, a checkbox row, unchecked while the list is open", [row8?.label, row8?.role, row8?.checked, row8?.mark], ["Fold agents", "menuitemcheckbox", "false", false]);
+                    c8.eq("the icon reads Fold agents, not pressed", btn8, { title: "Fold agents", pressed: "false", state: "open" });
                     c8.is("a click on it folded the list to its strip", clicked8 && folded8, { clicked8, folded8 });
-                    c8.is("and closed the menu with the focus back on the button", closed8 && focusBack8, { closed8, focusBack8 });
+                    c8.eq("and opened no menu", menuAfter8, false);
                     c8.eq("folded, the strip is there and the list is gone", after8, { tree: false, strip: true, stripBesideOpen: false });
+                    c8.eq("the icon reads Show agents, pressed", pressed8, { title: "Show agents", pressed: "true", state: "folded" });
                     c8.eq("the fold is stored", stored8, "true");
-                    c8.eq("the same row reads checked when the menu opens again", [reopen8, checked8?.checked, checked8?.mark, checked8?.state], [true, "true", true, "folded"]);
-                    c8.eq("a second click opened the list again, with no strip left beside it", [back8, end8], [true, { tree: true, strip: false, stripBesideOpen: false }]);
-                    rec("8. Fold agents under the three modes folds the list away and opens it again: the row is a checkbox whose mark follows the fold, the menu closes with the focus on the button, and no strip stands beside the open list", c8, { before8, row8, after8, checked8, end8, stored8 });
+                    c8.is("with the menu open, a click on the icon opened the list and shut the menu", open8 && back8 && shut8, { open8, back8, shut8 });
+                    c8.eq("open again, no strip is left beside it and the icon is not pressed", [end8, endBtn8?.pressed], [{ tree: true, strip: false, stripBesideOpen: false }, "false"]);
+                    c8.is("from the keys, Enter on the icon folds and a second Enter opens, the focus staying on it", keyFold8 && keyOpen8 && keyFocus8, { keyFold8, keyOpen8, keyFocus8 });
+                    rec("8. The panel icon is the fold: a click folds the list to its strip without opening the menu and reads Show agents, pressed; a click with the menu open opens the list and shuts the menu; Enter on the focused icon does the same", c8, { before8, btn8, after8, pressed8, end8, stored8 });
                 } catch (e) {
                     rec("the scenario ran to its end", false, String(e?.message ?? e));
                 }
