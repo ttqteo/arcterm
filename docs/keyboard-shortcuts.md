@@ -588,14 +588,19 @@ Review mode shows the focused agent's `Doc review` in place of its terminal; `r`
 
 ### Study
 
-The Overview (progress, the Monday recap) and Words (the notebook and its review cards) tabs are buttons; `←` / `→` on
-the tab strip step between them. The keys below are live on the Words tab only, and not while the search box or any text
-field has the focus.
+The Overview (progress, the Monday recap), Words (the notebook and its review cards) and Tips (the study tips and your
+mistake table) tabs are buttons; `←` / `→` on the tab strip step between them (`Home` / `End` jump to the first and last).
+Tips has no keys of its own: a tip opened from elsewhere (a link in Chat or on the rail, or the address
+`study:tips#<tip>`) scrolls into view and is ringed once. The keys below are live on the Words tab only, and not while the
+search box or any text field has the focus.
 
 | Keys | Action |
 |---|---|
-| `Space` | Show the answer of the card on top. With the answer already showing it passes, so a focused button still gets its Space |
-| `1` / `2` / `3` / `4` | Grade the card Again / Hard / Good / Easy once its answer shows; each button names when the word would come back. Before the answer shows, they pass |
+| `Space` | Show the answer of the card on top. After a Good or an Easy, while the card's "Use it in a sentence" box shows, it skips the box and goes to the next card. With the answer already showing and no box it passes, so a focused button still gets its Space |
+| `1` / `2` / `3` / `4` | Grade the card Again / Hard / Good / Easy once its answer shows; each button names when the word would come back. Before the answer shows, and while the sentence box shows, they pass |
+| `W` | Put the cursor in the sentence box that follows a Good or an Easy (the box is not focused until you do, or click it). Passes when no box is open or it was already answered |
+| `Enter` | In the sentence box: send the sentence to be checked (`Shift`+`Enter` is a new line). Once the correction shows, `Enter` or `Space` goes to the next card |
+| `Esc` in the sentence box | Leave the box without sending, so `Space` skips again; a second `Esc` goes back as below |
 | `Esc` | Back to the surface you jumped from, else the Cockpit |
 
 ### Setup: Instructions tab

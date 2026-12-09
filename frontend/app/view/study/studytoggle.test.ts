@@ -53,6 +53,85 @@ describe("studyToggleView", () => {
         expect(off.title).toMatch(/turn it on/i);
         expect(off.title).toMatch(/next message/i);
     });
+
+    describe("English hours (decision 17)", () => {
+        it("on inside the hours names when they end", () => {
+            const v = studyToggleView(state({ englishonly: true, until: "18:00", hours: "mon-fri 09:00-18:00" }))!;
+            expect(v).toMatchObject({ on: true, text: "English only · all agents · until 18:00", level: "Easy" });
+        });
+
+        it("on inside the hours follows the end wavesrv names", () => {
+            expect(studyToggleView(state({ englishonly: true, until: "17:30" }))?.text).toBe(
+                "English only · all agents · until 17:30"
+            );
+        });
+
+        it("on inside the hours: the tip says when it ends and that a turn-off holds until the next working day", () => {
+            const v = studyToggleView(state({ englishonly: true, until: "18:00" }))!;
+            expect(v.title).toContain("\n\n");
+            expect(v.title).toContain("18:00");
+            expect(v.title).toMatch(/turn it off/i);
+            expect(v.title).toMatch(/next working day/i);
+        });
+
+        it("on outside the hours is the label of today, with no end named", () => {
+            const v = studyToggleView(state({ englishonly: true, hours: "mon-fri 09:00-18:00" }))!;
+            expect(v).toMatchObject({ on: true, text: "English only · all agents", level: "Easy" });
+            expect(v.title).not.toContain("18:00");
+            expect(v.title).toMatch(/turn it off/i);
+        });
+
+        it("an empty until is no end", () => {
+            expect(studyToggleView(state({ englishonly: true, until: "" }))?.text).toBe("English only · all agents");
+        });
+
+        it("off for today reads English: off for today, with no level", () => {
+            const v = studyToggleView(state({ offtoday: true, hours: "mon-fri 09:00-18:00" }))!;
+            expect(v).toMatchObject({ on: false, text: "English: off for today", level: null });
+        });
+
+        it("off for today: the tip says when it turns back on, and what a click does", () => {
+            const v = studyToggleView(state({ offtoday: true, hours: "mon-fri 09:00-18:00" }))!;
+            expect(v.title).toContain("\n\n");
+            expect(v.title).toContain("09:00");
+            expect(v.title).toMatch(/next working day/i);
+            expect(v.title).toMatch(/turn it on/i);
+            expect(v.title).toMatch(/next message/i);
+        });
+
+        it("off for today follows the start of the hours wavesrv names", () => {
+            const v = studyToggleView(state({ offtoday: true, hours: "mon-sat 08:30-17:30" }))!;
+            expect(v.title).toContain("08:30");
+            expect(v.title).not.toContain("17:30");
+        });
+
+        it("off for today with no readable hours still says it turns back on, without a time", () => {
+            for (const hours of [undefined, "", "off", "nonsense"]) {
+                const v = studyToggleView(state({ offtoday: true, hours }))!;
+                expect(v.text).toBe("English: off for today");
+                expect(v.title).toMatch(/turns back on/i);
+                expect(v.title).not.toMatch(/\d:\d\d/);
+            }
+        });
+
+        it("plain off keeps the label of today", () => {
+            const v = studyToggleView(state({ hours: "mon-fri 09:00-18:00" }))!;
+            expect(v).toMatchObject({ on: false, text: "English: off", level: null });
+            expect(v.title).toMatch(/turn it on/i);
+            expect(v.title).not.toMatch(/for today/i);
+        });
+
+        it("offtoday false is plain off", () => {
+            expect(studyToggleView(state({ offtoday: false }))?.text).toBe("English: off");
+        });
+
+        it("on wins over a stale offtoday, and off over a stale until", () => {
+            expect(studyToggleView(state({ englishonly: true, offtoday: true }))?.text).toBe(
+                "English only · all agents"
+            );
+            expect(studyToggleView(state({ englishonly: false, until: "18:00" }))?.text).toBe("English: off");
+        });
+    });
 });
 
 describe("studyAppliesTo", () => {

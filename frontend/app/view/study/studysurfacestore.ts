@@ -12,12 +12,17 @@ import { RpcApi } from "@/app/store/wshclientapi";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { atom, type PrimitiveAtom } from "jotai";
 import { feed, studyWordsAtom } from "./studyrailstore";
+import { closeUseIt, startUseIt } from "./studyuseit";
 import type { Grade, WordFilter } from "./studywords";
 
-export type StudyTab = "overview" | "words";
+export type StudyTab = "overview" | "words" | "tips";
 
 /** The tab the surface is on. The router writes it before the surface mounts (openStudyTab). */
 export const studyTabAtom = atom<StudyTab>("overview") as PrimitiveAtom<StudyTab>;
+
+/** The tip (an id of studytips.ts) the Tips tab is asked to scroll to and ring, or null. Written with the tab by
+ *  openStudyTab, so a Tips tab that mounts on the switch finds it on its first frame; the tab clears it once it has used it. */
+export const studyTipFocusAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
 
 /** The Overview's range in weeks: 4, 12, or 0 for all. */
 export const studyRangeAtom = atom<number>(12) as PrimitiveAtom<number>;
@@ -89,19 +94,23 @@ export function setStudyRange(weeks: number): void {
     void loadStudyOverview();
 }
 
-/** Shows a tab. Words starts the plain queue of what is due: a round the Overview named ends when the person leaves it. */
-export function openStudyTab(tab: StudyTab): void {
+/** Shows a tab. Words starts the plain queue of what is due: a round the Overview named ends when the person leaves it.
+ *  `tip` is the tip Tips scrolls to and rings; only Tips has rows to land on, so a tip named for another tab is dropped,
+ *  and so is a focus an earlier open left unused: a visit to Tips that names no tip does not ring an old row. */
+export function openStudyTab(tab: StudyTab, tip?: string): void {
     if (tab === "words") {
         globalStore.set(studyReviewOnlyAtom, null);
         globalStore.set(studyReviewDoneAtom, []);
     }
     globalStore.set(studyRevealedAtom, null);
     globalStore.set(studyReviewErrorAtom, null);
+    globalStore.set(studyTipFocusAtom, tab === "tips" && tip ? tip : null);
     globalStore.set(studyTabAtom, tab);
 }
 
-/** `Review these 10`: Words, with the cards of exactly these words. */
+/** `Review these 10`: Words, with the cards of exactly these words. A use-it step still open belongs to the round before. */
 export function startReviewOf(words: string[]): void {
+    closeUseIt();
     globalStore.set(studyReviewOnlyAtom, words);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
@@ -111,6 +120,7 @@ export function startReviewOf(words: string[]): void {
 
 /** Back to the plain queue once a named round is over. */
 export function endReviewRound(): void {
+    closeUseIt();
     globalStore.set(studyReviewOnlyAtom, null);
     globalStore.set(studyReviewDoneAtom, []);
     globalStore.set(studyRevealedAtom, null);
@@ -122,7 +132,9 @@ export function revealAnswer(word: string): void {
 }
 
 /** Grades `word` (wavesrv schedules it and answers with the card as it now stands). The card moves on: the next one
- *  comes face down. A failure leaves the card as it was and says why; a grade is not sent twice while one is on its way. */
+ *  comes face down. After a Good or an Easy it does not move yet: the graded card stays on top with its use-it step open
+ *  (studyuseit.ts; the Words tab holds the card by that step) and moves on when the step closes. A failure leaves the card
+ *  as it was and says why; a grade is not sent twice while one is on its way. */
 export async function gradeWord(word: string, grade: Grade): Promise<void> {
     if (globalStore.get(studyReviewBusyAtom) != null) {
         return;
@@ -131,6 +143,11 @@ export async function gradeWord(word: string, grade: Grade): Promise<void> {
     globalStore.set(studyReviewErrorAtom, null);
     try {
         const entry = await RpcApi.StudyReviewCommand(TabRpcClient, { word, grade });
+        // the step opens first: the graded word's new due time takes it out of the queue, and the card on top must not
+        // change for a frame in between
+        if (grade === "good" || grade === "easy") {
+            startUseIt(entry.word);
+        }
         globalStore.set(studyWordsAtom, (cur) =>
             cur == null
                 ? cur

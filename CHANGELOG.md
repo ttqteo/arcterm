@@ -52,6 +52,30 @@ and a picture given to a line that is not big.
   tab, last in the Agent rail, gives you a typed interview question each day (from your own notes folder once you pick
   one) and your notebook; the Study surface, after Usage, shows your progress, your words and the Monday recap that moves
   your level up or down. `/study` teaches a text you paste. <!-- big --> <!-- shot: none -->
+- **Tips tab**: the Study surface has a third tab, after Overview and Words, with five habits that make English stick
+  (reading, learning words, the mistakes you repeat, writing, a 20-minute day). Its mistakes table lists each kind of
+  slip with your own wrong and right sentence, the one you repeat most first; a tip anywhere else in the app opens this
+  tab at its row. <!-- big --> <!-- shot: none -->
+- **Tips where you need them**: a correction that catches a kind of mistake that has a tip (articles, plurals,
+  third-person -s, tense, word-for-word translation, prepositions, word order) shows one line of advice under the fix
+  the first three times, then a small `tip` button that opens it. The Reading card for a long paste says how to read it:
+  skim the first lines, or find the subject and verb of a long sentence. A Words review card shows a tip too.
+- **Tip of the day** and **Words of the day**: the Study tab's Today starts with one tip a day, favoring the kind of
+  mistake you repeated most this week, and lists ten new words to learn, taken from your notebook first and then from
+  three built-in word lists (office and tech, IELTS, interviews), with a `Learn them` button that opens the review. A
+  new word waits for the day's list before it comes up for review, so a busy day cannot pile dozens into your queue,
+  and the Study tab's dot stays until the words are done as well as the typed question.
+- **English hours**: English only turns itself on at 9:00 and off at 18:00, Monday to Friday, even with Chat closed;
+  the switch reads `English only · all agents · until 18:00` while it is on inside the hours. Turn it off inside the
+  hours and it stays off, on every machine, until 9:00 of the next working day (`English: off for today`). Change the
+  hours, or turn the schedule off, in the Study tab next to the notes folder.
+- **Say lines**: stuck for a word, type the Vietnamese phrase inside your English sentence (`Please clean up this
+  function, ý là gộp 2 hàm lại`). The correction writes the whole sentence in English with a line
+  `“gộp 2 hàm lại” → “merge the two functions”`, and the English phrase goes into your notebook. A Say line is not
+  counted as a mistake.
+- **Use it in a sentence**: after you grade a Words card Good or Easy, a box asks for a sentence about your work with
+  that word. It is corrected like a chat message, a right use counts as one more time you remembered the word, and
+  Space skips it.
 - The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
   (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
 - An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
@@ -61,6 +85,9 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- English study mode sorts mistakes into eight fixed kinds (Articles (a/the), Plurals, Third-person -s, Tense,
+  Word-for-word translation, Prepositions, Word order, Other) in the corrections, the Overview and the Notebook's
+  repeated mistakes. Mistakes logged before are sorted into them too, and none is lost.
 - In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
   in small text, then a thin line to the edge.
 - On Windows a file or folder dragged from Explorer onto the chat box, the New agent's Task box or a terminal goes in by

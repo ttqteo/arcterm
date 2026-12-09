@@ -12,10 +12,18 @@
 //   (8). Quick translate (9): an English word shows Add to notebook and counts one lookup, the button sends the word with
 //   source lookup and reads Added, and a sentence of more than four words shows no button and counts nothing. Review N
 //   cards opening the Study surface (10, which needs the Words route of the Study surface task).
+//   Study tips (docs/superpowers/specs/2026-12-09-study-tips-design.md, decisions 11, 14, 17 and 20), 11-17, each back on
+//   the Agent surface's Today first: the tip of the day above the questions, the catalogue's on a day with no repeated
+//   slip and the person's own on an even day with one (11); `Words of the day 3/10` with three checked, and all ten (12);
+//   the tab's dot staying while the practice is done and words are left, and going when both are done (13); the English
+//   hours row, Change → Mon–Sat 8:30–17:30 sending `study:hours`, an end before the start refused, Off sending `off`
+//   (14); a kind id read as its label in the closing line and in the Notebook's repeated mistakes (15); a click on the tip
+//   landing on the Study surface's Tips tab at that tip (16); `Learn them` landing on its Words tab with the review card
+//   of a word of the day on top (17).
 //
 // The study RPCs are stubbed in the page, as scenarios-chat-suggest-card.mjs mocks wavesrv: window.__studyRailMock answers
-// studystate, studyset, studytoday, studytodaycheck, studywords, studycount and studywordadd from its own data and records
-// the calls it was given; no real agent runs and no model is called. Quick translate's engine is stubbed the way
+// studystate, studyset, studytoday, studytodaycheck, studywords, studycount, studywordadd and setconfig (the setting
+// study:hours alone) from its own data and records the calls it was given; no real agent runs and no model is called. Quick translate's engine is stubbed the way
 // rail-translate does it (window.__arcTranslateStub), so Google is never asked. Every other call goes on to whatever client
 // was installed before. The scenario changes the data between steps and has the stores read it again (a stand-in for a
 // `study:changed` event). Keys, typing and clicks are real CDP input events.
@@ -113,6 +121,55 @@ const WORDS = {
     ],
 };
 const EMPTY_WORDS = { words: [], mistakes: [] };
+
+// the tip of the day (steps 11 and 16). 2026-12-09 is day 20796 since the epoch, which is even: a kind repeated twice or
+// more last week gives the day's tip, and with none the catalogue's tip 20796 mod 21 = 6, `words-sentence`. WORDS' kinds
+// are free text, which no tip belongs to; MISTAKES_OWN adds `article` (3 last week, 4 in all) and `tense` (once).
+const CATALOGUE_TIP = "words-sentence";
+const OWN_TIP = "mistake-article";
+const MISTAKES_OWN = [
+    { kind: "article", example: '"fixed bug" → "fixed a bug"', wrong: "fixed bug", right: "fixed a bug", week: 3, total: 4 },
+    { kind: "tense", week: 0, total: 2 },
+    { kind: "discuss about", example: '"discuss about" → "discuss"', week: 0, total: 3 },
+];
+
+// Words of the day (steps 12, 13 and 17): ten words, the first three graded. The notebook behind them (WORDS_DAILY) holds
+// the three graded ones due tomorrow and the other seven New, so the review queue's first card is the first of the seven
+const DAILY_WORDS = [
+    ["rollback", "quay lại bản trước"],
+    ["throttle", "giới hạn tốc độ"],
+    ["backlog", "hàng việc tồn đọng"],
+    ["flaky", "không ổn định, lúc được lúc không"],
+    ["strip", "bỏ bớt"],
+    ["heads-up", "báo trước một tiếng"],
+    ["workaround", "cách lách tạm"],
+    ["stale", "cũ, hết hạn"],
+    ["idempotent", "chạy nhiều lần vẫn cho cùng kết quả"],
+    ["bottleneck", "nút thắt cổ chai"],
+];
+const DAILY = (done) => DAILY_WORDS.map(([word, vi], i) => ({ word, vi, done: i < done }));
+const WORDS_DAILY = {
+    words: DAILY_WORDS.map(([word, vi], i) => ({
+        word,
+        vi,
+        pos: "n",
+        sentence: `We talked about ${word} today.`,
+        source: "list",
+        tags: ["word list"],
+        added: t0 - 10_000 + i * 100,
+        due: i < 3 ? t0 + 86_400_000 : t0,
+        interval: i < 3 ? 1 : 0,
+        strength: i < 3 ? 1 : 0,
+        reps: i < 3 ? 1 : 0,
+        lapses: 0,
+    })),
+    mistakes: [],
+};
+const FIRST_NEW_WORD = DAILY_WORDS[3][0];
+
+// the hours (step 14): the default as wavesrv resolves an empty setting, and what the editor is set to
+const DEFAULT_HOURS = "mon-fri 09:00-18:00";
+const NEW_HOURS = "mon-sat 08:30-17:30";
 // the board's empty Notebook, and the same line once English only is on
 const EMPTY_OFF =
     "Words worth learning from the replies you read land here, each with the sentence it came from. Turn on English only in any chat to start.";
@@ -187,6 +244,72 @@ const NOTEBOOK_READ = `(() => {
         })),
         mistakes: [...pane.querySelectorAll("[data-study-mistake]")].map((m) => ({ kind: m.getAttribute("data-study-mistake"), text: flat(m) })),
         heads: [...pane.querySelectorAll("section > div:first-child")].map((el) => flat(el)),
+    };
+})()`;
+
+// the tip line of Today as drawn (null while there is none); aboveQuestion is whether it comes before the question in the
+// page, null when no question is on show
+const TIP_READ = `(() => {
+    const flat = ${FLAT};
+    const pane = ${PANE};
+    const tip = pane?.querySelector("[data-study-tip]");
+    if (!tip) return null;
+    const q = pane.querySelector("[data-study-question]");
+    return {
+        id: tip.getAttribute("data-study-tip"),
+        title: flat(tip.querySelector("[data-study-tip-title]")),
+        text: flat(tip.querySelector("[data-study-tip-text]")),
+        aboveQuestion: q ? !!(tip.compareDocumentPosition(q) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+    };
+})()`;
+
+// the Words of the day block as drawn (null while there is none)
+const DAILY_READ = `(() => {
+    const flat = ${FLAT};
+    const block = ${PANE}?.querySelector("[data-study-daily]");
+    if (!block) return null;
+    const learn = block.querySelector("[data-study-learn]");
+    return {
+        heading: flat(block.querySelector("[data-study-daily-heading]")),
+        words: [...block.querySelectorAll("[data-study-daily-word]")].map((li) => ({
+            word: li.getAttribute("data-study-daily-word"),
+            done: li.getAttribute("data-study-daily-done") === "true",
+            check: !!li.querySelector('[aria-label="Done"]'),
+            text: flat(li),
+        })),
+        learn: learn ? flat(learn) : null,
+    };
+})()`;
+
+// step 16's recorder of the tip the Tips tab is asked to land on (studyTipFocusAtom), taken down
+const TIP_RECORDER_CLEANUP = `(() => {
+    window.__studyRailFociStop?.();
+    delete window.__studyRailFociStop;
+    delete window.__studyRailFoci;
+    return true;
+})()`;
+
+// the English hours row, and the editor when it is open. The row is a flex line whose spans are spaced by a gap, with
+// no space text nodes between them, so its textContent runs them together: `row` joins the children, each flattened,
+// with one space (the words a person sees)
+const HOURS_READ = `(() => {
+    const flat = ${FLAT};
+    const pane = ${PANE};
+    if (!pane) return null;
+    const row = pane.querySelector("[data-study-hours]");
+    const ed = pane.querySelector("[data-study-hours-editor]");
+    const at = (s) => ed?.querySelector(s) ?? null;
+    const save = at("[data-study-hours-save]");
+    return {
+        row: row ? [...row.children].map((c) => flat(c)).join(" ") : null,
+        editor: !!ed,
+        days: at("[data-study-hours-days]")?.value ?? null,
+        from: at("[data-study-hours-from]")?.value ?? null,
+        to: at("[data-study-hours-to]")?.value ?? null,
+        fromDisabled: at("[data-study-hours-from]")?.disabled ?? null,
+        off: at("[data-study-hours-off]")?.getAttribute("aria-checked") ?? null,
+        error: at("[data-study-hours-error]") ? flat(at("[data-study-hours-error]")) : null,
+        saveDisabled: save ? save.getAttribute("aria-disabled") === "true" : null,
     };
 })()`;
 
@@ -316,6 +439,17 @@ export default function (kit) {
             return set("source", ${JSON.stringify(source)}) && set("target", ${JSON.stringify(target)});
         })()`);
 
+    // a select of the Study pane set to `value` through the setter React does not wrap and then the change event it listens
+    // for, as setTranslatePair does; true once it reads as asked
+    const setSelect = (h, selector, value) =>
+        h.ev(`(() => {
+            const el = ${PANE}?.querySelector(${JSON.stringify(selector)});
+            if (!el) return false;
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, ${JSON.stringify(String(value))});
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+            return el.value === ${JSON.stringify(String(value))};
+        })()`);
+
     async function shot(h, name) {
         try {
             await h.shot(`cdp-shots/study-rail-${name}.png`);
@@ -373,6 +507,15 @@ export default function (kit) {
                             if (data?.snooze) s.nudge = false;
                             return Promise.resolve(copy(s));
                         }
+                        // the English hours (step 14): the setting study:hours alone is kept, and the state reads it back as
+                        // wavesrv resolves it (an empty setting is the default hours); any other setting is not ours
+                        case "setconfig":
+                            if (data && Object.prototype.hasOwnProperty.call(data, "study:hours")) {
+                                m.calls.push({ command, data });
+                                m.data.state.hours = data["study:hours"] === "" ? ${JSON.stringify(DEFAULT_HOURS)} : data["study:hours"];
+                                return Promise.resolve(null);
+                            }
+                            return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
                         // Quick translate's two calls (step 9): a lookup is counted, a word is added to the notebook
                         case "studycount":
                             m.calls.push({ command, data });
@@ -506,6 +649,17 @@ export default function (kit) {
             const until = (expr, ms = SHORT_MS) => polishWaitFor(h, expr, ms);
             const tabDot = () => h.ev(TAB_DOT);
             const sameSteps = (got, want) => JSON.stringify((got ?? []).map((s) => s.state)) === JSON.stringify(want);
+            // back on the Agent surface's Study tab at Today, wherever an earlier step left the cockpit (step 10 and the steps
+            // that click through to the Study surface leave it there)
+            const toToday = async () => {
+                await AC.focusAgent(h, A);
+                if (!(await h.ev(`!!${PANE}`))) await click(h, TAB);
+                const sub = `${PANE}?.querySelector('[data-study-sub="today"]')`;
+                if ((await h.ev(`${sub}?.getAttribute("aria-selected")`)) !== "true") await click(h, sub);
+                return until(`!!${PANE}?.querySelector("[data-study-today]")`, WAIT_MS);
+            };
+            const tipOracle = (id) =>
+                AC.agentPage(h, `const t = (await mod("app/view/study/studytips.ts")).tipById(${JSON.stringify(id)}); return t ? { title: t.title, summary: t.summary } : null;`);
 
             // the tab shows once the agent is on the roster; its state is the stub's
             await until(`!!${TAB}`, WAIT_MS);
@@ -857,6 +1011,301 @@ export default function (kit) {
                 );
             });
 
+            // The study tips (docs/superpowers/specs/2026-12-09-study-tips-design.md). Each step starts by going back to the
+            // Agent surface's Today, which step 10 left.
+
+            // 11. the tip of the day (decision 11): one line above the questions
+            await run("11. tip of the day", async (name) => {
+                await setData(h, { state: STATE(), today: TODAY(), words: WORDS });
+                const on = await toToday();
+                const up = await until(`!!${PANE}?.querySelector("[data-study-tip]")`, WAIT_MS);
+                const catalogue = await h.ev(TIP_READ);
+                const catalogueText = await tipOracle(CATALOGUE_TIP);
+                await shot(h, "11-tip");
+                // a slip repeated last week, on an even day: the tip for that kind
+                await setData(h, { words: { words: WORDS.words, mistakes: MISTAKES_OWN } });
+                const own = await until(`${PANE}?.querySelector("[data-study-tip]")?.getAttribute("data-study-tip") === ${JSON.stringify(OWN_TIP)}`, WAIT_MS);
+                await polishNap(300);
+                const ownRead = await h.ev(TIP_READ);
+                const ownText = await tipOracle(OWN_TIP);
+                await shot(h, "11-tip-own");
+                rec(
+                    `${name}: on 2026-12-09 (an even day) with no slip repeated last week Today opens with the catalogue's tip ${CATALOGUE_TIP}: "Tip of the day · <its title>" over its one-sentence summary, before the question; once \`article\` is repeated 3 times last week the line is the tip ${OWN_TIP}`,
+                    on &&
+                        up &&
+                        catalogue?.id === CATALOGUE_TIP &&
+                        catalogueText != null &&
+                        catalogue.title === `Tip of the day · ${catalogueText.title}` &&
+                        catalogue.text === catalogueText.summary &&
+                        catalogue.aboveQuestion === true &&
+                        own &&
+                        ownText != null &&
+                        ownRead?.id === OWN_TIP &&
+                        ownRead.title === `Tip of the day · ${ownText.title}` &&
+                        ownRead.text === ownText.summary,
+                    { on, up, catalogue, catalogueText, own, ownRead, ownText }
+                );
+            });
+
+            // 12. Words of the day (decision 20): the ten words, the graded ones checked
+            await run("12. words of the day", async (name) => {
+                await setData(h, { state: STATE({ todaydone: 3, daily: DAILY(3) }), today: TODAY(), words: WORDS });
+                const on = await toToday();
+                const up = await until(`!!${PANE}?.querySelector("[data-study-daily]")`, WAIT_MS);
+                const part = await h.ev(DAILY_READ);
+                await shot(h, "12-words-of-the-day");
+                await setData(h, { state: STATE({ todaydone: 3, daily: DAILY(10) }) });
+                await until(`${PANE}?.querySelector("[data-study-daily-heading]")?.textContent === "Words of the day 10/10"`, WAIT_MS);
+                const all = await h.ev(DAILY_READ);
+                // a day whose list does not exist yet shows no block
+                await setData(h, { state: STATE({ todaydone: 3 }) });
+                const none = await until(`!${PANE}?.querySelector("[data-study-daily]")`, WAIT_MS);
+                rec(
+                    `${name}: with three of the ten words graded Today shows "Words of the day 3/10", the ten words each with its Vietnamese ("rollback · quay lại bản trước"), a check on the first three only, and "Learn them"; with all ten graded "Words of the day 10/10", every word checked and no Learn them; with no list for the day the block is not drawn`,
+                    on &&
+                        up &&
+                        part?.heading === "Words of the day 3/10" &&
+                        part.words.length === 10 &&
+                        part.words.every((w, i) => w.done === i < 3 && w.check === i < 3) &&
+                        part.words[0].text === "rollback · quay lại bản trước" &&
+                        part.words[3].text === "flaky · không ổn định, lúc được lúc không" &&
+                        part.learn === "Learn them" &&
+                        all?.heading === "Words of the day 10/10" &&
+                        all.words.length === 10 &&
+                        all.words.every((w) => w.done && w.check) &&
+                        all.learn == null &&
+                        none,
+                    { on, up, part, all, none }
+                );
+            });
+
+            // 13. the dot (decision 20): practice or words left keep it
+            await run("13. the dot", async (name) => {
+                await toToday();
+                const read = async (patch) => {
+                    await setData(h, { state: STATE(patch) });
+                    await polishNap(300);
+                    return { tab: await tabDot(), sub: (await today())?.subDot ?? null };
+                };
+                const noList = await read({ todaydone: 3 });
+                const wordsLeft = await read({ todaydone: 3, daily: DAILY(3) });
+                await shot(h, "13-dot-words-left");
+                const bothDone = await read({ todaydone: 3, daily: DAILY(10) });
+                const practiceLeft = await read({ todaydone: 1, daily: DAILY(10) });
+                rec(
+                    `${name}: the Study tab and the Today sub-tab wear their dot while a word of the day is left though all three answers are checked, and lose it when the practice and the ten words are both done; one answer left keeps it with every word done; a day with no list and the practice done has none`,
+                    noList.tab === false &&
+                        noList.sub === false &&
+                        wordsLeft.tab === true &&
+                        wordsLeft.sub === true &&
+                        bothDone.tab === false &&
+                        bothDone.sub === false &&
+                        practiceLeft.tab === true &&
+                        practiceLeft.sub === true,
+                    { noList, wordsLeft, bothDone, practiceLeft }
+                );
+            });
+
+            // 14. English hours (decision 14), beside the notes folder: the row, the editor, the write
+            await run("14. english hours", async (name) => {
+                await setData(h, { state: STATE({ todaydone: 3, hours: DEFAULT_HOURS }), today: TODAY(), words: WORDS });
+                await toToday();
+                await until(`!!${PANE}?.querySelector("[data-study-hours]")`, WAIT_MS);
+                const before = await h.ev(HOURS_READ);
+                await clearMockCalls(h);
+                const change = `${PANE}?.querySelector("[data-study-hours-change]")`;
+                const save = `${PANE}?.querySelector("[data-study-hours-save]")`;
+                const offSwitch = `${PANE}?.querySelector("[data-study-hours-off]")`;
+                const opened = await click(h, change);
+                const editorUp = await until(`!!${PANE}?.querySelector("[data-study-hours-editor]")`, WAIT_MS);
+                const editor = await h.ev(HOURS_READ);
+                await shot(h, "14-hours-editor");
+                // Mon–Sat, 8:30 to 17:30
+                const daysSet = await setSelect(h, "[data-study-hours-days]", "mon-sat");
+                const fromSet = await setSelect(h, "[data-study-hours-from]", 510);
+                const toSet = await setSelect(h, "[data-study-hours-to]", 1050);
+                await polishNap(200);
+                const filled = await h.ev(HOURS_READ);
+                const saved = await click(h, save);
+                const closed = await until(`!${PANE}?.querySelector("[data-study-hours-editor]")`, WAIT_MS);
+                await until(`${PANE}?.querySelector("[data-study-hours-value]")?.textContent === "Mon–Sat 8:30–17:30"`, WAIT_MS);
+                const after = await h.ev(HOURS_READ);
+                const calls = await mockCalls(h, "setconfig");
+                await shot(h, "14-hours-saved");
+                // an end that is not after the start is refused: it says so, Save does nothing and nothing is written
+                await clearMockCalls(h);
+                await click(h, change);
+                await until(`!!${PANE}?.querySelector("[data-study-hours-editor]")`, WAIT_MS);
+                await setSelect(h, "[data-study-hours-to]", 510);
+                await polishNap(200);
+                const bad = await h.ev(HOURS_READ);
+                await shot(h, "14-hours-refused");
+                await click(h, save);
+                await polishNap(300);
+                const stillOpen = await h.ev(HOURS_READ);
+                const badCalls = await mockCalls(h, "setconfig");
+                // Off: the times stop mattering, Save sends `off`
+                const toggled = await click(h, offSwitch);
+                const offRead = await h.ev(HOURS_READ);
+                await click(h, save);
+                await until(`!${PANE}?.querySelector("[data-study-hours-editor]")`, WAIT_MS);
+                await until(`${PANE}?.querySelector("[data-study-hours-value]")?.textContent === "Off"`, WAIT_MS);
+                const offAfter = await h.ev(HOURS_READ);
+                const offCalls = await mockCalls(h, "setconfig");
+                rec(
+                    `${name}: the row reads "English hours: Mon–Fri 9:00–18:00 · Change"; Change opens the editor on Mon–Fri, 9:00 to 18:00 with Off not set; choosing Mon–Sat, 8:30 and 17:30 and Save sends exactly SetConfig{"study:hours": "${NEW_HOURS}"}, the editor closes and the row reads "English hours: Mon–Sat 8:30–17:30 · Change"; an end equal to the start shows "The hours have to end after they start.", leaves Save disabled and sends nothing; Off disables the times, and Save sends {"study:hours": "off"} and the row reads "English hours: Off · Change"`,
+                    before?.row === "English hours: Mon–Fri 9:00–18:00 · Change" &&
+                        before.editor === false &&
+                        opened &&
+                        editorUp &&
+                        editor.days === "mon-fri" &&
+                        editor.from === "540" &&
+                        editor.to === "1080" &&
+                        editor.off === "false" &&
+                        editor.error == null &&
+                        editor.saveDisabled === false &&
+                        daysSet &&
+                        fromSet &&
+                        toSet &&
+                        filled.days === "mon-sat" &&
+                        filled.from === "510" &&
+                        filled.to === "1050" &&
+                        saved &&
+                        closed &&
+                        calls.length === 1 &&
+                        JSON.stringify(calls[0].data) === JSON.stringify({ "study:hours": NEW_HOURS }) &&
+                        after.editor === false &&
+                        after.row === "English hours: Mon–Sat 8:30–17:30 · Change" &&
+                        bad.error === "The hours have to end after they start." &&
+                        bad.saveDisabled === true &&
+                        stillOpen.editor === true &&
+                        badCalls.length === 0 &&
+                        toggled &&
+                        offRead.off === "true" &&
+                        offRead.fromDisabled === true &&
+                        offRead.error == null &&
+                        offRead.saveDisabled === false &&
+                        offCalls.length === 1 &&
+                        JSON.stringify(offCalls[0].data) === JSON.stringify({ "study:hours": "off" }) &&
+                        offAfter.editor === false &&
+                        offAfter.row === "English hours: Off · Change",
+                    { before, opened, editorUp, editor, daysSet, fromSet, toSet, filled, saved, closed, calls, after, bad, stillOpen, badCalls, toggled, offRead, offAfter, offCalls }
+                );
+            });
+
+            // 15. a kind id reads as its label (decision 3): the closing line Today builds, and the Notebook's repeated mistakes
+            await run("15. kind labels", async (name) => {
+                const slip = { wrong: "fixed bug", right: "fixed a bug", why: "thiếu mạo từ", kind: "article" };
+                const items = TODAY().items.map((it) => ({ ...it, fixes: [slip], readaloud: "", done: true, answer: "an answer" }));
+                // no summary from wavesrv: the line is built from the fixes in hand
+                await setData(h, { state: STATE({ todaydone: 3 }), today: TODAY({ items }), words: { words: WORDS.words, mistakes: MISTAKES_OWN } });
+                await toToday();
+                const up = await until(`!!${PANE}?.querySelector("[data-study-done]")`, WAIT_MS);
+                const got = await today();
+                await shot(h, "15-done-label");
+                const opened = await click(h, `${PANE}?.querySelector('[data-study-sub="notebook"]')`);
+                const book = await until(`!!${PANE}?.querySelector("[data-study-mistakes]")`, WAIT_MS);
+                await polishNap(300);
+                const nb = await notebook();
+                await shot(h, "15-notebook-label");
+                rec(
+                    `${name}: with the three answers checked, each with a fix of kind \`article\` and no summary from wavesrv, the closing line reads "Done for today. Most common slip: Articles (a/the)."; the Notebook sub-tab's repeated mistakes read Articles (a/the) 4×, "discuss about" as written 3× (free text stays as it came) and Tense 2×`,
+                    up &&
+                        got.done != null &&
+                        got.done.startsWith("Done for today. Most common slip: Articles (a/the).") &&
+                        opened &&
+                        book &&
+                        nb.sub === "notebook" &&
+                        JSON.stringify(nb.mistakes.map((m) => m.kind)) === JSON.stringify(["article", "discuss about", "tense"]) &&
+                        nb.mistakes[0].text.startsWith("Articles (a/the)") &&
+                        nb.mistakes[0].text.endsWith("4×") &&
+                        nb.mistakes[1].text.startsWith("discuss about") &&
+                        nb.mistakes[1].text.endsWith("3×") &&
+                        nb.mistakes[2].text.startsWith("Tense") &&
+                        nb.mistakes[2].text.endsWith("2×"),
+                    { up, got, opened, book, nb }
+                );
+            });
+
+            // 16. a click on the tip opens it on the Study surface's Tips tab (decision 11). The tip the Tips tab is asked
+            // to land on is read as it is written: the Tips tab clears it once it has scrolled there, so a recorder on the
+            // atom sees it where a read afterwards would not
+            await run("16. the tip opens tips", async (name) => {
+                await setData(h, { state: STATE({ todaydone: 3 }), today: TODAY(), words: WORDS });
+                await toToday();
+                await until(`!!${PANE}?.querySelector("[data-study-tip]")`, WAIT_MS);
+                const tip = await h.ev(TIP_READ);
+                await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/study/studysurfacestore.ts");
+                    window.__studyRailFoci = [];
+                    window.__studyRailFociStop = globalStore.sub(S.studyTipFocusAtom, () => window.__studyRailFoci.push(globalStore.get(S.studyTipFocusAtom)));
+                    return true;`
+                );
+                const clicked = await click(h, `${PANE}?.querySelector("[data-study-tip]")`);
+                const landed = await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/study/studysurfacestore.ts");
+                    const model = agentsModel();
+                    const ok = await until(() => globalStore.get(model.surfaceAtom) === "study", 5000);
+                    await until(() => !!document.querySelector("[data-study-surface]"), 5000);
+                    return {
+                        ok,
+                        surface: globalStore.get(model.surfaceAtom),
+                        tab: globalStore.get(S.studyTabAtom),
+                        dom: document.querySelector("[data-study-surface]")?.getAttribute("data-study-tab") ?? null,
+                        foci: window.__studyRailFoci,
+                    };`
+                );
+                await shot(h, "16-tip-opened");
+                await h.ev(TIP_RECORDER_CLEANUP);
+                rec(
+                    `${name}: clicking the tip line (${CATALOGUE_TIP}) opens the Study surface on its Tips tab, with that tip as the one to scroll to and ring`,
+                    tip?.id === CATALOGUE_TIP &&
+                        clicked &&
+                        landed.ok === true &&
+                        landed.surface === "study" &&
+                        landed.tab === "tips" &&
+                        landed.dom === "tips" &&
+                        landed.foci.includes(CATALOGUE_TIP),
+                    { tip, clicked, landed }
+                );
+            });
+
+            // 17. Learn them opens the Words review (decision 20): the Study surface's Words tab, a word of the day on top
+            await run("17. learn them", async (name) => {
+                await setData(h, { state: STATE({ todaydone: 3, daily: DAILY(3), due: 7 }), today: TODAY(), words: WORDS_DAILY });
+                await toToday();
+                await until(`!!${PANE}?.querySelector("[data-study-learn]")`, WAIT_MS);
+                const clicked = await click(h, `${PANE}?.querySelector("[data-study-learn]")`);
+                const landed = await AC.agentPage(
+                    h,
+                    `const S = await mod("app/view/study/studysurfacestore.ts");
+                    const model = agentsModel();
+                    const ok = await until(() => globalStore.get(model.surfaceAtom) === "study", 5000);
+                    const card = await until(() => !!document.querySelector("[data-study-card]"), 5000);
+                    return {
+                        ok,
+                        card,
+                        tab: globalStore.get(S.studyTabAtom),
+                        dom: document.querySelector("[data-study-surface]")?.getAttribute("data-study-tab") ?? null,
+                        word: document.querySelector("[data-study-card]")?.getAttribute("data-study-card") ?? null,
+                    };`
+                );
+                await shot(h, "17-learn-them");
+                rec(
+                    `${name}: Learn them opens the Study surface on its Words tab, and the card on top is "${FIRST_NEW_WORD}", the first of the day's words not yet graded`,
+                    clicked &&
+                        landed.ok === true &&
+                        landed.tab === "words" &&
+                        landed.dom === "words" &&
+                        landed.card === true &&
+                        landed.word === FIRST_NEW_WORD &&
+                        DAILY(3).some((w) => w.word === landed.word && !w.done),
+                    { clicked, landed }
+                );
+            });
+
             return steps;
         },
 
@@ -869,6 +1318,7 @@ export default function (kit) {
                 }
             };
             await step("back to the Agent surface", () => AC.focusAgent(h, ctx.tab?.tabId));
+            await step("take down the tip recorder", () => h.ev(TIP_RECORDER_CLEANUP));
             await step("remove the RPC mock", () => removeMock(h));
             await step("restore the roster", () => AC.restoreRoster(h));
             await step("close the fixture tab", () => closeTabs(h, ctx));

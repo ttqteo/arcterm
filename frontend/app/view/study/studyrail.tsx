@@ -103,7 +103,7 @@ export function StudyRail({ model }: { model: AgentsViewModel }) {
                 aria-labelledby={`study-sub-${sub}`}
                 className="min-h-0 flex-1 overflow-y-auto p-[14px] [scrollbar-gutter:stable]"
             >
-                {sub === "today" ? <StudyTodayView /> : <StudyNotebookView model={model} />}
+                {sub === "today" ? <StudyTodayView model={model} /> : <StudyNotebookView model={model} />}
             </div>
         </div>
     );

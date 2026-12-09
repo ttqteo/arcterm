@@ -309,11 +309,11 @@ func TestWeeklyRecapNamesTheTopMistakesOfThatWeek(t *testing.T) {
 		}
 	}
 	log(at(2026, time.December, 1, 9, 0), "missing the", 2) // the week before the covered one
-	log(tue8, "is + verb", 3)
+	log(tue8, "is + verb", 3)                               // free text from before the fixed kinds: it groups as literal
 	log(tue8, "missing the", 2)
-	log(tue8, "alpha", 1)
-	log(tue8, "beta", 1)
-	log(tue8, "gamma", 1)
+	log(tue8, "plural", 1)
+	log(tue8, "tense", 1)
+	log(tue8, "preposition", 1)
 	seedDay(t, v, tue8, week(20, 20, 8, 10, 1, 1))
 
 	clock.t = monday14
@@ -324,14 +324,17 @@ func TestWeeklyRecapNamesTheTopMistakesOfThatWeek(t *testing.T) {
 	if len(recap.Top) != 3 {
 		t.Fatalf("Top = %+v, want the 3 most repeated", recap.Top)
 	}
-	if top := recap.Top[0]; top.Kind != "is + verb" || top.Week != 3 || top.Total != 3 {
-		t.Errorf("Top[0] = %+v, want is + verb 3 times that week", top)
+	if top := recap.Top[0]; top.Kind != "literal" || top.Week != 3 || top.Total != 3 {
+		t.Errorf("Top[0] = %+v, want literal (was is + verb) 3 times that week", top)
 	}
-	if second := recap.Top[1]; second.Kind != "missing the" || second.Week != 2 || second.Total != 4 {
-		t.Errorf("Top[1] = %+v, want missing the: 2 that week, 4 in all", second)
+	if second := recap.Top[1]; second.Kind != "article" || second.Week != 2 || second.Total != 4 {
+		t.Errorf("Top[1] = %+v, want article (was missing the): 2 that week, 4 in all", second)
 	}
-	if recap.Top[0].Example == "" {
-		t.Error("a top mistake has no example")
+	if third := recap.Top[2]; third.Kind != "plural" || third.Week != 1 {
+		t.Errorf("Top[2] = %+v, want plural: the three kinds met once tie, and the first by name wins", third)
+	}
+	if recap.Top[0].Example == "" || recap.Top[0].Wrong == "" || recap.Top[0].Right == "" {
+		t.Errorf("a top mistake has no example or no wrong and right: %+v", recap.Top[0])
 	}
 }
 
@@ -506,17 +509,46 @@ func TestWeeklyOverviewListsOlderRecapsNewestFirst(t *testing.T) {
 func TestWeeklyOverviewMistakesFollowTheRange(t *testing.T) {
 	v, clock := newTestVault(t)
 	clock.t = at(2026, time.October, 5, 9, 0)
-	if err := v.LogMistakes([]wshrpc.StudyFix{{Wrong: "a", Right: "b", Kind: "old"}}); err != nil {
+	if err := v.LogMistakes([]wshrpc.StudyFix{{Wrong: "a", Right: "b", Kind: "article"}}); err != nil {
 		t.Fatal(err)
 	}
 	clock.t = at(2026, time.December, 9, 9, 0)
-	if err := v.LogMistakes([]wshrpc.StudyFix{{Wrong: "c", Right: "d", Kind: "new"}}); err != nil {
+	if err := v.LogMistakes([]wshrpc.StudyFix{{Wrong: "c", Right: "d", Kind: "tense"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := v.Overview(4).Mistakes; len(got) != 1 || got[0].Kind != "new" {
+	if got := v.Overview(4).Mistakes; len(got) != 1 || got[0].Kind != "tense" {
 		t.Errorf("Overview(4).Mistakes = %+v, want only the recent kind", got)
 	}
 	if got := v.Overview(0).Mistakes; len(got) != 2 {
 		t.Errorf("Overview(0).Mistakes = %+v, want both kinds", got)
+	}
+}
+
+func TestWeeklyOverviewDueLeavesWaitingWordsOut(t *testing.T) {
+	v, clock := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "rollback"}, {Word: "blocker"}, {Word: "regress"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ov := v.Overview(4); ov.Due != 4 {
+		t.Fatalf("Overview Due = %d with no list for today, want all 4 New words due", ov.Due)
+	}
+	if _, err := v.Review("regress", wshrpc.StudyGrade_Good); err != nil { // due in 4 days
+		t.Fatal(err)
+	}
+	// today's list has one of the three New words that are left
+	writeDailyList(t, v, "2026-12-09", "rollback")
+	if ov := v.Overview(4); ov.Due != 1 {
+		t.Errorf("Overview Due = %d, want 1: the list's word, not the two that wait and not the one due in 4 days", ov.Due)
+	}
+	// five days on, the reviewed word is due and counts; the new day's list has the same one word
+	clock.t = clock.t.Add(5 * 24 * time.Hour)
+	writeDailyList(t, v, "2026-12-14", "rollback")
+	if ov := v.Overview(4); ov.Due != 2 {
+		t.Errorf("Overview Due = %d after the review came due, want 2: it and the list's word, the other two New words wait", ov.Due)
+	}
+	// with no list for the new day nothing waits: every New word is due again, and the reviewed one
+	clock.t = clock.t.Add(24 * time.Hour)
+	if ov := v.Overview(4); ov.Due != 4 {
+		t.Errorf("Overview Due = %d on a day with no list, want all 4", ov.Due)
 	}
 }

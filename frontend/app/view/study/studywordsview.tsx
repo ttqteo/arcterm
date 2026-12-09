@@ -12,14 +12,15 @@ import { buildStudyBindings } from "@/app/store/keybindings/bindings";
 import { useKeybindings } from "@/app/store/keybindings/store";
 import { cn } from "@/util/util";
 import { useAtom, useAtomValue } from "jotai";
-import { Search } from "lucide-react";
+import { Check, Loader2, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { startWordsFeed, studyWordsAtom } from "./studyrailstore";
 import { studyStateAtom } from "./studystore";
 import {
     endReviewRound,
     gradeWord,
+    openStudyTab,
     revealAnswer,
     studyRevealedAtom,
     studyReviewBusyAtom,
@@ -29,13 +30,26 @@ import {
     studyWordFilterAtom,
     studyWordQueryAtom,
 } from "./studysurfacestore";
+import { tipById, type Tip } from "./studytips";
 import { notebookEmptyLine } from "./studytoday";
+import {
+    canSend,
+    closeUseIt,
+    sendUseIt,
+    setUseItDraft,
+    studyUseItAtom,
+    useItFixRows,
+    type UseItFixRow,
+    type UseItState,
+} from "./studyuseit";
 import {
     boldWord,
     cardFront,
+    cardTip,
     comesBack,
     filterWords,
     gradeChoices,
+    isDue,
     nextReviewLabel,
     reviewQueue,
     soonestDue,
@@ -222,10 +236,265 @@ function WordList({ words, now, emptyLine }: { words: StudyWordEntry[]; now: num
     );
 }
 
-function Card({ card, revealed, busy }: { card: StudyWordEntry; revealed: boolean; busy: boolean }) {
+// one Words tip as a line: its one-sentence summary and a `More` that opens Tips at it. `where` names the place, for the
+// scenarios: the card's own line (D22), a fix's tip, or the use-it box's hint
+function TipLine({ tip, where }: { tip: Tip; where: "card" | "fix" | "box" }) {
+    return (
+        <div
+            data-study-tip-line={tip.id}
+            data-study-tip-in={where}
+            className="break-words text-[12px] leading-[1.5] text-ink-mid"
+        >
+            {tip.summary}{" "}
+            <button
+                type="button"
+                data-study-tip-more
+                onClick={() => openStudyTab("tips", tip.id)}
+                className={cn(
+                    "cursor-pointer rounded-[4px] border-0 bg-transparent p-0 text-[12px] text-accent hover:underline",
+                    FOCUS_BTN
+                )}
+            >
+                More
+            </button>
+        </div>
+    );
+}
+
+// a fix of the sentence: wrong → right, the kind, and its tip as wavesrv's mode asks: a line under the fix (`full`), or a
+// small `tip` button beside the kind that unfolds the same line (`chip`). Local to this card: Chat draws its own.
+function FixRow({ row }: { row: UseItFixRow }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <div data-study-useit-fix className="flex flex-col gap-[3px] [overflow-wrap:anywhere]">
+            <div>
+                <span className="text-error line-through">{row.wrong}</span> <span className="text-muted">→</span>{" "}
+                <span className="text-success">{row.right}</span>
+                {row.label ? (
+                    <span data-study-useit-fix-kind className="text-[11.5px] text-muted">
+                        {" "}
+                        · {row.label}
+                    </span>
+                ) : null}
+                {row.mode === "chip" && row.tip != null ? (
+                    <button
+                        type="button"
+                        data-study-useit-tip-chip
+                        aria-expanded={open}
+                        onClick={() => setOpen((o) => !o)}
+                        className={cn(
+                            "ml-[6px] cursor-pointer rounded-[4px] border-0 bg-transparent p-0 text-[11.5px] text-accent hover:underline",
+                            FOCUS_BTN
+                        )}
+                    >
+                        tip
+                    </button>
+                ) : null}
+            </div>
+            {row.why ? <div className="text-[12px] text-ink-mid">{row.why}</div> : null}
+            {row.tip != null && (row.mode === "full" || open) ? <TipLine tip={row.tip} where="fix" /> : null}
+        </div>
+    );
+}
+
+// what the correction came back with: Better, Good, the fixes with their tips, and `You used it right` when it counts
+function UseItResult({ result }: { result: CommandStudyUseItRtnData }) {
+    const rows = useItFixRows(result.fixes);
+    const used = result.used === true;
+    const nothing = !result.better && !result.good && rows.length === 0 && !used;
+    const label = "w-[46px] flex-none pt-px text-[11.5px] text-muted";
+    return (
+        <div data-study-useit-result className="flex flex-col gap-[8px] text-[13px] leading-[1.5]">
+            {result.better ? (
+                <div data-study-useit-better className="flex gap-[10px]">
+                    <span className={label}>Better</span>
+                    <span className="min-w-0 flex-1 text-primary [overflow-wrap:anywhere]">{result.better}</span>
+                </div>
+            ) : null}
+            {result.good ? (
+                <div data-study-useit-good className="flex gap-[10px]">
+                    <span className="flex w-[46px] flex-none items-center gap-1 pt-px text-[11.5px] text-success">
+                        <Check size={12} strokeWidth={2.4} aria-hidden />
+                        Good
+                    </span>
+                    <span className="min-w-0 flex-1 text-primary [overflow-wrap:anywhere]">{result.good}</span>
+                </div>
+            ) : null}
+            {rows.length > 0 ? (
+                <div className="flex gap-[10px]">
+                    <span className={label}>Fix</span>
+                    <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
+                        {rows.map((row, i) => (
+                            <FixRow key={i} row={row} />
+                        ))}
+                    </div>
+                </div>
+            ) : null}
+            {used ? (
+                <div data-study-useit-used className="flex items-center gap-[5px] text-[12.5px] text-success">
+                    <Check size={13} strokeWidth={2.4} aria-hidden />
+                    You used it right
+                </div>
+            ) : null}
+            {nothing ? (
+                <div data-study-useit-clean className="text-[12.5px] text-muted">
+                    Nothing to fix.
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+// The step after a Good or an Easy (decision 12): a box for a sentence about your work, not focused, so Space still skips.
+// W or a click puts the cursor in it, Enter sends, Esc leaves it; the correction opens under it, and Space or Enter then
+// goes on, as the `Next card` button always does.
+function UseItBox({ step, inputRef }: { step: UseItState; inputRef: RefObject<HTMLTextAreaElement | null> }) {
+    const outer = useRef<HTMLDivElement>(null);
+    const next = useRef<HTMLButtonElement>(null);
+    const answer = usePartMotion(springFoldHeight);
+    const failMotion = usePartMotion(springFoldHeight);
+    const answered = step.result != null;
+    const hint = tipById("words-own-sentence");
+    // once the answer is in, the cursor goes to `Next card` (Enter and Space go on from there), unless the person has moved
+    // to another field meanwhile
+    useEffect(() => {
+        if (!answered) {
+            return;
+        }
+        const active = document.activeElement;
+        if (active == null || active === document.body || outer.current?.contains(active)) {
+            next.current?.focus();
+        }
+    }, [answered]);
+    return (
+        <motion.div
+            ref={outer}
+            data-study-useit
+            data-study-useit-state={step.busy ? "busy" : answered ? "answered" : "open"}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
+            className="flex flex-col gap-[8px]"
+        >
+            <label htmlFor="study-useit-input" className="text-[12.5px] text-primary">
+                Use it in a sentence about your work
+            </label>
+            <textarea
+                ref={inputRef}
+                id="study-useit-input"
+                data-study-useit-input
+                rows={2}
+                value={step.draft}
+                readOnly={step.busy || answered}
+                onChange={(e) => setUseItDraft(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.currentTarget.blur();
+                        return;
+                    }
+                    // a Vietnamese input method confirms a word with Enter: that is not a send
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        if (!e.repeat) {
+                            if (answered) {
+                                closeUseIt();
+                            } else {
+                                void sendUseIt();
+                            }
+                        }
+                        return;
+                    }
+                    if (e.key === " " && answered) {
+                        e.preventDefault();
+                        closeUseIt();
+                    }
+                }}
+                placeholder="Write one sentence with this word"
+                aria-label="Use it in a sentence about your work"
+                className="min-h-[56px] resize-none rounded-[8px] border border-edge-mid bg-surface-raised px-[10px] py-[8px] text-[13px] leading-[1.5] text-primary outline-none placeholder:text-ink-faint focus:border-accent read-only:text-ink-mid"
+            />
+            <div className="flex items-start justify-between gap-[10px]">
+                <div className="min-w-0 flex-1">{hint != null ? <TipLine tip={hint} where="box" /> : null}</div>
+                {answered ? null : step.busy ? (
+                    <div data-study-useit-busy className="flex flex-none items-center gap-[6px] text-[12px] text-muted">
+                        <Loader2
+                            size={12}
+                            strokeWidth={2}
+                            aria-hidden
+                            className="animate-spin motion-reduce:animate-none"
+                        />
+                        Checking your English
+                    </div>
+                ) : (
+                    <button
+                        type="button"
+                        data-study-useit-send
+                        aria-keyshortcuts="Enter"
+                        disabled={!canSend(step)}
+                        onClick={() => void sendUseIt()}
+                        className={cn(
+                            "flex h-[28px] flex-none cursor-pointer items-center rounded-[8px] border border-edge-mid bg-transparent px-[12px] text-[12.5px] text-primary hover:bg-surface-hover disabled:cursor-default disabled:opacity-50",
+                            FOCUS_BTN
+                        )}
+                    >
+                        Check
+                    </button>
+                )}
+            </div>
+            <AnimatePresence initial={false}>
+                {step.error != null ? (
+                    <motion.div key="error" {...failMotion}>
+                        <div data-study-useit-error role="alert" className="break-words text-[12.5px] text-error">
+                            The sentence was not checked: {step.error}. It is kept: press Enter to try again.
+                        </div>
+                    </motion.div>
+                ) : null}
+                {step.result != null ? (
+                    <motion.div key="result" {...answer}>
+                        <UseItResult result={step.result} />
+                    </motion.div>
+                ) : null}
+            </AnimatePresence>
+            <button
+                ref={next}
+                type="button"
+                data-study-useit-next
+                onClick={closeUseIt}
+                className={cn(
+                    "flex h-[34px] cursor-pointer items-center justify-center rounded-[8px] border border-edge-mid bg-transparent text-[12.5px] text-primary hover:bg-surface-hover",
+                    FOCUS_BTN
+                )}
+            >
+                Next card
+            </button>
+        </motion.div>
+    );
+}
+
+function Card({
+    card,
+    revealed,
+    busy,
+    step,
+    now,
+    inputRef,
+}: {
+    card: StudyWordEntry;
+    revealed: boolean;
+    busy: boolean;
+    /** The use-it step of this card (it was just graded Good or Easy), or null. */
+    step: UseItState | null;
+    now: number;
+    inputRef: RefObject<HTMLTextAreaElement | null>;
+}) {
     const front = cardFront(card);
     const choices = gradeChoices(card);
     const reveal = usePartMotion(springFoldHeight);
+    const tip = cardTip(card.word);
+    // a graded card still shows its answer: the word stays in the gap while the step is open
+    const shown = revealed || step != null;
     return (
         <motion.div
             key={card.word}
@@ -235,16 +504,18 @@ function Card({ card, revealed, busy }: { card: StudyWordEntry; revealed: boolea
             transition={{ duration: MOTION.durMicro, ease: MOTION.easeFluid }}
             className="flex flex-col gap-[14px] rounded-[12px] border border-edge-mid bg-surface px-[20px] py-[22px]"
         >
-            <div className="text-[11.5px] text-muted">
-                {front.kind === "gap"
-                    ? "Fill the gap, then show the answer"
-                    : "Say the word for this, then show the answer"}
+            <div data-study-card-caption className="text-[11.5px] text-muted">
+                {step != null
+                    ? `Saved. This word comes back ${comesBack(card, now)}.`
+                    : front.kind === "gap"
+                      ? "Fill the gap, then show the answer"
+                      : "Say the word for this, then show the answer"}
             </div>
             {front.kind === "gap" ? (
                 <div data-study-front className="break-words text-[16px] leading-[1.5] text-primary">
                     &quot;{front.before}
                     <span data-study-gap className="inline-block min-w-[70px] border-b border-accent align-baseline">
-                        {revealed ? <span className="px-[2px] text-accent">{card.word}</span> : "\u00a0"}
+                        {shown ? <span className="px-[2px] text-accent">{card.word}</span> : "\u00a0"}
                     </span>
                     {front.after}&quot;
                 </div>
@@ -259,7 +530,7 @@ function Card({ card, revealed, busy }: { card: StudyWordEntry; revealed: boolea
                 </div>
             ) : null}
             <div className="h-px bg-border" />
-            {revealed ? null : (
+            {shown ? null : (
                 <button
                     type="button"
                     data-study-show
@@ -275,7 +546,7 @@ function Card({ card, revealed, busy }: { card: StudyWordEntry; revealed: boolea
             {/* the answer and the grades open together under the sentence, the card growing with them; a card that
                 arrives already showing its answer (back from another tab) is drawn open, not folded out */}
             <AnimatePresence initial={false}>
-                {revealed ? (
+                {shown ? (
                     <motion.div key="answer" {...reveal} className="flex flex-col gap-[14px]">
                         <div data-study-answer className="flex flex-col gap-[4px]">
                             <div className="break-words text-[18px]">
@@ -295,43 +566,61 @@ function Card({ card, revealed, busy }: { card: StudyWordEntry; revealed: boolea
                                 </div>
                             ) : null}
                         </div>
-                        <div className="grid grid-cols-4 gap-[6px]">
-                            {choices.map((g) => (
-                                <button
-                                    key={g.grade}
-                                    type="button"
-                                    data-study-grade={g.grade}
-                                    aria-keyshortcuts={String(g.digit)}
-                                    aria-disabled={busy}
-                                    disabled={busy}
-                                    onClick={() => void gradeWord(card.word, g.grade)}
-                                    className={cn(
-                                        "flex cursor-pointer flex-col items-center gap-[2px] rounded-[8px] py-[8px] text-[12.5px] disabled:cursor-default disabled:opacity-60",
-                                        g.grade === "good"
-                                            ? "border-0 bg-accent text-background hover:bg-accenthover"
-                                            : "border border-edge-mid bg-transparent text-primary hover:bg-surface-hover",
-                                        FOCUS_BTN
-                                    )}
-                                >
-                                    {g.label}
-                                    <span
-                                        data-study-grade-interval
-                                        className={cn(
-                                            "text-[11px]",
-                                            g.grade === "good" ? "text-background/70" : "text-muted"
-                                        )}
-                                    >
-                                        {g.interval}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
+                        {step != null ? (
+                            <UseItBox step={step} inputRef={inputRef} />
+                        ) : (
+                            <>
+                                <TipLine tip={tip} where="card" />
+                                <div className="grid grid-cols-4 gap-[6px]">
+                                    {choices.map((g) => (
+                                        <button
+                                            key={g.grade}
+                                            type="button"
+                                            data-study-grade={g.grade}
+                                            aria-keyshortcuts={String(g.digit)}
+                                            aria-disabled={busy}
+                                            disabled={busy}
+                                            onClick={() => void gradeWord(card.word, g.grade)}
+                                            className={cn(
+                                                "flex cursor-pointer flex-col items-center gap-[2px] rounded-[8px] py-[8px] text-[12.5px] disabled:cursor-default disabled:opacity-60",
+                                                g.grade === "good"
+                                                    ? "border-0 bg-accent text-background hover:bg-accenthover"
+                                                    : "border border-edge-mid bg-transparent text-primary hover:bg-surface-hover",
+                                                FOCUS_BTN
+                                            )}
+                                        >
+                                            {g.label}
+                                            <span
+                                                data-study-grade-interval
+                                                className={cn(
+                                                    "text-[11px]",
+                                                    g.grade === "good" ? "text-background/70" : "text-muted"
+                                                )}
+                                            >
+                                                {g.interval}
+                                            </span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </>
+                        )}
                     </motion.div>
                 ) : null}
             </AnimatePresence>
-            <div className="flex gap-[10px] text-[11.5px] text-ink-faint">
-                <span>1 2 3 4 to grade</span>
-                <span>Space to show</span>
+            <div data-study-card-keys className="flex flex-wrap gap-x-[10px] text-[11.5px] text-ink-faint">
+                {step != null ? (
+                    <>
+                        <span>W to write</span>
+                        <span>Enter to send</span>
+                        <span>Esc to leave the box</span>
+                        <span>Space for the next card</span>
+                    </>
+                ) : (
+                    <>
+                        <span>1 2 3 4 to grade</span>
+                        <span>Space to show</span>
+                    </>
+                )}
             </div>
         </motion.div>
     );
@@ -339,7 +628,7 @@ function Card({ card, revealed, busy }: { card: StudyWordEntry; revealed: boolea
 
 function Done({ words, now, named }: { words: StudyWordEntry[]; now: number; named: boolean }) {
     const next = soonestDue(words, now);
-    const dueNow = words.some((w) => w.due <= now);
+    const dueNow = words.some((w) => isDue(w, now));
     return (
         <motion.div
             data-study-done
@@ -356,7 +645,9 @@ function Done({ words, now, named }: { words: StudyWordEntry[]; now: number; nam
                     ? "Words you meet in replies and pastes become cards here."
                     : next != null
                       ? `The next one is ${comesBack(next, now)}.`
-                      : "Every word in the notebook has been reviewed."}
+                      : words.some((w) => w.waiting === true)
+                        ? "The rest wait for a day's list."
+                        : "Every word in the notebook has been reviewed."}
             </div>
             {named && dueNow ? (
                 <button
@@ -381,18 +672,30 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
     const revealedWord = useAtomValue(studyRevealedAtom);
     const busy = useAtomValue(studyReviewBusyAtom);
     const error = useAtomValue(studyReviewErrorAtom);
+    const useIt = useAtomValue(studyUseItAtom);
     const failMotion = usePartMotion(springFoldHeight);
-    const queue = useMemo(() => reviewQueue(words, now, only, new Set(done)), [words, now, only, done]);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
+    // the card whose use-it step is open stays on top, graded or not due any more, until the step closes
+    const queue = useMemo(
+        () => reviewQueue(words, now, only, new Set(done), useIt?.word ?? null),
+        [words, now, only, done, useIt?.word]
+    );
     const card = queue[0] ?? null;
+    const step = useIt != null && card != null && card.word.toLowerCase() === useIt.word.toLowerCase() ? useIt : null;
     const revealed = card != null && revealedWord === card.word;
     // the keys are built once; what they act on is read from here at the press
-    const live = useRef({ card, revealed, busy });
-    live.current = { card, revealed, busy };
+    const live = useRef({ card, revealed, busy, step });
+    live.current = { card, revealed, busy, step };
     const bindings = useMemo(
         () =>
             buildStudyBindings({
                 reveal: () => {
-                    const { card: c, revealed: r } = live.current;
+                    const { card: c, revealed: r, step: s } = live.current;
+                    if (s != null) {
+                        // Space outside the box skips the step: the next card
+                        closeUseIt();
+                        return true;
+                    }
                     if (c == null || r) {
                         return false;
                     }
@@ -400,11 +703,20 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
                     return true;
                 },
                 grade: (digit) => {
-                    const { card: c, revealed: r, busy: b } = live.current;
-                    if (c == null || !r || b != null) {
+                    const { card: c, revealed: r, busy: b, step: s } = live.current;
+                    if (c == null || !r || b != null || s != null) {
                         return false;
                     }
                     void gradeWord(c.word, gradeChoices(c)[digit - 1].grade);
+                    return true;
+                },
+                write: () => {
+                    const { step: s } = live.current;
+                    const el = inputRef.current;
+                    if (s == null || s.result != null || el == null) {
+                        return false;
+                    }
+                    el.focus();
                     return true;
                 },
             }),
@@ -416,11 +728,11 @@ function ReviewPane({ words, now }: { words: StudyWordEntry[]; now: number }) {
             <div className="flex justify-between text-[12.5px]">
                 <span>Review</span>
                 <span data-study-left className="tabular-nums text-muted">
-                    {queue.length} left
+                    {queue.length - (step != null ? 1 : 0)} left
                 </span>
             </div>
             {card != null ? (
-                <Card card={card} revealed={revealed} busy={busy != null} />
+                <Card card={card} revealed={revealed} busy={busy != null} step={step} now={now} inputRef={inputRef} />
             ) : (
                 <Done words={words} now={now} named={only != null} />
             )}

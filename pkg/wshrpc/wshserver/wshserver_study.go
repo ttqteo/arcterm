@@ -29,10 +29,18 @@ var studyService = sync.OnceValue(func() *study.Service {
 		VaultDir:   filepath.Join(memroots.VaultRoot(), "study"),
 		MachineDir: filepath.Join(wavebase.GetWaveDataDir(), "study"),
 		NotesDir:   func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyNotesDir },
+		Hours:      func() string { return wconfig.GetWatcher().GetFullConfig().Settings.StudyHours },
 		Run:        study.RunHeadless,
 		Publish:    publishStudyChanged,
 	})
 })
+
+// StartStudySchedule starts the English hours loop (pkg/study Service.StartSchedule): every minute the newest start or end
+// of the hours in the machine setting study:hours is applied to the shared English only toggle, so the toggle changes on
+// time with Chat closed. It writes the vault, so a snapshot store leaves it off (cmd/server snapshotSkips).
+func StartStudySchedule(ctx context.Context) {
+	studyService().StartSchedule(ctx)
+}
 
 // publishStudyChanged is the event study:changed, to everyone who subscribed to it.
 func publishStudyChanged(d wshrpc.StudyChangedData) {
@@ -159,4 +167,12 @@ func (ws *WshServer) StudyOverviewCommand(ctx context.Context, data wshrpc.Comma
 		return nil, err
 	}
 	return &ov, nil
+}
+
+func (ws *WshServer) StudyUseItCommand(ctx context.Context, data wshrpc.CommandStudyUseItData) (*wshrpc.CommandStudyUseItRtnData, error) {
+	rtn, err := studyDo("StudyUseIt", func() (wshrpc.CommandStudyUseItRtnData, error) { return studyService().UseIt(ctx, data) })
+	if err != nil {
+		return nil, err
+	}
+	return &rtn, nil
 }

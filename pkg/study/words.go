@@ -18,6 +18,7 @@ import (
 const (
 	TagLookedUp   = "looked up"    // the person looked the word up in Quick translate
 	TagYouWroteIt = "you wrote it" // the person used the word right in a message of their own
+	TagWordList   = "word list"    // the word came from a word list (decks.go) when a day's list of new words needed it
 )
 
 // wordRec is a notebook entry as the file keeps it: the entry the RPC returns, plus the day a use of it was last credited
@@ -36,12 +37,17 @@ func (v Vault) writeWords(recs []wordRec) error {
 	return writeJSON(v.path("words.json"), recs)
 }
 
-// Words is the notebook in the order words were added; never nil, so it goes out as JSON [].
+// Words is the notebook in the order words were added; never nil, so it goes out as JSON []. A New word that is not on
+// today's list of new words (daily.go) comes out Waiting; the mark is made here on each read and is never in words.json,
+// and with no list for today nothing waits.
 func (v Vault) Words() []wshrpc.StudyWordEntry {
 	recs := v.readWords()
+	waits := v.waiting()
 	out := make([]wshrpc.StudyWordEntry, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, r.StudyWordEntry)
+		e := r.StudyWordEntry
+		e.Waiting = waits(e)
+		out = append(out, e)
 	}
 	return out
 }
@@ -81,7 +87,8 @@ func fill(dst *wshrpc.StudyWord, src wshrpc.StudyWord) bool {
 }
 
 // AddWords puts words into the notebook as new cards, due at once. A blank word is skipped; a word the notebook already
-// has only gains what it lacked (the newer sentence, say) and keeps its review state.
+// has only gains what it lacked (the newer sentence, say), keeps its review state and counts as seen once more (Seen),
+// however many times the call names it.
 func (v Vault) AddWords(words []wshrpc.StudyWord) error {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
@@ -99,9 +106,12 @@ func (v Vault) AddLookup(w wshrpc.StudyWord) error {
 func (v Vault) addWords(words []wshrpc.StudyWord, lookup bool) error {
 	recs := v.readWords()
 	at := make(map[string]int, len(recs))
+	had := make(map[string]bool, len(recs)) // the words the notebook had before this call: only those come "again"
 	for i, r := range recs {
 		at[normWord(r.Word)] = i
+		had[normWord(r.Word)] = true
 	}
+	counted := make(map[string]bool) // the words already counted seen in this call: a repeat in one call counts once
 	nowMs := v.now().UnixMilli()
 	changed := false
 	for _, w := range words {
@@ -131,6 +141,39 @@ func (v Vault) addWords(words []wshrpc.StudyWord, lookup bool) error {
 			recs[i].Tags = append(recs[i].Tags, TagLookedUp)
 			changed = true
 		}
+		if had[key] && !counted[key] { // it came again (the same word twice in one call is one message, not two)
+			recs[i].Seen++
+			counted[key] = true
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return v.writeWords(recs)
+}
+
+// addListWords puts words from a word list into the notebook as new cards with source list and the tag "word list", due
+// at once. A word the notebook has is left alone (it neither gains the tag nor counts as seen again). The caller holds
+// vaultMu: the day's list is made under it (makeDaily).
+func (v Vault) addListWords(words []wshrpc.StudyWord) error {
+	recs := v.readWords()
+	at := make(map[string]bool, len(recs))
+	for _, r := range recs {
+		at[normWord(r.Word)] = true
+	}
+	nowMs := v.now().UnixMilli()
+	changed := false
+	for _, w := range words {
+		w.Word = strings.Join(strings.Fields(w.Word), " ")
+		key := normWord(w.Word)
+		if key == "" || at[key] {
+			continue
+		}
+		w.Source = wshrpc.StudySource_List
+		recs = append(recs, wordRec{StudyWordEntry: wshrpc.StudyWordEntry{StudyWord: w, Added: nowMs, Due: nowMs, Tags: []string{TagWordList}}})
+		at[key] = true
+		changed = true
 	}
 	if !changed {
 		return nil

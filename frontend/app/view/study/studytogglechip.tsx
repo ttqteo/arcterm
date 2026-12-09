@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // English study mode's toggle in the row under the composer, beside the model and the permission mode (board
-// Toggle.dc.html): plain words `English: off`, or an accent pill `English only · all agents` with the level. A click flips
-// it for every agent at once (wavesrv holds the one flag), in force from the next message. ChatFooter draws the chip inside
+// Toggle.dc.html): plain words `English: off`, or an accent pill `English only · all agents` with the level. The English
+// hours add `· until 18:00` to the pill inside them, and `English: off for today` after a turn-off inside them (the words
+// and the tip come from studytoggle.ts). A click flips it for every agent at once (wavesrv holds the one flag), and while
+// it is off for today turns it on, in force from the next message. ChatFooter draws the chip inside
 // its own Fold, so this file does not import the footer back. It is not `studytoggle.tsx` because that name beside
 // studytoggle.ts (the pure label logic) would shadow the .tsx in every extensionless import.
 //
