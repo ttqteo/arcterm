@@ -3672,6 +3672,21 @@ declare global {
         answer: string;
     };
 
+    // wshrpc.CommandStudyUseItData
+    type CommandStudyUseItData = {
+        word: string;
+        sentence: string;
+    };
+
+    // wshrpc.CommandStudyUseItRtnData
+    type CommandStudyUseItRtnData = {
+        verdict?: string;
+        better?: string;
+        good?: string;
+        fixes?: StudyFix[];
+        used?: boolean;
+    };
+
     // wshrpc.CommandStudyWordAddData
     type CommandStudyWordAddData = {
         word: string;
@@ -6725,6 +6740,7 @@ declare global {
         "power:keepawake"?: boolean;
         "bugreport:repo"?: string;
         "study:notesdir"?: string;
+        "study:hours"?: string;
     };
 
     // wshrpc.ShellRunResult
@@ -6914,12 +6930,20 @@ declare global {
         session?: string;
     };
 
+    // wshrpc.StudyDailyWord
+    type StudyDailyWord = {
+        word?: string;
+        vi?: string;
+        done?: boolean;
+    };
+
     // wshrpc.StudyFix
     type StudyFix = {
         wrong: string;
         right: string;
         why?: string;
         kind?: string;
+        tip?: string;
     };
 
     // wshrpc.StudyMistakeCount
@@ -6928,6 +6952,8 @@ declare global {
         example?: string;
         week: number;
         total: number;
+        wrong?: string;
+        right?: string;
     };
 
     // wshrpc.StudyNote
@@ -6948,6 +6974,8 @@ declare global {
         vi?: string;
         fixes?: StudyFix[];
         words?: StudyWord[];
+        says?: StudySay[];
+        tip?: StudyReadTip;
     };
 
     // wshrpc.StudyOverview
@@ -6967,6 +6995,14 @@ declare global {
         due: number;
     };
 
+    // wshrpc.StudyReadTip
+    type StudyReadTip = {
+        id?: string;
+        sentence?: string;
+        subject?: string;
+        verb?: string;
+    };
+
     // wshrpc.StudyRecap
     type StudyRecap = {
         week: string;
@@ -6977,6 +7013,12 @@ declare global {
         reason: string;
         top?: StudyMistakeCount[];
         words?: string[];
+    };
+
+    // wshrpc.StudySay
+    type StudySay = {
+        vi?: string;
+        en?: string;
     };
 
     // wshrpc.StudyState
@@ -6990,6 +7032,10 @@ declare global {
         due: number;
         words: number;
         notesdir: string;
+        until?: string;
+        offtoday?: boolean;
+        hours?: string;
+        daily?: StudyDailyWord[];
     };
 
     // wshrpc.StudyToday
@@ -7046,6 +7092,8 @@ declare global {
         reps: number;
         lapses: number;
         tags?: string[];
+        seen?: number;
+        waiting?: boolean;
     };
 
     // wshrpc.SubagentCostData

@@ -56,6 +56,9 @@ var machineLocalKeys = map[string]bool{
 	// the folder of interview notes English study mode makes the day's questions from: a path into this machine's own
 	// filesystem (Windows and Mac differ); synced, it would point a second machine at a folder it does not have
 	ConfigKey_StudyNotesDir: true,
+	// the hours English study mode turns the toggle on and off by: each machine has its own working hours, and a laptop
+	// that follows the desktop's schedule would turn English on at the wrong time
+	ConfigKey_StudyHours: true,
 }
 
 func IsMachineLocalKey(key string) bool {

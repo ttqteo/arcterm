@@ -46,6 +46,12 @@ type Config struct {
 	MachineDir string
 	// NotesDir is the person's interview notes folder (the machine setting study:notesdir), "" when none is picked.
 	NotesDir func() string
+	// Hours is the machine setting study:hours, the hours English only turns on by itself: "" for the default, "off" for
+	// none. Nil reads as "".
+	Hours func() string
+	// Decks is the word lists a day's list of new words falls back on; nil means the embedded ones (Decks). A test passes
+	// its own, and a func that returns nothing leaves the notebook's words as the only ones.
+	Decks func() []Deck
 	// Run makes the headless haiku calls (RunHeadless in production, a stub in a test).
 	Run Runner
 	// Publish sends the study:changed event; nil publishes nothing.
@@ -82,6 +88,8 @@ type Service struct {
 	notes      Notes
 	machineDir string
 	notesDir   func() string
+	hours      func() string // the setting study:hours; never nil
+	deckLists  func() []Deck // the Config's Decks; nil means the embedded ones (decks())
 	run        Runner
 	publish    func(wshrpc.StudyChangedData)
 	now        func() time.Time
@@ -118,6 +126,8 @@ func New(cfg Config) *Service {
 		notes:      Notes{Dir: cfg.MachineDir, Now: now},
 		machineDir: cfg.MachineDir,
 		notesDir:   cfg.NotesDir,
+		hours:      cfg.Hours,
+		deckLists:  cfg.Decks,
 		run:        cfg.Run,
 		publish:    cfg.Publish,
 		now:        now,
@@ -138,7 +148,18 @@ func New(cfg Config) *Service {
 	if s.run == nil {
 		s.run = RunHeadless
 	}
+	if s.hours == nil {
+		s.hours = func() string { return "" }
+	}
 	return s
+}
+
+// decks is the word lists a day's list of new words falls back on: the Config's, or the embedded ones when it has none.
+func (s *Service) decks() []Deck {
+	if s.deckLists == nil {
+		return Decks()
+	}
+	return s.deckLists()
 }
 
 func (s *Service) emit(part, session string) {
@@ -613,7 +634,18 @@ func (s *Service) firstCount(key string) (bool, error) {
 // on does not open the Overview to a recap of a week before they began.
 func (s *Service) State(ctx context.Context) (wshrpc.StudyState, error) {
 	s.runWeeklyOnce()
-	return s.vault.StateView(s.notesFolder()), nil
+	return s.stateView(), nil
+}
+
+// stateView is the state as State and Set both answer it (the cockpit keeps Set's answer in the same atom as State's): the
+// vault's view, then the English hours' fields, then today's list of new words. The list is made first, so the answer of
+// the day's first read of anything carries it.
+func (s *Service) stateView() wshrpc.StudyState {
+	s.ensureDaily()
+	v := s.vault.StateView(s.notesFolder())
+	s.scheduleView(&v)
+	s.dailyView(&v)
+	return v
 }
 
 func (s *Service) runWeeklyOnce() {
@@ -642,11 +674,11 @@ func (s *Service) runWeeklyOnce() {
 }
 
 // Set changes the toggle, the level or the nudge's snooze; what the data leaves empty stays as it was. It answers the
-// state as it is then and publishes it.
+// state as it is then (the one State answers) and publishes it.
 func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc.StudyState, error) {
 	var err error
 	if d.EnglishOnly != nil {
-		err = s.vault.SetEnglish(*d.EnglishOnly)
+		err = s.setEnglish(*d.EnglishOnly)
 	}
 	if err == nil && d.Level != "" {
 		err = s.vault.SetLevel(d.Level)
@@ -659,12 +691,13 @@ func (s *Service) Set(ctx context.Context, d wshrpc.CommandStudySetData) (wshrpc
 	if err != nil {
 		return wshrpc.StudyState{}, err
 	}
-	return s.vault.StateView(s.notesFolder()), nil
+	return s.stateView(), nil
 }
 
 // Words is the notebook and the mistakes the person keeps making (all of them, most repeated first; the Notebook tab shows
 // the ones met more than once).
 func (s *Service) Words() wshrpc.CommandStudyWordsRtnData {
+	s.ensureDaily()
 	return wshrpc.CommandStudyWordsRtnData{Words: s.vault.Words(), Mistakes: s.vault.MistakeCounts(0)}
 }
 
@@ -709,6 +742,7 @@ func (s *Service) Review(ctx context.Context, d wshrpc.CommandStudyReviewData) (
 
 // Overview is the Study surface's Overview over the last weeks weeks (4, 12; 0 for all).
 func (s *Service) Overview(ctx context.Context, d wshrpc.CommandStudyOverviewData) wshrpc.StudyOverview {
+	s.ensureDaily()
 	return s.vault.Overview(d.Weeks)
 }
 

@@ -171,14 +171,18 @@ func TestDaysLogMistakesAppendsOneLinePerFixToTheMonthFile(t *testing.T) {
 	if len(dec) != 2 {
 		t.Fatalf("December has %d lines, want 2 (the empty fix is skipped)", len(dec))
 	}
-	if dec[0]["kind"] != "is + verb" || dec[0]["wrong"] != "is fail" || dec[0]["right"] != "is failing" {
+	// the log keeps the fixed kind, not the free text the model wrote
+	if dec[0]["kind"] != "literal" || dec[0]["wrong"] != "is fail" || dec[0]["right"] != "is failing" {
 		t.Errorf("first line = %v", dec[0])
+	}
+	if dec[1]["kind"] != "article" {
+		t.Errorf("second line = %v, want the kind article for missing the", dec[1])
 	}
 	if _, has := dec[0]["ts"]; !has {
 		t.Errorf("a line has no ts: %v", dec[0])
 	}
 	jan := readLines(t, filepath.Join(v.Dir, "mistakes", "2027-01.jsonl"))
-	if len(jan) != 1 || jan[0]["wrong"] != "he go" {
+	if len(jan) != 1 || jan[0]["wrong"] != "he go" || jan[0]["kind"] != "third-s" {
 		t.Errorf("January = %v", jan)
 	}
 }
@@ -213,19 +217,20 @@ func TestDaysMistakeCountsGroupByKind(t *testing.T) {
 	if len(all) != 3 {
 		t.Fatalf("MistakeCounts(0) = %+v, want 3 kinds", all)
 	}
+	// the free text of before the fixed kinds groups under the ids: "is + verb" (in either case) is literal, "missing the" article
 	first := all[0]
-	if first.Kind != "is + verb" || first.Total != 3 || first.Week != 1 {
-		t.Errorf("top = %+v, want is + verb: total 3, this week 1 (Dec 8 is in this ISO week, Dec 1 is not)", first)
+	if first.Kind != "literal" || first.Total != 3 || first.Week != 1 {
+		t.Errorf("top = %+v, want literal: total 3, this week 1 (Dec 8 is in this ISO week, Dec 1 is not)", first)
 	}
-	if first.Example == "" {
-		t.Error("the top mistake has no example")
+	if first.Example == "" || first.Wrong != "is down" || first.Right != "is going down" {
+		t.Errorf("the top mistake's example = %q, wrong %q, right %q, want the newest, split", first.Example, first.Wrong, first.Right)
 	}
 	byKind := map[string]wshrpc.StudyMistakeCount{}
 	for _, c := range all {
 		byKind[c.Kind] = c
 	}
-	if byKind["missing the"].Total != 1 || byKind["missing the"].Week != 1 {
-		t.Errorf("missing the = %+v", byKind["missing the"])
+	if byKind["article"].Total != 1 || byKind["article"].Week != 1 {
+		t.Errorf("article = %+v", byKind["article"])
 	}
 	if other, ok := byKind["other"]; !ok || other.Total != 1 {
 		t.Errorf("a fix with no kind should group as other: %+v", byKind)
@@ -234,14 +239,14 @@ func TestDaysMistakeCountsGroupByKind(t *testing.T) {
 	// a 2-week window: this ISO week (W50) and last (W49), so Dec 1's mistake counts but November's does not
 	two := v.MistakeCounts(2)
 	for _, c := range two {
-		if c.Kind == "is + verb" && c.Total != 2 {
-			t.Errorf("is + verb over 2 weeks = %+v, want total 2", c)
+		if c.Kind == "literal" && c.Total != 2 {
+			t.Errorf("literal over 2 weeks = %+v, want total 2", c)
 		}
 	}
 	one := v.MistakeCounts(1)
 	for _, c := range one {
-		if c.Kind == "is + verb" && c.Total != 1 {
-			t.Errorf("is + verb over 1 week = %+v, want total 1", c)
+		if c.Kind == "literal" && c.Total != 1 {
+			t.Errorf("literal over 1 week = %+v, want total 1", c)
 		}
 	}
 }
@@ -253,17 +258,17 @@ func TestDaysMistakeCountsSortedMostRepeatedFirstAndNeverNil(t *testing.T) {
 	}
 	var fixes []wshrpc.StudyFix
 	for i := 0; i < 3; i++ {
-		fixes = append(fixes, wshrpc.StudyFix{Wrong: "a", Right: "b", Kind: "rare"})
+		fixes = append(fixes, wshrpc.StudyFix{Wrong: "a", Right: "b", Kind: "plural"})
 	}
 	for i := 0; i < 5; i++ {
-		fixes = append(fixes, wshrpc.StudyFix{Wrong: "c", Right: "d", Kind: "common"})
+		fixes = append(fixes, wshrpc.StudyFix{Wrong: "c", Right: "d", Kind: "tense"})
 	}
 	if err := v.LogMistakes(fixes); err != nil {
 		t.Fatal(err)
 	}
 	got := v.MistakeCounts(0)
-	if len(got) != 2 || got[0].Kind != "common" || got[0].Total != 5 || got[1].Kind != "rare" {
-		t.Errorf("MistakeCounts = %+v, want common (5) before rare (3)", got)
+	if len(got) != 2 || got[0].Kind != "tense" || got[0].Total != 5 || got[1].Kind != "plural" {
+		t.Errorf("MistakeCounts = %+v, want tense (5) before plural (3)", got)
 	}
 }
 

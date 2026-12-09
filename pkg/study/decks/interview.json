@@ -1,0 +1,27 @@
+{
+  "name": "interview",
+  "title": "Interviews",
+  "words": [
+    {
+      "word": "collaborate",
+      "vi": "hợp tác",
+      "pos": "verb",
+      "ipa": "/kəˈlæbəreɪt/",
+      "sentence": "I like to collaborate with the design team early."
+    },
+    {
+      "word": "initiative",
+      "vi": "sáng kiến, tính chủ động",
+      "pos": "noun",
+      "ipa": "/ɪˈnɪʃətɪv/",
+      "sentence": "I took the initiative to write the missing documentation."
+    },
+    {
+      "word": "resilient",
+      "vi": "kiên cường, bền bỉ",
+      "pos": "adjective",
+      "ipa": "/rɪˈzɪliənt/",
+      "sentence": "I stay resilient under pressure and learn from every setback."
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "office",
+  "title": "Office and tech",
+  "words": [
+    {
+      "word": "deploy",
+      "vi": "triển khai",
+      "pos": "verb",
+      "ipa": "/dɪˈplɔɪ/",
+      "sentence": "We deploy the service to production every Friday."
+    },
+    {
+      "word": "bottleneck",
+      "vi": "điểm nghẽn",
+      "pos": "noun",
+      "ipa": "/ˈbɑːtlnek/",
+      "sentence": "The database is the bottleneck in our checkout flow."
+    },
+    {
+      "word": "stakeholder",
+      "vi": "bên liên quan",
+      "pos": "noun",
+      "ipa": "/ˈsteɪkhoʊldər/",
+      "sentence": "Every stakeholder signed off on the plan."
+    }
+  ]
+}
