@@ -34,6 +34,11 @@ func homeDir() (string, error) {
 	return home, nil
 }
 
+// noPromptEnv turns every git prompt off. GIT_TERMINAL_PROMPT=0 alone does not: git runs an askpass program first,
+// and Git for Windows sets SSH_ASKPASS to its own password dialog, so a `credential fill` for a missing token opened
+// it. An empty GIT_ASKPASS is set, so git skips core.askPass and SSH_ASKPASS and fails instead.
+var noPromptEnv = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=", "SSH_ASKPASS="}
+
 // runGit is the one way this package runs git: prompts off, stderr in the error. The error names the subcommand and
 // never the arguments (a fix passes a URL that holds a token) or stdin (the token a store call carries).
 func runGit(dir string, extraEnv []string, stdin string, args ...string) (string, error) {
@@ -41,7 +46,7 @@ func runGit(dir string, extraEnv []string, stdin string, args ...string) (string
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), extraEnv...)
+	cmd.Env = append(append(os.Environ(), noPromptEnv...), extraEnv...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
