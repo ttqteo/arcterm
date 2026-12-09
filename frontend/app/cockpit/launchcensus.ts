@@ -87,6 +87,7 @@ export interface CensusWiring {
     routedRpcs: number; // the router's calls in flight
     routes: number; // routes the router holds
     openCommands?: string[]; // the command of each open call, so a count that keeps growing names what holds it
+    routedCommands?: string[]; // the command of each call the router still routes, likewise
 }
 
 // "streamagenttranscript 3, consult 1": the open calls by command, most first
@@ -103,10 +104,10 @@ function commandCounts(commands: string[]): string {
 
 /** Pure: the census's heading line, minutes since launch, and its wiring line. */
 export function formatWiring(minutes: number, w: CensusWiring): string[] {
-    const open = w.openCommands?.length ? `${w.openRpcs} (${commandCounts(w.openCommands)})` : `${w.openRpcs}`;
+    const named = (n: number, commands?: string[]) => (commands?.length ? `${n} (${commandCounts(commands)})` : `${n}`);
     return [
         `[census] at ${minutes}m`,
-        `[census] wiring: events ${w.events} (handlers ${w.handlers}), file subjects ${w.files}, open rpcs ${open}, routed rpcs ${w.routedRpcs}, routes ${w.routes}`,
+        `[census] wiring: events ${w.events} (handlers ${w.handlers}), file subjects ${w.files}, open rpcs ${named(w.openRpcs, w.openCommands)}, routed rpcs ${named(w.routedRpcs, w.routedCommands)}, routes ${w.routes}`,
     ];
 }
 
@@ -163,6 +164,7 @@ function wiring(): CensusWiring {
         openRpcs: TabRpcClient?.openRpcs.size ?? 0,
         openCommands: [...(TabRpcClient?.openRpcs.values() ?? [])].map((e) => e.command),
         routedRpcs: DefaultRouter?.rpcMap.size ?? 0,
+        routedCommands: [...(DefaultRouter?.rpcMap.values() ?? [])].map((r) => r.command),
         routes: DefaultRouter?.routeMap.size ?? 0,
     };
 }
