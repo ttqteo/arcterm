@@ -35,10 +35,13 @@ import { narrationFeed } from "./narrationfeed.mjs";
 import {
     MEMORY_ASK_ERROR,
     MEMORY_FAILED_ERROR,
+    MEMORY_FIX_CONFLICT_ERROR,
     MEMORY_JUDGED_BY,
+    MEMORY_LINT_NOTE,
     MEMORY_PROJECTS,
     MEMORY_SHARED_REPO,
     buildMemoryFixture,
+    buildMemoryLintFixture,
     memoryBackupDir,
     memoryStatePath,
     settleMemoryStates,
@@ -74613,6 +74616,459 @@ const setupMemory = {
     teardown: setupMemoryTeardown,
 };
 
+// --- setup memory lint: the Memory tab's Fix all, over fixture states in temp folders --------------------------
+// Arranged like setup-memory (createproject on temp repos, state files with real hashes and backups in the dev
+// store; teardown is setup-memory's), from memory-fixtures.mjs's buildMemoryLintFixture. Fix all is never pressed
+// against a real model: the one press, on lintGone, is a project the backend refuses before any model call, because
+// its path is gone. Every other state (a fix running, a fix that wrote nothing) is a state file rewritten and a
+// memhygiene:update published, which is what a state write by the backend does. Motion is read in the page, from the
+// frame a change starts, at 0, 120 and 300 ms: a screenshot call takes longer than the gap between them.
+async function setupMemoryLintArrange(h) {
+    const ctx = { root: mkdtempSync(join(tmpdir(), "verify-setup-memory-lint-")), registered: [], applyIds: [] };
+    try {
+        ctx.fx = buildMemoryLintFixture(ctx.root);
+        ctx.dataDir = (await h.rpc("waveinfo", null)).datadir;
+        for (const { name, path } of ctx.fx.projects) {
+            await h.rpc("createproject", { name, path });
+            ctx.registered.push({ name, path });
+        }
+        for (const { name } of ctx.fx.projects) await waitForProjectInConfig(h, name);
+        // createproject rejects a path that is not there, so lintGone was registered on a real repo. With the repo
+        // deleted, discovery skips the project ("path missing") and its Fix all is refused before any model call.
+        // The project stays listed (the registry does not look at the path) and its memory folder, outside the repo,
+        // stays on disk.
+        rmSync(ctx.fx.gone.repo, { recursive: true, force: true, maxRetries: 3 });
+        writeMemoryStates(ctx.dataDir, ctx.fx.states);
+        // the fixed project's two applies undo through real backups; teardown removes them
+        ctx.applyIds.push(...writeMemoryBackups(ctx.dataDir, ctx.fx.fixed.backups));
+        await polishReload(h);
+    } catch (e) {
+        await setupMemoryTeardown(h, ctx).catch(() => {});
+        throw e;
+    }
+    return ctx;
+}
+
+async function setupMemoryLintAssert(h, ctx) {
+    const steps = [];
+    const rec = (step, ok, detail) => steps.push({ step, ok, detail });
+    const { fx } = ctx;
+    const lintName = MEMORY_PROJECTS.lint;
+    const goneName = MEMORY_PROJECTS.lintGone;
+    const fixedName = MEMORY_PROJECTS.fixed;
+    const q = (sel) => JSON.stringify(sel);
+    const projectSel = (name) => `[data-memory-project=${q(name)}]`;
+    const text = (sel) => h.ev(`(document.querySelector(${q(sel)})?.textContent ?? "").trim()`);
+    const click = async (sel) => {
+        if (
+            !(await h.ev(
+                `(() => { const b = document.querySelector(${q(sel)}); if (!b) return false; b.click(); return true; })()`
+            ))
+        ) {
+            throw new Error(`nothing to click at ${sel}`);
+        }
+    };
+    const run = async (step, fn) => {
+        try {
+            const { ok, detail } = await fn();
+            rec(step, ok, detail);
+        } catch (e) {
+            rec(step, false, String(e?.message ?? e));
+        }
+    };
+    const selectProject = async (name) => {
+        if (!(await polishWaitFor(h, `!!document.querySelector(${q(projectSel(name))})`, 10000))) {
+            throw new Error(`${name} is not in the Memory tab's project rail`);
+        }
+        await click(projectSel(name));
+        await polishWaitFor(
+            h,
+            `document.querySelector(${q(projectSel(name))})?.getAttribute("aria-pressed") === "true"`,
+            5000
+        );
+    };
+    const openMemoryTab = async () => {
+        await h.goto("setup");
+        await click("#setup-tab-memory");
+        await polishWaitFor(h, `!!document.querySelector("[data-memory-project]")`, 10000);
+    };
+    const railStatus = (name) =>
+        h.ev(`(document.querySelector(${q(projectSel(name))})?.lastElementChild?.textContent ?? "").trim()`);
+    // the Fix all button as the pane draws it, null when there is none
+    const fixBtn = () =>
+        h.ev(`(() => {
+            const b = document.querySelector("[data-memory-fix-all]");
+            return b ? {
+                text: b.textContent.trim(),
+                state: b.getAttribute("data-memory-fix-state"),
+                disabled: b.disabled,
+                held: b.hasAttribute("data-memory-fix-blocked"),
+            } : null;
+        })()`);
+    const queueRows = () =>
+        h.ev(`[...document.querySelectorAll("[data-memory-queue-row]")].map((b) => ({
+            id: b.getAttribute("data-memory-queue-row"),
+            decided: b.hasAttribute("data-decided"),
+            title: (b.firstElementChild?.textContent ?? "").trim(),
+            status: (b.lastElementChild?.textContent ?? "").trim(),
+        }))`);
+    const selectCard = async (id) => {
+        await click(`[data-memory-queue-row=${q(id)}]`);
+        return polishWaitFor(
+            h,
+            `document.querySelector(${q(`[data-memory-queue-row=${q(id)}]`)})?.hasAttribute("data-selected") === true && !!document.querySelector("[data-memory-review-card]")`,
+            5000
+        );
+    };
+    // the check line sits under the project's name, in the pane's header
+    const checkLine = () =>
+        h.ev(
+            `(document.querySelector("[data-memory-pane]")?.firstElementChild?.firstElementChild?.lastElementChild?.textContent ?? "").trim()`
+        );
+    const stateOf = (project) => JSON.parse(readFileSync(memoryStatePath(ctx.dataDir, project), "utf8"));
+    // a state file written by hand does not publish what a backend write does; the tab re-lists on this event
+    const publishUpdate = () => h.rpc("eventpublish", { event: "memhygiene:update" });
+    const writeState = async (name, state) => {
+        writeMemoryStates(ctx.dataDir, { [name]: state });
+        await publishUpdate();
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const badgeLabel = (n) => (n > 9 ? "9+" : String(n));
+    const isPending = (c) => c.status === "" || c.status === "open" || c.status === "conflict";
+
+    await h.cdp("Emulation.setDeviceMetricsOverride", { width: 1600, height: 950, deviceScaleFactor: 1, mobile: false });
+
+    await run("1. The Setup badge counts the lint project, off Setup before the Memory tab ever mounts and on it", async () => {
+        // a reload starts on Cockpit, so only the always-on feed can have read the list
+        await polishReload(h);
+        await h.goto("cockpit");
+        const shown = await polishWaitFor(h, `!!document.querySelector('[data-nav-badge="setup"]')`, 10000);
+        const toReview = (await h.rpc("listmemoryhygiene", null)).projects.filter((p) => p.changes.some(isPending));
+        const n = toReview.length;
+        const off = {
+            badge: await h.ev(`(document.querySelector('[data-nav-badge="setup"]')?.textContent ?? "").trim()`),
+        };
+        await h.shot("cdp-shots/setup-memory-lint-badge.png");
+        await openMemoryTab();
+        const on = {
+            badge: await h.ev(`(document.querySelector('[data-nav-badge="setup"]')?.textContent ?? "").trim()`),
+            tab: await h.ev(`(document.querySelector("[data-setup-tab-count]")?.textContent ?? "").trim()`),
+            title: await h.ev(`document.querySelector('nav button[aria-label="Setup"]')?.title ?? ""`),
+            lintRail: await railStatus(lintName),
+        };
+        const lint = toReview.find((p) => p.project === lintName);
+        const got = { n, names: toReview.map((p) => p.project), off, on };
+        return {
+            ok:
+                shown &&
+                // the lint project is counted for its open lint Reviews and nothing else
+                lint != null &&
+                lint.changes.filter(isPending).length === 3 &&
+                lint.changes.filter(isPending).every((c) => c.lint === true) &&
+                toReview.some((p) => p.project === goneName) &&
+                off.badge === badgeLabel(n) &&
+                on.badge === badgeLabel(n) &&
+                on.tab === `· ${n}` &&
+                on.title === `Setup — memory to review in ${n} ${n === 1 ? "project" : "projects"}` &&
+                on.lintRail === "3 to review",
+            detail: JSON.stringify(got),
+        };
+    });
+
+    await run("2. The lint project's pane offers Fix all · 3 and lists its three lint Reviews, the card carrying the Still-true note", async () => {
+        await selectProject(lintName);
+        const ids = fx.lint.reviews.map((c) => c.id);
+        const picked = await selectCard(ids[0]);
+        const got = {
+            view: await h.ev(`document.querySelector("[data-memory-pane]")?.getAttribute("data-memory-view") ?? null`),
+            fix: await fixBtn(),
+            rows: await queueRows(),
+            card: await text("[data-memory-review-card]"),
+            still: await text(`[data-memory-review-card] [data-memory-card-action="apply"]`),
+            strips: await h.ev(`document.querySelectorAll("[data-memory-batch], [data-memory-fix-batch]").length`),
+        };
+        await h.shot("cdp-shots/setup-memory-lint-pane.png");
+        return {
+            ok:
+                picked &&
+                got.view === "cards" &&
+                got.fix?.text === "Fix all · 3" &&
+                got.fix.state === "ready" &&
+                got.fix.disabled === false &&
+                got.fix.held === false &&
+                same(got.rows.map((r) => r.id), ids) &&
+                got.rows.every((r) => !r.decided && r.status === "1 finding") &&
+                got.card.includes(MEMORY_LINT_NOTE) &&
+                got.still === "Still true" &&
+                got.strips === 0,
+            detail: JSON.stringify({ ...got, card: got.card.slice(0, 200) }),
+        };
+    });
+
+    await run("3. Fixing…: a fix running reads Fixing… on a disabled button, the label fading in over 140 ms, and Fix all · 3 returns once it ends", async () => {
+        await selectProject(lintName);
+        const before = await fixBtn();
+        // the recorder waits in the page for the state to flip, then reads the label's opacity, its text and the spinner
+        // at 0, 120 and 300 ms from the frame it did (the same reading step 6 takes of the strip's fold)
+        await h.ev(`(() => {
+            window.__fixTrace = (async () => {
+                const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+                const btn = () => document.querySelector("[data-memory-fix-all]");
+                const end = performance.now() + 15000;
+                while (btn()?.getAttribute("data-memory-fix-state") !== "fixing") {
+                    if (performance.now() > end) return { timeout: true, samples: [] };
+                    await sleep(8);
+                }
+                const t0 = performance.now();
+                const samples = [];
+                for (const at of [0, 120, 300]) {
+                    const wait = t0 + at - performance.now();
+                    if (wait > 0) await sleep(wait);
+                    const label = btn()?.querySelector("[data-memory-fix-label]");
+                    samples.push({
+                        at,
+                        text: (label?.textContent ?? "").trim(),
+                        opacity: label ? Number(getComputedStyle(label).opacity) : null,
+                        disabled: btn()?.disabled ?? null,
+                        spinning: !!label?.querySelector("svg.animate-spin"),
+                    });
+                }
+                return { timeout: false, samples };
+            })();
+            return true;
+        })()`);
+        const startedat = Date.now() - 5000;
+        await writeState(lintName, { ...fx.states[lintName], fixing: { changeid: "", startedat, runtime: "claude" } });
+        const trace = await h.ev(`window.__fixTrace`);
+        await h.shot("cdp-shots/setup-memory-lint-fixing.png");
+        const running = await fixBtn();
+        const listed = (await h.rpc("listmemoryhygiene", null)).projects.find((p) => p.project === lintName);
+        // the fix ends: the state as it was
+        await writeState(lintName, fx.states[lintName]);
+        const back = await polishWaitFor(
+            h,
+            `document.querySelector("[data-memory-fix-all]")?.getAttribute("data-memory-fix-state") === "ready"`,
+            10000
+        );
+        const after = await fixBtn();
+        const s = trace.samples;
+        // the label comes in from clear and only gains opacity, and is whole by the last reading
+        const rising = s.length === 3 && s.every((x, i) => i === 0 || x.opacity >= s[i - 1].opacity - 0.01);
+        const got = { before, trace, running, listedFixing: listed?.fixing ?? null, after };
+        return {
+            ok:
+                before?.state === "ready" &&
+                before.text === "Fix all · 3" &&
+                !trace.timeout &&
+                s.length === 3 &&
+                s.every((x) => x.text === "Fixing…" && x.disabled === true && x.spinning === true) &&
+                rising &&
+                s[0].opacity < 1 &&
+                s[2].opacity === 1 &&
+                running?.state === "fixing" &&
+                running.disabled === true &&
+                listed?.fixing?.runtime === "claude" &&
+                back &&
+                after?.text === "Fix all · 3" &&
+                after.disabled === false,
+            detail: JSON.stringify(got),
+        };
+    });
+
+    await run("4. A Fix all the backend refuses: lintGone's path is gone, so pressing it shows the error naming the project, writes nothing, and the button is ready again", async () => {
+        await selectProject(goneName);
+        const before = await fixBtn();
+        await click("[data-memory-fix-all]");
+        const shown = await polishWaitFor(h, `!!document.querySelector("[data-memory-error]")`, 10000);
+        const alert = await text("[data-memory-error]");
+        const ready = await polishWaitFor(
+            h,
+            `(() => { const b = document.querySelector("[data-memory-fix-all]"); return b?.getAttribute("data-memory-fix-state") === "ready" && !b.disabled; })()`,
+            5000
+        );
+        await h.shot("cdp-shots/setup-memory-lint-refused.png");
+        const state = stateOf(goneName);
+        const prefix = `Could not start Fix all in ${goneName}: `;
+        const got = { before, alert, ready, after: await fixBtn(), fixing: state.fixing ?? null, error: state.lasterror };
+        return {
+            ok:
+                before?.text === "Fix all · 1" &&
+                before.state === "ready" &&
+                shown &&
+                alert.startsWith(prefix) &&
+                alert.length > prefix.length &&
+                ready &&
+                got.after?.text === "Fix all · 1" &&
+                // no fix began, and the Review is as it was: the backend refused before any model call
+                state.fixing == null &&
+                state.changes.length === 1 &&
+                state.changes[0].id === fx.gone.review.id &&
+                state.changes[0].status === "open",
+            detail: JSON.stringify(got),
+        };
+    });
+
+    await run("5. A Fix all that wrote nothing: its LastError reads in the pane the way a failed check's does, the lint Reviews still open", async () => {
+        await selectProject(lintName);
+        await writeState(lintName, { ...fx.states[lintName], lasterror: MEMORY_FIX_CONFLICT_ERROR });
+        const shown = await polishWaitFor(
+            h,
+            `(document.querySelector("[data-memory-pane]")?.textContent ?? "").includes(${q(MEMORY_FIX_CONFLICT_ERROR)})`,
+            10000
+        );
+        const got = {
+            line: await checkLine(),
+            fix: await fixBtn(),
+            rows: (await queueRows()).length,
+            rail: await railStatus(lintName),
+        };
+        await h.shot("cdp-shots/setup-memory-lint-conflict.png");
+        await writeState(lintName, fx.states[lintName]);
+        return {
+            ok:
+                shown &&
+                got.line.endsWith(`Last check failed: ${MEMORY_FIX_CONFLICT_ERROR}`) &&
+                got.fix?.text === "Fix all · 3" &&
+                got.fix.state === "ready" &&
+                got.rows === 3 &&
+                got.rail === "3 to review",
+            detail: JSON.stringify(got),
+        };
+    });
+
+    await run("6. The fixed project: the Fix all strip beside the routine one, its row's diffs, and Undo folds the strip away and brings the files back", async () => {
+        await selectProject(fixedName);
+        const { fix, routine, restored } = fx.fixed;
+        const stripsShown = await polishWaitFor(
+            h,
+            `!!document.querySelector("[data-memory-fix-batch]") && !!document.querySelector("[data-memory-batch]")`,
+            5000
+        );
+        const strips = await h.ev(`(() => {
+            const r = document.querySelector("[data-memory-batch]");
+            const f = document.querySelector("[data-memory-fix-batch]");
+            const t = (el, s) => (el?.querySelector(s)?.textContent ?? "").trim();
+            return {
+                routine: r ? { text: t(r, "[data-memory-batch-text]"), undo: t(r, "[data-memory-batch-undo]") } : null,
+                fix: f ? {
+                    text: t(f, "[data-memory-fix-batch-text]"),
+                    sub: t(f, "[data-memory-fix-batch-sub]"),
+                    undo: t(f, "[data-memory-fix-batch-undo]"),
+                } : null,
+                routineFirst: r && f ? !!(r.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+                fixAll: !!document.querySelector("[data-memory-fix-all]"),
+            };
+        })()`);
+        await h.shot("cdp-shots/setup-memory-lint-fixed.png");
+
+        // the Fix all row in the decided list opens its card: one diff for each file it changed, and Undo
+        const rows = await queueRows();
+        const opened = await selectCard(fix.id);
+        const card = {
+            kind: await h.ev(`document.querySelector("[data-memory-review-card]")?.getAttribute("data-card-kind") ?? null`),
+            chip: await text("[data-memory-review-card] [data-memory-kind]"),
+            diffs: await h.ev(
+                `[...document.querySelectorAll("[data-memory-review-card] [data-memory-body] > div")].map((d) => d.textContent)`
+            ),
+            status: await text("[data-memory-review-card] [data-memory-card-status]"),
+            buttons: await h.ev(
+                `[...document.querySelectorAll("[data-memory-review-card] [data-memory-card-action]")].map((b) => b.textContent.trim())`
+            ),
+        };
+        await h.shot("cdp-shots/setup-memory-lint-fix-card.png");
+
+        // Undo on the strip: the backend restores the backup and the change leaves, so the strip folds away. The box that
+        // folds is the reveal around it; it is read from the first frame it is shorter than it was
+        const fold = await h.ev(`(async () => {
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const box = () => document.querySelector("[data-memory-fix-batch]")?.parentElement?.parentElement ?? null;
+            const height = () => box()?.getBoundingClientRect().height ?? null;
+            const full = height();
+            document.querySelector("[data-memory-fix-batch-undo]")?.click();
+            const end = performance.now() + 15000;
+            let t0 = null;
+            while (performance.now() < end) {
+                const now = height();
+                if (now == null || now < full - 1) {
+                    t0 = performance.now();
+                    break;
+                }
+                await sleep(8);
+            }
+            const heights = [];
+            if (t0 != null) {
+                for (const at of [0, 120, 300]) {
+                    const wait = t0 + at - performance.now();
+                    if (wait > 0) await sleep(wait);
+                    heights.push(height());
+                }
+            }
+            let gone = false;
+            for (let i = 0; i < 100 && !gone; i++) {
+                gone = box() == null;
+                if (!gone) await sleep(50);
+            }
+            return { full, heights, gone };
+        })()`);
+        const heights = fold.heights.map((v) => v ?? 0);
+        const after = {
+            routineStrip: await h.ev(`!!document.querySelector("[data-memory-batch]")`),
+            error: await text("[data-memory-error]"),
+            restored: Object.entries(restored).map(([path, want]) => ({
+                file: path.split(/[\\/]/).pop(),
+                ok: existsSync(path) && readFileSync(path, "utf8") === want,
+            })),
+        };
+        await h.shot("cdp-shots/setup-memory-lint-undone.png");
+        const got = { stripsShown, strips, rows, opened, card: { ...card, diffs: card.diffs.map((d) => d.slice(0, 80)) }, fold, after };
+        return {
+            ok:
+                stripsShown &&
+                strips.routine?.text === "Arc applied 1 routine change after the check" &&
+                strips.routine.undo === "Undo" &&
+                strips.fix?.text === "Fix all changed 3 files" &&
+                strips.fix.sub === "MEMORY.md 6 → 5 lines" &&
+                strips.fix.undo === "Undo" &&
+                strips.routineFirst === true &&
+                // no lint Review is left in this project, so no Fix all
+                strips.fixAll === false &&
+                rows.some((r) => r.id === fix.id && r.decided && r.status === "Applied · Undo") &&
+                rows.some((r) => r.id === routine.id && r.decided) &&
+                opened &&
+                card.kind === "change" &&
+                card.chip === "Fix all" &&
+                card.diffs.length === 3 &&
+                ["fixed-noname.md", "fixed-dup.md", "MEMORY.md"].every((name, i) => card.diffs[i].includes(name)) &&
+                card.diffs[0].includes("name: fixed-noname") &&
+                card.diffs[1].includes("deleted") &&
+                card.status.startsWith("Applied by Fix all at ") &&
+                same(card.buttons, ["Undo"]) &&
+                // the fold: it starts from the full strip, only falls, passes a value between full and gone on the
+                // way (the first reading, taken as it starts) and is gone when it settles
+                fold.full > 20 &&
+                heights.length === 3 &&
+                heights[0] > 1 &&
+                heights[0] < fold.full - 1 &&
+                heights.every((v, i) => i === 0 || v <= heights[i - 1] + 0.5) &&
+                heights[1] < heights[0] &&
+                fold.gone &&
+                after.routineStrip === true &&
+                after.error === "" &&
+                after.restored.every((r) => r.ok),
+            detail: JSON.stringify(got),
+        };
+    });
+    return steps;
+}
+
+const setupMemoryLint = {
+    name: "setup-memory-lint",
+    surface: "setup",
+    arrange: setupMemoryLintArrange,
+    assert: setupMemoryLintAssert,
+    teardown: setupMemoryTeardown,
+};
+
 // --- component looks: one scenario per component last deliberately designed in Jul-Aug 2026 --------------------
 // Each shows one component in a populated state, for its polish to be verified against (effort cca9c053). A state
 // the app reaches through a real path (a palette action, a hover, a seeded record) is reached that way; one that only
@@ -79566,6 +80022,7 @@ export const SCENARIOS = [
     trayActions,
     traySettingsRow,
     setupMemory,
+    setupMemoryLint,
     cockpitEmptyState,
     agentLaunchHero,
     newProjectModal,

@@ -46,6 +46,7 @@ func Decide(project, changeID, verdict string) (*wshrpc.MemHygieneProject, error
 	if !slices.Contains([]string{wshrpc.MemVerdict_Apply, wshrpc.MemVerdict_Keep, wshrpc.MemVerdict_Undo, wshrpc.MemVerdict_Reopen, wshrpc.MemVerdict_Delete}, verdict) {
 		return nil, fmt.Errorf("memory hygiene: unknown verdict %q on change %s of %s", verdict, changeID, project)
 	}
+	undoneFix := false
 	st, err := Update(project, func(st *State) error {
 		i := entryFind(st, changeID)
 		if i < 0 {
@@ -62,6 +63,7 @@ func Decide(project, changeID, verdict string) (*wshrpc.MemHygieneProject, error
 			if err := entryApply(st, c, now); err != nil {
 				return err
 			}
+			entryHoldLint(st, c)
 		case wshrpc.MemVerdict_Delete:
 			if err := entryDelete(st, i, now); err != nil {
 				return err
@@ -70,12 +72,18 @@ func Decide(project, changeID, verdict string) (*wshrpc.MemHygieneProject, error
 			if err := entryUndo(st, c, now); err != nil {
 				return err
 			}
+			entryReleaseLint(st, c)
 			if err := entryRestoreShared(st); err != nil {
 				return err
 			}
+			switch {
 			// undoing a delete made from a Review brings the Review back in its place
-			if c.FromReview != "" && c.Kind == judgeKindDelete && entryRestoreReview(st, c.FromReview) {
+			case c.FromReview != "" && c.Kind == judgeKindDelete && entryRestoreReview(st, c.FromReview):
 				st.Changes = slices.Delete(st.Changes, i, i+1)
+			// a fix was never a proposal to reopen: it leaves the list, and the next pass re-raises what it fixed
+			case c.Kind == fixKind:
+				st.Changes = slices.Delete(st.Changes, i, i+1)
+				undoneFix = true
 			}
 		case wshrpc.MemVerdict_Keep:
 			// an applied change's files stay applied, so keeping it would misstate what's on disk
@@ -100,6 +108,9 @@ func Decide(project, changeID, verdict string) (*wshrpc.MemHygieneProject, error
 	})
 	if err != nil {
 		return nil, err
+	}
+	if undoneFix {
+		fixAfterUndo(project)
 	}
 	return &st.MemHygieneProject, nil
 }
@@ -210,6 +221,41 @@ func entryApply(st *State, c *wshrpc.MemChange, now time.Time) error {
 	return nil
 }
 
+// entryLintPath is the one memory a lint Review is about, and false for any other change.
+func entryLintPath(c *wshrpc.MemChange) (string, bool) {
+	if c.Kind != reviewKind || !c.Lint || len(c.Op.Memories) != 1 {
+		return "", false
+	}
+	return filepath.Join(c.Op.Folder, c.Op.Memories[0]), true
+}
+
+// entryHoldLint records what Still true on an applied lint Review holds: the memory's hash as Still true left it
+// (it rewrites the file, so the hash the Review was raised at would never match again) and the lint warnings the
+// Review showed. Until the file changes or a new warning appears, no check raises the Review again. A hash that
+// can't be read records nothing: the apply is on disk already, so it must not fail the state's write.
+func entryHoldLint(st *State, c *wshrpc.MemChange) {
+	path, ok := entryLintPath(c)
+	if !ok || c.Status != checkStatusApplied {
+		return
+	}
+	hash, err := HashFile(path)
+	if err != nil || hash == "" {
+		log.Printf("memhygiene: not holding the lint findings of %s after Still true: hash %q: %v\n", path, hash, err)
+		return
+	}
+	if st.LintKept == nil {
+		st.LintKept = map[string]LintKeep{}
+	}
+	st.LintKept[lintKeepKey(path)] = LintKeep{Sha256: hash, Warns: LintWarnKeys(Memory{Evidence: c.Evidence})}
+}
+
+// entryReleaseLint forgets what entryHoldLint recorded, as the Undo of that Still true must.
+func entryReleaseLint(st *State, c *wshrpc.MemChange) {
+	if path, ok := entryLintPath(c); ok {
+		delete(st.LintKept, lintKeepKey(path))
+	}
+}
+
 // entryUndo restores an applied change's backup. An undone change Arc applies on its own reads as kept:
 // left open, the next check would apply it again and undo the undo.
 func entryUndo(st *State, c *wshrpc.MemChange, now time.Time) error {
@@ -256,7 +302,7 @@ func entryRestoreShared(st *State) error {
 }
 
 // entryBegin marks a registered project as checking, refusing one that already is or that is asking an
-// agent. It moves the next
+// agent or fixing its lint findings. It moves the next
 // sweep a week out up front, so a check that fails or is cut short waits for the next weekly sweep
 // instead of making a model call every hour.
 func entryBegin(project string) error {
@@ -266,6 +312,9 @@ func entryBegin(project string) error {
 	_, err := Update(project, func(st *State) error {
 		if st.Checking {
 			return fmt.Errorf("memory hygiene: %s is already being checked", project)
+		}
+		if st.Fixing != nil {
+			return fmt.Errorf("memory hygiene: %s is being fixed; check it once Fix all is done", project)
 		}
 		now := time.Now()
 		// a live ask or one waiting behind it; a stale marker reads as failed (askLive)

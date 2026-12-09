@@ -32,6 +32,10 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
+### Changed
+
+- The memory lint card no longer shows in each agent's Chat. Memory problems are counted on the Setup badge, and the
+  Memory tab's Fix all fixes them with headless Claude, with Undo.
 ### Added
 
 - **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;

@@ -1063,10 +1063,6 @@ export function NarrationTimeline({
                 if (item.kind === "edit-burst") {
                     return <EditBurstRow key={"eb" + item.startIndex} files={item.files} adds={item.adds} dels={item.dels} />;
                 }
-                // the memory lint notice is Chat's card; Claude Code's own screen draws it as a dim row, and this view has no card
-                if (item.kind === "memlint") {
-                    return null;
-                }
                 const isTrailing = idx === visibleItems.length - 1;
                 const mode = burstRenderMode({ userOpened: expanded.has(item.startIndex), autoOpen: !!active && isTrailing });
                 if (mode !== "collapsed") {

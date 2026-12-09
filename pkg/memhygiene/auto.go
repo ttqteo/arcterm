@@ -113,9 +113,11 @@ func pruneBatches(st *State) {
 
 // UndoBatch undoes a batch in reverse apply order, skipping a change already undone on its own. It
 // stops at the first change it can't undo, keeps every undo before it, and says how far it got. Each
-// undone change reads as kept, so the next check does not apply it again.
+// undone change reads as kept, so the next check does not apply it again. An undone Fix all change is not kept: it
+// leaves the list, and a pass over the lint Reviews follows, since the findings it fixed are back.
 func UndoBatch(project, batchID string) (*wshrpc.MemHygieneProject, error) {
 	var stopped error
+	undoneFix := false
 	st, err := Update(project, func(st *State) error {
 		i := slices.IndexFunc(st.Batches, func(b wshrpc.MemBatch) bool { return b.Id == batchID })
 		if i < 0 {
@@ -134,12 +136,19 @@ func UndoBatch(project, batchID string) (*wshrpc.MemHygieneProject, error) {
 				break
 			}
 			undone++
+			if st.Changes[j].Kind == fixKind {
+				st.Changes = slices.Delete(st.Changes, j, j+1)
+				undoneFix = true
+			}
 		}
 		pruneBatches(st)
 		return checkRemeasure(st)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if undoneFix {
+		fixAfterUndo(project)
 	}
 	return &st.MemHygieneProject, stopped
 }
