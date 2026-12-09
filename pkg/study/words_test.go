@@ -429,6 +429,34 @@ func TestWordsTheSameWordTwiceInOneCallIsNotSeenAgain(t *testing.T) {
 	}
 }
 
+func TestWordsANotebookWordTwiceInOneCallIsSeenOnce(t *testing.T) {
+	v, _ := newTestVault(t)
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	// the notebook has flaky: two lines of one paste (case and spaces aside) are one message, so Seen goes up by one
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "  Flaky "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wordsOf(t, v)["flaky"].Seen; got != 1 {
+		t.Errorf("Seen = %d after a notebook word came twice in one call, want 1", got)
+	}
+	// the next call is another message: one more
+	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wordsOf(t, v)["flaky"].Seen; got != 2 {
+		t.Errorf("Seen = %d after one more call, want 2", got)
+	}
+	// a lookup is a call of its own: the same rule
+	if err := v.AddLookup(wshrpc.StudyWord{Word: "flaky"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wordsOf(t, v)["flaky"].Seen; got != 3 {
+		t.Errorf("Seen = %d after a lookup, want 3", got)
+	}
+}
+
 func TestWordsWithNoListForTodayNothingIsWaiting(t *testing.T) {
 	v, clock := newTestVault(t)
 	if err := v.AddWords([]wshrpc.StudyWord{{Word: "flaky"}, {Word: "rollback"}, {Word: "blocker"}}); err != nil {
