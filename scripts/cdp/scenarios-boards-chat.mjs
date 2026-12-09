@@ -5,7 +5,7 @@
 // grid, the agents attached to it floating in its corner as bubbles. 7 opens it from the card (its chat is the bubble, its
 // window open); 7b reads the bubble's badge (unread count, an asking agent's ?); 7c drags the other agent from the tree onto
 // it ("Add as bubble"); 7d checks nothing drags a board (no tree-row drag, no zone over the board for a board); 7e folds and
-// reopens a window; 7f clicks a file link in an open window (a dotted underline at rest, the rail docked beside the board);
+// reopens a window; 7e1 opens the model menu's Effort submenu in a window (whole, past the window's edge); 7f clicks a file link in an open window (a dotted underline at rest, the rail docked beside the board);
 // 7e2 drags on the canvas (the window stays open), picks a drawing (centred in the canvas left of the window), and shows the
 // window as a split column beside the board; 7g Docks (the agent shows alone, the board keeps its other bubble); 7h drags a board over an agent's cell (no zone); 7i
 // opens the board from its tree row (one remaining bubble) and focuses that bubble from the tree; 7j opens it with no
@@ -1160,6 +1160,70 @@ export default function (kit) {
                         shut.bubblePressed !== "true" &&
                         xtermEnd,
                     { folded, win, afterFold, again, shut, xterm: { win: xtermWin, fold: xtermFold, end: xtermEnd } }
+                );
+            });
+
+            // The footer's menus are drawn into the body (chatfooter.tsx ChipMenu): a submenu opens to the menu's left, past the
+            // 400 px window's edge, and the window's overflow-hidden cut it off there while it was drawn inside the window.
+            await run("7e1. in an open window the model menu's Effort submenu shows whole: it reaches past the window's left edge, uncut, and a second click on the chip closes the menu", async (name) => {
+                await tidy();
+                const opened = await openStage();
+                const chip = `[data-agent-terminal="${A}"] [data-chat-model]`;
+                const chipShown = await until(async () => AC.agentPage(h, `return !!document.querySelector(${JSON.stringify(chip)});`));
+                const clicked = await click(chip);
+                const menuUp = await until(async () => AC.agentPage(h, `return !!document.querySelector('[role="menu"][aria-label="Model"]');`));
+                const row = await AC.agentPage(
+                    h,
+                    `const r = document.querySelector('[data-opens-sub="effort"]')?.getBoundingClientRect();
+                    return r == null ? null : { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };`
+                );
+                if (row != null) {
+                    await h.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y });
+                }
+                const subUp = await until(async () => AC.agentPage(h, `return !!document.querySelector('[role="menu"][aria-label="Effort"]');`));
+                await polishNap(400);
+                const geo = await AC.agentPage(
+                    h,
+                    `${GEOM}
+                    const cell = document.querySelector('[data-agent-terminal="' + ${JSON.stringify(A)} + '"]');
+                    const sub = document.querySelector('[role="menu"][aria-label="Effort"]')?.parentElement;
+                    const s = rect(sub);
+                    const w = rect(cell);
+                    if (s == null || w == null) return null;
+                    // what is drawn at the submenu's left part and at its far corner: the submenu itself when nothing cuts it
+                    const at = (x, y) => sub.contains(document.elementFromPoint(x, y));
+                    return {
+                        sub: s,
+                        win: w,
+                        inCell: cell.contains(sub),
+                        pastWindow: s.left < w.left,
+                        inView: s.left >= 0 && s.top >= 0 && s.right <= innerWidth && s.bottom <= innerHeight,
+                        leftShown: at(s.left + 12, s.top + s.height / 2),
+                        cornerShown: at(s.left + 12, s.top + 12),
+                    };`
+                );
+                await shot("bubble-window-effort-submenu");
+                const clicked2 = await click(chip);
+                const closed = await until(async () => AC.agentPage(h, `return !document.querySelector('[role="menu"][aria-label="Model"]');`));
+                const after = await layout();
+                rec(
+                    name,
+                    opened &&
+                        chipShown &&
+                        clicked &&
+                        menuUp &&
+                        row != null &&
+                        subUp &&
+                        geo != null &&
+                        geo.inCell === false &&
+                        geo.pastWindow &&
+                        geo.inView &&
+                        geo.leftShown &&
+                        geo.cornerShown &&
+                        clicked2 &&
+                        closed &&
+                        after.look === "window",
+                    { opened, chipShown, clicked, menuUp, row, subUp, geo, clicked2, closed, look: after.look }
                 );
             });
 

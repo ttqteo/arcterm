@@ -200,7 +200,7 @@ export default function (kit) {
                 if (!m || !s) return null;
                 const a = m.getBoundingClientRect();
                 const b = s.getBoundingClientRect();
-                return { nested: m.contains(s), gap: Math.round((b.left - a.right) * 10) / 10, below: Math.round((b.bottom - a.bottom) * 10) / 10 };
+                return { nested: m.contains(s), gap: Math.round((a.left - b.right) * 10) / 10, below: Math.round((b.bottom - a.bottom) * 10) / 10 };
             })()`);
             await shot(h, "2-effort-submenu");
             const before = (await typedInputs(h)).length;
@@ -213,7 +213,7 @@ export default function (kit) {
             const closed = await modelMenuGone();
             const chipText = await h.ev(`document.querySelector(${q(chip)})?.textContent.trim() ?? null`);
             rec(
-                `${name}: the Effort submenu is its own frosted panel beside the menu's (not inside it, 5px past its right edge and 6px below its bottom, as the old markup placed it), and a real click on High types /effort high, closes the menu and reads High on the chip`,
+                `${name}: the Effort submenu is its own frosted panel beside the menu's (not inside it, 5px left of its left edge and 6px below its bottom, as chatfooter.tsx SUBMENU places it), and a real click on High types /effort high, closes the menu and reads High on the chip`,
                 subUp && main.ok && sub.ok && geo != null && geo.nested === false && Math.abs(geo.gap - 5) <= 1 && Math.abs(geo.below - 6) <= 1 && clicked && applied && closed && /High$/.test(chipText ?? ""),
                 { main: main.detail, sub: sub.detail, geo, clicked, applied, closed, chipText }
             );

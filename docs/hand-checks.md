@@ -34,6 +34,11 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   Press Enter: the message rises into the window as pending ("Starting Claude Code…"), then the agent's window is just
   there in the same place, with no fold or second entrance, and its first turn answers that message with the picked
   model. Press + twice fast: the window ends open or folded as a slow press would, never stuck half-way.
+- [ ] (arcterm) **The chat footer's menus open from the body** (`chatfooter.tsx` ChipMenu; end state seen in
+  `boards-chat` 7e1 and `overlays-frost-chat`, motion not traced). In a board's bubble window, click the model chip:
+  the menu scales up from the chip's corner as before; hover Effort and the list slides in whole to the menu's left,
+  over the board; click the chip again and the menu shrinks back into it, no copy left behind. Switch to another surface
+  with the menu open (Ctrl+number): it is gone there and comes back closed.
 - [ ] (arcterm) **A board's bubble lights its board's row on hover** (`agenttree.tsx` BoardRow `data-tree-board-lit`,
   `boardbubblesstore.ts` bubbleHoverProps; typecheck only, never run in the app). Pin an agent that is a bubble of a
   board (its second line reads `project › <board>`) and hover its row: the board's row further down takes the hover
