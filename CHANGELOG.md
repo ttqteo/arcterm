@@ -32,10 +32,6 @@ and a picture given to a line that is not big.
 
 ## Unreleased
 
-### Changed
-
-- In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
-  in small text, then a thin line to the edge.
 ### Added
 
 - **English study mode**: an English only switch under the chat box (one switch for every Claude agent you chat with;
@@ -52,6 +48,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
+  in small text, then a thin line to the edge.
 - On Windows a file or folder dragged from Explorer onto the chat box, the New agent's Task box or a terminal goes in by
   its own path, at any size, instead of being copied (which refused files over 3.5 MB and folders).
 - On Windows, arcterm can be installed on a machine that already has Arc (the kaeltran16 fork) without touching it:
