@@ -91,6 +91,20 @@ type StorageReport struct {
 	Sizing     *StorageSizing          `json:"sizing,omitempty"` // build output being sized; nil when nothing is queued or walking
 }
 
+// StorageState is the part of a StorageReport a caller polling for a scan or a sizing to end reads: when the last scan
+// finished, whether one is running, and the build output being sized. It carries no categories, which are most of the
+// report (GetStorageStateCommand).
+type StorageState struct {
+	ScannedTs int64          `json:"scannedts"` // 0 before the first scan
+	Scanning  bool           `json:"scanning"`
+	Sizing    *StorageSizing `json:"sizing,omitempty"` // nil when nothing is queued or walking
+}
+
+// State is the report's StorageState.
+func (r StorageReport) State() StorageState {
+	return StorageState{ScannedTs: r.ScannedTs, Scanning: r.Scanning, Sizing: r.Sizing}
+}
+
 // StorageSizing is what sizes build output now: the projects waiting, the one being walked, and how far the queue has
 // got. Done and Total count projects since the queue was last idle (a row open that adds a project adds 1 to Total);
 // both reset when the queue empties.
