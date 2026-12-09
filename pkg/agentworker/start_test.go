@@ -60,18 +60,28 @@ func TestIsRunAgent(t *testing.T) {
 
 func TestParentPermission(t *testing.T) {
 	cases := []struct {
-		name string
-		args []string
-		want string
+		name    string
+		harness string
+		args    []string
+		want    string
 	}{
-		{"the skip flag", []string{"--dangerously-skip-permissions", "--model", "opus", "fix it"}, PermSkip},
-		{"no flag", []string{"--model", "opus"}, PermAsk},
-		{"no args", nil, PermAsk},
-		{"the flag is not a prompt's words", []string{"fix --dangerously-skip-permissions handling"}, PermAsk},
+		{"the skip flag", "claude", []string{"--dangerously-skip-permissions", "--model", "opus", "fix it"}, PermSkip},
+		{"no flag", "claude", []string{"--model", "opus"}, PermAsk},
+		{"no args", "claude", nil, PermAsk},
+		{"the flag is not a prompt's words", "claude", []string{"fix --dangerously-skip-permissions handling"}, PermAsk},
+		{"a harness not named reads as claude", "", []string{"--dangerously-skip-permissions"}, PermSkip},
+		// pi never asks before a tool runs: it is skip
+		{"pi", "pi", []string{"--model", "gpt-5", "fix it"}, PermSkip},
+		{"pi with no args", "pi", nil, PermSkip},
+		{"pi's tools narrowed to a list", "pi", []string{"--tools", "read,grep"}, PermAsk},
+		{"pi's tools narrowed, short form", "pi", []string{"-t", "read"}, PermAsk},
+		{"pi with no tools", "pi", []string{"--no-tools"}, PermAsk},
+		{"pi with no built-in tools", "pi", []string{"-nbt"}, PermAsk},
+		{"a tool flag inside pi's goal is no flag", "pi", []string{"drop the --no-tools option"}, PermSkip},
 	}
 	for _, c := range cases {
-		if got := ParentPermission(c.args); got != c.want {
-			t.Errorf("%s: ParentPermission(%q) = %q, want %q", c.name, c.args, got, c.want)
+		if got := ParentPermission(c.harness, c.args); got != c.want {
+			t.Errorf("%s: ParentPermission(%q, %q) = %q, want %q", c.name, c.harness, c.args, got, c.want)
 		}
 	}
 }
