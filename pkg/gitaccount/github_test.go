@@ -7,11 +7,39 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/wshrpc"
 )
+
+// Reading a token the store does not hold is "missing", never a password dialog: Git for Windows sets SSH_ASKPASS to
+// its own, and `credential fill` runs it when the helper has nothing. The test binary stands in for the askpass
+// program (TestMain) and notes each time it is asked.
+func TestMissingTokenNeverRunsAskpass(t *testing.T) {
+	newTestEnv(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "asked")
+	t.Setenv(askpassMarkerEnv, marker)
+	t.Setenv("SSH_ASKPASS", exe)
+	t.Setenv("GIT_ASKPASS", exe)
+
+	s, err := TokenState(context.Background(), "nobody")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.State != StateMissing {
+		t.Errorf("no token = %q", s.State)
+	}
+	if b, rerr := os.ReadFile(marker); rerr == nil {
+		t.Fatalf("git ran the askpass program: %s", b)
+	}
+}
 
 func TestAddRefusesToken(t *testing.T) {
 	cases := []struct {
