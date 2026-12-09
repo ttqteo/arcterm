@@ -45,6 +45,10 @@ and a picture given to a line that is not big.
   your level up or down. `/study` teaches a text you paste. <!-- big --> <!-- shot: none -->
 - The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
   (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
+- An agent you tell to close can close its own tab: `wsh agents close --self`. A Claude agent that ends the
+  conversation closes its tab the same way. Either one can be brought back with Ctrl+Shift+T.
+- A board's drawer draws a few main boxes of a drawing as hand-drawn icons (a database, a person, a shield…) with the
+  label underneath, in place of a plain box; the other boxes stay plain.
 
 ### Changed
 
@@ -59,8 +63,20 @@ and a picture given to a line that is not big.
 
 ### Fixed
 
+- On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
+  token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
+  no longer can open it either.
 - arcterm updated from one of its own terminals no longer leaves a DevTools port open that any program on the machine
   could use to drive it: only the data folder's `debug-port` file opens one now.
+- On a Reviewer picks run on the fast track, a plan the lead amends after the light review keeps that review's model
+  picks for the tasks it kept, instead of running every task on the lead's model.
+- On Windows, the settings kept in the window (drafts, layouts, rail and Chat preferences) that read as reset after the
+  last update are back: that build opened a new, empty window profile instead of the one they live in. An update
+  started from one of arcterm's own terminals no longer carries that profile over into the reopened app.
+- After Mark unread from here, scrolling the Chat up no longer marks those turns read again: only scrolling back down
+  to them, or leaving the agent, reads them.
+- A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
+  it opens again only when you open it.
 
 ## 1.17.0 — 2026-12-09
 

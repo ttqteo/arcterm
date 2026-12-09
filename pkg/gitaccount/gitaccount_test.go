@@ -64,7 +64,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	oldStore, oldBackup, oldHelper, oldAPI := storePath, backupDir, osHelper, githubAPI
 	storePath = func() string { return filepath.Join(tmp, "git-accounts.json") }
 	backupDir = func() string { return e.backups }
-	osHelper = "store --file=" + e.creds
+	osHelper = "store --file=" + filepath.ToSlash(e.creds) // sh, which runs the helper, eats a backslash
 	githubAPI = e.api.URL
 	t.Cleanup(func() { storePath, backupDir, osHelper, githubAPI = oldStore, oldBackup, oldHelper, oldAPI })
 

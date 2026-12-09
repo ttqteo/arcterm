@@ -86,6 +86,15 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   `node scripts/whatsnew-shot.mjs study-mode` (`CDP_PORT` for a worktree app), swap the line's `<!-- shot: none -->` for
   the comment it prints, and add `<!-- try: go:study -->` to the line (the id exists once the Study surface is in); then
   `npx vitest run frontend/app/cockpit/whatsnew.test.ts` passes.
+- [ ] (arcterm) **Vault sync asks for no password** (`syncGitEnv` in `pkg/wavevault/git.go`, `noPromptEnv` in
+  `pkg/gitaccount/gitconfig.go`, 5e654c277; unit tests only). Install the build. Point the vault at a remote git has no
+  token for (or take the vault folder off its account in Settings → GitHub accounts), then end an agent turn: no "Git for
+  Windows" password dialog opens, and the vault's sync status shows the failed fetch instead. Put the folder back after.
+- [ ] (arcterm) **An agent closes its own tab** (`wsh agents close --self`, the `agent-hook --end-conversation` hook on
+  EndConversation, `uiclient.ts` handle_uiagentcloseself; unit tests only, never run in the app). Install the build (the
+  hook is written at launch). Tell an agent "close yourself" and let it run `wsh agents close --self`: it prints
+  "Closing this agent's tab…", a toast says it closed itself with Ctrl+Shift+T, and the tab goes; Ctrl+Shift+T brings it
+  back asleep. Tell another to end the conversation with EndConversation: same, the toast saying it ended its conversation.
 - [ ] (arcterm) **A drop from Explorer goes in by its own path** (`droppaths.ts`, `src-tauri/src/droppaths.rs`; needs a
   Rust build, never tried in the app). Drag a PDF over 3.5 MB from Explorer onto New agent's Task box: a chip with its
   name appears at once with no size and no error, and the launched agent's prompt lists the original `D:\…` path (no
@@ -97,6 +106,14 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   In a project holding a file `EBSI Web Security Monthly Report.pdf`, type `@EBSI Web Sec`: the list stays open past
   the spaces with that file first, and Enter writes `@"…/EBSI Web Security Monthly Report.pdf" `. Type `@ebsi please
   check`: the list closes at `please`, and Enter sends.
+- [ ] (arcterm) **A folded board chat window stays folded when you come back** (`chatbubblestore.ts`
+  `bubbleFoldedAtom`, `chatbubble.ts` `windowToOpen`; unit tests only). On a board with an agent's bubble, open its
+  window, press Fold: it shrinks into the bubble. Pick another agent in the tree, then this one again: the board shows
+  with the bubble, no window. Click the bubble: it opens; pick another agent and come back: it opens again on its own.
+- [ ] (arcterm) **Scrolling up after Mark unread keeps the turns unread** (`chatunread.ts`, only a downward wheel,
+  touch, scrollbar drag or key ends the hold; unit tests only, never scrolled in the dev app). In a live agent's Chat
+  at the end, press Mark unread from here under the last reply: the row's badge shows 1. Wheel up a few notches: the
+  badge stays. Wheel back down to the end: it clears. Same with PageUp then PageDown, and with a scrollbar drag.
 - [ ] (arcterm) **Windows: arcterm beside Kael's Arc** (`tauri.windows.conf.json` identifier `dev.arcterm.app`,
   `paths::guest_from` / `data_dir_identifier` in `src-tauri/src/paths.rs`; packaged build only). On this machine:
   install over 1.17, open it: same agents, drafts and layout as before, data still in `%LOCALAPPDATA%\dev.arc.app`.

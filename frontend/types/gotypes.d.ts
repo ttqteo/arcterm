@@ -3727,6 +3727,12 @@ declare global {
         classes?: TranslateClass[];
     };
 
+    // wshrpc.CommandUiAgentCloseSelfData
+    type CommandUiAgentCloseSelfData = {
+        callerblockid: string;
+        via: string;
+    };
+
     // wshrpc.CommandUiBrainstormCloseData
     type CommandUiBrainstormCloseData = {
         file: string;

@@ -145,10 +145,11 @@ export function unreadRuleLabel(n: number, vi: boolean): string {
     return n === 1 ? "1 new turn" : `${n} new turns`;
 }
 
-// the keys that scroll a focused scroller by themselves
-const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+// the keys that scroll a focused scroller down by themselves (Space without Shift; Shift+Space goes up)
+const SCROLL_DOWN_KEYS = new Set(["ArrowDown", "PageDown", "End"]);
 
-/** Pure: whether a key pressed in Chat's scroller scrolls it, which ends a "Mark unread from here" hold as a wheel does. */
-export function isScrollKey(key: string): boolean {
-    return SCROLL_KEYS.has(key);
+/** Pure: whether a key pressed in Chat's scroller scrolls it down, toward the turns marked unread, which ends a "Mark
+ *  unread from here" hold as a wheel turned down does. A key that scrolls up moves away from them and reads nothing. */
+export function scrollsDown(key: string, shift: boolean): boolean {
+    return SCROLL_DOWN_KEYS.has(key) || (key === " " && !shift);
 }

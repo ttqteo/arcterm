@@ -7,6 +7,7 @@
 
 import { pushToast } from "@/app/cockpit/notificationstore";
 import { buildCommandItems, postCloseContext, type CommandItem } from "@/app/cockpit/palette-commands";
+import { atoms } from "@/app/store/global-atoms";
 import { globalStore } from "@/app/store/jotaiStore";
 import { deriveKeyContext, lastKeyActivityTs } from "@/app/store/keybindings/dispatcher";
 import { bindingsAtom } from "@/app/store/keybindings/store";
@@ -17,15 +18,22 @@ import { DefaultRouter, TabRpcClient } from "@/app/store/wshrpcutil";
 import type { AgentsViewModel } from "@/app/view/agents/agents";
 import { dismissBrainstorm, getBrainstorm } from "@/app/view/agents/brainstormstore";
 import { getCanvas } from "@/app/view/agents/canvasstore";
+import { closeTabLogged, logClose } from "@/app/view/agents/closetab";
+import { noteClosed } from "@/app/view/agents/recentlyclosed";
+import { isWaking } from "@/app/view/agents/wakingstore";
 import { briefPeekRecordAtom } from "@/app/view/jarvis/jarvisstore";
 import { activeRunIdAtom, activeSubjectAtom } from "@/app/view/jarvis/jarvissubjectstore";
 import { openAddress } from "@/app/view/jarvis/openref";
 import { showLibrary, showLibraryCouncils } from "@/app/view/library/librarystore";
+import { fillKeys } from "@/util/keysym";
+import { fireAndForget } from "@/util/util";
 import {
     AWAITING_CONFIRMATION,
     brainstormCloseVerdict,
     BUSY_ERROR,
     callerName,
+    CLOSE_SELF_DELAY_MS,
+    closeSelfText,
     COCKPIT_ROUTE_ID,
     isBusy,
     parseSurfaceAddress,
@@ -148,6 +156,33 @@ class CockpitUiClient extends WshClient {
         await dismissBrainstorm(agent.id);
         this.trail(data.callerblockid, `closed the brainstorm ${verdict.topic}`);
         return verdict.message;
+    }
+
+    // `wsh agents close --self`, and Claude's EndConversation through its hook: the agent's own tab closes as the person's
+    // Close would (the [close] log line, the reopen stack, its judges), with no dialog, since the person told the agent
+    // to close or the agent ended the chat. The answer goes back first; the close follows CLOSE_SELF_DELAY_MS later, as
+    // it ends the very process waiting on the answer.
+    async handle_uiagentcloseself(rh: RpcResponseHelper, data: CommandUiAgentCloseSelfData): Promise<string> {
+        const agent = this.roster().find((a) => a.blockId != null && a.blockId === data.callerblockid);
+        if (agent == null) {
+            throw new Error("Run wsh agents close --self from the agent's own terminal");
+        }
+        const ws = globalStore.get(atoms.workspace);
+        if (ws?.oid == null) {
+            throw new Error("the cockpit has no workspace open");
+        }
+        if (isWaking(agent.id)) {
+            throw new Error("this agent is being woken; close it once it is up");
+        }
+        const text = closeSelfText(agent.name, data.via);
+        logClose({ kind: "ask", tabId: agent.id, name: agent.name, from: `agent ${data.via}` });
+        noteClosed([agent]);
+        pushToast({ title: fillKeys(text.toast), message: "", level: "info" });
+        setTimeout(
+            () => fireAndForget(() => closeTabLogged(ws.oid, agent.id, `closed itself (${data.via})`)),
+            CLOSE_SELF_DELAY_MS
+        );
+        return text.reply;
     }
 
     private async waitForUser(): Promise<void> {

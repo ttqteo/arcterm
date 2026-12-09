@@ -152,8 +152,8 @@ export function takeUnreadOpen(agentId: string): void {
 }
 
 /** The agents the person marked unread from a turn while on screen: their Chat reads nothing (chatunread.ts) until the
- *  person scrolls it (releaseUnreadHold) or the agent leaves the screen, so the turns they marked are not read again
- *  only because they sit in view. */
+ *  person scrolls it down (releaseUnreadHold) or the agent leaves the screen, so the turns they marked are not read
+ *  again only because they sit in view, nor when the person scrolls up away from them. */
 export const unreadHoldAtom = atom<ReadonlySet<string>>(new Set<string>()) as PrimitiveAtom<ReadonlySet<string>>;
 
 /** The agents whose unread turns the person marked (markTurnsUnread) and has not read yet: their Chat finds them wherever
@@ -170,7 +170,7 @@ function dropMarked(keep: (id: string) => boolean): void {
 }
 
 /** "Mark unread from here": the agent's count becomes `count` (that turn and every later one) and holds there until the
- *  person scrolls its Chat or it leaves the screen. */
+ *  person scrolls its Chat down or it leaves the screen. */
 export function markTurnsUnread(agentId: string, count: number): void {
     const next = new Map(globalStore.get(unreadAgentsAtom));
     next.set(agentId, Math.max(1, count));
@@ -179,7 +179,7 @@ export function markTurnsUnread(agentId: string, count: number): void {
     globalStore.set(unreadMarkedAtom, new Set([...globalStore.get(unreadMarkedAtom), agentId]));
 }
 
-/** The person scrolled the agent's Chat after marking it unread: from here its Chat reads turns as they come into view. */
+/** The person scrolled the agent's Chat down after marking it unread: from here its Chat reads turns as they come into view. */
 export function releaseUnreadHold(agentId: string): void {
     const holds = globalStore.get(unreadHoldAtom);
     if (holds.has(agentId)) {

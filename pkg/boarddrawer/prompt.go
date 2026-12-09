@@ -60,6 +60,7 @@ func firstPrompt(f firstInput, t turnInput) string {
 		"[BOARD]", f.BoardName,
 		"[ABOUT]", aboutSection(f, t),
 		"[TURN]", turnPrompt(t),
+		"[ICONS]", iconNameList(),
 	).Replace(promptTemplate)
 }
 

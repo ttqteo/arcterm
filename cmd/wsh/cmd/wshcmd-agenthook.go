@@ -884,6 +884,9 @@ var (
 	agentHookGate   bool
 
 	agentHookSkillContext bool
+	// agentHookEndConversation is the synchronous PreToolUse hook on Claude's EndConversation tool: it asks the cockpit
+	// to close the agent's tab, as the person's own close would
+	agentHookEndConversation bool
 )
 
 func init() {
@@ -893,6 +896,30 @@ func init() {
 	agentHookCmd.Flags().StringVar(&agentHookState, "state", "", "explicit agent state (opencode path; claude derives it from the hook payload)")
 	agentHookCmd.Flags().BoolVar(&agentHookGate, "gate", false, "decide a subagent dispatch (cap, then ask) and report nothing")
 	agentHookCmd.Flags().BoolVar(&agentHookSkillContext, "skill-context", false, "print the context a started skill adds to the turn, and report nothing")
+	agentHookCmd.Flags().BoolVar(&agentHookEndConversation, "end-conversation", false, "close the agent's tab as it ends its conversation, and report nothing")
+}
+
+// endConversationClosesTab says whether an EndConversation call closes its agent's tab. Not in an agent an Arc run
+// started: its tab is the run's to close, and a run that lost a task tab would wait on it. Pure.
+func endConversationClosesTab(ev ccHookEvent, runAgent string) bool {
+	return ev.ToolName == "EndConversation" && runAgent == ""
+}
+
+// endConversationClose asks the cockpit to close the tab of the agent that is ending its conversation. The tool only
+// stops the chat; left alone the tab stays open with a dead conversation, and the person closes it by hand. Silent: a
+// failure is only logged, and the tool goes on either way.
+func endConversationClose(ev ccHookEvent) {
+	if !endConversationClosesTab(ev, os.Getenv(jarvis.RunAgentEnv)) {
+		return
+	}
+	jwt := os.Getenv(wshutil.WaveJwtTokenVarName)
+	if jwt == "" || setupRpcClient(nil, jwt) != nil {
+		hookDebugLine("skip: end-conversation close, no rpc client")
+		return
+	}
+	if err := agentsCloseSelfDo(io.Discard, os.Getenv("WAVETERM_BLOCKID"), wshrpc.UiAgentCloseSelfViaEndConversation); err != nil {
+		hookDebugLine("end-conversation close failed: " + err.Error())
+	}
 }
 
 // hookDebugLine appends one diagnostic line to ~/.claude/arc-hook-debug.log when WAVETERM_HOOK_DEBUG
@@ -971,6 +998,10 @@ func agentHookRun(cmd *cobra.Command, args []string) error {
 	nested := agentHookShadow == "" && agentobserve.NestedSession()
 	if nested {
 		hookDebugLine("skip: a claude session nested in another event=" + ev.HookEventName)
+		return nil
+	}
+	if agentHookEndConversation {
+		endConversationClose(ev)
 		return nil
 	}
 	em := planEmission(ev)
