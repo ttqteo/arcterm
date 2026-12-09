@@ -70,12 +70,15 @@ type CommandBoardTurnData struct {
 	TurnId  string `json:"turnid"`
 }
 
-// CommandBoardUndoDoneData ends an Undo (BoardUndoDoneCommand): TurnId is the turn whose drawing the frontend took back.
-// Error says why it could not (the board was left as it was), so the snapshot stays; the board is released either way.
+// CommandBoardUndoDoneData ends an Undo (BoardUndoDoneCommand): TurnId is the turn whose drawing the frontend took back,
+// HoldId the hold its begin returned (BoardUndo.HoldId). Error says why it could not (the board was left as it was), so
+// the snapshot stays. The board is released either way, but only from that hold: a done that comes after its hold ran
+// out releases nothing, not even a newer hold another window began.
 type CommandBoardUndoDoneData struct {
 	Project string `json:"project"`
 	BoardId string `json:"boardid"`
 	TurnId  string `json:"turnid"`
+	HoldId  string `json:"holdid,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -202,10 +205,12 @@ type BoardTalk struct {
 
 // BoardUndo is the undo snapshot of one drawn turn. Data is JSON text that only the frontend reads (what the landing
 // added, and a copy of what it changed or removed, as it was); Go keeps it opaque. BoardUndoBeginCommand returns it,
-// read as the board is taken for the undo.
+// read as the board is taken for the undo, with HoldId naming that hold for the done to hand back; the talk's own
+// snapshot never carries one.
 type BoardUndo struct {
 	TurnId string `json:"turnid"`
 	Data   string `json:"data"`
+	HoldId string `json:"holdid,omitempty"`
 }
 
 // BoardTurn is one line and what became of it. Kind: ask (yours: drawn or forwarded) | request (the agent's

@@ -384,7 +384,9 @@ func setBrainstormRecord(ctx context.Context, k *sessionKind, tabId, state strin
 	return nil
 }
 
-// failBrainstormSession records s failed, and sends the agent the reason when the pane has no card to show it on.
+// failBrainstormSession records s failed, and sends the agent the reason when the pane has no card to show it on. The
+// record and whatever the caller stopped take effect at once; only the line waits, while the person has the agent
+// asleep or a wake of it is in flight (deliverWhenAwake), since typed into the slept block it would be lost.
 func failBrainstormSession(ctx context.Context, s brainstormSession, reason string) {
 	if s.Kind.failReason != nil {
 		reason = s.Kind.failReason(reason)
@@ -394,12 +396,47 @@ func failBrainstormSession(ctx context.Context, s brainstormSession, reason stri
 	}
 	switch {
 	case s.Kind.failLine != nil && s.BlockId != "":
-		deliverAgentMessage(s.BlockId, s.Kind.failLine(reason))
+		deliverWhenAwake(ctx, s.BlockId, s.Kind.failLine(reason))
 	case s.Kind.failLine == nil:
 		// the failure sends no line, so no turn opens to end the agent's wait on this session: a worker whose notice
 		// waited on it is looked at now, with the reading state already cleared above
 		settleWorker(ctx, s.TabId)
 	}
+}
+
+// deliverWhenAwake delivers line to blockId's agent now when it can take it, else holds it (holdAgentLine) until the
+// agent is back.
+func deliverWhenAwake(ctx context.Context, blockId, line string) {
+	if !deliverIfAwake(ctx, blockId, line) {
+		holdAgentLine(context.WithoutCancel(ctx), blockId, line)
+	}
+}
+
+// deliverIfAwake delivers line unless blockId's agent is asleep or waking (asleepOrWaking), and reports whether it did.
+// The look and the delivery hold sleepMu, so no sleep ends the process in between. A block that is gone reads as awake
+// (its meta cannot be read), so the delivery is tried, fails with a log line, and nothing waits on it any more.
+func deliverIfAwake(ctx context.Context, blockId, line string) bool {
+	sleepMu.Lock()
+	defer sleepMu.Unlock()
+	if asleepOrWaking(ctx, blockId) {
+		return false
+	}
+	deliverAgentMessage(blockId, line)
+	return true
+}
+
+// holdAgentLine looks again every brainstormPollEvery, off the caller, and delivers line once blockId's agent is back. It
+// holds the line only: what owed it (a failed record, a stopped session) is already done. Held in memory, so a wavesrv
+// restart before the wake loses it. A var so tests step the hold themselves.
+var holdAgentLine = func(ctx context.Context, blockId, line string) {
+	go func() {
+		for {
+			time.Sleep(brainstormPollEvery)
+			if deliverIfAwake(ctx, blockId, line) {
+				return
+			}
+		}
+	}()
 }
 
 // watchBrainstormSession launches s's session when it has none yet, then judges its run until it is delivered,
@@ -534,12 +571,14 @@ func tickBrainstormSession(ctx context.Context, s brainstormSession, now int64) 
 		// a line typed into an agent the person put to sleep is lost, so it stays owed, the record reading, until the
 		// agent is back; held under sleepMu, so no sleep ends the process between this look and the delivery
 		sleepMu.Lock()
-		defer sleepMu.Unlock()
 		if asleepOrWaking(ctx, s.BlockId) {
+			sleepMu.Unlock()
 			return false
 		}
 		path := k.resultPath(s.File)
 		if err := os.WriteFile(path, out, 0o644); err != nil {
+			// the failure looks again under sleepMu itself (deliverIfAwake), which is not reentrant
+			sleepMu.Unlock()
 			failBrainstormSession(ctx, s, fmt.Sprintf(k.writeFailed, path, err))
 			return true
 		}
@@ -547,6 +586,7 @@ func tickBrainstormSession(ctx context.Context, s brainstormSession, now int64) 
 		if err := setBrainstormRecord(ctx, k, s.TabId, brainstormAnswered, now, s.RunId, s.ChannelId, ""); err != nil {
 			log.Printf("%s: %v", k.what, err)
 		}
+		sleepMu.Unlock()
 		return true
 	case sessionFail:
 		if run != nil && run.Status != jarvis.RunStatus_Done && run == hung {
