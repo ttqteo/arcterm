@@ -110,25 +110,28 @@ type CommandSetChannelProfileData struct {
 // cockpit or Agent surface with no channel) — that is how the two nav-rail badges stay disjoint while
 // coming from one source.
 type AttentionItem struct {
-	Kind         string `json:"kind"`
-	Key          string `json:"key"` // stable across polls for the same waiting thing
-	ChannelId    string `json:"channelid,omitempty"`
-	ChannelName  string `json:"channelname,omitempty"`
-	RunId        string `json:"runid,omitempty"`
-	Source       string `json:"source"` // the run's goal, or the worker's name
-	Text         string `json:"text"`
-	Reason       string `json:"reason,omitempty"` // the bare hold reason, set only for run-land-held (the phone page shows it)
-	Action       string `json:"action"`           // Review | Decide | Answer
-	PhaseIdx     int    `json:"phaseidx"`         // gate items only: the phase AdvanceRun must address to approve or send back
+	Kind        string `json:"kind"`
+	Key         string `json:"key"` // stable across polls for the same waiting thing
+	ChannelId   string `json:"channelid,omitempty"`
+	ChannelName string `json:"channelname,omitempty"`
+	RunId       string `json:"runid,omitempty"`
+	Source      string `json:"source"` // the run's goal, or the worker's name
+	Text        string `json:"text"`
+	Reason      string `json:"reason,omitempty"` // the bare hold reason, set only for run-land-held (the phone page shows it)
+	// Action is the label of the item's button: Review, Decide or Answer on run, gate and ask items; Acknowledge on a
+	// worker-orphan (it clears the orphan's marks, AgentsAckOrphanCommand on the ORef tab) and on a finished initiative.
+	// Other kinds name their own (Open, Start, Accept, Resume).
+	Action       string `json:"action"`
+	PhaseIdx     int    `json:"phaseidx"` // gate items only: the phase AdvanceRun must address to approve or send back
 	WaitingSince int64  `json:"waitingsince"`
 	// TaskId is the task a dag-gate approves or a dag-blocked item names; Retry says retrying it is the
 	// right action (a circuit break), not a merge the human resolves by hand.
 	TaskId string `json:"taskid,omitempty"`
 	Retry  bool   `json:"retry,omitempty"`
 	// ORef addresses the object an item is about when it is not reachable through a channel: a standalone agent's
-	// ask (its tab), a due chunk (its initiative) and a council. Channel-backed items leave it empty because
-	// ChannelId+RunId already address them, and the frontend's rule is that an item naming no destination renders
-	// static.
+	// ask (its tab), a worker-orphan (the orphaned worker's tab, tab:<id>, which its Acknowledge passes on), a due
+	// chunk (its initiative) and a council. Channel-backed items leave it empty because ChannelId+RunId already
+	// address them, and the frontend's rule is that an item naming no destination renders static.
 	ORef string `json:"oref,omitempty"`
 	// AskORef is the asking block's oref on an ask item, and on an escalation item the oref of the still-pending
 	// ask it stands for: what lets a reader (the phone's list) turn either into the agent's question and join it

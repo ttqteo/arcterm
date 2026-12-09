@@ -275,8 +275,6 @@ func (sc *ShellController) writeMutedMessageToTerminal(msg string) {
 	}
 }
 
-// [All the other existing private methods remain exactly the same - I'm not including them all here for brevity, but they would all be copied over with sc. replacing bc. throughout]
-
 func (sc *ShellController) DoRunShellCommand(logCtx context.Context, rc *RunShellOpts, blockMeta waveobj.MetaMapType) error {
 	blocklogger.Debugf(logCtx, "[conndebug] DoRunShellCommand\n")
 	shellProc, err := sc.setupAndStartShellProcess(logCtx, rc, blockMeta)
@@ -289,8 +287,6 @@ func (sc *ShellController) DoRunShellCommand(logCtx context.Context, rc *RunShel
 	}
 	return sc.manageRunningShellProcess(shellProc, rc, blockMeta)
 }
-
-// [Continue with all other methods, replacing bc with sc throughout...]
 
 func (sc *ShellController) LockRunLock() bool {
 	rtn := sc.RunLock.CompareAndSwap(false, true)
