@@ -289,7 +289,9 @@ const TIP_RECORDER_CLEANUP = `(() => {
     return true;
 })()`;
 
-// the English hours row, and the editor when it is open
+// the English hours row, and the editor when it is open. The row is a flex line whose spans are spaced by a gap, with
+// no space text nodes between them, so its textContent runs them together: `row` joins the children, each flattened,
+// with one space (the words a person sees)
 const HOURS_READ = `(() => {
     const flat = ${FLAT};
     const pane = ${PANE};
@@ -299,7 +301,7 @@ const HOURS_READ = `(() => {
     const at = (s) => ed?.querySelector(s) ?? null;
     const save = at("[data-study-hours-save]");
     return {
-        row: row ? flat(row) : null,
+        row: row ? [...row.children].map((c) => flat(c)).join(" ") : null,
         editor: !!ed,
         days: at("[data-study-hours-days]")?.value ?? null,
         from: at("[data-study-hours-from]")?.value ?? null,
