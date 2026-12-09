@@ -10,9 +10,10 @@
 // own time, and the Judge and Council chips over the list swap it for a flat list of pairs, councils or both, each naming
 // its session (the status filter hides then, and the Council chip brings the benchmark over the list). A pair row selects
 // `pair:<id>` and the detail pane reads it, read-only (PairReadView); a council row opens it (openCouncil). A search box
-// under the title finds a conversation by what was said in it (SearchSessions, every project): while it holds a query the
-// list shows the results as solo cards, under the councils and pairs the query matches, and the sessions they name that no
-// loaded page holds join the ones History groups and resolves against, so a click can open them.
+// under the title finds a conversation by what was said in it (SearchSessions): while it holds a query the list shows the
+// results as solo cards, under the councils and pairs the query matches, and the sessions they name that no loaded page
+// holds join the ones History groups and resolves against, so a click can open them. The app bar's project switcher
+// narrows all of it, the list and the results, to one project's folder (conversationrows.ts sessionInScope).
 // @theme tokens only — no hardcoded colors.
 
 import { cardVariants, MOTION } from "@/app/element/motiontokens";
@@ -27,13 +28,17 @@ import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type UIEvent } from "react";
 import { libraryConvKindsAtom } from "../library/librarystore";
 import type { AgentsViewModel } from "./agents";
+import { ALL_PROJECTS } from "./agentsidebarmodel";
 import { formatAge, formatAgeShort, formatTokens } from "./agentsviewmodel";
 import {
     councilSources,
     flatRows,
     nestedRows,
+    pathInScope,
+    projectScope,
     navIds as rowNavIds,
     searchRows,
+    sessionInScope,
     type ConversationRow,
     type FlatRow,
     type ItemRow,
@@ -176,11 +181,14 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
     const [sel, setSel] = useAtom(model.sessionsSelAtom);
     const [member, setMember] = useAtom(model.sessionsMemberAtom);
     const [filter, setFilter] = useAtom(model.sessionsStatusFilterAtom);
+    // the app bar's project switcher, which narrows the list (scope, below)
+    const [projectFilter, setProjectFilter] = useAtom(model.projectFilterAtom);
     const digests = useAtomValue(runDigestsAtom);
     // the Judge and Council chips: with one on the list is the flat one of pairs, councils or both, not sessions
     const [kinds, setKinds] = useAtom(libraryConvKindsAtom);
     const flat = kinds.judge || kinds.council;
-    // the search box: a query with terms replaces the paged list with the SearchSessions results (every project)
+    // the search box: a query with terms replaces the paged list with the SearchSessions results (every project's: the project
+    // switcher narrows them below, with the list)
     const [query, setQuery] = useState("");
     const search = useSessionSearch(query, {});
     const searching = useMemo(() => findTerms(query).length > 0, [query]);
@@ -190,7 +198,8 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
     }, []);
 
     // older pages load as the list scrolls to its end. The same check runs after each page lands and when the status
-    // filter changes: a list that does not fill its container has no scrollbar and so no scroll event, and keeps
+    // filter or the project changes: a list that does not fill its container has no scrollbar and so no scroll event,
+    // and keeps
     // loading until it fills or the store's cursor is "" (the store sends one request at a time and none after that).
     // A hidden History measures 0 high, which would read as "at the end" and load
     // every page: it checks only while it has a height, and again when its surface comes back. While the search box
@@ -206,9 +215,9 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
             fireAndForget(loadMoreSessionsArchive);
         }
     }, [paging]);
-    useEffect(loadIfAtEnd, [loadIfAtEnd, base, cursor, filter, onSurface]);
+    useEffect(loadIfAtEnd, [loadIfAtEnd, base, cursor, filter, projectFilter, onSurface]);
 
-    // every council and every pair, of every project: nested under the session that started them, or a row of their own
+    // every council and every pair, of every project (the project switcher narrows them below): nested under the session that started them, or a row of their own
     const councils = useCouncils("");
     const pairInfos = usePairHistory("");
     const pairs = pairInfos ?? NO_PAIRS;
@@ -292,9 +301,25 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
         sessions: [s],
         session: s,
     }));
-    // every project, from the oldest scanned session on: the app bar's project switcher narrows the sidebar's
-    // Conversations, not History, which is where a conversation from any folder can still be found
-    const scoped = [...runRows, ...soloRows];
+    // the app bar's project switcher narrows History as it narrows the sidebar: a run or session of that project's
+    // folder, and the councils and pairs run there. All projects lists every one, from the oldest scanned session on.
+    const scope = useMemo(
+        () => (projectFilter === ALL_PROJECTS ? null : projectScope(projectFilter, roots)),
+        [projectFilter, roots]
+    );
+    const inScope = (r: Row) => scope == null || r.sessions.some((s) => sessionInScope(s, scope));
+    const scoped = [...runRows, ...soloRows].filter(inScope);
+    const scopedCouncils = useMemo(() => {
+        if (scope == null) {
+            return councilSrc;
+        }
+        const pathOf = new Map((councils ?? []).map((c) => [c.id, c.project]));
+        return councilSrc.filter((c) => pathInScope(pathOf.get(c.row.id) ?? "", scope));
+    }, [councilSrc, councils, scope]);
+    const scopedPairs = useMemo(
+        () => (scope == null ? pairs : pairs.filter((p) => pathInScope(p.project, scope))),
+        [pairs, scope]
+    );
     const scopedSessions = scoped.flatMap((r) => r.sessions);
     const liveCount = scopedSessions.filter((s) => s.live).length;
     const needsCount = scoped.filter(needsRow).length;
@@ -302,12 +327,24 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
     // the list as drawn: each entry that stays under the status filter with the pairs and councils nested under it, and
     // the ones no loaded session started as rows of their own; or, with a chip on, the flat list of what the chip names
     const rows: ConversationRow<Row>[] = flat
-        ? flatRows(kinds, live, councilSrc, pairs, runTitles)
-        : nestedRows(scoped, councilSrc, pairs, { filter, keep: keepRow, more: cursor !== "" });
+        ? flatRows(kinds, live, scopedCouncils, scopedPairs, runTitles)
+        : nestedRows(scoped, scopedCouncils, scopedPairs, { filter, keep: keepRow, more: cursor !== "" });
     const groups = groupByRecency(rows, now);
     // the list waits for what it is made of (the sessions, or what the chips name): one not read yet is not an empty one
     const loaded = flat ? !((kinds.judge && pairInfos == null) || (kinds.council && councils == null)) : base != null;
-    const listState = !loaded ? "loading" : rows.length === 0 ? "empty" : "rows";
+    // under a project, older pages keep loading until one holds its conversations (loadIfAtEnd): the list reads as
+    // loading, not empty, until they are found or the archive has no older page
+    const listState = !loaded
+        ? "loading"
+        : rows.length > 0
+          ? "rows"
+          : scope != null && !flat && cursor !== ""
+            ? "loading"
+            : "empty";
+    // what the switcher hides is one click away from an empty list or search
+    const inProject = scope != null ? ` in ${scope.name}` : "";
+    const showEveryProject =
+        scope != null ? { label: "Show every project", onClick: () => setProjectFilter(ALL_PROJECTS) } : undefined;
 
     // detail resolves against every row so project and status filters never blank an explicit selection
     const selSession = selRunId ? undefined : resolveSelectedSession(live, sel);
@@ -349,11 +386,11 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
             return [];
         }
         const row: Row = { key: sessionKey(s), live: s.live, lastactivets: s.lastactivets, sessions: [s], session: s };
-        return keepRow(row, filter) ? [{ row, result }] : [];
+        return keepRow(row, filter) && inScope(row) ? [{ row, result }] : [];
     });
-    // the councils and pairs the query matches (each of every project, whatever the chips say): a section of their own
+    // the councils and pairs the query matches (of the project the switcher picked, whatever the chips say): a section of their own
     // above the sessions' results
-    const found: ItemRow[] = searching ? searchRows(query, councilSrc, pairs) : [];
+    const found: ItemRow[] = searching ? searchRows(query, scopedCouncils, scopedPairs) : [];
     // a click selects the session as History does (a run's session selects its run and member) and opens it at the hit
     const openResult = (result: SessionSearchResult) => openSessionHit(model, result, query.trim(), search.terms);
     const selectResult = (key: string) => {
@@ -627,8 +664,21 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
                                         found.length === 0 ? (
                                             <div data-history-search-empty className="px-1 pt-3 text-[12px] text-muted">
                                                 {search.incomplete
-                                                    ? "No conversations match yet · indexing…"
-                                                    : "No conversations match"}
+                                                    ? `No conversations match${inProject} yet · indexing…`
+                                                    : `No conversations match${inProject}`}
+                                                {showEveryProject != null ? (
+                                                    <>
+                                                        {" · "}
+                                                        <button
+                                                            type="button"
+                                                            data-history-show-all
+                                                            onClick={showEveryProject.onClick}
+                                                            className="cursor-pointer text-accent hover:underline"
+                                                        >
+                                                            {showEveryProject.label}
+                                                        </button>
+                                                    </>
+                                                ) : null}
                                             </div>
                                         ) : null
                                     ) : (
@@ -697,28 +747,36 @@ export function ConversationHistory({ model }: { model: AgentsViewModel }) {
                                             <div data-history-flat-empty className="mt-6">
                                                 <SurfaceEmptyState
                                                     title={
-                                                        kinds.judge && kinds.council
-                                                            ? "No pairs or councils yet"
+                                                        (kinds.judge && kinds.council
+                                                            ? "No pairs or councils"
                                                             : kinds.judge
-                                                              ? "No judge pairs yet"
-                                                              : "No councils yet"
+                                                              ? "No judge pairs"
+                                                              : "No councils") + (scope != null ? inProject : " yet")
                                                     }
                                                     body={
                                                         kinds.council
                                                             ? "Start a council from New → Council, or ask an agent for one. Every council shows up here, a judge pair too once you pair an agent."
                                                             : "A pair shows up here once you pair an agent with a judge, and stays after it ends."
                                                     }
+                                                    secondaryAction={showEveryProject}
                                                 />
                                             </div>
                                         ) : (
                                             <div className="mt-6">
                                                 <SurfaceEmptyState
-                                                    title="No sessions found"
-                                                    body="Sessions appear here as agents run. Start one to begin."
+                                                    title={
+                                                        scope != null ? `No sessions${inProject}` : "No sessions found"
+                                                    }
+                                                    body={
+                                                        scope != null
+                                                            ? "The app bar's project narrows this list to that folder's sessions. Start one there, or show every project."
+                                                            : "Sessions appear here as agents run. Start one to begin."
+                                                    }
                                                     action={{
                                                         label: "New agent",
                                                         onClick: () => openLauncher(model, "agent"),
                                                     }}
+                                                    secondaryAction={showEveryProject}
                                                 />
                                             </div>
                                         )

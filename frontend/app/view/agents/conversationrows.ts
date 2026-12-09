@@ -9,9 +9,52 @@
 import { shortTabId } from "./agentrowmodel";
 import { searchCouncilHistory, type CouncilHistoryRow } from "./councilhistory";
 import { placeUnderSessions, type PlaceInput } from "./historyplace";
+import { normPath } from "./normpath";
 import { pairHistoryMatches, pairStateWords } from "./pairreadmodel";
 import type { LiveSession, SessionStatusFilter } from "./sessionsarchivestore";
 import { sessionKey, sessionLabel } from "./sessionsruns";
+
+/** The project the app bar's switcher narrows the list to: its name and its registered root, "" when the registry has
+ *  none (a project only a live agent names), and then a path's last folder stands in for it. null is every project. */
+export interface ProjectScope {
+    name: string;
+    root: string;
+}
+
+/** Pure: the scope of the project `name` the switcher picked (not All projects), its root from the registry. */
+export function projectScope(name: string, roots: ReadonlyMap<string, string>): ProjectScope {
+    return { name, root: roots.get(name) ?? "" };
+}
+
+/** Pure: whether a path is in the scope: the project's root or a folder under it (case, separators and a trailing one
+ *  aside), or with no root a path whose last folder is the project's name. An empty path is in no scope; everything is
+ *  in no scope at all. */
+export function pathInScope(path: string, scope: ProjectScope | null): boolean {
+    if (scope == null) {
+        return true;
+    }
+    const p = normPath(path);
+    if (p === "") {
+        return false;
+    }
+    if (scope.root === "") {
+        return p.slice(p.lastIndexOf("/") + 1) === scope.name.toLowerCase();
+    }
+    const root = normPath(scope.root);
+    return p === root || p.startsWith(root + "/");
+}
+
+/** Pure: whether a session is in the scope: by the run's project for a session in one of the engine's trees
+ *  (`projectroot`), else by the folder it ran in; with no root, the scan's folder name also counts. */
+export function sessionInScope(
+    s: Pick<LiveSession, "projectpath" | "projectroot" | "projectname">,
+    scope: ProjectScope | null
+): boolean {
+    if (scope != null && scope.root === "" && s.projectname === scope.name) {
+        return true;
+    }
+    return pathInScope(s.projectroot || s.projectpath, scope);
+}
 
 /** What the list needs of one entry it draws: an orchestrator run (its member sessions) or a session on its own. The
  *  view's own row extends it, and gets itself back in `EntryRow.entry`. */
