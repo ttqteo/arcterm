@@ -363,19 +363,6 @@ are in that file. Tick a line here when it holds, then remove it; a part left em
   in while the board narrows in one step (no animated width), and the terminal under Chat refits once; Float puts it
   back over the board. Also check: Excalidraw's zoom buttons when the board is narrow in split.
 
-- [ ] (arcterm) **The memory lint card shows at the top of a session in Chat, Claude does not mention lint, a snooze
-  holds across sessions, and the card's collapse and fold move without a jump** (`memlintcardview.tsx`,
-  `claude/arc-mod/hooks/register.ts` `lintMemoryDir`). Unit tests and the `chat-memlint-card` scenario (a fixture
-  transcript with two notices and a mocked wavesrv) cover the card; the notice the mod writes and the real snooze file
-  were never tried together. In an arcterm agent whose project's auto-memory has issues (an entry in `MEMORY.md` with no
-  file, or a file it does not list), start a Claude session: the card sits at the top of Chat, `Memory lint · N issues`
-  with the memory dir, the first 5 problems and `Show N more` when there are more, Fix and 1 day, 7 days, Don't remind
-  again, and Claude's first reply says nothing about lint. Press 1 day, start a new session in the same project: no
-  card. Undo on the collapsed row brings it back. Fix types the list into the agent as your own message and the card
-  becomes `Sent to Claude`. Watch the moves: the card folding to its row after a press, and `Show N more` opening and
-  closing, glide with no jump of the text above or below (the scenario cannot watch motion). Narrow the Chat column to
-  about 360 px: on a snoozed or sent row the memory dir drops to a line of its own instead of pushing the status and Undo
-  out.
 - [ ] (arcterm) **A hovered run lights the agent that started it** (`runoriginlit.ts`, `runoriginlitstore.ts`,
   `OriginLitWash` in `agenttree.tsx`). Unit tests only. Hover a run's lead row: the row of the agent that started it
   (or its folded folder) takes the hover background at once, and sweeping the pointer down several runs leaves no

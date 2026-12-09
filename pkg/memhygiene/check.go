@@ -101,10 +101,10 @@ func checkRun(ctx context.Context, project, claudeHome string, startedAt time.Ti
 			// reason, and keep the last fingerprints so the next check judges the same memories again
 			log.Printf("memhygiene: judge of %s failed, storing what code found: %v\n", project, jerr)
 			out.err, out.seen = jerr, prev.Seen
-			out.changes = ReviewChanges(inv, prev.Changes, false, startedAt, docs, nil)
+			out.changes = ReviewChanges(inv, prev.Changes, false, startedAt, docs, nil, prev.LintKept)
 			return checkStore(project, startedAt, auto, out)
 		}
-		out.changes = append(judged, ReviewChanges(inv, append(judged, prev.Changes...), true, startedAt, docs, out.seen)...)
+		out.changes = append(judged, ReviewChanges(inv, append(judged, prev.Changes...), true, startedAt, docs, out.seen, prev.LintKept)...)
 		if prev.FormerShared != "" {
 			removals, err := checkRemoveShared(ctx, project, prev, registry, resolved, out.sort)
 			if err != nil {
@@ -416,7 +416,8 @@ func checkMeasureIndex(folder string) (wshrpc.MemIndexStats, error) {
 // the same memories. An earlier change no proposal replaces stays while its files are unchanged, and
 // an applied one stays until its backup expires. An open agent proposal (Ask an agent) whose files are
 // unchanged stays, and the check's own changes on its memories are dropped in its favour. A superseded
-// Review stays exactly as long as the change that superseded it.
+// Review stays exactly as long as the change that superseded it. An open lint Review the check no longer
+// raises goes whether or not its file changed.
 func checkMerge(cur, fresh []wshrpc.MemChange, startedAt int64, now time.Time) []wshrpc.MemChange {
 	byID := map[string]wshrpc.MemChange{}
 	decided := map[string]bool{}
@@ -468,6 +469,10 @@ func checkMerge(cur, fresh []wshrpc.MemChange, startedAt int64, now time.Time) [
 		case c.Status == wshrpc.MemStatus_Superseded:
 			// decided below, once it is known whether the change that superseded it stays
 			keep = true
+		case c.Kind == reviewKind && c.Lint && Pending(c):
+			// the fresh set lacks it, so its warning is gone, which an unchanged file doesn't show: unindexed and
+			// dead-index-link clear when MEMORY.md changes, and a Review's Files don't cover MEMORY.md
+			keep = false
 		default:
 			keep = !checkAnyIn(checkMemoryPaths(c), freshPaths) && checkFilesUnchanged(c)
 		}

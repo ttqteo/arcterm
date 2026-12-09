@@ -6,6 +6,7 @@ package memhygiene
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -301,6 +302,71 @@ func TestUndoBatchStopsAtAChangeItCantUndo(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(folder, "c.md")); err != nil {
 		t.Fatalf("c.md was not restored: %v", err)
+	}
+}
+
+func TestUndoBatchOfAFixRestoresEveryByteAndRemovesTheChange(t *testing.T) {
+	env := checkTestSetup(t)
+	folder := fixTestProject(t, env, "p")
+	before := fixTestSnapshot(t, folder)
+	env.setReply(func(string) (string, error) { return fixTestGood(t), nil })
+	st := fixTestRun(t, "p")
+	if len(st.Batches) != 1 || st.Batches[0].Kind != wshrpc.MemBatch_Fix {
+		t.Fatalf("want one fix batch: %+v", st.Batches)
+	}
+	if after := fixTestSnapshot(t, folder); maps.Equal(after, before) {
+		t.Fatal("the fix changed no file")
+	}
+
+	batchID := st.Batches[0].Id
+
+	p, err := UndoBatch("p", batchID)
+	fixWG.Wait()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := fixTestSnapshot(t, folder); !maps.Equal(after, before) {
+		t.Fatalf("the folder after the undo:\n got %q\nwant %q", after, before)
+	}
+	if _, ok := fixTestChange(&State{MemHygieneProject: *p}); ok || len(p.Batches) != 0 || p.Index.Lines != 2 {
+		t.Fatalf("the answer after the undo: changes %+v, batches %+v, index %+v", p.Changes, p.Batches, p.Index)
+	}
+	st = checkTestLoad(t, "p")
+	fixTestNoFix(t, st)
+	// the pass that follows the undo has raised what the fix had fixed
+	if got := checkTestPendingLint(st); len(got) != 2 {
+		t.Fatalf("want the two lint Reviews back: %+v", st.Changes)
+	}
+	// the batch is gone, so a second press has nothing to undo
+	if _, err := UndoBatch("p", batchID); err == nil {
+		t.Fatal("undoing a batch that is gone succeeded")
+	}
+}
+
+func TestUndoBatchOfAFixStopsWhenAFileChangedSince(t *testing.T) {
+	env := checkTestSetup(t)
+	folder := fixTestProject(t, env, "p")
+	env.setReply(func(string) (string, error) { return fixTestGood(t), nil })
+	st := fixTestRun(t, "p")
+	batchID := st.Batches[0].Id
+	// the person edits what the fix wrote
+	writeFile(t, filepath.Join(folder, "loose.md"), "edited after the fix\n")
+	disk := fixTestSnapshot(t, folder)
+
+	_, err := UndoBatch("p", batchID)
+	fixWG.Wait()
+
+	if err == nil || !strings.Contains(err.Error(), `"Fix all"`) || !strings.Contains(err.Error(), "loose.md") || !strings.Contains(err.Error(), "undid 0 ") {
+		t.Fatalf("err = %v, want one naming Fix all and loose.md", err)
+	}
+	if after := fixTestSnapshot(t, folder); !maps.Equal(after, disk) {
+		t.Fatalf("a refused undo wrote files:\n got %q\nwant %q", after, disk)
+	}
+	st = checkTestLoad(t, "p")
+	fix, ok := fixTestChange(st)
+	if !ok || fix.Status != checkStatusApplied || len(st.Batches) != 1 {
+		t.Fatalf("the fix and its batch must stay, applied: changes %+v, batches %+v", st.Changes, st.Batches)
 	}
 }
 

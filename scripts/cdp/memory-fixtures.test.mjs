@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
     buildMemoryFixture,
+    buildMemoryLintFixture,
     indexStats,
     MEMORY_ASK_ERROR,
+    MEMORY_FIX_CONFLICT_ERROR,
     MEMORY_JUDGED_BY,
+    MEMORY_LINT_NOTE,
     MEMORY_PROJECTS,
     memoryBackupDir,
     memoryChangeId,
@@ -32,12 +36,16 @@ afterEach(() => {
 // vitest's 5 s case timeout under a final stage's load (run 32878721, 2026-11-02); the hook gets the 120 s instead
 let fxRoot;
 let fx;
+let lintRoot;
+let lfx;
 beforeAll(() => {
     fxRoot = mkdtempSync(join(tmpdir(), "memory-fixtures-test-"));
     fx = buildMemoryFixture(fxRoot);
+    lintRoot = mkdtempSync(join(tmpdir(), "memory-lint-fixtures-test-"));
+    lfx = buildMemoryLintFixture(lintRoot);
 }, 120_000);
 afterAll(() => {
-    if (fxRoot) rmSync(fxRoot, { recursive: true, force: true });
+    for (const r of [fxRoot, lintRoot]) if (r) rmSync(r, { recursive: true, force: true });
 });
 
 const under = (root, path) => {
@@ -236,6 +244,152 @@ describe("buildMemoryFixture", () => {
         const text = readFileSync(fx.paths.trim, "utf8");
         expect(text).toContain("\r\n");
         expect(text.split(fx.trim.old).length).toBe(2);
+    });
+});
+
+describe("buildMemoryLintFixture", () => {
+    const lint = () => lfx.states[MEMORY_PROJECTS.lint];
+    const text = (path) => readFileSync(path, "utf8");
+
+    it("writes only under its temp root and names no path outside it", () => {
+        expect(lfx.written.length).toBeGreaterThan(0);
+        for (const p of lfx.written) expect(under(lintRoot, p), p).toBe(true);
+        for (const { path } of lfx.projects) expect(under(lintRoot, path), path).toBe(true);
+        for (const state of Object.values(lfx.states)) {
+            for (const p of statePaths(state)) expect(under(lintRoot, p), `${state.project}: ${p}`).toBe(true);
+        }
+        expect(JSON.stringify(lfx.states)).not.toContain(join(homedir(), ".claude"));
+        expect(lfx.projects.map((p) => p.name)).toEqual([
+            MEMORY_PROJECTS.lint,
+            MEMORY_PROJECTS.lintGone,
+            MEMORY_PROJECTS.fixed,
+        ]);
+        expect(Object.keys(lfx.states)).toEqual(lfx.projects.map((p) => p.name));
+    });
+
+    it("keeps its states apart from the main fixture's, which setup-memory's counts depend on", () => {
+        for (const name of Object.keys(lfx.states)) expect(fx.states[name], name).toBeUndefined();
+        expect(fx.projects.map((p) => p.name)).not.toContain(MEMORY_PROJECTS.lint);
+    });
+
+    it("gives lint three open Reviews a lint rule raised, each with the rule on its one warning", () => {
+        const reviews = lint().changes;
+        expect(reviews).toHaveLength(3);
+        for (const c of reviews) {
+            expect(c).toMatchObject({ kind: "review", status: "open", lint: true, note: MEMORY_LINT_NOTE });
+            expect(c.evidence).toHaveLength(1);
+            expect(c.evidence[0].tone).toBe("warn");
+            // hashed as on disk, and the id the backend derives from them
+            for (const f of c.files) expect(f.sha256, f.path).toBe(sha256File(f.path));
+            expect(c.id).toBe(memoryChangeId(c.kind, c.files));
+            expect(text(c.files[0].path)).toContain(c.body);
+        }
+        expect(reviews.map((c) => c.evidence[0].rule)).toEqual(["no-name", "unindexed", "task-gone"]);
+    });
+
+    it("makes each warning true of its memory", () => {
+        const [noName, unindexed, taskGone] = lint().changes;
+        expect(text(noName.files[0].path)).not.toMatch(/^name:/m);
+        const index = text(lfx.lint.index);
+        expect(index).toContain("](no-name.md)");
+        expect(index).not.toContain("](unindexed.md)");
+        expect(unindexed.evidence[0].code).toBe("unindexed.md");
+        expect(taskGone.evidence[0].code).toBe("task build:old");
+        expect(text(taskGone.files[0].path)).toContain("`task build:old`");
+        // the repo's Taskfile no longer has that task
+        expect(text(join(lfx.projects[0].path, "Taskfile.yml"))).not.toContain("build:old");
+        expect(lint().index).toEqual(indexStats(lfx.lint.index));
+    });
+
+    it("gives lintGone an open lint Review and a repo that exists until the scenario deletes it", () => {
+        const gone = lfx.states[MEMORY_PROJECTS.lintGone];
+        expect(gone.changes).toEqual([lfx.gone.review]);
+        expect(lfx.gone.review).toMatchObject({ kind: "review", status: "open", lint: true });
+        expect(existsSync(lfx.gone.repo)).toBe(true);
+        expect(lfx.projects.find((p) => p.name === MEMORY_PROJECTS.lintGone).path).toBe(lfx.gone.repo);
+        // the memory folder is outside the repo, so deleting the repo leaves the Review's file where it is
+        expect(under(lfx.gone.repo, gone.folder)).toBe(false);
+        expect(existsSync(lfx.gone.review.files[0].path)).toBe(true);
+    });
+
+    it("leaves every state at rest: no fix running, no error, and no lint Review in the fixed project", () => {
+        for (const s of Object.values(lfx.states)) {
+            expect(s.fixing, s.project).toBeUndefined();
+            expect(s.lasterror, s.project).toBe("");
+            expect(s.checking, s.project).toBe(false);
+        }
+        expect(lfx.states[MEMORY_PROJECTS.fixed].changes.some((c) => c.lint)).toBe(false);
+        expect(MEMORY_FIX_CONFLICT_ERROR).toMatch(/^Fix all wrote nothing: .+ changed while the model ran; press Fix all again$/);
+    });
+
+    it("gives fixed a Fix all batch of three files beside a routine batch, both applied after the check", () => {
+        const fixed = lfx.states[MEMORY_PROJECTS.fixed];
+        const { fix, routine, fixBatch, routineBatch } = lfx.fixed;
+        expect(fixed.changes).toEqual([routine, fix]);
+        expect(fixed.batches).toEqual([fixBatch, routineBatch]);
+        expect(fixBatch).toMatchObject({ kind: "fix", changeids: [fix.id] });
+        expect(routineBatch.kind).toBeUndefined();
+        expect(routineBatch.changeids).toEqual([routine.id]);
+        for (const c of [fix, routine]) {
+            expect(c.status).toBe("applied");
+            expect(c.decidedat).toBeGreaterThanOrEqual(fixed.checkedat);
+            expect(c.id).toBe(memoryChangeId(c.kind, c.files));
+        }
+        expect(fixBatch.at).toBeGreaterThanOrEqual(fixed.checkedat);
+        expect(routineBatch.at).toBeGreaterThanOrEqual(fixed.checkedat);
+        // the fix is one change that names every file it wrote or removed, MEMORY.md included
+        expect(fix).toMatchObject({ kind: "fix", title: "Fix all" });
+        expect(fix.files).toHaveLength(3);
+        expect(fix.files.map((f) => f.path)).toEqual([lfx.fixed.paths.name, lfx.fixed.paths.dup, lfx.fixed.paths.index]);
+        expect(fix.op.writes.map((w) => [w.name, w.remove === true])).toEqual([
+            ["fixed-noname.md", false],
+            ["fixed-dup.md", true],
+            ["MEMORY.md", false],
+        ]);
+        expect(fix.diffs.map((d) => d.path)).toEqual(["fixed-noname.md", "fixed-dup.md", "MEMORY.md"]);
+        // MEMORY.md moved 6 → 5 lines, and the project's index is the one the fix left
+        expect(fixBatch.indexbefore.lines).toBe(6);
+        expect(fixBatch.indexafter.lines).toBe(5);
+        expect(fixed.index).toEqual(indexStats(lfx.fixed.paths.index));
+        expect(routineBatch.indexbefore).toEqual(routineBatch.indexafter);
+    });
+
+    it("leaves the disk as the fix left it, and each backup undoes to the files as the check read them", () => {
+        const { paths, backups, restored, fix, routine } = lfx.fixed;
+        expect(text(paths.name)).toMatch(/^name: fixed-noname$/m);
+        expect(existsSync(paths.dup)).toBe(false);
+        expect(text(paths.port)).not.toContain("Checked on");
+        for (const [c, b] of [
+            [routine, backups[0]],
+            [fix, backups[1]],
+        ]) {
+            expect(b.applyId).toBe(c.applyid);
+            expect(b.manifest.kind).toBe(c.kind);
+            expect(b.manifest.files.map((f) => f.path)).toEqual(c.files.map((f) => f.path));
+            for (const [i, f] of b.manifest.files.entries()) {
+                // pre is the hash the change recorded; post is what the disk holds now ("" for the deleted duplicate)
+                expect(f.pre, f.path).toBe(c.files[i].sha256);
+                expect(f.post, f.path).toBe(sha256File(f.path));
+                expect(f.backup).toBe(`files/${i}`);
+            }
+        }
+        expect(backups[1].manifest.files.map((f) => f.post === "")).toEqual([false, true, false]);
+        for (const [path, want] of Object.entries(restored)) {
+            const f = backups[1].manifest.files.find((x) => x.path === path);
+            expect(f.pre, path).toBe(createHash("sha256").update(want).digest("hex"));
+            expect(backups[1].files[f.backup], path).toBe(want);
+        }
+    });
+
+    it("writes its backups where pkg/memhygiene keeps an apply's", () => {
+        const dataDir = tempRoot("memory-fixtures-data-");
+        const ids = writeMemoryBackups(dataDir, lfx.fixed.backups);
+        expect(ids).toEqual(lfx.fixed.backups.map((b) => b.applyId));
+        for (const b of lfx.fixed.backups) {
+            const dir = memoryBackupDir(dataDir, b.applyId);
+            expect(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))).toEqual(b.manifest);
+            for (const f of b.manifest.files) expect(sha256File(join(dir, f.backup)), f.path).toBe(f.pre);
+        }
     });
 });
 
