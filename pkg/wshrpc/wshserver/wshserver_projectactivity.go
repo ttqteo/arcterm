@@ -38,7 +38,8 @@ func (ws *WshServer) GetProjectActivityCommand(ctx context.Context, data wshrpc.
 		if project == "" || wstore.NormSessionCwd(ch.ProjectPath) != project {
 			continue
 		}
-		chRuns, err := wstore.GetChannelRuns(ctx, ch.OID)
+		// shared: Aggregate only counts the runs by day
+		chRuns, err := wstore.GetChannelRunsShared(ctx, ch.OID)
 		if err != nil {
 			return nil, fmt.Errorf("getting the runs of channel %s: %w", ch.OID, err)
 		}

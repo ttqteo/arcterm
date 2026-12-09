@@ -67,11 +67,14 @@ var usageRoleOrder = map[string]int{UsageRole_Worker: 0, UsageRole_Reviewer: 1}
 // DagChildRuns is every run in a dag's channel that shares its DagORef, the owner aside: retries and
 // reviewers included, since a task's own links move on at a retry or a verdict.
 // A read failure degrades to none, so a usage total never fails the caller.
+// The runs are the store's shared ones, not copies, so a caller must not modify them: every caller reads them for a
+// usage total or an evidence record. The list is read at each seal, usage read and dag finish, and a full decode of a
+// channel of thousands of runs each time was a measurable share of wavesrv's CPU.
 func DagChildRuns(ctx context.Context, channelId, dagId, ownerId string) []*waveobj.Run {
 	if dagId == "" {
 		return nil
 	}
-	runs, err := wstore.GetChannelRuns(ctx, channelId)
+	runs, err := wstore.GetChannelRunsShared(ctx, channelId)
 	if err != nil {
 		log.Printf("usage: loading runs of dag %s: %v", dagId, err)
 		return nil
