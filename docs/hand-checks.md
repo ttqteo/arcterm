@@ -40,6 +40,10 @@ Older parts: [part 14](hand-checks-14.md) · [part 13](hand-checks-13.md) · [pa
   In a project holding a file `EBSI Web Security Monthly Report.pdf`, type `@EBSI Web Sec`: the list stays open past
   the spaces with that file first, and Enter writes `@"…/EBSI Web Security Monthly Report.pdf" `. Type `@ebsi please
   check`: the list closes at `please`, and Enter sends.
+- [ ] (arcterm) **A folded board chat window stays folded when you come back** (`chatbubblestore.ts`
+  `bubbleFoldedAtom`, `chatbubble.ts` `windowToOpen`; unit tests only). On a board with an agent's bubble, open its
+  window, press Fold: it shrinks into the bubble. Pick another agent in the tree, then this one again: the board shows
+  with the bubble, no window. Click the bubble: it opens; pick another agent and come back: it opens again on its own.
 - [ ] (arcterm) **Scrolling up after Mark unread keeps the turns unread** (`chatunread.ts`, only a downward wheel,
   touch, scrollbar drag or key ends the hold; unit tests only, never scrolled in the dev app). In a live agent's Chat
   at the end, press Mark unread from here under the last reply: the row's badge shows 1. Wheel up a few notches: the
