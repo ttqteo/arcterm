@@ -311,6 +311,8 @@ const GO_TARGETS: {
     },
     { letter: "f", surface: "files", label: "Diff" },
     { letter: "u", surface: "usage", label: "Usage" },
+    // `g s` is Conversation History, so Study takes `e`, for English
+    { letter: "e", surface: "study", label: "Study (English progress, words)" },
     { letter: "b", surface: "code", label: "Code (browse source)" },
     { letter: ".", surface: "setup", label: "Setup (instructions, skills, tools)" },
     { letter: ",", surface: "settings", label: "Settings" },
@@ -331,7 +333,7 @@ const navigateStrict = (ctx: KeyContext) => !ctx.editable && !ctx.modalOpen;
 // Deep (non-home) surfaces whose Escape returns to the Cockpit. Excludes cockpit (already home), agent
 // (owns Escape via buildAgentBindings: exit fullscreen / back), and settings. Library's Escape is its Back while a canvas,
 // a session, a run, a council or a pair is open in it (libraryOpen), and navigates only from its lists.
-const ESC_HOME_SURFACES = new Set<SurfaceKey>(["jarvis", "files", "usage", "code", "library"]);
+const ESC_HOME_SURFACES = new Set<SurfaceKey>(["jarvis", "files", "usage", "study", "code", "library"]);
 
 // What Library has open past its lists, whichever tab shows: a canvas, clean up or the version scan's review in the gallery
 // (its card grid is the gallery at rest), and on Conversations a session, a run or a pair (`detail`) or a council (`council`,
@@ -1374,6 +1376,40 @@ export function buildUsageBindings(handlers: {
             paletteHidden: true,
             run: handlers.analyze,
         },
+    ];
+}
+
+// The Study surface's Words tab (StudyWordsView activates them while it is mounted): Space shows the answer of the card
+// on top, 1 2 3 4 grade it Again / Hard / Good / Easy. Each handler says whether it applied: Space with the answer
+// already showing, and a digit before it shows (or with no card left), pass, so a focused button still gets its Space.
+// Not in a text field, so the search box takes its digits and spaces.
+const STUDY_GRADE_LABEL = ["Again", "Hard", "Good", "Easy"] as const;
+export function buildStudyBindings(handlers: {
+    reveal: () => boolean;
+    grade: (digit: 1 | 2 | 3 | 4) => boolean;
+}): Binding[] {
+    const on = (ctx: KeyContext) => navigate(ctx) && ctx.surface === "study";
+    return [
+        {
+            id: "study:reveal",
+            keys: "Space",
+            group: "Study",
+            label: "Show the answer",
+            when: on,
+            paletteHidden: true,
+            run: () => handlers.reveal(),
+        },
+        ...([1, 2, 3, 4] as const).map(
+            (digit): Binding => ({
+                id: `study:grade-${digit}`,
+                keys: String(digit),
+                group: "Study",
+                label: `Grade the card ${STUDY_GRADE_LABEL[digit - 1]}`,
+                when: on,
+                paletteHidden: true,
+                run: () => handlers.grade(digit),
+            })
+        ),
     ];
 }
 

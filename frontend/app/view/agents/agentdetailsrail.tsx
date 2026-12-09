@@ -7,6 +7,7 @@ import { railSectionOpenAtom } from "@/app/element/railsections";
 import { SkeletonLine } from "@/app/element/skeleton";
 import { globalStore } from "@/app/store/jotaiStore";
 import { openTarget } from "@/app/view/jarvis/openref";
+import { StudyRail, useStudyTabDot } from "@/app/view/study/studyrail";
 import { formatChordString } from "@/util/keysym";
 import { joinRepoPath } from "@/util/paths";
 import { isWindows } from "@/util/platformutil";
@@ -25,6 +26,7 @@ import {
     FolderTree,
     FoldVertical,
     GitBranch,
+    GraduationCap,
     LayoutList,
     LayoutTemplate,
     Lightbulb,
@@ -89,6 +91,7 @@ import {
     activeFile,
     contextPanel,
     fileTabLabel,
+    hasStudyTab,
     panelFor,
     RAIL_OVERVIEW_PX,
     shownTab,
@@ -948,6 +951,10 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     const pairView = usePairView(shownPair?.id ?? null);
     const decidedDotClass =
         shownPair != null && !shownPair.ended && waitsOnYou(pairView?.decided) ? RAIL_DOT.asking : null;
+    // English study mode's tab: every Claude agent has it. Its dot reads the study state, which the strip and the folded
+    // rail's icon both need whichever tab is on show, so the read is made here
+    const hasStudy = hasStudyTab(agent);
+    const studyDotClass = useStudyTabDot(hasStudy) ? RAIL_DOT.new : null;
     const has: RailHas = {
         tree: hasTree,
         transcript: hasTranscript,
@@ -956,6 +963,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
         brainstorm: hasBrainstorm,
         initiative: agent.effortId != null,
         decided: shownPair != null,
+        study: hasStudy,
     };
     // only a live pair opens the panel on Decided: an agent whose pair ended long ago keeps its own tab
     const contextHas: RailHas = { ...has, decided: inPair != null };
@@ -972,7 +980,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
     }, [agent.id, autoTab]);
     const shown = shownTab(panel, has);
     // File, Transcript, Council and Summary keep a dragged width (one, shared); Overview, Files, Changes, Decided, Ask,
-    // Brainstorm and Initiative share one fixed width, so moving between them never resizes the panel
+    // Brainstorm, Initiative and Study share one fixed width, so moving between them never resizes the panel
     const wideTab: ResizableTab = wideTabOf(shown) ?? "file";
     const fixedWidth = wideTabOf(shown) == null;
     const wide = useWideWidth(wideTab);
@@ -1821,6 +1829,7 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                         brainstormDot={brainstormDotClass}
                         initiativeDot={initiativeDotClass}
                         decidedDot={decidedDotClass}
+                        studyDot={studyDotClass}
                     />
                     <RailStats
                         stats={planRailStats(railInput)}
@@ -1899,6 +1908,9 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                     <RailInitiativePane model={model} agent={agent} />
                 ) : shown === "summary" ? (
                     <RailCompactionPane agentId={agent.id} now={now} />
+                ) : shown === "study" ? (
+                    // the practice and the notebook are the person's, not this agent's: nothing here is keyed by agent
+                    <StudyRail model={model} />
                 ) : undefined
             }
             edge={!fixedWidth ? <RailResizeGrip tab={wideTab} width={wide.width} max={wide.max} /> : undefined}
@@ -2027,6 +2039,20 @@ export function AgentDetailsRail({ model, agent }: { model: AgentsViewModel; age
                               ariaLabel: "Compaction summary",
                               onClick: () => {
                                   selectRailTab(agent.id, "summary", has);
+                                  showRail();
+                              },
+                          },
+                      ]
+                    : []),
+                ...(has.study
+                    ? [
+                          {
+                              key: "study",
+                              icon: <GraduationCap size={17} strokeWidth={1.8} aria-hidden />,
+                              ariaLabel: "Study English",
+                              dot: studyDotClass ?? undefined,
+                              onClick: () => {
+                                  selectRailTab(agent.id, "study", has);
                                   showRail();
                               },
                           },

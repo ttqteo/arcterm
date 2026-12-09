@@ -118,6 +118,46 @@ describe("boxPlaceholder", () => {
     });
 });
 
+describe("boxPlaceholder with English only on", () => {
+    const EN_IDLE = "Write to Atlas in English. Stuck? Vietnamese is fine.";
+
+    it("idle asks for English and says Vietnamese is fine", () => {
+        expect(boxPlaceholder("idle", "Atlas", null, false, true)).toBe(EN_IDLE);
+    });
+
+    it("running keeps its wait wording and asks for English too", () => {
+        expect(boxPlaceholder("running", "Atlas", null, false, true)).toBe(
+            "Write to Atlas in English; it waits for the turn to end"
+        );
+    });
+
+    it("the states that show text over the placeholder fall back to the English idle line", () => {
+        for (const s of ["drop", "suggest"] as const) {
+            expect(boxPlaceholder(s, "Atlas", null, false, true)).toBe(EN_IDLE);
+        }
+    });
+
+    it("asleep, waking, bash and an override keep their own words", () => {
+        expect(boxPlaceholder("asleep", "Atlas", null, false, true)).toBe("message Atlas to wake it… (Enter)");
+        expect(boxPlaceholder("asleep", "Atlas", null, true, true)).toBe("waking Atlas…");
+        expect(boxPlaceholder("bash", "Atlas", null, false, true)).toBe(
+            "a command for the agent's shell; Backspace leaves bash mode"
+        );
+        expect(boxPlaceholder("idle", "Atlas", "Answer question 2 in your own words", false, true)).toBe(
+            "Answer question 2 in your own words"
+        );
+    });
+
+    it("off (the default) leaves every line as it was", () => {
+        expect(boxPlaceholder("idle", "Atlas", null, false, false)).toBe(
+            "Reply to Atlas, @ to mention, / for commands"
+        );
+        expect(boxPlaceholder("running", "Atlas", null, false, false)).toBe(
+            "Reply to Atlas; it waits for the turn to end"
+        );
+    });
+});
+
 describe("boxTabPlaceholder", () => {
     it("names Tab as a key in the idle line", () => {
         expect(boxTabPlaceholder("Atlas")).toEqual([

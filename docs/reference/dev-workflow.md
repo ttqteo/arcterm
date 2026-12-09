@@ -152,7 +152,7 @@ there is no copy to keep in step). `wsh install-agent-hooks` writes it, minus te
 ## Skills
 
 arcterm's own skills live in `skills/` (runs, cockpit, conductor, design, detach, doc-review, handoff, initiatives,
-brainstorm, learn, notes, council, steps, ux-check, visual), embedded into `wavesrv` by `skills/skills.go`. Every agent-sync apply
+brainstorm, learn, notes, council, steps, study, ux-check, visual), embedded into `wavesrv` by `skills/skills.go`. Every agent-sync apply
 (each agent launch) seeds them into the vault's skills root, which then projects them into each harness's skills dir,
 except Claude's: it gets them in the installed arc mod (`~/.arc/claude-mod/skills/`, additions included), which lists
 them as `arc:<skill>`. A skill's `.arc/` delta directory in the vault is kept. `pi/skills/arc-dev` belongs to the pi
@@ -234,7 +234,10 @@ Chrome DevTools Protocol. Tauri renders through WebView2 (Chromium/Edge on Windo
 - **The installed app, to profile its renderer under real load:** write a port number into
   `%LOCALAPPDATA%\dev.arc.app\data\debug-port` (`src-tauri/src/debugport.rs`) and open arcterm again; it then answers CDP
   on `127.0.0.1:<port>` and says so in `waveapp.log`. A file, not an env var, because the installer opens arcterm on its
-  own. Delete the file when the measuring is done: while the port is open, any local process can drive the app.
+  own. Delete the file when the measuring is done: while the port is open, any local process can drive the app. A
+  `--remote-debugging-port` in the environment arcterm is opened with is dropped, so the file is the only way in: an
+  arcterm terminal can carry one (a dev build, or an installed one with the file, sets it in its own environment), and
+  `task install` hands it to the installer's relaunch.
 - **Capture:** `node scripts/cdp-shot.mjs [out.png] [port]` discovers the page target (port defaults to `9222`; it
   ignores `CDP_PORT`) and writes a PNG (the page is the Vite app inside WebView2, `http://localhost:5174/`). The same
   attach pattern drives full CDP (`Runtime.evaluate` to read the DOM / jotai atoms, `Input.dispatchKeyEvent` for keys).

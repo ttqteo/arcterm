@@ -440,6 +440,72 @@ func skillContextOutput(ev ccHookEvent, runAgent bool) string {
 	return string(out)
 }
 
+// the person is waiting on the turn and the hook has 10 s in all: wavesrv's answer is a lookup in its notes and a line of
+// text, so it gets 2
+const studyPromptTimeoutMs = 2000
+
+// studyHookEnv is what decides whether a hook event gets English study mode's context line, read from the hook's flags
+// and environment: the checks the status report makes, and whether the agent is a run's.
+type studyHookEnv struct {
+	Agent    string // --agent: claude or opencode
+	Shadow   string // --shadow: an opencode shadow transcript
+	BlockId  string // WAVETERM_BLOCKID
+	Service  string // ARC_SERVICE: a claude a service ran
+	Nested   bool   // a claude nested in the block's agent
+	RunAgent bool   // ARC_RUN_AGENT: an agent an Arc run started; study leaves it alone
+}
+
+// studyContextEligible is true for the person's prompt in a claude agent in an arcterm block that is not nested, not a
+// service's and not a run's (docs/superpowers/specs/2026-12-09-english-study-mode-design.md, "Who is eligible"). Pure.
+func studyContextEligible(ev ccHookEvent, env studyHookEnv) bool {
+	return ev.HookEventName == "UserPromptSubmit" &&
+		claudeHookReport(env.Agent, env.Shadow) &&
+		reportsToBlock(env.BlockId, env.Service) &&
+		!env.Nested && !env.RunAgent
+}
+
+// studyContextOutput is what UserPromptSubmit prints to add context to the turn: hookSpecificOutput.additionalContext,
+// one JSON line. "" when there is no context (study off), so the hook prints nothing. Pure.
+func studyContextOutput(ctx string) string {
+	if ctx == "" {
+		return ""
+	}
+	type hookOutput struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	}
+	out, err := json.Marshal(struct {
+		HookSpecificOutput hookOutput `json:"hookSpecificOutput"`
+	}{hookOutput{HookEventName: "UserPromptSubmit", AdditionalContext: ctx}})
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// studyPromptOutput is the stdout of a UserPromptSubmit hook for English study mode: wavesrv's context line for this
+// prompt as hook output, or "" when study is off, the agent is not eligible (no ask is made then) or the ask failed. An
+// error comes back only for the debug log: a failed ask must not touch the turn. ask is the StudyPrompt rpc.
+func studyPromptOutput(ev ccHookEvent, env studyHookEnv, ask func(wshrpc.CommandStudyPromptData) (string, error)) (string, error) {
+	if !studyContextEligible(ev, env) {
+		return "", nil
+	}
+	ctx, err := ask(wshrpc.CommandStudyPromptData{BlockId: env.BlockId, Session: ev.SessionID, Prompt: ev.Prompt})
+	if err != nil {
+		return "", err
+	}
+	return studyContextOutput(ctx), nil
+}
+
+// askStudyPrompt is StudyPrompt over the hook's rpc client.
+func askStudyPrompt(data wshrpc.CommandStudyPromptData) (string, error) {
+	rtn, err := wshclient.StudyPromptCommand(RpcClient, data, &wshrpc.RpcOpts{Timeout: studyPromptTimeoutMs})
+	if err != nil || rtn == nil {
+		return "", err
+	}
+	return rtn.Context, nil
+}
+
 func stringField(raw json.RawMessage, field string) string {
 	if len(raw) == 0 {
 		return ""
@@ -818,6 +884,9 @@ var (
 	agentHookGate   bool
 
 	agentHookSkillContext bool
+	// agentHookEndConversation is the synchronous PreToolUse hook on Claude's EndConversation tool: it asks the cockpit
+	// to close the agent's tab, as the person's own close would
+	agentHookEndConversation bool
 )
 
 func init() {
@@ -827,6 +896,30 @@ func init() {
 	agentHookCmd.Flags().StringVar(&agentHookState, "state", "", "explicit agent state (opencode path; claude derives it from the hook payload)")
 	agentHookCmd.Flags().BoolVar(&agentHookGate, "gate", false, "decide a subagent dispatch (cap, then ask) and report nothing")
 	agentHookCmd.Flags().BoolVar(&agentHookSkillContext, "skill-context", false, "print the context a started skill adds to the turn, and report nothing")
+	agentHookCmd.Flags().BoolVar(&agentHookEndConversation, "end-conversation", false, "close the agent's tab as it ends its conversation, and report nothing")
+}
+
+// endConversationClosesTab says whether an EndConversation call closes its agent's tab. Not in an agent an Arc run
+// started: its tab is the run's to close, and a run that lost a task tab would wait on it. Pure.
+func endConversationClosesTab(ev ccHookEvent, runAgent string) bool {
+	return ev.ToolName == "EndConversation" && runAgent == ""
+}
+
+// endConversationClose asks the cockpit to close the tab of the agent that is ending its conversation. The tool only
+// stops the chat; left alone the tab stays open with a dead conversation, and the person closes it by hand. Silent: a
+// failure is only logged, and the tool goes on either way.
+func endConversationClose(ev ccHookEvent) {
+	if !endConversationClosesTab(ev, os.Getenv(jarvis.RunAgentEnv)) {
+		return
+	}
+	jwt := os.Getenv(wshutil.WaveJwtTokenVarName)
+	if jwt == "" || setupRpcClient(nil, jwt) != nil {
+		hookDebugLine("skip: end-conversation close, no rpc client")
+		return
+	}
+	if err := agentsCloseSelfDo(io.Discard, os.Getenv("WAVETERM_BLOCKID"), wshrpc.UiAgentCloseSelfViaEndConversation); err != nil {
+		hookDebugLine("end-conversation close failed: " + err.Error())
+	}
 }
 
 // hookDebugLine appends one diagnostic line to ~/.claude/arc-hook-debug.log when WAVETERM_HOOK_DEBUG
@@ -902,8 +995,13 @@ func agentHookRun(cmd *cobra.Command, args []string) error {
 	}
 	// a claude nested in the block's agent (a `claude -p` its Bash tool ran) inherits the block's WAVETERM_BLOCKID:
 	// its state, transcript path and login are not the agent's
-	if agentHookShadow == "" && agentobserve.NestedSession() {
+	nested := agentHookShadow == "" && agentobserve.NestedSession()
+	if nested {
 		hookDebugLine("skip: a claude session nested in another event=" + ev.HookEventName)
+		return nil
+	}
+	if agentHookEndConversation {
+		endConversationClose(ev)
 		return nil
 	}
 	em := planEmission(ev)
@@ -1041,5 +1139,24 @@ func agentHookRun(cmd *cobra.Command, args []string) error {
 		}
 	}
 	hookDebugLine("published event=" + ev.HookEventName + " state=" + em.State + " oref=" + oref.String())
+	// English study mode's context line, as the hook's last act and on stdout only: the person's message is out and the
+	// status is published, so a slow or failed ask costs the turn nothing but its 2 s. It goes through this hook, not the
+	// arc mod, so the toggle holds when another plugin skips the mod's hooks
+	studyEnv := studyHookEnv{
+		Agent:    agentHookAgent,
+		Shadow:   agentHookShadow,
+		BlockId:  os.Getenv("WAVETERM_BLOCKID"),
+		Service:  os.Getenv(wavebase.ArcServiceVarName),
+		Nested:   nested,
+		RunAgent: os.Getenv(jarvis.RunAgentEnv) != "",
+	}
+	out, err := studyPromptOutput(ev, studyEnv, askStudyPrompt)
+	if err != nil {
+		hookDebugLine("study prompt failed err=" + err.Error())
+	}
+	if out != "" {
+		_, _ = os.Stdout.WriteString(out + "\n")
+		hookDebugLine("study context added session=" + ev.SessionID)
+	}
 	return nil
 }

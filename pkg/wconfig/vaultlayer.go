@@ -53,6 +53,9 @@ var machineLocalKeys = map[string]bool{
 	ConfigKey_JobsPauseUntil: true,
 	// a hold stops this machine's queue: synced, Clean Slate on one machine would hold every other machine's jobs
 	ConfigKey_JobsHold: true,
+	// the folder of interview notes English study mode makes the day's questions from: a path into this machine's own
+	// filesystem (Windows and Mac differ); synced, it would point a second machine at a folder it does not have
+	ConfigKey_StudyNotesDir: true,
 }
 
 func IsMachineLocalKey(key string) bool {

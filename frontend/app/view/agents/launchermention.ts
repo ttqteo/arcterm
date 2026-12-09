@@ -65,6 +65,94 @@ export function fileMentionMatches(
     return [...head, ...ranked.filter((p) => !headSet.has(p))].slice(0, limit);
 }
 
+/** A row of the project's `@` list: a file or a folder (`dir`), repo-relative, a folder without its trailing slash. */
+export interface ProjectMention {
+    path: string;
+    dir: boolean;
+}
+
+/** Pure: the folders the project's files sit in, each once, parents included, as `a/b` (no trailing slash). The file
+ *  index lists files only (`git ls-files`), so its folders are read off their paths. */
+export function folderPaths(paths: readonly string[]): string[] {
+    const out = new Set<string>();
+    for (const path of paths) {
+        for (let cut = path.indexOf("/"); cut > 0; cut = path.indexOf("/", cut + 1)) {
+            out.add(path.slice(0, cut));
+        }
+    }
+    return [...out];
+}
+
+/** Pure: what the project's `@` lists for `query`: files and folders ranked together as fileMentionMatches ranks files,
+ *  the recent files first. A bare `@` lists files only: the folders are there to be named, not browsed. */
+export function projectMentionMatches(
+    query: string,
+    files: readonly string[],
+    folders: readonly string[],
+    limit = MENTION_FILE_LIMIT,
+    recent: readonly string[] = []
+): ProjectMention[] {
+    if (query.trim() === "" || folders.length === 0) {
+        return fileMentionMatches(query, files, limit, recent).map((path) => ({ path, dir: false }));
+    }
+    const dirs = new Set(folders);
+    return fileMentionMatches(query, [...files, ...folders], limit, recent).map((path) => ({
+        path,
+        dir: dirs.has(path),
+    }));
+}
+
+// The words an `@` name with spaces may run to: past this it is a sentence, not a file name.
+const WIDE_MENTION_WORDS = 8;
+
+// an `@` as FILE_MENTION places it, followed by a name that holds whitespace up to the caret, on one line: a file named
+// as it reads ("@EBSI Web Security Monthly Report"). A quoted mention (`@"…`) is QUOTED_MENTION's.
+const WIDE_MENTION = /(^|[\s([{"'`])@([^\s@"][^@\r\n]{0,200})$/u;
+
+/** Pure: an `@` whose typed name runs past a space (`@EBSI Web Sec|`), or null: a name with no whitespace is
+ *  fileMentionAt's. Whether it stays a mention is up to wideMentionMatches, which closes it once no file takes every
+ *  word, so an `@` in a sentence goes back to being text. */
+export function wideMentionAt(text: string, caret: number): FileMention | null {
+    const m = WIDE_MENTION.exec(text.slice(0, caret));
+    if (m == null || !/\s/.test(m[2])) {
+        return null;
+    }
+    return { start: caret - m[2].length - 1, query: m[2] };
+}
+
+/** Pure: the files and folders a name with spaces still names: each of its words is a literal part of the path (case
+ *  ignored), so a sentence after an `@` lists nothing rather than whatever its letters spell. A name whose first word is
+ *  already a whole file or folder of the project is a mention picked and followed by text (`@src/a.ts and …`): it lists
+ *  nothing. So does a name past WIDE_MENTION_WORDS words. */
+export function wideMentionMatches(
+    query: string,
+    files: readonly string[],
+    folders: readonly string[],
+    limit = MENTION_FILE_LIMIT,
+    recent: readonly string[] = []
+): ProjectMention[] {
+    const terms = query
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((t) => t !== "");
+    if (terms.length === 0 || terms.length > WIDE_MENTION_WORDS) {
+        return [];
+    }
+    const first = query.split(/\s/, 1)[0].replace(/\/$/, "").toLowerCase();
+    const whole = (p: string) => p.toLowerCase() === first;
+    if (files.some(whole) || folders.some(whole)) {
+        return [];
+    }
+    // the literal test first: it is cheap, and it leaves the ranking a handful of paths rather than the whole project on
+    // every key typed after an `@`
+    const holds = (p: string) => {
+        const lower = p.toLowerCase();
+        return terms.every((t) => lower.includes(t));
+    };
+    return projectMentionMatches(query, files.filter(holds), folders.filter(holds), limit, recent);
+}
+
 /** Pure: the files the agent's tools touched (read, edited, written) under `root`, newest first, each once, relative to
  *  `root` with forward slashes as the file index lists them. A file outside `root` is left out: `@` names a project
  *  file. */

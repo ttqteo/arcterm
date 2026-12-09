@@ -46,6 +46,8 @@ import { ContextMenuModel } from "@/app/store/contextmenu";
 import { getApi } from "@/app/store/global";
 import { parseBoardForward } from "@/app/view/boards/boardforwardmarker";
 import { openOrPeek } from "@/app/view/jarvis/openref";
+import { useChatStudy } from "@/app/view/study/chatstudystore";
+import { chatStudyAfter, chatStudyBefore } from "@/app/view/study/chatstudyview";
 import { isWindows } from "@/util/platformutil";
 import { cn, fireAndForget } from "@/util/util";
 import { atom, useAtomValue, type Atom } from "jotai";
@@ -1348,6 +1350,9 @@ export function ChatConversation({
         () => (agentId != null ? judgeKeysByItem(agentId, items, judges) : NO_JUDGE_KEYS),
         [agentId, items, judges]
     );
+    // English study mode (chatstudy.ts): the toggle line over a message, the correction under one of yours and the summaries
+    // under a reply, as rows of their own beside the item's row, never inside its cached element (chatstudyview.tsx)
+    const study = useChatStudy(agent, items);
     // The judge rounds this agent started (pairmark.ts): a ⚖ line under the reply each began from, as rows of their own
     // after the item's row (like the judge line above, never inside the item's cached element), and the bar on the left of
     // the rows each round covers. The pairs are the agent's own, live ones and the project's ended ones; the words are
@@ -2848,7 +2853,9 @@ export function ChatConversation({
         );
         return [
             ...ruleBefore(item.key),
+            ...(paired == null ? chatStudyBefore(study, item.key, ITEM_GAP) : []),
             row,
+            ...(paired == null ? chatStudyAfter(study, item.key, ITEM_GAP) : []),
             ...(judgeKey != null && agent != null
                 ? [
                       <ChatJudgeLine

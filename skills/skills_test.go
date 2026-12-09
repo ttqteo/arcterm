@@ -109,6 +109,25 @@ func TestVisualSkill(t *testing.T) {
 	}
 }
 
+// TestStudySkill pins what the /study skill teaches (English study mode, docs/superpowers/specs/2026-12-09-english-study-mode-design.md
+// "Lệnh /study"): a pasted text, its hard words and phrases explained with a Vietnamese gloss and the sentence they sit in,
+// then three comprehension questions asked one at a time in English, the person answering in English (arcterm corrects
+// those answers; the agent does not).
+func TestStudySkill(t *testing.T) {
+	doc, err := fs.ReadFile(FS, "study/SKILL.md")
+	if err != nil {
+		t.Fatalf("study/SKILL.md is not embedded: %v", err)
+	}
+	if got := frontmatterName(t, string(doc)); got != "study" {
+		t.Errorf("study frontmatter name = %q, want study", got)
+	}
+	for _, want := range []string{"/study", "Vietnamese", "3 comprehension questions", "one at a time", "in English"} {
+		if !strings.Contains(string(doc), want) {
+			t.Errorf("study/SKILL.md does not mention %q", want)
+		}
+	}
+}
+
 // TestStepsSkill pins what the steps skill teaches: the arc-steps fence and its three markers (Chat's parser,
 // chatsteplist.ts, reads them by these exact words), the three-step threshold, the rewrite of the whole block, and that a
 // pi or codex agent keeps its own list tool.
