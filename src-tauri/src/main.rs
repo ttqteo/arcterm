@@ -15,6 +15,7 @@ mod launchmarks;
 mod macwindow;
 mod commands;
 mod notify;
+mod droppaths;
 mod pagekeys;
 mod paths;
 mod shellenv;
@@ -703,6 +704,7 @@ fn main() {
                 framestorage::keep_frame_storage(&w);
                 winframe::restore_and_track(&w);
                 pagekeys::watch(&w);
+                droppaths::watch(&w);
                 #[cfg(windows)]
                 foreground::watch_taskbar(&w);
             }

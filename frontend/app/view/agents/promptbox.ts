@@ -13,6 +13,7 @@ import { pushToast } from "@/app/cockpit/notificationstore";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { EditorLike, KeyLike } from "./chateditor";
 import type { UseComposerAttachments } from "./composerattachments";
+import { readDropPaths } from "./droppaths";
 import { useFileMention, type FileMentionState } from "./filemention";
 import { isPathsDrag, pathsFromDrop } from "./pathdrop";
 import type { PickerLook } from "./pickerlist";
@@ -218,8 +219,9 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
                 setDragging(false);
             }
         },
-        // Explorer and Finder hand over real files (copied, as a paste is); arcterm's tree, VS Code, Obsidian and "Copy as
-        // path" hand over paths as text, which the box would otherwise take as typed text: those attach in place
+        // Explorer hands over real files, which attach by their path where they are (droppaths.ts; Finder's are copied,
+        // as a paste is: macOS gives no path); arcterm's tree, VS Code, Obsidian and "Copy as path" hand over paths as
+        // text, which the box would otherwise take as typed text: those attach in place too
         onDrop: (e) => {
             endDrag();
             const dt = e.dataTransfer;
@@ -228,7 +230,33 @@ export function usePromptBox(o: PromptBoxOptions): PromptBox {
             }
             if (dragHasFiles(dt)) {
                 e.preventDefault();
-                att.addFiles(Array.from(dt.files));
+                const reading = readDropPaths(dt);
+                if (reading == null) {
+                    att.addFiles(Array.from(dt.files));
+                    return;
+                }
+                reading.then(
+                    (paths) => {
+                        if (paths.length === 0) {
+                            pushToast({
+                                title: "The drop named no file arcterm can reach",
+                                message: "",
+                                level: "warn",
+                            });
+                            return;
+                        }
+                        att.addPaths(paths);
+                        editorRef.current?.focus();
+                    },
+                    (err: unknown) => {
+                        console.error("composer: reading the dropped files' paths failed", err);
+                        pushToast({
+                            title: "Could not read the dropped files' paths",
+                            message: err instanceof Error ? err.message : String(err),
+                            level: "error",
+                        });
+                    }
+                );
                 return;
             }
             const paths = pathsFromDrop(Array.from(dt.types), (type) => dt.getData(type));

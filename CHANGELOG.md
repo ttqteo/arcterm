@@ -36,6 +36,15 @@ and a picture given to a line that is not big.
 
 - In By project, a project's header is drawn like a block's divider in By work: a small chevron and folder, the name
   in small text, then a thin line to the edge.
+### Added
+
+- The `@` picker lists folders as well as files, and a name with spaces can be typed as it reads
+  (`@EBSI Web Security Monthly…`): the list stays open while a file still holds every word.
+
+### Changed
+
+- On Windows a file or folder dragged from Explorer onto the chat box, the New agent's Task box or a terminal goes in by
+  its own path, at any size, instead of being copied (which refused files over 3.5 MB and folders).
 
 ## 1.17.0 — 2026-12-09
 
