@@ -36,7 +36,9 @@ export type OpenTarget =
     // the Brief's From your sessions region (openref.ts); the one kind with no id, so its ref is the word alone
     | { kind: "sessionideas" }
     // the Clean Slate in force: its report dialog (openref.ts); no id, like the ideas region, since only one is ever in force
-    | { kind: "cleanslate" };
+    | { kind: "cleanslate" }
+    // the Study surface on one of its two tabs (openref.ts); the rail's Review N cards opens Words
+    | { kind: "study"; tab: "overview" | "words" };
 
 export type Unsupported = { kind: "unsupported"; message: string };
 
@@ -110,6 +112,10 @@ export function parseAddress(address: string, hint?: AddressHint): OpenTarget | 
             return { kind: "workflowscan", runId: id };
         case "session":
             return { kind: "session", sessionId: id };
+        case "study":
+            return id === "overview" || id === "words"
+                ? { kind: "study", tab: id }
+                : { kind: "unsupported", message: CANNOT_OPEN };
         default:
             return { kind: "unsupported", message: CANNOT_OPEN };
     }

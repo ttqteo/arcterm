@@ -86,7 +86,7 @@ export async function loadStudyWords(): Promise<void> {
 
 // a ref-counted read: the first caller reads and subscribes (to `study:changed` of these parts, or one with no part, and
 // to a websocket reconnect, since an event sent while it was down is never heard), the last one's stop unsubscribes
-function feed(parts: readonly string[], load: () => Promise<void>): () => () => void {
+export function feed(parts: readonly string[], load: () => Promise<void>): () => () => void {
     let users = 0;
     let stopAll: (() => void) | null = null;
     return () => {
