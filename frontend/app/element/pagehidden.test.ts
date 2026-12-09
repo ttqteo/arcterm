@@ -3,7 +3,14 @@
 
 import { MotionGlobalConfig } from "motion/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { finishRunning, installHiddenMotion, pageHidden, resetHiddenMotionForTest, trackRun } from "./pagehidden";
+import {
+    finishRunning,
+    installHiddenMotion,
+    pageHidden,
+    resetHiddenMotionForTest,
+    trackRun,
+    whileShown,
+} from "./pagehidden";
 
 function run() {
     let resolve!: () => void;
@@ -22,11 +29,13 @@ function anim(endTime: number, playState: AnimationPlayState = "running") {
 
 /** a document stand-in whose visibility the test sets, firing visibilitychange as a browser would */
 function fakeDoc(animations: Animation[] = []) {
-    const listeners: Array<() => void> = [];
+    const listeners = new Set<() => void>();
     const doc = {
         visibilityState: "visible" as DocumentVisibilityState,
         getAnimations: () => animations,
-        addEventListener: (_: string, fn: () => void) => listeners.push(fn),
+        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+        listening: () => listeners.size,
         set(state: DocumentVisibilityState) {
             doc.visibilityState = state;
             listeners.forEach((fn) => fn());
@@ -35,7 +44,10 @@ function fakeDoc(animations: Animation[] = []) {
     return doc;
 }
 
-afterEach(() => resetHiddenMotionForTest());
+afterEach(() => {
+    resetHiddenMotionForTest();
+    vi.useRealTimers();
+});
 
 describe("pageHidden", () => {
     it("is true only for a hidden page", () => {
@@ -111,5 +123,74 @@ describe("installHiddenMotion", () => {
         doc.visibilityState = "hidden";
         installHiddenMotion(doc as unknown as Document);
         expect(MotionGlobalConfig.instantAnimations).toBe(true);
+    });
+});
+
+describe("whileShown", () => {
+    // the pulse driver's pace: a tick a frame at 12 frames a second
+    const FRAME_MS = 1000 / 12;
+
+    /** a 12/s timer run under whileShown, counting its ticks */
+    function pulse(doc: ReturnType<typeof fakeDoc>) {
+        const counter = { ticks: 0 };
+        const dispose = whileShown(
+            () => {
+                const t = setInterval(() => counter.ticks++, FRAME_MS);
+                return () => clearInterval(t);
+            },
+            doc as unknown as Document
+        );
+        return { counter, dispose };
+    }
+
+    it("schedules no tick while the page is hidden and picks up again when it shows", () => {
+        vi.useFakeTimers();
+        const doc = fakeDoc();
+        const { counter } = pulse(doc);
+        vi.advanceTimersByTime(1000);
+        expect(counter.ticks).toBe(12);
+
+        doc.set("hidden");
+        vi.advanceTimersByTime(60_000);
+        // 720 ticks a minute before: none now
+        expect(counter.ticks).toBe(12);
+        expect(vi.getTimerCount()).toBe(0);
+
+        doc.set("visible");
+        vi.advanceTimersByTime(1000);
+        expect(counter.ticks).toBe(24);
+    });
+
+    it("does not start while the page boots hidden", () => {
+        vi.useFakeTimers();
+        const doc = fakeDoc();
+        doc.visibilityState = "hidden";
+        const { counter } = pulse(doc);
+        vi.advanceTimersByTime(5000);
+        expect(counter.ticks).toBe(0);
+        doc.set("visible");
+        vi.advanceTimersByTime(1000);
+        expect(counter.ticks).toBe(12);
+    });
+
+    it("starts once however many times the page says it shows", () => {
+        const doc = fakeDoc();
+        const start = vi.fn(() => () => {});
+        whileShown(start, doc as unknown as Document);
+        doc.set("visible");
+        doc.set("visible");
+        expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops and stops listening when disposed", () => {
+        vi.useFakeTimers();
+        const doc = fakeDoc();
+        const { counter, dispose } = pulse(doc);
+        dispose();
+        expect(doc.listening()).toBe(0);
+        doc.set("hidden");
+        doc.set("visible");
+        vi.advanceTimersByTime(1000);
+        expect(counter.ticks).toBe(0);
     });
 });
