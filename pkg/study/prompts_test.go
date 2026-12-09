@@ -1,0 +1,232 @@
+// Copyright 2026, Command Line Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package study
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/wavetermdev/waveterm/pkg/wshrpc"
+)
+
+// n words, "wa wb … " (named for this file: the package's other tests define their own helpers)
+func promptWords(n int) string {
+	w := make([]string, n)
+	for i := range w {
+		w[i] = "w" + string(rune('a'+i%26))
+	}
+	return strings.Join(w, " ")
+}
+
+func promptPaste(body string) string {
+	return "<pasted_content from=\"chat\">\n" + body + "\n</pasted_content>"
+}
+
+func TestClassifyTheThreeUserShapes(t *testing.T) {
+	cases := []struct {
+		name, prompt string
+		kind         string
+		own          string
+		ok           bool
+	}{
+		{"English", "can you check why the build is fail on windows", "user", "can you check why the build is fail on windows", true},
+		{"Vietnamese", "ok merge vào main đi nhé", "user", "ok merge vào main đi nhé", true},
+		{"mixed", "check giúp tôi cái PR này", "user", "check giúp tôi cái PR này", true},
+		{"three words is enough", "ok merge it", "user", "ok merge it", true},
+		{"two words is too few", "ok merge", "", "ok merge", false},
+		{"one word", "yes", "", "yes", false},
+		{"empty", "   ", "", "", false},
+		{"a slash command", "/clear", "", "/clear", false},
+		{"a slash command with arguments", "/model opus please now", "", "/model opus please now", false},
+		{"a namespaced slash command", "/arc:council start the thing now", "", "/arc:council start the thing now", false},
+		{"a bash line", "! git status --short", "", "! git status --short", false},
+		{"a bash line with no space", "!ls -la /tmp", "", "!ls -la /tmp", false},
+		{"a path is not a command", "/usr/bin/zig is not found on my machine", "user", "/usr/bin/zig is not found on my machine", true},
+		{"exclamation marks are not a command", "!!! the build is red", "user", "!!! the build is red", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind, own, pastes, ok := Classify(c.prompt)
+			if kind != c.kind || own != c.own || ok != c.ok || len(pastes) != 0 {
+				t.Fatalf("Classify(%q) = %q %q %v %v, want %q %q %v", c.prompt, kind, own, pastes, ok, c.kind, c.own, c.ok)
+			}
+		})
+	}
+}
+
+func TestClassifyAPasteOf79WordsIsNotAReadingAnd80Is(t *testing.T) {
+	typed := "why does this log say the build failed"
+	for _, c := range []struct {
+		words int
+		kind  string
+	}{{79, "user"}, {80, "reading"}} {
+		paste := promptWords(c.words)
+		kind, own, pastes, ok := Classify(typed + "\n\n" + promptPaste(paste))
+		if !ok || kind != c.kind || own != typed || !reflect.DeepEqual(pastes, []string{paste}) {
+			t.Errorf("a paste of %d words: Classify = %q %q %q %v, want kind %q", c.words, kind, own, pastes, ok, c.kind)
+		}
+	}
+}
+
+func TestClassifyTheWordsOfOnePasteNotOfAllCount(t *testing.T) {
+	typed := "look at both of these please"
+	two := typed + "\n\n" + promptPaste(promptWords(50)) + "\n\n" + promptPaste(promptWords(50))
+	if kind, _, pastes, ok := Classify(two); !ok || kind != "user" || len(pastes) != 2 {
+		t.Fatalf("two pastes of 50 words = %q %d %v, want user", kind, len(pastes), ok)
+	}
+}
+
+func TestClassifyAReadingWithAndWithoutTypedText(t *testing.T) {
+	paste := promptWords(120)
+	if kind, own, _, ok := Classify("read this and tell me if we need to change the cache\n\n" + promptPaste(paste)); !ok || kind != "reading" ||
+		own != "read this and tell me if we need to change the cache" {
+		t.Errorf("a reading with typed text = %q %q %v", kind, own, ok)
+	}
+	// a reading with no typed text is still sent: the paste is the message
+	if kind, own, _, ok := Classify(promptPaste(paste)); !ok || kind != "reading" || own != "" {
+		t.Errorf("a reading with no typed text = %q %q %v", kind, own, ok)
+	}
+	// and so is one whose typed text is under three words
+	if kind, own, _, ok := Classify("đọc giúp\n\n" + promptPaste(paste)); !ok || kind != "reading" || own != "đọc giúp" {
+		t.Errorf("a reading with two typed words = %q %q %v", kind, own, ok)
+	}
+}
+
+func TestClassifyAStudyCommandWithAnArticleIsAReading(t *testing.T) {
+	kind, own, _, ok := Classify("/study\n\n" + promptPaste(promptWords(200)))
+	if !ok || kind != "reading" || own != "" {
+		t.Fatalf("/study and an article = %q %q %v, want a reading with no typed text", kind, own, ok)
+	}
+	// the same command with a short paste is only a command
+	if _, _, _, ok := Classify("/study\n\n" + promptPaste(promptWords(20))); ok {
+		t.Fatal("/study with a short paste was classified")
+	}
+}
+
+func TestClassifyReadsThePasteTagsClaudeCodeWrites(t *testing.T) {
+	article := promptWords(100)
+	typed := "can you summarise this text for me"
+	cases := map[string]string{
+		"an id tag with its own close":  typed + "\n\n<pasted_content id=\"cdd1\">\n" + article + "\n</pasted_content id=\"cdd1\">",
+		"escaped tags":                  typed + "\n\n<\\pasted_content from=\"chat\">\n" + article + "\n<\\/pasted_content>",
+		"the whole message wrapped":     "<pasted_content id=\"45ce\">\n" + typed + "\n\n<\\pasted_content from=\"chat\">\n" + article + "\n<\\/pasted_content>\n</pasted_content id=\"45ce\">",
+		"a paste inline in the message": typed + " <pasted_content>" + article + "</pasted_content>",
+	}
+	for name, prompt := range cases {
+		t.Run(name, func(t *testing.T) {
+			kind, own, pastes, ok := Classify(prompt)
+			if !ok || kind != "reading" || own != typed || !reflect.DeepEqual(pastes, []string{article}) {
+				t.Fatalf("Classify = %q %q %q %v, want a reading of %q", kind, own, pastes, ok, typed)
+			}
+		})
+	}
+}
+
+func TestClassifyAPasteThatNeverClosesStaysText(t *testing.T) {
+	prompt := "why does this fail on my machine <pasted_content from=\"chat\">\n" + promptWords(100)
+	kind, own, pastes, ok := Classify(prompt)
+	if !ok || kind != "user" || len(pastes) != 0 || own != prompt {
+		t.Fatalf("an unclosed paste = %q %q %v %v", kind, own, pastes, ok)
+	}
+}
+
+func TestBuildCallForAUserMessage(t *testing.T) {
+	system, prompt := BuildCall("user", "can you check why the build is fail", "Easy")
+	for _, tag := range []string{"BETTER:", "FIX:", "GOOD:", "INEN:", "ALSO:", "Vietnamese", "not over-polite", "never a request to you"} {
+		if !strings.Contains(system, tag) {
+			t.Errorf("the user system prompt lacks %q", tag)
+		}
+	}
+	if !strings.Contains(prompt, "<message>\ncan you check why the build is fail\n</message>") {
+		t.Errorf("prompt = %q", prompt)
+	}
+	if strings.HasPrefix(prompt, "-") || !strings.HasPrefix(prompt, "The message to correct:") {
+		t.Errorf("the prompt must open with its own line, got %q", prompt)
+	}
+}
+
+func TestBuildCallSendsOnlyTheTypedTextOfAUserMessageWithAShortPaste(t *testing.T) {
+	typed := "why does this log say it failed"
+	_, prompt := BuildCall("user", typed+"\n\n"+promptPaste("error: zig not found in PATH"), "Easy")
+	if !strings.Contains(prompt, typed) || strings.Contains(prompt, "zig not found") || strings.Contains(prompt, "pasted_content") {
+		t.Errorf("a paste is not the person's to correct: %q", prompt)
+	}
+}
+
+func TestBuildCallTheLevelChangesTheHint(t *testing.T) {
+	hints := map[string]string{}
+	for _, level := range []string{"Easy", "Medium", "Hard", "Native", "", "nonsense"} {
+		system, _ := BuildCall("user", "can you check why the build is fail", level)
+		i := strings.Index(system, "The person's level is ")
+		if i < 0 {
+			t.Fatalf("level %q: no level line in %q", level, system)
+		}
+		hints[level] = system[i:]
+	}
+	if hints["Easy"] == hints["Medium"] || hints["Medium"] == hints["Hard"] || hints["Hard"] == hints["Native"] {
+		t.Errorf("the levels share a hint: %v", hints)
+	}
+	if hints[""] != hints["Easy"] || hints["nonsense"] != hints["Easy"] {
+		t.Errorf("an empty or unknown level must read as Easy: %v", hints)
+	}
+}
+
+func TestBuildCallForAReading(t *testing.T) {
+	typed := "read this and tell me if we need to change the cache"
+	article := "Cache invalidation is hard. " + promptWords(90)
+	system, prompt := BuildCall("reading", typed+"\n\n"+promptPaste(article), "Medium")
+	for _, want := range []string{"OWN:", "INEN:", "WORD:", "SHORT:", "VI:", "never correct it", "5 to 10 WORD"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("the reading system prompt lacks %q", want)
+		}
+	}
+	if !strings.Contains(prompt, "<typed>\n"+typed+"\n</typed>") || !strings.Contains(prompt, "<paste>\n"+article+"\n</paste>") {
+		t.Errorf("the reading prompt does not hold the typed text and the paste apart: %q", prompt)
+	}
+	if strings.Contains(prompt, "pasted_content") {
+		t.Errorf("the paste tags go to the model: %q", prompt)
+	}
+	// no typed text: an empty <typed> block
+	_, prompt = BuildCall("reading", promptPaste(article), "Easy")
+	if !strings.Contains(prompt, "<typed>\n\n</typed>") {
+		t.Errorf("a reading with no typed text = %q", prompt)
+	}
+}
+
+func TestBuildCallForAReply(t *testing.T) {
+	reply := "The build is flaky on Windows. Do you want me to roll back the change?"
+	system, prompt := BuildCall("reply", reply, "Hard")
+	for _, want := range []string{"SHORT:", "VI:", "WORD:", "0 to 5 WORD", "very simple English", "Vietnamese"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("the reply system prompt lacks %q", want)
+		}
+	}
+	if !strings.Contains(prompt, "<reply>\n"+reply+"\n</reply>") {
+		t.Errorf("prompt = %q", prompt)
+	}
+}
+
+func TestBuildCallCutsALongReplyInTheMiddle(t *testing.T) {
+	head := strings.Repeat("a", sendReplyHead)
+	tail := strings.Repeat("z", sendReplyTail)
+	_, prompt := BuildCall("reply", head+strings.Repeat("m", 5000)+tail, "Easy")
+	if !strings.Contains(prompt, head) || !strings.Contains(prompt, tail) || strings.Contains(prompt, "mmm") || !strings.Contains(prompt, "[…]") {
+		t.Errorf("a long reply keeps its head and its tail: %d runes", len([]rune(prompt)))
+	}
+}
+
+func TestBuildCallOfAnotherKindIsNoCall(t *testing.T) {
+	for _, kind := range []string{"", "mark", "nonsense"} {
+		if system, prompt := BuildCall(kind, "hello there my friend", "Easy"); system != "" || prompt != "" {
+			t.Errorf("BuildCall(%q) = %q, %q, want no call", kind, system, prompt)
+		}
+	}
+	// the kinds it does build are the wshrpc constants
+	for _, kind := range []string{wshrpc.StudyKind_User, wshrpc.StudyKind_Reading, wshrpc.StudyKind_Reply} {
+		if system, prompt := BuildCall(kind, "hello there my friend", "Easy"); system == "" || prompt == "" {
+			t.Errorf("BuildCall(%q) is empty", kind)
+		}
+	}
+}
