@@ -1,6 +1,6 @@
-// English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md): the Study surface, its Overview and
-// Words tabs. The scenarios study-surface-overview and study-surface-words show the boards Dashboard.dc.html and
-// Words.dc.html:
+// English study mode (docs/superpowers/specs/2026-12-09-english-study-mode-design.md): the Study surface, its Overview,
+// Words and Tips tabs. The scenarios study-surface-overview and study-surface-words show the boards Dashboard.dc.html and
+// Words.dc.html; study-surface-tips shows the Tips tab of docs/superpowers/specs/2026-12-09-study-tips-design.md:
 //
 //   study-surface-overview: the Overview with a Monday recap. 1 recap: Easy → Medium with its reason, the top mistakes and
 //   the ten words, Keep Easy and Change level; Keep Easy reaches StudySet{level: Easy} and the card says the level is the
@@ -13,12 +13,26 @@
 //   study-surface-words: the notebook and its review card. 1 list: every word with its meaning, its sentence with the word in
 //   bold, four strength dots and when it comes back; the Due filter narrows it, and the search finds a word typed without
 //   its marks. 2 card: the first due card with a gap and its hint, a digit before the answer and a digit in the search box
-//   grading nothing, Space showing the answer, the four grades with their intervals, key 3 reaching StudyReview{grade: good}
-//   and the next card coming face down. 3 done: no card left, which says when the next one comes, and no key grades.
+//   grading nothing, Space showing the answer, the four grades with their intervals, key 3 reaching StudyReview{grade: good};
+//   the graded card then stays with the "Use it in a sentence about your work" box, not focused, and Space goes on to the next
+//   card, which comes face down. 3 use it: after Easy, W focuses the box without typing, a failing check shows why and keeps the
+//   sentence, Enter sends it again and the correction shows (Better, a fix with its tip line, a fix with a `tip` chip that
+//   unfolds, one with no tip, `You used it right`), Space goes on; after Good, Esc leaves the box and stays on Words, and Enter
+//   goes on once the correction shows. 4 card tip: a card whose answer shows has its Words tip line, and More lands on the Tips
+//   tab at that tip. 5 done: no card left, which says when the next one comes, and no key grades. 6 waiting: a New word today's
+//   list did not pick is in the list with "waits for a day's list", is not in the queue and not counted as due.
+//
+//   study-surface-tips: the study tips and the person's mistake table. 1 tab: ← / → on the tab strip reach Tips as the third
+//   tab, the header reads "Five habits that make English stick" and the five sections draw every tip of the catalogue. 2
+//   table: the mistake table lists the kinds by how often (the person's own wrong and right for a kind with a slip logged, the
+//   catalogue's sample marked `example` for one without; `other` and free text left out) and redraws when the log changes. 3
+//   deep link: the address study:tips#mistake-article lands on Tips with that row in view and ringed, the ring fades once and
+//   the request is spent; a second tip opened while Tips is up rings that one, and a later visit to Tips rings nothing.
 //
 // The study RPCs are stubbed in the page, as scenarios-chat-suggest-card.mjs mocks wavesrv: window.__studySurfaceMock answers
-// studystate, studyset, studyoverview, studywords and studyreview from its own data (a review is scheduled by the rule of
-// pkg/study/srs.go) and records the calls it was given; no real agent runs and no model is called. Every other call goes on to
+// studystate, studyset, studyoverview, studywords, studyreview and studyuseit from its own data (a review is scheduled by the
+// rule of pkg/study/srs.go; a use-it sentence is answered with a fixed correction) and records the calls it was given; no real
+// agent runs and no model is called. Every other call goes on to
 // whatever client was installed before. The scenarios change the data between steps and have the stores read it again (a
 // stand-in for a `study:changed` event). Keys and clicks are real CDP input events.
 
@@ -170,9 +184,41 @@ const NOTEBOOK = [
     // the oldest review that is due, and not one of the recap's ten: the plain queue starts with it, the recap's round does not
     w("bug triage", "phân loại lỗi", "We do bug triage every Monday.", { dueIn: -5 * DAY, interval: 2, strength: 1, reps: 2 }),
 ];
+// the mistake log as wavesrv answers StudyWords: kind ids with the newest real example (wrong, right) of each, which the Tips
+// table shows in place of the catalogue's sample. `third-s` has a count and no example yet; `other` and a free-text kind have
+// no row in that table.
 const MISTAKES = [
-    { kind: "Past tense in stories", week: 4, total: 9 },
-    { kind: "is + verb", week: 3, total: 7 },
+    { kind: "tense", week: 2, total: 5, wrong: "Yesterday the build fail", right: "Yesterday the build failed" },
+    { kind: "article", week: 3, total: 9, wrong: "Can you check log from the build", right: "Can you check the log from the build" },
+    { kind: "plural", week: 0, total: 2, wrong: "three test is red", right: "three tests are red" },
+    { kind: "third-s", week: 1, total: 1 },
+    { kind: "other", week: 1, total: 4, wrong: "He is very good in it", right: "He is very good at it" },
+    { kind: "is + verb", week: 0, total: 3 },
+];
+// the sentence typed into the use-it box, and what StudyUseIt answers it with: a Better, three fixes (a kind with a tip drawn
+// in full, one drawn as a `tip` chip, and `other`, which has no tip) and `used`, so the sentence counts as using the word
+const USE_IT_SENTENCE = "I raise an issue about the flaky test in Windows.";
+const USE_IT_ANSWER = {
+    verdict: "fix",
+    better: "I raised an issue about the flaky test on Windows.",
+    fixes: [
+        { wrong: "in Windows", right: "on Windows", why: "on + the system", kind: "preposition", tip: "full" },
+        { wrong: "I raise an issue", right: "I raised an issue", kind: "tense", tip: "chip" },
+        { wrong: "very flaky", right: "really flaky", kind: "other", tip: "full" },
+    ],
+    used: true,
+};
+// what the Overview's mistake list and the recap's top list show once the log holds ids: an id reads as its label, a kind that
+// is not an id as the text it is
+const LABELLED_TOP = [
+    { kind: "article", example: '"check log" → "check the log"', week: 3, total: 8 },
+    { kind: "Past tense in stories", example: '"is down" → "went down"', week: 2, total: 5 },
+];
+const LABELLED_MISTAKES = [
+    { kind: "article", example: '"check log" → "check the log"', week: 3, total: 8 },
+    { kind: "third-s", week: 1, total: 4 },
+    { kind: "other", week: 0, total: 3 },
+    { kind: "Past tense in stories", week: 2, total: 2 },
 ];
 
 // --- page expressions --------------------------------------------------------------------------------------------------
@@ -227,7 +273,7 @@ const OVERVIEW_READ = `(() => {
         mistakes: {
             column: text("[data-study-mistakes-column]"),
             none: text("[data-study-mistakes-none]"),
-            rows: [...s.querySelectorAll("[data-study-mistake-row]")].map((r) => ({ kind: r.getAttribute("data-study-mistake-row"), week: flat(r.querySelector("[data-study-mistake-week]")), total: flat(r.querySelector("[data-study-mistake-total]")) })),
+            rows: [...s.querySelectorAll("[data-study-mistake-row]")].map((r) => ({ kind: r.getAttribute("data-study-mistake-row"), label: flat(r.querySelector("[data-study-mistake-label]")), week: flat(r.querySelector("[data-study-mistake-week]")), total: flat(r.querySelector("[data-study-mistake-total]")) })),
         },
         past: {
             learned: text("[data-study-learned]"),
@@ -269,7 +315,35 @@ const WORDS_READ = `(() => {
     const text = (sel) => (q(sel) ? flat(q(sel)) : null);
     const card = q("[data-study-card]");
     const done = q("[data-study-done]");
+    const useit = q("[data-study-useit]");
+    const input = q("[data-study-useit-input]");
+    const cardTipEl = q('[data-study-tip-in="card"]');
+    const boxTipEl = q('[data-study-useit] [data-study-tip-in="box"]');
     return {
+        caption: text("[data-study-card-caption]"),
+        keys: q("[data-study-card-keys]") ? [...q("[data-study-card-keys]").children].map(flat).join(" ") : null,
+        cardTip: cardTipEl ? { id: cardTipEl.getAttribute("data-study-tip-line"), text: flat(cardTipEl), more: !!cardTipEl.querySelector("[data-study-tip-more]") } : null,
+        useit: useit
+            ? {
+                  state: useit.getAttribute("data-study-useit-state"),
+                  label: flat(useit.querySelector("label")),
+                  input: input ? { value: input.value, focused: document.activeElement === input, readOnly: input.readOnly } : null,
+                  hint: boxTipEl ? { id: boxTipEl.getAttribute("data-study-tip-line"), text: flat(boxTipEl) } : null,
+                  send: q("[data-study-useit-send]") ? { disabled: q("[data-study-useit-send]").disabled } : null,
+                  busy: !!q("[data-study-useit-busy]"),
+                  error: text("[data-study-useit-error]"),
+                  better: q("[data-study-useit-better]") ? flat(q("[data-study-useit-better]").children[1]) : null,
+                  fixes: [...s.querySelectorAll("[data-study-useit-fix]")].map((f) => ({
+                      wrong: flat(f.querySelector("span.text-error")),
+                      right: flat(f.querySelector("span.text-success")),
+                      kind: f.querySelector("[data-study-useit-fix-kind]") ? flat(f.querySelector("[data-study-useit-fix-kind]")).replace(/^·\\s*/, "") : null,
+                      chip: !!f.querySelector("[data-study-useit-tip-chip]"),
+                      tip: f.querySelector('[data-study-tip-in="fix"]') ? f.querySelector('[data-study-tip-in="fix"]').getAttribute("data-study-tip-line") : null,
+                  })),
+                  used: text("[data-study-useit-used]"),
+                  next: { present: !!q("[data-study-useit-next]"), focused: document.activeElement === q("[data-study-useit-next]") },
+              }
+            : null,
         loading: !!q("[data-study-loading]"),
         drawn: !!q("[data-study-words]"),
         search: q("[data-study-search]") ? q("[data-study-search]").value : null,
@@ -309,6 +383,69 @@ const WORDS_READ = `(() => {
         done: done ? flatBlocks(done) : null,
         error: text("[data-study-review-error]"),
     };
+})()`;
+
+// the Tips tab as drawn. A tip is "in view" when it sits inside the scroll box of the tab panel; "ringed" is the accent ring
+// the tab puts on a tip opened from elsewhere (the attribute and the class that draws it)
+const TIPS_READ = `(() => {
+    const flat = ${FLAT};
+    const s = ${SURF};
+    if (!s) return null;
+    const q = (sel) => s.querySelector(sel);
+    const panel = q('[role="tabpanel"]');
+    const box = panel?.getBoundingClientRect();
+    const inView = (el) => {
+        const r = el.getBoundingClientRect();
+        return !!box && r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    };
+    const ringed = (el) => el.getAttribute("data-study-tip-lit") === "true" && el.className.includes("ring-accent");
+    const own = (el, sel) => (el.querySelector(sel) ? flat(el.querySelector(sel)) : null);
+    return {
+        drawn: !!q("[data-study-tips]"),
+        panel: panel?.getAttribute("aria-label") ?? null,
+        scroll: panel ? { top: Math.round(panel.scrollTop), scrollable: panel.scrollHeight > panel.clientHeight + 1 } : null,
+        sections: [...s.querySelectorAll("[data-study-tips-section]")].map((sec) => ({
+            id: sec.getAttribute("data-study-tips-section"),
+            heading: flat(sec.querySelector("h2")),
+            title: flat(sec.querySelector("h2 + span")),
+            tips: [...sec.querySelectorAll("[data-study-tip]")].map((t) => t.getAttribute("data-study-tip")),
+        })),
+        cards: [...s.querySelectorAll("article[data-study-tip]")].map((a) => ({
+            id: a.getAttribute("data-study-tip"),
+            title: own(a, "h3"),
+            body: own(a, "p"),
+            example: own(a, "[data-study-tip-example]"),
+            ringed: ringed(a),
+            inView: inView(a),
+        })),
+        columns: [...s.querySelectorAll('[role="columnheader"]')].map(flat),
+        note: q("[data-study-mistake-table]")?.previousElementSibling ? flat(q("[data-study-mistake-table]").previousElementSibling) : null,
+        mistakes: [...s.querySelectorAll("[data-study-mistake-kind]")].map((r) => ({
+            kind: r.getAttribute("data-study-mistake-kind"),
+            tip: r.getAttribute("data-study-tip"),
+            label: own(r, "[data-study-mistake-label]"),
+            example: !!r.querySelector("[data-study-example]"),
+            exampleText: own(r, "[data-study-example]"),
+            wrong: own(r, "[data-study-wrong]"),
+            right: own(r, "[data-study-right]"),
+            total: own(r, "[data-study-total]"),
+            body: own(r, "[data-study-tip-body]"),
+            ringed: ringed(r),
+            inView: inView(r),
+        })),
+        ringedTips: [...s.querySelectorAll("[data-study-tip-lit]")].map((el) => el.getAttribute("data-study-tip")),
+    };
+})()`;
+
+// true once the tip with this id is ringed and inside the tab panel's scroll box
+const tipShown = (id) => `(() => {
+    const s = ${SURF};
+    const panel = s?.querySelector('[role="tabpanel"]');
+    const el = [...(s?.querySelectorAll("[data-study-tip]") ?? [])].find((e) => e.getAttribute("data-study-tip") === ${JSON.stringify(id)});
+    if (!panel || !el) return false;
+    const b = panel.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return el.getAttribute("data-study-tip-lit") === "true" && r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
 })()`;
 
 export default function (kit) {
@@ -366,6 +503,14 @@ export default function (kit) {
     }
     const pressSpace = (h) => key(h, " ", "Space", 32, " ");
     const pressDigit = (h, n) => key(h, String(n), `Digit${n}`, 48 + n, String(n));
+    const pressW = (h) => key(h, "w", "KeyW", 87, "w");
+    const pressEnter = (h) => key(h, "Enter", "Enter", 13, "\r");
+    const pressEscape = (h) => key(h, "Escape", "Escape", 27);
+    // typed where the focus already is: the use-it box takes the cursor from W, not from this
+    async function insertText(h, text) {
+        await h.cdp("Input.insertText", { text });
+        await polishNap(250);
+    }
 
     async function typeInto(h, expr, text) {
         await h.ev(`${expr}?.focus()`);
@@ -398,7 +543,7 @@ export default function (kit) {
             const now0 = Date.now();
             const words = ${JSON.stringify(NOTEBOOK)}.map(({ addedAgo, dueIn, ...rest }) => ({ ...rest, added: now0 - addedAgo, due: now0 + dueIn }));
             const m = {
-                api, prev, calls: [], failReview: false,
+                api, prev, calls: [], failReview: false, failUseIt: false, useIt: ${JSON.stringify(USE_IT_ANSWER)},
                 data: {
                     state: { englishonly: true, level: "Medium", levelsince: ${LEVEL_SINCE}, offdays: 0, nudge: false, todaydone: 0, due: 0, words: 0, notesdir: "" },
                     overview: ${JSON.stringify(OVERVIEW)},
@@ -428,7 +573,8 @@ export default function (kit) {
             const stateNow = () => {
                 const s = m.data.state;
                 const ws = m.data.words.words;
-                return { ...s, words: ws.length, due: ws.filter((x) => x.due <= Date.now()).length };
+                // a waiting word (New, not in today's list) is not due, whatever its time (pkg/study: Waiting)
+                return { ...s, words: ws.length, due: ws.filter((x) => !x.waiting && x.due <= Date.now()).length };
             };
             api.setMockRpcClient({
                 mockWshRpcCall(client, command, data, opts) {
@@ -459,6 +605,11 @@ export default function (kit) {
                             if (at < 0) return Promise.reject(new Error("no such word"));
                             ws[at] = schedule(ws[at], data.grade, Date.now());
                             return Promise.resolve(copy(ws[at]));
+                        }
+                        case "studyuseit": {
+                            m.calls.push({ command, data });
+                            if (m.failUseIt) return Promise.reject(new Error("the use-it call failed"));
+                            return Promise.resolve(copy(m.useIt));
                         }
                         default:
                             return prev ? prev.mockWshRpcCall(client, command, data, opts) : client.wshRpcCall(command, data, opts);
@@ -512,12 +663,42 @@ export default function (kit) {
         AC.agentPage(
             h,
             `const SS = await mod("app/view/study/studysurfacestore.ts");
+            const U = await mod("app/view/study/studyuseit.ts");
+            U.closeUseIt();
             globalStore.set(SS.studyRangeAtom, 12);
             globalStore.set(SS.studyWordFilterAtom, "all");
             globalStore.set(SS.studyWordQueryAtom, "");
             SS.openStudyTab(${JSON.stringify(tab)});
             return true;`
         );
+    // a tip of the catalogue (its id and the one sentence a line draws), from the page's own module
+    const tipInfo = (h, id) =>
+        AC.agentPage(
+            h,
+            `const T = await mod("app/view/study/studytips.ts");
+            const t = T.tipById(${JSON.stringify(id)});
+            return t ? { id: t.id, summary: t.summary } : null;`
+        );
+    // the Words tip the review card shows for a word (studywords.ts cardTip)
+    const cardTipOf = (h, word) =>
+        AC.agentPage(
+            h,
+            `const W = await mod("app/view/study/studywords.ts");
+            const t = W.cardTip(${JSON.stringify(word)});
+            return { id: t.id, summary: t.summary };`
+        );
+    // a word the notebook holds that today's list did not pick, as wavesrv sends one (New, waiting); the stores read again
+    const addWaitingWord = (h, entry) =>
+        AC.agentPage(
+            h,
+            `const t = Date.now() - 2000;
+            window.${MOCK_KEY}.data.words.words.push({ ...${JSON.stringify(entry)}, added: t, due: t, waiting: true });
+            const S = await mod("app/view/study/studystore.ts");
+            const R = await mod("app/view/study/studyrailstore.ts");
+            await Promise.all([S.loadStudyState(), R.loadStudyWords()]);
+            return true;`
+        );
+    const setMockFlag = (h, name, value) => h.ev(`(() => { window.${MOCK_KEY}.${name} = ${JSON.stringify(value)}; return true; })()`);
     const closeMenu = (h) =>
         AC.agentPage(
             h,
@@ -528,7 +709,43 @@ export default function (kit) {
     const menuLevels = (h) =>
         h.ev(`[...document.querySelectorAll("[data-study-level]")].map((el) => ({ level: el.getAttribute("data-study-level"), text: ${FLAT}(el) }))`);
 
-    // the parts the two scenarios share: arrange installs the stub (before the surface mounts, so its first read is the stub's)
+    // replaces the mistake log the stub answers StudyWords with, then has the notebook read again (a study:changed event)
+    const setMistakes = (h, mistakes) =>
+        AC.agentPage(
+            h,
+            `window.${MOCK_KEY}.data.words.mistakes = ${JSON.stringify(mistakes)};
+            const R = await mod("app/view/study/studyrailstore.ts");
+            await R.loadStudyWords();
+            return true;`
+        );
+    // opens an address through the one router, as a link anywhere in the app does
+    const openAddress = (h, address) =>
+        AC.agentPage(
+            h,
+            `const R = await mod("app/view/jarvis/openref.ts");
+            return await R.openAddress(agentsModel(), ${JSON.stringify(address)});`
+        );
+    // the tip the Tips tab is still asked to show off (studyTipFocusAtom), null once it has taken the request
+    const tipFocus = (h) =>
+        AC.agentPage(
+            h,
+            `const SS = await mod("app/view/study/studysurfacestore.ts");
+            return globalStore.get(SS.studyTipFocusAtom);`
+        );
+    // the catalogue the Tips tab draws from: the page's own module, so no tip's text is written twice
+    const readCatalogue = (h) =>
+        AC.agentPage(
+            h,
+            `const T = await mod("app/view/study/studytips.ts");
+            return {
+                sections: T.TIP_SECTIONS,
+                tips: T.TIPS.map((t) => ({ id: t.id, section: t.section, title: t.title, body: t.body, example: t.example ?? null })),
+                kinds: T.MISTAKE_KINDS,
+            };`
+        );
+    const pressArrow = (h, name) => key(h, name, name, name === "ArrowRight" ? 39 : 37);
+
+    // the parts the scenarios share: arrange installs the stub (before the surface mounts, so its first read is the stub's)
     // and a fresh visit; teardown puts the page back
     function lifecycle(label, tab) {
         return {
@@ -611,10 +828,10 @@ export default function (kit) {
                 const levels = await menuLevels(h);
                 await closeMenu(h);
                 rec(
-                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec; the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
+                    `${name}: the header says English only is on for all agents at level Medium since 3 Dec, over a tab strip of three tabs (Overview selected, Words, Tips); the recap card reads "Monday recap · week of 1 Dec – 7 Dec", Easy → Medium, the Vietnamese reason, the top mistakes with their counts, the ten words and Review these 10, and offers Keep Easy and Change level; Keep Easy sends StudySet{level: Easy}, after which the card says "You set the level to Easy." and drops Keep; Change level opens the four levels`,
                     drawn &&
                         top?.header === "English only is on for all agents · level Medium since 3 Dec" &&
-                        top.tabs.map((t) => t.id).join() === "overview,words" &&
+                        top.tabs.map((t) => t.id).join() === "overview,words,tips" &&
                         top.tabs[0].selected === true &&
                         got?.recap != null &&
                         got.recap.label === "Monday recap · week of 1 Dec – 7 Dec" &&
@@ -788,6 +1005,26 @@ export default function (kit) {
                 );
             });
 
+            // 6. the log holds kind ids: the mistake list and the recap's top list name them, and leave any other text as it is
+            await run("6. kind labels", async (name) => {
+                await resetSurface(h, "overview");
+                await setData(h, { overview: { ...OVERVIEW, recap: { ...RECAP, top: LABELLED_TOP }, mistakes: LABELLED_MISTAKES } });
+                await until(`!!document.querySelector('[data-study-mistake-row="article"]')`, WAIT_MS);
+                await polishNap(300);
+                const got = await read();
+                await shot(h, "study-surface-overview", "6-kind-labels");
+                const rows = got?.mistakes.rows ?? [];
+                rec(
+                    `${name}: the mistake list names the kind ids by their labels (article → "Articles (a/the)", third-s → "Third-person -s", other → "Other") and keeps the text of a kind that is not an id ("Past tense in stories"), most repeated first (8, 4, 3, 2), each row still keyed by what the log holds; the recap's top mistakes read the same way ('Articles (a/the) · "check log" → "check the log" · 3×', then the free text as written)`,
+                    JSON.stringify(rows.map((r) => [r.kind, r.label, r.total])) ===
+                        JSON.stringify([["article", "Articles (a/the)", "8"], ["third-s", "Third-person -s", "4"], ["other", "Other", "3"], ["Past tense in stories", "Past tense in stories", "2"]]) &&
+                        got?.recap?.top.length === 2 &&
+                        got.recap.top[0] === 'Articles (a/the) · "check log" → "check the log" · 3×' &&
+                        got.recap.top[1] === 'Past tense in stories · "is down" → "went down" · 2×',
+                    { rows, top: got?.recap?.top }
+                );
+            });
+
             return steps;
         },
     };
@@ -899,6 +1136,13 @@ export default function (kit) {
                 const revealed = await read();
                 await shot(h, "study-surface-words", "2-card-answer");
                 await pressDigit(h, 3);
+                // a Good keeps the graded card on top with the use-it box, not focused
+                await until(`!!${SURF}?.querySelector("[data-study-useit]")`, WAIT_MS);
+                await polishNap(300);
+                const graded = await read();
+                await shot(h, "study-surface-words", "2-card-graded");
+                // Space outside the box goes on to the next card
+                await pressSpace(h);
                 await until(`${SURF}?.querySelector("[data-study-card]")?.getAttribute("data-study-card") !== "bug triage"`, WAIT_MS);
                 const calls = await mockCalls(h, "studyreview");
                 const next = await read();
@@ -912,7 +1156,7 @@ export default function (kit) {
                 await h.ev(`(() => { window.${MOCK_KEY}.failReview = false; return true; })()`);
                 const c = first?.card;
                 rec(
-                    `${name}: the first card is bug triage (the oldest due; 6 left): the sentence "We do bug triage every Monday." with a gap where the word was, the Vietnamese hint "Gợi ý: phân loại lỗi", and Show answer, no grade buttons; a 3 before the answer, and a Space or a digit typed in the search box, grade nothing; Space shows the answer (the word, its sentence's gap filled) with the four grades and when each would bring it back (Again today, Hard 2 days, Good 5 days, Easy 8 days); 3 sends StudyReview{word: bug triage, grade: good} and the next card, flaky, comes face down with 5 left (bug triage is due in 5 days: Good ×2.5 of 2); a failing grade shows "The grade did not save" and keeps the card`,
+                    `${name}: the first card is bug triage (the oldest due; 6 left): the sentence "We do bug triage every Monday." with a gap where the word was, the Vietnamese hint "Gợi ý: phân loại lỗi", and Show answer, no grade buttons; a 3 before the answer, and a Space or a digit typed in the search box, grade nothing; Space shows the answer (the word, its sentence's gap filled) with the four grades and when each would bring it back (Again today, Hard 2 days, Good 5 days, Easy 8 days); 3 sends StudyReview{word: bug triage, grade: good} and the graded card stays: "Saved. This word comes back in 5 days.", the sentence with the word in the gap, no grade buttons, and the box "Use it in a sentence about your work", empty, not focused, with Check disabled and 5 left; Space goes on and the next card, flaky, comes face down with 5 left (bug triage is due in 5 days: Good ×2.5 of 2); a failing grade shows "The grade did not save" and keeps the card`,
                     first?.left === "6 left" &&
                         c?.word === "bug triage" &&
                         c.gap === true &&
@@ -933,6 +1177,19 @@ export default function (kit) {
                         JSON.stringify(revealed.card.grades.map((g) => g.text.replace(g.interval, ""))) === JSON.stringify(["Again", "Hard", "Good", "Easy"]) &&
                         calls.length === 1 &&
                         JSON.stringify(calls[0]) === JSON.stringify({ word: "bug triage", grade: "good" }) &&
+                        graded?.card?.word === "bug triage" &&
+                        graded.caption === "Saved. This word comes back in 5 days." &&
+                        /^"We do\s+bug triage\s+every Monday\."$/.test(graded.card.front ?? "") &&
+                        graded.card.show === false &&
+                        graded.card.grades.length === 0 &&
+                        graded.useit?.state === "open" &&
+                        graded.useit.label === "Use it in a sentence about your work" &&
+                        graded.useit.input?.value === "" &&
+                        graded.useit.input.focused === false &&
+                        graded.useit.input.readOnly === false &&
+                        graded.useit.send?.disabled === true &&
+                        graded.left === "5 left" &&
+                        next?.useit == null &&
                         next?.card?.word === "flaky" &&
                         next.card.answer === false &&
                         next.left === "5 left" &&
@@ -942,12 +1199,167 @@ export default function (kit) {
                         failed.error.startsWith("The grade did not save: the review call failed") &&
                         failed.card?.word === "flaky" &&
                         failed.card.answer === true,
-                    { first: { left: first?.left, card: c }, early, inBox, revealed: revealed?.card, calls, next: { card: next?.card?.word, left: next?.left, answer: next?.card?.answer }, words, failed: { error: failed?.error, card: failed?.card?.word, answer: failed?.card?.answer } }
+                    { first: { left: first?.left, card: c }, early, inBox, revealed: revealed?.card, calls, graded: { card: graded?.card?.word, caption: graded?.caption, front: graded?.card?.front, grades: graded?.card?.grades?.length, useit: graded?.useit, left: graded?.left }, next: { card: next?.card?.word, left: next?.left, answer: next?.card?.answer }, words, failed: { error: failed?.error, card: failed?.card?.word, answer: failed?.card?.answer } }
                 );
             });
 
-            // 3. nothing left: the done card
-            await run("3. done", async (name) => {
+            // 3. use it in a sentence: W, Enter, Esc and Space. The queue now holds flaky, strip, edge case, regression, out of scope
+            await run("3. use it", async (name) => {
+                await resetSurface(h, "words");
+                await clearMockCalls(h);
+                await setMockFlag(h, "failUseIt", false);
+                await polishNap(300);
+                const own = await tipInfo(h, "words-own-sentence");
+                const top = await read();
+                // Easy: the graded card stays with the box, not focused
+                await pressSpace(h);
+                await pressDigit(h, 4);
+                await until(`!!${SURF}?.querySelector("[data-study-useit]")`, WAIT_MS);
+                await polishNap(300);
+                const easy = await read();
+                // W puts the cursor in the box and types nothing into it
+                await pressW(h);
+                const focused = await read();
+                // the check fails: the reason shows and the sentence stays, the cursor too
+                await setMockFlag(h, "failUseIt", true);
+                await insertText(h, USE_IT_SENTENCE);
+                await pressEnter(h);
+                await until(`!!${SURF}?.querySelector("[data-study-useit-error]")`, WAIT_MS);
+                const errored = await read();
+                // sent again, it is corrected
+                await setMockFlag(h, "failUseIt", false);
+                await pressEnter(h);
+                await until(`!!${SURF}?.querySelector("[data-study-useit-result]")`, WAIT_MS);
+                await polishNap(400);
+                const answered = await read();
+                await shot(h, "study-surface-words", "3-use-it-answer");
+                const chipClicked = await click(h, `${SURF}?.querySelector("[data-study-useit-tip-chip]")`);
+                const chipOpen = await read();
+                // Space, with no button focused, goes on to the next card
+                await h.ev(`document.activeElement?.blur?.()`);
+                await pressSpace(h);
+                await until(`${SURF}?.querySelector("[data-study-card]")?.getAttribute("data-study-card") !== "flaky"`, WAIT_MS);
+                const next = await read();
+                const round1 = { use: await mockCalls(h, "studyuseit"), review: await mockCalls(h, "studyreview") };
+
+                // Good: Esc leaves the box and stays on Words; then a sentence, and Enter goes on once the correction shows
+                await pressSpace(h);
+                await pressDigit(h, 3);
+                await until(`!!${SURF}?.querySelector("[data-study-useit]")`, WAIT_MS);
+                await polishNap(300);
+                await pressW(h);
+                const second = await read();
+                await pressEscape(h);
+                const left = await read();
+                const tabAfterEsc = await h.ev(`${SURF}?.getAttribute("data-study-tab") ?? null`);
+                await pressW(h);
+                await insertText(h, "Please strip the symbols from the log.");
+                await pressEnter(h);
+                await until(`!!${SURF}?.querySelector("[data-study-useit-result]")`, WAIT_MS);
+                await polishNap(300);
+                const answered2 = await read();
+                await pressEnter(h);
+                await until(`${SURF}?.querySelector("[data-study-card]")?.getAttribute("data-study-card") !== "strip"`, WAIT_MS);
+                const after = await read();
+                const use = await mockCalls(h, "studyuseit");
+                const review = await mockCalls(h, "studyreview");
+                const fixes = answered?.useit?.fixes ?? [];
+                rec(
+                    `${name}: after Easy on flaky the card stays ("Saved. This word comes back in 4 days.", 4 left) with the box "Use it in a sentence about your work", empty and not focused, its hint the words-own-sentence tip with More, and the keys line naming W, Enter, Esc and Space; W puts the cursor in the box and types no "w"; a failing StudyUseIt shows "The sentence was not checked: the use-it call failed. It is kept: press Enter to try again." with the sentence still there and the cursor in the box; Enter sends it again (the same StudyUseIt{word: flaky, sentence} twice) and the correction opens: Better, three fixes (in Windows → on Windows, Prepositions, its tip line in full; I raise an issue → I raised an issue, Tense, only a tip chip, which unfolds the Tense tip when clicked; very flaky → really flaky, Other, no tip), "You used it right", the box read-only and the cursor on Next card; Space with nothing focused goes on, and the next card, strip, comes face down; after Good on strip, W then Esc leaves the box (not focused, still on the Words tab, nothing sent), W again, a typed sentence and Enter send StudyUseIt{word: strip}, and Enter goes on to edge case with 3 left`,
+                    top?.card?.word === "flaky" &&
+                        top.card.answer === false &&
+                        own != null &&
+                        easy?.card?.word === "flaky" &&
+                        easy.caption === "Saved. This word comes back in 4 days." &&
+                        easy.left === "4 left" &&
+                        easy.useit?.state === "open" &&
+                        easy.useit.input?.value === "" &&
+                        easy.useit.input.focused === false &&
+                        easy.useit.hint?.id === "words-own-sentence" &&
+                        easy.useit.hint.text === `${own.summary} More` &&
+                        easy.keys === "W to write Enter to send Esc to leave the box Space for the next card" &&
+                        focused?.useit?.input?.focused === true &&
+                        focused.useit.input.value === "" &&
+                        errored?.useit?.state === "open" &&
+                        errored.useit.error === "The sentence was not checked: the use-it call failed. It is kept: press Enter to try again." &&
+                        errored.useit.input?.value === USE_IT_SENTENCE &&
+                        errored.useit.input.readOnly === false &&
+                        errored.useit.input.focused === true &&
+                        errored.useit.busy === false &&
+                        answered?.useit?.state === "answered" &&
+                        answered.useit.error == null &&
+                        answered.useit.better === USE_IT_ANSWER.better &&
+                        answered.useit.used === "You used it right" &&
+                        answered.useit.input?.value === USE_IT_SENTENCE &&
+                        answered.useit.input.readOnly === true &&
+                        answered.useit.next.focused === true &&
+                        fixes.length === 3 &&
+                        JSON.stringify(fixes.map((f) => [f.wrong, f.right, f.kind, f.chip, f.tip])) ===
+                            JSON.stringify([
+                                ["in Windows", "on Windows", "Prepositions", false, "mistake-preposition"],
+                                ["I raise an issue", "I raised an issue", "Tense", true, null],
+                                ["very flaky", "really flaky", "Other", false, null],
+                            ]) &&
+                        chipClicked &&
+                        chipOpen?.useit?.fixes?.[1]?.tip === "mistake-tense" &&
+                        next?.useit == null &&
+                        next?.card?.word === "strip" &&
+                        next.card.answer === false &&
+                        round1.use.length === 2 &&
+                        round1.use.every((c) => c.word === "flaky" && c.sentence === USE_IT_SENTENCE) &&
+                        JSON.stringify(round1.review) === JSON.stringify([{ word: "flaky", grade: "easy" }]) &&
+                        second?.card?.word === "strip" &&
+                        second.useit?.input?.focused === true &&
+                        left?.useit?.input?.focused === false &&
+                        left.useit.input.value === "" &&
+                        left.useit.state === "open" &&
+                        tabAfterEsc === "words" &&
+                        answered2?.useit?.state === "answered" &&
+                        answered2.useit.used === "You used it right" &&
+                        after?.useit == null &&
+                        after?.card?.word === "edge case" &&
+                        after.left === "3 left" &&
+                        use.length === 3 &&
+                        use[2].word === "strip" &&
+                        use[2].sentence === "Please strip the symbols from the log." &&
+                        JSON.stringify(review) === JSON.stringify([{ word: "flaky", grade: "easy" }, { word: "strip", grade: "good" }]),
+                    { top: top?.card?.word, easy: { card: easy?.card?.word, caption: easy?.caption, left: easy?.left, useit: easy?.useit, keys: easy?.keys }, focused: focused?.useit?.input, errored: errored?.useit, answered: answered?.useit, chip: chipOpen?.useit?.fixes, next: next?.card?.word, round1, second: second?.useit?.input, left: left?.useit?.input, tabAfterEsc, answered2: answered2?.useit?.state, after: { card: after?.card?.word, left: after?.left }, use, review }
+                );
+            });
+
+            // 4. the tip on the card: once the answer shows, one Words tip for the word, and More opens it on the Tips tab
+            await run("4. card tip", async (name) => {
+                await resetSurface(h, "words");
+                await polishNap(300);
+                const before = await read();
+                const word = before?.card?.word ?? "";
+                const expected = await cardTipOf(h, word);
+                await pressSpace(h);
+                const shown = await read();
+                await shot(h, "study-surface-words", "4-card-tip");
+                const clicked = await click(h, `${SURF}?.querySelector('[data-study-tip-in="card"] [data-study-tip-more]')`);
+                const landed = await until(tipShown(expected.id), WAIT_MS);
+                const tab = await h.ev(`${SURF}?.getAttribute("data-study-tab") ?? null`);
+                const tips = await h.ev(TIPS_READ);
+                await resetSurface(h, "words");
+                rec(
+                    `${name}: a card face down (edge case) has no tip line; once its answer shows it has one line from the Words tips, the tip words picks for that word, its one-sentence summary and More; More lands on the Tips tab with that tip in view and ringed`,
+                    word === "edge case" &&
+                        before.cardTip == null &&
+                        shown?.card?.answer === true &&
+                        shown.cardTip?.id === expected.id &&
+                        shown.cardTip.text === `${expected.summary} More` &&
+                        shown.cardTip.more === true &&
+                        clicked &&
+                        landed &&
+                        tab === "tips" &&
+                        tips?.drawn === true,
+                    { word, expected, before: before?.cardTip, shown: shown?.cardTip, clicked, landed, tab }
+                );
+            });
+
+            // 5. nothing left: the done card
+            await run("5. done", async (name) => {
                 await resetSurface(h, "words");
                 await pushAllDue(h);
                 await until(`!!${SURF}?.querySelector("[data-study-done]")`, WAIT_MS);
@@ -974,9 +1386,227 @@ export default function (kit) {
                 );
             });
 
+            // 6. a waiting word: New, not in today's list. Every card is out of today, so a waiting word that counted as due
+            // would be the one card in the queue
+            await run("6. waiting", async (name) => {
+                await resetSurface(h, "words");
+                await addWaitingWord(h, {
+                    word: "stakeholder",
+                    vi: "bên liên quan",
+                    pos: "n",
+                    ipa: "",
+                    also: "",
+                    sentence: "The stakeholder wants a demo on Friday.",
+                    source: "list",
+                    tags: ["word list"],
+                    interval: 0,
+                    strength: 0,
+                    reps: 0,
+                    lapses: 0,
+                });
+                await until(`!!${SURF}?.querySelector('[data-study-row="stakeholder"]')`, WAIT_MS);
+                await polishNap(300);
+                const top = await head();
+                const got = await read();
+                await shot(h, "study-surface-words", "6-waiting");
+                const row = (got?.rows ?? []).find((r) => r.word === "stakeholder");
+                const dueClicked = await click(h, `${SURF}?.querySelector('[data-study-filter="due"]')`);
+                const due = await read();
+                const newClicked = await click(h, `${SURF}?.querySelector('[data-study-filter="new"]')`);
+                const fresh = await read();
+                await click(h, `${SURF}?.querySelector('[data-study-filter="all"]')`);
+                rec(
+                    `${name}: with every card out of today and a New word that today's list did not pick, the header counts 12 words and none due today; the queue stays empty ("No cards left", 0 left); the list holds the word with "waits for a day's list" where its next review would be (not in the accent, no strength dots); the Due filter leaves it out and the New filter keeps it, after the New words that have a time`,
+                    top?.header === "12 words · none due today · next review in each row" &&
+                        got?.card == null &&
+                        got.done != null &&
+                        got.done.startsWith("No cards left The next one is ") &&
+                        got.left === "0 left" &&
+                        got.rows.length === 12 &&
+                        row?.next === "waits for a day's list" &&
+                        row.nextDue === false &&
+                        row.dots === 0 &&
+                        row.dotLabel === "New" &&
+                        dueClicked &&
+                        due?.rows.length === 0 &&
+                        newClicked &&
+                        fresh?.rows.map((r) => r.word).sort().join() === "edge case,out of scope,regression,stakeholder" &&
+                        fresh.rows.at(-1)?.word === "stakeholder",
+                    { header: top?.header, card: got?.card?.word, done: got?.done, left: got?.left, rows: got?.rows.length, row, due: due?.rows.map((r) => r.word), fresh: fresh?.rows.map((r) => r.word) }
+                );
+            });
+
             return steps;
         },
     };
 
-    return [overview, wordsScenario];
+    // --- study-surface-tips ---------------------------------------------------------------------------------------------
+
+    const tipsScenario = {
+        name: "study-surface-tips",
+        surface: "study",
+        ...lifecycle("study-surface-tips", "overview"),
+
+        async assert(h, ctx) {
+            const steps = [];
+            const { rec, run } = makeRun(steps);
+            if (ctx.arrangeError != null) {
+                rec("0. the RPC mock", false, ctx.arrangeError);
+                return steps;
+            }
+            const until = (expr, ms = SHORT_MS) => polishWaitFor(h, expr, ms);
+            const read = () => h.ev(TIPS_READ);
+            const head = () => h.ev(HEAD_READ);
+            const ORDER = "article,tense,plural,third-s,literal,preposition,word-order";
+            const firstKind = (kind) => `document.querySelector("[data-study-mistake-kind]")?.getAttribute("data-study-mistake-kind") === ${JSON.stringify(kind)}`;
+            await until(`!!document.querySelector("[data-study-overview]")`, WAIT_MS);
+            await polishNap(400);
+
+            // 1. the third tab: the arrow keys reach it, and its five sections hold every tip of the catalogue
+            await run("1. tab", async (name) => {
+                await h.ev(`${SURF}?.querySelector('[data-study-tab-btn="overview"]')?.focus()`);
+                await pressArrow(h, "ArrowRight");
+                const second = await head();
+                await pressArrow(h, "ArrowRight");
+                await until(`!!document.querySelector("[data-study-tips]")`, WAIT_MS);
+                await polishNap(300);
+                const third = await head();
+                const got = await read();
+                const cat = await readCatalogue(h);
+                await shot(h, "study-surface-tips", "1-tab");
+                const secs = got?.sections ?? [];
+                const mistakeIds = cat.tips.filter((t) => t.section === "mistakes").map((t) => t.id);
+                rec(
+                    `${name}: → on the tab strip steps Overview → Words → Tips (Tips is the third pill and takes the selection); the header reads "Five habits that make English stick" with no range buttons, the panel is labelled Tips; five sections in order (Reading Đọc, Learning words Học từ, Common mistakes Lỗi hay gặp, Writing and speaking Viết và nói, 20 minutes a day), which between them draw every tip of the catalogue with its title, Vietnamese explanation and English example (14 cards, and a row for each of the 7 mistake tips); nothing is ringed`,
+                    second?.tab === "words" &&
+                        second.tabs[1].selected === true &&
+                        third?.tab === "tips" &&
+                        third.tabs.map((t) => t.id).join() === "overview,words,tips" &&
+                        third.tabs[2].selected === true &&
+                        third.tabs[2].text === "Tips" &&
+                        third.header === "Five habits that make English stick" &&
+                        third.ranges.length === 0 &&
+                        got?.drawn === true &&
+                        got.panel === "Tips" &&
+                        secs.map((s) => s.id).join() === "reading,words,mistakes,writing,routine" &&
+                        JSON.stringify(secs.map((s) => s.heading)) === JSON.stringify(["Reading", "Learning words", "Common mistakes", "Writing and speaking", "20 minutes a day"]) &&
+                        JSON.stringify(secs.map((s) => [s.heading, s.title])) === JSON.stringify(cat.sections.map((s) => [s.heading, s.title])) &&
+                        secs
+                            .filter((s) => s.id !== "mistakes")
+                            .every((s) => JSON.stringify(s.tips) === JSON.stringify(cat.tips.filter((t) => t.section === s.id).map((t) => t.id))) &&
+                        JSON.stringify([...(secs.find((s) => s.id === "mistakes")?.tips ?? [])].sort()) === JSON.stringify([...mistakeIds].sort()) &&
+                        got.cards.length === 14 &&
+                        got.cards.every((c) => {
+                            const t = cat.tips.find((x) => x.id === c.id);
+                            return t != null && c.title === t.title && c.body === t.body && c.example === t.example;
+                        }) &&
+                        got.mistakes.length === 7 &&
+                        got.mistakes.every((m) => m.body === cat.tips.find((x) => x.id === m.tip)?.body) &&
+                        got.ringedTips.length === 0,
+                    { second: second?.tab, third, panel: got?.panel, sections: secs.map((s) => [s.id, s.heading, s.title, s.tips.length]), cards: got?.cards.length, mistakes: got?.mistakes.length, ringed: got?.ringedTips }
+                );
+            });
+
+            // 2. the mistake table: by how often, the person's own slip or the sample, and it follows the log
+            await run("2. table", async (name) => {
+                await until(`document.querySelectorAll("[data-study-mistake-kind]").length === 7`, WAIT_MS);
+                await until(firstKind("article"), WAIT_MS);
+                await polishNap(300);
+                const got = await read();
+                const cat = await readCatalogue(h);
+                await shot(h, "study-surface-tips", "2-mistake-table");
+                const rows = got?.mistakes ?? [];
+                const by = Object.fromEntries(rows.map((r) => [r.kind, r]));
+                const sample = (kind) => cat.kinds.find((k) => k.kind === kind);
+                // the log changes: a kind with no slip of its own yet gets the biggest count and a real one
+                await setMistakes(h, [...MISTAKES, { kind: "literal", week: 1, total: 12, wrong: "It has many problem in login", right: "There are many problems in login" }]);
+                await until(firstKind("literal"), WAIT_MS);
+                await polishNap(300);
+                const changed = await read();
+                await setMistakes(h, MISTAKES);
+                await until(firstKind("article"), WAIT_MS);
+                rec(
+                    `${name}: under "The ones you make most come first. A row marked example has no slip of yours in the log yet." the table has the columns Mistake, Wrong, Right, Times and one row for each of the 7 kinds with a tip, most repeated first (article 9, tense 5, plural 2, third-s 1, then literal, preposition and word-order at 0 in catalogue order), named by their labels; article, tense and plural show the person's own wrong and right from the log (not the sample), third-s (a count and no example yet), literal, preposition and word-order show the catalogue's sample, each marked "example" (third-s: "The hook run first" → "The hook runs first"); the log's \`other\` and free-text kinds have no row; when the log changes (literal 12 with a real slip) the table redraws with literal first, its own sentences and no example mark`,
+                    got?.columns.join() === "Mistake,Wrong,Right,Times" &&
+                        got.note != null &&
+                        got.note.startsWith("The ones you make most come first.") &&
+                        rows.map((r) => r.kind).join() === ORDER &&
+                        JSON.stringify(rows.map((r) => r.label)) === JSON.stringify(["Articles (a/the)", "Tense", "Plurals", "Third-person -s", "Word-for-word translation", "Prepositions", "Word order"]) &&
+                        JSON.stringify(rows.map((r) => r.total)) === JSON.stringify(["9", "5", "2", "1", "0", "0", "0"]) &&
+                        JSON.stringify(rows.map((r) => r.example)) === JSON.stringify([false, false, false, true, true, true, true]) &&
+                        by.article.wrong === "Can you check log from the build" &&
+                        by.article.right === "Can you check the log from the build" &&
+                        by.tense.wrong === "Yesterday the build fail" &&
+                        by.tense.right === "Yesterday the build failed" &&
+                        by.plural.wrong === "three test is red" &&
+                        by.plural.right === "three tests are red" &&
+                        by["third-s"].wrong === "The hook run first" &&
+                        by["third-s"].right === "The hook runs first" &&
+                        rows.filter((r) => r.example).every((r) => r.exampleText === "example" && r.wrong === sample(r.kind).sampleWrong && r.right === sample(r.kind).sampleRight) &&
+                        by.other == null &&
+                        by["is + verb"] == null &&
+                        changed?.mistakes.map((r) => r.kind).join() === "literal,article,tense,plural,third-s,preposition,word-order" &&
+                        changed.mistakes[0].total === "12" &&
+                        changed.mistakes[0].example === false &&
+                        changed.mistakes[0].wrong === "It has many problem in login" &&
+                        changed.mistakes[0].right === "There are many problems in login",
+                    { columns: got?.columns, note: got?.note, rows: rows.map((r) => [r.kind, r.label, r.total, r.example, r.wrong, r.right]), changed: changed?.mistakes.map((r) => [r.kind, r.total, r.example, r.wrong]) }
+                );
+            });
+
+            // 3. a tip opened from elsewhere: scrolled into view and ringed once
+            await run("3. deep link", async (name) => {
+                await resetSurface(h, "overview");
+                await until(`!!document.querySelector("[data-study-overview]")`, WAIT_MS);
+                await polishNap(300);
+                const opened = await openAddress(h, "study:tips#mistake-article");
+                const shown = await until(tipShown("mistake-article"), WAIT_MS);
+                const got = await read();
+                const spent = await tipFocus(h);
+                await shot(h, "study-surface-tips", "3-deep-link");
+                const faded = await until(`!document.querySelector("[data-study-tip-lit]")`, WAIT_MS);
+                // a tip of another section, opened while Tips is up: it takes the ring, and the panel scrolls when it has to
+                const opened2 = await openAddress(h, "study:tips#routine-20min");
+                const shown2 = await until(tipShown("routine-20min"), WAIT_MS);
+                const got2 = await read();
+                await shot(h, "study-surface-tips", "3-deep-link-routine");
+                await until(`!document.querySelector("[data-study-tip-lit]")`, WAIT_MS);
+                // away and back by the tab strip: no request is left over to ring anything
+                const toOverview = await click(h, `${SURF}?.querySelector('[data-study-tab-btn="overview"]')`);
+                await until(`!!document.querySelector("[data-study-overview]")`, WAIT_MS);
+                const toTips = await click(h, `${SURF}?.querySelector('[data-study-tab-btn="tips"]')`);
+                await until(`!!document.querySelector("[data-study-tips]")`, WAIT_MS);
+                await polishNap(400);
+                const back = await read();
+                const row = got?.mistakes.find((m) => m.kind === "article");
+                const card = got2?.cards.find((c) => c.id === "routine-20min");
+                rec(
+                    `${name}: from the Overview, the address study:tips#mistake-article switches to Tips with the Articles row in view and ringed (the only ringed tip; no other row is) and the request is spent (nothing is still asked of the tab); the ring is gone a moment later; opening study:tips#routine-20min while Tips is up rings the 20 minutes a day card, with the panel scrolled to it when the page is taller than the window; leaving to the Overview and coming back by the tab strip rings nothing`,
+                    opened?.ok === true &&
+                        shown &&
+                        got?.panel === "Tips" &&
+                        row?.ringed === true &&
+                        row.inView === true &&
+                        JSON.stringify(got.ringedTips) === JSON.stringify(["mistake-article"]) &&
+                        spent == null &&
+                        faded &&
+                        opened2?.ok === true &&
+                        shown2 &&
+                        card?.ringed === true &&
+                        card.inView === true &&
+                        JSON.stringify(got2.ringedTips) === JSON.stringify(["routine-20min"]) &&
+                        (got2.scroll.scrollable === false || got2.scroll.top > 0) &&
+                        toOverview &&
+                        toTips &&
+                        back?.drawn === true &&
+                        back.ringedTips.length === 0,
+                    { opened, shown, panel: got?.panel, row, ringed: got?.ringedTips, spent, faded, opened2, shown2, card, ringed2: got2?.ringedTips, scroll: got2?.scroll, back: back?.ringedTips }
+                );
+            });
+
+            return steps;
+        },
+    };
+
+    return [overview, wordsScenario, tipsScenario];
 }
