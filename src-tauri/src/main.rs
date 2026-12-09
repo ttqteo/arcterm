@@ -607,7 +607,7 @@ fn main() {
     #[cfg(not(debug_assertions))]
     if data_id != identifier && bench::home().is_none() && std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
         if let Some(local) = &local_app_data {
-            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", local.join(&data_id).join("EBWebView"));
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", paths::webview_user_data_folder(local, &data_id));
         }
     }
     // before the dev block below, which then keeps it: WebView2 reads it when the first webview is created
