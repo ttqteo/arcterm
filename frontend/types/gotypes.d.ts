@@ -1215,6 +1215,14 @@ declare global {
         turnid: string;
     };
 
+    // wshrpc.CommandBoardUndoDoneData
+    type CommandBoardUndoDoneData = {
+        project: string;
+        boardid: string;
+        turnid: string;
+        error?: string;
+    };
+
     // wshrpc.CommandBrainstormCheckData
     type CommandBrainstormCheckData = {
         blockid: string;

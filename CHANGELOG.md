@@ -71,6 +71,8 @@ and a picture given to a line that is not big.
 
 - In the palette's Commands scope, the best match now comes first, as in All, so Enter runs it. Typing
   `c:resume brainstorm` used to pick Resume on an agent whose name held those words instead of Resume brainstorm….
+- arcterm holds less memory after hours of agent work: each terminal's output, and each call that never got an answer,
+  left something behind that only a restart cleared.
 - On Windows, vault sync no longer opens a "Git for Windows" password dialog after every turn when GitHub wants a
   token it does not have: the sync fails and says so instead. Reading an account's token on Settings → GitHub accounts
   no longer can open it either.
@@ -137,6 +139,11 @@ and a picture given to a line that is not big.
   to them, or leaving the agent, reads them.
 - A board's chat window you folded into its bubble stays folded when you pick another agent and come back to this one;
   it opens again only when you open it.
+- Only the newest Chat card of a board offers Undo; an older card of the same board no longer takes back its latest turn.
+- Undo on a board can no longer race a drawing that lands meanwhile: the board waits for the undo, and an Undo pressed
+  while the drawer is drawing says so and changes nothing.
+- A board's first `wsh board draw --model` request is drawn as the model, with no size cap and the assembly rule, not as
+  an ordinary short drawing.
 - Agent workers: a worker whose parent ended now closes an hour after you Acknowledge its answer, instead of staying
   asleep until you close it. Its item names the worker once (the line beside it is the worker's tab) and stays under
   its project's filter after its tab sleeps. A `/compact` typed into a pi worker no longer tells its parent the turn
