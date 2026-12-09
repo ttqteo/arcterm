@@ -15,6 +15,7 @@ import { moveBoardToChat } from "./boardactions";
 import {
     aloneUnlessInFront,
     attachBubble,
+    boardOfBubble,
     boardReader,
     detachBubble,
     parseBubbles,
@@ -48,6 +49,21 @@ export const boardStageAtom = atom<Stage | null>(null) as PrimitiveAtom<Stage | 
 // over its board (boardbubbles.ts stageOnScreen `alone`). It lapses once the focus leaves it (the Agent surface clears it)
 // and when a board opens (openBoard). In memory.
 export const bubbleAloneAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// The board (its `project/id` key) whose bubble's tree row is under the pointer: the board's own row lights while it is,
+// so a bubble far from its board (pinned, in another block) still shows which row is its board. In memory.
+export const hoveredBubbleBoardAtom = atom<string | null>(null) as PrimitiveAtom<string | null>;
+
+// The pointer handlers of an agent's tree row for that light. The board is read when the pointer enters, so a row made a
+// bubble while drawn lights it too; an agent that is no bubble lights nothing. The pointer leaves one row before it
+// enters the next, so leaving always clears.
+export function bubbleHoverProps(agentId: string): { onPointerEnter: () => void; onPointerLeave: () => void } {
+    return {
+        onPointerEnter: () =>
+            globalStore.set(hoveredBubbleBoardAtom, boardOfBubble(globalStore.get(boardBubblesAtom), agentId) ?? null),
+        onPointerLeave: () => globalStore.set(hoveredBubbleBoardAtom, null),
+    };
+}
 
 // What stageShownAtom needs of AgentsViewModel (and GridModel); spelled out so it can be tested without one.
 export interface StageModel {

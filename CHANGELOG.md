@@ -63,6 +63,8 @@ and a picture given to a line that is not big.
 
 ### Changed
 
+- Hovering an agent that is on a board lights that board's row in the Agent list, so you can see which board it
+  belongs to even when it is pinned or sits far from its board.
 - A sleeping agent keeps its row where it was in the Agent list, dimmed with its moon, instead of moving into an
   "N asleep" group at the foot of the list or its folder. Close the ones you are done with.
 - In By work, an agent you moved into a block by hand is marked with a small hand at the start of the line under its
